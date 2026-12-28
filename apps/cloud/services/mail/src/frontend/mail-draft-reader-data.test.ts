@@ -94,7 +94,7 @@ describe("a draft in the mailbox's reader place", () => {
   test("an ended draft carries only the recovery entry the permission-aware service grants", async () => {
     canWrite = true;
     spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "sent", refusedRecoveryCopyCount: 1 })));
-    expect((await load())?.recovery).toEqual({ revision: 3, currentActor: { kind: "user", id: "Usr001" } });
+    expect((await load())?.recovery).toEqual({ revision: 3 });
     scope = "assigned";
     expect((await load())?.recovery).toBeUndefined();
     scope = "mailbox";

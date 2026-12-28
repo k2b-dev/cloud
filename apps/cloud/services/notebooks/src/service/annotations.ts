@@ -2,7 +2,7 @@ import { createSql, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 
 import { authorizedId, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
-import { serviceAccounts, toPgUuidArray } from "@k2b/cloud/services";
+import { type StoredActor, serviceAccounts } from "@k2b/cloud/services";
 import { SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import { SQL, type TransactionSQL } from "bun";
@@ -225,16 +225,19 @@ type OperationRow = {
   actor_kind: "user" | "service_account";
   actor_id: string;
 };
-/** Whose comments the caller may edit or repeat. The API keys of one person share theirs. */
-type Writer = { kind: ReplyRow["author_kind"]; ids: readonly string[] };
+/** Whose comments the caller may edit or repeat. A person and the programs with all their rights share theirs. */
+type Writer = readonly StoredActor[];
 const writerOf = async (context: AnnotationContext): Promise<Writer> => {
   const { kind, id } = actor(context);
-  return { kind, ids: await serviceAccounts.ownIds({ kind, id }) };
+  return serviceAccounts.ownActors({ kind, id });
 };
+/** Two sign-ins can have used the same key before they shared their comments. Then each still gets its own one. */
+const repeatedBy = ({ kind, id }: StoredActor, idempotencyKey: string) => sql`
+  (author_kind, author_id) IN ${serviceAccounts.ownActorsSql({ kind, id })} AND idempotency_key = ${idempotencyKey}
+  ORDER BY author_id = ${id}::uuid DESC LIMIT 1`;
 const mutable = (row: ReplyRow, writer: Writer, canWrite: boolean) =>
   canWrite &&
-  row.author_kind === writer.kind &&
-  writer.ids.includes(row.author_id) &&
+  serviceAccounts.isOwnActor(writer, row.author_kind, row.author_id) &&
   Date.now() - row.created_at.getTime() <= COMMENT_MUTATION_WINDOW_MS;
 const person = (row: ReplyRow) => ({ kind: row.author_kind, id: row.author_id, name: row.author_name, avatarHash: row.author_avatar_hash });
 const suggestionProjection = (row: SuggestionRow) => ({
@@ -410,14 +413,19 @@ export const list = async (
   } catch {
     return fail(err.badInput(words(context).cursor));
   }
-  const writer = await writerOf(context);
-  const authors = parsed.data.author === "me" ? writer.ids : parsed.data.author ? [parsed.data.author] : null;
+  const { author } = parsed.data;
+  const byAuthor =
+    author === "me"
+      ? sql`(author_kind, author_id) IN ${serviceAccounts.ownActorsSql(actor(context))}`
+      : author
+        ? sql`author_id = ${author}::uuid`
+        : sql`TRUE`;
   const head = await loadHead(access.data.note.id, context);
   try {
     const rows = await sql<RootRow[]>`SELECT *, created_at::text AS cursor_at, restore_revision::text FROM notebooks.annotations
       WHERE note_id = ${access.data.note.id}::uuid AND deleted_at IS NULL
         AND (${parsed.data.state} = 'all' OR state = ${parsed.data.state})
-        AND (${authors === null} OR author_id = ANY(${toPgUuidArray([...(authors ?? [])])}::uuid[]))
+        AND ${byAuthor}
         AND (${cursor?.at ?? null}::timestamptz IS NULL OR (created_at, id) > (${cursor?.at ?? null}::timestamptz, ${cursor?.id ?? null}::uuid))
       ORDER BY created_at, id LIMIT ${parsed.data.limit + 1}`;
     const projection: AnnotationProjection = {
@@ -428,6 +436,7 @@ export const list = async (
       items: [],
       nextCursor: null,
     };
+    const writer = rows.length > 0 ? await writerOf(context) : [];
     for (const row of rows.slice(0, parsed.data.limit)) {
       context.signal.throwIfAborted();
       const item = await projectRoot(row, head, noteId, writer, access.data.canWrite);
@@ -482,14 +491,13 @@ export const create = async (noteId: string, input: z.input<typeof AnnotationCre
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
   const identity = actor(context);
-  const writer = await writerOf(context);
   const value = parsed.data;
   const hash = noteContentHash(JSON.stringify({ ...value, suggestion: value.suggestion ?? null }));
   const result = await withNoteLock(access.data, context, async (tx) => {
     const [existing] = await sql<
       RootRow[]
     >`SELECT *, created_at::text AS cursor_at, restore_revision::text FROM notebooks.annotations WHERE note_id = ${access.data.note.id}::uuid
-      AND author_kind = ${identity.kind} AND author_id = ANY(${toPgUuidArray([...writer.ids])}::uuid[]) AND idempotency_key = ${value.idempotencyKey}`;
+      AND ${repeatedBy(identity, value.idempotencyKey)}`;
     if (existing) {
       if (existing.payload_hash !== hash) return conflict(words(context).key);
       return ok(existing.id);
@@ -570,7 +578,7 @@ export const reply = async (noteId: string, id: string, input: z.input<typeof An
         : `suggestion:${noteContentHash(JSON.stringify({ body: parsed.data.body, suggestion }))}`;
     const [existing] = await sql<
       ReplyRow[]
-    >`SELECT *, created_at::text AS cursor_at FROM notebooks.annotation_replies WHERE annotation_id = ${id}::uuid AND author_kind = ${identity.kind} AND author_id = ANY(${toPgUuidArray([...writer.ids])}::uuid[]) AND idempotency_key = ${parsed.data.idempotencyKey}`;
+    >`SELECT *, created_at::text AS cursor_at FROM notebooks.annotation_replies WHERE annotation_id = ${id}::uuid AND ${repeatedBy(identity, parsed.data.idempotencyKey)}`;
     if (existing) {
       if (existing.payload_hash !== hash) return conflict(words(context).key);
       await changed(access.data.note, tx);
@@ -797,8 +805,7 @@ export const operate = async (
         operation.annotation_id !== id ||
         operation.kind !== kind ||
         (kind === "accept" && operation.reply_id !== (parsed.data.replyId ?? null)) ||
-        operation.actor_kind !== identity.kind ||
-        !writer.ids.includes(operation.actor_id) ||
+        !serviceAccounts.isOwnActor(writer, operation.actor_kind, operation.actor_id) ||
         (input.expectedText !== undefined && input.expectedText !== operation.expected_text)
       )
         return conflict(words(context).operation);

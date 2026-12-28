@@ -65,8 +65,8 @@ mock.module(new URL("../capabilities/executions.ts", import.meta.url).pathname, 
     await resolve;
   },
 }));
-// Which accounts share a claim is a question to the database, see claims.integration.test.ts.
-spyOn(serviceAccounts, "ownIds").mockImplementation(async (actor) => [actor.id]);
+// Who shares a claim is a question to the database, see claims.integration.test.ts.
+spyOn(serviceAccounts, "ownActors").mockImplementation(async (actor) => [actor]);
 
 const compiled = compileCapabilities(
   "demo",

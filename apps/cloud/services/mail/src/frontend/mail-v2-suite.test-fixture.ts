@@ -127,6 +127,7 @@ export const answerReplyApi = async (
         return route.fulfill({
           json: {
             holder: { kind: "user", id: "Usr001", displayName: "Mira Solberg", avatarHash: null },
+            own: true,
             acquiredAt: stamp,
             expiresAt: new Date(Date.parse(stamp) + 10 * 60_000).toISOString(),
             token: "00000000-0000-4000-8000-0000000000c1",

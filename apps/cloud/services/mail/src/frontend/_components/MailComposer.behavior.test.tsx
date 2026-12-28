@@ -218,6 +218,7 @@ describe("MailComposer signature choice", () => {
           return Response.json({
             token: crypto.randomUUID(),
             holder: { kind: "user", id: "Usr001", displayName: "Ada", avatarHash: null },
+            own: true,
             acquiredAt: now,
             expiresAt: now,
           });
@@ -462,6 +463,7 @@ describe("MailComposer signature choice", () => {
               baseRevision: 1,
               content: { ...draftEditableContentInputSchema.strip().parse(initialDraft), body: "Recovered text" },
               createdBy: initialDraft.createdBy,
+              own: true,
               createdAt: now,
               restoredAt: null,
               resultingRevision: null,
@@ -480,6 +482,7 @@ describe("MailComposer signature choice", () => {
           return Response.json({
             token: operations.length === 1 ? "expired-token" : "renewed-token",
             holder: { kind: "user", id: "Usr001", displayName: "Ada", avatarHash: null },
+            own: true,
             acquiredAt: now,
             expiresAt: now,
           });
@@ -563,6 +566,7 @@ describe("MailComposer signature choice", () => {
         Response.json({
           token: "seed-token",
           holder: { kind: "user", id: "Usr001", displayName: "Ada", avatarHash: null },
+          own: true,
           acquiredAt: now,
           expiresAt: now,
         }),
@@ -647,6 +651,7 @@ describe("MailComposer signature choice", () => {
         Response.json({
           token: "local-token",
           holder: { kind: "user", id: "Usr001", displayName: "Ada Example", avatarHash: null },
+          own: true,
           acquiredAt: now,
           expiresAt: now,
         }),
@@ -981,6 +986,7 @@ describe("MailComposer robustness", () => {
           return Response.json({
             token: crypto.randomUUID(),
             holder: { kind: "user", id: "Usr001", displayName: "Ada", avatarHash: null },
+            own: true,
             acquiredAt: now,
             expiresAt: now,
           });
@@ -1140,7 +1146,16 @@ describe("MailComposer robustness", () => {
                 content: closed,
                 refusedDeviceInput: true,
                 restoredAt: null,
-                createdBy: { kind: "user", userId: "Usr001" },
+                createdBy: { kind: "service_account", serviceAccountId: "10000000-0000-4000-8000-000000000003" },
+                own: true,
+              },
+              {
+                id: "10000000-0000-4000-8000-000000000002",
+                content: closed,
+                refusedDeviceInput: true,
+                restoredAt: null,
+                createdBy: { kind: "user", userId: "Usr002" },
+                own: false,
               },
             ]);
           }

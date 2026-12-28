@@ -25,7 +25,7 @@ import { sha256Json } from "./canonical";
 import { listConversationDraftSummaries } from "./conversation-draft-summaries";
 import { mergeConversations } from "./conversations";
 import { acceptDraftDocumentUpdate, lockDraftDocumentInTransaction, readDraftDocument } from "./draft-documents";
-import { acquireDraftLease, getDraftLease, releaseDraftLease } from "./draft-leases";
+import { acquireDraftLease, getDraftLease, heartbeatDraftLease, releaseDraftLease } from "./draft-leases";
 import { applyDraftTableAction } from "./draft-table-actions";
 import * as uploads from "./draft-uploads";
 import * as drafts from "./drafts";
@@ -334,6 +334,84 @@ suite("Mail service-account suggestions", () => {
     expect(continued.suggestion).toBeTrue();
     expect(continued.body).toBe(suggestion.body);
     expect(await adoption(continued.id)).toBeNull();
+  });
+
+  test("a person has the same drafts in the browser and with a key: a repeated request, the lease, and nothing without access", async () => {
+    const create = async (context: MailRequestContext, key: string, thread: Awaited<ReturnType<typeof conversation>>) => {
+      const origin = { kind: "compose" as const, input: input(thread) };
+      return drafts.materializeDraftSeed({
+        context,
+        mailboxId,
+        input: { idempotencyKey: key, origin, draft: editableInput(origin.input) },
+      });
+    };
+    for (const [first, second] of [
+      [owner, delegated],
+      [delegated, owner],
+    ] as const) {
+      const [thread, key] = [await conversation(), crypto.randomUUID()];
+      const draft = unwrap(await create(first, key, thread));
+      expect(unwrap(await create(second, key, thread)).id).toBe(draft.id);
+      // At the same moment they wait for each other.
+      const [other, otherKey] = [await conversation(), crypto.randomUUID()];
+      const together = await Promise.all([create(first, otherKey, other), create(second, otherKey, other)]);
+      expect(new Set(together.map((result) => unwrap(result).id)).size).toBe(1);
+      // The same key of somebody else is another request.
+      expect(unwrap(await create(gustav, key, await conversation())).id).not.toBe(draft.id);
+
+      const lease = { mailboxId, draftId: draft.id };
+      const { token } = unwrap(await acquireDraftLease({ context: first, ...lease }));
+      expect(unwrap(await acquireDraftLease({ context: second, ...lease })).token).toBe(token);
+      expect((await acquireDraftLease({ context: gustav, ...lease })).ok).toBeFalse();
+      const holderFor = async (context: MailRequestContext) => {
+        const current = unwrap(await getDraftLease({ context, ...lease }));
+        return current && { id: current.holder.id, own: current.own };
+      };
+      const idOf = ({ actor }: MailRequestContext) => (actor.kind === "user" ? actor.user.id : actor.serviceAccount.id);
+      for (const [context, own] of [
+        [first, true],
+        [second, true],
+        [gustav, false],
+      ] as const)
+        expect(await holderFor(context)).toEqual({ id: idOf(first), own });
+      // Taking over makes the other one the holder, and the first has to ask again. Asking shares the lease.
+      const taken = unwrap(await acquireDraftLease({ context: second, ...lease, takeover: true }));
+      expect(taken).toMatchObject({ own: true, holder: { id: idOf(second) } });
+      expect(taken.token).not.toBe(token);
+      expect(await holderFor(first)).toEqual({ id: idOf(second), own: true });
+      expect(await heartbeatDraftLease({ context: first, ...lease, token })).toMatchObject({
+        ok: false,
+        error: { code: "DRAFT_LEASE_NOT_OWNED" },
+      });
+      expect(unwrap(await acquireDraftLease({ context: first, ...lease })).token).toBe(taken.token);
+      unwrap(await save(draft, second, { body: "Continued" }));
+      unwrap(await releaseDraftLease({ context: second, ...lease, token: taken.token }));
+
+      // Input that one of them could not save is there for both, and named as somebody else's for the agent.
+      await drafts.__test.storeRecoveryCopy({
+        db: sql,
+        draftId: draft.id,
+        baseRevision: draft.revision,
+        content: editable({ ...draft, body: "Refused input" }),
+        actor:
+          first === owner ? { kind: "user", userId } : { kind: "service_account", serviceAccountId: idOf(first), delegatedUserId: userId },
+        refusedDeviceInput: true,
+      });
+      const copiesFor = async (context: MailRequestContext) =>
+        unwrap(await drafts.listDraftRecoveryCopies({ context, ...lease })).map((copy) => copy.own);
+      expect([await copiesFor(first), await copiesFor(second), await copiesFor(gustav)]).toEqual([[true], [true], [false]]);
+
+      // Whose the draft is gives no right: without write access, neither of them gets it for the repeated request.
+      await sql`UPDATE auth.access SET permission = 'read' WHERE user_id = ${userId}::uuid`;
+      try {
+        for (const context of [first, second]) {
+          expect((await create(context, key, thread)).ok).toBeFalse();
+          expect((await acquireDraftLease({ context, ...lease })).ok).toBeFalse();
+        }
+      } finally {
+        await sql`UPDATE auth.access SET permission = 'admin' WHERE user_id = ${userId}::uuid`;
+      }
+    }
   });
 
   test("GET draft and conversation drafts expose suggestion; REST PUT adopts", async () => {

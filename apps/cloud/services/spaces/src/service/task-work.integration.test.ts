@@ -251,7 +251,7 @@ suite("Spaces agent work", () => {
     }
   });
 
-  test("the API keys of one person hold a claim and repeat a request together, another person's key does not", async () => {
+  test("a person and their API keys hold a claim and repeat a request together, another person's key does not", async () => {
     const [space] = await sql<
       { id: string }[]
     >`INSERT INTO spaces.spaces (short_id, name) VALUES (${newShortId()}, 'Personal keys') RETURNING id`;
@@ -272,12 +272,13 @@ suite("Spaces agent work", () => {
         };
       };
       const [first, second, stranger] = [await keyOf(people[0]!.id), await keyOf(people[0]!.id), await keyOf(people[1]!.id)];
+      const browser = { ...first, actor: { kind: "user" as const, id: people[0]!.id } };
       const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name, rank, is_done)
         VALUES (${newShortId()}, ${spaceId}::uuid, 'Open', 1024, false) RETURNING id`;
-      const add = ({ actor, authority }: typeof first) =>
+      const add = ({ actor, authority }: typeof first | typeof browser, requestKey = "retry") =>
         create({
           spaceId,
-          data: { columnId: column!.id, title: "Order parts", requestKey: "retry" },
+          data: { columnId: column!.id, title: "Order parts", requestKey },
           createdBy: null,
           actor,
           access: authority,
@@ -286,16 +287,26 @@ suite("Spaces agent work", () => {
       if (!made.ok) throw new Error(made.error);
       const itemId = made.data.id;
       expect(await add(second)).toMatchObject({ ok: true, data: { id: itemId } });
+      expect(await add(browser)).toMatchObject({ ok: true, data: { id: itemId } });
+      // At the same moment they wait for each other, too.
+      const together = await Promise.all([add(browser, "together"), add(first, "together"), add(second, "together")]);
+      expect(new Set(together.map((result) => (result.ok ? result.data.id : result.error))).size).toBe(1);
       const other = await add(stranger);
       expect(other.ok && other.data.id !== itemId).toBe(true);
 
       const claimId = crypto.randomUUID();
       expect((await change({ itemId, spaceId, ...first, operation: "claim", claimId })).ok).toBe(true);
       await serviceAccounts.setStatus({ id: first.actor.id, status: "disabled" });
-      const progress = (key: typeof first) => change({ itemId, spaceId, ...key, operation: "progress", claimId, content: "Ordered" });
+      const progress = (key: typeof first | typeof browser) =>
+        change({ itemId, spaceId, ...key, operation: "progress", claimId, content: "Ordered" });
       expect(await progress(stranger)).toMatchObject({ ok: false, status: 409 });
       expect(await progress(second)).toMatchObject({ ok: true });
-      expect(await change({ itemId, spaceId, ...second, operation: "release", claimId })).toMatchObject({ ok: true });
+      expect(await progress(browser)).toMatchObject({ ok: true });
+      // The claim is no right: whoever may no longer change the Space cannot go on with it.
+      await sql`UPDATE auth.access SET permission = 'read' WHERE user_id = ${people[0]!.id}::uuid`;
+      for (const key of [second, browser]) expect((await progress(key)).ok).toBe(false);
+      await sql`UPDATE auth.access SET permission = 'write' WHERE user_id = ${people[0]!.id}::uuid`;
+      expect(await change({ itemId, spaceId, ...browser, operation: "release", claimId })).toMatchObject({ ok: true });
     } finally {
       await sql`DELETE FROM spaces.spaces WHERE id = ${spaceId}::uuid`;
       for (const { id } of people) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;

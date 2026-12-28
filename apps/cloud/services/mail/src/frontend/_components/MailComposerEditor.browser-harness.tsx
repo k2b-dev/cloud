@@ -271,6 +271,7 @@ window.mountComposer = (options) => {
         return Response.json({
           token: crypto.randomUUID(),
           holder: { kind: "user", id: "Usr001", displayName: "Ada", avatarHash: null },
+          own: true,
           acquiredAt: now,
           expiresAt: now,
         });

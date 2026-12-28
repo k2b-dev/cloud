@@ -100,9 +100,10 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 const actorId = (actor: RequestActor) => (actor.kind === "user" ? actor.user.id : actor.serviceAccount.id);
 const receiptKey = async (input: BaseInput & { idempotencyKey?: string }, operation: string) => {
   if (input.idempotencyKey === undefined) return null;
-  // The API keys of one person share their receipts, so the oldest account stands for all of them.
+  // The API keys of one person share their receipts, so the oldest account stands for all of them. A stored key holds
+  // one id and the kind of the caller, so the browser of this person still has receipts of its own.
   const { kind } = input.actor;
-  const [actor] = await serviceAccounts.ownIds({ kind, id: actorId(input.actor) });
+  const actor = (await serviceAccounts.ownActors({ kind, id: actorId(input.actor) })).find((own) => own.kind === kind)?.id;
   const subject =
     input.accessSubject.type === "user" && input.accessSubject.delegatedByServiceAccountId
       ? { ...input.accessSubject, delegatedByServiceAccountId: actor }

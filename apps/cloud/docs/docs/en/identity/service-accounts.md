@@ -268,31 +268,57 @@ leaves out every account that acts with all rights of a person, also after its
 key has ended. Only administrators can ask for them. A history still names the
 key that acted.
 
-### What the keys of one person share
+### What a person and their keys share
 
 What is somebody's own follows whose rights apply. A personal key acts with all
-rights of its person, so all personal keys of this person share what one of them
-made, also after that key has ended. This covers saved SQL queries and runs in
-Grids, comments and Undo in Mail, comments on notes, claimed tasks in Spaces, and
-repeated requests with the same idempotency key. The history still names the key
-that acted. An account with rights of its own, such as an agent, keeps its things
-to itself.
+rights of its person. So the person in the browser and all their personal keys
+share what one of them made, also after a key has ended. This covers:
 
-Two things stay with the single key. Only the key that confirmed a permanent
-removal in Grids can retry it, and only the key that began a file upload in Grids
-can finish it.
+- repeated requests with the same idempotency key, see
+  [Retry an Action safely](/en/docs/platform/capabilities#retry-an-action-safely)
+- saved SQL queries and runs in Grids
+- drafts and comments in Mail, the lock on a draft, sent messages that count as
+  their own, and the events that concern them
+- comments on notes
+- claimed tasks in Spaces
+- a running SQL query in Pulse, which any of them can cancel
 
-An application that stores the id of the acting account must not compare it with
-`===`. `serviceAccounts.ownIds({ kind, id })` in `@k2b/cloud/services` returns all
-ids that count as the same owner, the oldest first. `serviceAccounts.ownIdsSql()`
-is the same as a subquery:
+The history still names who acted: the person or the key. An account with rights
+of its own, such as an agent, keeps its things to itself, also when it belongs to
+a person.
+
+"Own" gives nobody a right. An application first checks whether the caller may read
+or change the object, and only then asks whose entry it is.
+
+Some things do not follow this rule yet:
+
+- Undo of a move in Mail works across the keys of a person. The browser and the
+  keys cannot undo each other's moves.
+- In Spaces, the browser asks before a person goes on with a task that their key
+  claimed, and a person cannot edit a comment that their key wrote.
+- A repeated request that saves an alert rule in Pulse is found across the keys,
+  but not between the browser and a key.
+- Only the key that confirmed a permanent removal in Grids can retry it. Only the
+  key that began a file upload in Grids can finish it.
+
+An application that stores who acted stores two values: `kind` is `user` or
+`service_account`, and `id` is the id of the person or the account. Do not compare
+them with `===`, and never compare the id alone.
+`serviceAccounts.ownActorsSql({ kind, id })` in `@k2b/cloud/services` is a subquery
+with every pair that belongs to the caller:
 
 ```ts
 const mine = await sql`
   SELECT id FROM app.notes
-  WHERE author_id IN ${serviceAccounts.ownIdsSql({ kind: "service_account", id: account.id })}
+  WHERE (author_kind, author_id) IN ${serviceAccounts.ownActorsSql({ kind: "service_account", id: account.id })}
 `;
 ```
+
+`serviceAccounts.ownActors({ kind, id })` returns the same pairs as a list. The
+person comes first, then the accounts, the oldest first. The first pair is the same
+for all of them, so a lock can use it. `serviceAccounts.isOwnActor(own, kind, id)`
+says whether a stored entry is in this list. Entries from before are found too, as
+long as they name the person or the account that acted.
 
 ### Ask the platform what a credential allows
 

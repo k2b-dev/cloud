@@ -499,7 +499,6 @@ export default function MailComposer(props: {
           mailboxId={props.mailboxId}
           draftId={id}
           revision={draft()?.revision ?? 0}
-          currentActor={props.currentActor}
           available={Boolean(draft()?.refusedRecoveryCopyCount)}
           onOpen={(opened) => openOtherDraft(opened.id)}
         />
@@ -1938,7 +1937,6 @@ export default function MailComposer(props: {
     try {
       const choice = await openMailDraftCollaborationDialog({
         conflict,
-        currentActor: props.currentActor,
         dateConfig: props.dateConfig,
         locale: locale(),
       });
@@ -1970,13 +1968,13 @@ export default function MailComposer(props: {
 
   const collaborationStatus = () => {
     const conflict = leaseConflict();
-    return conflict ? mailDraftCollaborationCopy(conflict, props.currentActor, locale()).status : statusMessage();
+    return conflict ? mailDraftCollaborationCopy(conflict, locale()).status : statusMessage();
   };
   const connectionUnavailable = () => status() === "readonly" && Boolean(lease()) && !leaseConflict();
   const readonlyActionLabel = () => {
     if (authenticationRequired()) return t().signInAgain;
     const conflict = leaseConflict();
-    return conflict ? mailDraftCollaborationCopy(conflict, props.currentActor, locale()).takeoverLabel : t().retry;
+    return conflict ? mailDraftCollaborationCopy(conflict, locale()).takeoverLabel : t().retry;
   };
   const [signingIn, setSigningIn] = createSignal(false);
   const handleReadonlyAction = async () => {

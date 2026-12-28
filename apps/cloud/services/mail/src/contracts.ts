@@ -2381,6 +2381,9 @@ export type DraftLeaseHolder = z.infer<typeof draftLeaseHolderSchema>;
 
 export const draftLeaseSchema = z.object({
   holder: draftLeaseHolderSchema,
+  own: z
+    .boolean()
+    .describe("The lease belongs to the caller. A person and the programs with all their rights share it; `holder` names who took it."),
   acquiredAt: z.string().datetime(),
   expiresAt: z.string().datetime(),
 });
@@ -2960,6 +2963,7 @@ export const draftRecoveryCopySchema = z.object({
   baseRevision: z.number().int().positive(),
   content: draftEditableContentInputSchema,
   createdBy: draftActorRefSchema,
+  own: z.boolean().describe("The copy belongs to the caller. A person and the programs with all their rights share it."),
   createdAt: z.string().datetime(),
   restoredAt: z.string().datetime().nullable(),
   resultingRevision: z.number().int().positive().nullable(),

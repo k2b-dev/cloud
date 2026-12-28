@@ -2,19 +2,14 @@ import { CloudAvatar } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { Button, prompts, useLocale } from "@k2b/ui";
 import { Show } from "solid-js";
-import type { DraftLease, DraftLeaseHolder } from "../../contracts";
 import { mailComposerMessages } from "./mail-composer-messages";
 import type { MailDraftLeaseConflict } from "./mail-draft-session";
 
 export type MailDraftCollaborationChoice = "readonly" | "takeover";
-export type MailDraftActorRef = Pick<DraftLeaseHolder, "kind" | "id">;
 
-const isSameActor = (lease: DraftLease | null, currentActor: MailDraftActorRef): boolean =>
-  lease?.holder.kind === currentActor.kind && lease.holder.id === currentActor.id;
-
-export const mailDraftCollaborationCopy = (conflict: MailDraftLeaseConflict, currentActor: MailDraftActorRef, requestedLocale = "en") => {
+export const mailDraftCollaborationCopy = (conflict: MailDraftLeaseConflict, requestedLocale = "en") => {
   const t = mailComposerMessages.resolve([requestedLocale]).t;
-  if (isSameActor(conflict.lease, currentActor)) {
+  if (conflict.lease?.own) {
     return {
       title: t.draftOpenAnotherTab,
       description: conflict.reason === "lost" ? t.sameActorLostDescription : t.sameActorHeldDescription,
@@ -41,13 +36,12 @@ export const mailDraftCollaborationCopy = (conflict: MailDraftLeaseConflict, cur
 
 export function MailDraftCollaborationDialog(props: {
   conflict: MailDraftLeaseConflict;
-  currentActor: MailDraftActorRef;
   dateConfig: DateContext;
   close: (choice: MailDraftCollaborationChoice) => void;
 }) {
   const locale = useLocale();
   const t = () => mailComposerMessages.resolve([locale()]).t;
-  const copy = () => mailDraftCollaborationCopy(props.conflict, props.currentActor, locale());
+  const copy = () => mailDraftCollaborationCopy(props.conflict, locale());
   const lease = () => props.conflict.lease;
 
   return (
@@ -91,11 +85,10 @@ export function MailDraftCollaborationDialog(props: {
 
 export const openMailDraftCollaborationDialog = (options: {
   conflict: MailDraftLeaseConflict;
-  currentActor: MailDraftActorRef;
   dateConfig: DateContext;
   locale?: string;
 }): Promise<MailDraftCollaborationChoice | undefined> => {
-  const copy = mailDraftCollaborationCopy(options.conflict, options.currentActor, options.locale);
+  const copy = mailDraftCollaborationCopy(options.conflict, options.locale);
   return prompts.dialog<MailDraftCollaborationChoice>((close) => <MailDraftCollaborationDialog {...options} close={close} />, {
     title: copy.title,
     icon: "ti ti-users",

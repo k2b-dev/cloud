@@ -16,6 +16,7 @@ import { type AuthContext, auth, type RequestActor } from "../server";
 import { issueInvocationToken } from "../services/identity/issue-invocation";
 import type { withActiveIdentitySigner } from "../services/identity/key-ring";
 import { oauthTokens } from "../services/oauth-tokens";
+import { serviceAccounts } from "../services/service-accounts";
 import { buildProjectedUser } from "../services/session/user";
 import { createCapabilityRoutes } from "./capabilities";
 import { cloudMcpResourceUri, createMcpProtectedResourceRoutes, createMcpRoutes as createMcpRoutesBase } from "./mcp";
@@ -36,6 +37,9 @@ mock.module(new URL("../capabilities/executions.ts", import.meta.url).pathname, 
     await resolve;
   },
 }));
+
+// Who shares a claim is a question to the database, see claims.integration.test.ts.
+spyOn(serviceAccounts, "ownActors").mockImplementation(async (actor) => [actor]);
 
 let signerKey: CryptoKey | undefined;
 const withActiveSigner: typeof withActiveIdentitySigner = async (_purpose, callback) => {

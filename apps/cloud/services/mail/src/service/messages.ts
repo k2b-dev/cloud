@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { authorizedId } from "@k2b/cloud/server";
+import { type StoredActor, serviceAccounts } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { convert } from "html-to-text";
 import { z } from "zod";
@@ -1313,7 +1314,7 @@ export const conversationMessageDetailsQuery = (params: {
   conversationId: string;
   preferredFolderId?: string | null;
   limit: number;
-  readerId?: string;
+  reader?: StoredActor;
 }) => sql`
     WITH selected_messages AS (
       SELECT conversation_message.message_id
@@ -1327,11 +1328,17 @@ export const conversationMessageDetailsQuery = (params: {
     SELECT ${messageDetailSelect()},
       COALESCE(NULLIF(mc.in_reply_to, ''), mc.reference_ids[array_upper(mc.reference_ids, 1)]) AS parent_header,
       CASE WHEN delivery.command_id IS NOT NULL THEN (
-        SELECT jsonb_build_object('name', COALESCE(NULLIF(person.display_name, ''), person.uid),
-          'mine', (command.actor_id = ${params.readerId ?? null}::uuid) IS TRUE)
+        SELECT jsonb_build_object('name', COALESCE(NULLIF(person.display_name, ''), person.uid, program.name), 'mine', sent.mine)
         FROM mail.commands command
-        JOIN auth.users person ON person.id = command.actor_id
-        WHERE command.id = delivery.command_id AND command.actor_kind = 'user' AND command.mailbox_id = mc.mailbox_id
+        CROSS JOIN LATERAL (SELECT ${
+          params.reader ? sql`(command.actor_kind, command.actor_id) IN ${serviceAccounts.ownActorsSql(params.reader)}` : sql`FALSE`
+        } AS mine) sent
+        LEFT JOIN auth.users person ON command.actor_kind = 'user' AND person.id = command.actor_id
+        -- Only its own person learns that a program sent the message; everyone else sees the From address, as before.
+        LEFT JOIN auth.service_accounts program
+          ON sent.mine AND command.actor_kind = 'service_account' AND program.id = command.actor_id
+        WHERE command.id = delivery.command_id AND command.mailbox_id = mc.mailbox_id
+          AND (person.id IS NOT NULL OR program.id IS NOT NULL)
       ) END AS writer
     FROM selected_messages selected_message
     JOIN mail.message_contents mc ON mc.id = selected_message.message_id
@@ -1371,14 +1378,13 @@ export const listConversationMessageDetails = async ({
   const visible = await requireVisibleConversation(visibility, params.conversationId);
   if (!visible.ok) return visible;
   const limit = Math.min(Math.max(Math.floor(params.limit ?? 50), 1), 100);
-  const reader = personalPrincipal(params.context);
   const rows = await sql<
     (DbMessageDetail & { parent_header: string | null; writer: ConversationMessageDetail["writer"] | null })[]
   >`${conversationMessageDetailsQuery({
     mailboxId: params.mailboxId,
     conversationId: params.conversationId,
     preferredFolderId: params.preferredFolderId,
-    readerId: reader.kind === "user" ? reader.id : undefined,
+    reader: personalPrincipal(params.context),
     limit,
   })}`;
   const result = await attachMessageMetadata(
