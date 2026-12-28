@@ -191,7 +191,7 @@ export const answerDraftRoom = async (
       if (document && saved && !options.stored && call === "GET /") return route.fulfill({ json: draftOf(saved, CONVERSATION) });
       if (options.heldBy && path === "/lease" && request.method() === "GET")
         return route.fulfill({
-          json: { holder: holder("Usr002", options.heldBy), acquiredAt: MAIL_V2_NOW, expiresAt: "2026-11-27T10:10:00.000Z" },
+          json: { holder: holder("Usr002", options.heldBy), own: false, acquiredAt: MAIL_V2_NOW, expiresAt: "2026-11-27T10:10:00.000Z" },
         });
       if (options.heldBy && path === "/lease" && request.method() === "POST")
         return route.fulfill({ status: 409, json: { code: "DRAFT_LEASE_HELD", message: "" } });

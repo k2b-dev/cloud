@@ -17,7 +17,7 @@ import { actorRefFromRequest, type MailRequestContext } from "./auth";
 import { commandTargetVisibleTo } from "./command-authorization";
 import { finishUndoRequests, notifyCommandState, recordCommandState } from "./command-runtime";
 import { recordUndoRequests } from "./command-undo";
-import { commandActorIds, commandActorMatches, createActorCommands } from "./commands";
+import { commandActorMatches, commandActors, createActorCommands } from "./commands";
 import { isKeepProtectedDestination, isKeptConversation, keepError } from "./conversation-keep-rules";
 import { resolveMailExecution } from "./execution";
 import { resolveRoleFolder } from "./folders";
@@ -277,8 +277,10 @@ export const undoConversationTriageCommands = async (params: {
       ORDER BY c.id
       FOR UPDATE OF c
     `;
-    const actorIds = await commandActorIds(actor, tx);
-    if (commands.length !== ids.length || commands.some((command) => !commandActorMatches(command, actor, actorIds))) {
+    const own = await commandActors(actor, tx);
+    // A stored Undo does not say whether a person or a program asked. So only a program can undo what a program did.
+    const mayUndo = (command: TriageUndoCommand) => command.actor_kind === actor.kind && commandActorMatches(command, actor, own);
+    if (commands.length !== ids.length || !commands.every(mayUndo)) {
       return fail(err.notFound("Mail command"));
     }
     const outcomes = new Map<string, ConversationTriageUndoOutcome>();

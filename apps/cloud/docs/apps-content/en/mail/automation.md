@@ -5,7 +5,7 @@ section: Work
 order: 112
 description: Test incoming-mail rules with feat/code, use the Mail CLI, and integrate drafts and attachments through capabilities.
 tags: [mail, automation, code, cli, capabilities]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Automate Mail
@@ -174,7 +174,9 @@ reconnection. Track the inverse command rather than issuing another move.
 
 Use `mail draft lease get|acquire|heartbeat|release` to coordinate editors.
 Acquire returns a token for heartbeat and release; keep it out of logs. Leases
-also apply to saves, discard, attachments, and recovery copies.
+also apply to saves, discard, attachments, and recovery copies. A person in the
+browser and their personal keys share a lease. `own` says whether the lease is
+yours, and `holder` names who took it.
 
 | Code | Recovery |
 | --- | --- |

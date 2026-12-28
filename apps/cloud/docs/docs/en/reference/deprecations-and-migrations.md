@@ -119,10 +119,14 @@ organization, has no scopes of its own. Only the access of its account limits it
   ask for the kind `user_delegated`. See
   [Discover principals safely](/en/docs/identity/authorization#discover-principals-safely).
 - **Your application stores which account made something.** Personal keys of the
-  same person have different accounts now. Compare with
-  `serviceAccounts.ownIds()` or `serviceAccounts.ownIdsSql()`, so that a second key
-  still reaches it. See
-  [What the keys of one person share](/en/docs/identity/service-accounts#what-the-keys-of-one-person-share).
+  same person have different accounts now, and the person in the browser is the same
+  owner as their keys. Compare kind and id with `serviceAccounts.ownActorsSql()`, or
+  with `serviceAccounts.ownActors()` and `serviceAccounts.isOwnActor()`, so that a
+  second key and the browser still reach it. See
+  [What a person and their keys share](/en/docs/identity/service-accounts#what-a-person-and-their-keys-share).
+- **A program of yours sends the same idempotency key as the browser of the same
+  person.** Both now share one result. Use a new key for every new call. See
+  [Retry an Action safely](/en/docs/platform/capabilities#retry-an-action-safely).
 - **Your application stores a caller and builds it again later.** An empty list
   of scopes still allows nothing. Store as well that the key had no limit, or read
   the key again.

@@ -309,9 +309,9 @@ export const reportMessage = async (params: {
     const addedSources = await tx<{ report_id: string }[]>`
       INSERT INTO mail.security_report_sources (report_id, actor_kind, actor_id)
       SELECT ${report.id}::uuid, ${actor.kind}, ${actorId}::uuid
-      -- One person counts once, also with several API keys.
+      -- One person counts once, in the browser and with all their programs.
       WHERE NOT EXISTS (SELECT 1 FROM mail.security_report_sources source WHERE source.report_id = ${report.id}::uuid
-        AND source.actor_kind = ${actor.kind} AND source.actor_id IN ${serviceAccounts.ownIdsSql({ kind: actor.kind, id: actorId })})
+        AND (source.actor_kind, source.actor_id) IN ${serviceAccounts.ownActorsSql({ kind: actor.kind, id: actorId })})
       ON CONFLICT DO NOTHING
       RETURNING report_id
     `;

@@ -240,12 +240,16 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
         accessSubject: { type: "user" as const, userId: writer!.id, delegatedByServiceAccountId: account.data.id },
       };
     };
-    const keyed = { ...input, name: "By key", idempotencyKey: "by-key" };
+    const keyed = { ...input, name: "By key", idempotencyKey: "by-key", requestId: "req-by-key" };
     const byKey = await alertRules.save({ ...keyed, ...(await keyOf()) });
     if (!byKey.ok) throw new Error(byKey.error.message);
     expect(await alertRules.save({ ...keyed, ...(await keyOf()) })).toEqual(byKey);
-    await sql`DELETE FROM pulse.alert_rules WHERE short_id=${byKey.data.id}`;
-    await sql`DELETE FROM pulse.base_activity WHERE base_id=${baseId}::uuid AND actor->>'id'<>${writer!.id}`;
+    // The browser keeps receipts of its own, because a stored key holds one id.
+    const inBrowser = await alertRules.save({ ...keyed, name: "In the browser" });
+    if (!inBrowser.ok) throw new Error(inBrowser.error.message);
+    expect(inBrowser.data.id).not.toBe(byKey.data.id);
+    await sql`DELETE FROM pulse.alert_rules WHERE short_id IN (${byKey.data.id}, ${inBrowser.data.id})`;
+    await sql`DELETE FROM pulse.base_activity WHERE base_id=${baseId}::uuid AND request_id='req-by-key'`;
     expect(await alertRules.get({ ...read, ruleId: created.data.id })).toEqual(created);
     const activity = await sql<
       { kind: string; actor: { id: string }; request_id: string }[]

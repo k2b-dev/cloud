@@ -5,7 +5,7 @@ section: Operations
 order: 1199
 description: Offline draft recovery and person-owned writing reservations for Mail lock drafts.
 tags: [mail, upgrade, collaboration]
-updated: 2026-12-03
+updated: 2026-12-28
 ---
 
 # Mail draft writing leases
@@ -15,8 +15,14 @@ is the default from Cloud 0.77; see
 [Collaborative drafts](mail-collaborative-drafts.md#upgrade-and-switch-back-to-lock)
 for switching a mailbox back to lock permanently. Reading a lock draft
 does not acquire a lease. One person's tabs, popouts, and devices share the
-lease; revision checks still protect concurrent edits from that person.
-Permission checks and explicit takeover stay unchanged.
+lease, and so do the programs that act with all of their rights, such as a
+personal API key. Revision checks still protect concurrent edits from that
+person. Permission checks stay unchanged.
+
+An explicit takeover makes the caller the holder. The token of the previous
+holder ends, also when it was a program of the same person. That program can ask
+again and then shares the lease with its person. `own` in the lease says whether
+it belongs to the caller, and `holder` names who took it.
 
 Mail prepares both the writing-lease mutex and the lease-state mutex during
 startup, before starting its workers or accepting requests. If NATS cannot

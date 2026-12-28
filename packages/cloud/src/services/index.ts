@@ -121,7 +121,13 @@ export type {
   MandateSubject,
 } from "./mandates";
 export { serviceAccounts } from "./service-accounts";
-export type { ServiceAccount, ServiceAccountKind, ServiceAccountStatus, StandaloneServiceAccountKind } from "./service-accounts";
+export type {
+  ServiceAccount,
+  ServiceAccountKind,
+  ServiceAccountStatus,
+  StandaloneServiceAccountKind,
+  StoredActor,
+} from "./service-accounts";
 export { serviceAccountUsesOwnGrants, serviceAccountMayHoldCredentials, STANDALONE_SERVICE_ACCOUNT_KINDS } from "./service-accounts";
 export { isCodeAccount, isOrganizationAccount } from "../access/service-account-facts";
 export { serviceAccountCredentials } from "./service-account-credentials";

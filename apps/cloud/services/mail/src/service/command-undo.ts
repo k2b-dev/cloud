@@ -122,9 +122,7 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
     if (original.state !== "confirmed" && original.state !== "reconciled") return null;
 
     // The move says to whom it belongs. The API keys of one person share it, and each key has an account of its own.
-    const ownerIds: string[] = original.actor_id
-      ? await serviceAccounts.ownIds({ kind: original.actor_kind, id: original.actor_id }, tx)
-      : [];
+    const owners = original.actor_id ? await serviceAccounts.ownActors({ kind: original.actor_kind, id: original.actor_id }, tx) : [];
     const idempotencyKey = `undo:${commandId}`;
     // Replays work even after a completed inverse removed its source placement.
     const replay = async (): Promise<boolean> => {
@@ -149,8 +147,7 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
       if (!inverse) return false;
       const matches =
         inverse.actor_kind === original.actor_kind &&
-        inverse.actor_id !== null &&
-        ownerIds.includes(inverse.actor_id) &&
+        serviceAccounts.isOwnActor(owners, inverse.actor_kind, inverse.actor_id) &&
         inverse.kind === "move" &&
         original.message_id !== null &&
         inverse.message_id === original.message_id &&
@@ -189,7 +186,11 @@ const resolveUndoRequest = async (commandId: string, mailboxId: string): Promise
     // Who asks for Undo moves the message back, and is checked with the own account and the own key.
     const actorId = original.requester_account_id ?? original.actor_id;
     const requester = { ...original, actor_id: actorId, initiator_actor_id: actorId, kind: "move", target };
-    if (!actorId || !ownerIds.includes(actorId) || !(await commandStillAuthorized(requester, "write", tx))) {
+    if (
+      !actorId ||
+      !serviceAccounts.isOwnActor(owners, original.actor_kind, actorId) ||
+      !(await commandStillAuthorized(requester, "write", tx))
+    ) {
       await finish("unavailable");
       return null;
     }

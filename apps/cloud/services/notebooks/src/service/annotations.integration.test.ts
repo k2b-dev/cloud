@@ -479,7 +479,7 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
       error: { status: 403 },
     });
   });
-  test("the API keys of one person edit and repeat each other's comments, a browser of the person does not", async () => {
+  test("a person and their API keys edit and repeat each other's comments, another person does not", async () => {
     const note = await noteFixture();
     const keyOf = async (name: string): Promise<CapabilityExecutionContext> => {
       const account = await serviceAccounts.createUserDelegated({ name, delegatedUserId: user.id });
@@ -499,11 +499,36 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
     await sql`UPDATE notebooks.annotations SET created_at = ${new Date(Date.now())} WHERE id = ${id}::uuid`;
     expect(await annotations.create(note.shortId, input, second)).toMatchObject({ ok: true, data: { id, canEdit: true } });
     expect(await annotations.list(note.shortId, { author: "me" }, second)).toMatchObject({ ok: true, data: { items: [{ id }] } });
-    expect(await annotations.mutate(note.shortId, id, { kind: "edit", body: "Changed" }, personContext)).toMatchObject({
+    // The browser of the person is no different, in either direction.
+    expect(await annotations.create(note.shortId, input, personContext)).toMatchObject({ ok: true, data: { id, canEdit: true } });
+    expect(await annotations.list(note.shortId, { author: "me" }, personContext)).toMatchObject({ ok: true, data: { items: [{ id }] } });
+    const inBrowser = { ...input, idempotencyKey: "browser" };
+    const fromBrowser = await annotations.create(note.shortId, inBrowser, personContext);
+    if (!fromBrowser.ok) throw new Error(fromBrowser.error.message);
+    expect(await annotations.create(note.shortId, inBrowser, second)).toMatchObject({ ok: true, data: { id: fromBrowser.data.id } });
+    expect(await annotations.list(note.shortId, { author: "me" }, other)).toMatchObject({ ok: true, data: { items: [] } });
+    expect(await annotations.mutate(note.shortId, id, { kind: "edit", body: "Changed" }, other)).toMatchObject({
       ok: false,
       error: { status: 403 },
     });
-    expect((await annotations.mutate(note.shortId, id, { kind: "edit", body: "Changed" }, second)).ok).toBeTrue();
+    for (const [body, context] of [
+      ["Changed by the server", second],
+      ["Changed in the browser", personContext],
+    ] as const)
+      expect((await annotations.mutate(note.shortId, id, { kind: "edit", body }, context)).ok).toBeTrue();
+    // Whose a comment is gives no right to the note.
+    const setAccess = (permission: "none" | "write") =>
+      sql`UPDATE auth.access SET permission = ${permission}::auth.permission_level WHERE user_id = ${user.id}::uuid`;
+    await setAccess("none");
+    try {
+      for (const context of [second, personContext]) {
+        expect((await annotations.create(note.shortId, input, context)).ok).toBeFalse();
+        expect((await annotations.list(note.shortId, { author: "me" }, context)).ok).toBeFalse();
+        expect((await annotations.mutate(note.shortId, id, { kind: "edit", body: "Without access" }, context)).ok).toBeFalse();
+      }
+    } finally {
+      await setAccess("write");
+    }
   });
   test("concurrent accepts apply once; retries and exact-range undo preserve unrelated text", async () => {
     const note = await noteFixture();

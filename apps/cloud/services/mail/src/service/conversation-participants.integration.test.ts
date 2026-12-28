@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { unwrap } from "@k2b/stdlib";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
@@ -243,6 +244,38 @@ suite("Mail conversation participants", () => {
       undefined,
       { name: "Rita Reader", mine: false },
     ]);
+  });
+
+  test("a message that a person's own program sent is theirs in the browser and with a key, and only for them", async () => {
+    const account = unwrap(await serviceAccounts.createUserDelegated({ name: "Backup script", delegatedUserId: owner.id }));
+    const conversationId = await createConversation("Own program", 7);
+    await addMessage(conversationId, { email: "team@example.test" }, { kind: "service_account", id: account.id });
+    await addMessage(conversationId, { email: "team@example.test" }, { kind: "user", id: owner.id });
+    const key: MailRequestContext = {
+      actor: {
+        kind: "service_account",
+        serviceAccount: account,
+        delegatedUser: owner,
+        scopes: [],
+        unscoped: true,
+        credentialId: account.id,
+      },
+      accessSubject: { type: "user", userId: owner.id },
+      requestId: contextFor(owner).requestId,
+    };
+    const writers = async (context: MailRequestContext) =>
+      unwrap(await listConversationMessageDetails({ context, mailboxId, conversationId })).map((message) => message.writer);
+    for (const context of [contextFor(owner), key])
+      expect(await writers(context)).toEqual([
+        { name: "Backup script", mine: true },
+        { name: "Lea Brandt", mine: true },
+      ]);
+    await sql`INSERT INTO mail.conversation_assignees (conversation_id, user_id) VALUES (${conversationId}::uuid, ${reader.id}::uuid)`;
+    try {
+      expect(await writers(contextFor(reader))).toEqual([undefined, { name: "Lea Brandt", mine: false }]);
+    } finally {
+      await sql`DELETE FROM mail.conversation_assignees WHERE conversation_id = ${conversationId}::uuid`;
+    }
   });
 
   test("names team members and agents by the command that sent their reply, and an imported reply by its address", async () => {

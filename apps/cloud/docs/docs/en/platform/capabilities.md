@@ -5,7 +5,7 @@ section: Platform services
 order: 555
 description: Publish a small, versioned RPC surface for cross-app calls, agents, CLI, and MCP.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # App capabilities
@@ -954,7 +954,7 @@ guarantees that one `Idempotency-Key` produces at most one effect.
 The caller sends a stable `Idempotency-Key` header with every
 `idempotency: "required"` Action, and reuses the exact same key and input to
 retry it. Before forwarding, the dispatcher claims
-(app, capability, acting principal, key) together with a hash of the canonical
+(app, capability, owner, key) together with a hash of the canonical
 input, and resolves that claim once the outcome is known:
 
 | Situation | Result |
@@ -965,6 +965,13 @@ input, and resolves that claim once the outcome is known:
 | A concurrent attempt is still running | `409 IDEMPOTENCY_IN_PROGRESS` |
 | An earlier attempt lost its answer | `409 IDEMPOTENCY_UNCERTAIN` |
 
+The owner is whoever's rights apply. A person in the browser, their personal API
+keys and their OAuth sign-ins are one owner. So a request that began in the browser
+and is repeated with a key runs once, also when both arrive at the same moment or
+when the first key has ended. An account with rights of its own is an owner of its
+own, also when it belongs to a person. An application that calls for itself is one
+too.
+
 A failure that proves nothing happened — a `4xx` from the app, or a dispatcher
 rejection before forwarding — releases the key, so a corrected retry runs
 normally. A timeout, transport failure, or unusable response freezes the key as
@@ -974,10 +981,20 @@ the caller must read the current state with a Query before deciding.
 Stored responses larger than 256 KiB are not retained; replaying one returns
 `IDEMPOTENCY_UNCERTAIN` with a "result not retained" message. A caller gets the
 same answer when the first call came with a stronger credential of the same
-principal, for example a full API key, and the retry with an older key that has
-only the scope `write`. Cloud does not run the call again. Claims expire 24
+owner, for example the browser or a full API key, and the retry with an OAuth
+sign-in or an older key that has only the scope `write`. Cloud does not run the
+call again. Claims expire 24
 hours after they are created, pruned by the same maintenance that prunes
 execution history. Reuse a key only to retry the same call.
+
+An upload that an Action reserves stays with the sign-in that reserved it. Another
+sign-in of the same person gets the stored result, but cannot use its upload
+address.
+
+In versions before this one, the browser and the API keys of a person had claims of
+their own. In the first 24 hours after the update, such a claim still counts for the
+person. If the browser and a key both ran the same key before the update, a repeated
+request gets `IDEMPOTENCY_CONFLICT`, runs nothing and returns neither result.
 
 ### Describe an Action before it runs
 

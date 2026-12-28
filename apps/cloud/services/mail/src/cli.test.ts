@@ -4755,6 +4755,7 @@ test("draft lease commands expose the complete advisory lease lifecycle", async 
   const requests: Array<{ method: string; body: unknown }> = [];
   const lease = {
     holder: { kind: "user", id: USER_ID, displayName: "Mail User", avatarHash: null },
+    own: true,
     acquiredAt: "2026-07-12T00:00:00.000Z",
     expiresAt: "2026-07-12T00:00:30.000Z",
   };
@@ -4866,6 +4867,7 @@ test("draft recovery restore owns and releases a lease around the mutation", asy
     if (request.method === "POST" && url.pathname === leasePath) {
       return api({
         holder: { kind: "user", id: USER_ID, displayName: "Mail User", avatarHash: null },
+        own: true,
         acquiredAt: "2026-07-12T00:00:00.000Z",
         expiresAt: "2026-07-12T00:00:30.000Z",
         token: UPLOAD_ID,

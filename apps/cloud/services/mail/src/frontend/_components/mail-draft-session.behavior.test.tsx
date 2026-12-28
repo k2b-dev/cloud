@@ -163,6 +163,7 @@ class FakeWebSocket {
 
 const lease: DraftLease = {
   holder: { kind: "user", id: "Usr001", displayName: "Ada Example", avatarHash: null },
+  own: true,
   acquiredAt: now,
   expiresAt: "2026-10-04T10:00:30.000Z",
 };
@@ -1705,7 +1706,7 @@ describe("Mail draft session", () => {
       await advance(1_000);
       expect(state.session.status()).not.toBe("readonly");
       stored = { ...stored, body: "Grace's saved text", revision: 4 };
-      heldLease = { ...lease, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
+      heldLease = { ...lease, own: false, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
       acquireAnswer = () => Response.json({ code: "DRAFT_LEASE_HELD" }, { status: 409 });
       offline = false;
       window.dispatchEvent(new Event("online"));
@@ -1842,7 +1843,7 @@ describe("Mail draft session", () => {
     test("an idle saved reader reports an occupied draft without claiming unsaved input was taken over", async () => {
       const state = await mountSession();
       await advance(40_000);
-      heldLease = { ...lease, holder: { ...lease.holder, id: "Usr002" } };
+      heldLease = { ...lease, own: false, holder: { ...lease.holder, id: "Usr002" } };
       await state.session.resumeCurrentLease();
       expect(state.session.leaseConflict()?.reason).toBe("occupied");
       expect(state.session.revisionConflict()).toBe(false);
@@ -2435,7 +2436,7 @@ describe("Mail draft session", () => {
         mailDraftJournalKey(MAILBOX_ID, DRAFT_ID),
         JSON.stringify({ revision: 3, content: content("Other tab's pending text", "ada@example.test") }),
       );
-      heldLease = { ...lease, holder: { ...lease.holder, id: holderId } };
+      heldLease = { ...lease, own: holderId === "Usr001", holder: { ...lease.holder, id: holderId } };
       const state = await mountSession(undefined, false);
       expect(state.current().body).toBe(stored.body);
       expect(state.session.lease()).toBeNull();
@@ -2511,7 +2512,7 @@ describe("Mail draft session", () => {
     });
 
     test("another person's lock ends the opening and keeps what was typed until then", async () => {
-      heldLease = { ...lease, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
+      heldLease = { ...lease, own: false, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
       const state = await mountSession(undefined, false);
       expect({ opening: state.session.opening(), status: state.session.status() }).toEqual({ opening: false, status: "readonly" });
     });
@@ -2621,16 +2622,29 @@ describe("Mail draft session", () => {
     });
 
     test("another person holding the lease opens the occupied dialog immediately", async () => {
-      heldLease = { ...lease, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
+      heldLease = { ...lease, own: false, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
       acquireAnswer = () => Response.json({ code: "DRAFT_LEASE_HELD" }, { status: 409 });
       const state = await mountSession();
       expect(state.session.leaseConflict()).toEqual({ lease: heldLease, reason: "occupied" });
       expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
       const { mailDraftCollaborationCopy } = await import("./MailDraftCollaborationDialog");
-      expect(mailDraftCollaborationCopy(state.session.leaseConflict()!, lease.holder, "en")).toMatchObject({
+      expect(mailDraftCollaborationCopy(state.session.leaseConflict()!, "en")).toMatchObject({
         title: "Grace Example is editing this draft",
         takeoverLabel: "Take over",
       });
+    });
+
+    test("a draft that the person's own program holds opens and stays editable, also after a takeover and a pause", async () => {
+      const program = { kind: "service_account" as const, id: "Svc001", displayName: "Backup script", avatarHash: null };
+      heldLease = { ...lease, holder: program };
+      acquireAnswer = () => Response.json({ ...lease, holder: program, token: "shared-token" });
+      const state = await mountSession(stored, false);
+      expect(await state.session.ensureDraft()).toBeTruthy();
+      expect(state.session.leaseConflict()).toBeNull();
+      expect((await state.session.acquireLease(state.session.draft()!, true))?.token).toBe("shared-token");
+      await advance(12_000);
+      await state.session.resumeCurrentLease();
+      healthy(state);
     });
 
     test("a same-person tab never opens an occupied dialog", async () => {
@@ -2643,7 +2657,7 @@ describe("Mail draft session", () => {
     });
 
     test("Take over grants the other person's occupied lease with one request", async () => {
-      heldLease = { ...lease, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
+      heldLease = { ...lease, own: false, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
       acquireAnswer = (body) =>
         (body as { takeover?: boolean }).takeover
           ? Response.json({ ...lease, token: "takeover-token" })
@@ -2663,13 +2677,13 @@ describe("Mail draft session", () => {
 
     test("a heartbeat followed by Grace's live lease opens the lost dialog without grace", async () => {
       const state = await mountSession();
-      heldLease = { ...lease, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
+      heldLease = { ...lease, own: false, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
       acquireAnswer = () => Response.json({ code: "DRAFT_LEASE_HELD" }, { status: 409 });
       heartbeatAnswers.push(Response.json({ code: "DRAFT_LEASE_NOT_OWNED" }, { status: 409 }));
       await advance(10_000);
       expect(state.session.leaseConflict()).toEqual({ lease: heldLease, reason: "lost" });
       const { mailDraftCollaborationCopy } = await import("./MailDraftCollaborationDialog");
-      expect(mailDraftCollaborationCopy(state.session.leaseConflict()!, lease.holder, "en").takeoverLabel).toBe("Take over");
+      expect(mailDraftCollaborationCopy(state.session.leaseConflict()!, "en").takeoverLabel).toBe("Take over");
     });
 
     test("another device of the same person resumes without takeover or a dialog", async () => {
