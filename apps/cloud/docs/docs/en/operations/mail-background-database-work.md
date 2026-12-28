@@ -62,11 +62,12 @@ A folder gets a `mail:sync-folder` job of its own in these cases:
 
 A Mail process checks up to 16 mailboxes at once, but it works on at most four
 folders at the same time. The checks and the folder jobs share these four places
-in the order in which they ask. A check goes to the front of that line when it
-had to wait for its mailbox. A check that finds no free place gives the mailbox
-back before it waits, so a send, a move or other work can use the mailbox
-meanwhile. A folder job or check that has a place and finds its mailbox in use
-leaves the place at once.
+in the order in which they ask. A check that finds no free place gives the
+mailbox back before it waits, so a send, a move or other work can use the mailbox
+meanwhile. A check that had to wait for its mailbox before goes ahead of the
+others in that line, and its mailbox stays reserved for it until it has a place.
+A folder job or check that has a place and finds its mailbox in use leaves the
+place at once.
 
 If more than 16 mailboxes are due, each check does only the Inbox at first. The
 other folders follow when every Inbox has had its turn.

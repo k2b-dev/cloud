@@ -45,20 +45,17 @@ describe("places for folders", () => {
     expect(order).toEqual(["first", "second"]);
   });
 
-  test("one that asks for the front of the line gets the next place", async () => {
+  test("those that ask for the front of the line get the next places, in the order in which they came", async () => {
     takeAll();
     const order: string[] = [];
-    const waiting = [false, true].map(async (first) => {
-      const place = await waitForFolderPlace(quiet, first);
-      order.push(first ? "front" : "back");
-      return place;
+    const waiting = ["back", "front 1", "front 2", "front 3"].map(async (name) => {
+      const place = await waitForFolderPlace(quiet, name !== "back");
+      order.push(name);
+      place.leave();
     });
-    held[0]!.leave();
-    const front = await waiting[1]!;
-    expect(order).toEqual(["front"]);
-    front.leave();
-    held.push(await waiting[0]!);
-    expect(order).toEqual(["front", "back"]);
+    held.pop()!.leave();
+    await Promise.all(waiting);
+    expect(order).toEqual(["front 1", "front 2", "front 3", "back"]);
   });
 
   test("checks for other folders wait for the Inbox checks that started before, and only for those", async () => {

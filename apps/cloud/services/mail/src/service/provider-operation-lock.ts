@@ -436,6 +436,24 @@ export const stepOutOfProviderLeaseLine = async (resource: string, waiter: strin
   await redis.send("EVAL", [stepOutOfLeaseLineScript, "1", leaseLineKeys(resource)[1], waiter]).catch(() => undefined);
 };
 
+// KEYS: presence. ARGV: waiter, for how long.
+const keepTurnScript = `
+  local time = redis.call("TIME")
+  local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
+  redis.call("ZADD", KEYS[1], "XX", now + tonumber(ARGV[2]), ARGV[1])
+`;
+
+/**
+ * Keeps a waiter's turn while it waits for something else first, for as long as a woken folder job
+ * keeps its turn until it starts. A longer wait calls this again in time; if its process stops, the
+ * turn goes to the others after that time. The waiter's next try for the lease ends this.
+ */
+export const keepProviderLeaseTurn = async (resource: string, waiter: string): Promise<void> => {
+  await redis
+    .send("EVAL", [keepTurnScript, "1", leaseLineKeys(resource)[1], waiter, String(LEASE_WOKEN_PRESENCE_MS)])
+    .catch(() => undefined);
+};
+
 /**
  * Gives a folder check the place of the folder it does next: a job of that folder would wait in line
  * since the folder became due. `since` is Valkey's time in milliseconds.

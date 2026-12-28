@@ -1115,7 +1115,22 @@ suite("mail folder checks", () => {
         expect((await askInBackground(mailbox)).lock).toBeNull();
         await providerLeases.releaseProviderLease(command);
         await waitFor(() => waiting.mock.calls.length === 1, "the check to wait for a place");
+        // Ten minutes without a place: the line of a mailbox runs on Valkey's clock, so its times move
+        // back instead. The check says every 30 seconds that it is still there.
+        const present = `mail:provider-lease-line:{${mailbox.resourceId}}:present`;
+        for (let passed = 0; passed < 600; passed += 30) {
+          await redis.send("ZINCRBY", [present, "-30000", `check-folders:${mailbox.resourceId}`]);
+          expect(await providerLeases.providerLeaseWaiterCount(mailbox.resourceId, "check-folders:")).toBe(1);
+          await waiting.mock.calls[0]![0]();
+        }
         expect((await askInBackground(mailbox)).lock).toBeNull();
+        const nextCommand = await providerLeases.acquireProviderLease({
+          resource: mailbox.resourceId,
+          waiter: "command:next",
+          priority: "command",
+          ttlMs: 60_000,
+        });
+        expect(nextCommand.lock).toBeNull();
         expect(server.checked(mailbox)).toEqual([]);
         taken.pop()!.leave();
         expect((await run).next).toBeNull();
@@ -1124,6 +1139,23 @@ suite("mail folder checks", () => {
         waiting.mockRestore();
       }
       expect(server.checked(mailbox)).toEqual(["INBOX", "Folder-1"]);
+    });
+
+    test("a mailbox kept for a check whose process stopped is free again after two minutes", async () => {
+      const mailbox = await server.connect("reserved-lost", { folders: 1 });
+      const waiter = `check-folders:${mailbox.resourceId}`;
+      const command = await holdLease(mailbox);
+      const asked = { resource: mailbox.resourceId, waiter, priority: "sync", ttlMs: 60_000, recordTurn: false } as const;
+      expect((await providerLeases.acquireProviderLease(asked)).lock).toBeNull();
+      await providerLeases.releaseProviderLease(command);
+      await providerLeases.keepProviderLeaseTurn(mailbox.resourceId, waiter);
+      const present = `mail:provider-lease-line:{${mailbox.resourceId}}:present`;
+      await redis.send("ZINCRBY", [present, "-110000", waiter]);
+      expect((await askInBackground(mailbox)).lock).toBeNull();
+      await redis.send("ZINCRBY", [present, "-10001", waiter]);
+      const { lock } = await askInBackground(mailbox);
+      expect(lock).not.toBeNull();
+      await providerLeases.releaseProviderLease(lock!);
     });
 
     test("one action after the other gets the mailbox at once while a check waits for a place", async () => {

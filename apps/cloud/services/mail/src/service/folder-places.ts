@@ -5,10 +5,10 @@ import { MAIL_PROVIDER_JOB_CONCURRENCY } from "./provider-operation-lock";
 // they keep as many database connections busy as folder jobs alone would.
 //
 // Places go to whoever asked first, and each is held for one folder at most. Only a check that waited
-// for its mailbox while other work had it goes in front of the line, because the mailbox is kept free
-// for it for only about two seconds. Before it does so again, other work has had the mailbox for a
-// turn, so everyone in the line gets a place after a bounded number of turns. Two rules keep a wait
-// for a place from becoming a wait for something else:
+// for its mailbox while other work had it goes in front of the line, behind the others that did,
+// because its mailbox stays free for it until the place comes. Before it does so again, other work has
+// had the mailbox for a turn, so everyone in the line gets a place after a bounded number of turns.
+// Two rules keep a wait for a place from becoming a wait for something else:
 //
 // - Nobody waits for a place while holding a mailbox's provider lease. A folder job takes its place
 //   before it asks for the lease; a check that finds none free gives the lease back and then waits.
@@ -23,6 +23,7 @@ export type FolderPlace = {
 };
 
 let free = MAIL_PROVIDER_JOB_CONCURRENCY;
+const front: Array<() => void> = [];
 const line: Array<() => void> = [];
 
 const placeTaken = (): FolderPlace => {
@@ -31,7 +32,7 @@ const placeTaken = (): FolderPlace => {
     leave: () => {
       if (!held) return;
       held = false;
-      const next = line.shift();
+      const next = front.shift() ?? line.shift();
       if (next) next();
       else free += 1;
     },
@@ -46,7 +47,7 @@ export const tryFolderPlace = (): FolderPlace | null => {
 };
 
 /**
- * Waits in line for a place, or in front of the line with `first`. `heartbeat` keeps the waiting
+ * Waits in line for a place, with `first` before all who wait without it. `heartbeat` keeps the waiting
  * job's delivery alive.
  */
 export const waitForFolderPlace = async (heartbeat: () => Promise<void>, first = false): Promise<FolderPlace> => {
@@ -56,7 +57,7 @@ export const waitForFolderPlace = async (heartbeat: () => Promise<void>, first =
   // runtime-timer: heartbeat of a job already in flight; quiesce drains that job, so it must keep running.
   const beat = setInterval(() => void heartbeat().catch(() => undefined), HEARTBEAT_MS);
   try {
-    await new Promise<void>((resolve) => (first ? line.unshift(resolve) : line.push(resolve)));
+    await new Promise<void>((resolve) => (first ? front : line).push(resolve));
   } finally {
     clearInterval(beat);
   }

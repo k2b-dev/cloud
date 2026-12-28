@@ -100,6 +100,7 @@ import { providerMessageLookupQuery } from "./provider-message-lookup";
 import {
   acquireProviderLease,
   FOLDER_CHECK_WAITER_PREFIX,
+  keepProviderLeaseTurn,
   leaveProviderLeaseLine,
   MAIL_PROVIDER_JOB_CONCURRENCY,
   mailProviderOperationMutex,
@@ -3630,8 +3631,8 @@ export const runFolderCheckJob = async (
         continue;
       }
       turnEndsAt ??= performance.now() + FOLDER_CHECK_TURN_MS;
-      // A check that waited for its mailbox and still needs a place keeps its turn: a command that asks
-      // again at once would otherwise take the mailbox each time.
+      // A check that waited for its mailbox and still needs a place keeps its turn until the place
+      // comes: a command that asks again at once would otherwise take the mailbox each time.
       const reserved = heldSince !== null;
 
       const lease = holdSyncLease(turn.lock, askedAt, () => ctx.heartbeat());
@@ -3686,8 +3687,14 @@ export const runFolderCheckJob = async (
         const next = ended === "again" || (ended === "place" && reserved);
         await releaseProviderLease(turn.lock, next ? { waiter, priority: "sync" } : undefined);
       }
-      if (ended === "place") place = await waitForFolderPlace(() => ctx.heartbeat(), reserved);
-      else if (ended !== "again") return await end({ delayMs: probing ? FOLDER_CHECK_PROBE_DELAY_MS : 0 });
+      if (ended === "place") {
+        if (reserved) await keepProviderLeaseTurn(resource, waiter);
+        const beat = async (): Promise<void> => {
+          await ctx.heartbeat();
+          if (reserved) await keepProviderLeaseTurn(resource, waiter);
+        };
+        place = await waitForFolderPlace(beat, reserved);
+      } else if (ended !== "again") return await end({ delayMs: probing ? FOLDER_CHECK_PROBE_DELAY_MS : 0 });
     }
   } finally {
     inboxDone?.();
