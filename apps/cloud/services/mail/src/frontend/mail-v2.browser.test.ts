@@ -778,7 +778,7 @@ describe("Mail on the v2", () => {
       // the seconds tick in place: the button keeps the focus
       expect(await undo.evaluate((button) => button === document.activeElement)).toBe(true);
       await undo.click();
-      await page.getByText("Senden rückgängig gemacht.").waitFor({ state: "visible" });
+      await page.locator("[data-k2b-toast-container]").getByText("Senden rückgängig gemacht.").waitFor({ state: "visible" });
       expect(cancelled).toEqual([{ disposition: "draft" }]);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
@@ -908,7 +908,7 @@ describe("Mail on the v2", () => {
       await field.press("Enter");
       const retry = page.getByRole("button", { name: "Erneut versuchen" });
       await retry.waitFor({ timeout: 5000 });
-      await page.getByText("Die Postfachansicht konnte nicht geöffnet werden.").waitFor();
+      await page.locator("[data-k2b-toast-container]").getByText("Die Postfachansicht konnte nicht geöffnet werden.").waitFor();
       await row(page, "Holzwerk Brandt").waitFor({ state: "visible" });
       expect(new URL(page.url()).searchParams.has("q")).toBe(false);
       await retry.click();
@@ -1169,7 +1169,10 @@ describe("Mail on the v2", () => {
       await subject.fill("Liefertermin");
       const code = page.locator('[data-k2-part="Nav"] a[href="/app/mail/Box001/code"]');
       await code.click({ timeout: 5000 });
-      await page.getByText("Speichere oder schließe den Entwurf vor dem Seitenwechsel.").waitFor({ timeout: 5000 });
+      await page
+        .locator("[data-k2b-toast-container]")
+        .getByText("Speichere oder schließe den Entwurf vor dem Seitenwechsel.")
+        .waitFor({ timeout: 5000 });
       expect(new URL(page.url()).pathname).toBe(MAIL_V2_PATH);
       expect(await subject.inputValue()).toBe("Liefertermin");
       save.resolve();

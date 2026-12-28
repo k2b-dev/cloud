@@ -1056,7 +1056,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.keyboard.press("Enter");
     await page.getByRole("menuitemradio", { name: "Rectangle", exact: true }).waitFor();
     for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowDown");
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Star");
+    await page.locator('[role="menuitemradio"]:focus', { hasText: "Star" }).waitFor();
     await page.keyboard.press("Enter");
     await page.getByRole("menuitemradio").first().waitFor({ state: "detached" });
     expect(await tool.textContent()).toContain("Star, chosen");

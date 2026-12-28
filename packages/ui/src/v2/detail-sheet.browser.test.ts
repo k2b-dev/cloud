@@ -175,13 +175,13 @@ test("at 390 a popover in a dialog from the sheet closes first, then the dialog,
     await settled(page);
     expect(await page.getByLabel("Ton").count()).toBe(0);
     expect(await page.getByLabel("Name").inputValue()).toBe("Rampe 2");
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Farbe");
+    await page.getByRole("button", { name: "Farbe", exact: true }).and(page.locator(":focus")).waitFor();
 
     await page.keyboard.press("Escape");
     await settled(page);
     expect(await page.getByLabel("Name").count()).toBe(0);
     expect((await read(page)).open).toBe(true);
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Umbenennen");
+    await page.getByRole("button", { name: "Umbenennen", exact: true }).and(page.locator(":focus")).waitFor();
 
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.querySelector(".k2-pane[data-detail]"));

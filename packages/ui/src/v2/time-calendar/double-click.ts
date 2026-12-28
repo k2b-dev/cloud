@@ -26,6 +26,10 @@ export const watchDoubleClicks = (
     // Both presses mean free time. The first on an event opened its card.
     last = { at, count: event.detail, times: event.detail === 2 && !last?.times ? undefined : times };
   };
+  // Pulled away and back again it is still a pull, which draws something or was put back.
+  const pulled = (event: MouseEvent) => {
+    if (last?.times && event.buttons & 1 && !isNear(event)) last = { ...last, times: undefined };
+  };
   const finish = () => {
     cancel();
     const times = last?.times;
@@ -42,11 +46,13 @@ export const watchDoubleClicks = (
     if (times) open(times);
   };
   area.addEventListener("mousedown", down);
+  document.addEventListener("mousemove", pulled, { passive: true });
   document.addEventListener("mouseup", up);
   area.addEventListener("dblclick", double);
   return () => {
     cancel();
     area.removeEventListener("mousedown", down);
+    document.removeEventListener("mousemove", pulled);
     document.removeEventListener("mouseup", up);
     area.removeEventListener("dblclick", double);
   };

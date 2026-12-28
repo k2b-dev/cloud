@@ -129,7 +129,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
       return;
     }
     if (editing.open()) return;
-    if (editing.keys(event)) return done();
+    if (editing.keys(event, clicks)) return done();
     if (event.ctrlKey || event.metaKey || event.altKey || !(event.target instanceof HTMLElement)) return;
     if (inBand(event, event.target) || inHours(event, event.target)) return done();
     if (event.key === "Enter" && pressEntry(event)) return;

@@ -137,12 +137,12 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       ]);
       await page.keyboard.press("ArrowLeft");
       await openMenus(page, 1);
-      expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Später anzeigen");
+      await page.locator('[role^="menuitem"]:focus', { hasText: "Später anzeigen" }).waitFor();
       // A time chosen with the keys snoozes the conversation until then, through the same call as v1's form.
       await page.keyboard.press("ArrowRight");
       await openMenus(page, 2);
       await page.keyboard.press("ArrowDown");
-      expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Morgen, 8:00");
+      await page.locator('[role^="menuitem"]:focus', { hasText: "Morgen, 8:00" }).waitFor();
       await page.keyboard.press("Enter");
       await openMenus(page, 0);
       await calls(sent, 1);

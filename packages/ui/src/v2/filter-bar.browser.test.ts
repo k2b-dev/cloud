@@ -809,7 +809,7 @@ test("a view that fails to update says so and offers to try again", async () => 
     });
     await page.getByRole("button", { name: "Ansicht" }).click();
     await page.getByRole("menuitem", { name: /„Teure Möbel“ aktualisieren/ }).click();
-    await page.getByText("Ansicht nicht gespeichert").waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Ansicht nicht gespeichert").waitFor();
     await page.evaluate(() => {
       window.__failStore = false;
     });
@@ -845,10 +845,9 @@ test("lookup: Arrow up from the second entry goes to the first, and from the fir
     await page.getByRole("option", { name: /Haus Bergmann/ }).waitFor();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
-    const focused = () => page.evaluate(() => document.activeElement?.textContent ?? "");
-    expect(await focused()).toContain("Haus Bergmann");
+    await page.locator('[role="option"]:focus', { hasText: "Haus Bergmann" }).waitFor();
     await page.keyboard.press("ArrowUp");
-    expect(await focused()).toContain("Nachlass Kessler");
+    await page.locator('[role="option"]:focus', { hasText: "Nachlass Kessler" }).waitFor();
     await page.keyboard.press("ArrowUp");
     expect(await page.evaluate(() => document.activeElement?.getAttribute("type"))).toBe("search");
   });

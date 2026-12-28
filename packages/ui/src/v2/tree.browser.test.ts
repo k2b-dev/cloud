@@ -145,7 +145,7 @@ test("nav tree: 'Weitere laden' pages a level of 10 000 and hands the focus to t
     expect(await more.textContent()).toContain("Weitere 9.950 laden");
     await more.focus();
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.activeElement?.textContent?.includes("IMG_00051") === true);
+    await place(page, "IMG_00051.jpg").and(page.locator(":focus")).waitFor();
     expect(await more.textContent()).toContain("Weitere 9.900 laden");
   });
 });
@@ -274,7 +274,7 @@ test("table tree: branch failures retry and paged levels load automatically", as
     expect(await more.getAttribute("aria-busy")).toBe("true");
     expect(await more.locator(".k2-skel").count()).toBe(3);
     await page.evaluate(() => window.__releaseMore?.());
-    await page.waitForFunction(() => document.activeElement?.textContent?.includes("IMG_00051") === true);
+    await rowFocused(page, "IMG_00051.jpg");
     expect(await grid(page).locator('tr[aria-level="2"]').count()).toBeLessThanOrEqual(34);
   });
 });
@@ -350,7 +350,7 @@ test("table tree: a slow 'Weitere laden' keeps the focus on a row: where the per
     await grid(page).locator("tr[data-more]").focus();
     await page.keyboard.press("Enter");
     await page.evaluate(() => window.__releaseMore?.());
-    await page.waitForFunction(() => document.activeElement?.textContent?.includes("IMG_00101") === true);
+    await rowFocused(page, "IMG_00101.jpg");
   });
 });
 
@@ -530,7 +530,7 @@ test("a failed 'Weitere laden' says so on its row and tries again on Enter (tabl
     expect(room.rows).toBe(3);
     expect(room.state).toEqual(room.row);
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.activeElement?.textContent?.includes("IMG_00051") === true);
+    await rowFocused(page, "IMG_00051.jpg");
 
     await page.evaluate(() => {
       window.__failMore = true;
