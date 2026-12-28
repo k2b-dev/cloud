@@ -35,6 +35,14 @@ export const placeAt = (pages: readonly Size[], view: PagesView, scroll: Scroll)
   return { page, x: (scroll.left - box.left) / box.width, y: y < 0 ? y : y / box.height };
 };
 
+/** The pages without the room around them: their size, and where `place` is in them. */
+export const partAt = (pages: readonly Size[], gap: number, place: PagePlace): Size & Scroll => {
+  const { boxes, across, down } = layout(pages, { width: 0, height: 0, inset: 0, gap });
+  const box = boxes[Math.min(place.page, pages.length - 1)] ?? { left: 0, top: 0, width: 0, height: 0 };
+  const top = box.top + (place.y < 0 ? place.y : place.y * box.height);
+  return { width: across, height: down, left: box.left + place.x * box.width, top };
+};
+
 /** The scroll position that shows `place` in these pages, and the pages in view there. A page past the end is the last one. */
 export const viewAt = (pages: readonly Size[], view: PagesView, place: PagePlace): Scroll & { shown: number[] } => {
   const { boxes, across, down } = layout(pages, view);

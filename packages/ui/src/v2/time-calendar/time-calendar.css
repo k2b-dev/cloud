@@ -1674,7 +1674,10 @@
   }
 }
 
-/* ---- Creating: where something new will stand, and the window for it ---- */
+/* ---- Moving, pulling and creating: where something lands, what hangs at the pointer, and the window for a new one ---- */
+.k2-ui .k2-tcal-entry[data-carried="move"] {
+  opacity: 0.35;
+}
 /* A new one that the application has not given yet. Only a slow answer shows it, so that a quick one does not flicker. */
 .k2-ui .k2-tcal-entry[data-saving] {
   cursor: progress;
@@ -1688,6 +1691,9 @@
   to {
     outline-color: var(--tcal-dot);
   }
+}
+.k2-ui .k2-tcal-entry[data-carried="size"] {
+  visibility: hidden;
 }
 .k2-ui .k2-tcal-mark {
   position: absolute;
@@ -1731,6 +1737,129 @@
     0 0 0 1px var(--k2-surface),
     var(--k2-float);
 }
+/* Above everything on the page, so that no edge cuts it off. */
+.k2-ui .k2-tcal-float {
+  position: fixed;
+  inset: 0 auto auto 0;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  overflow: hidden;
+  pointer-events: none;
+  will-change: transform;
+}
+.k2-ui .k2-tcal-ghost[data-card] {
+  min-width: 92px;
+  max-width: 250px;
+  padding: 5px 10px 6px 9px;
+  border-radius: 7px;
+  background: var(--tcal-fill);
+  box-shadow: var(--k2-float);
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--tcal-ink);
+}
+.k2-ui .k2-tcal-ghost[data-card] > * {
+  display: block;
+  white-space: nowrap;
+}
+.k2-ui .k2-tcal-ghost[data-card] > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-ghost[data-look="block"] {
+  position: fixed;
+  box-shadow: var(--k2-float);
+}
+.k2-ui .k2-tcal-note {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: #1b1e24;
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+  color: #fff;
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-tcal-note,
+  .k2-ui:is(.dark, [data-theme="dark"]) .k2-tcal-note {
+    background: var(--k2-text);
+    color: var(--k2-surface);
+  }
+}
+
+/* The ends of an entry that can be pulled, and the only parts of it that a press begins at. */
+.k2-ui .k2-tcal-entry > .k2-tcal-grip {
+  pointer-events: auto;
+}
+.k2-ui .k2-tcal-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: ew-resize;
+}
+.k2-ui .k2-tcal-grip[data-grip="start"] {
+  left: 0;
+}
+.k2-ui .k2-tcal-grip[data-grip="end"] {
+  right: 0;
+}
+.k2-ui .k2-tcal-grip::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 3px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--tcal-ink);
+  opacity: 0;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip {
+  /* Together at most a third of the height, so that taking hold of an entry moves it. Below 30 px there is only the end.
+     Whole px, and one less than the share: an entry lies between them, and the browser counts a px that is only touched. */
+  --tcal-start: clamp(0px, calc((100% - 29.99px) * 999), min(7px, round(down, calc(100% / 6 - 1px), 1px)));
+  inset: 0 0 auto;
+  overflow: hidden;
+  width: auto;
+  height: var(--tcal-start);
+  cursor: ns-resize;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip[data-grip="end"] {
+  inset: auto 0 0;
+  /* The lowest entries have no end to pull either, because nobody could hit it. */
+  height: max(
+    var(--tcal-start),
+    clamp(0px, calc((29.99px - 100%) * 999), clamp(0px, calc((100% - 14.99px) * 999), min(7px, round(down, calc(100% / 3 - 1px), 1px))))
+  );
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip::after {
+  /* The lowest grip still shows its whole mark. */
+  --tcal-in: min(2px, calc(100% - 3px));
+  inset: var(--tcal-in) auto auto 50%;
+  width: 22px;
+  height: 3px;
+  margin-left: -11px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip[data-grip="end"]::after {
+  inset: auto auto var(--tcal-in) 50%;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-entry:hover > .k2-tcal-grip::after {
+    opacity: 0.5;
+  }
+  .k2-ui .k2-tcal-entry > .k2-tcal-grip:hover::after {
+    opacity: 0.95;
+  }
+}
+/* Who works with the keyboard sees them at the focus. */
+.k2-ui .k2-tcal:not([data-pointer]) .k2-tcal-entry[data-look="bar"]:focus-visible > .k2-tcal-grip::after {
+  opacity: 0.5;
+}
+
 .k2-ui .k2-tcal .k2-tcal-plus {
   position: absolute;
   z-index: 3;

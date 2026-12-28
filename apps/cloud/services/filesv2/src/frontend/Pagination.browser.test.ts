@@ -70,7 +70,7 @@ for (const width of [1440, 390])
       expect(retryDuring?.y).toBe(retryBefore?.y);
       gates[1]!.release.resolve();
       await tab.waitForFunction(() => document.querySelectorAll(".filesv2-list__row:not(.filesv2-list__row--virtual)").length === 6);
-      await tab.waitForFunction(() => document.activeElement?.textContent?.includes("Fotoliste.csv"));
+      await tab.locator(".filesv2-list__row:focus", { hasText: "Fotoliste.csv" }).waitFor();
       expect(await tab.locator(":focus-visible").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("solid");
       expect(await tab.evaluate(() => history.length)).toBe(initialHistoryLength);
       expect(await more.count()).toBe(0);
