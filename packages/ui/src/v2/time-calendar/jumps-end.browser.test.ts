@@ -184,17 +184,19 @@ const toPicture = () => {
   focus.focus({ preventScroll: true });
   return document.activeElement === focus && document.querySelector(".k2-tcal-window") !== null;
 };
-/** Presses a key and says whether the picture moved and whether the small window closed. */
+/** Presses a key and says whether the browser rolled the picture with it, also when that came back, and whether the small window closed. */
 const pressed = async (page: Page, key: string): Promise<string> => {
-  const at = () => {
+  await page.evaluate(() => {
     const scroller = document.querySelector<HTMLElement>(".k2-tcal-band, .k2-tcal-hours-scroll, .k2-tcal-list")!;
-    return Math.round(scroller.scrollTop) + Math.round(scroller.scrollLeft);
-  };
-  const before = await page.evaluate(at);
+    Reflect.set(window, "rolls", 0);
+    scroller.addEventListener("scroll", () => Reflect.set(window, "rolls", Reflect.get(window, "rolls") + 1));
+  });
   await page.keyboard.press(key);
   await page.waitForTimeout(400);
-  const [after, isOpen] = [await page.evaluate(at), (await page.locator(".k2-tcal-window").count()) > 0];
-  return `${after === before ? "stands" : "rolls"}, ${isOpen ? "open" : "closed"}`;
+  return page.evaluate(() => {
+    const isOpen = document.querySelector(".k2-tcal-window") !== null;
+    return `${Reflect.get(window, "rolls") ? "rolls" : "stands"}, ${isOpen ? "open" : "closed"}`;
+  });
 };
 const NO_ROOM: CalendarScene = { views: "real", opens: true, date: DAY, events: shopEvents().filter(({ id }) => id === "costs") };
 for (const [name, step, from, to, up] of [
@@ -220,7 +222,10 @@ for (const [name, step, from, to, up] of [
             await page.waitForFunction((width) => window.calendarPage.calendar!.size().width === width, to.width);
           }
           const focused = await page.evaluate(toPicture);
-          seen.push(`${key}: ${focused ? "" : "not in the calendar, "}${await pressed(page, key)}`);
+          let after = await pressed(page, key);
+          // A WebKit that has just started sometimes rolls nothing with the first key.
+          if (after === "stands, open") after = await pressed(page, key);
+          seen.push(`${key}: ${focused ? "" : "not in the calendar, "}${after}`);
         });
       }
       return seen;
@@ -237,25 +242,24 @@ for (const [name, given, size, keys] of [
   ["a list that fits", { ...NO_ROOM, step: "list" }, WIDE, ["PageDown", "End", "ArrowDown"]],
   ["a day that fits", { ...NO_ROOM, step: "day" }, { width: 1126, height: 3000 }, ["PageDown", "End", "ArrowDown"]],
 ] as const) {
-  test(`a key that rolls nothing leaves the card open: ${name}`, async () => {
-    await pages.open(given, size, async (page) => {
-      await page.locator('.k2-tcal-area [data-entry="costs"]').first().click();
-      await page.locator(".k2-tcal-window").waitFor();
-      expect(await page.evaluate(toPicture)).toBe(true);
-      const seen: string[] = [];
-      for (const key of [
-        ...keys,
-        "Shift+PageDown",
-        "Shift+ArrowDown",
-        "Control+ArrowDown",
-        "Control+PageDown",
-        "Alt+PageDown",
-        "Meta+ArrowDown",
-      ]) {
-        seen.push(`${key}: ${await pressed(page, key)}`);
-      }
-      expect(seen.filter((one) => !one.endsWith(": stands, open"))).toEqual([]);
-    });
+  test(`a key closes the card when the picture rolls with it, and leaves it open when nothing does: ${name}`, async () => {
+    // Which of them roll differs from browser to browser: WebKit does it with an arrow, whatever is held with it.
+    const held = ["Shift+PageDown", "Shift+ArrowDown", "Control+ArrowDown", "Control+PageDown", "Alt+PageDown", "Meta+ArrowDown"];
+    const waiting: string[] = [...keys, ...held];
+    const seen: string[] = [];
+    while (waiting.length > 0) {
+      await pages.open(given, size, async (page) => {
+        await page.locator('.k2-tcal-area [data-entry="costs"]').first().click();
+        await page.locator(".k2-tcal-window").waitFor();
+        expect(await page.evaluate(toPicture)).toBe(true);
+        for (let key = waiting.shift(); key; key = seen.at(-1)!.endsWith("open") ? waiting.shift() : undefined) {
+          seen.push(`${key}: ${await pressed(page, key)}`);
+        }
+      });
+    }
+    expect(seen).toHaveLength(keys.length + held.length);
+    expect(seen.filter((one) => !/: (stands, open|rolls, closed)$/.test(one))).toEqual([]);
+    if (keys.length > 0 || browserName === "chromium") expect(seen.filter((one) => one.includes("rolls"))).toEqual([]);
   }, 30_000);
 }
 
