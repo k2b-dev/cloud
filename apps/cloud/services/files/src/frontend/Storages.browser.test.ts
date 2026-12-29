@@ -175,10 +175,11 @@ describe("A new storage", () => {
       await dialog(tab).getByText("So heißt schon eine andere Ablage").waitFor();
       await press(button(tab, "Anlegen"));
       await tab.getByText("„stadtgarten“ angelegt").waitFor();
-      const texts = await tab.locator('nav a[href^="/app/files/"]').allTextContents();
-      const same = texts.filter((text) => /stadtgarten/i.test(text));
-      expect(same.length).toBeGreaterThan(1);
-      expect(new Set(same).size).toBe(same.length);
+      const same = async () =>
+        (await tab.locator('nav a[href^="/app/files/"]').allTextContents()).filter((text) => /stadtgarten/i.test(text));
+      await until("both storages in the sidebar", async () => (await same()).length > 1);
+      const labels = await same();
+      expect(new Set(labels).size).toBe(labels.length);
     });
   });
 
