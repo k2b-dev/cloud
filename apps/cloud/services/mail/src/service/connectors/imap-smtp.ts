@@ -166,7 +166,7 @@ const withConnectionFailure = (error: unknown, session: ImapSession): unknown =>
 
 // A look into quiet folders (`getFolderStatuses`) may hold a connection beside the ones of push and of
 // the work that has the mailbox. A server that allows no further one refuses a login for now. The look
-// ends within FOLDER_STATUSES_MS, so this work logs in again after these pauses before it fails.
+// ends within a second, so this work logs in again after these pauses before it fails.
 const LOGIN_AGAIN_AFTER_MS = [250, 750];
 
 /** Runs `connect`, which uses a new client each time, again while the server refuses the login for now. */
@@ -339,6 +339,8 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
     const connection = await current;
     const abort = (): void => connection.session.client.close();
     signal?.addEventListener("abort", abort, { once: true });
+    // Aborted while the server's name was resolved: the connection that just started ends at once.
+    if (signal?.aborted) abort();
     try {
       throwIfAborted(signal);
       const connectFailure = await connection.connected;
@@ -1233,86 +1235,36 @@ const getFolderStatus = async (config: ProviderConnectionInput, folderPath: stri
     signal,
   );
 
-type FolderStatusClient = Pick<ImapFlow, "capabilities" | "close" | "enabled" | "list" | "status" | "usable">;
+type FolderStatusClient = Pick<ImapFlow, "capabilities" | "close" | "list">;
 
-const FOLDER_STATUS_QUERY = { messages: true, uidNext: true, uidValidity: true, highestModseq: true } as const;
-// The job of a folder waits until its look is over, so a look takes less than a second in all. It also ends
-// when connecting or a single answer takes long, because then it would hold up the jobs for nothing.
-const FOLDER_STATUSES_MS = 800;
-const FOLDER_STATUSES_CONNECT_MS = 500;
-const FOLDER_STATUS_ANSWER_MS = 300;
-
-/** What `work` resolves to, or `null` when it takes longer than `ms`. */
-const answerWithin = async <T>(work: Promise<T>, ms: number): Promise<{ value: T } | null> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), Math.max(0, ms));
-  });
-  return Promise.race([work.then((value) => ({ value })), late]).finally(() => clearTimeout(timer));
-};
-
-/** `getFolderStatuses` over a connected client until the time `until`; see there. */
+/** `getFolderStatuses` over a connected client; see there. */
 export const readFolderStatuses = async (
   client: FolderStatusClient,
   folderPaths: readonly string[],
-  isUnchanged: (path: string, status: FolderStatusSnapshot) => boolean,
-  until: number,
 ): Promise<Map<string, FolderStatusSnapshot | null>> => {
-  const answers = new Map<string, FolderStatusSnapshot | null>();
-  // A command cannot be taken back, so the connection ends with one that takes too long.
-  const ask = async <T>(command: Promise<T>): Promise<{ value: T } | null> => {
-    const answer = await answerWithin(command, Math.min(FOLDER_STATUS_ANSWER_MS, until - performance.now()));
-    if (!answer) client.close();
-    return answer;
-  };
-  const complete = (status: StatusObject | false | undefined): FolderStatusSnapshot | null =>
-    status && status.uidValidity && status.uidNext ? folderStatusSnapshot(status) : null;
-  const status = async (path: string): Promise<FolderStatusSnapshot | null> => {
-    try {
-      return complete(await client.status(path, FOLDER_STATUS_QUERY));
-    } catch (error) {
-      // Only this folder is refused, unless the connection is gone.
-      if (!client.usable) throw error;
-      return null;
-    }
-  };
-  const [first, ...others] = folderPaths;
-  // Only of a server that answers with one command (RFC 5819, part of IMAP4rev2): for any other
-  // one, ImapFlow's `list` asks folder by folder inside one call.
-  const together = others.length > 0 && (client.capabilities.has("LIST-STATUS") || client.enabled.has("IMAP4REV2"));
-  for (const path of together ? folderPaths.slice(0, 1) : folderPaths) {
-    const answer = await ask(status(path));
-    if (!answer) return answers;
-    answers.set(path, answer.value);
-    // The message in this folder must not wait until the server has answered for the ones behind it.
-    if (!together && answer.value && !isUnchanged(path, answer.value)) return answers;
-  }
-  if (!together || first === undefined) return answers;
-  const listed = await ask(client.list({ statusQuery: FOLDER_STATUS_QUERY }));
-  if (!listed) return answers;
-  const statuses = new Map(listed.value.map((entry) => [entry.path, entry.status]));
-  for (const path of others) answers.set(path, complete(statuses.get(path)));
-  return answers;
+  // Without this command (RFC 5819), ImapFlow's `list` asks folder by folder.
+  if (!client.capabilities.has("LIST-STATUS")) return new Map();
+  const listed = await client.list({ statusQuery: { messages: true, uidNext: true, uidValidity: true, highestModseq: true } });
+  const statuses = new Map(listed.map((entry) => [entry.path, entry.status]));
+  return new Map(
+    folderPaths.map((path) => {
+      const status = statuses.get(path);
+      return [path, status?.uidValidity && status.uidNext ? folderStatusSnapshot(status) : null];
+    }),
+  );
 };
 
-const getFolderStatuses: MailConnector["getFolderStatuses"] = async (config, folderPaths, isUnchanged, signal) => {
-  const until = performance.now() + FOLDER_STATUSES_MS;
-  const slow = new AbortController();
-  const connecting = setTimeout(
-    () => slow.abort(Object.assign(new Error("The mail server took too long to connect for a look"), { code: "FOLDER_LOOK_TIMEOUT" })),
-    FOLDER_STATUSES_CONNECT_MS,
+const getFolderStatuses: MailConnector["getFolderStatuses"] = async (config, folderPaths, signal) =>
+  withImapClient(
+    config,
+    async (client) => {
+      const answers = await readFolderStatuses(client, folderPaths);
+      // Folder jobs connect next. They do not wait for the server's goodbye.
+      client.close();
+      return answers;
+    },
+    signal,
   );
-  const read = async (client: ImapFlow): Promise<Map<string, FolderStatusSnapshot | null>> => {
-    clearTimeout(connecting);
-    const answers = await readFolderStatuses(client, folderPaths, isUnchanged, until);
-    // The jobs of the changed folders connect next, so they do not wait for a slow goodbye either.
-    if (client.usable && !(await answerWithin(client.logout(), Math.max(100, until - performance.now())))) client.close();
-    return answers;
-  };
-  return withImapClient(config, read, signal ? AbortSignal.any([signal, slow.signal]) : slow.signal).finally(() =>
-    clearTimeout(connecting),
-  );
-};
 
 const fetchFlagChanges = async (
   config: ProviderConnectionInput,

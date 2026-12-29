@@ -25,9 +25,9 @@ const CAPABILITIES = {
   gmailExtensions: false,
 };
 
-const verification = (account: string): ConnectorVerification => ({
+const verification = (account: string, listStatus = true): ConnectorVerification => ({
   authenticatedPrincipal: account,
-  serverIdentity: { serverInfo: { name: "fixture" } },
+  serverIdentity: { serverInfo: { name: "fixture" }, advertisedCapabilities: ["IMAP4REV1", ...(listStatus ? ["LIST-STATUS"] : [])] },
   capabilities: CAPABILITIES,
   limits: unavailableProviderLimitSnapshot(),
   accounts: [{ id: account, name: account, locator: {}, namespaces: [{ kind: "personal", prefix: "", delimiter: "/" }] }],
@@ -79,14 +79,14 @@ export const useCheckedMailboxes = () => {
     connectionLimit: Number.POSITIVE_INFINITY,
     /** How many connections the servers refused. */
     refused: 0,
-    /** The servers answer the status of all folders with one command. */
+    /** The servers answer the status of all folders with one command. Set before `connect`. */
     listStatus: true,
     /** The servers have no CONDSTORE: a STATUS names no HIGHESTMODSEQ. Set before `connect`. */
     withoutCondstore: false,
     /** Runs before the server answers a STATUS; it may throw what the server or the connection fails with. */
     onStatus: null as ((account: string, path: string) => Promise<void> | void) | null,
-    /** Runs when the server has answered a look and before the look gets the answer; `path` is empty for the common command. */
-    onAnswered: null as ((account: string, path: string) => Promise<void> | void) | null,
+    /** Runs when the server has answered a look and before the look gets the answer. */
+    onAnswered: null as ((account: string) => Promise<void> | void) | null,
     context: undefined as unknown as MailRequestContext,
   };
 
@@ -181,7 +181,7 @@ export const useCheckedMailboxes = () => {
     const created = await createMailbox(state.context, { name: `Folder looks ${label} ${suffix}` });
     if (!created.ok) throw new Error(created.error.message);
     mailboxIds.push(created.data.id);
-    const verify = spyOn(imapSmtpConnector, "verify").mockResolvedValue(verification(account));
+    const verify = spyOn(imapSmtpConnector, "verify").mockResolvedValue(verification(account, state.listStatus));
     const connection = await createProviderConnection({
       context: state.context,
       mailboxId: created.data.id,
@@ -267,65 +267,42 @@ export const useCheckedMailboxes = () => {
           messages: folder.entries.size,
         };
       }),
-      spyOn(imapSmtpConnector, "getFolderStatuses").mockImplementation(async (config, paths, isUnchanged, signal) => {
-        const until = performance.now() + 800;
+      spyOn(imapSmtpConnector, "getFolderStatuses").mockImplementation(async (config, paths, signal) => {
         await openConnection(config.username);
         // An aborted look loses its connection, as the connector closes it.
         const closed = Promise.withResolvers<never>();
         closed.promise.catch(() => undefined);
-        signal?.addEventListener("abort", () => closed.reject(signal.reason), { once: true });
-        const client = {
-          usable: true,
-          close: () => {
-            client.usable = false;
-          },
-          enabled: new Set<string>(),
-          capabilities: new Map(state.listStatus ? [["LIST-STATUS", true]] : []),
-        };
-        const answer = async (path: string) => {
-          state.statuses.push({ account: config.username, path, look: true });
-          try {
-            await state.onStatus?.(config.username, path);
-          } catch (error) {
-            // Anything but a refusal of the folder breaks the connection.
-            client.usable = (error as { responseStatus?: unknown }).responseStatus !== undefined;
-            throw error;
-          }
-          const folder = folderOf(config.username, path);
-          return {
-            path,
-            uidValidity: BigInt(UID_VALIDITY),
-            uidNext: folder.nextUid,
-            ...(state.withoutCondstore ? {} : { highestModseq: BigInt(folder.modseq) }),
-            messages: folder.entries.size,
-          };
-        };
-        const wait = (ms: number) => Promise.race([Bun.sleep(ms), closed.promise]);
-        const status = async (path: string) => {
-          await wait(state.answerMs);
-          const answered = await answer(path);
-          await state.onAnswered?.(config.username, path);
-          return answered;
-        };
+        const abort = () => closed.reject(signal?.reason);
+        signal?.addEventListener("abort", abort, { once: true });
+        if (signal?.aborted) abort();
         const list = async () => {
-          await wait(state.listMs ?? state.answerMs);
+          await Promise.race([Bun.sleep(state.listMs ?? state.answerMs), closed.promise]);
           const listed = [];
-          for (const path of accounts.get(config.username)!.keys())
-            listed.push({
+          for (const path of accounts.get(config.username)!.keys()) {
+            state.statuses.push({ account: config.username, path, look: true });
+            const folder = folderOf(config.username, path);
+            const status = {
               path,
-              status: await answer(path).catch((error) => {
-                if (!client.usable) throw error;
-                return undefined;
-              }),
-            });
-          await state.onAnswered?.(config.username, "");
+              uidValidity: BigInt(UID_VALIDITY),
+              uidNext: folder.nextUid,
+              ...(state.withoutCondstore ? {} : { highestModseq: BigInt(folder.modseq) }),
+              messages: folder.entries.size,
+            };
+            try {
+              await state.onStatus?.(config.username, path);
+              listed.push({ path, status });
+            } catch (error) {
+              // Anything but a refusal of the folder breaks the connection.
+              if ((error as { responseStatus?: unknown }).responseStatus === undefined) throw error;
+              listed.push({ path });
+            }
+          }
+          await state.onAnswered?.(config.username);
           return listed;
         };
+        const client = { capabilities: new Map(state.listStatus ? [["LIST-STATUS", true]] : []), close: () => undefined, list };
         try {
-          return await Promise.race([
-            readFolderStatuses(Object.assign(client, { status, list }) as never, paths, isUnchanged, until),
-            closed.promise,
-          ]);
+          return await Promise.race([readFolderStatuses(client as never, paths), closed.promise]);
         } finally {
           closeConnection(config.username);
         }
@@ -395,6 +372,8 @@ export const useCheckedMailboxes = () => {
       folder.modseq += 1;
       folder.entries.clear();
     },
+    /** How many connections the account has open, with one for push. */
+    connections: (mailbox: CheckedMailbox): number => connections.get(mailbox.account) ?? 1,
     /** The Message-IDs the server holds in the folder. */
     onServer: (mailbox: CheckedMailbox, path: string): string[] =>
       [...folderOf(mailbox.account, path).entries.values()].map((message) => message.messageId),

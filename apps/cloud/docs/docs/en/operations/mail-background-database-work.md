@@ -41,16 +41,16 @@ take a full batch; only error recovery keeps a successful history row when empty
 Binding last use follows full commits. Folder checkpoints advance on those
 commits; UID metadata and mailbox/connection health change only as needed.
 
-Each minute the scheduler starts one job for each mailbox, `mail:look-folders`.
-The job looks into every folder that is due, the Inbox first, over one
-connection. It asks the server for the state of each folder and compares it with
-what Mail has stored. It writes nothing except the time of the last sync, so it
-does not take the mailbox's provider lease. A send, a move or an import never
-waits for a look, and a look goes on while they work. A quiet mailbox writes a
-few entries a minute to NATS, however many folders it has.
+Each minute the scheduler first looks into the mailboxes with folders that are
+due, side by side and over one connection each. One command, `LIST-STATUS`, asks
+the server for the state of all folders, and Mail compares it with what it has
+stored. A look writes nothing except the time of the last sync, so it does not
+take the mailbox's provider lease. A send, a move or an import never waits for a
+look, and a look goes on while they work. A folder that is certainly unchanged is
+done and writes nothing to NATS.
 
-A folder gets a `mail:sync-folder` job of its own, which takes the lease as
-before, in these cases:
+Then every other folder gets its `mail:sync-folder` job, which takes the lease. The
+Inboxes of all mailboxes come first. A folder gets a job in these cases:
 
 - The state on the server differs from the stored one, or Mail stored something
   during the look.
@@ -59,30 +59,35 @@ before, in these cases:
   folder on a server without CONDSTORE. They cost about 15 entries a minute each.
 - A full reconciliation is due.
 - The server refuses the folder.
-- The server did not answer for the folder in time, or the look ended before it.
-- The look could not connect. Then all folders get their job.
-- Folder jobs of an earlier round still wait. Then there is no look, and all folders get their job.
+
+All folders of a mailbox get a job, as if there were no looks, in these cases:
+
+- The server does not offer `LIST-STATUS`. Mail knows this from the last
+  verification of the connection, which runs every 15 minutes, and does not
+  connect for a look.
+- The server did not answer in time. All looks of a minute together end after
+  0.8 seconds, because the folder jobs wait for them.
+- Folder jobs of an earlier minute still wait.
+- The mailbox did not get through its folders in the last minute. It needs the
+  whole minute for its jobs, so the first of them start at once. Looks come back
+  after a minute in which the mailbox got through all its folders. A mailbox with
+  more folders than its jobs can check in a minute, about 300, tries one look every
+  ten minutes.
 
 A look that fails marks no folder or mailbox as broken. The folder's own job
 finds the failure and shows it. While a server that stopped answering is left
 alone, no look asks it either. The first try afterwards is made by a folder job.
 
-A server that offers `LIST-STATUS` reports all folders with one command. Mail asks
-any other server folder by folder. Folder jobs start only after the look, so a look
-takes less than a second. It also ends when the server needs more than 0.5 seconds
-to connect or more than 0.3 seconds for one answer, and with the first changed folder
-when Mail asks folder by folder. Every folder that is left gets its job, and such a
-mailbox costs up to 15 entries a minute for each of them.
+A look closes its connection before the folder jobs of its mailbox start. A mailbox
+therefore needs two connections at most: one for push, and one for the look or the
+work that holds the lease. When a send, a move or a push message starts its work
+during a look, it connects beside the look. If the server then refuses the login for
+now, for example at its limit of connections, Mail logs in again after 0.25 seconds
+and once more after another 0.75 seconds before it reports the failure.
 
-A look closes its connection before the folder jobs start. A mailbox therefore needs
-two connections at most: one for push, and one for the look or the work that holds
-the lease. When a send, a move or a push message starts its work during a look, it
-connects beside the look. If the server then refuses the login for now, for example
-at its limit of connections, Mail logs in again after 0.25 seconds and once more after
-another 0.75 seconds before it reports the failure.
-
-One Mail process looks into up to 16 mailboxes at once. If the process stops,
-another one takes its looks over at once. If it crashes, that takes about 30 seconds.
+The Mail process that runs the minute's schedule looks into up to 50 mailboxes at
+once. If it stops during the looks, the run comes again and takes the same folders:
+after about five seconds, or 30 seconds after a crash.
 
 The minute scheduler can ask for 60 checks per folder per hour. Push requests
 and multi-batch imports add turns; request coalescing and provider pacing can
