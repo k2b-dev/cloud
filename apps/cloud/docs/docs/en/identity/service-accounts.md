@@ -21,8 +21,11 @@ owner:
 | An object of an application | The account of an API key at a Space | A person who manages the object |
 | The organization | The account of a nightly export or a coding agent | An administrator |
 
-Two sorts of accounts are created by Cloud itself: the account with which an
-application signs in, and the [account of Code](#code-accounts).
+Cloud itself creates these accounts:
+
+- the account with which an application signs in
+- the [account of Code](#code-accounts)
+- the account that [Core keeps for one thing of a person](#an-account-that-core-keeps-for-a-person)
 
 This page is mostly about accounts of the organization. Such an account has a name
 and a picture, and it signs in with an API key or an OAuth client. Grant it access
@@ -57,8 +60,9 @@ account of a program. An account of the organization authenticates as a
   [its own object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object),
   and it [ends with the object](/en/docs/identity/resource-api-keys#end-the-accounts-with-the-object).
 - `code` is a service account for Code.
-- `null` is an account of a person with rights of its own. None of the other
-  cases fits it, so ask for `owner` and `access` instead of the kind.
+- `null` is an account of a person with rights of its own, or an account that
+  [Core keeps for one thing of a person](#an-account-that-core-keeps-for-a-person).
+  None of the other cases fits them, so ask for `owner` and `access` instead of the kind.
 
 A third-party app shows `agent` and `standalone` the same way, as "Service account"
 with the robot icon: use `isAgentServiceAccountKind(kind)` from
@@ -231,6 +235,26 @@ access list that contains the account shows its name to everyone who may see the
 list.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
+
+## An account that Core keeps for a person
+
+The database accepts one form of managed account that a person owns. Core keeps
+such an account for one named thing of the person. The first use is a personal agent.
+The account has these facts:
+
+| Fact | Value |
+| --- | --- |
+| `owner` | The person |
+| `access` | `owner`: it may do what its person may do now |
+| `managedBy` | `core`, with the type and the ID of the thing, such as `core.agent` |
+| `kind` | `null` |
+
+The database refuses a managed account of a person in every other form. In particular,
+no application can manage one, and none can have `access: "own"`. The rules for managed
+accounts hold here too: the account gets no API key, and no share can give it `admin`.
+It ends with its person.
+
+Cloud has no function yet that creates such an account.
 
 ## Keys have no scopes of their own
 

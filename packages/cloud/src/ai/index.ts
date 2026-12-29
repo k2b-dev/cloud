@@ -1,5 +1,19 @@
 export type { DecisionAnswers, DecisionImage, DecisionQuestions } from "@k2b/nessi/ai";
 export * from "../shared/ai-models";
+export { migrateCloudAgents } from "./agents/agents-migrate";
+export {
+  AGENT_ACCESS_LEVELS,
+  AGENT_PLACE_LEVELS,
+  AGENT_RESOURCE_TYPE,
+  AGENT_RULE_LEVELS,
+  type Agent,
+  type AgentAccessLevel,
+  type AgentPlace,
+  type AgentPlaceLevel,
+  type AgentRule,
+  type AgentRuleLevel,
+} from "./agents/contracts";
+export { AGENT_KINDS, type AgentKind, agentKindOf } from "./agents/kinds";
 export { type AiAppSkillIssue, aiAppSkills, appSkillsRegistryState, reconcileAppSkills } from "./app-skill-store";
 export {
   type ApplicationAiTaskInput,

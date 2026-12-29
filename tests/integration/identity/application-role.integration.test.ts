@@ -4,10 +4,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { SQL } from "bun";
+import { migrate as changeOverToAgents } from "../../../apps/cloud/services/core/src/migrate/core/agent-changeover";
 import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
 import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
 import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
 import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
+import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test-fixture";
+import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
@@ -16,11 +19,12 @@ import { historyActorLabel } from "../../../packages/cloud/src/shared";
 import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
 const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
+const AGENT_TABLES = ["ai.agent_access", "ai.agent_changeover", "ai.agent_places", "ai.agent_rules", "ai.agents"];
 /**
  * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
  * toReleaseSchema() fails as long as a new table counts as one of the release.
  */
-const ONLY_CORE = ["auth.service_account_changeover"];
+const ONLY_CORE = ["auth.service_account_changeover", ...AGENT_TABLES];
 
 databaseSuite()("an application with a database role of its own", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -94,7 +98,9 @@ databaseSuite()("an application with a database role of its own", () => {
     const before = new Set(await tables());
     await migrateAuth();
     await migrateRoomAccess();
+    await migrateCloudAgents();
     await changeOver();
+    await changeOverToAgents();
     added = (await tables()).filter((name) => !before.has(name)).sort();
 
     const text = await Bun.file(notes).text();
@@ -203,6 +209,34 @@ databaseSuite()("an application with a database role of its own", () => {
       const [named] = await resolveHistoryActors([{ account: { kind: "service_account", id } }], { locale: "en" });
       expect(historyActorLabel(named!, "en")).toBe("Ada via Backup");
     });
+  });
+
+  test("it can neither read nor write agents, and the rules at a grant of an agent hold for it, too", async () => {
+    const agents = prepareAgents();
+    try {
+      const user = { type: "user", userId: await agents.addPerson() } as const;
+      const team = await agents.addTeam({ grants: [{ principal: user, level: "read" }], rules: { "mail.send": "never" } });
+      const [grant] = await sql<{ id: string }[]>`SELECT access_id AS id FROM ai.agent_access WHERE agent_id = ${team.id}::uuid`;
+      const writes = [
+        "INSERT INTO ai.agent_rules (agent_id, capability, level) SELECT gen_random_uuid(), 'mail.send', 'auto'",
+        "UPDATE ai.agent_rules SET level = 'auto'",
+        "UPDATE ai.agents SET is_default = false",
+        "DELETE FROM ai.agent_access",
+        "INSERT INTO ai.agent_places (agent_id, type, id, title, level) SELECT gen_random_uuid(), 'mail.mailbox', '1', 'Example', 'read'",
+        "DELETE FROM ai.agent_changeover",
+      ];
+      for (const statement of [...writes, ...AGENT_TABLES.map((name) => `SELECT 1 FROM ${name}`)])
+        expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
+      // The role may write any grant, and has no right to look for agents. The rule asks for it.
+      const level = (permission: "admin" | "write") => refused(() => updateAccess({ id: grant!.id, permission }));
+      expect(await level("write")).toBe("23514");
+      expect(await level("admin")).toBeNull();
+      expect(
+        await refused(() => application`UPDATE auth.service_accounts SET managed_for_id = 'other' WHERE id = ${team.accountId}::uuid`),
+      ).toBe("23514");
+    } finally {
+      await agents.cleanUp();
+    }
   });
 
   test("an application that enables accounts itself needs the one grant more that the notes name", async () => {

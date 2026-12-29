@@ -38,7 +38,7 @@ import { migrate as migrateCodeVersions } from "./migrate/core/code-versions";
  * Migrations, background jobs — nothing generic here.
  */
 
-import { aiMaintenanceJobs, appSkillsRegistryState, migrateCloudAi, reconcileAppSkills } from "@k2b/cloud/ai";
+import { aiMaintenanceJobs, appSkillsRegistryState, migrateCloudAgents, migrateCloudAi, reconcileAppSkills } from "@k2b/cloud/ai";
 import { startAiRuntime } from "@k2b/cloud/ai/runtime";
 import { migrateCloudCapabilities, startCapabilityExecutionMaintenance } from "@k2b/cloud/capabilities/store";
 import {
@@ -60,6 +60,7 @@ import { appApprovalRuntime } from "./app-approval-runtime";
 import { rememberApps } from "./known-apps";
 import { migrateAccountAdmins } from "./migrate/core/account-admins";
 import { migrateAccountSourceWrites } from "./migrate/core/account-source-writes";
+import { migrate as migrateAgentChangeover } from "./migrate/core/agent-changeover";
 import { migrate as migrateAnnouncements } from "./migrate/core/announcements";
 import { migrate as migrateAppApproval } from "./migrate/core/app-approval";
 import { migrate as migrateAppDomains } from "./migrate/core/app-domains";
@@ -206,11 +207,14 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "geo", run: migrateGeo },
     { name: "capabilities", run: migrateCloudCapabilities },
     { name: "ai", run: migrateCloudAi },
+    { name: "agents", run: migrateCloudAgents },
     { name: "remove-capabilities-app", run: removeCapabilitiesApp },
     { name: "remove-faq-app", run: removeFaqApp },
     { name: "remove-help-schema", run: removeHelpSchema },
-    // Last, because it reads and writes what the steps above prepare: Code, the audit log and the messages about access.
+    // After what it reads and writes: Code, the audit log and the messages about access.
     { name: "service-account-changeover", run: migrateServiceAccountChangeover },
+    // Last, because its steps convert the data of all the others.
+    { name: "agent-changeover", run: migrateAgentChangeover },
   ];
   for (const step of steps) {
     console.log(`[setup] core:${step.name}`);

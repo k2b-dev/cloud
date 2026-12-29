@@ -37,12 +37,12 @@ Options:
 
 The command ends with 0. If something fails, it ends with 1 and says what to do.`;
 
-type Sort = "person" | "own" | "object" | "app" | "standalone" | "agent" | "code" | "unknown";
+type Sort = "person" | "own" | "managed" | "object" | "app" | "standalone" | "agent" | "code" | "unknown";
 
 type AccountRow = {
   id: string;
   name: string;
-  /** Null for an account of a person with rights of its own. A version of Cloud from before does not have one. */
+  /** Null for the two sorts `own` and `managed`. A version of Cloud from before has neither. */
   kind: string | null;
   status: string;
   user_id: string | null;
@@ -53,6 +53,7 @@ type AccountRow = {
   resource_id: string | null;
   /** Null in a version of Cloud that does not know it yet, too. */
   managed_by_app: string | null;
+  account_access: string | null;
   created: string | null;
 };
 
@@ -128,6 +129,7 @@ async function load(tx: SQL): Promise<Data> {
   const accounts = await tx<AccountRow[]>`
     SELECT sa.id::text AS id, sa.name, sa.kind, sa.status, sa.delegated_user_id::text AS user_id, u.uid, u.display_name,
       sa.app_id, sa.resource_type, sa.resource_id, to_jsonb(sa)->>'managed_by_app' AS managed_by_app,
+      to_jsonb(sa)->>'account_access' AS account_access,
       to_char(sa.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created
     FROM auth.service_accounts sa LEFT JOIN auth.users u ON u.id = sa.delegated_user_id
     ORDER BY sa.created_at, sa.id`;
@@ -181,7 +183,11 @@ function sortOf(account: AccountRow): Sort {
   const object = [account.app_id, account.resource_type, account.resource_id];
   const noObject = object.every((value) => value === null);
   if (!["active", "disabled", "waiting"].includes(account.status)) return "unknown";
-  if (account.kind === null) return account.user_id === null && noObject ? "own" : "unknown";
+  if (account.kind === null) {
+    if (account.user_id !== null || !noObject) return "unknown";
+    if (account.account_access === "owner") return account.managed_by_app === null ? "unknown" : "managed";
+    return account.account_access === "own" && account.managed_by_app === null ? "own" : "unknown";
+  }
   if (account.kind === "user_delegated") return account.user_id !== null && noObject ? "person" : "unknown";
   if (account.user_id !== null) return "unknown";
   if (account.kind === "resource_bound") {
@@ -203,6 +209,8 @@ const personGroups = {
 };
 /** The changeover leaves such an account and its keys alone. */
 const ownLabel = "Of a person, with rights of its own";
+/** What Core keeps for one thing of a person, such as an agent. It has no keys, and the changeover leaves it alone. */
+const managedLabel = "Of a person, with all rights of that person, managed";
 const organizationGroups = {
   "organization.full": "Full access (read, write, and admin)",
   "organization.models": `Only AI models (${MODELS})`,
@@ -326,6 +334,7 @@ function report(data: Data): string {
   const accountRows = [
     accountRow("Personal (user_delegated)", ofSort("person")),
     ...(ofSort("own").length ? [accountRow(ownLabel, ofSort("own"))] : []),
+    ...(ofSort("managed").length ? [accountRow(managedLabel, ofSort("managed"))] : []),
     ...countBy(ofSort("object"), objectOf).map(([object]) =>
       accountRow(
         `At an object (resource_bound): ${object}`,
@@ -521,6 +530,7 @@ function report(data: Data): string {
   const clientRows = [
     clientRow("Personal (user_delegated)", "person"),
     ...(ofSort("own").length ? [clientRow(ownLabel, "own")] : []),
+    ...(ofSort("managed").length ? [clientRow(managedLabel, "managed")] : []),
     clientRow("At an object (resource_bound)", "object"),
     clientRow("Of an app (resource_bound at cloud.app)", "app"),
     clientRow("Of the organization (standalone)", "standalone"),
