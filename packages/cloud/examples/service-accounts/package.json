@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@k2b/cloud": "0.92.0",
+    "@k2b/cloud": "0.91.0",
     "@k2b/ssr": "0.26.3",
     "@k2b/stdlib": "0.44.0",
     "@k2b/ui": "0.83.0",

@@ -15,20 +15,37 @@ works for the boards as well.
 
 ## Prepare the application
 
-Copy this directory into a repository of its own. It needs Bun and a Cloud installation
-with the same version of `@k2b/cloud` as in `package.json`.
+**This source belongs to an unreleased version of Cloud.** The published packages do not
+have everything that it uses, so build them from this checkout first. You need Bun and a
+Cloud installation from the same checkout.
 
-**This source belongs to an unreleased version of Cloud.** `package.json` names the next
-release. Until it is published, install a package archive of this checkout:
+1. In the Cloud checkout, pack the five packages into a new directory:
 
-```sh
-bun install
-bun add /absolute/path/to/k2b-cloud-package.tgz
-bun run typecheck
-```
+   ```sh
+   bun install
+   bun run --cwd packages/ui build
+   mkdir "$HOME/cloud-archives"
+   for name in stdlib ssr ui editor cloud; do
+     (cd "packages/$name" && bun pm pack --destination "$HOME/cloud-archives")
+   done
+   ```
 
-Outside this checkout, remove `paths` from `tsconfig.json`. They only point to the source
-of Cloud beside this directory.
+2. Copy this directory into a repository of its own, without `test/`, which needs the
+   checkout. Remove `paths` from `tsconfig.json`. They only point to the source of Cloud
+   beside this directory.
+
+3. In the copy, tell Bun to use the archives for these packages everywhere, and install:
+
+   ```sh
+   for name in stdlib ssr ui editor cloud; do
+     bun pm pkg set "overrides.@k2b/$name=file:$(ls "$HOME/cloud-archives/k2b-$name-"*.tgz)"
+   done
+   bun install
+   bun run typecheck
+   ```
+
+After the next release of Cloud, skip the archives: enter the versions of that release in
+`package.json` and run `bun install`.
 
 Connect the service to the PostgreSQL, Valkey and NATS of the installation with its
 `DATABASE_URL`, `REDIS_URL`, `NATS_SERVERS`, `SYNC_NAMESPACE`, `SYNC_REPLICAS` and
