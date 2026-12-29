@@ -42,8 +42,11 @@ type Taken = {
   rows: Place[];
   /** The part of the page that the list covers. */
   pane?: DOMRect;
-  /** The field below its list, and how high on the screen it stands. */
-  field?: { box: Element; top: number };
+  /**
+   * What a list above its field moves with, and how far each was scrolled. WebKit scrolls a form by itself to a field that
+   * became higher, between two frames. Nobody scrolled, so the form goes back.
+   */
+  form: [Element, number][];
   since: number;
 };
 let taken: Taken | undefined;
@@ -75,8 +78,10 @@ const meansTaken = ({ clientX: x, clientY: y, target: pressed }: MouseEvent) => 
   const row = closest(target, '[role="option"]');
   if (taken && recent(taken.since)) {
     const { list, rows, pane, box } = taken;
-    // a browser may give the tap of a finger beside the rows to the nearest one
-    if (pressed instanceof Node && taken.row?.contains(pressed)) return true;
+    // A browser may give the tap of a finger beside the rows to the nearest one. And the list can go back to its place
+    // under this press: then the browser would take a row that nobody saw there.
+    const given = closest(pressed, '[role="option"], .k2-chip-x');
+    if (given && (given === taken.row || (row && row !== given))) return true;
     const open = !list || list.isConnected;
     // A button that came to the place of a wide row is no other row: a person may press it at once.
     const control = !!list && !paneOf(list).contains(target) && !!closest(target, CONTROLS);
@@ -141,31 +146,26 @@ const settle = () => {
 };
 /** Puts the rows back where they were. Where that cannot be, others stand in their places from now on. */
 const look = () => {
-  if (!taken?.list || !taken.row?.isConnected || !recent(taken.since)) return;
+  if (!taken?.list?.isConnected || !recent(taken.since)) return;
+  for (const [pane, top] of taken.form) if (pane.scrollTop !== top) pane.scrollTop = top;
+  if (!taken.row?.isConnected) return;
   stay();
   const { list, row, rows, pane } = taken;
   const before = rows.find((place) => place.row === row);
   if (!pane || !before || Math.abs(row.getBoundingClientRect().top - before.box.top) < 1) return;
-  left = { pane: paneOf(list), box: pane, rows, chosen: true, since: performance.now() };
+  const since = performance.now();
+  // nobody saw rows that stood for a moment only: the person still knows the places before those
+  if (left?.chosen && recent(left.since, SEEN_MS)) left.since = since;
+  else left = { pane: paneOf(list), box: pane, rows, chosen: true, since };
   taken.rows = placesIn(list);
   taken.pane = paneOf(list).getBoundingClientRect();
 };
-let next = 0;
-/** Looks at every frame as long as a press can belong to the choice: whatever moves the list, the time it did counts. */
+let next: ReturnType<typeof setTimeout> | undefined;
+/** Looks again and again as long as a press can belong to the choice, so whatever moves the list, the time it did counts. */
 const follow = () => {
-  cancelAnimationFrame(next);
+  clearTimeout(next);
   look();
-  if (taken?.list && recent(taken.since)) next = requestAnimationFrame(follow);
-};
-/**
- * A list above its field goes up with it when the form scrolls to a field that became higher, as WebKit does by itself.
- * The person did not scroll, so the form goes back.
- */
-const hold = ({ target }: Event) => {
-  if (!taken?.field || !recent(taken.since)) return;
-  const { box, top } = taken.field;
-  const pane = target instanceof Document ? target.scrollingElement : target;
-  if (pane instanceof Element && pane.contains(box)) pane.scrollTop += box.getBoundingClientRect().top - top;
+  if (taken?.list && recent(taken.since)) next = setTimeout(follow);
 };
 const forget = () => {
   taken = undefined;
@@ -203,13 +203,15 @@ const hear = (event: Event) => {
   const pane = list && paneOf(list);
   const covers = pane?.getBoundingClientRect();
   const field = list && lists.get(list)?.field;
-  const top = field?.getBoundingClientRect().top ?? 0;
+  const form: Taken["form"] = [];
+  if (field && covers && covers.top < field.getBoundingClientRect().top && !pane?.contains(field))
+    for (let around = field.parentElement; around; around = around.parentElement) form.push([around, around.scrollTop]);
   taken = {
     list,
     row,
     rows: list ? placesIn(list) : placesIn(row.closest(".k2-chip")?.parentElement, ".k2-chip-x"),
     pane: covers,
-    field: field && !pane?.contains(field) && covers && covers.top < top ? { box: field, top } : undefined,
+    form,
     box: row.getBoundingClientRect(),
     x: event.clientX,
     y: event.clientY,
@@ -228,7 +230,6 @@ if (typeof window !== "undefined") {
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) window.addEventListener(type, hear, true);
   for (const type of ["keydown", "input", "wheel", "pointercancel"])
     window.addEventListener(type, moveOn, { capture: true, passive: true });
-  window.addEventListener("scroll", hold, { capture: true, passive: true });
 }
 
 /**

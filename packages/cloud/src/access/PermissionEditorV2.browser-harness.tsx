@@ -11,7 +11,8 @@ import { PermissionEditor, type PickedPrincipal, PrincipalPicker } from "./v2";
  * check before a change (`beforeChange` throws before the row saves), `?readonly` shows it without the right to change,
  * `?worst` lists the worst case (long, unbreakable and non-Latin names, many rows), `?members=N` gives the group N members, 20 a page. Below it, a picker of several
  * principals (`PrincipalPicker` of v2), as a new chat asks for its people: what it holds is on `window.picked`;
- * `?late` gives it a value after it mounted (a draft restored), `?failgrant` lets the first grant fail.
+ * `?late` gives it a value after it mounted (a draft restored), `?failgrant` lets the first grant fail. A search for
+ * "quarz" or "quitte" finds one person, any other the same three.
  */
 const params = new URLSearchParams(location.search);
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -93,6 +94,16 @@ globalThis.fetch = Object.assign(
         pagination: { page: at, per_page: per, total: memberTotal, has_next: start + per < memberTotal },
       });
     }
+    const search = url.searchParams.get("search") ?? "";
+    const only = ["Ada Quarz", "Ben Quitte"].filter((name) => search && name.toLowerCase().endsWith(search));
+    if (only.length)
+      return Response.json({
+        items: only.map((displayName) => ({
+          kind: "user",
+          user: { id: `10000000-0000-4000-8000-0000000000${displayName === "Ada Quarz" ? 41 : 42}`, displayName, uid: search },
+        })),
+        pagination: { page: 1, per_page: 20, total: only.length, total_pages: 1, has_next: false },
+      });
     return Response.json({
       items: [
         {

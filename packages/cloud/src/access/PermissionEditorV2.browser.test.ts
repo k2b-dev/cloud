@@ -205,6 +205,34 @@ describe("the permission editor on v2", () => {
     }
   });
 
+  // The chosen people stay in the list during the next search, and a person taken out there keeps the row.
+  test("a picker chooses a person of an earlier search again after they were taken out", async () => {
+    const { context, tab, errors } = await open(views[0]!);
+    try {
+      const chat = tab.getByRole("region", { name: "New chat" });
+      await chat.getByRole("button", { name: /Add/ }).click();
+      const panel = tab.getByRole("dialog", { name: "People" });
+      const person = panel.getByRole("option", { name: /Ada Quarz/ });
+      const holds = (names: string[]) =>
+        tab.waitForFunction((all) => (window as unknown as { picked: string[] }).picked.join() === all, names.join());
+      await panel.getByRole("searchbox").fill("quarz");
+      await person.click();
+      await holds(["Ada Quarz"]);
+      await panel.getByRole("searchbox").fill("quitte");
+      await panel.getByRole("option", { name: /Ben Quitte/ }).waitFor();
+      await person.click();
+      await holds([]);
+      // a second press within half a second is a double click
+      await tab.waitForTimeout(600);
+      await person.click();
+      await holds(["Ada Quarz"]);
+      await chat.getByRole("button", { name: "Remove Ada Quarz" }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   for (const view of [views[0]!, views[2]!])
     test(`${view.name} px: a picker of several holds chips, offers service accounts, and works from the keyboard`, async () => {
       const { context, tab, errors } = await open(view);
