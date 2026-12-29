@@ -1,9 +1,9 @@
 import { markdownCalloutSanitizeOptions } from "@k2b/cloud/shared";
+import { textOfHtml } from "@k2b/editor/formula";
 import { parseNotebookChartBlocks, renderNotebookChartFigure } from "@k2b/editor/markdown/lib/chart-blocks";
 import { anchorHash, headingAnchor, parseNoteLink } from "@k2b/editor/markdown/lib/heading-anchors";
 import { frontMatterLength, LIGATURE_CLASS, ligatureHtml } from "@k2b/editor/markdown/lib/ligatures";
 import { literalMarkdownLines, notebookDirectiveLength } from "@k2b/editor/markdown/lib/markdown-context";
-import { parseSizedMarkdownImage } from "@k2b/editor/markdown/lib/markdown-image";
 import { extractNamedBlocks, type NamedDataValue, parseNamedDataBlockResult } from "@k2b/editor/markdown/lib/named-blocks";
 import { renderPrettyTableHtml } from "@k2b/editor/markdown/pretty-table";
 import { dates, highlight, text } from "@k2b/stdlib";
@@ -21,6 +21,7 @@ import sanitizeHtml from "sanitize-html";
 import type { NoteQueryResult } from "../service/note-query";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "./book-renderer-messages";
 import { notebookChartOptions } from "./chart-options";
+import { headingText, inlineMarksSyntax, inlineMathSyntax, sizedImageSyntax } from "./heading-text";
 import { type NotebookMapImage, type NotebookMapState, parseNotebookMapBlocks, renderNotebookMapFigure } from "./map-blocks";
 import { notebookMapMessages } from "./map-messages";
 import { type NotePdfOmission, type NotePdfOmissionKind, notePdfOmissionLabel } from "./pdf-omissions";
@@ -129,8 +130,6 @@ export const renderNotebookBook = (
   const tocResult = parseNotebookTocBlocks(markdown);
   const queries = new Map(queryResult.blocks.map((block) => [block.line, block]));
   const tocs = new Map(tocResult.blocks.map((block) => [block.line, block]));
-  const chartResult = parseNotebookChartBlocks(markdown, notebookChartOptions);
-  const charts = new Map(chartResult.blocks.map((block) => [block.line, block.input]));
   const chartSlots: string[] = [];
   const mapResult = parseNotebookMapBlocks(markdown);
   const maps = new Map(mapResult.blocks.map((block) => [block.line, block.document]));
@@ -338,6 +337,13 @@ export const renderNotebookBook = (
         /&(amp|lt|gt|quot|#39);/g,
         (entity) => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" })[entity] ?? entity,
       );
+  /** What a person reads in finished HTML: a picture counts as its text, a formula as its source. */
+  const shownText = (html: string) =>
+    textOfHtml(
+      html
+        .replace(new RegExp(`${prefix}IMAGE(\\d+)END`, "g"), (_raw, index: string) => escape(imageSlots[Number(index)]?.alt ?? ""))
+        .replace(new RegExp(`${prefix}MATH(\\d+)END`, "g"), (_raw, index: string) => escape(mathLabels[Number(index)] ?? "")),
+    );
   const renderer = new Renderer();
   renderer.html = ({ text: html }) => escape(html);
   renderer.text = function (token) {
@@ -355,10 +361,9 @@ export const renderNotebookBook = (
     insideHeading = true;
     const body = this.parser.parseInline(tokens);
     insideHeading = false;
-    const title = plainText(body);
-    const id = anchorId(headingAnchor(title));
+    const id = anchorId(headingAnchor(plainText(body)));
     const line = headingSource.get(token);
-    headings.push({ id, depth, text: title, ...(line === undefined ? {} : { line }) });
+    headings.push({ id, depth, text: headingText(tokens), ...(line === undefined ? {} : { line }) });
     return `<h${depth} id="${id}">${body}</h${depth}>\n`;
   };
   renderer.link = function (token) {
@@ -443,7 +448,12 @@ export const renderNotebookBook = (
     const cells = new Map([...header, ...rows.flat()].map((cell) => [cell.text, cell.tokens]));
     const html = renderPrettyTableHtml(
       { headers: header.map((cell) => cell.text), rows: rows.map((row) => row.map((cell) => cell.text)), align },
-      { ...notebookTableOptions(input.notebookId), locale, renderInline: (value) => this.parser.parseInline(cells.get(value) ?? []) },
+      {
+        ...notebookTableOptions(input.notebookId),
+        locale,
+        renderInline: (value) => this.parser.parseInline(cells.get(value) ?? []),
+        textOf: shownText,
+      },
     );
     return html.replace(
       /<span class="md-table-cell md-formula-error[^"]*"[^>]*>⚠ ([^<]*)<\/span>/g,
@@ -474,32 +484,11 @@ export const renderNotebookBook = (
         renderer: (token) => renderMath(String(token.latex), true),
       },
       {
-        name: "bookInlineMath",
-        level: "inline",
-        start: (src) => src.search(/\$(?!\$)|\\\(/),
-        tokenizer(src) {
-          const match = /^(?:\$(?!\$)([^$\n]+)\$(?!\$)|\\\(([^\n]*?)\\\))/.exec(src);
-          return match ? { type: "bookInlineMath", raw: match[0], latex: match[1] ?? match[2] } : undefined;
-        },
+        ...inlineMathSyntax,
         renderer: (token) => renderMath(String(token.latex), false),
       },
       {
-        name: "bookInline",
-        level: "inline",
-        start: (src) => src.search(/==|(?<!~)~(?!~)|\^|(?:^|\s)#[A-Za-z]/),
-        tokenizer(src) {
-          const formatting = /^(?:==([^\n]+?)==|~([^~\s]+)~|\^([^\^\s]+)\^)/.exec(src);
-          if (formatting)
-            return {
-              type: "bookInline",
-              raw: formatting[0],
-              tag: formatting[1] ? "mark" : formatting[2] ? "sub" : "sup",
-              tokens: this.lexer.inlineTokens(formatting[1] ?? formatting[2] ?? formatting[3]!),
-            };
-          // the end of the line before stays a line break
-          const hash = /^([^\S\n]*)#([A-Za-z][\w-]*(?:\/[\w-]+)*)/.exec(src);
-          return hash ? { type: "bookInline", raw: hash[0], hash: hash[2], prefix: hash[1] } : undefined;
-        },
+        ...inlineMarksSyntax,
         renderer(token) {
           if (token.hash)
             return `${String(token.prefix)}${insideLink || plainHashes.has(token) ? escape(`#${token.hash}`) : tag(String(token.hash))}`;
@@ -507,24 +496,7 @@ export const renderNotebookBook = (
         },
       },
       {
-        // Share the sized-image dialect with the editor, including titles after the size.
-        name: "bookSizedImage",
-        level: "inline",
-        start: (src) => src.indexOf("!["),
-        tokenizer(src) {
-          const image = parseSizedMarkdownImage(src);
-          return image
-            ? {
-                type: "bookSizedImage",
-                raw: src.slice(0, image.length),
-                tokens: this.lexer.inlineTokens(image.alt),
-                href: image.href,
-                title: image.title,
-                width: image.width,
-                height: image.height,
-              }
-            : undefined;
-        },
+        ...sizedImageSyntax,
         renderer(token) {
           const alt = plainText(this.parser.parseInline(token.tokens ?? []));
           if (input.print && !input.browserImages)
@@ -687,6 +659,19 @@ export const renderNotebookBook = (
   }
   const tokens = marked.lexer(prepared.join("\n"));
   marked.walkTokens(tokens, markTokens);
+  // A chart reads the cells of a table as Book draws them, so that both show the same text for a formula.
+  const cellTokens = new Map(
+    tokens
+      .filter((token): token is Tokens.Table => token.type === "table")
+      .flatMap(({ header, rows }) => [...header, ...rows.flat()].map((cell) => [cell.text, cell.tokens] as const)),
+  );
+  const chartResult = parseNotebookChartBlocks(markdown, {
+    ...notebookChartOptions,
+    locale,
+    renderInline: (value) => marked.Parser.parseInline(cellTokens.get(value) ?? [], marked.defaults),
+    textOf: shownText,
+  });
+  const charts = new Map(chartResult.blocks.map((block) => [block.line, block.input]));
   const frontMatter = frontMatterLength(markdown);
   for (let index = 0, position = 0; position < frontMatter && index < tokens.length; position += tokens[index]!.raw.length, index++) {
     marked.walkTokens([tokens[index]!], (token) => {

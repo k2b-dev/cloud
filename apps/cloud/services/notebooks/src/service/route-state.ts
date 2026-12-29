@@ -1,20 +1,17 @@
-import { logger } from "@k2b/cloud/services";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import type { EarlyBlocks } from "../frontend/[id]/_components/editor/NoteEditor";
-import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
 import type { AnnotationProjection } from "../lib/annotation-contracts";
 import type { NoteCover, NoteLook } from "../lib/note-appearance";
-import { extractOutline, extractTaskProgress, type OutlineItem, type TaskProgress } from "../lib/note-insights";
+import { extractTaskProgress, type TaskProgress } from "../lib/note-insights";
 import { type PresentationMode, resolvePresentationMode } from "../lib/presentation-mode";
 import { requestedPresentationMode, withPresentationMode } from "../lib/presentation-url";
 import { hasOnlySidebarFilterQuery, parseSidebarFilter, withSidebarFilter } from "../lib/sidebar-filter";
 import type { Attachment } from "./attachments";
 import { notebooksService } from "./index";
 import type { Backlink } from "./links";
+import { loadNoteHead, type NoteHeadData } from "./note-head";
 import type { Note } from "./notes";
 import { extractTags } from "./tags";
-
-const log = logger("notebooks:route-state");
 
 /** What the note's first screen shows beside its text, so the next note stands complete at once. */
 export type NoteFirstView = {
@@ -23,19 +20,6 @@ export type NoteFirstView = {
   /** Its comments; their text is left out where it is the note's. */
   annotations: (Omit<AnnotationProjection, "text"> & { text?: string }) | null;
 };
-
-export type NoteActivitySnapshot = {
-  data: {
-    id: string;
-    actor: NotebookActivityActor;
-    action: string;
-    metadata: Record<string, unknown>;
-    occurrenceCount: number;
-    lastOccurredAt: string;
-  }[];
-  nextCursor: string | null;
-};
-export const NOTE_ACTIVITY_PAGE = 10;
 
 type PublicAttachment = Omit<Attachment, "shortId">;
 
@@ -54,10 +38,7 @@ export type SelectedNoteRouteState = {
     icon?: string | null;
     cover?: NoteCover | null;
   };
-  noteAuthors: NoteAuthors;
-  initialActivity?: NoteActivitySnapshot | null;
   readonlyMode: boolean;
-  tocItems: OutlineItem[];
   taskProgress: TaskProgress;
   namedBlocks: NamedBlockSummary[];
   /** The first page of the notes that link here (`NOTE_LINKS_PAGE`); `backlinksTotal` counts them all. */
@@ -65,6 +46,7 @@ export type SelectedNoteRouteState = {
   backlinksTotal: number;
   relations: NoteDetailRelations;
   panelAttachments: PublicAttachment[];
+  head: NoteHeadData;
 };
 
 /** What a note links to and its tags, for the detail panel. */
@@ -92,8 +74,6 @@ export type EditableNoteRouteData = {
     parentId: string | null;
   };
   detail: {
-    noteAuthors: NoteAuthors;
-    initialActivity?: NoteActivitySnapshot | null;
     noteId: string;
     noteTitle: string;
     contentMd: string | null;
@@ -102,13 +82,13 @@ export type EditableNoteRouteData = {
     lockedAt: string | null;
     historyIncomplete: boolean;
     isLocked: boolean;
-    tocItems: OutlineItem[];
     taskProgress: TaskProgress;
     attachments: PublicAttachment[];
     backlinks: Backlink[];
     backlinksTotal: number;
     relations: NoteDetailRelations;
     namedBlocks: NamedBlockSummary[];
+    head: NoteHeadData;
     /** The note's symbol and cover, for the look above its title and the details head. */
     look: NoteLook;
   };
@@ -152,13 +132,8 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
   const note = params.note !== undefined ? params.note : await notebooksService.note.getByShortId({ shortId: params.noteId });
   if (!note || note.notebookId !== params.notebookId) return null;
 
-  const readonlyMode = !params.canWrite || !!note.lockedAt;
-  const tocItems = extractOutline(note.contentMd);
-  const taskProgress = extractTaskProgress(note.contentMd);
-  const namedBlocks = extractNamedBlockSummaries(note.contentMd);
-
   const attachmentShortIds = notebooksService.attachment.extractIds(note.contentMd);
-  const [referencedAttachments, backlinks, outgoing, noteAuthors, activity] = await Promise.all([
+  const [referencedAttachments, backlinks, outgoing, head] = await Promise.all([
     attachmentShortIds.length > 0
       ? notebooksService.attachment.listByShortIds({ shortIds: attachmentShortIds, notebookId: params.notebookId })
       : Promise.resolve([]),
@@ -174,44 +149,14 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
       bypassAccess: params.bypassAccess,
       limit: NOTE_LINKS_PAGE,
     }),
-    notebooksService.activity.noteAuthors({ noteId: note.id }),
-    notebooksService.activity
-      .list({
-        notebookId: params.notebookId,
-        noteId: note.id,
-        userId: params.userId,
-        bypassAccess: params.bypassAccess,
-        limit: NOTE_ACTIVITY_PAGE,
-      })
-      .catch((error: unknown) => {
-        log.error("Activity snapshot failed", {
-          requestId: params.requestId,
-          error,
-        });
-        return null;
-      }),
+    loadNoteHead({ ...params, note }),
   ]);
 
   return {
     note: await toSelectedNote(note),
-    readonlyMode,
-    noteAuthors,
-    initialActivity: activity
-      ? {
-          data: activity.items.map(({ id, actor, action, metadata, occurrenceCount, lastOccurredAt }) => ({
-            id,
-            actor,
-            action,
-            metadata,
-            occurrenceCount,
-            lastOccurredAt,
-          })),
-          nextCursor: activity.nextCursor,
-        }
-      : null,
-    tocItems,
-    taskProgress,
-    namedBlocks,
+    readonlyMode: !params.canWrite || !!note.lockedAt,
+    taskProgress: extractTaskProgress(note.contentMd),
+    namedBlocks: extractNamedBlockSummaries(note.contentMd),
     backlinks: backlinks.items,
     backlinksTotal: backlinks.total,
     relations: {
@@ -228,6 +173,7 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
       createdBy: attachment.createdBy,
       createdAt: attachment.createdAt,
     })),
+    head,
   };
 };
 
@@ -308,8 +254,6 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
         parentId: state.note.parentId,
       },
       detail: {
-        noteAuthors: state.noteAuthors,
-        initialActivity: state.initialActivity,
         noteId: state.note.id,
         noteTitle: state.note.title,
         contentMd: state.note.contentMd,
@@ -318,13 +262,13 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
         lockedAt: state.note.lockedAt,
         historyIncomplete: state.note.historyIncomplete,
         isLocked: false,
-        tocItems: state.tocItems,
         taskProgress: state.taskProgress,
         attachments: state.panelAttachments,
         backlinks: state.backlinks,
         backlinksTotal: state.backlinksTotal,
         relations: state.relations,
         namedBlocks: state.namedBlocks,
+        head: state.head,
         look: { icon: state.note.icon ?? null, cover: state.note.cover ?? null },
       },
       firstView,

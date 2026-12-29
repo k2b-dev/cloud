@@ -25,8 +25,15 @@ const answer = (page: Page, answer: "take" | "refuse" | "wait") =>
   page.evaluate((answer) => {
     window.host.answer = answer;
   }, answer);
-const files = (page: Page) => page.evaluate(() => window.host.saved.length);
-const isFile = (page: Page, count: number) => page.waitForFunction((count) => window.host.saved.length === count, count);
+/** What the caller got to store. */
+const stored = (page: Page) => page.evaluate(() => window.host.saved.length);
+const isStored = (page: Page, count: number) => page.waitForFunction((count) => window.host.saved.length === count, count);
+/** What the person got as a file. */
+const files = (page: Page) => page.evaluate(() => window.host.files.length);
+const isFile = (page: Page, count: number) => page.waitForFunction((count) => window.host.files.length === count, count);
+/** The area "Export", whose button has the same word. */
+const tab = (page: Page, name: string) => page.locator(".luma-tabs").getByRole("button", { name, exact: true });
+const exportButton = (page: Page) => page.locator(".luma-out button");
 const areas = [
   ["1", "Crop"],
   ["2", "Adjust"],
@@ -38,10 +45,9 @@ const chooseSize = async (page: Page, choice: string) => {
   await page.getByRole("combobox", { name: /^(Size|Größe)/ }).click();
   await page.getByRole("option", { name: new RegExp(`^${choice}( fits| passt|$)`) }).click();
 };
-/** What the person reads about the save: around the button in "Export", beside the name everywhere else. */
-const says = (page: Page, area: string, words: string) =>
-  page.locator(area === "Export" ? ".luma-save button" : ".luma-state", { hasText: words }).waitFor();
-const isIn = async (page: Page, area: string) => expect(await page.locator(".luma-tabs [aria-current]").innerText()).toBe(area);
+/** What the person reads about a save, beside the name. */
+const says = (page: Page, words: string) => page.locator(".luma-state", { hasText: words }).waitFor();
+const isIn = async (page: Page, name: string) => expect(await page.locator(".luma-tabs [aria-current]").innerText()).toBe(name);
 
 describe(`the area "Export" (${browserName})`, () => {
   test("Ctrl+S saves from every area, says so there, and a second press meanwhile does nothing", async () => {
@@ -53,12 +59,12 @@ describe(`the area "Export" (${browserName})`, () => {
       await page.keyboard.press(key);
       await answer(page, "wait");
       await page.keyboard.press("Control+s");
-      await isFile(page, ++count);
-      await says(page, area, "Saving…");
+      await isStored(page, ++count);
+      await says(page, "Saving…");
       await page.keyboard.press("Control+s");
       await page.evaluate(() => window.host.release());
-      await says(page, area, "Saved");
-      expect([area, await files(page)]).toEqual([area, count]);
+      await says(page, "Saved");
+      expect([area, await stored(page)]).toEqual([area, count]);
       await isIn(page, area);
     }
     expect(errors).toEqual([]);
@@ -70,29 +76,30 @@ describe(`the area "Export" (${browserName})`, () => {
       const { page, errors } = await open({ file: "photo" }, by === "touch" ? phone : {});
       const press = (name: string) => (by === "touch" ? button(page, name).tap() : button(page, name).click());
       let count = 0;
-      for (const [, area] of areas) {
+      for (const [, name] of areas) {
         await press("Crop");
         await press("Rotate right");
-        await press(area);
+        await (by === "touch" ? tab(page, name).tap() : tab(page, name).click());
         await answer(page, "refuse");
-        if (area === "Export") await press("Save");
+        if (name === "Export") await press("Save");
         else await page.keyboard.press("Control+s");
         await page.getByText("There is no space left in this folder. Your edits are still here.").waitFor();
-        await isIn(page, area);
+        await isIn(page, name);
         expect(await page.getByText("Not saved yet").count()).toBe(1);
         await answer(page, "take");
         await press("Try again");
-        await says(page, area, "Saved");
+        await says(page, "Saved");
         expect(await page.getByText("Not saved.", { exact: true }).count()).toBe(0);
         count += 2;
-        expect([area, await files(page)]).toEqual([area, count]);
+        expect([name, await stored(page)]).toEqual([name, count]);
       }
       expect(errors).toEqual([]);
       await page.close();
     });
 
-  test("without enough memory every area offers the smaller size, and a format that fails leads to the formats", async () => {
-    const { page, errors } = await open();
+  test("without a way to save, Ctrl+S exports, every area offers a smaller size, and a format that fails leads to the formats", async () => {
+    const { page, errors } = await open({ file: "photo", exports: "yes", picker: "yes" });
+    expect(await button(page, "Save").count()).toBe(0);
     await page.evaluate(() => {
       const encode = HTMLCanvasElement.prototype.toBlob;
       HTMLCanvasElement.prototype.toBlob = function (callback, ...rest) {
@@ -100,15 +107,18 @@ describe(`the area "Export" (${browserName})`, () => {
         else encode.call(this, callback, ...rest);
       };
     });
-    for (const [key, area] of areas) {
+    let count = 0;
+    for (const [key, name] of areas) {
       await page.keyboard.press(key);
       await page.keyboard.press("Control+s");
       await button(page, "Save with 1131 × 754 px").click();
-      await says(page, area, "Saved");
-      await isIn(page, area);
+      await isFile(page, ++count);
+      // In "Export", the button says it.
+      await (name === "Export" ? button(page, "Saved").waitFor() : says(page, "Saved"));
+      await isIn(page, name);
       await page.keyboard.press("4");
       await chooseSize(page, "Original size");
-      // An edit, because the caller has the smaller file already.
+      // An edit, because the person has the smaller file already.
       await button(page, "Crop").click();
       await button(page, "Mirror").click();
     }
@@ -120,6 +130,36 @@ describe(`the area "Export" (${browserName})`, () => {
     await button(page, "Choose a format").click();
     await isIn(page, "Export");
     await button(page, "Try again").waitFor();
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("without enough memory, a save offers no other size, but says where the person gets a smaller file", async () => {
+    const { page, errors } = await open({ file: "photo", picker: "yes" });
+    await button(page, "Crop").click();
+    await button(page, "Mirror").click();
+    await page.evaluate(() => {
+      const encode = HTMLCanvasElement.prototype.toBlob;
+      Object.assign(window, { repair: () => (HTMLCanvasElement.prototype.toBlob = encode) });
+      HTMLCanvasElement.prototype.toBlob = function (callback, ...rest) {
+        if (this.width * this.height > 1_000_000) callback(null);
+        else encode.call(this, callback, ...rest);
+      };
+    });
+    await button(page, "Save").click();
+    await page.getByText("Under “Export” you can choose a smaller size for a file of your own.").waitFor();
+    expect(await button(page, "Save with 1131 × 754 px").count()).toBe(0);
+    await page.keyboard.press("4");
+    await exportButton(page).click();
+    await button(page, "Export with 1131 × 754 px").click();
+    await isFile(page, 1);
+    // The smaller file changes nothing about the photo of the caller.
+    await page.evaluate(() => (window as unknown as { repair: () => void }).repair());
+    await button(page, "Try again").click();
+    await isStored(page, 1);
+    expect(
+      await page.evaluate(() => [window.host.saved[0]!, window.host.files[0]!].map(({ width, height }) => `${width} × ${height}`)),
+    ).toEqual(["1600 × 1067", "1131 × 754"]);
     expect(errors).toEqual([]);
     await page.close();
   });
@@ -178,13 +218,13 @@ describe(`the area "Export" (${browserName})`, () => {
     const { page, errors } = await open({ file: "photo" }, phone);
     await button(page, "Crop").tap();
     await button(page, "Rotate right").tap();
-    const question = page.getByRole("alertdialog", { name: "Discard your edits?" });
-    for (const [, area] of areas) {
-      await button(page, area).tap();
+    const question = page.getByRole("dialog", { name: "Save changes?" });
+    for (const [, name] of areas) {
+      await tab(page, name).tap();
       await page.keyboard.press("Escape");
       await question.getByRole("button", { name: "Keep editing" }).tap();
       await question.waitFor({ state: "detached" });
-      await isIn(page, area);
+      await isIn(page, name);
     }
     // An open list takes the key first.
     await page.getByRole("combobox", { name: "Format" }).tap();
@@ -199,7 +239,7 @@ describe(`the area "Export" (${browserName})`, () => {
     await page.close();
   });
 
-  test("a save with a wrong size shows what is wrong, also in a small place and beside the note about hidden marks", async () => {
+  test("an export with a wrong size shows what is wrong, also in a small place and beside the note about hidden marks", async () => {
     const places = [
       [390, 844],
       [360, 700],
@@ -215,7 +255,7 @@ describe(`the area "Export" (${browserName})`, () => {
         [false, "Width and height", "Width", "1,600"],
         [true, "Width and height", "Height", "1,067"],
       ].map(async ([hides, choice, name, longest]) => {
-        const { page, errors } = await open({ file: "photo" }, phone);
+        const { page, errors } = await open({ file: "photo", exports: "yes", picker: "yes" }, phone);
         if (hides) {
           await page.keyboard.press("3");
           await page.keyboard.press("a");
@@ -257,9 +297,9 @@ describe(`the area "Export" (${browserName})`, () => {
           await page.keyboard.press("4");
           await field.fill("99999");
           expect([width, height, hides, name, "typed", await isRead()]).toEqual([width, height, hides, name, "typed", true]);
-          // The person looks at the format again, and then saves.
+          // The person looks at the format again, and then exports.
           await page.locator(".luma-export").evaluate((settings) => settings.scrollTo({ top: 0 }));
-          await button(page, "Save").tap();
+          await exportButton(page).tap();
           expect([width, height, hides, name, "tap", await isRead()]).toEqual([width, height, hides, name, "tap", true]);
           await button(page, "Crop").tap();
           await page.keyboard.press("Control+s");
@@ -278,20 +318,21 @@ describe(`the area "Export" (${browserName})`, () => {
   });
 
   test("the size follows the lengths that the person limits, and the file has exactly that size", async () => {
-    const { page, errors } = await open({ file: "photo" });
+    const { page, errors } = await open({ file: "photo", exports: "yes", picker: "yes" });
     await page.keyboard.press("4");
     const field = (name: string) => page.getByRole("textbox", { name });
     let count = 0;
     /** The line below the fields, the bar at the top and the file say the same. */
     const isSize = async (width: number, height: number) => {
-      await page.getByText(`The saved picture has ${width} × ${height} px.`).waitFor();
+      await page.getByText(`The file has ${width} × ${height} px.`).waitFor();
       await page.locator(".luma-size").getByText(`${width} × ${height}`).waitFor();
       await page.keyboard.press("Control+s");
       await isFile(page, ++count);
-      expect(await page.evaluate(() => window.host.saved.map(({ width, height }) => [width, height]).at(-1))).toEqual([width, height]);
-      await says(page, "Export", "Saved");
+      expect(await page.evaluate(() => window.host.files.map(({ width, height }) => [width, height]).at(-1))).toEqual([width, height]);
+      await button(page, "Saved").waitFor();
     };
-    expect(await page.getByRole("textbox").count()).toBe(0);
+    // Only the name of the file.
+    expect(await page.getByRole("textbox").count()).toBe(1);
     await isSize(1600, 1067);
     await chooseSize(page, "Long edge");
     await field("Long edge").fill("800");
@@ -353,8 +394,8 @@ describe(`the area "Export" (${browserName})`, () => {
       [{ file: "photo" }, { ...phone, viewport: { width: 1024, height: 700 } }, 52],
     ] as const) {
       const { page, errors } = await open(query, options);
-      const bars = [".luma-facts", ".luma-close", ".luma-view"].map(async (bar) => (await box(page, bar)).height);
-      expect(await Promise.all(bars)).toEqual([height, height, height]);
+      const bars = [".luma-facts", ".luma-close", ".luma-store", ".luma-view"].map(async (bar) => (await box(page, bar)).height);
+      expect(await Promise.all(bars)).toEqual([height, height, height, height]);
       expect(errors).toEqual([]);
       await page.close();
     }
@@ -371,7 +412,7 @@ describe(`the area "Export" (${browserName})`, () => {
       ["1", ".luma-shapes, .luma-turns, .luma-ruler, .luma-section"],
       ["2", ".luma-section, .luma-section .k2-field"],
       ["3", ".luma-mark-tools, .luma-mark-colors, .luma-mark-sizes, .luma-layers-head"],
-      ["4", ".luma-export .k2-field, .luma-export .k2-input, .luma-save > *, .luma-foot"],
+      ["4", ".luma-export .k2-field, .luma-export .k2-input, .luma-out > *, .luma-foot"],
     ] as const;
     const wrong: string[] = [];
     for (const size of [
@@ -397,7 +438,7 @@ describe(`the area "Export" (${browserName})`, () => {
             ...document.querySelectorAll(isNarrow ? ".luma-tools > :is(.luma-section, .luma-turns), .luma-foot" : selector),
           ].map((element) => ({
             name: element.className,
-            edges: element.matches(".k2-input, .luma-save > *")
+            edges: element.matches(".k2-input, .luma-out > *")
               ? [element.getBoundingClientRect().left - pane.left, pane.right - element.getBoundingClientRect().right]
               : inside(element),
           }));
@@ -434,30 +475,32 @@ describe(`the area "Export" (${browserName})`, () => {
           expect(await format.innerText()).toContain(`Original (${name})`);
           const fields = await page.locator(".luma-export .k2-input").all();
           const heights = await Promise.all(fields.map(async (field) => (await field.boundingBox())!.height));
-          expect([lang, width, name, ...heights]).toEqual([lang, width, name, 44, 44]);
+          expect([lang, width, name, ...heights]).toEqual([lang, width, name, 44, 44, 44]);
           // At 320 px, each setting has a row of its own.
           const widths = await Promise.all(fields.map(async (field) => (await field.boundingBox())!.width));
-          expect([width, ...widths.map(Math.round)]).toEqual([width, width === 320 ? 288 : 176, width - 32]);
+          expect([width, ...widths.map(Math.round)]).toEqual([width, width === 320 ? 288 : 176, width - 32, width - 32]);
         }
         expect(errors).toEqual([]);
         await page.close();
       }
   });
 
-  test("the Tab key goes from the photo to Close, the view and the tools", async () => {
+  test("the Tab key goes from the photo to Close, Save, the view and the tools", async () => {
     const { page, errors } = await open();
     await page.keyboard.press("4");
     await page.locator(".luma-stage").focus();
     const order: string[] = [];
-    for (let press = 0; press < 40 && order.at(-1) !== "Save"; press++) {
+    // The last button has the word of its area.
+    for (let press = 0; press < 40 && order.filter((name) => name === "Export").length < 2; press++) {
       // Safari reaches buttons with the Tab key only together with Alt.
       await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
       order.push(
         await page.evaluate(() => (document.activeElement?.getAttribute("aria-label") || document.activeElement?.textContent) ?? ""),
       );
     }
-    const places = ["Close", "Fit", "Crop", "Export", "Save"].map((name) => order.indexOf(name));
-    expect(places).toEqual([...places].sort((a, b) => a - b));
+    // A button that is off stays in reach, because it says why.
+    const places = [...["Close", "Save", "Fit", "Crop", "Export"].map((name) => order.indexOf(name)), order.lastIndexOf("Export")];
+    expect(places).toEqual([...new Set(places)].sort((a, b) => a - b));
     expect(places[0]).toBe(0);
     expect(errors).toEqual([]);
     await page.close();

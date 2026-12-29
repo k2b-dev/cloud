@@ -31,6 +31,7 @@ import { titleLineExtension } from "./title-line";
 const GROUP_ROWS = 40;
 /** Wide tables and long answers of a query take far more HTML than text. */
 const LONGEST_HTML = 192 * 1024;
+const HEAD_ROW = 'class="nb-title-meta-block"';
 
 type Input = {
   text: string;
@@ -39,7 +40,8 @@ type Input = {
   locale: string;
   /** The person may write: tables and tags keep the room of their buttons. */
   editable: boolean;
-  titleMeta: string | null;
+  /** What stands under the title (`noteHeadHtml`). */
+  head: string | null;
   annotations: AnnotationProjection | null;
   /** The reader's user ID, whose own comments read as "you". */
   me: string;
@@ -75,12 +77,12 @@ const openMarks = (projection: AnnotationProjection | null, text: string, me: st
 
 /** The extensions that draw the formatted text of a page, in the editor's order. */
 export const earlyViewExtensions = (
-  input: Pick<Input, "notebookId" | "locale" | "editable" | "titleMeta" | "imageSize"> & { blocks?: BlockPreviewResult },
+  input: Pick<Input, "notebookId" | "locale" | "editable" | "head" | "imageSize"> & { blocks?: BlockPreviewResult },
 ): Extension => {
   const locale = () => input.locale;
   return [
     staticHighlighting(earlyViewClasses),
-    titleLineExtension(input.titleMeta),
+    titleLineExtension(input.head, { rich: true }),
     pageNoteBlocks({
       notebookId: input.notebookId,
       locale: input.locale,
@@ -106,7 +108,9 @@ export const drawEarlyView = (input: Input): EarlyView => {
   const state = staticState(Text.of(part.split("\n")), [
     staticAnnotations(marks),
     staticSpecialChars,
-    rich ? earlyViewExtensions({ ...input, blocks }) : notebookSourceFormulasExtension({ locale: () => input.locale }),
+    rich
+      ? earlyViewExtensions({ ...input, blocks })
+      : [notebookSourceFormulasExtension({ locale: () => input.locale }), titleLineExtension(input.head, { rich: false })],
   ]);
 
   const parts: (string | number)[] = [""];
@@ -123,7 +127,8 @@ export const drawEarlyView = (input: Input): EarlyView => {
     // Markdown's rows stay cells of one grid.
     if (rich && rows > 0 && rows % GROUP_ROWS === 0) add(`${rows > GROUP_ROWS ? "</div>" : ""}<div class="notebook-note-preview__later">`);
     rows++;
-    if (!rich) add(`<div class="notebook-note-preview__number" aria-hidden="true">${row.line}</div>`);
+    // The line under the title is no line of the text, so it has no number.
+    if (!rich) add(`<div class="notebook-note-preview__number" aria-hidden="true">${row.html.includes(HEAD_ROW) ? "" : row.line}</div>`);
     const index = blocks?.blocks.findIndex((block) => block.line === row.line && block.html !== "" && row.html.includes(block.html)) ?? -1;
     if (index < 0) add(row.html);
     else {

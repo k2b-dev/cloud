@@ -26,6 +26,7 @@ import {
 } from "./lib/chart-blocks";
 import { renderedHeadingLine } from "./lib/heading-anchors";
 import { extractNotebookDirectiveRanges } from "./lib/query-blocks";
+import { drawnByPage } from "./note-scroller";
 import { enhanceNotebookCharts } from "./notebook-charts";
 
 export type BlockPreviewResult = {
@@ -397,7 +398,10 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
   let heights: Map<number, number | string | undefined> | undefined;
   const heightAt = (line: number) => {
     heights ??= new Map(
-      parseNotebookChartBlocks(document, options.charts).blocks.map((entry) => [entry.line, notebookChartHeight(entry.input, next.locale)]),
+      parseNotebookChartBlocks(document, { ...options.charts, locale: next.locale }).blocks.map((entry) => [
+        entry.line,
+        notebookChartHeight(entry.input, next.locale),
+      ]),
     );
     return heights.get(line);
   };
@@ -588,7 +592,7 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
           ),
         );
       }
-      if (specs.length > 0) view.dispatch(...specs);
+      if (specs.length > 0) view.dispatch(...specs, { annotations: drawnByPage.of(true) });
     };
     queueMicrotask(draw);
   };
@@ -622,7 +626,7 @@ export function localChartPreviews(
   charts: MarkdownChartOptions,
   diagnosticMessage: (diagnostic: import("./lib/query-blocks").NotebookBlockDiagnostic) => string,
 ): BlockPreviewResult {
-  const parsed = parseNotebookChartBlocks(markdown, charts);
+  const parsed = parseNotebookChartBlocks(markdown, { ...charts, locale });
   return {
     markdown,
     blocks: parsed.blocks.flatMap(({ line, input }) => {

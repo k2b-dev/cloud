@@ -14,13 +14,14 @@ import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type NoteEditor from "./NoteEditor";
 import "../detail/ssr-test-plugin";
+import { noteHeadOf } from "../head/note-head.fixture";
 import { earlyText } from "./early-text";
 import { earlyViewOf } from "./early-view.fixture";
 import { blocksOf, everyKind, IMAGE_SIZES, PICTURE } from "./every-kind.fixture";
 import { editorText, NOTE_PREVIEW_ID } from "./note-preview";
 
 const { default: NotePreview } = await import("./NotePreview");
-const { titleMetaHtml, withTitleMeta } = await import("../title-meta");
+const { headState, noteHeadHtml, withNoteHead } = await import("../head/note-head");
 const { Canvas, Pane, Workspace } = await import("@k2b/ui/v2");
 
 /**
@@ -345,15 +346,15 @@ export const notes = {
   parity: { text: parityMarkdown, snapshot: snapshot(parityMarkdown) },
   kinds: { text: everyKind, snapshot: snapshot(everyKind) },
 };
-/** Who changed the note last, for the line under its title. */
-const change = {
-  lastChange: {
-    by: { kind: "user", id: "user01", displayName: "Lena Hartwig", avatarHash: null },
-    at: "2026-10-16T17:26:00.000Z",
-  },
-  now: "2026-10-16T17:30:00.000Z",
-  timeZone: "Europe/Berlin",
-} satisfies Pick<ComponentProps<typeof NoteEditor>, "lastChange" | "now" | "timeZone">;
+/** What stands under the title of the note, as the server reads it and draws it. */
+const headDataOf = (text: string, noteId = "note01") =>
+  noteHeadOf(text, {
+    noteId,
+    noteAuthors: { createdBy: null, lastEditedBy: { kind: "user", id: "user01", displayName: "Lena Hartwig", avatarHash: null } },
+    updatedAt: "2026-10-16T17:26:00.000Z",
+  });
+const headOf = (text: string) =>
+  noteHeadHtml(headState(headDataOf(text)), { now: "2026-10-16T17:30:00.000Z", timeZone: "Europe/Berlin", locale: "en" });
 /** What the server hands out next. Tests change it. */
 export const serverState = {
   /** The note of the page served last; its collaboration socket starts from that note's saved state, as Cloud's does. */
@@ -470,7 +471,7 @@ export const startNoteServer = async () => {
       // A page of another note, as after a reload there. The address does not say how to draw it.
       const noteId = /^\/app\/notebooks\/book01\/notes\/(\w+)$/.exec(url.pathname)?.[1] ?? "note01";
       const otherNote = serverState.others[noteId];
-      if (otherNote !== undefined) for (const name of ["lastChange", "kinds", "anew"]) url.searchParams.set(name, "");
+      if (otherNote !== undefined) for (const name of ["head", "kinds", "anew"]) url.searchParams.set(name, "");
       const given = url.searchParams.has("given") ? serverState.given : otherNote;
       const { text: note, snapshot: served } =
         given !== undefined
@@ -504,11 +505,10 @@ export const startNoteServer = async () => {
       const mode = url.searchParams.get("mode") === "source" ? "source" : "rich";
       const readOnly = url.searchParams.has("readonly");
       const historyIncomplete = url.searchParams.has("historyIncomplete");
-      // The personal "Full width": the server renders the attribute from the cookie the editor reads at mount.
-      const fullWidth = url.searchParams.has("fullWidth");
-      // The note's page around it: its title's type and the line of its last change (note.port.css).
+      // The note's page around it: its title's type and what stands under it (note.port.css, note-head.port.css).
       const wholePage = url.searchParams.has("page");
-      const notePage = wholePage || url.searchParams.has("lastChange");
+      const notePage = wholePage || url.searchParams.has("head");
+      const headHtml = notePage ? headOf(note) : null;
       const details = url.searchParams.has("details");
       // The server drew the note's blocks in time, or left them to the editor.
       const text = editorText(note, readOnly);
@@ -528,7 +528,6 @@ export const startNoteServer = async () => {
       };
       if (url.pathname.endsWith("/annotations")) return Response.json(annotations);
       const props = {
-        ...(notePage ? change : {}),
         early,
         noteId,
         noteTitle: "Wochenplan",
@@ -540,15 +539,12 @@ export const startNoteServer = async () => {
         userId: "writer",
         displayName: "Writer",
         initialContent: note,
-        // A note opened for reading shows its details in any case, and the setting stays as it is (page.tsx).
-        initialPanelOpen: details && !readOnly,
         initialRichMode: mode,
         readOnly,
         canWrite: !readOnly,
         initialAnnotations: annotations,
         initialHref: `/app/notebooks/book01/notes/${noteId}`,
         initialDetail: {
-          noteAuthors: { createdBy: null, lastEditedBy: null },
           noteId,
           noteTitle: "Wochenplan",
           contentMd: note,
@@ -557,12 +553,12 @@ export const startNoteServer = async () => {
           lockedAt: null,
           historyIncomplete,
           isLocked: false,
-          tocItems: [],
           taskProgress: { done: 0, total: 0 },
           attachments: [],
           backlinks: [],
           backlinksTotal: 0,
           relations: { outgoing: [], tags: [] },
+          head: headDataOf(note, noteId),
           namedBlocks: [],
         },
       } satisfies ComponentProps<typeof NoteEditor>;
@@ -577,7 +573,7 @@ export const startNoteServer = async () => {
         const note = { id, title, contentMd, lockedAt: null, historyIncomplete: false };
         serverState.snapshot = snapshot(note.contentMd);
         serverState.openedId = note.id;
-        const detail = { ...props.initialDetail, noteId: note.id, noteTitle: note.title, contentMd: note.contentMd };
+        const detail = { ...props.initialDetail, noteId: note.id, noteTitle: note.title, contentMd, head: headDataOf(contentMd, id) };
         // The blocks as `readEarlyBlocks` brings them: of the first screen, or of the whole note.
         const drawn = blocksOf(contentMd);
         const drawnTo = url.searchParams.get("draw") !== "top" ? Number.POSITIVE_INFINITY : earlyText(contentMd).split("\n").length;
@@ -593,7 +589,6 @@ export const startNoteServer = async () => {
         };
         return Response.json({ kind: "ok", state: { href, note, detail, firstView } });
       }
-      const titleMeta = notePage ? titleMetaHtml(change.lastChange, { ...change, locale: "en" }) : null;
       // With Cloud's fonts and page, as Book has them.
       const parity =
         wholePage || url.searchParams.has("parity") || url.searchParams.has("kinds") || url.searchParams.get("comments") === "own";
@@ -605,7 +600,7 @@ export const startNoteServer = async () => {
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fonts}<style>${css}${v2}</style>
         <style>#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout" class="k2-ui"><nav id="navigation"></nav><main id="main" style="container:k2b-app-area / inline-size">
-        <div class="notebook-document-surface notebook-book-document nb-book"><div class="notebook-book-main"><div class="nb-book-col"><article id="notebook-book-content" class="notebook-book-content">${withTitleMeta(html, titleMeta)}</article></div></div></div>
+        <div class="notebook-document-surface notebook-book-document nb-book"><div class="notebook-book-main"><div class="nb-book-col"><article id="notebook-book-content" class="notebook-book-content">${withNoteHead(html, headHtml, noteHeadOf(note).titled)}</article></div></div></div>
         </main></div></body></html>`,
           { headers: { "content-type": "text/html; charset=utf-8" } },
         );
@@ -613,15 +608,21 @@ export const startNoteServer = async () => {
       await loadCodeLanguages(note);
       const view = earlyViewOf(note, {
         mode,
-        titleMeta,
+        head: headHtml,
         editable: !readOnly,
         blocks: blocks ?? undefined,
         annotations,
         imageSize: (address) => (address === PICTURE ? IMAGE_SIZES[PICTURE] : undefined),
       });
-      const previewProps = { noteId, view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete } satisfies ComponentProps<
-        typeof NotePreview
-      >;
+      const previewProps = {
+        noteId,
+        view,
+        blocks: blocks?.blocks,
+        mode,
+        readOnly,
+        historyIncomplete,
+        noteHead: headHtml,
+      } satisfies ComponentProps<typeof NotePreview>;
       const serialize = (value: object) => JSON.stringify(toJSON(value)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       const rows = renderToString(() => createComponent(NotePreview, previewProps));
       // The page's code draws the early view anew before the editor comes, as NoteWorkspace does.
@@ -631,13 +632,10 @@ export const startNoteServer = async () => {
       // The fonts come before the first frame, as on Cloud's own pages. WebKit paints nothing while they are missing and the
       // editor's code is held, so a person could not press anything.
       const pageFonts = parity ? `${fontPreloadLinks(preview).replaceAll("/public/fonts/", "/fonts/")}${fonts}` : "";
-      const surface = `<div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}${wholePage ? " data-comments" : ""}${details ? " data-detail-open" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialize(props)}--></solid-client>${preview}</div>`;
-      const cookie = fullWidth
-        ? `<script>document.cookie="settings-app-notebooks=${encodeURIComponent(JSON.stringify({ fullWidth: true }))}; Path=/"</script>`
-        : "";
+      const surface = `<div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${wholePage ? " data-comments" : ""}${details ? " data-detail-open" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialize({ ...props, headHtml })}--></solid-client>${preview}</div>`;
       if (wholePage) {
         const html = `<!doctype html><html lang="en"><head>
-        <meta charset="utf-8">${cookie}<meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${v2}</style>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${v2}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;gap:8px;box-sizing:border-box;height:100dvh;padding:8px}#bar{width:48px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0}@media(max-width:600px){#layout{padding:0}#bar{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0">${ENOUGH_TEXT}<div id="layout" class="k2-ui"><nav id="bar"></nav><main id="main" style="container:k2b-app-area / inline-size">${notePageHtml(surface, details)}</main></div><script type="module" src="/editor.js"></script></body></html>`;
         const headers = { "content-type": "text/html; charset=utf-8" };
@@ -659,7 +657,7 @@ export const startNoteServer = async () => {
       }
       return new Response(
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
-        <meta charset="utf-8">${cookie}<meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${parity ? v2 : ""}</style>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${parity ? v2 : ""}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0">${ENOUGH_TEXT}<div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a>${Object.keys(
           serverState.others,
@@ -822,7 +820,8 @@ export const rowsOnScreen = (page: Page): Promise<Seen[]> =>
 export const numbersOnScreen = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".cm-lineNumbers .cm-gutterElement, .notebook-note-preview__number:not(.notebook-note-preview__spacer)")]
-      .filter((number) => getComputedStyle(number).visibility === "visible")
+      // the line under the title has no number; its cell in the early view's grid is empty
+      .filter((number) => number.textContent && getComputedStyle(number).visibility === "visible")
       .map((number) => {
         const range = document.createRange();
         range.selectNodeContents(number);

@@ -3,6 +3,7 @@ import { FilegateError } from "@k2b/filegate";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { EDITOR_DOCUMENT_LIMIT, FilesError, filesService } from "../service";
+import { verifyEditorToken } from "../service/collabora";
 
 /**
  * WOPI host for Collabora Online. Collabora authenticates with the editor token from the `access_token`
@@ -11,8 +12,12 @@ import { EDITOR_DOCUMENT_LIMIT, FilesError, filesService } from "../service";
 const token = (c: Context<AuthContext>) => c.req.query("access_token") ?? "";
 const wopiRoute = (summary: string) =>
   middleware.openapi({ summary: `${summary} (Collabora WOPI, editor token in access_token)`, security: [] });
+/** 20 requests in 60 seconds for each address, for requests without a valid editor token. */
+const strangers = rateLimit({ keyBy: "ip", limitPerSecond: 20, windowSecs: 60 });
 export const wopiApi = new Hono<AuthContext>()
-  .use("*", rateLimit({ keyBy: "ip", limitPerSecond: 20, windowSecs: 60 }))
+  // All requests come from the address of the editor's server, so a valid token must not share a budget by address: a
+  // refused save loses typed text. The signature is checked without the database; the service still decides about the file.
+  .use("*", (c, next) => (verifyEditorToken(token(c)) ? next() : strangers(c, next)))
   .use("*", auth.requireRole("*"))
   .onError((error, c) => {
     if (error instanceof FilesError) return c.json({ code: error.code }, error.status);

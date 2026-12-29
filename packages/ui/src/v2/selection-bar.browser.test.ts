@@ -209,7 +209,7 @@ test("1440: a list in a split inside a column rests the filters of that column t
   );
 }, 30_000);
 
-test("1024 and 320: actions without room go into “…” from the end; in a narrow pane they keep their symbols", async () => {
+test("1024 and 320: actions without room go into “…” from the end; the main action keeps its words", async () => {
   for (const width of [1024, 320])
     await withPage(width, async (page) => {
       await act(page, "window.__sel.words(true)");
@@ -225,7 +225,9 @@ test("1024 and 320: actions without room go into “…” from the end; in a na
         .evaluateAll((buttons) =>
           buttons.map((button) => [button.getAttribute("aria-label"), getComputedStyle(button.querySelector(".k2-btn-label")!).display]),
         );
-      if (width < 1024) for (const [, display] of shown) expect(display).toBe("none");
+      // the main action keeps its words, every other one is its symbol
+      expect(shown[0]).toEqual(["In ein anderes Lager umbuchen", expect.not.stringMatching("none")]);
+      for (const [, display] of shown.slice(1)) expect(display).toBe("none");
       await page.getByRole("button", { name: "Weitere Aktionen" }).click();
       const entries = await page.getByRole("menuitem").allTextContents();
       const folded = 4 - shown.length;
@@ -233,7 +235,7 @@ test("1024 and 320: actions without room go into “…” from the end; in a na
       if (width < 1024) expect(folded).toBeGreaterThan(0);
       // the folded actions first, in their order, then the rare deeds
       expect(entries.at(-1)).toContain("Löschen");
-      expect(entries.length).toBe(folded + 2);
+      expect(entries.length).toBe(folded + 2 + (await page.locator(".k2-selbar-all[data-folded]").count()));
       await page.keyboard.press("Escape");
       // Escape closed the menu, the selection stays
       await page.getByRole("menuitem").first().waitFor({ state: "hidden" });

@@ -125,7 +125,7 @@ const settled = async (page: Page, title: string) => {
     count = length;
   }
 };
-const open = async (width: number, options: { reducedMotion?: "reduce" } = {}, query = "lastChange&kinds") => {
+const open = async (width: number, options: { reducedMotion?: "reduce" } = {}, query = "head&kinds") => {
   const page = await browser.newPage({ viewport: { width, height: width < 600 ? 844 : 900 }, ...options });
   await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?${query}`);
   await page.locator('.cm-content[contenteditable="true"]').waitFor();
@@ -242,7 +242,7 @@ for (const width of [1440, 390])
 
 test("a reload returns to the same place when rows above it grow without a scroll, before it and after it", async () => {
   // The page mounts the early view, as Notebooks does, and the editor comes a little later.
-  const page = await open(1440, {}, "lastChange&kinds&anew");
+  const page = await open(1440, {}, "head&kinds&anew");
   try {
     // As a font that comes late does: first in the editor, once the place is kept, then in the early view of the new page.
     const grow = (row: string) => `${row} { padding-bottom: 20px !important; }`;
@@ -483,7 +483,7 @@ for (const hash of ["", "#heading-the-next-section"])
           await settled(page, "");
         };
         try {
-          await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?lastChange&kinds&anew=wait${hash}`);
+          await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?head&kinds&anew=wait${hash}`);
           await page.locator("#notebook-note-preview").waitFor();
           let read: Awaited<ReturnType<typeof placeIn>> | null = null;
           if (visit === "reload") {
@@ -614,7 +614,7 @@ const fields: Record<string, { query?: string; open: (page: Page) => Promise<unk
     words: "https://example.test/a",
   },
   "a place on a map": {
-    query: "lastChange&given",
+    query: "head&given",
     // The map takes changes once it is drawn in an editor that does.
     open: async (page) => {
       for (const field of [0, 1]) {
@@ -635,7 +635,7 @@ const fields: Record<string, { query?: string; open: (page: Page) => Promise<unk
     words: null,
   },
 };
-for (const [name, { query = "lastChange&press&comments=own", open: begin, words, field }] of Object.entries(fields))
+for (const [name, { query = "head&press&comments=own", open: begin, words, field }] of Object.entries(fields))
   test(`the open note stays with ${name} begun while the next one loads`, async () => {
     serverState.given = `# Places\n\nA map.\n\n${serializeGeoDocument({ ...fictionalMap(), pins: [] })}\n`;
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -667,7 +667,7 @@ for (const [name, { query = "lastChange&press&comments=own", open: begin, words,
 test("a reply stays with its comment when the card closes, and leaving the note asks first", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
-    await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?lastChange&press&comments=own`);
+    await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?head&press&comments=own`);
     await page.locator('.cm-content[contenteditable="true"]').waitFor();
     const reply = page.locator(".notebook-comment__reply textarea");
     await page.locator(".cm-annotation").first().click();

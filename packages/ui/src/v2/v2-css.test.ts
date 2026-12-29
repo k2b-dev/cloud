@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
 import { splitTopLevel } from "../styles/css-contract-test-helpers";
+import { bottomBars } from "./selection-pin";
 import { heights, radii, textEdge, typeRoles } from "./tokens";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -225,7 +226,8 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // tray writes what of its pane stands above the part of the window on screen (`--k2-tray-panned`), and core writes that
 // part's height on the toast region with the keyboard's inset (`--visual-viewport-height`)
 // a toast region writes how far its toasts rise above the bars at the bottom of a column on a wide screen on its
-// workspace (`--k2-stack-column`, tray-stack.ts)
+// workspace (`--k2-stack-column`, tray-stack.ts); a pinned SelectionBar writes the room it takes there
+// (`--k2-stack-selbar`, selection-pin.ts)
 // the PDF pages of the Lightbox write CSS pixels per point on each page (`--total-scale-factor`, the name the layer's
 // size reads, pdf-engine.ts); pdf.js writes the least font size on its text layer and each span's height, width and
 // turn on the span (lightbox-pdf.tsx)
@@ -238,8 +240,12 @@ const foreignVariables = new Set([
   "--scale-x",
   "--rotate",
   "--k2-bars-tall", // the height a floating bar really has, measured into its pane and workspace (bars-count.tsx)
+  "--k2-lightbox-commands", // the width of the commands bar, measured (lightbox-frame.tsx)
+  "--k2-lightbox-digits", // the longest count of the files, in digits (lightbox-strip.tsx)
+  "--k2-lightbox-slot", // the room of the tools bar, where the strip starts (lightbox-frame.tsx)
   "--k2-stack-column",
   "--k2-stack-menu", // an open phone menu lifts the toast region above its sheet (tray-stack.ts)
+  "--k2-stack-selbar", // the room a SelectionBar fixed to the window takes at the lower edge (selection-pin.ts)
   "--k2-stack-rail", // the document toast and upload rail, when a workspace shares a page with it
   "--k2-stack-tray",
   "--k2-stack-toasts",
@@ -435,4 +441,41 @@ test("every rule in a scope names a class, ID, attribute or tag in its subject",
     });
   });
   expect(unfiled).toEqual([]);
+});
+
+// The pinned bar of a selection stands above every bar at the bottom that it knows of (selection-pin.ts). A rule that
+// fixes or sticks something new to a bottom has to name it there, or here with the reason why it needs no room.
+test("everything v2.css fixes or sticks to a bottom is a bar the SelectionBar stands above, or says why not", () => {
+  const above = bottomBars.split(", ").map((selector) => selector.match(/(\.[\w-]+|\[[\w-]+)[^ >]*$/)![1]!);
+  const otherwise: Record<string, string> = {
+    ".k2-drawer": "a modal layer",
+    ".k2-dialog": "a modal layer",
+    ".k2-search-dialog": "a modal layer",
+    ".k2-backdrop": "a modal layer",
+    ".k2-lightbox": "a modal layer",
+    ".k2-pop": "a modal sheet",
+    ".k2-toasts": "lifts itself above the bars (tray-stack.ts)",
+    ".k2-pane": "a detail sheet, over the list and its bar",
+    ".k2-table-edit": "the editor of a cell, over the page",
+    ".k2-codefield-num": "a number beside its line",
+    ".k2-codefield-popfoot": "the foot of a popover",
+    ".k2-calendar-tools": "the tools of a calendar, at its top",
+    ".k2-ohead-tabs": "tabs at the top",
+    ".k2-signature": "a modal stage",
+  };
+  const unknown: string[] = [];
+  root.walkRules((rule) => {
+    const declared = (prop: string) =>
+      rule.nodes.find((node) => node.type === "decl" && node.prop === prop) as postcss.Declaration | undefined;
+    if (!["fixed", "sticky"].includes(declared("position")?.value ?? "")) return;
+    if (!["bottom", "inset"].some((prop) => (declared(prop)?.value ?? "auto") !== "auto")) return;
+    for (const selector of postcss.list.comma(rule.selector)) {
+      // the part the rule is about: its last compound, without what it asks of others
+      const subject = postcss.list.space(selector.replace(/:(has|not|is|where)\((?:[^()]|\([^()]*\))*\)/g, "")).at(-1)!;
+      if (above.some((name) => subject.includes(name))) continue;
+      if (Object.keys(otherwise).some((name) => new RegExp(`\\${name}(?![\\w-])`).test(subject))) continue;
+      unknown.push(selector);
+    }
+  });
+  expect(unknown).toEqual([]);
 });

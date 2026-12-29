@@ -45,6 +45,8 @@ export function issueMessage(code: string | null, t: ReturnType<typeof useFilesM
       return t().notDirectory;
     case "forbidden":
       return t().forbidden;
+    case "signed_out":
+      return t().signedOut;
     case "reserved_path":
       return t().reservedPath;
     case "binding_conflict":

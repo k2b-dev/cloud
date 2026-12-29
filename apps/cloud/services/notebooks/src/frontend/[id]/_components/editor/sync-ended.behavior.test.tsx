@@ -63,7 +63,9 @@ const load = async () => {
     const ui = await import("@k2b/ui");
     const { tableHost, runMenuAction } = await import("@k2b/ui/text-editor");
     const { clipboard } = await import("@k2b/stdlib/browser");
+    const { noteHeadOf } = await import("../head/note-head.fixture");
     return {
+      noteHeadOf,
       ...sync,
       ...ui,
       ...softNavigation,
@@ -81,7 +83,6 @@ const load = async () => {
   }
 };
 const detail = (id: string) => ({
-  noteAuthors: { createdBy: null, lastEditedBy: null },
   noteId: id,
   noteTitle: id,
   contentMd: null,
@@ -90,12 +91,12 @@ const detail = (id: string) => ({
   lockedAt: null,
   historyIncomplete: false,
   isLocked: false,
-  tocItems: [],
   taskProgress: { total: 0, done: 0 },
   attachments: [],
   backlinks: [],
   backlinksTotal: 0,
   relations: { outgoing: [], tags: [] },
+  head: loaded!.noteHeadOf("", { noteId: id }),
   namedBlocks: [],
 });
 /** The saved text the route state answers for each note; tests set it to model a save by someone else. */
@@ -356,7 +357,6 @@ const mountNoteEditor = async ({
           userId="User01"
           displayName="Reader"
           initialContent={initialContent}
-          initialPanelOpen={false}
           initialRichMode={initialRichMode}
           initialHref={editorHref.split("#")[0]!}
           initialDetail={detail("Note01")}
