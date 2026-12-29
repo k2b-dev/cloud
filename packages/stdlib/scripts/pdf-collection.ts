@@ -19,7 +19,7 @@ import { invoice as invoiceInput } from "../examples/einvoice";
 import { einvoice } from "../src/finance";
 import { type PdfAppendNotice, type PdfLeftOutNotice, pdf } from "../src/pdf";
 import { invoice, large, readable, type Sample } from "../test/pdf/collection";
-import { type Change, changes, expected, expectedJoined, remainingFiles } from "../test/pdf/compare";
+import { type Change, changes, expected, expectedJoined, readToJoin, remainingFiles } from "../test/pdf/compare";
 import { everything, joinable } from "../test/pdf/joinable";
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
 import { type ReadPdf, readPdfjs, withoutIds } from "../test/pdf/readers";
@@ -178,12 +178,8 @@ const problemsOfJoined = async (files: readonly Known[], bytes: Uint8Array, noti
   if (!isDeepStrictEqual(drawn.attachments.toSorted(), left)) problems.push(`Poppler: attachments ${left} became ${drawn.attachments}`);
   for (const [index, { page, document }] of pages.entries()) {
     const now = drawn.pages[index]!;
-    // A notice says that viewers may write a comment in another font, or that the list of layers had an entry that some viewers stop at.
-    const isTold = notices.some(
-      (notice) =>
-        notice.document === document &&
-        (notice.code === "comment_look_changed" || (notice.code === "document_entry_removed" && notice.entry === "OCProperties.OCGs")),
-    );
+    // A notice says that viewers may write a comment in another font.
+    const isTold = notices.some((notice) => notice.document === document && notice.code === "comment_look_changed");
     for (const key of ["size", "rotation", "words"] as const)
       if (page[key] !== now[key] && !(isTold && key === "words"))
         problems.push(`Poppler: page ${index + 1} ${key}: ${page[key]} became ${now[key]}`.slice(0, 300));
@@ -194,7 +190,7 @@ const problemsOfJoined = async (files: readonly Known[], bytes: Uint8Array, noti
 const readKnown = async (name: string, bytes: Uint8Array): Promise<Known> => ({
   name,
   bytes,
-  read: await readPdfjs(bytes),
+  read: await readToJoin(name, bytes),
   ...(quick ? {} : { seen: await readPoppler(bytes) }),
 });
 let partner: Promise<Known> | undefined;

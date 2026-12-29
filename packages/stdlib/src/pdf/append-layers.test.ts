@@ -1,6 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Draft } from "../../test/pdf/collection";
 import { layerPages, PRINTED } from "../../test/pdf/joinable";
 import { CONTENTS, inside, LISTS, layered, PLACES, readLayers, VIEWS } from "../../test/pdf/layers";
+import { readPdfjs } from "../../test/pdf/readers";
 import { pdf } from ".";
 
 setDefaultTimeout(120_000);
@@ -71,6 +73,29 @@ for (const [title, place] of Object.entries(PLACES))
     expect(await pdf.append([own, plain])).toMatchObject({ ok: true });
   });
 
+test("a group that names something else stays if no file hides layers", async () => {
+  const own = layered(undefined, undefined, "<< /Type /OCMD /OCGs [L N] >>");
+  expect(await pdf.append([own, plain])).toMatchObject({ ok: true });
+});
+test("the result lists a layer that only a group or a rule names", async () => {
+  for (const words of ["/OCGs [U]", "/VE [/And U]"]) {
+    const result = await pdf.append([layered(undefined, undefined, `<< /Type /OCMD ${words} >>`), listed]);
+    if (!result.ok) throw new Error(result.error.message);
+    expect((await readPdfjs(result.data.bytes)).layers).toMatchObject({ "U of own": true, "M of other": false });
+  }
+});
+test("a rule whose parts name each other again and again takes no time", async () => {
+  const draft = new Draft("again");
+  let rule = `[/And ${draft.pdf.add("<< /Type /OCG /Name (L) >>")} 0 R]`;
+  for (let level = 0; level < 30; level++) {
+    const ref = `${draft.pdf.add(rule)} 0 R`;
+    rule = `[/And ${ref} ${ref}]`;
+  }
+  const page = draft.pdf.objects[draft.page({ content: "/OC /Own BDC 0 0 9 9 re f EMC" })]!;
+  page.body = page.body.replace("/Resources <<", `/Resources << /Properties << /Own << /Type /OCMD /VE ${rule} >> >>`);
+  expect(await pdf.append([listed, draft.build("")])).toMatchObject({ ok: true });
+});
+
 /** pdf.js shows these in the same way, but other viewers do not. */
 describe("viewers do not agree", () => {
   const gap = (title: string, view: (groups: readonly string[]) => string, usage = "") =>
@@ -80,6 +105,7 @@ describe("viewers do not agree", () => {
       gap("off", ([, layer]) => `/OFF [${layer}]`),
       gap("all off", () => "/BaseState /OFF"),
       gap("use", () => "", PRINTED),
+      gap("paper", () => "", "/Usage << /Print << /PrintState /OFF >> >>"),
     ]) {
       expect(await pdf.append([own, plain])).toMatchObject(unsupported(0));
       expect(await pdf.append([listed, own])).toMatchObject(unsupported(1));
@@ -88,6 +114,18 @@ describe("viewers do not agree", () => {
       ok: true,
       data: { notices: [{ code: "document_entry_removed", document: 0, entry: "OCProperties.OCGs" }] },
     });
+  });
+  test("a rule that some viewers do not read", async () => {
+    for (const words of ["/VE [/Or]", "/VE L", "/OCGs [] /VE [/And L]"]) {
+      const own = layered(undefined, undefined, `<< /Type /OCMD ${words} >>`);
+      expect([words, await pdf.append([listed, own])]).toMatchObject([words, unsupported(1)]);
+      expect([words, await pdf.append([own, plain])]).toMatchObject([words, { ok: true }]);
+    }
+  });
+  test("a rule in very many levels", async () => {
+    const rule = (levels: number) => `<< /Type /OCMD /VE ${"[/And ".repeat(levels)}L${"]".repeat(levels)} >>`;
+    expect(await pdf.append([listed, layered(undefined, undefined, rule(5))])).toMatchObject({ ok: true });
+    expect(await pdf.append([listed, layered(undefined, undefined, rule(40))])).toMatchObject(unsupported(1));
   });
   test("an empty list beside a file without one", async () => {
     const [empty, own] = [layered("", "", "<< /Type /Example >>"), layered(undefined, undefined, "<< /Type /OCMD /OCGs [] >>")];

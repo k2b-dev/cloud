@@ -1,6 +1,6 @@
 import type { PdfAppendNotice, PdfPart, PdfResult } from "../../src/pdf";
 import { pdf } from "../../src/pdf";
-import { type ReadPage, type ReadPdf, withoutIds } from "./readers";
+import { type ReadPage, type ReadPdf, readPdfjs, withoutIds } from "./readers";
 
 /** One change with the pages that the result must have, as `[page, clockwise turn]`, counted from 0. */
 export type Change = { name: string; source: ReadPdf; picks: [page: number, turn: number][]; run: () => Promise<PdfPart> };
@@ -121,6 +121,13 @@ const withoutIdle = (lines: readonly string[]) => {
   const depthOf = (line: string | undefined) => (line === undefined ? -1 : Number(line.split(" ", 1)[0]));
   for (const line of lines.toReversed()) if (!line.endsWith(" -> undefined") || depthOf(kept[0]) === depthOf(line) + 1) kept.unshift(line);
   return kept;
+};
+/** pdf.js does not read a start that is a name. The result names the page itself, and that is this one. */
+const STARTS: Readonly<Record<string, number>> = { "start-name": 2 };
+/** What pdf.js finds in a file of the collection before it is put together with others. */
+export const readToJoin = async (name: string, bytes: Uint8Array): Promise<ReadPdf> => {
+  const read = await readPdfjs(bytes);
+  return { ...read, start: STARTS[name] ?? read.start };
 };
 /** What a reader must find when files are put together, worked out from what it finds in each of them. */
 export const expectedJoined = (sources: readonly ReadPdf[], notices: readonly PdfAppendNotice[], found: ReadPdf): ReadPdf => {

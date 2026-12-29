@@ -277,7 +277,7 @@ disappear beside the other files:
 
 - A file with a rule or a group of layers that does not show everything while all layers are on, if viewers hide layers in the
   result and not in the file alone, or the other way round.
-- A file with a rule or a group that names something that is no layer, if viewers hide layers in the file or in the result.
+- A file with a rule or a group that names something that is no layer, if viewers hide layers in the result.
 - A file with something else than layers in its list, if one of its layers is off. Viewers do not agree about such a list.
 
 `append` does not check whether the result still meets a standard such as PDF/A. An electronic invoice that you put in front keeps its

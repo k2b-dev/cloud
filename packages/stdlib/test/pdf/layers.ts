@@ -3,7 +3,7 @@ import { openPdfjs, visibleOn } from "./readers";
 
 /**
  * Every way in which a list of layers, a view and content can fit together or not. `L` and `M` are layers that content uses, `X` is one
- * that nothing uses, and `N` is a reference to nothing.
+ * that nothing uses, `N` is a reference to nothing, and `U` is a layer that does not say that it is one.
  */
 export const LISTS: Readonly<Record<string, string | undefined>> = {
   "no list": undefined,
@@ -75,7 +75,8 @@ export const layered = (list: string | undefined, view: string | undefined, belo
   const { pdf } = draft;
   const layers: Record<string, string> = { N: "9999 0 R" };
   for (const key of ["L", "M", "X"]) layers[key] = `${pdf.add(`<< /Type /OCG /Name (${key} of ${title}) >>`)} 0 R`;
-  const write = (words: string) => words.replace(/\b[LMNX]\b/g, (key) => layers[key]!);
+  layers.U = `${pdf.add(`<< /Name (U of ${title}) >>`)} 0 R`;
+  const write = (words: string) => words.replace(/\b[LMNUX]\b/g, (key) => layers[key]!);
   const isInline = belongs === "inline";
   const number = draft.page({
     content: `/OC ${isInline ? "<< /Type /OCMD /OCGs [] >>" : "/Own"} BDC 0 0 9 9 re f EMC`,

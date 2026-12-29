@@ -297,7 +297,7 @@ export class Join {
           this.lost(document, `OCProperties.D.${key}`);
       const isOff = this.offIn(view);
       const isHiding = hasGap ? undefined : built.hasLayers;
-      const areOn = !hasGap || !layers.some((layer) => isOff(layer) || this.isOffByUse(layer));
+      const areOn = !layers.some((layer) => isOff(layer) || this.isOffByUse(layer));
       this.layers.push({ document, listed: layers, view, isHiding, isOpen: isOpen && areOn, isBroken });
       return;
     }

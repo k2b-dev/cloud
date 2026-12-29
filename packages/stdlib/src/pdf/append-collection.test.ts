@@ -2,7 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { isDeepStrictEqual } from "node:util";
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFString } from "@cantoo/pdf-lib";
 import { readable, type Sample } from "../../test/pdf/collection";
-import { expectedJoined } from "../../test/pdf/compare";
+import { expectedJoined, readToJoin } from "../../test/pdf/compare";
 import { everything, joinable } from "../../test/pdf/joinable";
 import { type ReadPdf, readPdfjs, withoutIds } from "../../test/pdf/readers";
 import { compareJoined } from "../../test/pdf/walk";
@@ -21,12 +21,9 @@ const UNCOMPARED: ReadonlySet<string> = new Set(["packed-without-space"]);
 /** Viewers do not agree which layers of these files are off, so nobody can say how they look beside another file. */
 const REFUSED: ReadonlySet<string> = new Set(["layers-with-a-gap-and-one-off"]);
 
-/** pdf.js does not read a start that is a name. The result names the page itself, and that is this one. */
-const STARTS: Readonly<Record<string, number>> = { "start-name": 2 };
-
 const reads = new Map<string, Promise<ReadPdf>>();
 const read = ({ name, bytes }: Sample) => {
-  const known = reads.get(name) ?? readPdfjs(bytes);
+  const known = reads.get(name) ?? readToJoin(name, bytes);
   reads.set(name, known);
   return known;
 };
@@ -56,7 +53,6 @@ const check = async (files: readonly Sample[]) => {
   const { bytes, notices } = result.data;
   const found = await readPdfjs(bytes);
   const want = expectedJoined(await Promise.all(files.map(read)), notices, found);
-  want.start = STARTS[files[0]!.name] ?? want.start;
   const objects = files.some(({ name }) => UNCOMPARED.has(name))
     ? []
     : await compareJoined(
