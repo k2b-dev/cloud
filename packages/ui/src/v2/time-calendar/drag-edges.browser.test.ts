@@ -222,8 +222,9 @@ for (const { step, edge, wait, at } of EDGES) {
           await page.locator("#outside").evaluate((card) => (card.style.display = "none"));
           const start = hours ? await inside(page, "costs", 20) : await inside(page, "wide", 60);
           await hold(page, start, spot);
-          // Long enough for the fast pace of the weeks, which begins with the fifth one.
-          await runClock(page, hours ? 1700 : 2800);
+          // Long enough for the fast pace of the weeks, which begins with the fifth one. The hours have turned twice then,
+          // and most of the wait for the third page is over.
+          await runClock(page, hours ? 2200 : 2800);
           await nextFrames(page);
           if (ends === "Escape") await page.keyboard.press("Escape");
           if (ends === "a lost pointer") {
