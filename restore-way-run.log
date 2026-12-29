@@ -1,0 +1,96 @@
+[0s] containers verify-72d8a1a8-app-dashboard verify-72d8a1a8-app-oauth verify-72d8a1a8-gateway verify-72d8a1a8-app-core verify-72d8a1a8-ipa_postgres verify-72d8a1a8-gotenberg verify-72d8a1a8-filegate verify-72d8a1a8-clickhouse-1 verify-72d8a1a8-ipa_valkey verify-72d8a1a8-collabora verify-72d8a1a8-ipa_valkey_test verify-72d8a1a8-ipa_nats_1 verify-72d8a1a8-rsql-1
+[0s] ===== A normal Cloud: accounts, passkey, cld
+[1s] A opened /auth/login?method=admin&redirectTo=/admin/people 200
+[3s] accepted the terms
+[3s] A after the token: /admin/people | My App Apps Search Admin Your profile is incomplete. Missing: last name. Admin Set up Base settings Storage Outgoing mail Announcements AI Sign-in People Groups Settings Operations Apps Code Maintenance mode Settings per app OAuth 0 need you of 1 in all today 
+[3s] create Nora 201 {"id":"629135c3-4748-40a9-9f50-74bded3f3273","uid":"iiryt","invited":false}
+[4s] create Paul 201 {"id":"c7801f00-e84f-4308-8a5d-f5df167a1ed7","uid":"orqpu","invited":false}
+[4s] make both administrators UPDATE 2
+[6s] accepted the terms
+[6s] A-Nora after the link: /app/dashboard | My App Apps Search iiryt Your profile is incomplete. Missing: display name. Good evening, iiryt Tuesday, December 29 Shortcut You can add widgets, such as your appointments, your shifts or the weather. Imprint · Privacy · Terms · Arrange dashboard [ssr]
+[7s] A-Nora who: 200 {"id":"629135c3-4748-40a9-9f50-74bded3f3273","uid":"iiryt","roles":["user","local","local/user","admin"],"profile":"user","givenname":"Nora","sn":"Example","dis
+[10s] A-Nora device page: Device connected Cloud CLI is now connected to your account. You can close this tab now. For your account I iiryt signed in to this Cloud Imprint Privacy Terms English Automatic [ssr]
+[12s] A-Nora $ cld login --device -> 0
+    Confirm this sign-in in the browser. If your browser sign-in is older than 10 minutes, Cloud asks you to sign in again first.
+    Open http://localhost:20740/oauth/device and enter the code: TDJG-Y6SM
+    (or open http://localhost:20740/oauth/device?user_code=TDJG-Y6SM)
+    Waiting for approval…
+    ✓ Signed in as iiryt (profile "default")
+    This Cloud serves 7 cld plugin(s): account, admin, apps, capabilities, code, events, oauth. Run `cld plugins install --all` to install them.
+[13s] $ cld plugins install admin -> exit 0
+    Installed admin 0.0.0-local (profile "default").
+[13s] $ cld admin maintenance status -> exit 0
+    Maintenance mode off.
+[15s] accepted the terms
+[15s] A-Paul after the link: /app/dashboard | My App Apps Search orqpu Your profile is incomplete. Missing: display name. Good evening, orqpu Tuesday, December 29 Shortcut You can add widgets, such as your appointments, your shifts or the weather. Imprint · Privacy · Terms · Arrange dashboard [ssr]
+[16s] A-Paul who: 200 {"id":"c7801f00-e84f-4308-8a5d-f5df167a1ed7","uid":"orqpu","roles":["user","local","local/user","admin"],"profile":"user","givenname":"Paul","sn":"Sample","disp
+[16s] passkey verify 201 {"id":"bab67827-310f-49f8-be0e-243591a87a2f","userId":"c7801f00-e84f-4308-8a5d-f5df167a1ed7","name":"Test key","transpor
+[16s] ===== B restored: cld sign-in ended, only Core, OAuth, gateway
+[16s] tokens ended UPDATE 1
+[22s] stop verify-72d8a1a8-app-dashboard verify-72d8a1a8-app-oauth verify-72d8a1a8-gateway verify-72d8a1a8-app-core
+[22s] valkey OK
+[49s] verify-72d8a1a8-app-core healthy
+[61s] verify-72d8a1a8-app-oauth healthy
+[61s] verify-72d8a1a8-gateway healthy
+[66s] running verify-72d8a1a8-app-oauth verify-72d8a1a8-gateway verify-72d8a1a8-app-core verify-72d8a1a8-ipa_postgres verify-72d8a1a8-gotenberg verify-72d8a1a8-filegate verify-72d8a1a8-clickhouse-1 verify-72d8a1a8-ipa_valkey verify-72d8a1a8-collabora verify-72d8a1a8-ipa_valkey_test verify-72d8a1a8-ipa_nats_1 verify-72d8a1a8-rsql-1
+[66s] $ cld admin maintenance status -> exit 1
+    Cloud rejected the refresh token. Run `cld login` again.
+[66s] ===== C step 5 with the address of step 7
+[66s] C opened /auth/login?method=admin&redirectTo=/admin/people 200
+[68s] C after the token: /admin/people | My App Apps Search Admin Your profile is incomplete. Missing: last name. Admin Set up Base settings Storage Outgoing mail Announcements AI Sign-in People Groups Settings Operations Apps Code Maintenance mode Settings per app OAuth 0 need you of 3 in all today 
+[84s] C SCRIPT could not click the way, link made through the API: click: Timeout 15000ms exceeded.
+- status
+[84s] C signed out through the menu: /auth/login?signedOut=1
+[86s] C-Nora after the link: /app/dashboard | Bad Gateway — no app registered for this path
+[86s] C-Nora who: 200 {"id":"629135c3-4748-40a9-9f50-74bded3f3273","uid":"iiryt","roles":["user","local","local/user","admin"],"profile":"user","givenname":"Nora","sn":"Example","dis
+[90s] C-Nora device page: Device connected Cloud CLI is now connected to your account. You can close this tab now. For your account I iiryt signed in to this Cloud Imprint Privacy Terms English Automatic [ssr]
+[92s] C-Nora $ cld login --device -> 0
+    Confirm this sign-in in the browser. If your browser sign-in is older than 10 minutes, Cloud asks you to sign in again first.
+    Open http://localhost:20740/oauth/device and enter the code: N5Y8-K448
+    (or open http://localhost:20740/oauth/device?user_code=N5Y8-K448)
+    Waiting for approval…
+    ✓ Signed in as iiryt (profile "default")
+    This Cloud serves 6 cld plugin(s): account, apps, capabilities, code, events, oauth. Run `cld plugins install --all` to install them.
+[92s] start page: 502 /app/dashboard Bad Gateway — no app registered for this path
+[92s] ===== D step 6
+[92s] $ cld admin maintenance on --quiesce -> exit 0
+    Maintenance mode on. Quiet: background work is stopping.
+[102s] verify-72d8a1a8-app-dashboard healthy
+[102s] status Active since 19:00
+Apps ready: 3 of 3
+Quiet: 3 of 3 apps quiet
+[102s] ===== E step 7 with the maintenance link
+[102s] $ cld admin maintenance bypass -> exit 0
+    Your link, valid until this maintenance ends, at the latest until Dec 30, 07:00:
+    http://localhost:20740/?cloud-maintenance-bypass=…
+[102s] without the link: 503 M My App Maintenance in progress The Cloud is being updated. This page reloads on its own once maintenance is over. Space to play
+[103s] E-Nora bypass 200 /auth/login?redirectTo=%2F
+[103s] E-Nora opened /auth/login?method=admin&redirectTo=/admin/people 200
+[105s] E-Nora after the token: /admin/people | My App Apps Search Admin Your profile is incomplete. Missing: last name. Admin Set up Base settings Storage Outgoing mail Announcements AI Sign-in People Groups Settings Operations Apps Code Maintenance mode Settings per app OAuth 0 need you of 3 in all today 
+[120s] E-Nora SCRIPT could not click the way, link made through the API: click: Timeout 15000ms exceeded.
+- status
+- region "Notifications, Alt+T":
+  - 'button "Close: Maintenance in progress"'
+  - text: Maintenance in progress Only you see the Cloud.
+  - button "End maintenance"
+[121s] E-Nora signed out through the menu: /auth/login?signedOut=1
+[124s] E-Nora after the link: /app/dashboard | My App Apps Search iiryt Your profile is incomplete. Missing: display name. Good evening, iiryt Tuesday, December 29 Shortcut You can add widgets, such as your appointments, your shifts or the weather. Imprint · Privacy · Terms · Arrange dashboard [ssr] Mainte
+[124s] E-Nora who: 200 {"id":"629135c3-4748-40a9-9f50-74bded3f3273","uid":"iiryt","roles":["user","local","local/user","admin"],"profile":"user","givenname":"Nora","sn":"Example","dis
+[124s] E-Paul bypass 200 /auth/login?redirectTo=%2F
+[125s] E-Paul opened /auth/login?method=admin&redirectTo=/admin/people 200
+[127s] E-Paul after the token: /admin/people | My App Apps Search Admin Your profile is incomplete. Missing: last name. Admin Set up Base settings Storage Outgoing mail Announcements AI Sign-in People Groups Settings Operations Apps Code Maintenance mode Settings per app OAuth 0 need you of 3 in all today 
+[142s] E-Paul SCRIPT could not click the way, link made through the API: click: Timeout 15000ms exceeded.
+- status
+- region "Notifications, Alt+T":
+  - 'button "Close: Maintenance in progress"'
+  - text: Maintenance in progress Only you see the Cloud.
+  - button "End maintenance"
+[143s] E-Paul signed out through the menu: /auth/login?signedOut=1
+[145s] E-Paul after the link: /app/dashboard | My App Apps Search orqpu Your profile is incomplete. Missing: display name. Good evening, orqpu Tuesday, December 29 Shortcut You can add widgets, such as your appointments, your shifts or the weather. Imprint · Privacy · Terms · Arrange dashboard [ssr] Mainte
+[145s] E-Paul who: 200 {"id":"c7801f00-e84f-4308-8a5d-f5df167a1ed7","uid":"orqpu","roles":["user","local","local/user","admin"],"profile":"user","givenname":"Paul","sn":"Sample","disp
+[149s] Paul with his passkey: /admin/people My App Apps Search orqpu Your profile is incomplete. Missing: display name. Admin Set up Base settings Storage Outgoing mail Announcements AI Sign-in People Groups Settings Operations Apps Code Maintenance mode Settings per app OAuth 0 need you of 3 in all tod
+[149s] ===== F step 8
+[149s] $ cld admin maintenance off -> exit 0
+    Maintenance mode off. Open pages reload now.
+[150s] open again: 200
+[150s] end
