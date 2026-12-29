@@ -355,6 +355,11 @@ const attach = async (page: Page, name: string) => {
 };
 const chip = (page: Page, name: string) => page.locator(".chat-conversation__composer").getByText(name);
 const send = (page: Page) => page.locator(".chat-conversation__composer").getByRole("button", { name: "Send message" });
+/** Sends with Enter: a notice of a failed request lies over Send for some seconds. */
+const say = async (page: Page, words: string) => {
+  await composer(page).fill(words);
+  await composer(page).press("Enter");
+};
 const sent = async (count: number) => {
   while (harness.posted.length < count) await Bun.sleep(5);
   return harness.posted;
@@ -385,8 +390,7 @@ test("while a chat that nobody knows yet opens, the one on screen takes nothing,
   await shown(page, c);
   expect(await composer(page).inputValue()).toBe("");
   expect(await chip(page, "for-c.txt").count()).toBe(0);
-  await composer(page).fill("said in C");
-  await page.keyboard.press("Enter");
+  await say(page, "said in C");
   await sent(1);
   await answers.release();
   await open(page, a);
@@ -443,7 +447,7 @@ for (const way of ["a click that fails", "a second click, back before the answer
     expect(reads).toEqual([]);
     expect(await places(page)).toEqual(before);
     expect(harness.discarded).toEqual([]);
-    await send(page).click();
+    await say(page, "with the files");
     expect((await sent(1))[0]).toMatchObject({ chat: b.id, attachments: ["A00001"] });
     await answers.release();
     await close();
@@ -472,7 +476,7 @@ test("a file attached before the answer stays with its chat, whether the answer 
   await chip(page, "first.txt").waitFor();
   await chip(page, "second.txt").waitFor();
   expect(harness.discarded).toEqual([]);
-  await send(page).click();
+  await say(page, "with the files");
   expect((await sent(1))[0]).toMatchObject({ chat: a.id, attachments: ["A00001", "A00002"] });
   await answers.release();
   // Left for good, a chat lets go of its files as before.
