@@ -131,7 +131,8 @@ also when you have scrolled on by then, and the note stays where you read. If
 someone changed that line in the meantime, a message asks you to press again.
 You can also click into the text, beside a line or below the last one, and type:
 your words appear at that place as soon as you can write. Text you select stays
-selected, and typing replaces it. In a table this works within one cell.
+selected, and typing replaces it. In a table this works within one cell. If you
+choose a heading in the contents, your next words appear at that heading.
 
 If anything in the note changed in the meantime, your words appear in a paragraph
 of their own near that place, and no other text changes. Text you had selected is

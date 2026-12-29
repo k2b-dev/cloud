@@ -825,7 +825,7 @@ function EditorInstance(
     linkedHeading: props.linkedHeading,
     view: editorView,
     loadHeadings: (abortSignal) => loadBlockPreview(props.readOnly ? undefined : currentText(), abortSignal),
-    focus: !props.readOnly,
+    goesTo: (view, pos) => earlyTyping?.goesTo(view, pos),
   });
   addExtension(linkedHeadingJump.extension);
 
@@ -867,6 +867,12 @@ function EditorInstance(
     : followEarlyTyping({
         noteId: props.noteId,
         port: () => scrollPort,
+        headingLine: (heading) =>
+          heading.startsWith("#")
+            ? props.early?.blocks
+              ? renderedHeadingLine(props.early.blocks, heading.slice(1), currentText())
+              : null
+            : (extractHeadingLines(currentText()).find(({ id }) => id === heading)?.line ?? null),
         settling: () => settling() && deviceOpenError() !== "access",
         writable: () => deviceReady() && !syncEnded.ended(),
         groupUndo: () => provider?.groupUndo() ?? (() => {}),
@@ -887,7 +893,7 @@ function EditorInstance(
           const compared = tr.annotation(Transaction.remote) === true && !tr.annotation(ySyncAnnotation);
           earlyPresses?.moved(tr, compared);
           if (!compared) earlyTyping?.moved(tr);
-        }
+        } else if (tr.selection && tr.scrollIntoView) earlyTyping?.jumped(update.view, tr);
     }),
   );
   /** Something put the caret into the text since the editor came: a link to a heading, a selection, a press. */
@@ -1118,6 +1124,7 @@ function EditorInstance(
     // in this tab, but neither reads stored private bytes nor publishes it.
     if (props.readOnly || !props.canWrite || deviceOpening() || deviceOpenError() === "access") return;
     setTabOnly(true);
+    earlyTyping?.comesBack();
     // A server retry may wait on an unavailable proxy. The explicit choice lets
     // typing start now; initializeDevice rebases it when authorization returns.
     if (deviceOpenError() === "network") {
@@ -1347,7 +1354,7 @@ function EditorInstance(
     view.dispatch({ selection: { anchor: lineFrom }, effects: EditorView.scrollIntoView(lineFrom, { y: "start", yMargin: 20 }) });
     schedulePanelLocations();
     // The caret stands at the heading, so writing goes on there; a finger's press opens no keyboard.
-    if (!props.readOnly && !window.matchMedia("(pointer: coarse)").matches) view.focus();
+    if (!window.matchMedia("(pointer: coarse)").matches) earlyTyping?.goesTo(view, lineFrom);
   };
 
   const onScrollToNamedBlock = (event: Event) => {
@@ -1512,7 +1519,9 @@ function EditorInstance(
           if (!ready || initialFocusHandled) return;
           initialFocusHandled = true;
           queueMicrotask(() => {
-            if (disposed || document.activeElement !== document.body) return;
+            // Whoever clicked into the text and then beside it has no caret there, as later.
+            const early = window.notebookEarlyInput?.typing;
+            if (disposed || document.activeElement !== document.body || (early?.note === props.noteId && early.left)) return;
             const newNote = consumeInitialTitleSelection(props.noteId);
             // Where the reader went before stays: a heading they opened, or what they selected.
             if (caretPlaced) editorView()?.focus();

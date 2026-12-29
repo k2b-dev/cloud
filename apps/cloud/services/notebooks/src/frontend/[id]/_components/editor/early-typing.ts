@@ -9,7 +9,7 @@
  */
 import { isolateHistory } from "@codemirror/commands";
 import { ensureSyntaxTree } from "@codemirror/language";
-import type { ChangeDesc, ChangeSet, EditorSelection, Text, Transaction } from "@codemirror/state";
+import { type ChangeDesc, ChangeSet, type EditorSelection, type Text, type Transaction } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { cellAt, tableAround, tablesOf } from "@k2b/editor";
 import { renameTableColumn } from "@k2b/editor/formula-references";
@@ -217,6 +217,8 @@ const deletes = (changes: ChangeDesc, doc: Text, pos: number) => {
 export const followEarlyTyping = (options: {
   noteId: string;
   port: () => HTMLElement | undefined;
+  /** The line of a heading in the text that the first view showed, by its id or by the `#` address of a link. */
+  headingLine: (heading: string) => number | null;
   /** The note's document has not been read yet, and nothing speaks against writing in it. */
   settling: () => boolean;
   writable: () => boolean;
@@ -242,6 +244,8 @@ export const followEarlyTyping = (options: {
   let since = false;
   /** What is selected in a cell of a table while the editor takes no input. The cell gets it back then (`replay`). */
   let inTable: { anchor: number; head: number } | null = null;
+  /** What changed since the letters began to go in: the line that the person reads has another place in the text then. */
+  let written: ChangeDesc | null = null;
   /** Ends the step of Undo that the first letters have begun. */
   let endStep: (() => void) | null = null;
   const typing = () => {
@@ -266,7 +270,13 @@ export const followEarlyTyping = (options: {
       const { place } = typed;
       if ("pos" in place) continue;
       early.near = () => view.dom;
-      if ("click" in place) typed.place = at(place.click, () => clickedAt(view, place.click));
+      if ("heading" in place) {
+        const line = place.heading.startsWith("@") ? Number(place.heading.slice(1)) : options.headingLine(place.heading);
+        typed.place =
+          line === null
+            ? { pos: doc.length, cell: false, apart: true, gone: true }
+            : { pos: doc.line(line).from, cell: false, heading: true };
+      } else if ("click" in place) typed.place = at(place.click, () => clickedAt(view, place.click));
       else {
         const { anchor, head } = place.selection;
         const [one, other] = [anchor, head].map((end) =>
@@ -325,6 +335,11 @@ export const followEarlyTyping = (options: {
     const { state } = view;
     view.dispatch({ effects: state.facet(EditorView.focusChangeEffect).flatMap((effect) => effect(state, false) ?? []) });
   };
+  /** The person is in the text: in the editor itself, or in a cell of a table, which is a field of its own. */
+  const inText = ({ contentDOM }: EditorView) => {
+    const { activeElement } = document;
+    return activeElement === contentDOM || (contentDOM.contains(activeElement) && !!activeElement?.closest(".k2b-ste-cell"));
+  };
   const collapse = (view: EditorView) => {
     const { main } = view.state.selection;
     if (!main.empty) view.dispatch({ selection: { anchor: main.head } });
@@ -333,10 +348,16 @@ export const followEarlyTyping = (options: {
     document.getSelection()?.removeAllRanges();
     collapse(view);
   };
-  /** Takes the focus from the editor, so that the next key or paste writes nowhere. The person clicks again. */
+  /**
+   * Takes the focus from the text, so that the next key or paste writes nowhere. The person clicks again. Any other field
+   * keeps it, such as the search of the note.
+   */
   const leave = (view: EditorView) => {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    unselect(view);
+    const { activeElement } = document;
+    const writing = inText(view) || activeElement === typing()?.field;
+    if (writing && activeElement instanceof HTMLElement) activeElement.blur();
+    if (writing || activeElement === document.body) unselect(view);
+    else collapse(view);
     left(view);
   };
 
@@ -394,8 +415,8 @@ export const followEarlyTyping = (options: {
     if (clicked) places.pop();
     const nowhere = clicked || since;
     endStep ??= options.groupUndo();
-    const top = port.scrollTop;
     const restore = keepReadingPosition(view, port);
+    written = ChangeSet.empty(view.state.doc.length);
     if (!ours) kept = view.state.selection;
     let seen = !!shown && onScreen(view);
     // One after the other, because the places still ahead move with the letters written before them.
@@ -429,9 +450,13 @@ export const followEarlyTyping = (options: {
     }
     if (kept) view.dispatch({ selection: kept });
     kept = null;
-    restore();
+    if (early.left && !ours) left(view);
+    const grown = written;
+    written = null;
+    restore((from) => grown.mapPos(from, 1));
     if (ours && seen && !onScreen(view)) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) });
     if (busy) return;
+    const top = port.scrollTop;
     since = false;
     if (ours && nowhere) leave(view);
     else if (ours) {
@@ -600,8 +625,7 @@ export const followEarlyTyping = (options: {
       window.addEventListener("keydown", onFirstLetter, { signal, capture: true });
     }
     view = current;
-    const { activeElement } = document;
-    const inside = view.dom.contains(activeElement);
+    const inside = inText(view);
     // The editor took the focus when it got ready, or a cell of a table has it since the press.
     if (uncounted && options.writable()) {
       uncounted = false;
@@ -612,7 +636,7 @@ export const followEarlyTyping = (options: {
     if (inTable && options.writable()) {
       const selection = inTable;
       inTable = null;
-      if (inside || activeElement === document.body) {
+      if (inside || document.activeElement === document.body) {
         // The cell lost it when it became a field to write in. With the focus, the table takes it into the cell.
         const port = options.port();
         const top = port?.scrollTop ?? 0;
@@ -639,6 +663,19 @@ export const followEarlyTyping = (options: {
     if (caret !== null) caret = changes.mapPos(caret, -1);
     if (gap !== null) gap = changes.mapPos(gap, -1);
     kept = kept?.map(changes) ?? null;
+    written = written?.composeDesc(changes) ?? null;
+  };
+
+  /** The person went to a heading or a block. Writing goes on there, and until it can, the place waits like a clicked one. */
+  const goesTo = (view: EditorView, pos: number) => {
+    const input = window.notebookEarlyInput;
+    if (!options.settling() || !input) return view.focus();
+    resolve(view);
+    const early = typing();
+    const last = early?.places.at(-1)?.place;
+    // It waits there since the press in the early view, with what was typed by now.
+    if (last && "pos" in last && last.heading && last.pos === pos && document.activeElement === early?.field) return;
+    input.write(options.noteId, { pos, cell: false, heading: true }, null, () => view.dom);
   };
 
   return {
@@ -656,8 +693,16 @@ export const followEarlyTyping = (options: {
       const places = typing()?.places ?? [];
       since = settling && (!!down || !selection.main.empty || !!selectionOf(view));
       const clicked = since || (settling && places.length > 0);
-      for (const typed of places)
-        if ("pos" in typed.place) typed.place = { pos: changes.mapPos(typed.place.pos, -1), cell: false, apart: true, gone: true };
+      for (const typed of places) {
+        const { place, text } = typed;
+        if (!("pos" in place)) continue;
+        // A heading is where the person wanted to go, wherever it stands now. Without letters, the caret waits there.
+        const written = text || (typed === places.at(-1) && typing()?.field.value);
+        typed.place =
+          place.heading && !written && !deletes(changes, doc, place.pos)
+            ? { ...place, pos: changes.mapPos(place.pos, 1) }
+            : { pos: changes.mapPos(place.heading ? doc.lineAt(place.pos).to : place.pos, -1), cell: false, apart: true, gone: true };
+      }
       if (down) {
         const { target, clientX, clientY, detail } = down.event;
         down.place = null;
@@ -674,7 +719,7 @@ export const followEarlyTyping = (options: {
       const { changes } = tr;
       const before = tr.startState.doc;
       // Letters written at the same place before stand before these. A new paragraph behind a line leaves its end alone.
-      const side = (place: EarlyPos) => (tr.isUserEvent("input") && (place.apart || !tr.isUserEvent(BEHIND)) ? 1 : -1);
+      const side = ({ apart, heading }: EarlyPos) => (heading || (tr.isUserEvent("input") && (apart || !tr.isUserEvent(BEHIND))) ? 1 : -1);
       for (const place of waiting()) {
         const { pos, selected } = place;
         place.pos = changes.mapPos(pos, selected ? -1 : side(place));
@@ -685,6 +730,16 @@ export const followEarlyTyping = (options: {
       carry(changes);
     },
     replay,
+    goesTo,
+    /** A control in the text put the caret elsewhere and showed it: a link of the contents, "Show source", a comment. */
+    jumped: (view: EditorView, { newSelection: { main } }: Transaction) => {
+      if (options.settling() && main.empty) queueMicrotask(() => options.settling() && goesTo(view, main.head));
+    },
+    /** The person chose to go on writing, by a button beside the text: the caret comes back to the letters. */
+    comesBack: () => {
+      const early = typing();
+      if (early) early.left = false;
+    },
     /** Nobody can write in the note any more: the field goes, and whether letters go with it. */
     giveUp: () => {
       const lost = !!typing() && !!window.notebookEarlyInput?.lettersWait();

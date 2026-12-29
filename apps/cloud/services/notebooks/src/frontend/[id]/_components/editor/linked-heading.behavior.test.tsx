@@ -24,7 +24,6 @@ const mount = (initial: LinkedHeading | null = null) => {
       noteId: "note01",
       linkedHeading,
       view: editorView,
-      focus: false,
       loadHeadings: (signal) =>
         new Promise((resolve) => {
           requests.push({ signal, answer: () => (resolve(book), new Promise((done) => setTimeout(done, 0))) });

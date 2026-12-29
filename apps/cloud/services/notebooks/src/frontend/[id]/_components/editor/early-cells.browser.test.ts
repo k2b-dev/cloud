@@ -83,14 +83,15 @@ type Moment = (typeof MOMENTS)[number] | typeof HELD | typeof FINISHED;
 type Letters = { first?: boolean; soon?: "at once" | "in between" };
 type Case = { way: keyof typeof WAYS; moment: Moment; saved: Saved; width: number } & Letters;
 
+/** What the server says about the document beside its text. */
+const ANSWER = { generation: "0", mode: "current", historyIncomplete: false, locked: false };
 const run = async ({ way, moment, saved, first, soon, width }: Case) => {
   const { press, clicks: clickCount = 1, selected = "", typed, down = false }: Way = WAYS[way];
   const page = await browser.newPage({ viewport: { width, height: 1000 } });
   try {
     await page.routeWebSocket(/\/ws/, () => {});
-    const document = { generation: "0", mode: "current", historyIncomplete: false, locked: false };
     const { takeOver, read } = await openHeld(page, "given&parity", (route) =>
-      route.fulfill({ json: { ...document, durable: { state: snapshot(NOTES[saved]), cursor: null } } }),
+      route.fulfill({ json: { ...ANSWER, durable: { state: snapshot(NOTES[saved]), cursor: null } } }),
     );
     const ready = async () => {
       if (moment === MOMENTS[0]) await takeOver();
@@ -121,8 +122,8 @@ const run = async ({ way, moment, saved, first, soon, width }: Case) => {
 
     const look = () =>
       page.evaluate(() => ({
-        focus: window.document.activeElement?.closest(".k2b-ste-cell, .cm-content, body")?.className.match(/k2b-ste-cell|cm-content/)?.[0],
-        selected: window.document.getSelection()!.toString().trim(),
+        focus: document.activeElement?.closest(".k2b-ste-cell, .cm-content, body")?.className.match(/k2b-ste-cell|cm-content/)?.[0],
+        selected: document.getSelection()!.toString().trim(),
       }));
     const counts = saved === UNCHANGED;
     const early = soon || (down && (counts || moment !== HELD));
@@ -157,7 +158,6 @@ const run = async ({ way, moment, saved, first, soon, width }: Case) => {
   }
 };
 
-const ways = Object.keys(WAYS) as Case["way"][];
 const BEFORE: Moment[] = [...MOMENTS, HELD];
 /** Each way in each moment, in every note. Letters before and the narrow window take turns with the other cases. */
 const CASES = (Object.keys(WAYS) as Case["way"][]).flatMap((way) => [
@@ -217,4 +217,36 @@ test("a table that begins the note keeps its places below the line about the las
       }),
     ),
   );
+}, 60_000);
+
+test("a field in the editor that is no text of the note keeps its focus and its letters, whatever the note says then", async () => {
+  serverState.given = given;
+  const FIELDS = {
+    "the search": { at: ".cm-search input[name=search]", go: (page: Page) => page.keyboard.press("Control+f") },
+  };
+  for (const saved of [UNCHANGED, "with a change far away"] as const)
+    for (const [name, { at, go }] of Object.entries(FIELDS)) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      try {
+        await page.routeWebSocket(/\/ws/, () => {});
+        const { takeOver, read } = await openHeld(page, "given&parity", (route) =>
+          route.fulfill({ json: { ...ANSWER, durable: { state: snapshot(NOTES[saved]), cursor: null } } }),
+        );
+        await takeOver();
+        await settle(page);
+        const { x, y } = await pointAt(page, "Mutter ", "gross");
+        await page.mouse.click(x + 4, y, { clickCount: 2 });
+        await go(page);
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.type("such");
+        read();
+        await page.locator(WRITABLE).waitFor();
+        await settle(page);
+        await page.keyboard.type("en");
+        expect(await page.locator(at).inputValue(), `${name}, ${saved}`).toBe("suchen");
+        expect(await noteText(page), `${name}, ${saved}`).toBe(NOTES[saved]);
+      } finally {
+        await page.close();
+      }
+    }
 }, 60_000);

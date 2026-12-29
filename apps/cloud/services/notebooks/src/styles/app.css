@@ -189,6 +189,10 @@
 .notebook-document-surface .k2b-ste-table {
   --k2b-ste-room: var(--notebook-room);
 }
+/* While a table takes no new column, the button for it does not show, and a press there is one beside the table. */
+.notebook-document-surface .k2b-ste-addColumn:disabled {
+  pointer-events: none;
+}
 /* A chart, and a list of notes drawn as a table, take the full width as a table does. */
 .notebook-document-surface
   :is(

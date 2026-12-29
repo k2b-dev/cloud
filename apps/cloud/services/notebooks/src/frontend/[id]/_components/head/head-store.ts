@@ -6,6 +6,7 @@ import { extractOutline } from "../../../../lib/note-insights";
 import type { NoteActivitySnapshot, NoteHeadData } from "../../../../service/note-head";
 import { notebookWorkspaceMessages } from "../../messages";
 import { PRESENCE_EVENT, PRESENCE_LOCATIONS_EVENT, type PresenceLocationsEventDetail, TOC_SCROLL_EVENT } from "../detail/events";
+import { earlyHeadingCounts } from "../editor/early-input";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { NOTE_HEAD_EVENT, type NoteHeadEventDetail } from "./head-events";
 import { headHeadings, headState, type LastChange, type NoteHeadState, noteHeadHtml, type Writer } from "./note-head";
@@ -185,11 +186,14 @@ export const createNoteHead = (options: Options) => {
   const openHeading = (id: string) => {
     const taken = !window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id }, cancelable: true }));
     ahead = taken || !options.live ? null : { noteId: noteId(), id };
+    if (ahead) window.notebookEarlyInput?.toHeading(id);
   };
   /** The editor speaks before it stands on the page, and takes its place there in the same turn. */
   const leadOn = () =>
     queueMicrotask(() => {
-      if (ahead?.noteId === noteId()) openHeading(ahead.id);
+      if (ahead?.noteId !== noteId()) return;
+      if (earlyHeadingCounts(ahead.noteId)) openHeading(ahead.id);
+      else ahead = null;
     });
 
   const state = createMemo<NoteHeadState>(() => ({

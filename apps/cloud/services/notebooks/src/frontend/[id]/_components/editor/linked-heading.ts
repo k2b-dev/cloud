@@ -1,6 +1,7 @@
 import { EditorView } from "@codemirror/view";
 import { renderedHeadingLine } from "@k2b/editor/markdown/lib/heading-anchors";
 import { type Accessor, createEffect, on, onCleanup } from "solid-js";
+import { earlyHeadingCounts } from "./early-input";
 
 /** A request to open a note at one of its headings, by Book heading id. Each request is a new object. */
 export type LinkedHeading = { noteId: string; id: string };
@@ -20,7 +21,8 @@ export const createLinkedHeadingJump = (options: {
   view: Accessor<EditorView | undefined>;
   /** Book's rendering of the note as this editor shows it. */
   loadHeadings: (abortSignal: AbortSignal) => Promise<BookHeadings>;
-  focus: boolean;
+  /** Writing goes on at this place, where the caret stands. */
+  goesTo?: (view: EditorView, pos: number) => void;
 }) => {
   let request: AbortController | undefined;
   const cancel = () => {
@@ -28,21 +30,25 @@ export const createLinkedHeadingJump = (options: {
     request = undefined;
   };
 
-  const show = (id: string) => {
+  const show = (id: string, opened = false) => {
     cancel();
     const current = new AbortController();
     request = current;
+    const acts = window.notebookEarlyInput?.acts;
     void options
       .loadHeadings(current.signal)
       .catch(() => null)
       .then((rendered) => {
         const view = options.view();
-        if (current.signal.aborted || !view) return;
+        // The person may have clicked or typed since, before the note could be written in.
+        const since = window.notebookEarlyInput?.acts !== acts && !earlyHeadingCounts(options.noteId);
+        if (current.signal.aborted || !view || since) return;
         request = undefined;
         const line = rendered ? renderedHeadingLine(rendered, id, view.state.doc.toString()) : null;
         const at = line === null ? 0 : view.state.doc.line(line).from;
         view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "start" }) });
-        if (options.focus) view.focus();
+        // A person who is somewhere else by the time the note opens stays there.
+        if (!opened || document.activeElement === document.body) options.goesTo?.(view, at);
       });
   };
 
@@ -57,8 +63,8 @@ export const createLinkedHeadingJump = (options: {
     /** Opens the heading the address names when the editor first shows. True when it names a heading of this note. */
     open: (): boolean => {
       const linked = options.linkedHeading();
-      if (linked?.noteId !== options.noteId) return false;
-      show(linked.id);
+      if (linked?.noteId !== options.noteId || !earlyHeadingCounts(options.noteId)) return false;
+      show(linked.id, true);
       return true;
     },
   };

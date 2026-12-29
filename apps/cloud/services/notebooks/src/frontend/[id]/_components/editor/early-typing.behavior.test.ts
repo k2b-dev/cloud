@@ -36,6 +36,7 @@ const opened = async (first: string, saved: string, place: EarlyPos, letters: st
   const typing = followEarlyTyping({
     noteId: "note01",
     port: () => dom.root,
+    headingLine: () => null,
     settling: () => !ready,
     writable: () => ready,
     groupUndo: () => groupUndoSteps(undoManager),

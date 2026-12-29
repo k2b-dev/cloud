@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { clickBefore, noteText } from "./early-typing.fixture";
 import {
   collectErrors,
   comments,
@@ -502,6 +503,32 @@ for (const moment of ["the early view", "an editor whose document is still openi
         await done(page);
         expect(await page.getByText("The note changed here while it was opening.").count()).toBe(0);
         expect(errors).toEqual([]);
+      } finally {
+        letWrite();
+        await page.close();
+      }
+    }, 30_000);
+
+  const LEADS = { "a link of the contents": "## Ganz unten", "the button that shows a block's source": ":::toc" };
+  for (const [name, line] of Object.entries(LEADS))
+    test(`letters go where a control in the text led after them: ${name} in ${moment}`, async () => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+      let letWrite = () => {};
+      try {
+        const { view, takeOver, open } = await openPressable(page);
+        letWrite = open;
+        await clickBefore(page, "Dieser ", "Text");
+        await page.keyboard.type("VOR");
+        await PRESSABLE[name]!.element(view).click();
+        await page.keyboard.type("MIT");
+        await takeOver();
+        open();
+        await page.locator('.cm-content[contenteditable="true"]').waitFor();
+        await settle(page);
+        await page.keyboard.type("RR");
+        const text = await noteText(page);
+        expect(text).toContain("Dieser VORText gehört dazu.");
+        expect(text).toContain(`\n\nMITRR${line}\n`);
       } finally {
         letWrite();
         await page.close();
