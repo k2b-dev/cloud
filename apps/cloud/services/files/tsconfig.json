@@ -20,6 +20,6 @@
       "@k2b/cloud/clients/core": ["../../../../packages/cloud/src/clients/core.ts"]
     }
   },
-  "include": ["./src/**/*.ts", "./src/**/*.tsx", "../../../../packages/cloud/src/types/**/*.d.ts"],
+  "include": ["./src/**/*.ts", "./src/**/*.tsx", "./scripts/**/*.ts", "../../../../packages/cloud/src/types/**/*.d.ts"],
   "exclude": ["./dist", "./node_modules"]
 }

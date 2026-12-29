@@ -1,9 +1,13 @@
+import type { SQL } from "bun";
+import { decodeProtectedHeader } from "jose";
 import { z } from "zod";
 import { type CapabilityOrigin, CapabilityOriginSchema } from "../../contracts/capabilities";
-import type { RequestCredentialProof } from "../../server/middleware/auth";
+import type { RequestActor, RequestCredentialProof } from "../../server/middleware/auth";
+import { isAccountExpired } from "../account-model";
 import { resolveOAuthTokenActor } from "../oauth-tokens";
+import { requireReadCommitted } from "../postgres";
 import { requestCacheRedis } from "../request-cache-redis";
-import { getOverview } from "../service-account-credentials";
+import { getOverview, isApiTokenCurrent } from "../service-account-credentials";
 import { loadJwtSessionIdentity } from "../session/user";
 import { CLOUD_INVOCATION_TOKEN_TTL_SECONDS, IDENTITY_MAX_COMPACT_TOKEN_BYTES } from "./constants";
 import type { CloudInvocationClaims } from "./invocation-token";
@@ -125,6 +129,33 @@ export const isNestedSourceCurrent = async (
     (current.kind === "user" ? current.user.id : current.serviceAccount.id) === parent.sub &&
     parent.scopes.every((scope) => current.scopes.includes(scope))
   );
+};
+
+/**
+ * Whether the credential that admitted a request still works, read on the connection of a READ COMMITTED transaction. It
+ * answers like a new sign-in with the same credential, whose signature or secret was verified before. A bearer token
+ * names the key it was signed with, which can be revoked since.
+ */
+export const isAdmittedSourceCurrent = async (
+  { proof, actor, bearer }: { proof: RequestCredentialProof; actor: RequestActor; bearer: string | null },
+  db: SQL,
+): Promise<boolean> => {
+  if (proof.kind === "api_key")
+    return actor.kind === "service_account" && actor.credentialId === proof.credentialId && isApiTokenCurrent(proof.credentialId, db);
+  const kid = proof.kind === "oauth" && bearer ? decodeProtectedHeader(bearer).kid : undefined;
+  const [state] = await db<{ isolation: string; signed: boolean }[]>`
+    SELECT current_setting('transaction_isolation') AS isolation, EXISTS (
+      SELECT 1 FROM auth.signing_keys
+      WHERE kid = ${kid ?? null} AND purpose = 'oauth' AND state <> 'revoked' AND verify_until > statement_timestamp()) AS signed`;
+  requireReadCommitted(state?.isolation);
+  if (nestedSourceDeadline(proof) <= Date.now()) return false;
+  if (proof.kind === "session") {
+    const identity = actor.kind === "user" && actor.user.id === proof.userId ? await loadJwtSessionIdentity(proof, db) : null;
+    return identity !== null && !isAccountExpired(identity.accountExpires);
+  }
+  const current = state?.signed ? await resolveOAuthTokenActor(proof.payload, db) : null;
+  if (current?.kind === "user") return actor.kind === "user" && current.user.id === actor.user.id;
+  return current !== null && actor.kind === "service_account" && current.serviceAccount.id === actor.serviceAccount.id;
 };
 
 export const nestedSourceDeadline = (proof: RequestCredentialProof | undefined): number => {

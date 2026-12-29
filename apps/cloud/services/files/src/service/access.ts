@@ -14,11 +14,23 @@ import {
   resolveDisplayNames,
   updateAccess,
 } from "@k2b/cloud/server";
+import { isUniqueViolation } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { StoragePrincipal } from "../contracts";
-import { canonicalId, isAdministrator, requireStorage, type StorageCaller, type StorageLevel, storageNotFound } from "../permissions";
+import {
+  canonicalId,
+  isAdministrator,
+  requireEntries,
+  requireStillAllowed,
+  requireStorage,
+  type StorageCaller,
+  type StorageLevel,
+  storageNotFound,
+  type TreeEntry,
+} from "../permissions";
 import { recordActivity } from "./activity";
-import { transaction } from "./transaction";
+import { refuse } from "./messages";
+import { transaction, useIndexes } from "./transaction";
 
 type Db = typeof sql;
 
@@ -191,7 +203,8 @@ export const lockStorage = async (tx: Db, id: string): Promise<LockedStorage | n
 
 /**
  * The one way a manager changes a storage. Strangers are refused first and lock nothing. The permission is read again
- * once the storage is locked, so that a manager who lost it while waiting is refused too. My files refuses every change.
+ * once the storage is locked, and so are the account and its credential, so that a manager who lost one of them while
+ * waiting is refused too. My files refuses every change.
  */
 export const changeStorage = async <T>(
   caller: StorageCaller,
@@ -209,6 +222,8 @@ export const changeStorage = async <T>(
     if (!storage) return storageNotFound();
     const current = await requireStorage(caller, storage.id, "admin", tx);
     if (!current.ok) return current;
+    const still = await caller.stillAdmitted(tx);
+    if (!still.ok) return still;
     if (storage.personal) return personalStorageRefused();
     return change(tx, storage);
   });
@@ -305,6 +320,8 @@ export const administerStorage = async <T>(
     if (!(await isAdministrator(caller.authority, tx))) return fail(err.forbidden());
     const storage = await lockStorage(tx, canonicalId(id));
     if (!storage) return storageNotFound();
+    const still = await caller.stillAdmitted(tx);
+    if (!still.ok) return still;
     const changed = await change(tx, storage);
     if (!changed.ok) return changed;
     const [own] = await getEffectivePermissions(
@@ -341,4 +358,92 @@ export const appointManager = async (
   const manager = (await entriesOf(storageId, tx)).find((entry) => samePrincipal(entry.principal, principal));
   if (!manager?.canManage) return fail(err.badInput("This account or group cannot manage a storage now."));
   return ok({ manager, before, couldNotAct: entries.filter(isManagerEntry) });
+};
+
+/**
+ * How an action on files and folders locks a storage.
+ *
+ * - `adds`: puts something new into a storage or gives a file new content, and leaves every other entry where it is and
+ *   as it is called. Any number of these run in one storage at the same time.
+ * - `rearranges`: renames an entry or takes it out of its folder. It runs alone in that storage.
+ *
+ * THE ORDER OF LOCKS, for everything in this application:
+ *
+ * 1. the accounts and groups of a change to an access list (`lockAccessMutationAuthority`),
+ * 2. the storages, always in the order of their IDs, each once and in its final strength,
+ * 3. the rows inside: entries, versions, and what waits for its deletion.
+ *
+ * Nobody takes a lock of an earlier step after one of a later step, so no two actions can wait for each other. In step 3
+ * an action that only adds waits for at most one name, and whoever holds that name waits for nobody. Two renames could
+ * each want the name the other one gives up; that is why a rename runs alone.
+ *
+ * There is no lock for the whole installation. An action locks only the storages it changes, so two storages wait for
+ * each other only while an entry moves between them: the one it leaves is rearranged, the other one is added to. A copy
+ * locks the storage it goes to and not the one it reads from. The database takes care of what it reads there: one
+ * statement sees one state of the tree, and it holds the versions it copies until the copy is stored.
+ */
+export type StorageLock = "adds" | "rearranges";
+
+const lockStorages = async (tx: Db, locks: readonly { storageId: string; lock: StorageLock | null }[]): Promise<void> => {
+  const strongest = new Map<string, StorageLock>();
+  for (const { storageId, lock } of locks) if (lock && strongest.get(storageId) !== "rearranges") strongest.set(storageId, lock);
+  for (const [id, lock] of [...strongest].sort(([left], [right]) => (left < right ? -1 : 1))) {
+    if (lock === "rearranges") await tx`SELECT ${useIndexes()} FROM files.storages WHERE id = ${id}::uuid FOR UPDATE`;
+    else await tx`SELECT ${useIndexes()} FROM files.storages WHERE id = ${id}::uuid FOR SHARE`;
+  }
+};
+
+/** An entry that an action needs: what the caller has to be allowed there, and how the action locks its storage. */
+export type WantedEntry = { id: string; minimum: StorageLevel; lock: StorageLock | null };
+
+/** What the action read has changed before it could hold it, such as an entry that is in another storage by now. */
+export class StartAgain extends Error {}
+const ATTEMPTS = 5;
+/** A copy read a version that went before the copy could hold it. The database refuses a file without its version. */
+const isLostVersion = (error: unknown): boolean =>
+  error instanceof Error && "constraint" in error && error.constraint === "entries_current_version";
+
+/**
+ * The one way to change files and folders. Strangers are refused first and lock nothing. Once the storages are locked,
+ * everything is read again: an account that lost its permission while it waited is refused, and when an entry is in
+ * another storage by now, the action starts over with the locks of that one. After the change, right before it is stored,
+ * the account, its credential, its access to Files, and the permission are read once more: an upload takes hours and a
+ * large move seconds, and all of these can end without a lock on the storage. What a refusal has written by then is undone
+ * with the transaction. `admission` spares the first look for a caller who was admitted already and has done more since then.
+ */
+export const changeEntries = async <T>(
+  caller: StorageCaller,
+  wanted: readonly WantedEntry[],
+  change: (tx: Db, entries: TreeEntry[]) => Promise<Result<T>>,
+  admission?: TreeEntry[],
+): Promise<Result<T>> => {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const admitted = admission && attempt === 0 ? ok(admission) : await requireEntries(caller, wanted);
+    if (!admitted.ok) return admitted;
+    const seen = admitted.data;
+    try {
+      return await transaction(async (tx) => {
+        await lockStorages(
+          tx,
+          wanted.map(({ lock }, index) => ({ storageId: seen[index]?.storage_id ?? "", lock })),
+        );
+        const current = await requireEntries(caller, wanted, tx);
+        if (!current.ok) return current;
+        if (current.data.some((entry, index) => entry.storage_id !== seen[index]?.storage_id)) throw new StartAgain();
+        const changed = await change(tx, current.data);
+        if (!changed.ok) return changed;
+        const still = await requireStillAllowed(
+          caller,
+          current.data.map((entry, index) => ({ storageId: entry.storage_id, minimum: wanted[index]?.minimum ?? "admin" })),
+          tx,
+        );
+        return still.ok ? changed : still;
+      });
+    } catch (error) {
+      if (error instanceof StartAgain || isLostVersion(error)) continue;
+      if (isUniqueViolation(error, "entries_one_name")) return refuse(caller.locale, "NAME_TAKEN");
+      throw error;
+    }
+  }
+  return refuse(caller.locale, "BUSY");
 };
