@@ -125,9 +125,10 @@ If you and your Cloud installation are in different time zones, a deleted event
 can come back when the move crosses a clock change, so look over the series
 afterwards.
 
-**Delete item** in the details of a series deletes all its events, also the ones
-that were changed on their own. A changed event has details of its own, and
-deleting it there removes only that date. The question tells you which applies.
+**Delete item** in the details of an event that repeats, and **Delete** in the
+calendar, ask which events go: only this one, this and the following ones, or the
+entire series. Events you changed on their own go with the part you choose. The
+details of a series itself delete all its events, and the question says so.
 
 ### Work together without taking the same task
 
@@ -185,6 +186,9 @@ empty day for a free one.
   A deadline keeps its kind: a whole day stays a whole day.
 - **Repeat:** If the event repeats, you choose what the change applies to. The event
   stays at its new place until you answer.
+- **Delete:** Right-click an entry and choose **Delete**. It leaves the calendar at
+  once, and **Undo** brings it back for a few seconds. If the event repeats, you
+  choose first which events go.
 - **More actions:** Right-click an entry to open, duplicate or delete it. Right-click
   a free time to create an all-day event or use a template.
 
@@ -277,7 +281,7 @@ you had it open. If you then save a new repetition or a new time, nothing is
 saved at first, and the notice names the current repetition. **Retry** replaces
 it with yours. If you only changed the time, **Retry** keeps their repetition.
 In the calendar, an event of such a series goes back to its place when you drag
-it, and a notice says why.
+it, and a notice says why. The same happens to an event that someone else deleted.
 
 Select the description or the **Add description** placeholder and type
 Markdown. Leaving the field saves your text. **Escape**, **Ctrl+Enter** and

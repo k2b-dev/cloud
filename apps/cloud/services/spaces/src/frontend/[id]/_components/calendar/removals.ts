@@ -3,60 +3,73 @@ import { createSignal, onCleanup, onMount } from "solid-js";
 import type { CalendarItem } from "@/contracts";
 import type { useSpaceMessages } from "../../messages";
 
-/** How long Undo stands. The entry is deleted only after that, because the server cannot bring one back. */
+/** How long Undo stands. The entries are deleted only after that, because the server cannot bring them back. */
 const UNDO_TIME = 6000;
 
+type Removal = {
+  /** The item or the series that it changes. */
+  readonly rootId: string;
+  /** Whether an entry goes away with it. */
+  readonly takes: (item: CalendarItem) => boolean;
+  readonly remove: () => Promise<void>;
+};
+
 /**
- * Deletes an entry with Undo. It leaves the calendar at once, and the server hears of it when Undo has gone, or when the
+ * Deletes entries with Undo. They leave the calendar at once, and the server hears of it when Undo has gone, or when the
  * person leaves the page before that.
  */
 export const createRemovals = (params: {
   t: ReturnType<typeof useSpaceMessages>;
   toast: ShowToast;
-  remove: (itemId: string) => Promise<void>;
-  /** The entry is gone for good, or a refusal brought it back. */
+  /** The entries are gone for good, or a refusal brought them back. */
   settled: () => Promise<void>;
 }) => {
-  const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set());
-  const waiting = new Map<string, () => void>();
-  const show = (id: string) => setHidden((current) => new Set([...current].filter((other) => other !== id)));
+  const [hiding, setHiding] = createSignal<readonly Removal[]>([]);
+  const waiting = new Map<Removal, () => void>();
+  const show = (removal: Removal) => setHiding((current) => current.filter((other) => other !== removal));
 
-  const start = (item: CalendarItem) => {
-    const { id } = item;
-    if (waiting.has(id)) return;
-    setHidden((current) => new Set(current).add(id));
+  const start = (removal: Removal) => {
+    setHiding((current) => [...current, removal]);
     const commit = async () => {
-      if (!waiting.delete(id)) return;
+      if (!waiting.delete(removal)) return;
       clearTimeout(timer);
       params.toast.dismiss(toast);
       try {
-        await params.remove(id);
-        await params.settled();
+        await removal.remove();
       } catch (error) {
-        params.toast(error instanceof Error ? error.message : params.t.deleteItemFailed, { status: "bad", retry: () => start(item) });
+        show(removal);
+        params.toast(error instanceof Error ? error.message : params.t.deleteItemFailed, { status: "bad", retry: () => start(removal) });
       }
-      show(id);
+      await params.settled();
+      show(removal);
     };
     const toast = params.toast(params.t.itemDeleted, {
       status: "ok",
       keep: true,
       undo: () => {
         clearTimeout(timer);
-        if (waiting.delete(id)) show(id);
+        if (waiting.delete(removal)) show(removal);
       },
     });
     const timer = setTimeout(() => void commit(), UNDO_TIME);
-    waiting.set(id, () => void commit());
+    waiting.set(removal, () => void commit());
   };
-  const flush = () => {
-    for (const commit of [...waiting.values()]) commit();
+  /** Sends what waits, of one item or series or altogether. */
+  const flush = (rootId?: string) => {
+    for (const [removal, commit] of [...waiting]) if (rootId === undefined || removal.rootId === rootId) commit();
   };
+  const leave = () => flush();
   onMount(() => {
-    window.addEventListener("pagehide", flush);
+    window.addEventListener("pagehide", leave);
     onCleanup(() => {
-      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("pagehide", leave);
       flush();
     });
   });
-  return { start, hidden };
+  return {
+    start,
+    flush,
+    isHidden: (item: CalendarItem) => hiding().some((removal) => removal.takes(item)),
+    isAny: () => hiding().length > 0,
+  };
 };

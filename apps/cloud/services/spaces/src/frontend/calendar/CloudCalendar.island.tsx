@@ -124,6 +124,8 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   /** Whether the person chose calendars; without a choice the page follows what the sources suggest. */
   const [explicit, setExplicit] = createSignal(props.route.selection !== null);
   const [place, setPlace] = createSignal<TimeCalendarPlace>(placeOf(props.route, props.hourHeight));
+  /** Only a place with a new, higher number moves the calendar. One it told itself has none. */
+  let go = 0;
   const [visible, setVisible] = createSignal<TimeCalendarRange>(daysOfRange(props.range, props.dateConfig));
   const lookup = createMemo(() => calendarLookup(sources()));
   const chosen = createMemo(() => new Set(selection()));
@@ -350,7 +352,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
         const chosenThen = next.selection ?? defaultSelection(sources());
         const added = chosenThen.filter((key) => !chosen().has(key));
         batch(() => {
-          setPlace(placeOf(next, place().hourHeight));
+          setPlace({ ...placeOf(next, place().hourHeight), go: ++go });
           setExplicit(next.selection !== null);
           setSelection(chosenThen);
         });

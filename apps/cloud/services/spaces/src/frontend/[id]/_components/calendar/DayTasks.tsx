@@ -78,7 +78,7 @@ export default function DayTasks(props: {
     if (failure) toast.dismiss(failure);
     failure = undefined;
     try {
-      const span = { startsAt: slot.start.toISOString(), endsAt: slot.end.toISOString(), allDay: false };
+      const span = { startsAt: slot.start.toISOString(), endsAt: slot.end.toISOString(), allDay: false, expectedRecurrence: null };
       await props.writes.patchItem(item.id, span, t.eventUpdateFailed);
     } catch (error) {
       // A claim or an estimate set since the row was read refuses the plan: the task as it is now says which, and the

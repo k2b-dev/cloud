@@ -188,6 +188,8 @@ export const createCalendarDays = (params: {
         setAsked((current) => current.filter(({ state }) => state === "loading"));
       });
     },
+    /** The server has something else than any read that is under way, which therefore runs again or is left out. */
+    outdated: () => void version++,
     /** A change the server has taken, shown before the entries are read again. `null` takes the entry away. */
     patch: (id: string, change: Partial<CalendarItem> | null) => {
       version++;

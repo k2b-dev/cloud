@@ -92,7 +92,7 @@ export const createCalendarCreate = (params: {
     /** What the calendar's small window sends. */
     draft: async (draft: TimeCalendarDraft) => {
       const { columnId = params.columns[0]?.id ?? "", tagIds } = fromFilter();
-      await createSpaceItem(
+      const made = await createSpaceItem(
         space.id,
         {
           title: draft.title,
@@ -106,6 +106,7 @@ export const createCalendarCreate = (params: {
         t.createItemFailed,
       );
       await params.refresh();
+      return { id: made.id };
     },
     /** Goes on in the full form with what was typed. */
     more: (draft: TimeCalendarDraft) =>

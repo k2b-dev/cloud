@@ -313,6 +313,21 @@ const box = async (page: Page, selector: string) => {
   return rect;
 };
 
+/** Every title the calendar shows from now on, one after the other. */
+const titlesFrom = async (tab: Page) => {
+  await tab.evaluate(() => {
+    const head = document.querySelector(".k2-tcal-head")!;
+    const read = () => head.querySelector("h2")?.textContent ?? "";
+    const seen = [read()];
+    new MutationObserver(() => read() !== seen.at(-1) && seen.push(read())).observe(head, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    Object.assign(window, { titlesSeen: seen });
+  });
+  return () => tab.evaluate(() => (window as unknown as { titlesSeen: string[] }).titlesSeen);
+};
 /** The day in Berlin that a request reads from or to. */
 const dayOf = (url: URL, end: "from" | "to") => dates.formatDateKey(new Date(url.searchParams.get(end) ?? ""), { timeZone: TIME_ZONE });
 
@@ -354,6 +369,15 @@ describe("calendar of all Spaces and apps", () => {
       await page.locator(STEP, { hasText: "Day" }).waitFor();
       await settled(page);
       expect(await title()).toBe(day);
+      // Once more to the very same places
+      await page.goBack();
+      await page.locator(STEP, { hasText: "Week" }).waitFor();
+      await settled(page);
+      expect(await title()).toBe(week);
+      await page.goForward();
+      await page.locator(STEP, { hasText: "Day" }).waitFor();
+      await settled(page);
+      expect(await title()).toBe(day);
       expect(documents).toEqual([]);
       await page.getByRole("button", { name: "Next day" }).click();
       await page.waitForURL((url) => url.searchParams.get("date") === "2026-10-28");
@@ -362,6 +386,34 @@ describe("calendar of all Spaces and apps", () => {
       await page.reload();
       await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
       expect(await title()).toBe(next);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  test("a link to the place the calendar opened at leads back there, as often as it is followed", async () => {
+    const start = `/app/spaces/calendar?view=week&date=${TODAY}`;
+    const { page, errors, close } = await open(desktop, start, { locale: "en" });
+    try {
+      await settled(page);
+      const title = () => page.locator(".k2-tcal-head h2").innerText();
+      const week = await title();
+      for (let time = 0; time < 2; time++) {
+        await page.getByRole("button", { name: "Next week" }).click();
+        await page.waitForURL((url) => url.searchParams.get("date") !== TODAY);
+        await settled(page);
+        expect(await title()).not.toBe(week);
+        await page.evaluate((href) => {
+          const link = Object.assign(document.createElement("a"), { href, textContent: "Same place" });
+          document.querySelector("[data-nav-root]")!.append(link);
+          link.click();
+        }, start);
+        await page.waitForURL((url) => url.searchParams.get("date") === TODAY);
+        await page.locator(".k2-tcal-head h2", { hasText: week }).waitFor();
+        await settled(page);
+        expect(await title()).toBe(week);
+      }
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -395,6 +447,34 @@ describe("calendar of all Spaces and apps", () => {
         await close();
       }
     }, 60_000);
+
+  test("a place the calendar told the page never pulls it back while the person goes on, also when a calendar is chosen", async () => {
+    const { page, errors, close } = await open(desktop, `/app/spaces/calendar?view=week&date=${TODAY}`, { locale: "en" });
+    try {
+      await settled(page);
+      const titles = await titlesFrom(page);
+      const next = page.getByRole("button", { name: "Next week" });
+      for (let week = 0; week < 6; week++) {
+        const before = page.url();
+        await next.click();
+        // The address has just taken over the place, and the next step follows at once.
+        await page.waitForURL((url) => url.href !== before);
+        if (week !== 2) continue;
+        await page.getByRole("button", { name: /Calendars 9/ }).click();
+        await page.getByRole("menuitemcheckbox", { name: /^My shifts/ }).click();
+        await page.keyboard.press("Escape");
+      }
+      await page.locator("html[data-nav-pending]").waitFor({ state: "detached" });
+      await settled(page);
+      const seen = await titles();
+      expect(seen.length).toBeGreaterThan(1);
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(new URL(page.url()).searchParams.get("date")).toBe("2026-12-08");
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
 
   test("the next month stands at once, says that it loads, and names a failed read beside its title", async () => {
     const held = heldReads();

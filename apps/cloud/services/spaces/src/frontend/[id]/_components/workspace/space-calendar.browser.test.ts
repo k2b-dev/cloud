@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
 import type { CalendarItem } from "@/contracts";
-import { launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { launchHookMs, mostAtOnce, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, phone, wide } from "../../../../../test/v2-screen-browser";
 import { calendarOpener, calendarServer, changedElsewhere } from "./space-calendar.browser-server";
 import { hugeItems } from "./space-screen.fixture";
@@ -88,7 +88,7 @@ describe("changing entries", () => {
         {
           method: "PATCH",
           path: "/api/spaces/Space1/items/Item14",
-          body: { startsAt: "2026-10-15T09:00:00.000Z", endsAt: "2026-10-15T10:30:00.000Z", allDay: false },
+          body: { startsAt: "2026-10-15T09:00:00.000Z", endsAt: "2026-10-15T10:30:00.000Z", allDay: false, expectedRecurrence: null },
         },
       ]);
       expect((await entry(tab, "Item14")).box.y).toBeCloseTo(before.y + hour, 0);
@@ -98,6 +98,7 @@ describe("changing entries", () => {
         startsAt: "2026-10-16T08:00:00.000Z",
         endsAt: "2026-10-16T09:30:00.000Z",
         allDay: false,
+        expectedRecurrence: null,
       });
       expect((await entry(tab, "Item14")).box).toEqual(before);
       expect(errors).toEqual([]);
@@ -140,10 +141,22 @@ describe("changing entries", () => {
       const width = (await tab.locator('.k2-tcal-week [data-day="2026-10-15"]').boundingBox())!.width;
       await drag(tab, "Item01", { x: width, y: 0 });
       await until(() => server.writes.length === 1);
-      expect(server.writes[0]!.body).toEqual({ deadline: "2026-10-17", startsAt: null, endsAt: null, allDay: false });
+      expect(server.writes[0]!.body).toEqual({
+        deadline: "2026-10-17",
+        startsAt: null,
+        endsAt: null,
+        allDay: false,
+        expectedRecurrence: null,
+      });
       await drag(tab, "Item12", { x: width, y: 0 });
       await until(() => server.writes.length === 2);
-      expect(server.writes[1]!.body).toEqual({ deadline: "2026-10-16T09:00:00.000Z", startsAt: null, endsAt: null, allDay: false });
+      expect(server.writes[1]!.body).toEqual({
+        deadline: "2026-10-16T09:00:00.000Z",
+        startsAt: null,
+        endsAt: null,
+        allDay: false,
+        expectedRecurrence: null,
+      });
     } finally {
       await context.close();
     }
@@ -229,7 +242,9 @@ describe("changing entries", () => {
         await tab.locator('[data-entry="Item06"]').first().waitFor({ state: "detached" });
       };
       await remove();
-      await tab.locator(TOAST).getByRole("button", { name: "Undo" }).click();
+      // The week and the weeks that stand ready beside it hold the event once.
+      const undo = () => tab.locator(TOAST).getByRole("button", { name: "Undo" }).click();
+      expect(await mostAtOnce(tab, '[data-entry="Item06"]', undo)).toBe(1);
       await entry(tab, "Item06");
       expect(server.writes).toEqual([]);
       await remove();
@@ -495,6 +510,22 @@ describe("creating", () => {
   }, 60_000);
 });
 
+/** Every title the calendar shows from now on, one after the other. */
+const titlesFrom = async (tab: Page) => {
+  await tab.evaluate(() => {
+    const head = document.querySelector(".k2-tcal-head")!;
+    const read = () => head.querySelector("h2")?.textContent ?? "";
+    const seen = [read()];
+    new MutationObserver(() => read() !== seen.at(-1) && seen.push(read())).observe(head, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    Object.assign(window, { titlesSeen: seen });
+  });
+  return () => tab.evaluate(() => (window as unknown as { titlesSeen: string[] }).titlesSeen);
+};
+
 describe("where it stands", () => {
   test("a step, a date and the first day are in the address; Back, Forward and a reload return to them (#1177)", async () => {
     const { tab, context, errors } = await open(wide, WEEK);
@@ -514,11 +545,57 @@ describe("where it stands", () => {
       await tab.waitForURL(/cv=month/);
       await settled(tab);
       expect(await tab.locator(".k2-tcal-head h2").textContent()).toBe(title);
+      // Once more to the very same places
+      for (let time = 0; time < 2; time++) {
+        await tab.goBack();
+        await tab.waitForURL(/cv=week/);
+        await settled(tab);
+        expect(await step()).toContain("Week");
+        await tab.goForward();
+        await tab.waitForURL(/cv=month/);
+        await settled(tab);
+        expect(await tab.locator(".k2-tcal-head h2").textContent()).toBe(title);
+      }
       await tab.reload();
       await tab.waitForSelector('body[data-ready="true"]');
       await settled(tab);
       expect(await tab.locator(".k2-tcal-head h2").textContent()).toBe(title);
       expect(await step()).toContain("Month");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a place the calendar told the page never pulls it back while the person goes on, also when another filter arrives", async () => {
+    const server = calendarServer();
+    const { tab, context, errors } = await open(wide, WEEK, server);
+    try {
+      await until(() => server.reads.length > 0);
+      await settled(tab);
+      const titles = await titlesFrom(tab);
+      const next = tab.getByRole("button", { name: "Next week" });
+      const answer = gate();
+      for (let week = 0; week < 6; week++) {
+        const before = tab.url();
+        await next.click();
+        // The address has just taken over the place, and the next step follows at once.
+        await tab.waitForURL((url) => url.href !== before);
+        if (week === 2) {
+          server.control.holdReads = answer.held;
+          await tab.locator(".sp-cal-line").getByRole("button", { name: "Filter" }).click();
+          await tab.getByRole("menuitem", { name: "Kind" }).click();
+          await tab.getByRole("option", { name: "Events", exact: true }).click();
+          await tab.keyboard.press("Escape");
+        }
+        if (week === 4) answer.release();
+      }
+      await tab.locator("html[data-nav-pending]").waitFor({ state: "detached" });
+      await settled(tab);
+      const seen = await titles();
+      expect(seen.at(-1)).toContain("November 23");
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(new URL(tab.url()).searchParams.get("cd")).toBe("2026-11-26");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

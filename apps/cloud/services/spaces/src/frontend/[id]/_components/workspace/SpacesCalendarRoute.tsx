@@ -2,7 +2,6 @@ import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import {
   Canvas,
-  confirm,
   type MenuEntry,
   Notice,
   Pane,
@@ -14,7 +13,7 @@ import {
   type TimeCalendarTimes,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
@@ -24,11 +23,12 @@ import { createCalendarCommands } from "../calendar/commands";
 import { countCalendarEvents } from "../calendar/count";
 import { createCalendarCreate } from "../calendar/create";
 import DayTasks from "../calendar/DayTasks";
-import { eventsOf, openedItem } from "../calendar/events";
+import { eventsOf, isOccurrence, openedItem } from "../calendar/events";
 import { type CalendarFilter, narrowsCalendar, sameCalendarEntries, writeCalendarFilter } from "../calendar/filter";
 import { calendarEventTimes, openingDays } from "../calendar/first-picture";
+import { createHeld, rootOf } from "../calendar/held";
 import { readCalendarPlace, writeCalendarPlace } from "../calendar/place";
-import { askRecurringScope } from "../calendar/RecurringScope";
+import { askRecurringScope, askRemovalScope, type RecurringScope } from "../calendar/RecurringScope";
 import { type CalendarRange, instantOfDay } from "../calendar/range";
 import { createRemovals } from "../calendar/removals";
 import { taskTrayFilters, taskTrayListHref } from "../calendar/tray";
@@ -75,6 +75,7 @@ type Props = {
   controller?: (controller: TimeCalendarController) => void;
 };
 
+const sameTime = (one: string | null | undefined, other: string | null) => Boolean(one && other && Date.parse(one) === Date.parse(other));
 const CREATE_KINDS = ["event", "task"] as const;
 
 /**
@@ -92,6 +93,8 @@ export default function SpacesCalendarRoute(props: Props) {
 
   /* ---- Where it stands ---- */
   const [place, setPlace] = createSignal(props.place);
+  /** Only a place with a new, higher number moves the calendar. One it told itself has none. */
+  let go = 0;
   const picture = props.initialState.firstPicture;
   const opened = daysOfRange(picture?.range ?? props.initialState.range, props.dateConfig);
   const [visible, setVisible] = createSignal<TimeCalendarRange>(
@@ -138,13 +141,14 @@ export default function SpacesCalendarRoute(props: Props) {
       return { from: instantOfDay(from, props.dateConfig), to: instantOfDay(to, props.dateConfig) };
     },
     onPlace: (href) =>
-      setPlace((current) =>
-        readCalendarPlace(
+      setPlace((current) => ({
+        ...readCalendarPlace(
           new URL(href, "http://spaces.local"),
           { step: props.initialState.view, hourHeight: current.hourHeight },
           props.dateConfig,
         ),
-      ),
+        go: ++go,
+      })),
   });
   const filter = () => navigation.current().filter;
   createEffect(
@@ -163,11 +167,9 @@ export default function SpacesCalendarRoute(props: Props) {
   const refresh = (): Promise<void> =>
     invalidateSpacesData().catch(() => void toast(t.calendarRefreshFailed, { status: "bad", retry: refresh }));
 
-  const removals = createRemovals({ t, toast, remove: (itemId) => writes.remove(itemId), settled: refresh });
-  const shown = createMemo(() => {
-    const hidden = removals.hidden();
-    return hidden.size > 0 ? days.items().filter((item) => !hidden.has(item.id)) : days.items();
-  });
+  const held = createHeld(() => untrack(days.items));
+  const removals = createRemovals({ t, toast, settled: refresh });
+  const shown = createMemo(() => (removals.isAny() ? days.items().filter((item) => !removals.isHidden(item)) : days.items()));
   const itemsById = createMemo(() => new Map(shown().map((item) => [item.id, item])));
   const toEvent = createMemo(() =>
     eventsOf({
@@ -222,8 +224,11 @@ export default function SpacesCalendarRoute(props: Props) {
     dateConfig: props.dateConfig,
     t,
     toast,
+    held,
     askScope: () => askRecurringScope(locale()),
+    settleRemovals: removals.flush,
     patch: days.patch,
+    outdated: days.outdated,
     refresh,
   });
   const [controller, setController] = createSignal<TimeCalendarController>();
@@ -254,25 +259,45 @@ export default function SpacesCalendarRoute(props: Props) {
   /** The item of an entry; one that someone else took away meanwhile cannot change any more. */
   const itemOf = (event: { id: string }): CalendarItem => {
     const item = itemsById().get(event.id);
-    if (!item) throw new Error(t.eventLoadFailed);
+    if (!item) throw new Error(t.entryNotFound);
     return item;
   };
   const openItem = (item: CalendarItem) => {
     const url = new URL(toEvent()(item).href ?? spaceHref, window.location.origin);
     requestSpacesDetailNavigation(url.href, { scroll: "preserve" });
   };
+  /** Closes the detail beside the calendar when what it shows goes away. */
+  const closeDetailOf = (takes: (item: CalendarItem) => boolean, seriesId?: string) => {
+    const url = new URL(window.location.href);
+    const open = { itemId: url.searchParams.get("item"), occurrence: url.searchParams.get("occurrence") };
+    if (!open.itemId) return;
+    const shows = (item: CalendarItem) => {
+      const { itemId, occurrenceId } = openedItem(item);
+      return itemId === open.itemId && (!item.isRecurringInstance || sameTime(occurrenceId, open.occurrence)) && takes(item);
+    };
+    if (open.itemId !== seriesId && !days.items().some(shows)) return;
+    for (const key of ["item", "occurrence"]) url.searchParams.delete(key);
+    requestSpacesDetailNavigation(url.href, { scroll: "preserve" });
+  };
   const removeItem = async (item: CalendarItem) => {
-    const { itemId } = openedItem(item);
-    if (toEvent()(item).repeats) {
-      if (
-        !(await confirm({ title: t.deleteItem, description: t.deleteItemQuestion({ title: item.title }), confirm: t.delete, danger: true }))
-      )
-        return;
-      await writes.remove(itemId).catch((error: Error) => toast(error.message, { status: "bad" }));
-      return refresh();
+    const entry = held.find(item.id);
+    if (!entry) return void toast(t.entryNotFound, { status: "bad" });
+    let scope: RecurringScope | null = null;
+    if (isOccurrence(item)) {
+      scope = await askRemovalScope(locale(), { title: item.title, startsAt: item.startsAt ?? "", dateConfig: props.dateConfig });
+      if (!scope) return;
     }
-    if (new URL(window.location.href).searchParams.get("item") === itemId) requestSpacesDetailNavigation(spaceHref, { scroll: "preserve" });
-    removals.start(item);
+    /** Which entries go. Their series can still move, so this asks again where the event is now. */
+    const takes = (other: CalendarItem): boolean => {
+      if (scope === null) return other.id === item.id;
+      const now = held.current(entry);
+      if (!other.recurrenceId || rootOf(other) !== now.seriesId) return false;
+      if (scope === "series") return true;
+      const [one, chosen] = [Date.parse(other.recurrenceId), Date.parse(now.recurrenceId ?? "")];
+      return scope === "future" ? one >= chosen : one === chosen;
+    };
+    closeDetailOf(takes, scope === "series" ? rootOf(item) : undefined);
+    removals.start({ rootId: rootOf(item), takes, remove: () => writes.remove(entry, scope) });
   };
   const eventMenu = (event: { id: string; href?: string }): MenuEntry[] => {
     const item = itemsById().get(event.id);
@@ -288,7 +313,7 @@ export default function SpacesCalendarRoute(props: Props) {
       {
         label: t.duplicate,
         icon: "copy",
-        onClick: () => void writes.copy(item).catch((error: Error) => toast(error.message, { status: "bad" })),
+        onClick: () => void writes.copy(item.id).catch((error: Error) => toast(error.message, { status: "bad" })),
       },
       { label: t.delete, icon: "trash", danger: true, onClick: () => void removeItem(item) },
     ];
@@ -299,9 +324,9 @@ export default function SpacesCalendarRoute(props: Props) {
     ? {
         onCreate: create.draft,
         onCreateMore: create.more,
-        onMove: async (event, next) => writes.change(itemOf(event), next),
-        onResize: async (event, next) => writes.change(itemOf(event), next),
-        onCopy: async (event, next) => writes.copy(itemOf(event), next),
+        onMove: async (event, next) => writes.change(event.id, next),
+        onResize: async (event, next) => writes.change(event.id, next),
+        onCopy: async (event, next) => writes.copy(event.id, next),
         onCheck: async (event, done) => writes.check(itemOf(event), done),
         freeMenu: create.menu,
       }
@@ -356,7 +381,7 @@ export default function SpacesCalendarRoute(props: Props) {
             overdueHref={overdueHref()}
             onFilter={setFilter}
           />
-          <div class="sp-cal-time">
+          <div class="sp-cal-time" ref={(element) => element.addEventListener("pointerdown", held.take, true)}>
             <TimeCalendar
               label={t.calendar}
               accent={props.space.color}
