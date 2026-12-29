@@ -256,7 +256,7 @@ const buildTable = async (
 };
 
 /** The background builds of this process, by database and by index set. */
-const running = new Map<SQL, Map<string, Promise<ConcurrentIndexOutcome>>>();
+const running = new Map<SQL, Map<string, { tables: ReadonlySet<string>; build: Promise<ConcurrentIndexOutcome> }>>();
 
 /**
  * After `busy` (another build runs here or under another replica's lease), a background build tries again five times
@@ -288,7 +288,8 @@ const untilResumed = (): Promise<void> =>
  *
  * A second call for the same indexes in the same database, while this process still builds them (a second migration in
  * one process, as in tests), returns the running build. A build of its own would find the first one running, count as
- * busy and start its next attempt minutes later, at a time nobody chose, under whatever DDL runs then (#4871).
+ * busy and start its next attempt minutes later, at a time nobody chose, under whatever DDL runs then (#4871). For the
+ * same reason a call for other indexes of a table starts once the earlier builds of this process at that table ended.
  */
 export const buildConcurrentIndexesInBackground = (
   indexes: readonly ConcurrentIndex[],
@@ -296,10 +297,13 @@ export const buildConcurrentIndexesInBackground = (
 ): Promise<ConcurrentIndexOutcome> => {
   const db = options.db ?? sql;
   const key = JSON.stringify([options.serializationKey ?? null, indexes.map((index) => [index.table, index.name])]);
-  const builds = running.get(db) ?? new Map<string, Promise<ConcurrentIndexOutcome>>();
+  const builds: NonNullable<ReturnType<typeof running.get>> = running.get(db) ?? new Map();
   const pending = builds.get(key);
-  if (pending) return pending;
+  if (pending) return pending.build;
+  const tables = new Set(indexes.map((index) => index.table));
+  const earlier = [...builds.values()].filter((other) => !other.tables.isDisjointFrom(tables)).map((other) => other.build);
   const build = withoutRequestSql(async () => {
+    await Promise.allSettled(earlier);
     await untilResumed();
     let outcome = await ensureConcurrentIndexes(indexes, options);
     for (const wait of BUSY_RETRY_MS) {
@@ -311,7 +315,7 @@ export const buildConcurrentIndexesInBackground = (
     if (outcome === "busy") options.log.info(`The ${options.purpose} indexes are still being built elsewhere; the next start continues`);
     return outcome;
   });
-  builds.set(key, build);
+  builds.set(key, { tables, build });
   running.set(db, builds);
   void build.finally(() => {
     builds.delete(key);
@@ -332,7 +336,7 @@ export const settleBackgroundIndexBuilds = async (deadlineMs = 60_000): Promise<
     if (left <= 0) return false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
-      Promise.allSettled([...running.values()].flatMap((builds) => [...builds.values()])),
+      Promise.allSettled([...running.values()].flatMap((builds) => [...builds.values()].map((entry) => entry.build))),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, left);
       }),
