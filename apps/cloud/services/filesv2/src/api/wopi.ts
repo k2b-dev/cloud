@@ -26,7 +26,7 @@ const saveMemory = (size: number) => 2 * size + Math.min(size, 32 * MiB);
  * Memory for saves in this process, apart from the memory for uploads, so neither stops the other. The largest document
  * fits and leaves 128 MiB for others.
  */
-export const SAVE_ROOM_BYTES = saveMemory(EDITOR_DOCUMENT_LIMIT) + 128 * MiB;
+const SAVE_ROOM_BYTES = saveMemory(EDITOR_DOCUMENT_LIMIT) + 128 * MiB;
 const saves = transferRoom(SAVE_ROOM_BYTES);
 /**
  * A save waits here for room instead of being refused at once. When a document is closed, the editor tries again half a

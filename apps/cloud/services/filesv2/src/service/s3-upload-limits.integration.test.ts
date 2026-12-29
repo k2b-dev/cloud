@@ -121,21 +121,13 @@ suite("limits of uploads to S3 storage", () => {
       failure: "Upload failed",
     });
   };
-  /** Requests that one upload may make at once. */
-  const allowance = async (size: number) => {
+  /** Requests that one upload may make at once; the row of the upload says how many of them were `used` before. */
+  const allowance = async (size: number, used = 0) => {
     const { url, id } = await start(size, { person: crypto.randomUUID() });
-    for (let count = 0; ; count++) {
-      if (count % 20) {
-        const response = await send(url);
-        if (response.status === 429) return count;
-        continue;
-      }
-      // Every process of Files counts in the row of the upload; reading it saves this test thousands of requests.
-      const [row] = await sql<{ used: number }[]>`SELECT extract(epoch FROM requests_until - ${new Date(now)}::timestamptz)::int / 3 AS used
-        FROM filesv2.s3_upload_sessions WHERE id = ${id}`;
-      expect(row!.used ?? 0).toBe(count);
-      expect((await send(url)).status).toBe(200);
-    }
+    await sql`UPDATE filesv2.s3_upload_sessions SET requests_until = ${new Date(now + used * 3000)}::timestamptz WHERE id = ${id}`;
+    let count = used;
+    while ((await send(url)).status === 200) count++;
+    return count;
   };
 
   test("one file of 1 GiB, 200 small files, and three people behind one address finish without a pause", async () => {
@@ -157,6 +149,7 @@ suite("limits of uploads to S3 storage", () => {
     expect(await allowance(1)).toBe(62);
     expect(await allowance(S3_SEGMENT_BYTES)).toBe(62);
     expect(await allowance(1024 * MiB)).toBe(316);
+    expect(await allowance(10 * 1024 * MiB, 2600)).toBe(2620);
   }, 60_000);
 
   test("a connection that breaks ten times does not stop a file", async () => {

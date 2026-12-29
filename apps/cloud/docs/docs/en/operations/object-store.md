@@ -119,8 +119,9 @@ Each Files process also limits the memory for parts and documents that it holds:
 One upload holds at most three parts at once. When uploads run out of room,
 whoever holds the most parts gives one up, and a part that hardly moves goes first.
 Together these are up to 1,312 MiB for each Files process. Uploads through a
-capability add up to 64 MiB. Plan the memory of the container for these numbers on
-top of what Files uses at rest. The numbers are fixed and have no setting.
+capability add up to 64 MiB. The numbers are fixed and have no setting. See
+[Size Files for uploads and office documents](deployment-requirements.md#size-files-for-uploads-and-office-documents)
+for the memory of the container.
 
 ### Decide how many versions stay
 
