@@ -5,7 +5,7 @@ section: Work
 order: 152
 description: Use the Files CLI, integrate capabilities and upload events, and administer storage safely.
 tags: [files, automation, cli, capabilities, filegate]
-updated: 2026-12-21
+updated: 2026-12-29
 ---
 
 # Automate Files
@@ -352,11 +352,15 @@ Filegate operations, without preventing external writes.
 
 Stable file IDs require `index: true` and `managed: true`, writable `user.*`
 extended attributes on the actual mount, and no hard links to indexed files.
-Backups must preserve device and inode identity: stop Filegate and back up roots,
-`.filegate`, ownership, ACLs, extended attributes, and the complete `state_dir`
-together. Copying onto new inodes or devices loses stable identities. Test a
-restore before relying on them. Turning managed mode off makes stable refs
-unresolvable until it is restored; Filegate retains the IDs.
+Turning managed mode off makes stable refs unresolvable until it is restored;
+Filegate retains the IDs.
+
+Filegate ties the ID and the saved versions of a file to its device and inode.
+For the [backup of Cloud](/en/docs/operations/back-up-and-restore), stop Filegate
+and copy the roots, `.filegate`, ownership, ACLs, extended attributes, and the
+complete `state_dir` together. After a restore, copied files are new files for
+Filegate. They have their content and access rights, but links to them by ID and
+their saved versions are lost.
 
 FreeIPA roots require execution with explicitly configured daemon privileges.
 Files supplies the caller's UID, primary GID, and supplementary groups; missing

@@ -30,6 +30,8 @@ const png = (width: number, height: number) => {
 
 /** An image's own width in the page, with its border of one pixel on each side. */
 const shownWidth = (width: number) => `width: ${width + 2}px`;
+/** A picture's size as an answer carries it: drawn into the page, or among the sizes of the pictures. */
+const sizeInAnswer = (width: number) => [shownWidth(width), `"width":${width},`];
 
 const personContext = (id: string, displayName: string): CapabilityExecutionContext => {
   const user: User = {
@@ -232,7 +234,7 @@ suite("the first HTML of a note", () => {
         expect(state.firstView.annotations.items.map(({ body }: { body: string }) => body)).toEqual(["Open remark"]);
         // The note's own text comes once.
         expect(state.firstView.annotations.text).toBeUndefined();
-        for (const secretText of [...hidden, "734"]) expect(answer, secretText).not.toContain(secretText);
+        for (const secretText of [...hidden, ...sizeInAnswer(734)]) expect(answer, secretText).not.toContain(secretText);
       }
       expect((await go(owner, closed, secret, "top")).answer).toContain("Closed remark");
       expect((await go(owner, team, plan, null)).state.firstView.early).toBeNull();

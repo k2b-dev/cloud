@@ -5,7 +5,7 @@ section: Data
 order: 440
 description: Store sensitive configuration and durable application state in the correct platform service.
 tags: [data, secrets, encryption, settings, valkey, storage, https, ssrf]
-updated: 2026-12-12
+updated: 2026-12-29
 ---
 
 # Secrets and persistent state
@@ -218,8 +218,9 @@ Rotating the key requires an offline migration:
 3. Start all applications with the new `APP_SECRET` value.
 
 Cloud has no tool for this migration. Losing the old key makes existing
-encrypted values unrecoverable. Back up the key separately from the database
-and restrict access to both.
+encrypted values unrecoverable. Keep a copy apart from the
+[backup of the data](/en/docs/operations/back-up-and-restore) and restrict
+access to both.
 
 Cloud refuses to start without `APP_SECRET`.
 

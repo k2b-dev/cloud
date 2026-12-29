@@ -660,7 +660,8 @@ test("nothing in the list and in the year looks as if it could be picked up, and
     expect(await signs()).toBe(0);
     // the same events in a month can
     await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-10" }));
-    await page.locator(".k2-tcal-weeks").waitFor();
+    // The month opens bare, and its events come in the frames after that.
+    await page.locator(".k2-tcal-weeks .k2-tcal-entry").first().waitFor();
     expect(await signs()).toBeGreaterThan(0);
   });
 }, 20_000);
