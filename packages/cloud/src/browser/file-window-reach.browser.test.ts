@@ -335,7 +335,7 @@ describe("files from this device in a low window", () => {
         expect(await page.getByRole("button", { name: "Photos", exact: true }).count()).toBe(1);
       }
       const picker = page.waitForEvent("filechooser");
-      await own.click();
+      await (await aimed(own)).click();
       await (await picker).setFiles({ name: "local.txt", mimeType: "text/plain", buffer: Buffer.from("local") });
       expect(await answered(page)).toEqual(["local.txt"]);
     }, 30_000);

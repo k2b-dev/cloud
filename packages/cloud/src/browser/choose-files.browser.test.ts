@@ -191,7 +191,7 @@ describe("files from this device", () => {
     const page = await start({ apps: [drive] });
     await attach(page);
     const picker = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "From this device" }).click();
+    await press(page.getByRole("button", { name: "From this device" }));
     const dialog = await picker;
     expect(dialog.isMultiple()).toBe(true);
     await dialog.setFiles([local("one.txt", 3), local("two.txt", 3)]);
@@ -199,7 +199,7 @@ describe("files from this device", () => {
     await attach(page);
     await click(page, "Notes.txt");
     const again = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "From this device" }).click();
+    await press(page.getByRole("button", { name: "From this device" }));
     await (await again).setFiles([local("three.txt", 3)]);
     await add(page, 2).click();
     expect(await answered(page, 2)).toEqual(["Notes.txt", "three.txt"]);

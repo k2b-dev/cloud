@@ -551,7 +551,7 @@ export const createFileWindow = (props: {
       setShown(target);
       setState("ready");
       setMore("idle");
-      if (!searching()) setMark(back);
+      if (!searching()) markAnew(back);
     });
     const place = next.place;
     announce(t().folderAnnounced({ folder: placeName(place), count: entriesOf(next).length, more: next.next !== null }));
@@ -606,7 +606,7 @@ export const createFileWindow = (props: {
       setView({ kind: "recent" });
       setShown({ kind: "recent" });
       setState("ready");
-      if (!searching()) setMark(undefined);
+      if (!searching()) markAnew();
       if (again) sortRecent();
     });
   };
@@ -703,6 +703,11 @@ export const createFileWindow = (props: {
   const [openBlocks, setOpenBlocks] = createSignal<ReadonlySet<string>>(new Set());
   /** The person moved the mark; until then it stands on the first hit. */
   const [moved, setMoved] = createSignal(false);
+  /** The mark of a new view; the person has not moved it. */
+  const markAnew = (key?: string) => {
+    setMark(key);
+    setMoved(false);
+  };
   let search: AbortController | undefined;
   let stopSearchDelay: (() => void) | undefined;
   let searchHeld = false;
@@ -826,7 +831,7 @@ export const createFileWindow = (props: {
       if (!searching()) {
         setAnswers(new Map());
         setBlocks([]);
-        setMark(undefined);
+        markAnew();
         return;
       }
       searchIn(apps());
@@ -910,6 +915,8 @@ export const createFileWindow = (props: {
           ],
         };
       });
+    // Behind placeholders there is nothing to mark or to take, also with keys.
+    if (state() === "loading" || (shown()?.kind === "recent" && recentLoading())) return [];
     const current = shown();
     if (current?.kind === "folder") {
       const items = page()?.place === current.place ? entriesOf(page()) : [];

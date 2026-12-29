@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AIM_MS, type Area, createAim, type Target } from "./file-window-aim";
+import { AIM_MS, createAim, type Target } from "./file-window-aim";
 
 let time = 0;
 const start = () => {
@@ -7,67 +7,60 @@ const start = () => {
   return createAim(() => time);
 };
 /** Rows of 20 px below each other, from `top` on. */
-const rows = (keys: readonly string[], top = 0, area?: string): Target[] =>
-  keys.map((key, at) => ({ key, left: 0, right: 100, top: top + at * 20, bottom: top + at * 20 + 20, area }));
-const none = new Map<string, Area>();
+const rows = (keys: readonly string[], top = 0): Target[] =>
+  keys.map((key, at) => ({ key, left: 0, right: 100, top: top + at * 20, bottom: top + at * 20 + 20 }));
 const at = (y: number) => ({ x: 10, y });
-const list = (y: number, height = 100): Area => ({ left: 0, right: 100, top: 0, bottom: height, x: 0, y });
 
-describe("a press means what stood there", () => {
-  test("whatever takes the place of something else is not meant until it stood there for a moment", () => {
+describe("a press counts only for what stood under the pointer, at this place, for a moment", () => {
+  const before: { name: string; targets?: Target[] }[] = [
+    { name: "nothing", targets: [] },
+    { name: "something else", targets: rows(["other"]) },
+    { name: "the same thing at another place", targets: rows(["other", "file"]) },
+    { name: "the same thing below something that floats above it", targets: [...rows(["file"]), ...rows(["notice"])] },
+    { name: "no window" },
+  ];
+  for (const { name, targets } of before)
+    test(`after ${name}`, () => {
+      const aim = start();
+      if (targets) aim.see(targets);
+      time = 1_000;
+      aim.see(rows(["file"]));
+      expect(aim.means("file", at(10), time)).toBe(false);
+      time += AIM_MS - 1;
+      expect(aim.means("file", at(10), time)).toBe(false);
+      time += 1;
+      expect(aim.means("file", at(10), time)).toBe(true);
+    });
+
+  test("what goes and comes back in between starts anew, and what stays counts all the while", () => {
     const aim = start();
-    aim.see({ targets: rows(["a", "b", "c"]), areas: none });
+    aim.see(rows(["stays", "file"]));
     time = 1_000;
-    // The first one goes, and the others move up.
-    aim.see({ targets: rows(["b", "c"]), areas: none });
-    expect(aim.means("b", at(10))).toBe(false);
-    expect(aim.means("c", at(30))).toBe(false);
-    time += AIM_MS - 1;
-    expect(aim.means("b", at(10))).toBe(false);
+    aim.see(rows(["stays"]));
+    time = 1_050;
+    aim.see(rows(["stays", "file"]));
+    time = 1_050 + AIM_MS - 1;
+    expect(aim.means("stays", at(10), time)).toBe(true);
+    expect(aim.means("file", at(30), time)).toBe(false);
     time += 1;
-    expect(aim.means("b", at(10))).toBe(true);
+    expect(aim.means("file", at(30), time)).toBe(true);
   });
 
-  test("something new in an empty place is meant at once, and what did not move stays meant", () => {
+  test("a press that the busy page hears of late counts for what stood there when it began", () => {
     const aim = start();
-    aim.see({ targets: rows(["a"]), areas: none });
+    aim.see(rows(["file"]));
     time = 1_000;
-    aim.see({ targets: rows(["a", "b"]), areas: none });
-    expect(aim.means("a", at(10))).toBe(true);
-    expect(aim.means("b", at(30))).toBe(true);
-    // The place below is empty, but "b" was aimed at somewhere else.
-    aim.see({ targets: rows(["a", "c", "b"]), areas: none });
-    expect(aim.means("b", at(50))).toBe(false);
-    expect(aim.means("c", at(30))).toBe(false);
+    aim.see(rows(["next"]));
+    time = 1_500;
+    aim.see(rows(["next"]));
+    expect(aim.means("next", at(10), 1_000 + AIM_MS - 1)).toBe(false);
+    expect(aim.means("next", at(10), 1_000 + AIM_MS)).toBe(true);
   });
 
-  test("what came between and went again counts too, and so does what floated above", () => {
+  test("many changes elsewhere take nothing from what stays", () => {
     const aim = start();
-    aim.see({ targets: rows(["a", "b"]), areas: none });
-    time = 1_000;
-    aim.see({ targets: [...rows(["a", "b"]), ...rows(["notice"], 20)], areas: none });
-    time = 1_900;
-    aim.see({ targets: rows(["a", "b"]), areas: none });
-    expect(aim.means("a", at(10))).toBe(true);
-    expect(aim.means("b", at(30))).toBe(false);
-  });
-
-  test("the person's own scrolling moves the rows without a doubt, a jump of the list does not", () => {
-    const aim = start();
-    aim.see({ targets: rows(["a", "b", "c"], 0, "list"), areas: new Map([["list", list(0)]]) });
-    time = 1_000;
-    aim.see({ targets: rows(["a", "b", "c"], -20, "list"), areas: new Map([["list", list(20)]]) });
-    expect(aim.means("b", at(10))).toBe(true);
-    aim.jumped("list", { x: 0, y: 20 });
-    aim.see({ targets: rows(["a", "b", "c"], -40, "list"), areas: new Map([["list", list(40)]]) });
-    expect(aim.means("c", at(10))).toBe(false);
-  });
-
-  test("rows that are scrolled out of their list hide nothing below it", () => {
-    const aim = start();
-    aim.see({ targets: rows(["a", "b", "c"], 0, "list"), areas: new Map([["list", list(0, 40)]]) });
-    time = 1_000;
-    aim.see({ targets: [...rows(["a", "b", "c"], 0, "list"), ...rows(["add"], 40)], areas: new Map([["list", list(0, 40)]]) });
-    expect(aim.means("add", at(50))).toBe(true);
+    for (time = 0; time <= 1_000; time += 10) aim.see([...rows(["stays"]), ...rows([`row ${time}`], 20)]);
+    expect(aim.means("stays", at(10), time)).toBe(true);
+    expect(aim.means("row 1000", at(30), time)).toBe(false);
   });
 });

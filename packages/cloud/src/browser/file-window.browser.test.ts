@@ -404,9 +404,15 @@ describe("many files", () => {
     await until(page, "Picture 0.jpg");
     await page.waitForTimeout(300);
     expect(s.stage.pictures.length).toBeLessThan(45);
-    // Down in steps until the last page is there.
+    // Down page by page until the last one is there. Each page is a step of its own, so ten of them share no time limit.
+    const down = () => page.locator(".fw-scroll").evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    for (let further = 1; further <= 10; further++)
+      await poll(async () => {
+        await down();
+        return s.stage.lists.filter((call) => call.input.cursor).length >= further;
+      });
     await poll(async () => {
-      await page.locator(".fw-scroll").evaluate((element) => element.scrollTo(0, element.scrollHeight));
+      await down();
       return (await page.getByText("Picture 999.jpg", { exact: true }).count()) === 1;
     });
     // all-forms: the tiles the page holds, also those out of view

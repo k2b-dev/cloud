@@ -248,6 +248,8 @@ export const createStage = async (launch: typeof launchBrowser) => {
     if (url.pathname === "/api/me") {
       stage.asked++;
       await stage.gates.get("me");
+      const status = stage.errors.get("me");
+      if (status) return json({ code: "INTERNAL" }, status);
       return sessionUser ? json({ id: sessionUser }) : json({ code: "UNAUTHORIZED" }, 401);
     }
     if (url.pathname === "/api/capabilities/v1/catalog") {
@@ -484,7 +486,7 @@ export const poll = async (holds: () => boolean | undefined | Promise<boolean | 
  * press on what has just moved, so a click after a fixed time would depend on how fast the applications answer.
  */
 export const aimed = async (target: Locator): Promise<Locator> => {
-  await target.waitFor();
+  await target.scrollIntoViewIfNeeded();
   await poll(() =>
     target.evaluate(
       (element) =>
@@ -511,6 +513,18 @@ const attachOn = async (page: Page) => {
   await page.locator('[data-port="file-window"]').waitFor();
 };
 /** The person at the page: every click counts, and hits something that has stood there long enough to aim at. */
+/**
+ * Waits for something of the window. On a slow machine an application may answer only after the window has settled. Its
+ * files then wait behind "Show 3 newer files", so a person who looks for one of them presses there first.
+ */
+const comes = (page: Page, target: Locator) =>
+  poll(async () => {
+    if (await target.isVisible()) return true;
+    const newer = page.locator(".fw-newer");
+    if (await newer.isVisible()) await (await aimed(newer)).click();
+    return false;
+  });
+
 export const person = (page: Page) => {
   let clicks = 0;
   const entry = (name: string) => page.locator("[data-aim]", { has: page.getByText(name, { exact: true }) }).first();
@@ -519,7 +533,10 @@ export const person = (page: Page) => {
   const click = async (name: string, options: { dblclick?: boolean; where?: "entry" | "place" | "button" } = {}) => {
     const { where = "entry" } = options;
     const target = where === "button" ? page.getByRole("button", { name, exact: true }) : where === "place" ? place(name) : entry(name);
-    if (where === "entry") await page.locator(".fw-scroll:not([aria-busy])").waitFor();
+    if (where === "entry") {
+      await page.locator(".fw-scroll:not([aria-busy])").waitFor();
+      await comes(page, target);
+    }
     await aimed(target);
     if (options.dblclick) await target.dblclick();
     else await target.click();
@@ -527,7 +544,10 @@ export const person = (page: Page) => {
   };
   return { click, entry, place, clicks: () => clicks, attach: () => attachOn(page) };
 };
-export const until = (page: Page, name: string) => page.getByText(name, { exact: true }).first().waitFor();
+export const until = (page: Page, name: string) => {
+  const target = page.getByText(name, { exact: true }).first();
+  return /\.\w{3,4}$/.test(name) ? comes(page, target) : target.waitFor();
+};
 /** The places of everything a person can aim at, by its key. */
 export const spots = (page: Page) =>
   page.evaluate(() => {

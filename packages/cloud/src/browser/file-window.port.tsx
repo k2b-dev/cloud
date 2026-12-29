@@ -205,7 +205,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     look = guardAim(root, () => large() !== undefined);
   });
   const home = () => (phone() ? scroller : field);
-  /** Reads anew where everything stands, after the window itself scrolled or covered it. */
+  /** Reads anew where everything stands, after the window itself covered or uncovered it. */
   let look = () => {};
   if (props.startedOver) state.say({ text: t().startedOver });
 
@@ -228,7 +228,6 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     const element = document.getElementById(optionId(index));
     if (element) element.scrollIntoView({ block: "nearest" });
     else scroller.scrollTop = (grid?.offsetTop ?? 0) + Math.floor(index / columns()) * rowHeight() - area().height / 2;
-    look();
   };
   const moveMark = (step: number) => {
     const rows = state.rows();
@@ -249,7 +248,6 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
   const arrive = (top = 0) => {
     queueMicrotask(() => {
       scroller.scrollTop = top;
-      look();
       setScrolled(scroller.scrollTop);
     });
   };
@@ -291,11 +289,12 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     }
     state.toggle(item, row.from);
   };
-  const enter = () => {
+  const enter = (pressed: number) => {
+    // The mark goes to the first hit by itself, and it goes away in a new view. Enter right after that was meant for
+    // what was marked before.
+    if (!state.moved() && pressed - markedAt < AIM_MS) return;
     const row = state.rows()[markIndex()];
     if (!row) return state.searching() ? undefined : void state.add(state.picks());
-    // The first hit is marked by itself; one that has just come cannot be the one the person means.
-    if (!state.moved() && performance.now() - markedAt < AIM_MS) return;
     if (row.more !== undefined || row.item.entry.kind === "folder") return openRow(row);
     if (multiple && state.chosen().has(row.key)) return void state.add(state.picks());
     const why = state.reason(row.item);
@@ -318,7 +317,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
       if (state.query()) return take(() => state.setQuery(""));
       return;
     }
-    if (command && key === "Enter") return take(() => void state.add(state.picks()));
+    if (command && key === "Enter") return take(() => !event.repeat && void state.add(state.picks()));
     if (key === "ArrowDown") return take(() => moveMark(columns()));
     if (key === "ArrowUp") return event.altKey ? take(up) : take(() => moveMark(-columns()));
     if (key === "ArrowLeft" && event.altKey) return take(up);
@@ -327,7 +326,8 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     if (key === "Backspace" && !state.query() && !onButton) return take(up);
     if (command && key.toLowerCase() === "a" && multiple && !state.query()) return take(() => state.selectMany(state.rows()));
     if (onButton && (key === "Enter" || key === " ")) return;
-    if (key === "Enter") return take(enter);
+    // A key that is held says Enter once, not again for what comes next.
+    if (key === "Enter") return take(() => !event.repeat && enter(event.timeStamp));
     if (key === " " && !state.query())
       return take(() => {
         const row = state.rows()[markIndex()];

@@ -144,9 +144,11 @@ full-height sheet below. Its size stays the same in every step.
   window. Alone they are the whole answer. When files of an application are
   selected, they join the selection.
 
-A click does nothing if something else could be clicked in the same place
-during the last 0.3 seconds. This holds for every part of the window, also for
-one that goes, such as a notice. Late answers move nothing: newer files wait
+A press counts only for something that stood under the pointer, at this place,
+for 0.3 seconds before the press began. It makes no difference what was there
+before: nothing, a placeholder, another file, or the page below the window.
+This holds for every part of the window. Keys and screen readers that press
+without a pointer count at once. Late answers move nothing: newer files wait
 behind **Show 3 newer files**. An application that fails or needs more than 10 seconds is marked
 **Not responding** in its group, with **Try again**, while the others work.
 
