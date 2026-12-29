@@ -31,9 +31,9 @@ group name and provider first. A new member can gain access to resources
 shared with the group and its parent groups.
 
 1. Open **Members → Add member**, search for the person, and select them.
-   Local groups can also include active agents.
-2. Choose **Add**. Check the member list for the new entry. To see agents,
-   choose **Show → Agents**.
+   Local groups can also include active service accounts of the organization.
+2. Choose **Add**. Check the member list for the new entry. To see service
+   accounts, choose **Show → Service accounts**.
 3. To undo the change, remove the direct member from the same group.
 
 If someone still has access, turn on **Show → Indirect members**. They may
@@ -110,7 +110,7 @@ before creating a FreeIPA account for someone who already has a local account.
 ## Review access and activity
 
 Administrators can search **Accounts** by UID, name, or email. Open the
-person, agent, or resource account to check its **API keys**. Verify the owner
+person or service account to check its **API keys**. Verify the owner
 and the exact key before revoking it. Clients using that key will lose access.
 
 Open **Activity** to review the **Audit log**, **Notifications**, **Reminders**,

@@ -60,11 +60,11 @@ cld --profile work accounts users list --search alice --json
 cld --profile work accounts users linux get alice --json
 cld --profile work admin linux preview --json
 cld --profile work accounts requests list --scope open --json
-cld --profile work accounts service-accounts list --status active --json
+cld --profile work admin service-accounts keys list --status active --json
 cld --profile work accounts audit list --days 30 --json
 ```
 
-The service account command lists API keys. For notification batches, the
+The service account command lists API keys with their accounts and owners. For notification batches, the
 audit log records the administrator and batch ID on draft creation, draft
 deletion, finalization, and retries of failed recipients. It omits message
 content and recipient email addresses.

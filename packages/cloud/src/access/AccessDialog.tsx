@@ -71,7 +71,7 @@ export type AccessDialogProps = {
    * without signing in; a resource that accepts anonymous input, such as a published form, must say so here.
    */
   publicWarning?: string;
-  /** Offer agents in the search. Defaults to true. */
+  /** Offer service accounts of the organization in the search. Defaults to true. */
   allowAgents?: boolean;
   /** A row's second line instead of its kind, such as a group's member count. */
   entryDetail?: (entry: AccessEntry) => string | undefined;

@@ -1,5 +1,5 @@
 import { listAppsDetailed } from "@k2b/cloud";
-import type { User } from "@k2b/cloud/contracts";
+import type { ApiKeyState, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { listGatewayRouteSnapshots, logging, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { readAppAccessDenials } from "@k2b/cloud/services/app-access-metrics";
@@ -57,6 +57,8 @@ export type MetricsSnapshot = {
 export type MetricsToken = {
   id: string;
   name: string;
+  /** Whether the token works, and what stops it. */
+  state: ApiKeyState;
   tokenPrefix: string;
   scopes: string[];
   expiresAt: string | null;
@@ -724,6 +726,7 @@ export const getCachedMetricsSnapshot = (): MetricsSnapshot | null => cachedSnap
 const tokenFromCredential = (credential: {
   id: string;
   name: string;
+  state: ApiKeyState;
   tokenPrefix: string;
   scopes: string[] | null;
   expiresAt: string | null;
@@ -732,6 +735,7 @@ const tokenFromCredential = (credential: {
 }): MetricsToken => ({
   id: credential.id,
   name: credential.name,
+  state: credential.state,
   tokenPrefix: credential.tokenPrefix,
   scopes: credential.scopes ?? [],
   expiresAt: credential.expiresAt,

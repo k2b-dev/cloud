@@ -213,7 +213,6 @@ export function createAccessDialogState(
               principal: row.principal,
               displayName: row.display.displayName || undefined,
               groupLabel: row.display.groupLabel,
-              serviceAccountKind: row.display.serviceAccountKind,
             },
             locale(),
           );
@@ -444,7 +443,7 @@ export function createAccessDialogState(
       return isCodeAccount(row.display.serviceAccountKind)
         ? t().serviceAccount
         : ((row.display.serviceAccountKind && serviceAccountKindDisplay(row.display.serviceAccountKind, access()).label) ??
-            (options?.grouped ? "" : t().agent));
+            (options?.grouped ? "" : t().serviceAccount));
     return "";
   };
   /**

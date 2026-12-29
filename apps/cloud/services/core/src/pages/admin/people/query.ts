@@ -68,7 +68,10 @@ export type PeopleListQuery = ReturnType<typeof peopleQuery>;
 export type PeopleListState = ListQueryStateOf<PeopleListQuery>;
 
 /** The views of the list: every account, or one kind of it. */
-export const PEOPLE_VIEWS = { people: "person", guests: "guest", agents: "agent" } as const satisfies Record<string, PeopleKind>;
+export const PEOPLE_VIEWS = { people: "person", guests: "guest", "service-accounts": "service_account" } as const satisfies Record<
+  string,
+  PeopleKind
+>;
 export type PeopleView = keyof typeof PEOPLE_VIEWS;
 const isView = (view: string | undefined): view is PeopleView => view !== undefined && Object.hasOwn(PEOPLE_VIEWS, view);
 
@@ -82,6 +85,8 @@ export const kindOf = (state: PeopleListState): PeopleKind | undefined => {
 /** Reads an address and holds every value to the list's bounds. Never throws. */
 export const parsePeople = (query: PeopleListQuery, params: URLSearchParams): PeopleListState => {
   let { state } = query.parse(params);
+  // the name of the view in addresses from before
+  if (state.view === "agents") state = { ...state, view: "service-accounts" };
   if (state.view !== undefined && !isView(state.view)) state = { ...state, view: undefined };
   if (state.search && state.search.length > SEARCH_MAX) state = { ...state, search: undefined };
   const groups = state.filters["member-of"];

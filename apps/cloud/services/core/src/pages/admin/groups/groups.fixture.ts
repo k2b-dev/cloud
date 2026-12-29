@@ -37,7 +37,7 @@ const entry = (
 };
 
 export const groups: GroupDirectoryEntry[] = [
-  entry("alle-im-haus", "Personen, Gäste und Agenten", 312, ["buero", "lager", "werkstatt"], ["Ada Renz"], ["notebooks"]),
+  entry("alle-im-haus", "Personen, Gäste und Dienstkonten", 312, ["buero", "lager", "werkstatt"], ["Ada Renz"], ["notebooks"]),
   entry("aushilfen", "Saisonkräfte in Laden und Lager", 0, [], ["Clara Neumann"], ["files"]),
   entry("bereitschaft", "Notdienst am Wochenende", 5, [], ["Milan Horvat"], ["chat"]),
   entry("buero", "Empfang, Post und Termine", 9, ["empfang"], ["Clara Neumann"], ["mail", "files", "spaces", "notebooks"]),
@@ -160,7 +160,7 @@ export const workshop = {
     member("Milan Horvat", { manages: true }),
     through("Ruben Voss", "lehrlinge"),
     member("Sami Yilmaz", { kind: "guest", direct: false, via: ["bereitschaft"] }),
-    member("Wochenbericht", { kind: "agent" }),
+    member("Wochenbericht", { kind: "service_account" }),
     through("Zoe Voss", "bereitschaft"),
   ]),
 };

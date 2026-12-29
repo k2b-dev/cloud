@@ -19,7 +19,8 @@ import {
   printStructured,
   withCloudResourcePermalink,
 } from "@k2b/cloud/cli";
-import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
+import type { AccessEntry, ApiKeyState, PermissionLevel, Principal } from "@k2b/cloud/contracts";
+import { apiKeyStateCell } from "@k2b/cloud/shared/api-key-state";
 import { findNamedBlocks, type NamedBlockType, namedBlockBody } from "@k2b/editor/markdown/lib/named-blocks";
 import {
   ANNOTATION_AGENT_HELP,
@@ -726,13 +727,13 @@ function notebooksCommands(locale?: string) {
       grant: [
         'cld notebooks access grant "Product Notes" --user valentin.kolb --permission read',
         'cld notebooks access grant "Product Notes" --group "Editors" --permission write',
-        'cld notebooks access grant "Product Notes" --service-account "Release agent" --permission write',
+        'cld notebooks access grant "Product Notes" --service-account "Release bot" --permission write',
       ],
       set: ['cld notebooks access set "Product Notes" --user valentin.kolb --permission admin'],
       revoke: ['cld notebooks access revoke "Product Notes" --user valentin.kolb --yes'],
       searchPrincipals: [
         "cld notebooks access search-principals val --kind user,group",
-        'cld notebooks access search-principals "Release agent" --kind service_account',
+        'cld notebooks access search-principals "Release bot" --kind service_account',
       ],
     },
     allowServiceAccounts: true,
@@ -2721,11 +2722,14 @@ function notebooksCommands(locale?: string) {
         args: notebookArg,
         async run({ ctx, args }) {
           const notebook = await resolveNotebookRef(ctx, args.notebook);
-          const payload = await ctx.readJson<{ items: Array<Record<string, unknown>> }>(await ctx.fetch(api(notebook.id, "/api-keys")));
+          const payload = await ctx.readJson<{ items: Array<Record<string, unknown> & { state?: ApiKeyState }> }>(
+            await ctx.fetch(api(notebook.id, "/api-keys")),
+          );
           printRows(ctx, payload, payload.items, [
             { key: "id", label: "ID" },
             { key: "name", label: t({ en: "NAME", de: "NAME" }) },
             { key: "permission", label: t({ en: "PERMISSION", de: "RECHT" }) },
+            { key: "state", label: t({ en: "STATE", de: "STATUS" }), value: (key) => apiKeyStateCell(key.state, ctx.options.locale) },
             { key: "lastUsedAt", label: t({ en: "LAST USED", de: "ZULETZT GENUTZT" }) },
           ]);
         },

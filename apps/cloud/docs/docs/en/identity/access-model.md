@@ -16,10 +16,10 @@ Cloud uses five words and three rules to explain access.
 
 | Word | Meaning |
 | --- | --- |
-| **Account** | A person, an agent, or a service account. An agent is an account without a person, created by an administrator. A service account belongs to an object or an app, such as a mailbox. A person can also own an account [with rights of its own](#give-a-program-less-than-you-have). |
+| **Account** | A person or a service account. A service account belongs to a program. The organization, an object such as a mailbox, or a person owns it. A person can also own an account [with rights of its own](#give-a-program-less-than-you-have). |
 | **Group** | Many accounts together. |
 | **Permission** (German: **Recht**) | An account or group, a level, and an object. The levels are **View**, **Edit**, and **Manage** (German: **Ansehen**, **Bearbeiten**, **Verwalten**). |
-| **API key** | On an account, another sign-in that may do what that account may do. A new agent key acts exactly as its agent; an older key keeps the narrower scopes it was created with, and a models-only key reaches only AI models. For agents, an OAuth client ID and secret are the other form. On an object, a key may do one thing on that object and acts for no person or agent. The key can also enter other apps that are open to all signed-in people, but there it can only read what is public, and gets what is shared with its account. Cloud stores it on a resource-bound account of that object. |
+| **API key** | On an account, another sign-in that may do what that account may do. A personal key only for AI models reaches nothing else. For an account of the organization, an OAuth client ID and secret are the other form. On an object, a key may do one thing on that object and acts for no other account. The key can also enter other apps that are open to all signed-in people, but there it can only read what is public, and gets what is shared with its account. Cloud stores it on a resource-bound account of that object. |
 | **Manifest** | The app's declaration (`defineApp`): what it offers and needs from the platform. Deploying the app grants its declared platform permissions; a few, such as reading other apps' mail, also need an operator's grant. |
 
 ## Three rules
@@ -27,7 +27,7 @@ Cloud uses five words and three rules to explain access.
 1. Every call on an object runs as one account. The provider checks that
    account's permission on the object and the action's rules.
 2. An app has no permissions of its own on objects. With a person, it passes
-   that person through. Alone, it uses an agent or an object API key stored
+   that person through. Alone, it uses an account of the organization or an object API key stored
    in a setting. An app may call platform services without a person
    (`appCaller()`), but that reaches no object.
 3. Background work runs as its owner, like crontab, with the owner's current
@@ -112,14 +112,14 @@ API).
 
 ## Words outside this model
 
-Scopes on new agent keys are no longer a separate concept: the agent's
-permissions decide what the key may do. Older keys keep their scopes. “As the app” is not an identity with
+Scopes on keys of the organization are no longer a separate concept: the permissions of
+the account decide what the key may do. “As the app” is not an identity with
 object permissions. Runtime keys are platform internals, not another account
 or permission model.
 
 The detailed pages describe the supported APIs and existing credential formats:
 [Resource authorization](/en/docs/identity/authorization),
 [App access](/en/docs/identity/app-access),
-[Agents and service accounts](/en/docs/identity/service-accounts),
+[Service accounts](/en/docs/identity/service-accounts),
 [Background mandates](/en/docs/identity/background-mandates), and
 [OAuth](/en/docs/identity/oauth).

@@ -1,4 +1,5 @@
 import type {
+  ApiKeyState,
   AppDeviceView,
   ServiceAccountCredential,
   UserNotificationHistoryItem,
@@ -84,13 +85,22 @@ export const passkeys = (userId: string): WebAuthnPasskey[] => [
   },
 ];
 
-const key = (index: number, name: string, scopes: string[], expiresAt: string | null, lastUsedAt: string | null) =>
+type StoredKey = ServiceAccountCredential & { state: ApiKeyState };
+const key = (
+  index: number,
+  name: string,
+  scopes: string[],
+  expiresAt: string | null,
+  lastUsedAt: string | null,
+  state: ApiKeyState = "active",
+) =>
   ({
     id: id("1", index),
     serviceAccountId: id("1", 99),
     name,
     kind: "api_token",
     status: "active",
+    state,
     tokenPrefix: ["cld_7f3a", "cld_9b2c", "cld_41de", "cld_c08b"][index - 1] ?? "cld_0000",
     scopes,
     expiresAt,
@@ -99,13 +109,15 @@ const key = (index: number, name: string, scopes: string[], expiresAt: string | 
     createdAt: at("06-01T09:00"),
     revokedAt: null,
     revokedBy: null,
-  }) as ServiceAccountCredential;
+  }) as StoredKey;
 
-export const apiKeys: ServiceAccountCredential[] = [
+export const apiKeys: StoredKey[] = [
   key(1, "Laptop-Skripte", [], at("12-31T00:00"), at("09-30T08:02")),
   key(2, "Diktier-App", ["ai:inference"], null, at("09-29T17:45")),
   key(3, "Backup-Job Fachschaft", [], at("10-12T00:00"), at("09-30T03:00")),
   key(4, "Kalender-Sync", [], "2027-03-01T00:00:00.000Z", null),
+  // an administrator disabled its account
+  key(5, "Inventur-Scanner", [], null, at("08-14T11:20"), "account_disabled"),
 ];
 
 export const appDevices: AppDeviceView[] = [

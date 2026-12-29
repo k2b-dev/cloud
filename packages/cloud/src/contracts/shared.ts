@@ -74,11 +74,10 @@ export const UserDirectoryEntrySchema = BaseUserSchema.extend({
 export type UserDirectoryEntry = z.infer<typeof UserDirectoryEntrySchema>;
 
 /**
- * The kinds of the administration's account list: people, agents (service accounts of the kind `agent`, and
- * `standalone` ones from before agents existed), and API key accounts (service accounts bound to an app resource,
- * `resource_bound`). Personal keys (`user_delegated`) belong to their person, and code accounts are not listed.
+ * The kinds of the administration's account list: people, service accounts of the organization, and service accounts of
+ * an object of an application. The accounts of a person belong to that person, and accounts of Code are not listed.
  */
-export const AccountDirectoryKindSchema = z.enum(["person", "agent", "api-key"]);
+export const AccountDirectoryKindSchema = z.enum(["person", "organization", "object"]);
 export type AccountDirectoryKind = z.infer<typeof AccountDirectoryKindSchema>;
 
 /**
@@ -99,14 +98,16 @@ export const AccountDirectoryPersonSchema = UserDirectoryEntrySchema.extend({
 });
 export type AccountDirectoryPerson = z.infer<typeof AccountDirectoryPersonSchema>;
 
-/** An agent or an API key account on the account list. */
+/** A service account of the organization or of an object on the account list. */
 export const AccountDirectoryServiceAccountSchema = z.object({
-  kind: z.enum(["agent", "api-key"]),
+  kind: z.enum(["organization", "object"]),
   id: z.string(),
   name: z.string(),
-  /** The app resource an API key account belongs to; null for an agent. */
-  resource: z.object({ appId: z.string(), type: z.string(), id: z.string() }).nullable(),
+  /** The kind and ID of the object it belongs to; null for one of the organization. */
+  object: z.object({ type: z.string(), id: z.string() }).nullable(),
   status: ServiceAccountStatusSchema,
+  /** Its app has not taken it over yet, also while an administrator has disabled it. */
+  waitsForApp: z.boolean(),
   avatarHash: z.string().nullable(),
   /** When one of its API keys was used last, or null when none was used. */
   lastUsed: z.string().nullable(),
@@ -352,7 +353,6 @@ export const GroupMemberSchema = z.object({
   type: z.enum(["user", "group", "service_account"]),
   id: z.string(),
   displayName: z.string().nullable(),
-  serviceAccountKind: ServiceAccountKindSchema.optional(),
 });
 export type GroupMember = z.infer<typeof GroupMemberSchema>;
 
@@ -468,12 +468,30 @@ export type ServiceAccount = z.infer<typeof ServiceAccountSchema>;
 export const ServiceAccountCredentialStatusSchema = z.enum(["active", "revoked"]);
 export type ServiceAccountCredentialStatus = z.infer<typeof ServiceAccountCredentialStatusSchema>;
 
+/**
+ * Whether a key works, and what stops it: the key itself, then its account, then the person who owns the account. The
+ * server says it, because `status` and `expiresAt` of a key know nothing of the last two.
+ */
+export const ApiKeyStateSchema = z.enum([
+  "active",
+  "revoked",
+  "expired",
+  "account_disabled",
+  "account_waiting",
+  "owner_locked",
+  "owner_expired",
+]);
+export type ApiKeyState = z.infer<typeof ApiKeyStateSchema>;
+
 export const ServiceAccountCredentialSchema = z.object({
   id: z.uuid(),
   serviceAccountId: z.uuid(),
   name: z.string(),
   kind: z.literal("api_token"),
+  /** Only whether the key was revoked. Show `state`. */
   status: ServiceAccountCredentialStatusSchema,
+  /** Every key that Cloud reads has it. Only code that builds a key itself may leave it out. */
+  state: ApiKeyStateSchema.optional(),
   tokenPrefix: z.string(),
   scopes: z.array(z.string()),
   expiresAt: z.string().nullable(),
@@ -492,7 +510,7 @@ export const isModelsOnlyApiKey = (credential: { scopes: readonly string[] | nul
   credential.scopes?.includes(AI_INFERENCE_SCOPE) ?? false;
 
 /**
- * An agent's or standalone account's key from before keys acted as their account: its scopes leave out part of
+ * A key of an account of the organization from before keys acted as their account: its scopes leave out part of
  * `read write admin`. It keeps that limit; replacing it means issuing a new key and revoking this one.
  */
 export const isLegacyLimitedApiKey = ({ scopes }: { scopes: readonly string[] | null }): boolean =>

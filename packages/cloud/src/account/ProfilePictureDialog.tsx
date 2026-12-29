@@ -60,8 +60,8 @@ export type ProfilePictureState = {
 export type ProfilePictureChange = { dataUrl: string } | { built: AvatarConfig } | { use: AvatarKind };
 
 export type ProfilePictureDialogOptions = {
-  /** A person picks photo, avatar, or initials; an agent picks photo or robot. */
-  subject: "person" | "agent";
+  /** A person picks photo, avatar, or initials; a service account has a photo or robot. */
+  subject: "person" | "service_account";
   /** The account's name; initials come from it. */
   name: string;
   load: () => Promise<ProfilePictureState>;
@@ -199,7 +199,7 @@ const robotCategories = (t: Messages): Category[] => [
 ];
 
 function Builder(props: {
-  subject: "person" | "agent";
+  subject: "person" | "service_account";
   draft: AvatarConfig;
   onChange: (config: AvatarConfig, label: string) => void;
   onRandom: () => void;
@@ -358,7 +358,7 @@ function ProfilePictureDialog(
   const [saving, setSaving] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
   const [saveError, setSaveError] = createSignal(false);
-  const square = props.subject === "agent";
+  const square = props.subject === "service_account";
 
   // The first load decides where the dialog opens: a person without a built avatar starts on a random first draft.
   createEffect(
@@ -714,7 +714,10 @@ function ProfilePictureDialog(
           </Show>
         </div>
         <div class="cloud-profile-picture__status" role={saveError() ? "alert" : "status"} data-error={saveError() ? "true" : undefined}>
-          <Show when={saveError()} fallback={touched() ? t().unsaved : props.subject === "person" ? t().visiblePerson : t().visibleAgent}>
+          <Show
+            when={saveError()}
+            fallback={touched() ? t().unsaved : props.subject === "person" ? t().visiblePerson : t().visibleServiceAccount}
+          >
             <i class="ti ti-alert-circle" aria-hidden="true" />
             <span>{t().saveFailed}</span>
             <button type="button" class="cloud-profile-picture__retry" onClick={() => void save()}>
@@ -746,7 +749,7 @@ function ProfilePictureDialog(
 }
 
 /**
- * Opens "Change profile picture": a person picks a photo, a built avatar, or initials; an agent picks a photo or its
+ * Opens "Change profile picture": a person picks a photo, a built avatar, or initials; a service account has a photo or its
  * robot. Resolves with the new state when something changed on the server, or `undefined` when nothing did.
  */
 export const openProfilePictureDialog = (options: ProfilePictureDialogOptions): Promise<ProfilePictureState | undefined> =>

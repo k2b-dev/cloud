@@ -663,18 +663,33 @@ suiteFor(
     const routes = createAdminIdentityRoutes();
     const status = async (id: string, to?: "active" | "disabled") => {
       const response = await browse(routes, "core", administrator, to ? "PATCH" : "GET", `/service-accounts/${id}`, to && { status: to });
-      return response.ok ? z.object({ status: z.string() }).parse(await response.json()).status : response.status;
+      const answer = z.object({ status: z.string().optional(), code: z.string().optional() }).parse(await response.json());
+      return response.ok ? answer.status : answer.code;
     };
     const id = await addShelf();
     const { id: accountId, keys } = await addShelfAccount(id, {
       grant: "write",
-      keys: { One: { scopes: ["admin"], used: day(3) }, Two: { scopes: ["read"] } },
+      keys: {
+        One: { scopes: ["admin"], used: day(3) },
+        Two: { scopes: ["read"] },
+        Models: { scopes: ["ai:inference"] },
+        Old: { scopes: ["read"], expires: PAST },
+      },
     });
+    /** What the lists of keys say about each of them. */
+    const states = async () => {
+      const said = await Promise.all(["One", "Two", "Models", "Old"].map((name) => serviceAccountCredentials.getOverview(keys[name]!)));
+      return said.map((key) => key?.state);
+    };
     await sql`UPDATE auth.service_accounts SET status = 'waiting', awaits_app = true WHERE id = ${accountId}::uuid`;
+    expect(await states()).toEqual(["account_waiting", "account_waiting", "account_waiting", "expired"]);
+    expect(await status(accountId, "active")).toBe("SERVICE_ACCOUNT_WAITING");
     expect(await status(accountId, "disabled")).toBe("disabled");
     expect(await status(accountId, "active")).toBe("waiting");
     expect(await status(accountId, "disabled")).toBe("disabled");
+    expect(await states()).toEqual(["account_disabled", "account_disabled", "account_disabled", "expired"]);
     await startLibrary();
+    expect(await states()).toEqual(["account_disabled", "account_disabled", "revoked", "expired"]);
 
     const second = (await keyRow(keys.Two!.id))!.account;
     expect(second).not.toBe(accountId);
@@ -691,8 +706,18 @@ suiteFor(
       expect(await status(account, "active")).toBe("active");
     }
     expect([await levelAtShelf(keys.One!.token, id), await levelAtShelf(keys.Two!.token, id)]).toEqual(["write", "read"]);
+    expect(await states()).toEqual(["active", "active", "revoked", "expired"]);
     expect(await status(second, "disabled")).toBe("disabled");
     expect([await levelAtShelf(keys.One!.token, id), await levelAtShelf(keys.Two!.token, id)]).toEqual(["write", "no sign-in"]);
+    expect(await states()).toEqual(["active", "account_disabled", "revoked", "expired"]);
+    await sql`UPDATE auth.service_account_credentials SET expires_at = ${PAST}::timestamptz WHERE id = ${keys.One!.id}::uuid`;
+    expect(await states()).toEqual(["expired", "account_disabled", "revoked", "expired"]);
+
+    // The end of an object deletes its accounts. The database refuses a disabled one that is still there as well.
+    await sql`INSERT INTO auth.ended_resources (type, id) VALUES ('library.shelf', ${id})`;
+    expect(await status(second, "active")).toBe("SERVICE_ACCOUNT_OBJECT_ENDED");
+    expect(await status(second)).toBe("disabled");
+    expect(await signIn(keys.Two!.token)).toBeNull();
 
     // The takeover ended all its keys. Enabled, it still opens nothing.
     const ended = made.sensors.allEnd!;

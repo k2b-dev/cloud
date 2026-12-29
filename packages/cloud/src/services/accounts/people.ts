@@ -4,6 +4,7 @@ import type { Administrators } from "../../contracts/group-directory";
 import type { PeopleEntry, PeopleKind, PeopleNeed, PeopleOverview, PeoplePage } from "../../contracts/people";
 import { sql } from "../../runtime/clients";
 import { escapeLikePattern, toPgUuidArray } from "../postgres";
+import { organizationAccountSql } from "./group-sql";
 import { adminSql, emergencyIdentitySql } from "./identity";
 
 type DbRow = Record<string, unknown>;
@@ -29,21 +30,21 @@ export type PeopleQuery = {
   admin?: boolean;
   statuses?: readonly PeopleStatus[];
   seen?: PeopleSeen;
-  /** People only: an agent has no passkey. */
+  /** People only: a service account has no passkey. */
   passkey?: boolean;
   source?: "core" | "freeipa";
 };
 
 /**
- * People and agents as one relation, each with why it needs an administrator. Personal keys, app keys and Code accounts
- * are no people and stay out. The emergency access never needs anyone: it is meant to lie unused.
+ * People and the service accounts of the organization as one relation, each with why it needs an administrator. Accounts
+ * of a person, an object, an app and a Code stay out. The emergency access never needs anyone: it is meant to lie unused.
  */
 export const peopleSql = (now: Date): SQLQuery => sql`
   SELECT a.*, CASE
-      WHEN a.kind <> 'agent' AND a.source = 'core' AND NOT a.emergency AND a.expires <= ${now}::timestamptz + interval '14 days' THEN 'ends'
-      WHEN a.kind = 'agent' AND NOT a.locked AND a.key_ends <= ${now}::timestamptz + interval '14 days' THEN 'key'
+      WHEN a.kind <> 'service_account' AND a.source = 'core' AND NOT a.emergency AND a.expires <= ${now}::timestamptz + interval '14 days' THEN 'ends'
+      WHEN a.kind = 'service_account' AND NOT a.locked AND a.key_ends <= ${now}::timestamptz + interval '14 days' THEN 'key'
       WHEN a.administers AND NOT a.locked AND NOT a.emergency AND COALESCE(a.last_seen, a.created_at) < ${now}::timestamptz - interval '90 days' THEN 'admin'
-      WHEN a.kind <> 'agent' AND a.source = 'core' AND NOT a.locked AND NOT a.emergency AND a.last_seen IS NULL
+      WHEN a.kind <> 'service_account' AND a.source = 'core' AND NOT a.locked AND NOT a.emergency AND a.last_seen IS NULL
         AND a.created_at < ${now}::timestamptz - interval '30 days' THEN 'invited'
     END AS need
   FROM (
@@ -53,16 +54,16 @@ export const peopleSql = (now: Date): SQLQuery => sql`
       u.account_expires AS expires, u.last_login_local AS last_seen, u.created_at, NULL::timestamptz AS key_ends
     FROM auth.users u
     UNION ALL
-    SELECT s.id, 'agent', s.name, NULL, NULL, NULL, NULL, s.avatar_hash,
-      'core', false, s.status <> 'active', false,
-      NULL, k.last_used, s.created_at, k.ends
-    FROM auth.service_accounts s
+    SELECT sa.id, 'service_account', sa.name, NULL, NULL, NULL, NULL, sa.avatar_hash,
+      'core', false, sa.status <> 'active', false,
+      NULL, k.last_used, sa.created_at, k.ends
+    FROM auth.service_accounts sa
     LEFT JOIN LATERAL (
       SELECT max(c.last_used_at) AS last_used,
         min(c.expires_at) FILTER (WHERE c.status = 'active' AND c.expires_at > ${now}::timestamptz) AS ends
-      FROM auth.service_account_credentials c WHERE c.service_account_id = s.id
+      FROM auth.service_account_credentials c WHERE c.service_account_id = sa.id
     ) k ON TRUE
-    WHERE s.kind IN ('agent', 'standalone')
+    WHERE ${organizationAccountSql()}
   ) a`;
 
 /** When the need of a row arose or ends. */
@@ -159,8 +160,8 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
   if (query.statuses?.length) {
     const parts = {
       locked: sql`p.locked`,
-      invited: sql`(NOT p.locked AND p.kind <> 'agent' AND p.last_seen IS NULL)`,
-      active: sql`(NOT p.locked AND (p.kind = 'agent' OR p.last_seen IS NOT NULL))`,
+      invited: sql`(NOT p.locked AND p.kind <> 'service_account' AND p.last_seen IS NULL)`,
+      active: sql`(NOT p.locked AND (p.kind = 'service_account' OR p.last_seen IS NOT NULL))`,
     };
     const [first, ...others] = query.statuses.map((status) => parts[status]);
     conditions.push(sql`(${others.reduce((acc, part) => sql`${acc} OR ${part}`, first!)})`);
@@ -171,7 +172,7 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
   if (query.seen === "older-90d") conditions.push(sql`p.last_seen < ${moment}::timestamptz - interval '90 days'`);
   if (query.passkey !== undefined) {
     const has = sql`EXISTS (SELECT 1 FROM auth.webauthn_credentials w WHERE w.user_id = p.id)`;
-    conditions.push(query.passkey ? has : sql`(p.kind <> 'agent' AND NOT ${has})`);
+    conditions.push(query.passkey ? has : sql`(p.kind <> 'service_account' AND NOT ${has})`);
   }
   if (query.source) conditions.push(sql`p.source = ${query.source}`);
   const where = conditions.reduce((acc, part) => sql`${acc} AND ${part}`);
@@ -197,10 +198,10 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
     LEFT JOIN LATERAL (
       SELECT d.id, d.name, d.label, COUNT(*) OVER () AS count FROM (
         SELECT g.id, g.name, g.label FROM auth.user_groups_v2 ug JOIN auth.groups g ON g.id = ug.group_id
-        WHERE o.kind <> 'agent' AND ug.user_id = o.id AND NOT EXISTS (SELECT 1 FROM auth.personal_groups pg WHERE pg.group_id = g.id)
+        WHERE o.kind <> 'service_account' AND ug.user_id = o.id AND NOT EXISTS (SELECT 1 FROM auth.personal_groups pg WHERE pg.group_id = g.id)
         UNION ALL
         SELECT g.id, g.name, g.label FROM auth.service_account_groups sg JOIN auth.groups g ON g.id = sg.group_id
-        WHERE o.kind = 'agent' AND sg.service_account_id = o.id
+        WHERE o.kind = 'service_account' AND sg.service_account_id = o.id
       ) d ORDER BY COALESCE(NULLIF(d.label, ''), d.name), d.name LIMIT 1
     ) g ON TRUE
     ORDER BY o.rank, o.need_order, o.sort_name, o.id`;
@@ -231,7 +232,7 @@ export const peopleOverview = async (today: string, now: Date = new Date()): Pro
           GROUP BY 1
         ) d
       ), '{}'::json) AS ends
-    FROM (VALUES ('person'), ('guest'), ('agent')) AS k(kind)
+    FROM (VALUES ('person'), ('guest'), ('service_account')) AS k(kind)
     LEFT JOIN people p ON p.kind = k.kind
     GROUP BY k.kind`;
   const countsOf = (kind: PeopleKind) => {
@@ -243,7 +244,7 @@ export const peopleOverview = async (today: string, now: Date = new Date()): Pro
       ends: Array.from({ length: PEOPLE_END_DAYS }, (_, day) => Number(days[String(day)] ?? 0)),
     };
   };
-  return { person: countsOf("person"), guest: countsOf("guest"), agent: countsOf("agent") };
+  return { person: countsOf("person"), guest: countsOf("guest"), service_account: countsOf("service_account") };
 };
 
 /** Who administers this Cloud, in one statement: how many, and the first four by name. */

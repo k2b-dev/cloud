@@ -177,7 +177,7 @@ const shoot = async (page: Page, name: string) => {
 describe("the account list inside the Cloud shell", () => {
   for (const [name, address] of [
     ["all", "/app/accounts/users"],
-    ["agents", "/app/accounts/users?view=agents&kind=agent"],
+    ["service-accounts", "/app/accounts/users?view=service-accounts&kind=organization"],
     ["duplicates", "/app/accounts/users?view=duplicates&duplicate=yes&sort=mail.asc&group=mail"],
   ] as const)
     for (const width of [1440, 390])

@@ -162,8 +162,8 @@ object grants stay stored; no data migration or grant copying is needed.
 
 Declared public routes retain their own authentication: Mail attachment links; Pulse ingest keys and
 published dashboards; and Venue public status, feedback, and calendar links.
-OpenAPI routes remain public. Resource-bound object keys, standalone service
-accounts, and agent accounts remain eligible, with the same scopes, bindings,
+OpenAPI routes remain public. Resource-bound object keys and accounts of the
+organization remain eligible, with the same scopes, bindings,
 and object permissions. Such a key also reaches apps other than the one that
 owns its object, like every other account without a person. A key's creator being a guest does not turn an
 independent resource-bound key into a guest-delegated credential.
@@ -206,8 +206,8 @@ entry, and matching search and CLI visibility before adopting the rule.
 ## All signed-in people
 
 **Breaking:** `authenticated` object and app-list grants now match people
-(`AccessSubject.type === "user"`), including guests. Agents and other service
-accounts no longer inherit that tier. A person's session, personal API key,
+(`AccessSubject.type === "user"`), including guests. Service accounts with rights of their
+own no longer inherit that tier. A person's session, personal API key,
 OAuth credential, invocation or mandate still acts as that person. Direct and
 group grants keep their behavior. A public grant now gives an account of an object,
 such as an API key of a Space, `read` at most. Fixed application entry rules
@@ -217,14 +217,14 @@ Before upgrading:
 
 1. Run the read-only inventory below in `psql` against the installation's
    database. It covers every application that stores grants in `auth.access`,
-   built-in and third-party. It lists active agent, standalone and
+   built-in and third-party. It lists active accounts of the organization and
    resource-bound accounts, the link table and resource ID, and the
    authenticated permission they lose.
    A result is excluded only when an own, recursively inherited local-group,
    or supported public grant retains at least that permission (`read` < `write`
    < `admin`). A public grant counts as `read` for the account of an object. A `none`
-   row never excludes a result. Only standalone and agent
-   accounts inherit local groups. Files storage includes grants on ancestor paths.
+   row never excludes a result. Only accounts of the
+   organization inherit local groups. Files storage includes grants on ancestor paths.
 2. For every result, decide whether the machine should retain access. Add an
    explicit row or a local-group grant through the owning app before switching.
    Review AI quota rules separately: their grants are JSON configuration, not
@@ -237,7 +237,7 @@ Before upgrading:
 For application authors: an app that checks its own resources with
 `buildAccessPrincipalCondition`, `getEffectivePermission` or
 `getEffectivePermissions` follows the new rule as soon as it uses this
-`@k2b/cloud`; agents and service accounts then lose access that only an
+`@k2b/cloud`; service accounts then lose access that only an
 `authenticated` grant gave them. Align everything the app shows about access
 with it: a preview of who may do what, a count of an audience, or a copy of
 the predicate must count people only for `authenticated`. The remedy for a
@@ -380,14 +380,13 @@ COMMIT;
 
 ## New machine credentials
 
-New standalone and agent API keys created with `access: "full"` and omitted
-`scopes` act as their account. They have no scopes of their own, so only
-resource grants limit an operation. Explicit scopes remain accepted
-but are deprecated for new keys. New OAuth clients created with
-`cld admin agents create` include `admin`; existing clients are unchanged. What
+New API keys of an account of the organization act as their account. They have no
+scopes of their own, so only resource grants limit an operation. The
+administration refuses `access` and `scopes` for a new key. New OAuth clients created with
+`cld admin service-accounts create` include `admin`; existing clients are unchanged. What
 happens to existing keys is described in [Change over to one account for each API
 key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key). See
-[Agents](/en/docs/identity/service-accounts#use-an-agent-from-the-cli).
+[Service accounts](/en/docs/identity/service-accounts#use-a-service-account-from-the-cli).
 
 ## Event-only live channels
 

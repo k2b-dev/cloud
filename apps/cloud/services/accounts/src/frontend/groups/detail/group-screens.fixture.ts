@@ -9,8 +9,8 @@ import type { GroupActivity, GroupMember, GroupScreenProps, GroupTab, GroupView 
 export const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const GROUP = id(2);
 export const [ALL, PLATFORM, ONCALL, SALES] = [id(1), id(3), id(4), id(5)] as [string, string, string, string];
-export const AGENT = "11111111-1111-4111-8111-111111111111";
-export const NEW_AGENT = "22222222-2222-4222-8222-222222222222";
+export const ACCOUNT = "11111111-1111-4111-8111-111111111111";
+export const NEW_ACCOUNT = "22222222-2222-4222-8222-222222222222";
 
 const user = (n: number, name: string, profile: "user" | "guest" = "user", direct = true): GroupMember => {
   const uid = name.toLowerCase().replaceAll(" ", ".");
@@ -26,15 +26,15 @@ const user = (n: number, name: string, profile: "user" | "guest" = "user", direc
     href: `/app/accounts/users/${userId}`,
   };
 };
-export const agent = (agentId: string, name: string): GroupMember => ({
-  key: `service_account:${agentId}`,
-  kind: "agent",
-  id: agentId,
+export const serviceAccount = (accountId: string, name: string): GroupMember => ({
+  key: `service_account:${accountId}`,
+  kind: "service_account",
+  id: accountId,
   name,
   line: null,
   direct: true,
-  href: `/app/accounts/users/${agentId}`,
-  image: `/api/accounts/users/${agentId}/avatar`,
+  href: `/app/accounts/users/${accountId}`,
+  image: `/api/accounts/users/${accountId}/avatar`,
 });
 const group = (groupId: string, name: string, description: string | null, direct = true): GroupMember => ({
   key: `group:${groupId}`,
@@ -118,7 +118,7 @@ export const sampleDb = (): GroupDb => ({
     managedGroups: 2,
     // counted by `propsFor` from the members, as the server counts them
     members: 0,
-    mix: { people: 0, agents: 0 },
+    mix: { people: 0, serviceAccounts: 0 },
     subGroups: 0,
     managers: { total: 0, faces: [] },
   },
@@ -128,7 +128,7 @@ export const sampleDb = (): GroupDb => ({
     user(3, "Jana Berger", "guest"),
     group(PLATFORM, "Platform", "Plattform-Team: Kubernetes, Datenbanken, Netz"),
     group(ONCALL, "On call", "Bereitschaft am Wochenende"),
-    agent(AGENT, "Nightly helper"),
+    serviceAccount(ACCOUNT, "Nightly helper"),
     user(5, "Felix Thal"),
     user(6, "Lena Hartwig"),
     user(7, "Sami Yilmaz"),
@@ -141,7 +141,7 @@ export const sampleDb = (): GroupDb => ({
     user(14, "Ida Sørensen"),
     user(4, "Ole Brandt", "user", false),
   ],
-  managers: [user(2, "Ada Renz"), user(1, "Milan Horvat"), user(8, "Mira Solberg"), agent(AGENT, "Nightly helper")],
+  managers: [user(2, "Ada Renz"), user(1, "Milan Horvat"), user(8, "Mira Solberg"), serviceAccount(ACCOUNT, "Nightly helper")],
   parents: [group(ALL, "All staff", "Alle Beschäftigten")],
   viewer: { isAdmin: true, canManage: true, canMutate: true, linuxEnabled: true },
   relations: graph,
@@ -232,18 +232,18 @@ export const propsFor = (db: GroupDb, url: URL): GroupScreenProps => {
   const tab: GroupTab = tabs.includes(asked) ? asked : "members";
   const search = query("search");
   const indirect = tab === "members" && query("indirect") === "true";
-  const agents = tab !== "member-of" && query("service_accounts") === "true";
+  const serviceAccounts = tab !== "member-of" && query("service_accounts") === "true";
   const base = `/app/accounts/groups/${db.group.id}`;
   const href = (params: Record<string, string | null>) => {
     const next = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) if (value) next.set(key, value);
     return `${base}?${next}`;
   };
-  const display = { tab, search: search || null, indirect: indirect ? "true" : null, service_accounts: agents ? "true" : null };
+  const display = { tab, search: search || null, indirect: indirect ? "true" : null, service_accounts: serviceAccounts ? "true" : null };
   const all = tab === "members" ? db.members : tab === "managers" ? db.managers : tab === "member-of" ? db.parents : [];
   const shown = all
     .filter((entry) => indirect || entry.direct)
-    .filter((entry) => agents || tab === "member-of" || entry.kind !== "agent")
+    .filter((entry) => serviceAccounts || tab === "member-of" || entry.kind !== "service_account")
     .filter((entry) => !search || entry.name.toLowerCase().includes(search.toLowerCase()));
   const pages = Math.max(1, Math.ceil(shown.length / 100));
   const page = Math.min(Math.max(1, Number(query("page")) || 1), pages);
@@ -252,11 +252,11 @@ export const propsFor = (db: GroupDb, url: URL): GroupScreenProps => {
   return {
     group: {
       ...db.group,
-      members: direct.filter((entry) => entry.kind === "user" || entry.kind === "agent").length,
+      members: direct.filter((entry) => entry.kind === "user" || entry.kind === "service_account").length,
       // every tab counts by kind, one count each in the database
       mix: {
         people: direct.filter((entry) => entry.kind === "user").length,
-        agents: direct.filter((entry) => entry.kind === "agent").length,
+        serviceAccounts: direct.filter((entry) => entry.kind === "service_account").length,
       },
       subGroups: direct.filter((entry) => entry.kind === "group").length,
       managers: { total: db.managers.length, faces: db.managers.slice(0, 4).map((entry) => ({ name: entry.name, image: entry.image })) },
@@ -268,12 +268,12 @@ export const propsFor = (db: GroupDb, url: URL): GroupScreenProps => {
     total: shown.length,
     search,
     indirect,
-    agents,
+    serviceAccounts,
     links: {
       search: href({ ...display, search: null }),
       clearSearch: href({ ...display, search: null }),
       indirect: href({ ...display, indirect: indirect ? null : "true" }),
-      agents: href({ ...display, service_accounts: agents ? null : "true" }),
+      serviceAccounts: href({ ...display, service_accounts: serviceAccounts ? null : "true" }),
       previous: page > 1 ? href({ ...display, page: page === 2 ? null : String(page - 1) }) : null,
       next: page < pages ? href({ ...display, page: String(page + 1) }) : null,
       list: "/app/accounts/groups",
@@ -283,7 +283,7 @@ export const propsFor = (db: GroupDb, url: URL): GroupScreenProps => {
     exclude: {
       users: ids("user"),
       groups: tab === "member-of" ? db.parents.map((entry) => entry.id) : ids("group"),
-      agents: ids("service_account"),
+      serviceAccounts: ids("service_account"),
     },
     isAdmin: admin,
     canManage: db.viewer.canManage && db.viewer.canMutate,

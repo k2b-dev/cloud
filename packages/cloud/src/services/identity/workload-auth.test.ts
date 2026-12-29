@@ -25,6 +25,7 @@ const credential = (overrides: Partial<ServiceAccountCredential> = {}): ServiceA
   name: "Reports workload",
   kind: "api_token",
   status: "active",
+  state: "active",
   tokenPrefix: "0123456789abcdef01234567",
   scopes: ["identity:invoke"],
   expiresAt: null,

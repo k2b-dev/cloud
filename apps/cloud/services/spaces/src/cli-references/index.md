@@ -149,7 +149,7 @@ cld spaces activity Item01 --json
 
 Generate a fresh UUID for each worker's claim and keep it for progress, completion, and release. Retrying the same claim with the same identity and ID returns that claim; a different claim gets a conflict, even under the same user. Claims do not expire and do not prevent ordinary collaborative edits or moves between open columns. Claims coordinate work and do not lock it: anyone with write access may take one over, and your next `progress`, `release`, or `done` with an ended claim ID gets `409` "Task claim is no longer active", even when someone has claimed the task again since. Only open, unblocked tasks can be claimed. Completion with the correct claim clears it, and so does a wormhole transfer. A person who completes or transfers your task in the web interface takes your claim over after confirming; release the claim first if you want to hand the task off yourself.
 
-Claiming as a person or an agent also assigns you. The claim is the working state of one assignee. `ls --ready --unassigned` skips tasks claimed by people or agents; `--mine` includes only your personal assignments. Active standalone and agent accounts need their own direct access to be assignees. A Space API key can be assigned only within its own Space; personal automation keys cannot be assignees. Assignment grants no access.
+Claiming as a person or a service account also assigns you. The claim is the working state of one assignee. `ls --ready --unassigned` skips tasks that somebody has claimed; `--mine` includes only your personal assignments. Active service accounts of the organization need their own direct access to be assignees. A Space API key can be assigned only within its own Space; personal automation keys cannot be assignees. Assignment grants no access.
 
 Use `release <item> --claim-id <id>` when stopping work. Releasing your own claim keeps you assigned. `release --force` also removes the previous holder from the assignees, whether a person or service account. Use it to clear a stale claim; if they were the only assignee, the task returns to the unassigned pool. Anyone with write access can take over another worker's claim with `release --force` or `done --claim-id <id> --force`, using the exact ID returned by `work`; a changed claim is rejected, and task activity records who took it over. Only `release --force` removes the previous holder's assignment; `done --force`, and a reopen, move, or wormhole transfer that ends someone else's claim, keep the assignees as they are. Claims coordinate work; they are not credentials.
 
@@ -231,14 +231,14 @@ Spaces generates iCalendar REQUEST, update, and CANCEL payloads from the canonic
 cld spaces access list "Roadmap" --json
 cld spaces access search-principals "Editors" --kind group --json
 cld spaces access grant "Roadmap" --group "Editors" --permission write
-cld spaces access grant "Roadmap" --service-account "Release agent" --permission write
+cld spaces access grant "Roadmap" --service-account "Release bot" --permission write
 cld spaces access set "Roadmap" --user ada.lovelace --permission admin
 cld spaces access revoke "Roadmap" --user ada.lovelace --yes
 ```
 
-`access set` updates an existing direct grant or creates it. Revocation needs `--yes`. `--service-account` takes a service account ID or exact name; `search-principals --kind service_account` finds standalone and agent accounts by name. The `access list` table shows standalone and agent accounts, with type `agent` for agents, and hides grants of resource-bound service accounts behind Space API keys unless you pass `--include-service-accounts`, which lists them with type `resource-bound`; `--json` returns every entry.
+`access set` updates an existing direct grant or creates it. Revocation needs `--yes`. `--service-account` takes a service account ID or exact name; `search-principals --kind service_account` finds service accounts of the organization by name. The `access list` table shows them and hides grants of resource-bound service accounts behind Space API keys unless you pass `--include-service-accounts`, which lists them with type `resource-bound`; `--json` returns every entry.
 
-An agent account works like a person with the same grant: it lists the Spaces it was granted, reads and changes items, claims tasks, reports progress, and comments under its own name. Its token's scopes cap the grant, so a `read`-only token cannot write even with a `write` grant. Creating Spaces, managing access and API keys, and editing or deleting comments stay limited to people.
+A service account of the organization works like a person with the same grant: it lists the Spaces it was granted, reads and changes items, claims tasks, reports progress, and comments under its own name. Its token's scopes cap the grant, so a `read`-only token cannot write even with a `write` grant. Creating Spaces, managing access and API keys, and editing or deleting comments stay limited to people.
 
 ## Command reference
 
@@ -266,7 +266,7 @@ Inline text containing the two characters `\n` and no real line break is rejecte
 
 Every command takes `--json` (and `--jsonl` for lists), destructive commands need `--yes`, and long text comes from `--from <file|->`. A command exits `0` only when it did everything it was asked to do.
 
-React with exactly one fully-qualified emoji (for example `👍🏽` or `❤️`). Each person or standalone/agent account has one reaction per emoji. Adding and removing are idempotent intents affecting only your own reaction and need write access. Viewing needs read access. In text output, `*` marks your own reaction. Reads include `reactions` with `emoji`, `count`, `own`, and up to three other `people`. At most 20 different emoji fit on an item. Reactions send no notifications and record no activity. Series reactions belong to the series item; generated occurrences have none.
+React with exactly one fully-qualified emoji (for example `👍🏽` or `❤️`). Each person or service account of the organization has one reaction per emoji. Adding and removing are idempotent intents affecting only your own reaction and need write access. Viewing needs read access. In text output, `*` marks your own reaction. Reads include `reactions` with `emoji`, `count`, `own`, and up to three other `people`. At most 20 different emoji fit on an item. Reactions send no notifications and record no activity. Series reactions belong to the series item; generated occurrences have none.
 
 ## JSON contracts
 

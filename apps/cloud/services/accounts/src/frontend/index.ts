@@ -3,7 +3,6 @@ import { type Context, Hono } from "hono";
 import { ssr } from "../config";
 import notificationRecordPage from "./activity/notification.page";
 import activityPage from "./activity/page";
-import agentDetailPage from "./agents/detail.page";
 import auditPage from "./audit/page";
 import deletedAccountsPage from "./deleted-accounts/page";
 import groupDetailPage from "./groups/detail/page";
@@ -11,6 +10,7 @@ import groupsPage from "./groups/page";
 import groupRelationsPage from "./groups/relations/page";
 import notificationDetailPage from "./notifications/detail.page";
 import notificationsPage from "./notifications/page";
+import formerAccountPage from "./organization-accounts/detail.page";
 import landingPage from "./page";
 import remindersPage from "./reminders/page";
 import requestsPage from "./requests/page";
@@ -18,10 +18,10 @@ import { legacyApiKeysHref } from "./service-accounts/query";
 import userDetailPage from "./users/detail/page";
 import usersNewPage from "./users/new/page";
 import usersPage from "./users/page";
-import { legacyAgentsHref, legacyDuplicateEmailsHref } from "./users/query";
+import { legacyDuplicateEmailsHref, legacyServiceAccountsHref } from "./users/query";
 
 /**
- * The account list replaced the agent list, the duplicate address page and the API key list (whose keys each record
+ * The account list replaced the list of service accounts, the duplicate address page and the API key list (whose keys each record
  * shows now): their addresses, the older `/service-accounts` ones with any sub-path included, open its views, params kept.
  */
 const movedToAccountList = (to: (params: URLSearchParams) => string) => (c: Context<AuthContext>) =>
@@ -62,8 +62,8 @@ export default new Hono<AuthContext>()
   .get("/api-keys/*", movedToAccountList(legacyApiKeysHref))
   .get("/service-accounts", movedToAccountList(legacyApiKeysHref))
   .get("/service-accounts/*", movedToAccountList(legacyApiKeysHref))
-  .get("/agents", movedToAccountList(legacyAgentsHref))
-  .get("/agents/:id", auth.requireRole("admin", ssr.access), ...agentDetailPage)
+  .get("/agents", movedToAccountList(legacyServiceAccountsHref))
+  .get("/agents/:id", auth.requireRole("admin", ssr.access), ...formerAccountPage)
   // Aktivität: the audit log, notifications, reminders and deleted accounts as one list; their old pages redirect here.
   .get("/activity", auth.requireRole("admin", ssr.access), ...activityPage)
   .get("/activity/notifications/:id", auth.requireRole("admin", ssr.access), ...notificationRecordPage)

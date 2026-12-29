@@ -11,21 +11,27 @@ export const groupDetailMessages = i18n.define({
       searchManagers: "Search managers…",
       show: "Show",
       indirectMembers: "Indirect members",
-      agentMemberships: "Agents",
+      serviceAccountMemberships: "Service accounts",
       clearSearch: "Clear search",
       addMembersTitle: "Add members",
       addManagersTitle: "Add managers",
       addToGroupsTitle: "Add this group to groups",
-      lookupPeople: ({ groups, agents }: { groups: boolean; agents: boolean }): string =>
-        groups && agents ? "Users, groups and agents" : groups ? "Users and groups" : agents ? "Users and agents" : "Users",
+      lookupPeople: ({ groups, serviceAccounts }: { groups: boolean; serviceAccounts: boolean }): string =>
+        groups && serviceAccounts
+          ? "Users, groups and service accounts"
+          : groups
+            ? "Users and groups"
+            : serviceAccounts
+              ? "Users and service accounts"
+              : "Users",
       lookupGroups: "Groups",
-      findPeople: ({ groups, agents }: { groups: boolean; agents: boolean }): string =>
-        groups && agents
-          ? "Search people, groups and agents"
+      findPeople: ({ groups, serviceAccounts }: { groups: boolean; serviceAccounts: boolean }): string =>
+        groups && serviceAccounts
+          ? "Search people, groups and service accounts"
           : groups
             ? "Search people and groups"
-            : agents
-              ? "Search people and agents"
+            : serviceAccounts
+              ? "Search people and service accounts"
               : "Search people",
       findGroup: "Search groups",
       nobodyFound: "Nobody found",
@@ -49,16 +55,17 @@ export const groupDetailMessages = i18n.define({
       kind: "Kind",
       people: "People",
       groups: "Groups",
-      agentsTitle: "Agents",
+      serviceAccount: "Service account",
+      serviceAccountsTitle: "Service accounts",
       subGroups: "Sub-groups",
       subGroupsMeta: "groups inside this one",
       managedBy: "Managed by",
       managersCount: (count: number) => i18n.plural(count, "en", { one: "1 manager", other: `${count} managers` }),
       changed: "Changed",
       parentsMeta: "groups that contain it",
-      memberMix: ({ people, agents }: { people: number; agents: number }) =>
-        agents > 0
-          ? `${i18n.plural(people, "en", { one: "1 person", other: `${people} people` })} · ${i18n.plural(agents, "en", { one: "1 agent", other: `${agents} agents` })}`
+      memberMix: ({ people, serviceAccounts }: { people: number; serviceAccounts: number }) =>
+        serviceAccounts > 0
+          ? `${i18n.plural(people, "en", { one: "1 person", other: `${people} people` })} · ${i18n.plural(serviceAccounts, "en", { one: "1 service account", other: `${serviceAccounts} service accounts` })}`
           : i18n.plural(people, "en", { one: "1 person", other: `${people} people` }),
       noManagers: "nobody yet",
       activity: "Activity",
@@ -87,21 +94,27 @@ export const groupDetailMessages = i18n.define({
       searchManagers: "Verantwortliche durchsuchen…",
       show: "Anzeigen",
       indirectMembers: "Indirekte Mitglieder",
-      agentMemberships: "Agenten",
+      serviceAccountMemberships: "Dienstkonten",
       clearSearch: "Suche leeren",
       addMembersTitle: "Mitglieder hinzufügen",
       addManagersTitle: "Verantwortliche hinzufügen",
       addToGroupsTitle: "Diese Gruppe zu Gruppen hinzufügen",
-      lookupPeople: ({ groups, agents }) =>
-        groups && agents ? "Benutzer, Gruppen und Agenten" : groups ? "Benutzer und Gruppen" : agents ? "Benutzer und Agenten" : "Benutzer",
+      lookupPeople: ({ groups, serviceAccounts }) =>
+        groups && serviceAccounts
+          ? "Benutzer, Gruppen und Dienstkonten"
+          : groups
+            ? "Benutzer und Gruppen"
+            : serviceAccounts
+              ? "Benutzer und Dienstkonten"
+              : "Benutzer",
       lookupGroups: "Gruppen",
-      findPeople: ({ groups, agents }) =>
-        groups && agents
-          ? "Person, Gruppe oder Agent suchen"
+      findPeople: ({ groups, serviceAccounts }) =>
+        groups && serviceAccounts
+          ? "Person, Gruppe oder Dienstkonto suchen"
           : groups
             ? "Person oder Gruppe suchen"
-            : agents
-              ? "Person oder Agent suchen"
+            : serviceAccounts
+              ? "Person oder Dienstkonto suchen"
               : "Person suchen",
       findGroup: "Gruppe suchen",
       nobodyFound: "Niemand gefunden",
@@ -129,16 +142,17 @@ export const groupDetailMessages = i18n.define({
       kind: "Art",
       people: "Personen",
       groups: "Gruppen",
-      agentsTitle: "Agenten",
+      serviceAccount: "Dienstkonto",
+      serviceAccountsTitle: "Dienstkonten",
       subGroups: "Untergruppen",
       subGroupsMeta: "Gruppen in dieser Gruppe",
       managedBy: "Verwaltet von",
       managersCount: (count) => i18n.plural(count, "de", { one: "1 Verwalter", other: `${count} Verwalter` }),
       changed: "Geändert",
       parentsMeta: "Gruppen, die sie enthalten",
-      memberMix: ({ people, agents }) =>
-        agents > 0
-          ? `${i18n.plural(people, "de", { one: "1 Person", other: `${people} Personen` })} · ${i18n.plural(agents, "de", { one: "1 Agent", other: `${agents} Agenten` })}`
+      memberMix: ({ people, serviceAccounts }) =>
+        serviceAccounts > 0
+          ? `${i18n.plural(people, "de", { one: "1 Person", other: `${people} Personen` })} · ${i18n.plural(serviceAccounts, "de", { one: "1 Dienstkonto", other: `${serviceAccounts} Dienstkonten` })}`
           : i18n.plural(people, "de", { one: "1 Person", other: `${people} Personen` }),
       noManagers: "noch niemand",
       activity: "Aktivität",

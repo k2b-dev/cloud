@@ -46,11 +46,13 @@ export const createThumbs = (free: () => boolean) => {
       version();
       return made.get(source);
     },
-    /** Says whether a person has the place of this photo in sight. One that failed gets another try each time. */
+    /** Says that a person has a place of this photo in sight, or no longer. One that failed gets another try each time. */
     see: (source: Blob, inSight: boolean) =>
       setWanted((wanted) => {
-        const others = wanted.filter((other) => other !== source);
-        return inSight && !(made.get(source) instanceof HTMLCanvasElement) ? [...others, source] : others;
+        if (inSight) return made.get(source) instanceof HTMLCanvasElement ? wanted : [...wanted, source];
+        // The question before leaving shows the same photo as the strip, and only its own place goes.
+        const at = wanted.lastIndexOf(source);
+        return at < 0 ? wanted : wanted.toSpliced(at, 1);
       }),
   };
 };

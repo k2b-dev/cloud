@@ -3,16 +3,16 @@ title: Files machine storage
 navTitle: Files machine storage
 section: Identity and access
 order: 354
-description: Give agents and standalone service accounts independent storage and explicit path permissions.
+description: Give service accounts of the organization independent storage and explicit path permissions.
 tags: [identity, files, service-accounts, authorization]
-updated: 2026-10-23
+updated: 2026-12-28
 ---
 
 # Files machine storage
 
 See [Who may do what](/en/docs/identity/access-model) for the access model.
 
-Agents and standalone service accounts can own Cloud storage independently of
+Service accounts of the organization can own Cloud storage independently of
 people. Ownership reserves a storage binding; it does not grant access. An
 administrator grants named principals access to that binding and a relative
 file or folder path.
@@ -20,7 +20,7 @@ file or folder path.
 ## Create storage and grant access
 
 In **Administration → Files → Storages → Machines**, select **Machine storage**,
-choose an agent or standalone service account, then select **Create storage**. Files creates a
+choose a service account, then select **Create storage**. Files creates a
 separate directory under the configured Cloud homes location using its existing
 Filegate service identity. Machine storage and its human grantees do not require
 local Linux identity provisioning. It neither allocates a Unix UID nor uses the
@@ -70,7 +70,7 @@ capabilities. Template permissions are independent: a machine needs a template
 read grant and a destination storage write grant to create a file from a template.
 
 Share owners can revoke their own links after their storage grant is removed.
-For a standalone service account or agent, revocation still requires an
+For a service account of the organization, revocation still requires an
 administration-scoped credential. A read or write credential cannot administer
 links. Human and personal delegated callers keep their owner cleanup access.
 
@@ -117,7 +117,7 @@ description, its level and the path (for example "Service account of a mailbox �
 may edit · reports"), the level menu with View and Edit, and Remove. View grants
 `read` and Edit grants `write`; a Code account never gets `admin`, so the
 permission chosen above stops at Edit when it adds one. People, groups, and
-agents stay in the path grants above. Level changes and removal apply at once,
+accounts of the organization stay in the path grants above. Level changes and removal apply at once,
 like every storage grant.
 
 The section offers **Add service account**, and the picker also

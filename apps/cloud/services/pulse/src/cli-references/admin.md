@@ -98,7 +98,7 @@ Policy defaults use `--default-values-per-minute`, `--default-bytes-per-minute`,
 `--default-storage-bytes`, `--default-max-series`, `--default-max-event-kinds`,
 `--default-max-state-keys`, and `--default-queries-per-hour` (initially 600).
 Use `admin bases limits <base> --queries-per-hour <count>` to change one base.
-The question quota resets at the next clock hour. Creation allows `everyone` (people and agents),
+The question quota resets at the next clock hour. Creation allows `everyone` (people and service accounts),
 `people`, or `admins`. Source-bound credentials never create bases.
 
 **Recreate discards measurements** and, like orphan deletion, needs `--yes`. It keeps sources and tokens. Retry resumes a failed operation. Recheck verifies matching backups

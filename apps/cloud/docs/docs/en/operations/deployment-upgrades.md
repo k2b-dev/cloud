@@ -21,7 +21,7 @@ is described for the people who use them. For you, three things matter:
 - **All applications stop for the update.** An application of the release before
   cannot sign in a converted key.
 - **Two sorts of keys end:** keys that only open AI models, and keys of people and
-  agents with limited scopes.
+  of the organization with limited scopes.
 - **Keys of a Space, a notebook or another object are refused** until a version of
   their application takes their accounts over. Metrics tokens and the source keys
   of Pulse are such keys too. You do not have to wait: a new key works right after the
@@ -240,7 +240,7 @@ the wait by hand. Link the client to the account of a new key at the same object
 3. Look up the account of the new key. It is `serviceAccountId` in the answer:
 
    ```bash
-   cld accounts service-accounts list --search "<name of the key>" --json
+   cld admin service-accounts keys list --search "<name of the key>" --json
    ```
 
 4. Link the client to this account. The program keeps its client ID and its secret:
@@ -249,7 +249,7 @@ the wait by hand. Link the client to the account of a new key at the same object
    cld oauth clients update <client> --service-account-id <account-id>
    ```
 
-The account of an agent works too if the object can be shared with an agent, as a Space
+An account of the organization works too if the object can be shared with it, as a Space
 or a notebook can. A source of Pulse accepts only accounts of its own.
 
 ### When an application takes over its accounts

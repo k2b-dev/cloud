@@ -253,11 +253,13 @@ Run `cld admin <command> --help` for flags, filters, pagination, and confirmatio
 | Area | Commands |
 | --- | --- |
 | Instance | `status`, `diagnose` |
-| App registry | `apps list`, `apps get`, `apps remove` |
+| App registry | `apps list`, `apps get`, `apps status`, `apps remove` |
+| App domains | `apps domains ls`, `apps domains add`, `apps domains set`, `apps domains check`, `apps domains rm` |
+| App keys | `apps keys list`, `apps keys create`, `apps keys revoke`, `apps migration status`, `apps migration observe` |
 | Routes | `routes list` (windowed via `--range`) |
 | Maintenance mode | `maintenance on`, `maintenance until`, `maintenance off`, `maintenance status`, `maintenance bypass` |
-| Logs | `logs list`, `logs summary`, `logs stats`, `logs errors`, `logs problems`, `logs show`, `logs explain`, `logs tail`, `logs sources`, `logs cleanup` |
-| Telemetry | `telemetry routes`, `telemetry overview`, `telemetry timeseries`, `telemetry explain`, `telemetry summary`, `telemetry events`, `telemetry apps` |
+| Logs | `logs list`, `logs summary`, `logs stats`, `logs errors`, `logs problems`, `logs show`, `logs explain`, `logs tail`, `logs sources`, `logs cleanup`, `logs retention show`, `logs retention set` |
+| Telemetry | `telemetry routes`, `telemetry overview`, `telemetry timeseries`, `telemetry explain`, `telemetry summary`, `telemetry events`, `telemetry apps`, `telemetry browser` |
 | Background jobs | `jobs list`, `jobs stats`, `jobs runs`, `jobs show` |
 | Workflows | `workflows health`, `workflows runs`, `workflows show`, `workflows cancel`, `workflows effects`, `workflows resolve`, `workflows events` |
 | Postgres diagnostics | `postgres summary`, `postgres tables`, `postgres schemas`, `postgres extensions`, `postgres indexes`, `postgres sessions` |
@@ -268,10 +270,10 @@ Run `cld admin <command> --help` for flags, filters, pagination, and confirmatio
 | Legal documents | `legal list`, `legal get`, `legal set`, `legal reset` |
 | Linux identities | `linux preview`, `linux config get`, `linux config set` |
 | Account categories | `accounts config get`, `accounts config set` |
+| Account administration | `accounts administration get`, `accounts administration set`, `accounts sources list` |
 | Webhooks | `webhooks list`, `webhooks get`, `webhooks apply`, `webhooks create`, `webhooks update`, `webhooks test`, `webhooks delete` |
 | Metrics | `metrics status`, `metrics read`, `metrics catalogue`, `metrics tokens list`, `metrics tokens create`, `metrics tokens revoke` |
-| Service accounts | `service-accounts show`, `service-accounts enable`, `service-accounts disable` |
-| Agents | `agents create`, `agents ls`, `agents revoke`, `agents rotate-secret`, `agents avatar show`, `agents avatar random`, `agents avatar set`, `agents avatar photo`, `agents avatar use`, `agents avatar delete-photo` |
+| Service accounts | `service-accounts list`, `service-accounts show`, `service-accounts create`, `service-accounts enable`, `service-accounts disable`, `service-accounts rotate-secret`, `service-accounts keys list`, `service-accounts keys create`, `service-accounts keys revoke`, `service-accounts avatar show`, `service-accounts avatar random`, `service-accounts avatar set`, `service-accounts avatar photo`, `service-accounts avatar use`, `service-accounts avatar delete-photo` |
 
 ## AI usage and feedback
 
@@ -356,71 +358,80 @@ verify its calls, then revoke the old credential. The equivalent UI is
 **Administration → Apps**, then the app and **Keys → Tokens for host operation**.
 
 
-## Service accounts from before the changeover
+## Service accounts
 
-The changeover to one account for each API key left accounts that wait for their app, and disabled
-accounts without a valid key. The command that counts service accounts lists them with their ids.
-
-```bash
-cld admin service-accounts show <account-id>
-cld admin service-accounts enable <account-id> --yes
-cld admin service-accounts disable <account-id> --yes
-```
-
-An account that waits for its app cannot be enabled by hand. It works again once the app has taken it
-over. A waiting account that you disable stays disabled then, too.
-
-## Agents
-
-An agent is a standalone service account of kind `agent` with its own OAuth
-client. It appears with its robot picture in pickers, activity, and audit, starts
-with no access, and is granted access like a person (Space membership, Notebook
-access, and so on).
+A program signs in to Cloud with a service account. The account belongs to a person, to an object of an app
+(such as a Space), or to the organization. You create accounts of the organization here. Such an account
+appears with its robot picture in pickers, activity, and audit. It starts with no access, and you grant it
+access like a person (Space membership, Notebook access, and so on).
 
 ```bash
-cld admin agents create "Release agent" --profile release-agent --yes
-cld admin agents ls --json
-cld admin agents rotate-secret "Release agent" --profile release-agent --yes
-cld admin agents keys create "Release agent" --name automation
-cld admin agents keys list "Release agent"
-cld admin agents keys revoke "Release agent" <key-id> --yes
-cld admin agents revoke "Release agent" --yes
+cld admin service-accounts create "Release bot" --profile release-bot --yes
+cld admin service-accounts list --json
+cld admin service-accounts show "Release bot"
+cld admin service-accounts disable "Release bot" --yes
+cld admin service-accounts enable "Release bot" --yes
+cld admin service-accounts rotate-secret "Release bot" --profile release-bot --yes
 ```
+
+`list` shows the accounts of the organization; `--status` and `--search` narrow it. A command for one
+account takes its ID, or the exact name of an account of the organization. The name must match one account.
 
 `create` creates the account and a confidential OAuth client with the scopes
-`openid profile email offline_access read write admin`, so the agent acts as
-far as its grants reach; `admin` gives no administrator role. It then
-writes the client ID and secret into the local `cld` profile named by
-`--profile`. The secret is never printed, also not with `--json`; add `--fd0`
-to keep it in fd0 instead of the config file, and `--server` when the profile
-should target another origin than the administrator's. If the client or the
-profile cannot be created, the new account is disabled again. Afterwards the
-agent runs `cld --profile release-agent …` and `cld` obtains and renews its
-access tokens itself.
+`openid profile email offline_access read write admin`, so the account acts as far as its grants reach; `admin`
+gives no administrator role. It then writes the client ID and secret into the local `cld` profile named by
+`--profile`. The secret is never printed, also not with `--json`; add `--fd0` to keep it in fd0 instead of the
+config file, and `--server` when the profile should target another origin than the administrator's. If the client
+or the profile cannot be created, the new account is disabled again. Afterwards the program runs
+`cld --profile release-bot …`, and `cld` obtains and renews its access tokens itself. `rotate-secret` regenerates
+the client secret and updates the local profile.
 
-`keys create` issues an API key that acts as the agent and prints it once;
-`--models` limits it to AI models, `--expires` sets an ISO 8601 expiry. There
-are no scope flags. `keys list` shows each key's metadata and access: `full`,
-`models`, or `legacy, limited` for an older key that keeps its narrower scopes.
-To replace such a key, create a new one and revoke the old one with
-`keys revoke`, which revokes only a key of the named agent.
+### Disable and enable
 
-`revoke` disables the account: its tokens, secret, and API keys stop working
-at once. `rotate-secret` regenerates the client secret and updates the local
-profile; an agent addressed by name must match exactly one account. The same
-accounts are visible in the Accounts app and through
-`cld accounts service-accounts list --kind agent`.
+`disable` stops every key, secret, and token of the account at once. `enable` lets them work again, except a
+revoked or expired key. Both commands also take the ID of an account of a person or an object. Two sorts of
+accounts are stopped elsewhere, and the command says where: the own account of an app under
+**Administration → Apps**, and an account of Code under **Administration → Code**.
 
-Every agent gets a robot picture drawn from its account ID, so it never shows a
-bare icon. Change it with the robot parts or replace it with a photo:
+The changeover to one account for each API key left some accounts that wait for their app. You cannot enable such an
+account by hand. It works again once the app has taken it over. If you disable a waiting account, it stays disabled
+then, too. If you enable it before, it waits again. The account list of Accounts finds these
+accounts with the status "Waiting for its app", and `GET /api/accounts/accounts` with `status=waiting`.
+
+### API keys
 
 ```bash
-cld admin agents avatar show "Release agent" --json
-cld admin agents avatar set "Release agent" head=round color=teal antenna=dish
-cld admin agents avatar random "Release agent"
-cld admin agents avatar photo "Release agent" ./logo.png
-cld admin agents avatar use "Release agent" robot
-cld admin agents avatar delete-photo "Release agent" --yes
+cld admin service-accounts keys list --json
+cld admin service-accounts keys list "Release bot"
+cld admin service-accounts keys list --owner person --user ada.lovelace
+cld admin service-accounts keys create "Release bot" --name automation
+cld admin service-accounts keys revoke "Release bot" <key-id> --yes
+```
+
+`keys list` shows the keys of all accounts, or of the account you name. Each row has the account and its owner: the
+person, the type and ID of the object, or the organization. Filter with `--owner` (`person`, `object`, `organization`),
+`--user`, `--status`, and `--search`.
+
+`keys create` issues a key for an account of the organization and prints it once; `--expires` sets an ISO 8601 end.
+A key has no scopes: it can do what the grants of its account allow. `keys revoke` ends only a key of the named
+account. Confirm the key ID and its owner first, because a revoked key never works again.
+
+The list also has the tokens with which apps sign in, but not their app keys (`cld admin apps keys list`). Manage
+these tokens with `cld admin app-credentials`: if you revoke the automatic token of an app, its account is disabled
+for all instances.
+
+### Picture
+
+Every account of the organization gets a robot picture drawn from its ID, so it never shows a bare icon. Change the
+robot parts or use a photo:
+
+```bash
+cld admin service-accounts avatar show "Release bot" --json
+cld admin service-accounts avatar set "Release bot" head=round color=teal antenna=dish
+cld admin service-accounts avatar random "Release bot"
+cld admin service-accounts avatar photo "Release bot" ./logo.png
+cld admin service-accounts avatar use "Release bot" robot
+cld admin service-accounts avatar delete-photo "Release bot" --yes
 ```
 
 An unknown part or value lists the choices. A photo is a square PNG, JPEG, or
@@ -505,7 +516,7 @@ service accounts. `--search` also finds identities that have not used chat yet.
 Follow `page`, `perPage`, and `total` to read further pages. Use `--type service_account`
 for a service account's balance or reset. Resolve grant identities using
 `cld accounts users list`, `cld accounts groups list`, or
-`cld accounts service-accounts list`; inspect their help for search options.
+`cld admin service-accounts list`; inspect their help for search options.
 
 Edit the exported `quotas.json`, preserving its `revision`, then save it:
 
@@ -573,7 +584,7 @@ retain their response envelope and pagination fields.
 
 Interrupted-call token amounts can be estimates; balances expose the number of
 `estimated` calls separately from `unknown`. Estimates count toward limits.
-The `authenticated` principal matches people, including guests and their delegated credentials. Agents and other service accounts need their own grant or a group. Raw call history
+The `authenticated` principal matches people, including guests and their delegated credentials. Service accounts need their own grant or a group. Raw call history
 is retained for 8,760 hours (the maximum quota window), with bounded cleanup;
 usage history in balances is not a lifetime total. Reset IDs remain durable.
 

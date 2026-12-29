@@ -240,7 +240,7 @@ test("the tabs are links that keep the list context and clear the tab's own sear
   });
 });
 
-test("the members tab reads the search, the indirect members and the agents from the address", async () => {
+test("the members tab reads the search, the indirect members and the service accounts from the address", async () => {
   await withGroup({ total: 3 }, async (app, calls) => {
     await open(app, "?search=ada&indirect=true&service_accounts=true");
     expect(calls.entity[0]).toMatchObject({
@@ -433,8 +433,8 @@ test("the first row counts the direct members by kind, the managers with their f
     await withGroup({ total: 3, entities: () => [memberGroup(7)] }, async (app, calls) => {
       const html = await (await open(app, tab)).text();
       expect(html).toContain('class="gr-facts"');
-      // one count each of people, agents and sub-groups (and of the parents where the tab does not list them)
-      expect(html).toContain("11 people · 1 agent");
+      // one count each of people, service accounts and sub-groups (and of the parents where the tab does not list them)
+      expect(html).toContain("11 people · 1 service account");
       expect(html).toContain(">Sub-groups<");
       expect(calls.counts).toBe(tab === "?tab=member-of" ? 3 : 4);
       // the managers' first faces and their number come in one read of four

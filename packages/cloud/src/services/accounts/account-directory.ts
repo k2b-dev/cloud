@@ -13,6 +13,7 @@ import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { toPgTextArray, toPgUuidArray } from "../postgres";
 import { buildBaseUser } from "./base-user";
+import { organizationAccountSql } from "./group-sql";
 import { adminSql } from "./identity";
 
 type DbRow = Record<string, unknown>;
@@ -30,8 +31,8 @@ export const USER_DIRECTORY_SEARCH_MAX = 200;
  */
 export type AccountDirectoryQuery = {
   /**
-   * People, agents (`agent` and the older `standalone`) and API key accounts (`resource_bound`); absent means all three.
-   * Personal keys (`user_delegated`) and code accounts are never listed.
+   * People, service accounts of the organization and service accounts of an object or an app; absent means all three.
+   * Accounts of a person and of a Code are never listed.
    */
   kinds?: readonly AccountDirectoryKind[];
   search?: string;
@@ -60,18 +61,17 @@ export type AccountDirectoryQuery = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERSON_STATUSES = new Set<AccountDirectoryStatus>(["active", "invited", "expired"]);
 const SERVICE_STATUSES = new Set<AccountDirectoryStatus>(ServiceAccountStatusSchema.options);
-/**
- * The service account kinds behind each listed kind; the list never reads another kind. Accounts from before agents
- * existed carry `standalone` and are agents (`isAgentServiceAccountKind`).
- */
-const SERVICE_KINDS = { agent: ["agent", "standalone"], "api-key": ["resource_bound"] } as const;
+/** The service accounts behind each listed kind. An account of Code belongs to its Code and is in neither. */
+const SERVICE_KINDS = {
+  organization: organizationAccountSql,
+  object: () => sql`(sa.owned_by_type IS NOT NULL AND sa.kind IS DISTINCT FROM 'code')`,
+};
 
 const and = (conditions: SQL.Query<unknown>[]) => conditions.reduce((acc, condition) => sql`${acc} AND ${condition}`);
 const or = (parts: SQL.Query<unknown>[]) => sql`(${parts.reduce((acc, part) => sql`${acc} OR ${part}`)})`;
 
 /**
- * The administration's account list: people and the service accounts an administrator manages (agents and API key
- * accounts) with filters, sort and the facts each row shows, in two statements (a count and the page). Groups are
+ * The administration's account list: people and the service accounts of the organization and of objects, with filters, sort and the facts each row shows, in two statements (a count and the page). Groups are
  * direct memberships without personal Linux groups, the same set the row names.
  */
 export const accountDirectory = async (
@@ -120,7 +120,7 @@ export const accountDirectory = async (
   };
   if (groupIds?.length === 0 || query.roles?.length === 0 || query.statuses?.length === 0 || query.kinds?.length === 0) return nothing();
 
-  const kinds = new Set(query.kinds ?? ["person", "agent", "api-key"]);
+  const kinds = new Set(query.kinds ?? ["person", "organization", "object"]);
   const statuses = query.statuses ? new Set(query.statuses) : null;
   const personOnly =
     query.provider !== undefined ||
@@ -132,7 +132,7 @@ export const accountDirectory = async (
   const people = kinds.has("person") && (!statuses || [...statuses].some((status) => PERSON_STATUSES.has(status)));
   const serviceKinds = personOnly
     ? []
-    : (["agent", "api-key"] as const).filter((kind) => kinds.has(kind)).flatMap((kind) => SERVICE_KINDS[kind]);
+    : (["organization", "object"] as const).filter((kind) => kinds.has(kind)).map((kind) => SERVICE_KINDS[kind]());
   const services = serviceKinds.length > 0 && (!statuses || [...statuses].some((status) => SERVICE_STATUSES.has(status)));
   if (!people && !services) return nothing();
   const search = query.search ? `%${freeipa.util.escapeLike(query.search.toLowerCase())}%` : null;
@@ -192,19 +192,19 @@ export const accountDirectory = async (
 
   let serviceWhere: SQL.Query<unknown> | null = null;
   if (services) {
-    const conditions: SQL.Query<unknown>[] = [sql`s.kind = ANY(${toPgTextArray(serviceKinds)}::text[])`];
+    const conditions: SQL.Query<unknown>[] = [or(serviceKinds)];
     if (search)
-      conditions.push(sql`(LOWER(s.name) LIKE ${search} ESCAPE '\\' OR LOWER(COALESCE(s.app_id, '')) LIKE ${search} ESCAPE '\\')`);
+      conditions.push(sql`(LOWER(sa.name) LIKE ${search} ESCAPE '\\' OR LOWER(COALESCE(sa.app_id, '')) LIKE ${search} ESCAPE '\\')`);
     if (statuses) {
       const wanted = [...statuses].filter((status) => SERVICE_STATUSES.has(status));
-      conditions.push(sql`s.status = ANY(${toPgTextArray(wanted)}::text[])`);
+      conditions.push(sql`sa.status = ANY(${toPgTextArray(wanted)}::text[])`);
     }
     serviceWhere = and(conditions);
   }
 
   const counts = [
     personFrom && personWhere ? sql`(SELECT COUNT(*) FROM ${personFrom} WHERE ${personWhere})` : null,
-    serviceWhere ? sql`(SELECT COUNT(*) FROM auth.service_accounts s WHERE ${serviceWhere})` : null,
+    serviceWhere ? sql`(SELECT COUNT(*) FROM auth.service_accounts sa WHERE ${serviceWhere})` : null,
   ].filter((part) => part !== null);
   const countRows = await sql<DbRow[]>`SELECT (${counts.reduce((acc, part) => sql`${acc} + ${part}`)})::int AS count ${summaryColumns}`;
   const total = (countRows[0]?.count as number) ?? 0;
@@ -219,11 +219,11 @@ export const accountDirectory = async (
         FROM ${personFrom} WHERE ${personWhere}`
       : null,
     serviceWhere
-      ? sql`SELECT CASE WHEN s.kind = 'resource_bound' THEN 'api-key' ELSE 'agent' END AS entry_kind, s.id, NULL::boolean AS effective_admin,
-          LOWER(s.name) AS sort_name,
-          (SELECT max(c.last_used_at) FROM auth.service_account_credentials c WHERE c.service_account_id = s.id) AS sort_time,
-          NULL::text AS sort_mail, s.id::text AS tie
-        FROM auth.service_accounts s WHERE ${serviceWhere}`
+      ? sql`SELECT CASE WHEN sa.owned_by_type IS NOT NULL THEN 'object' ELSE 'organization' END AS entry_kind, sa.id, NULL::boolean AS effective_admin,
+          LOWER(sa.name) AS sort_name,
+          (SELECT max(c.last_used_at) FROM auth.service_account_credentials c WHERE c.service_account_id = sa.id) AS sort_time,
+          NULL::text AS sort_mail, sa.id::text AS tie
+        FROM auth.service_accounts sa WHERE ${serviceWhere}`
       : null,
   ].filter((part) => part !== null);
   const union = keys.reduce((acc, part) => sql`${acc} UNION ALL ${part}`);
@@ -259,7 +259,7 @@ export const accountDirectory = async (
       ), '[]'::json) AS directory_groups,
       (SELECT COUNT(*)::int FROM (${ownGroups}) c) AS directory_group_count,
       s.name AS service_name, s.status AS service_status, s.avatar_hash AS service_avatar_hash, s.created_at AS service_created_at,
-      s.app_id AS service_app_id, s.resource_type AS service_resource_type, s.resource_id AS service_resource_id
+      s.awaits_app AS service_awaits_app, s.owned_by_type AS service_owner_type, s.owned_by_id AS service_owner_id
     FROM (SELECT * FROM (${union}) x ORDER BY ${order} LIMIT ${perPage} OFFSET ${(page - 1) * perPage}) p
     LEFT JOIN auth.users u ON p.entry_kind = 'person' AND u.id = p.id
     LEFT JOIN auth.service_accounts s ON p.entry_kind <> 'person' AND s.id = p.id
@@ -272,18 +272,12 @@ export const accountDirectory = async (
     items: rows.map((row): AccountDirectoryEntry => {
       if (row.entry_kind !== "person")
         return {
-          kind: row.entry_kind as "agent" | "api-key",
+          kind: row.entry_kind as "organization" | "object",
           id: row.id as string,
           name: row.service_name as string,
-          resource:
-            row.entry_kind === "api-key"
-              ? {
-                  appId: row.service_app_id as string,
-                  type: row.service_resource_type as string,
-                  id: row.service_resource_id as string,
-                }
-              : null,
+          object: row.entry_kind === "object" ? { type: row.service_owner_type as string, id: row.service_owner_id as string } : null,
           status: row.service_status as ServiceAccountStatus,
+          waitsForApp: Boolean(row.service_awaits_app),
           avatarHash: (row.service_avatar_hash as string | null) ?? null,
           lastUsed: iso(row.sort_time),
           createdAt: (row.service_created_at as Date).toISOString(),

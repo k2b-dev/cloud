@@ -22,7 +22,7 @@ import {
 import UsersScreen from "./UsersScreen.island";
 
 /**
- * The accounts of this Cloud on v2: people, agents and API key accounts. The address is the whole list state: the
+ * The accounts of this Cloud on v2: people and service accounts. The address is the whole list state: the
  * declaration in `query.ts` reads it.
  */
 export default ssr<AuthContext>(async (c) => {
@@ -30,7 +30,7 @@ export default ssr<AuthContext>(async (c) => {
   const timeZone = getTimeZone(c);
   const actor = toAccountsActor(expectUserBackedActor(c));
   const url = new URL(c.req.url);
-  // Addresses from before v2 (`search`, `profile`) lead to the same list in the v2 address.
+  // Addresses of an older version (`search`, `profile`, the former kinds) lead to the same list in the current address.
   const legacy = legacyUsersHref(url.searchParams);
   if (legacy) return c.redirect(legacy);
 

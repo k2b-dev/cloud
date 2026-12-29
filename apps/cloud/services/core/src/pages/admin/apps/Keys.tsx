@@ -1,5 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
+import type { ApiKeyState } from "@k2b/cloud/contracts";
 import { formatDate } from "@k2b/cloud/shared";
+import { apiKeyStateMark } from "@k2b/cloud/shared/api-key-state";
 import { dates } from "@k2b/stdlib";
 import { copyToClipboard } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
@@ -15,12 +17,10 @@ export type TokenEntry = {
   id: string;
   name: string;
   tokenPrefix: string;
-  status: "active" | "revoked";
+  state: ApiKeyState;
   expiresAt: string | null;
   lastUsedAt: string | null;
 };
-const tokenStatus = (token: TokenEntry) =>
-  token.status === "revoked" ? "revoked" : token.expiresAt && Date.parse(token.expiresAt) <= Date.now() ? "expired" : "active";
 type Tokens = { items: TokenEntry[]; total: number; hasNext: boolean };
 /** Core's last refusal of a start with a verified proof, as the keys API reports it. */
 export type StartRejection = {
@@ -390,9 +390,9 @@ export default function Keys(props: KeysProps) {
                           token.lastUsedAt ? t().usedAt({ when: dates.formatTimeSpan(token.lastUsedAt, context()) }) : t().neverUsed,
                         ].join(" · "),
                       ]}
-                      marks={stateChip(tokenStatus(token))}
+                      marks={<StateWord muted={token.state !== "active"}>{apiKeyStateMark(token.state, locale()).label}</StateWord>}
                       end={
-                        <Show when={token.status !== "revoked"}>
+                        <Show when={token.state !== "revoked"}>
                           <Menu
                             label={t().actionsFor({ name: token.name })}
                             items={[{ icon: "key-off", label: t().revoke, danger: true, onClick: () => void revokeToken(token) }]}

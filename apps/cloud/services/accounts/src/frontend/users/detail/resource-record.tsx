@@ -1,7 +1,6 @@
-import type { ServiceAccount } from "@k2b/cloud/contracts";
+import type { AdminServiceAccount } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { getLocale, getTimeZone } from "@k2b/cloud/server";
-import { coreSettings } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
 import AccountsNavigation from "../../AccountsNavigation.island";
@@ -10,22 +9,16 @@ import { accountsMessages } from "../../messages";
 import { firstKeyPage } from "../../service-accounts/account-keys.server";
 import ResourceScreen from "./ResourceScreen.island";
 
-/** The service accounts the record opens as an app's API key account. */
-export const isResourceRecordKind = (account: Pick<ServiceAccount, "kind">): boolean => account.kind === "resource_bound";
-
 /**
- * The API key kind of the account record at `/app/accounts/users/:id`: the account of an app's resource and its keys,
- * the first page read through the service the key section pages with. The caller resolved the account (the same
- * permission-aware read as for an agent, on the administrators' route) and checked its kind.
+ * The record of a service account of an object at `/app/accounts/users/:id`: the account and its keys, the first page
+ * read through the service the key section pages with. The caller resolved the account on the administrators' route and
+ * checked its owner.
  */
-export const renderResourceRecord = async <E extends AuthContext>(c: Context<E>, account: ServiceAccount, pendingRequests: number) => {
+export const renderResourceRecord = async <E extends AuthContext>(c: Context<E>, account: AdminServiceAccount, pendingRequests: number) => {
   const { locale, t } = accountsMessages.resolve([getLocale(c)]);
   const timeZone = getTimeZone(c);
   // the open requests badge came with the record's first round
-  const [modelsAvailable, keys] = await Promise.all([
-    coreSettings.get<boolean>("ai.openai_api_enabled"),
-    firstKeyPage({ kind: "resource", id: account.id }, { locale, timeZone, now: new Date() }, c.req.query("key")),
-  ]);
+  const keys = await firstKeyPage({ kind: "object", id: account.id }, { locale, timeZone }, c.req.query("key"));
   return () => (
     <Layout
       c={c}
@@ -44,12 +37,11 @@ export const renderResourceRecord = async <E extends AuthContext>(c: Context<E>,
           id: account.id,
           name: account.name,
           status: account.status,
-          appId: account.appId,
-          resourceType: account.resourceType,
-          resourceId: account.resourceId,
+          waitsForApp: account.waitsForApp,
+          object: account.owner.kind === "resource" ? account.owner.ref : null,
+          ofApp: account.managedBy !== null && account.owner.kind === "resource" && account.owner.ref.type === "cloud.app",
         }}
         keys={keys}
-        modelsAvailable={modelsAvailable === true}
         timeZone={timeZone}
         pendingRequests={pendingRequests}
       />

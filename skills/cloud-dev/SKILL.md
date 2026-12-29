@@ -118,7 +118,7 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 ## 8. Identity and access
 
 - Match principals by kind and ID. Include machine principals by default. Require a user-backed resource administrator for resource key management. Verify the binding.
-- For independent resource access use an agent or a resource key in a secret setting. Run background work with its owner's current permissions.
+- For independent resource access use a service account of the organization or a resource key in a secret setting. Run background work with its owner's current permissions.
 - Credential scopes only lower grants. A Code invocation takes its ceiling from its verified mandate and needs the grant of that exact account.
 - For durable cross-application work, store a revocable mandate and current revision per workload. Pause and revoke with the workload. Never persist a session or personal key for it.
 - For supported application-funded calls declare `platformPermissions` and use `appCaller()` from `@k2b/cloud/capabilities/server`. This grants no resource access.

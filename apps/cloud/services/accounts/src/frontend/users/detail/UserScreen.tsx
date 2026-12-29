@@ -443,7 +443,6 @@ export default function UserScreen(props: Props) {
         <ApiKeysSection
           account={{ kind: "person", userId: user().id, name: record().title, active: !record().expired }}
           first={data().keys}
-          modelsAvailable={data().modelsAvailable}
           timeZone={data().timeZone}
         />
       )}

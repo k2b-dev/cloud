@@ -26,12 +26,12 @@ The API stores every account without a person under the technical name
 | --- | --- | --- |
 | `user_delegated` | A person's API key | The person's live grants |
 | `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and reading what is public |
-| `agent`, `standalone` | An agent; `standalone` for accounts created before agents existed | Explicit grants to the agent |
+| `agent`, `standalone` | An account of the organization | Explicit grants to that account |
 | `code` | A service account, the account that Code runs as | Explicit grants to that account, and reading what is public |
 
 Personal API keys use the `user_delegated` kind and resource API keys the
-`resource_bound` kind. Agents are created by an administrator; see
-[Agents](/en/docs/identity/service-accounts).
+`resource_bound` kind. Accounts of the organization are created by an administrator; see
+[Service accounts](/en/docs/identity/service-accounts).
 
 Do not combine the person's grants with the key's own grants.
 See [Resource authorization](/en/docs/identity/authorization#limit-resource-bound-credentials)
@@ -291,7 +291,9 @@ export const stopReminder = (itemId: string, reminderId: string) => removeManage
 `owner` is the object that the account belongs to, and `for` is the thing it works
 for. Both must be types of your application. The account has no access at first. Give
 it what it needs with `createAccess()`, `write` at most. It never gets an API
-key, and it ends with its object.
+key, and it ends with its object. An administrator can
+[disable it](/en/docs/identity/service-accounts#disable-and-enable), so check the `status` that
+`ensureManagedServiceAccount()` returns before you start the work.
 
 Pass `{ db: tx }` as the second argument to run in your own transaction. To create an
 account, it must have the isolation level
@@ -401,7 +403,7 @@ and every account that became disabled has an entry in the audit log.
 From then on, the account has the type and ID of today everywhere, also in `resourceType`
 and `resourceId`. If your application still compares these two, let it expect the new
 values in the same release. A manager of the object cannot enable a disabled account. An
-administrator can, with `cld admin service-accounts enable`.
+administrator can [disable and enable](/en/docs/identity/service-accounts#disable-and-enable) it.
 
 ### Run it at every start
 
@@ -640,6 +642,11 @@ const page = await serviceAccountCredentials.listOverview({
 });
 ```
 
+Each key also has a `state`, which says
+[whether it works](/en/docs/identity/service-accounts#whether-a-key-works). Pass it on:
+`ResourceApiKeys` marks every key that does not work, for example with "Account
+disabled". A key without `state` gets no mark.
+
 Give each key one `PermissionLevel` before returning it to `ResourceApiKeys`. For
 a key without scopes (`scopes` is `null`), this is the grant of its account. For
 a key with scopes, use the highest recognized value: `admin`, then `write`, then
@@ -743,7 +750,7 @@ only the resource-bound entries that `ResourceApiKeys` manages:
 />
 ```
 
-Agents stay visible with their kind, because
+Accounts of the organization stay visible, because
 they can manage the resource; see
 [Show the last manager](/en/docs/identity/authorization#show-the-last-manager).
 

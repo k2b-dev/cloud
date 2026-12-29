@@ -5,7 +5,7 @@ section: Identity and access
 order: 358
 description: Let durable app work call another application without storing a user's session or API key.
 tags: [identity, background, capabilities, mandates]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Background authority mandates
@@ -106,7 +106,7 @@ belongs to the mandate's subject; knowing a workload ID is not proof of ownershi
 Policy values are:
 
 - `apps`: an explicit target-app allowlist, or `"*"` only for a deliberately
-  open user-sponsored agent;
+  open program that a person sponsors;
 - `operations`: canonical values such as `capability.query:item.read`,
   `capability.action.review:item.rename`,
   `capability.action.run:item.rename`, `search.query`, or
@@ -136,7 +136,7 @@ Only a current interactive subject or administrator can create, resume, or
 broaden a mandate. The owning workload may narrow, pause, or revoke it. A
 revoked mandate is terminal.
 
-Active standalone and agent accounts can also be mandate subjects. Only an
+Active accounts of the organization can also be mandate subjects. Only an
 administrator can create authority for a machine; the editing person's grants
 are never substituted for the machine's own grants.
 

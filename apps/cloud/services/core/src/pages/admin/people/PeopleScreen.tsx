@@ -77,7 +77,7 @@ const FILTER_ICONS = {
 } as const;
 
 /**
- * Personen: the accounts that need an administrator and why, then every person, guest and agent by name. Ported from the
+ * Personen: the accounts that need an administrator and why, then every person, guest and service account by name. Ported from the
  * approved mockup cloud/core-personen-v2 v3. The first page comes with the first HTML; the address holds the kind of
  * account, the filters and the search.
  */
@@ -98,8 +98,8 @@ export default function PeopleScreen(props: PeopleScreenProps) {
   );
   const [state, setState] = createSignal<PeopleListState>(props.state);
   const [asking, setAsking] = createSignal(false);
-  /** Who "new" makes here: agents come with their keys and stay with their own page for now. */
-  const newKind = () => (kindOf(state()) === "guest" ? "guest" : kindOf(state()) === "agent" ? null : "person");
+  /** Who "new" makes here: service accounts come with their keys and stay with their own page for now. */
+  const newKind = () => (kindOf(state()) === "guest" ? "guest" : kindOf(state()) === "service_account" ? null : "person");
   const source = () => apiParams(state()).toString();
   // Only the first failed server read waits for a retry. Returning here after another search is itself a request.
   const [enabled, setEnabled] = createSignal(props.first !== null);
@@ -148,7 +148,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
   const figures = () => {
     const overview = props.overview;
     if (!overview) return null;
-    const kinds = kind() ? [overview[kind()!]] : [overview.person, overview.guest, overview.agent];
+    const kinds = kind() ? [overview[kind()!]] : [overview.person, overview.guest, overview.service_account];
     return {
       total: kinds.reduce((sum, entry) => sum + entry.total, 0),
       needs: kinds.reduce((sum, entry) => sum + entry.needs, 0),
@@ -182,10 +182,10 @@ export default function PeopleScreen(props: PeopleScreenProps) {
     const overview = props.overview;
     return (
       overview && {
-        all: overview.person.total + overview.guest.total + overview.agent.total,
+        all: overview.person.total + overview.guest.total + overview.service_account.total,
         people: overview.person.total,
         guests: overview.guest.total,
-        agents: overview.agent.total,
+        "service-accounts": overview.service_account.total,
       }
     );
   };
@@ -218,22 +218,32 @@ export default function PeopleScreen(props: PeopleScreenProps) {
     ) : (
       <Empty
         illustration={<Illustration name="welcome" />}
-        text={{ agent: `${t().noAgents} ${t().noAgentsText}`, guest: t().noGuests, person: t().noPeople }[kindOf(shown()) ?? "person"]}
+        text={
+          { service_account: `${t().noServiceAccounts} ${t().noServiceAccountsText}`, guest: t().noGuests, person: t().noPeople }[
+            kindOf(shown()) ?? "person"
+          ]
+        }
       />
     );
 
   const strip = () =>
-    !props.overview || none() || kind() === "agent" ? undefined : (
+    !props.overview || none() || kind() === "service_account" ? undefined : (
       <EndStrip ctx={ctx()} ends={figures()?.ends ?? []} endLabel={stripEnd(clock(), figures()?.ends.length ?? 30)} />
     );
   const hero = (phone = false) => (
     <Hero
       figure={figures() ? number(figures()?.needs ?? 0) : null}
-      word={!props.overview ? t().unknown : none() && kind() === "agent" ? t().agents : t().needYou({ count: figures()?.needs ?? 0 })}
+      word={
+        !props.overview
+          ? t().unknown
+          : none() && kind() === "service_account"
+            ? t().serviceAccounts
+            : t().needYou({ count: figures()?.needs ?? 0 })
+      }
       meta={
         !props.overview || none()
           ? null
-          : { person: t().ofPeople, guest: t().ofGuests, agent: t().ofAgents, all: t().ofAll }[kind() ?? "all"]({
+          : { person: t().ofPeople, guest: t().ofGuests, service_account: t().ofServiceAccounts, all: t().ofAll }[kind() ?? "all"]({
               count: number(figures()?.total ?? 0),
             })
       }
@@ -269,7 +279,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
                   tab(undefined, t().all, counts()?.all),
                   tab("people", t().internal, counts()?.people),
                   tab("guests", t().guests, counts()?.guests),
-                  tab("agents", t().agents, counts()?.agents),
+                  tab("service-accounts", t().serviceAccounts, counts()?.["service-accounts"]),
                 ]}
               />
             }

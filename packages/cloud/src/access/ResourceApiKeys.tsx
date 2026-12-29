@@ -16,6 +16,7 @@ import {
 } from "@k2b/ui";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import type { PermissionLevel, ServiceAccountCredential } from "../contracts/shared";
+import { apiKeyStateMark } from "../shared/api-key-state";
 import { accessMessages } from "./messages";
 
 type GrantablePermission = Exclude<PermissionLevel, "none">;
@@ -247,6 +248,9 @@ export default function ResourceApiKeys(props: ResourceApiKeysProps) {
                       {permissionLabel(key.permission, options(), t().noAccess)}
                     </Tag>
                     <Tag>{key.tokenPrefix}</Tag>
+                    <Show when={key.state && key.state !== "active" ? apiKeyStateMark(key.state, locale()) : null}>
+                      {(mark) => <Tag color={mark().status === "warn" ? "#d97706" : "#dc2626"}>{mark().label}</Tag>}
+                    </Show>
                   </div>
                   <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-dimmed">
                     <span>{t().created({ date: dates.formatDate(key.createdAt, dateContext()) })}</span>

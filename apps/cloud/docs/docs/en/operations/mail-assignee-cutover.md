@@ -5,14 +5,14 @@ section: Operations
 order: 1139
 description: Stop older Mail processes before upgrading conversation assignments and plan recovery across the schema boundary.
 tags: [mail, migration, deployment, rollback]
-updated: 2026-10-22
+updated: 2026-12-28
 ---
 
 # Upgrade Mail conversation assignments
 
 Use a maintenance window when upgrading Mail from people-only conversation
-assignments to assignments that also support agents and standalone service
-accounts. **Stop every older Mail replica and worker before starting the new
+assignments to assignments that also support service accounts of the
+organization. **Stop every older Mail replica and worker before starting the new
 image.** A rolling upgrade across this boundary is unsupported, even if no
 account has been assigned yet.
 
@@ -23,7 +23,7 @@ Cloud release numbers. The previous baseline-only Mail migration refuses the
 new marker before it can replace shared database functions. A marker cannot
 stop an older process that is already running.
 
-Mail assignee eligibility includes active standalone and agent accounts with
+Mail assignee eligibility includes active accounts of the organization with
 named direct or local-group grants. Deploy Core’s local machine-membership
 migration before the updated Mail image; public and authenticated grants do
 not make an account assignable.
@@ -64,8 +64,8 @@ not make an account assignable.
    Rerunning the updated migration preserves their timestamps. The marker is
    required even on an installation that currently assigns only people.
 3. Verify that existing human assignments remain present. With test principals,
-   grant assigned-only access and assign a conversation to an agent and a
-   standalone service account. Verify that each account can read and change
+   grant assigned-only access and assign a conversation to an
+   account of the organization. Verify that the account can read and change
    its assigned conversation within its credential scopes, cannot read an
    unassigned conversation, and loses access when its grant is revoked.
    Verify a conversation update and live refresh as well.

@@ -90,8 +90,11 @@ application passes there. If the person is deleted, the name of the account goes
 the entry reads "anna", like an entry that the person made in the browser.
 
 Search finds the entries of an account by its name, also after the account was deleted,
-and by the sign-in name of the person it belongs to. This is the only place where an
-administrator finds the account of another person that has rights of its own. It does not find the title of an
+and by the sign-in name of the person it belongs to. It also finds the account of
+another person that has rights of its own, which no search and no picker shows. While
+such an account exists, administrators also see it in the
+[list of keys](/en/docs/identity/service-accounts#see-every-key-and-its-owner) and on
+the record of the person. The search of the log does not find the title of an
 object that owns Code, because it would tell somebody who may not see the title whether
 they guessed it. `cld accounts audit list` and the API give the same sentence as
 `actor.label`. To show accounts in a history of your own, see

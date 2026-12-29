@@ -1,6 +1,7 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { ensureManagerRemains } from "@k2b/cloud/server";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
@@ -8,6 +9,7 @@ import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
+import { listContactBookApiKeys } from "../service/access";
 import * as books from "../service/books";
 import contactsApi from ".";
 
@@ -103,6 +105,17 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     }
     for (const id of created.accounts.splice(0)) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
     for (const id of created.users.splice(0)) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
+  });
+
+  test("the list of API keys says that the account of a key is disabled", async () => {
+    const { id } = await book();
+    const holder = await account(id, "resource_bound");
+    const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: holder, name: "Import", scopes: ["read"] });
+    if (!key.ok) throw new Error(key.error.message);
+    const states = async () => (await listContactBookApiKeys(id)).map(({ name, state }) => ({ name, state }));
+    expect(await states()).toEqual([{ name: "Import", state: "active" }]);
+    await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${holder}::uuid`;
+    expect(await states()).toEqual([{ name: "Import", state: "account_disabled" }]);
   });
 
   test("a conflicting creator lock leaves no book without its initial grant", async () => {

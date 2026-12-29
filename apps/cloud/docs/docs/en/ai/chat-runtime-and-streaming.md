@@ -5,7 +5,7 @@ section: AI
 order: 1030
 description: Create personal conversations, save composer drafts, and stream agent work.
 tags: [ai, chat, streaming]
-updated: 2026-12-12
+updated: 2026-12-28
 ---
 
 # Chat runtime and streaming
@@ -40,7 +40,7 @@ assign the chat to an administrator or the account's creator.
 The store is a trusted service, not an authorization entry point. Callers must
 resolve current authority and always pass an owner when handling untrusted
 input. Methods that already allow an omitted owner retain that internal
-runtime contract. Typed storage alone does not admit agent accounts to the
+runtime contract. Typed storage alone does not admit service accounts to the
 conversation HTTP API or change Cloud confirmations.
 
 ## Queue follow-up messages
@@ -517,8 +517,8 @@ execution and path rules. See the local CLI boundary in
 
 Personal conversations expose the compact tool discovery and loading tools.
 Live app Queries and Actions additionally require `appTools: true`, a model
-profile with `tools` support, and a current direct user actor; service-backed
-agent identities are not part of this contract.
+profile with `tools` support, and a current direct user actor; service accounts
+are not part of this contract.
 
 The shared platform prompt separates platform rules, a short execution loop,
 conditional tool guidance, and labeled application context. It tells agents to

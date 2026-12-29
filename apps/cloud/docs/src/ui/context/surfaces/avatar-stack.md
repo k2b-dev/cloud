@@ -11,7 +11,7 @@ A person marked `self` stays out of the faces and appears last in the list,
 separated by a gap. The list count includes everyone, including `self`.
 
 Use `src` for a picture, `icon` for a semantic fallback, and `shape="square"`
-for an agent or service account. Without a picture or icon, the avatar uses
+for a service account. Without a picture or icon, the avatar uses
 initials. `badge` follows the name; `detail` is one truncated line below it,
 optionally preceded by `detailIcon`. `trailing` holds short text such as “2 tabs”.
 `hint` adds one quiet line below the list.
@@ -51,7 +51,7 @@ export const people = (
     hint="Select a person to jump to their cursor."
     people={[
       { id: "jana", name: "Jana Berger", detail: "Writing · Intake", detailIcon: "ti ti-pencil", onSelect: () => {} },
-      { id: "bot", name: "Stock bot", shape: "square", icon: "ti ti-robot", badge: "Agent" },
+      { id: "bot", name: "Stock bot", shape: "square", icon: "ti ti-robot", badge: "Service account" },
       { id: "me", name: "You", self: true },
     ]}
   />

@@ -13,7 +13,8 @@ import {
   readCliInput,
   withCloudResourcePermalink,
 } from "@k2b/cloud/cli";
-import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
+import type { AccessEntry, ApiKeyState, PermissionLevel, Principal } from "@k2b/cloud/contracts";
+import { apiKeyStateCell } from "@k2b/cloud/shared/api-key-state";
 import type {
   OpeningRule,
   PublicSection,
@@ -33,6 +34,7 @@ type VenueApiKey = {
   name: string;
   tokenPrefix: string;
   permission: "none" | "read" | "write" | "admin";
+  state?: ApiKeyState;
   expiresAt: string | null;
   lastUsedAt: string | null;
   createdAt: string;
@@ -141,12 +143,13 @@ const venueRows = (venues: Venue[]) =>
     id: venue.id,
   }));
 
-const apiKeyRows = (keys: VenueApiKey[]) =>
+const apiKeyRows = (keys: VenueApiKey[], locale: string | undefined) =>
   keys.map((key) => ({
     id: key.id,
     name: key.name,
     prefix: key.tokenPrefix,
     permission: key.permission,
+    state: apiKeyStateCell(key.state, locale),
     expiresAt: key.expiresAt ?? "",
     lastUsedAt: key.lastUsedAt ?? "",
   }));
@@ -179,7 +182,7 @@ const venueAccessCommands = createAccessCommands({
       'cld venue access grant "Cafe Counter" --user valentin.kolb --permission read',
       'cld venue access grant "Cafe Counter" --group "Staff" --permission write',
       'cld venue access grant "Cafe Counter" --authenticated --permission read',
-      'cld venue access grant "Cafe Counter" --service-account "Release agent" --permission read',
+      'cld venue access grant "Cafe Counter" --service-account "Release bot" --permission read',
     ],
     set: [
       'cld venue access set "Cafe Counter" --user valentin.kolb --permission admin',
@@ -192,7 +195,7 @@ const venueAccessCommands = createAccessCommands({
     searchPrincipals: [
       "cld venue access search-principals val --kind user,group",
       'cld venue access search-principals "Staff" --kind group',
-      'cld venue access search-principals "Release agent" --kind service_account',
+      'cld venue access search-principals "Release bot" --kind service_account',
     ],
   },
   allowServiceAccounts: true,
@@ -437,10 +440,11 @@ export default defineCliCommands({
       async run({ ctx, args }) {
         const venue = await resolveVenueRef(ctx, args.venue);
         const response = await apiGet<{ items: VenueApiKey[] }>(ctx, `/venues/${encode(venue.id)}/api-keys`);
-        printJsonOrTable(ctx, response, apiKeyRows(response.items), [
+        printJsonOrTable(ctx, response, apiKeyRows(response.items, ctx.options.locale), [
           { key: "name" },
           { key: "prefix" },
           { key: "permission" },
+          { key: "state" },
           { key: "expiresAt" },
           { key: "lastUsedAt" },
           { key: "id" },

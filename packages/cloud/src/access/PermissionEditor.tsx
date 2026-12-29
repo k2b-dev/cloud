@@ -57,7 +57,7 @@ export type PermissionEditorProps = {
 
   /** Revoke an existing entry. Any entry can be revoked except the last
    *  manager: once exactly one entry manages the resource (`admin` for a
-   *  person, group, all signed-in people, or a standalone or agent service
+   *  person, group, all signed-in people, or a service
    *  account), its row can neither be lowered nor removed. */
   revokeAccess: (accessId: string) => Promise<void>;
 
@@ -75,7 +75,7 @@ export type PermissionEditorProps = {
    *  true; resources with an explicit principal allowlist can disable it. */
   allowAuthenticated?: boolean;
 
-  /** Allow granting service accounts. Defaults to true, including agents.
+  /** Allow granting service accounts. Defaults to true.
    *  Disable only when the resource documents a user-backed identity requirement. */
   allowServiceAccounts?: boolean;
   /** Optional directory filters for the resource's accepted credential kinds. */
@@ -490,7 +490,7 @@ function AccessEntryRow(props: {
                       ? (props.signedInDescription ?? t().signedInPermission({ level: display().label.toLocaleLowerCase(locale()) }))
                       : props.entry.principal.type === "service_account"
                         ? (props.entry.serviceAccountKind && serviceAccountKindDisplay(props.entry.serviceAccountKind, t()).label) ||
-                          t().agentServiceAccount
+                          t().organizationServiceAccount
                         : "")}
               <Show when={props.ownEntry}> · {t().you}</Show>
             </span>

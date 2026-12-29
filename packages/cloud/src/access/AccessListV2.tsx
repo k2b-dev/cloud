@@ -27,7 +27,8 @@ export function AccessListV2(props: AccessSummaryProps & { label?: string }) {
     const kind =
       entry.serviceAccountKind === "code"
         ? words().serviceAccount
-        : ((entry.serviceAccountKind && serviceAccountKindDisplay(entry.serviceAccountKind, summary.access()).label) ?? words().agent);
+        : ((entry.serviceAccountKind && serviceAccountKindDisplay(entry.serviceAccountKind, summary.access()).label) ??
+          words().serviceAccount);
     return entry.serviceAccountHandle ? `${kind} · ${entry.serviceAccountHandle}` : kind;
   };
   return (

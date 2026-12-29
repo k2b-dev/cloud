@@ -14,7 +14,7 @@ suite("one person of Administration › Sign-in (integration)", () => {
       INSERT INTO auth.users (uid, source, profile, display_name, mail, created_at, account_expires)
       VALUES (${`prs-milan-${tag}`}, 'core', 'user', ${`Milan ${tag}`}, ${`milan-${tag}@example.test`}, '2026-09-01T08:00:00Z', '2026-12-03T23:59:59Z')
       RETURNING id`;
-    const [agent] = await sql<{ id: string }[]>`
+    const [account] = await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind) VALUES (${`Report ${tag}`}, 'agent') RETURNING id`;
     const [key] = await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, delegated_user_id) VALUES (${`own ${tag}`}, 'user_delegated', ${person!.id}::uuid) RETURNING id`;
@@ -45,7 +45,7 @@ suite("one person of Administration › Sign-in (integration)", () => {
     await contain(all, shop);
     await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${person!.id}::uuid, ${shop}::uuid), (${person!.id}::uuid, ${store}::uuid), (${person!.id}::uuid, ${stock}::uuid)`;
     await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${store}::uuid, ${person!.id}::uuid)`;
-    await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${agent!.id}::uuid, ${shop}::uuid)`;
+    await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${account!.id}::uuid, ${shop}::uuid)`;
     await sql`INSERT INTO auth.webauthn_credentials (user_id, name, credential_id, public_key, last_used_at)
       VALUES (${person!.id}::uuid, 'one', ${`a-${tag}`}, '\\x00', '2026-12-01T08:00:00Z'), (${person!.id}::uuid, 'two', ${`b-${tag}`}, '\\x00', NULL)`;
     const admin = { userId: person!.id, uid: "admin", roles: ["user", "admin"], provider: "local" };
@@ -86,9 +86,9 @@ suite("one person of Administration › Sign-in (integration)", () => {
           },
         ],
       });
-      const report = await read(agent!.id);
+      const report = await read(account!.id);
       expect(report.ok ? report.data : null).toMatchObject({
-        kind: "agent",
+        kind: "service_account",
         handle: null,
         passkeys: { count: 0, lastUsedAt: null },
         groups: [{ id: shop }],
@@ -114,7 +114,7 @@ suite("one person of Administration › Sign-in (integration)", () => {
       }
     } finally {
       await sql`DELETE FROM auth.groups WHERE cn LIKE ${`prs-%-${tag}`}`;
-      await sql`DELETE FROM auth.service_accounts WHERE id IN (${agent!.id}::uuid, ${key!.id}::uuid)`;
+      await sql`DELETE FROM auth.service_accounts WHERE id IN (${account!.id}::uuid, ${key!.id}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${person!.id}::uuid`;
     }
   });

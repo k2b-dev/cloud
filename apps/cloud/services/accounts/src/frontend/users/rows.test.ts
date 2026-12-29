@@ -24,12 +24,13 @@ const entry = (id: string, groups: { id: string; name: string }[], mail: string 
   groupCount: groups.length,
   duplicateMail: false,
 });
-const agent: AccountDirectoryEntry = {
-  kind: "agent",
+const account: AccountDirectoryEntry = {
+  kind: "organization",
   id: "bot",
   name: "Wochenbericht",
-  resource: null,
+  object: null,
   status: "active",
+  waitsForApp: false,
   avatarHash: null,
   lastUsed: null,
   createdAt: "2026-09-22T09:14:00.000Z",
@@ -38,7 +39,7 @@ const sales = { id: "g-sales", name: "Verkauf" };
 const office = { id: "g-office", name: "Büro" };
 
 test("grouped by group, a person stands in each of their groups, groups by name, accounts without a group last", () => {
-  const page = [entry("ada", [sales]), entry("milan", [office, sales]), entry("vera", []), agent];
+  const page = [entry("ada", [sales]), entry("milan", [office, sales]), entry("vera", []), account];
   expect(userRows(page, "member-of", "de").map((row) => row.key)).toEqual([
     "g-office:milan",
     "g-sales:ada",
@@ -51,7 +52,7 @@ test("grouped by group, a person stands in each of their groups, groups by name,
 });
 
 test("group sizes count a repeated membership once and include later accounts without changing their order", () => {
-  const people = [entry("zoe", [sales, office, sales]), entry("alex", [sales]), agent, entry("vera", [])];
+  const people = [entry("zoe", [sales, office, sales]), entry("alex", [sales]), account, entry("vera", [])];
   const grouped = userRows(people, "member-of", "de");
   expect(grouped.map((row) => [row.key, row.members])).toEqual([
     ["g-office:zoe", 1],
@@ -67,7 +68,7 @@ test("grouped by address, accounts that share one stand together, compared trimm
     entry("jonas", [], "j.hartwig@example.test"),
     entry("jhartwig", [], " J.Hartwig@example.test"),
     entry("lina", [], "lina@example.test"),
-    agent,
+    account,
   ];
   const rows = userRows(page, "mail", "de");
   expect(rows.map((row) => row.key)).toEqual([

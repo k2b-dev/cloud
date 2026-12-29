@@ -871,12 +871,10 @@ suiteFor(
       const heard = JSON.stringify(told.filter((row) => row.kind === "live"));
       for (const accountId of [byHand.account.id, kept.data.id, code.id]) expect(heard).toContain(accountId);
       expect(await signsIn(survivor.key.token)).toBe(true);
-      expect(
-        await serviceAccounts.setStatus({ id: code.id, status: "active" }).then(
-          () => "active",
-          () => "refused",
-        ),
-      ).toBe("refused");
+      expect(await serviceAccounts.setStatus({ id: code.id, status: "active" })).toMatchObject({
+        ok: false,
+        error: { code: "SERVICE_ACCOUNT_OBJECT_ENDED", status: 409 },
+      });
     });
 
     test("nothing comes back, also not with a restored object, which gets new accounts", async () => {
