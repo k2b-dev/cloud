@@ -1,0 +1,59 @@
+remote: sync t3-a75871fd-56b9d999ca21e30d -> qdt-dev-7 (17 s, run 113483692741)
+remote: warte auf ältere Läufe oder einen Slot (remote --status zeigt sie)
+remote: Slot nach 201 s frei
+remote: qdt-dev-7 slot 4/5 (load 36.31): bash tmp-rv/run.sh
+sha256:1ae67cc21f50b0649b5e862a51d4a9d38f1fe68d0bc4557db4b9c2215bf2bb19
+
+real	0m13.050s
+user	0m5.150s
+sys	0m1.956s
+[vanish2] 0.0s after disconnect: 200 done
+[vanish2] last at 30.1s: 200 done
+[vanish2] model log:
+call 1 start rounds=0 "HOLD"
+call 2 start rounds=0 "HOLD"
+Started server: http://localhost:3000
+[vanish6] 0.0s after disconnect: 503 {"error":"busy","message":"The assistant is busy. Please try again shortly."}
+[vanish6] 115.2s after disconnect: 200 done
+[vanish6] last at 115.2s: 200 done
+[vanish6] model log:
+call 1 start rounds=0 "HOLD"
+call 2 start rounds=0 "HOLD"
+call 3 start rounds=0 "HOLD"
+call 4 start rounds=0 "HOLD"
+call 5 start rounds=0 "HOLD"
+call 6 start rounds=0 "HOLD"
+call 1 cancelled after 120.0s
+call 2 cancelled after 120.0s
+call 3 cancelled after 120.0s
+Started server: http://localhost:3000
+[limits] SEARCH: 200 "type":"error","code":"max_turns","message":"The assistant reached its work limit. Try a more specific question."}
+[limits] FIVE: 200 done
+[limits] six open: 200,200,200,200,200,200 seventh: 503 {"error":"busy","message":"The assistant is busy. Please try again shortly."}
+[limits] 0.5s after all six closed: 200 done
+[limits] one session, 7 in a row: 200 done | 200 done | 200 done | 200 done | 200 done | 429 {"error":"rate_limited","message":"The usage limit was reached. Please try again later."} | 429 {"error":"rate_limited","message":"The usage limit was reached. Please try again later."}
+[limits] new sessions: 85 more answered, then 429 {"error":"rate_limited","message":"The usage limit was reached. Please try again later."}
+[limits] model log:
+call 1 start rounds=0 "SEARCH"
+call 2 start rounds=1 "SEARCH"
+call 3 start rounds=2 "SEARCH"
+call 4 start rounds=3 "SEARCH"
+call 5 start rounds=4 "SEARCH"
+call 6 start rounds=0 "FIVE"
+call 7 start rounds=1 "FIVE"
+call 8 start rounds=2 "FIVE"
+call 9 start rounds=3 "FIVE"
+call 10 start rounds=4 "FIVE"
+call 11 start rounds=0 "HOLD"
+call 12 start rounds=0 "HOLD"
+call 13 start rounds=0 "HOLD"
+call 14 start rounds=0 "HOLD"
+call 15 start rounds=0 "HOLD"
+call 16 start rounds=0 "HOLD"
+call 11 cancelled after 0.0s
+call 14 cancelled after 0.0s
+call 12 cancelled after 0.0s
+call 13 cancelled after 0.0s
+call 15 cancelled after 0.0s
+call 16 cancelled after 0.0s
+Started server: http://localhost:3000
