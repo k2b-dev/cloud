@@ -45,11 +45,11 @@
     "seroval": "catalog:"
   },
   "devDependencies": {
-    "@babel/core": "8.1.0",
-    "@babel/preset-typescript": "8.0.7",
+    "@babel/core": "8.1.9",
+    "@babel/preset-typescript": "8.1.8",
     "@types/bun": "catalog:",
     "@typescript/typescript6": "catalog:",
-    "babel-preset-solid": "1.9.16",
+    "babel-preset-solid": "1.9.19",
     "bun-plugin-tailwind": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:"
