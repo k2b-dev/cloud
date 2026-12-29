@@ -41,16 +41,16 @@ const verifyPanelGeometry = async (page: Page, width: number) => {
   expect(box!.x >= 0 && box!.x + box!.width <= width).toBe(true);
   console.info("panel geometry", JSON.stringify({ viewport: width, ...box }));
 };
-// A draft saves itself two seconds after the last edit, and the first such save creates the chat. A test that means
-// the save the person asks for stops the page's clock, so the draft cannot save itself before or beside that one.
-// Each stop is a fixed moment hours ahead of where the clock started: how fast the machine is cannot pass it.
+// A draft saves itself two seconds after the last edit, and the first such save creates the chat. The tests that lose
+// the answer to a creation mean the saves the person asks for, so they stop the page's clock before anything is typed
+// and never let it run again: no draft saves itself unless the test moves the clock on. The stop is a fixed moment an
+// hour ahead of where the clock started, which no pause of a machine passes.
 const clockStart = Date.parse("2026-10-21T12:00:00Z");
 const installClock = (page: Page) => page.clock.install({ time: clockStart });
-const stopClock = (page: Page, hour: 1 | 2) => page.clock.pauseAt(clockStart + hour * 3_600_000);
 /** Loses the answer to the creation that the person's "Save drafts" sends. Leaves the page's clock stopped. */
 const loseCreationOnSaveDrafts = async (page: Page, panel: ReturnType<Page["frameLocator"]>, draft: string) => {
   await panel.locator('html[data-fixture-ready="true"]').waitFor();
-  await stopClock(page, 1);
+  await page.clock.pauseAt(clockStart + 3_600_000);
   await panel.locator('textarea:not([aria-hidden="true"])').fill(draft);
   fixture.assistant.loseCreate();
   await page.locator("[data-cloud-panel-close]").click();
@@ -1720,7 +1720,6 @@ for (const width of [1440, 390]) {
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       const composer = panel.locator('textarea:not([aria-hidden="true"])');
       await loseCreationOnSaveDrafts(page, panel, "Local draft A");
-      await page.clock.resume();
       const created = [...fixture.assistant.conversations.values()][0]!;
       // A desktop tab also restores the panel. Its writes must not satisfy the full-view save below.
       if (width === 1440) fixture.assistant.addConversation("Chat2C");
@@ -1765,6 +1764,8 @@ for (const width of [1440, 390]) {
         await extra.locator('textarea:not([aria-hidden="true"])').fill("Unrelated panel draft");
       }
       await other.locator('textarea:not([aria-hidden="true"])').fill("Other tab draft B");
+      // Both tabs save these drafts by themselves: move the stopped clock over their two seconds.
+      await other.clock.runFor(2_000);
       if (unrelatedSaved) {
         expect((await unrelatedSaved).ok()).toBe(true);
         // The unrelated acknowledgement arrived while the target write was still held.
@@ -2159,7 +2160,6 @@ for (const editDuringSave of [false, true]) {
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       const composer = panel.locator('textarea:not([aria-hidden="true"])');
       await loseCreationOnSaveDrafts(page, panel, "Local creation draft A");
-      await page.clock.resume();
       const created = [...fixture.assistant.conversations.values()][0]!;
       await switchPanelChat(page, created.id);
       await page.waitForFunction(
@@ -2169,8 +2169,6 @@ for (const editDuringSave of [false, true]) {
           ) === id,
         created.id,
       );
-      // Stopped again: "Retry creating conversation" has to save this draft itself, not the draft's own save before it.
-      await stopClock(page, 2);
       await composer.fill("Second local draft B");
       let releaseSave!: () => void;
       const saveGate = new Promise<void>((resolve) => {
@@ -2199,7 +2197,6 @@ for (const editDuringSave of [false, true]) {
         await panel.getByRole("button", { name: "Retry creating conversation", exact: true }).click();
       }
       await panel.getByText("The saved draft was changed.", { exact: true }).waitFor();
-      await page.clock.resume();
       expect(await composer.inputValue()).toBe("Local creation draft A");
       const otherDraft = editDuringSave ? "Later local draft B2" : "Second local draft B";
       await panel.getByText(otherDraft, { exact: true }).waitFor();
@@ -2705,8 +2702,6 @@ test("Assistant offers a fresh creation after a definitive replay refusal withou
     expect(retried[2]!.body).not.toEqual(retried[0]!.body);
     await page.locator("[data-cloud-panel-close]").click();
     await page.locator("[data-cloud-panel-frame]").waitFor({ state: "detached" });
-    // Only now: the draft's own save, still waiting on the stopped clock, would have held the panel open.
-    await page.clock.resume();
     await page.locator("#open-chat").click();
     await page.locator('[data-cloud-panel-provider="assistant"]').click();
     await page.waitForFunction(
