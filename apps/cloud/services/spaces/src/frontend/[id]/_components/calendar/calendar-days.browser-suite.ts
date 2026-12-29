@@ -1714,11 +1714,15 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       const hour = await hourHeight(page);
       const entry = `${band("Jour09")} .k2b-calendar-event`;
       await page.locator(entry).scrollIntoViewIfNeeded();
+      // The calendar lets nobody lift an entry while it saves one, also shortly after the answer.
+      const lifts = page.locator(`${entry}[aria-keyshortcuts*="Alt+ArrowDown"]`);
       const drag = async () => {
-        const answer = page.waitForResponse((response) => response.request().method() === "PATCH");
-        await dragBy(page, entry, hour);
-        await page.getByRole("button", { name: "Gesamte Serie" }).click();
-        return (await answer).status();
+        await lifts.waitFor();
+        const [answer] = await Promise.all([
+          page.waitForResponse((response) => response.request().method() === "PATCH"),
+          dragBy(page, entry, hour).then(() => page.getByRole("button", { name: "Gesamte Serie" }).click()),
+        ]);
+        return answer.status();
       };
       // The first answer is still on its way: another drag sends nothing, so nothing of it can be refused.
       const answer = Promise.withResolvers<void>();
@@ -1726,6 +1730,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       const first = drag();
       const patches = () => writes.filter((write) => write.method === "PATCH").length;
       await eventually(() => patches() || null);
+      await lifts.waitFor({ state: "detached" });
       await dragBy(page, entry, hour);
       answer.resolve();
       expect(await first).toBe(200);

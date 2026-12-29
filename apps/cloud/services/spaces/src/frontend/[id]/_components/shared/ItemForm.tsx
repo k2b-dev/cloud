@@ -141,7 +141,7 @@ export default function ItemForm(props: ItemFormProps) {
     return `${dates.formatDateTime(startsAt, dateConfig)} – ${end}`;
   };
   const enteredRepeat = () =>
-    draft.repeatChanged() ? repeatSentence(repeatRule(draft.repeat), time.firstDay(), locale()) || spaces.noRepetition : undefined;
+    draft.repeatChanged() ? repeatSentence(repeatRule(draft.repeat), time.firstDay(), locale()) || t.noRepetition : undefined;
   const failureText = (words: string) => (
     <Text tone="bad" weight="medium" icon="alert-circle">
       {words}
@@ -161,9 +161,9 @@ export default function ItemForm(props: ItemFormProps) {
   const loadCurrent = mutation.create({
     mutation: (itemId: string, { abortSignal }) => readItem(itemId, abortSignal),
     onSuccess: (now) => {
-      if (!now) return refuse(spaces.eventGone);
+      if (!now) return refuse(t.eventGone);
       const { startsAt, endsAt, recurrence } = now;
-      if (!startsAt || !endsAt) return refuse(spaces.eventIsTask);
+      if (!startsAt || !endsAt) return refuse(t.eventIsTask);
       batch(() => {
         const mine = { repetition: enteredRepeat(), time: enteredTime() };
         const same = sameRecurrence(draft.knownRepeat(), recurrence, dateConfig);
@@ -175,10 +175,10 @@ export default function ItemForm(props: ItemFormProps) {
         for (const text of GUARDED) if (!draft.textChanged(text)) setReplaced(text, now[text]);
         setErrors({});
         setOutdated(false);
-        refuse(spaces.repetitionLoaded({ change: !recurrence ? "removed" : same ? "moved" : "changed", start, ...mine }));
+        refuse(t.repetitionLoaded({ change: !recurrence ? "removed" : same ? "moved" : "changed", start, ...mine }));
       });
     },
-    onError: () => refuse(spaces.repetitionNotLoaded),
+    onError: () => refuse(t.repetitionNotLoaded),
   });
   const failed = (error: Error) =>
     batch(() => {

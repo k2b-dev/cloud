@@ -72,7 +72,7 @@ import { dateOnlyRange, datePart, instantFromLocalDateTime } from "../shared/ite
 import { priorityChoices } from "../shared/item-form/options";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
 import { createReactionToasts } from "../shared/reactions/reaction-toasts";
-import { invalidateSpacesData, requestSpacesRouteNavigation, spacesDataRefresh } from "../workspace/workspace-events";
+import { invalidateSpacesData, ownChangeRead, requestSpacesRouteNavigation } from "../workspace/workspace-events";
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
 import CommentsSection from "./CommentsSection.port";
@@ -600,10 +600,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     if (editing) return;
     editing = true;
     try {
-      // Right after this person moved or saved the event, the form would open with the one from before.
       const itemId = item().id;
-      const refresh = spacesDataRefresh();
-      if (refresh) await refresh;
+      const reading = ownChangeRead();
+      if (reading) await reading;
       if (item().id !== itemId) return;
       const saved = await openEditItemDialog({
         space: props.space,

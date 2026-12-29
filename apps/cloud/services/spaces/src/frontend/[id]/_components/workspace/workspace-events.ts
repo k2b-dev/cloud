@@ -94,9 +94,28 @@ export const publishSpacesDetailState = (detail: SpacesDetailState) => {
 export const shouldInvalidateSpacesDetail = (selectedItemId: string | null, invalidatedItemId: string | null) =>
   invalidatedItemId === null || selectedItemId === invalidatedItemId;
 
+let saving: Promise<void> | undefined;
 let refreshing: Promise<void> | undefined;
-/** The last refresh of the page while it runs: until then the page shows what was there before a change. */
-export const spacesDataRefresh = () => refreshing;
+/** A change of this person that the page shows before the server has answered, such as a dragged event. */
+export const coverSpacesWrite = (write: Promise<unknown>) => {
+  const settled: Promise<void> = write
+    .catch(() => undefined)
+    .then(() => {
+      if (saving === settled) saving = undefined;
+    });
+  saving = settled;
+};
+/**
+ * Waits until the page has read this person's own last change; undefined when nothing is on its way. A form that opened
+ * before would hold the event from before that change, and its save would be refused as if somebody else had made it.
+ */
+export const ownChangeRead = (): Promise<void> | undefined =>
+  saving || refreshing
+    ? (async () => {
+        await saving;
+        await refreshing;
+      })()
+    : undefined;
 
 export const invalidateSpacesData = (
   domains: SpacesDataDomain[] = ["view", "detail"],

@@ -36,7 +36,12 @@ import { type CreateMenuChoice, calendarTemplateSections } from "../shared/creat
 import { createSpaceItem } from "../shared/editItem";
 import ItemForm, { type ItemFormData } from "../shared/ItemForm";
 import { allDayEnd, allDayStart, instantFromLocalDateTime } from "../shared/item-form/date";
-import { invalidateSpacesData, requestSpacesDetailNavigation, requestSpacesRouteNavigation } from "../workspace/workspace-events";
+import {
+  coverSpacesWrite,
+  invalidateSpacesData,
+  requestSpacesDetailNavigation,
+  requestSpacesRouteNavigation,
+} from "../workspace/workspace-events";
 import { calendarItemColors, isCalendarFlagged, isCalendarTask } from "./colors";
 import { countCalendarEvents } from "./count";
 import type { CalendarColorBy, CalendarFilter } from "./filter";
@@ -706,7 +711,9 @@ export default function Calendar(props: CalendarProps) {
         const seriesItemId = sourceItem?.recurringEventId ?? event.data?.spaceItemId ?? event.id;
         parent = await loadSeriesItem(seriesItemId);
       }
-      await updateEventTime.mutate({ event, sourceItem, parent, next, change, recurringScope, shown });
+      const saved = updateEventTime.mutate({ event, sourceItem, parent, next, change, recurringScope, shown });
+      coverSpacesWrite(saved);
+      await saved;
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), { status: "bad" });
     } finally {
