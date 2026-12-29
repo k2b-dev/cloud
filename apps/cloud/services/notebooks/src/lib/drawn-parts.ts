@@ -124,9 +124,12 @@ export const firstLinkInEditor = (text: string, noteId: string): { text: string;
   const covers = DIRECTIVE.test(text) ? notebookExcludedRanges(text) : [];
   const pieceAt = textPieces(text, covers);
   let address = text.indexOf(name);
+  const hidden = covers.toSorted((a, b) => a.from - b.from);
+  let next = 0;
   let left = text.length > LONGEST ? LONGEST : text.length * PIECES_SHARE;
   while (address >= 0) {
-    const piece = covers.some(({ from, to }) => from <= address && address < to) ? null : pieceAt(address);
+    while (next < hidden.length && hidden[next]!.to <= address) next++;
+    const piece = next < hidden.length && hidden[next]!.from <= address ? null : pieceAt(address);
     if (piece) {
       left -= PIECE_START + piece.text.length;
       if (left < 0) break;
