@@ -80,7 +80,7 @@ subscriptions; the detail view makes them visible rather than asking for a
 second approval. Subscriptions first observed in the last seven days are marked
 **New**. Blocked subscriptions show their reason and failed deliveries offer
 **Deliver again** after the underlying problem is fixed. A sent event names its
-group in a line of its own if the application declares one.
+group behind its subscribers if the application declares one.
 
 The same administrator read is available from the CLI:
 

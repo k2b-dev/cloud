@@ -213,13 +213,13 @@ suiteFor("database")("transactional app event publisher", () => {
       expect(Array.from(await db`SELECT app_id, event_group FROM events.app_declarations`)).toEqual([
         { app_id: "group-new", event_group: null },
       ]);
-      await db`UPDATE events.outbox SET next_attempt_at = '2000-01-01T00:00:00Z', claimed_until = NULL`;
+      await db`UPDATE events.outbox SET next_attempt_at = '2000-01-01T00:00:00Z', claimed_until = NULL WHERE app_id = 'group-new'`;
       await reconcile();
       expect(sent.slice(1)).toEqual([{ id: waiting.id, group: { type: "group-new.conversation", id: "c" } }]);
-      expect(await db`SELECT FROM events.outbox`).toHaveLength(0);
+      expect(await db`SELECT FROM events.outbox WHERE app_id IN ('group-new', 'group-none')`).toHaveLength(0);
     } finally {
       for (const outbox of outboxes) await outbox.stop();
-      await db`TRUNCATE events.outbox, events.app_declarations CASCADE`;
+      await db`DELETE FROM events.outbox WHERE app_id IN ('group-new', 'group-none')`;
     }
   });
 

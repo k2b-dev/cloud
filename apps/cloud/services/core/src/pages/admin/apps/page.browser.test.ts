@@ -230,8 +230,11 @@ test("every hint has exactly one way out to its view", async () => {
 test("the events of an app name a group only where it declares one", async () => {
   for (const width of [1440, 390]) {
     await open("?app=grids&view=events", width);
-    const groups = page.locator("main").getByText(/^Gruppe: /);
-    expect(await groups.allInnerTexts()).toEqual(["Gruppe: grids.document-collection", "Gruppe: grids.document-collection"]);
+    const groups = page.locator("main").getByText(/ · Gruppe: /);
+    expect(await groups.allInnerTexts()).toEqual([
+      "grids.row.updated v1 · 1 Abonnent · Gruppe: grids.document-collection",
+      "grids.row.deleted v1 · Keine Abonnenten · Gruppe: grids.document-collection",
+    ]);
     await groups.first().scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect({ width, problems: (await measureV2Layout(page, { root: "main.k2-ui", skip: ".k2b-field" })).problems }).toEqual({
