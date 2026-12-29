@@ -405,7 +405,10 @@ describe("Editing a Grids cell", () => {
       await editing(tab).locator(".k2-cell-actions").getByRole("button", { name: "Speichern" }).tap();
       await editing(tab).waitFor({ state: "detached" });
       await tab.getByText("Keine Kunden für diese Filter").waitFor();
-      await tab.getByText(/nicht mehr in dieser Liste/).waitFor();
+      await tab
+        .locator('[data-k2-part="Toast"]')
+        .getByText(/nicht mehr in dieser Liste/)
+        .waitFor();
       expect(await engine.get("kunden", id)).toMatchObject({ name: "Lerche", revision: 1 });
       expect(errors).toEqual([]);
     } finally {

@@ -203,7 +203,8 @@ test("the review lock runs in the merge queue only, before the first test and be
   ] as const)
     expect(evaluateCondition(lockCondition, eventName)).toBe(runs);
   // Outside the queue the gate has one step left, the same as without the lock.
-  expect(workflow.jobs.gate?.steps.filter((step) => step.if !== lockCondition)).toEqual(step ? [step] : []);
+  const outside = workflow.jobs.gate?.steps.filter(({ if: condition = "true" }) => evaluateCondition(condition, "pull_request"));
+  expect(outside).toEqual(step ? [step] : []);
   // A refused entry fails `changes`, so every job that needs it is skipped.
   expect(jobs.filter((id) => !workflow.jobs[id]?.needs.includes("changes"))).toEqual(["changes", "mirror", "setup", "check"]);
 });

@@ -889,8 +889,7 @@ test("select: typing the start of an option chooses it with Enter", async () => 
 test("select: its label focuses it", async () => {
   await withPage(async (page) => {
     await page.locator('.k2-field-label:has-text("Material")').click();
-    expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("combobox");
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Wählen");
+    await page.locator('[role="combobox"]:focus', { hasText: "Wählen" }).waitFor();
   });
 });
 

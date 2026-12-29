@@ -20,6 +20,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # A fetch of the code that hardly moves is given up and started anew, see ci.yml.
+  GIT_HTTP_LOW_SPEED_LIMIT: "500000"
+  GIT_HTTP_LOW_SPEED_TIME: "20"
+
 jobs:
   mirror:
     runs-on: ubuntu-24.04
@@ -29,7 +34,12 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Only a copy needs the login; the script checks present images without
       # credentials, so a failed login fails only a run that has to copy.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

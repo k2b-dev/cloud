@@ -416,7 +416,7 @@ describe("Mail folder settings", () => {
       await page.keyboard.press("Enter");
       expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("menuitemradio");
       await page.keyboard.press("ArrowDown");
-      expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Only in the folder");
+      await page.locator('[role^="menuitem"]:focus', { hasText: "Only in the folder" }).waitFor();
       await page.keyboard.press("Escape");
       expect(await menuText(page)).toBeNull();
       expect(await page.evaluate(() => document.activeElement?.querySelector(".k2b-sr-only")?.textContent)).toBe(
@@ -474,7 +474,7 @@ describe("Mail folder settings", () => {
 
       // While the folders reload.
       patch.resolve();
-      await page.waitForFunction(() => window.finishReload);
+      await page.waitForFunction(() => !!window.finishReload);
       await settled(page, 1);
       await layoutSettled(page);
       expect(await snapshot()).toEqual({

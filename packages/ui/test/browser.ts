@@ -15,6 +15,7 @@ import { settled } from "../src/v2/testing/settled";
 import { launchBudgetMs, launchHookMs } from "./browser-budget";
 import { ownerlessError, ownerlessGuard, ownerlessMarker } from "./ownerless-guard";
 import { ownerlessRatchet } from "./ownerless-known";
+import { guardWaits } from "./wait-guard";
 
 /**
  * The engine that Playwright tests run in, chosen with `TEST_BROWSER`:
@@ -491,6 +492,7 @@ const serverView = (line: string, since: number): string | undefined => {
 const explainNavigations = (page: Page): Page => {
   if (explainedPages.has(page)) return page;
   explainedPages.add(page);
+  guardWaits(page);
   const evidence = { failed: [] as string[], refused: [] as string[], loading: new Map<Request, string>() };
   bootEvidence.set(page, evidence);
   const keep = (list: string[], line: string) => {
@@ -666,6 +668,30 @@ const traceOpening = (started: StartedBrowser, step: string, context?: ContextSe
 };
 type Opening = ReturnType<typeof traceOpening>;
 
+// When the machine gets or loses a network address, for example because a Docker network starts, Chromium ends
+// requests that are on their way with this error, also ones to 127.0.0.1. No start option turns that off: on Linux, its
+// NetworkChangeNotifier watches the addresses in every case. So the test fails on the spot and says why, before the
+// page without its stylesheet or script fails it with something else (#6799). Contexts that were open then are closed,
+// so the rest of the test ends instead of running beside the next one.
+const networkChanged = "net::ERR_NETWORK_CHANGED";
+const cutOff = new WeakSet<BrowserContext>();
+const failOnNetworkChange = (context: BrowserContext) =>
+  context.on("requestfailed", (request) => {
+    if (request.failure()?.errorText !== networkChanged || cutOff.has(context)) return;
+    // One change ends requests in several contexts at once; only the first of them fails the test.
+    const open = context.browser()?.contexts() ?? [context];
+    for (const each of open) cutOff.add(each);
+    const error = new Error(
+      `${request.url()} did not arrive (${networkChanged}): the network of this machine changed while the test ran. ` +
+        "The machine is the cause, not the change under test.",
+    );
+    // Thrown outside every call, so Bun fails the running test now.
+    queueMicrotask(() => {
+      for (const each of open) void each.close().catch(() => {});
+      throw error;
+    });
+  });
+
 const wrapContext = async (
   context: BrowserContext,
   opening: Opening,
@@ -690,6 +716,7 @@ const wrapContext = async (
     const text = message.text();
     if (text.startsWith(ownerlessMarker)) ownerlessRatchet.found(text.slice(ownerlessMarker.length).trim());
   });
+  failOnNetworkChange(context);
   const watch = (page: Page) => {
     page.once("crash", () => crashed(page));
     explainNavigations(page);
@@ -712,6 +739,8 @@ const wrapContext = async (
  * a timed-out test names the step that hung, not its cleanup (#1355).
  * Navigation timeouts and navigations cut off by a closed browser carry document, request, load, and main-thread evidence (#1367).
  * Failed requests carry their error, and WebKit's internal error names a crashed network process as one cause (#1431).
+ * A condition of `waitForFunction` or `waitForURL` that answers with a promise fails the wait (#6799).
+ * A request that a change of the machine's network ended fails the running test with a sentence that says so (#6799).
  * Close waits at most 2 s gracefully and 2 s for a killed local process group, both against one deadline; a surviving
  * group fails cleanup. With `/proc`, inspecting the group starts no process, so a slow process start does not add to it.
  * A forced close, a launch pending after 4 s, and a failed launch carry timing evidence (#1473).
@@ -1202,7 +1231,7 @@ const missedWait = (page: Page, what: string, cause: unknown, reported: () => re
  * launchBrowser() also names its scripts and documents that failed to load, were answered with 400 and above, or are
  * still loading since it opened: a client module that never loaded is the usual reason a page never boots (#4402,
  * #4393, #1016). `timeout` bounds the wait below the test's own timeout, so the evidence still reaches the report.
- * `condition` must answer at once; use `waitInPageAsync` for one that returns a promise.
+ * `condition` must answer at once; one that returns a promise fails here, use `waitInPageAsync` for it.
  */
 export const waitInPage = async (
   page: Page,
@@ -1220,10 +1249,10 @@ export const waitInPage = async (
 
 /**
  * `waitInPage` for a condition that returns a promise, such as one that reads a service worker, IndexedDB or the
- * server. `waitForFunction` calls its condition once and takes the promise for a yes, also when it resolves to
- * `false`. This asks again until the answer is truthy. `arg` goes to the condition, `polling` is the pause between two
- * answers. The wait ends after Playwright's own 30 s at the latest, earlier when the test's time limit closes the
- * browser. It does not survive a navigation.
+ * server. `waitForFunction` calls its condition once per try and takes a promise for a yes, also when it resolves to
+ * `false`, so the pages of `launchBrowser()` refuse one (`wait-guard.ts`). This asks again until the answer is truthy.
+ * `arg` goes to the condition, `polling` is the pause between two answers. The wait ends after Playwright's own 30 s at
+ * the latest, earlier when the test's time limit closes the browser. It does not survive a navigation.
  */
 export const waitInPageAsync = async <Arg = void>(
   page: Page,
