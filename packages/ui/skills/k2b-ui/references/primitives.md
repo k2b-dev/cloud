@@ -1599,6 +1599,8 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   is about, such as a row's title: its name is its own words, then those;
   `Row` does this for its `action`), `evenDigits` (words with
   a day or number that changes while the button shows keep their width),
+  `reserve` (the other words the button can show, such as "Try again" on
+  a dialog's "Start chat": it is as wide as the longest from the start),
   `flush` (a `ghost` or `text` button
   with words that starts a value: its words stand on the text edge; also on `Menu`
   and on the button of a `Popover`. A choice menu keeps room for its
@@ -1658,8 +1660,10 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `Field.Swap` (`shown`, `versions`) holds the fields that depend on a `Choice` in one place of one height: the
   dialog keeps its size when the choice changes. The hidden versions keep their text and are out of the form: a
   required field in one holds nothing up, and its value is not sent. Never put it in a `Field.Row` with `end`: put it
-  below that row, or the button in a row of its own. A `List` and the `Bar`
+  below that row, or the button in a row of its own. The words of a `List` and of the `Bar`
   below it also stand on its edge, such as the shifts to choose from.
+  `scroll` names a version whose length is not known before, such as
+  a `List` of what was found: it scrolls in the room of the others.
   `Field.Beside`
   holds the fields of a short form, such as a dialog's: their labels stand
   in one column of 132 px beside the controls, which start on one edge,
@@ -2841,7 +2845,9 @@ spacing and level-three section headings.
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
   which a swipe down also closes. `open` and `onOpenChange` let the caller
-  close it after a pick. A question, the file chooser or a `Dialog` that opens
+  close it after a pick. `trigger` gives the panel a button the page drew
+  itself, such as one in the server's HTML of a text: the panel then draws none, `label` names it, and it stays open
+  when another element takes the button's place. `width` sets the panel's width in px. A question, the file chooser or a `Dialog` that opens
   from it leaves it open with what was typed, and the focus returns to it. For a hint on one child, pass text or a short,
   non-interactive JSX preview to `tip`. It follows the child's theme and
   stays open as the pointer moves onto it. Keep the control accessible

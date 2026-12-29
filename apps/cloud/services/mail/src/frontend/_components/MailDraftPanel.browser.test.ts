@@ -9,9 +9,10 @@ import type { ChatWorkspaceSnapshot, SaveChatWorkspaceInput } from "../../../../
 import { draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 import type { MailDraftPanelDelivery } from "./MailDraftPanel.island";
 
-// This round trip opens the panel three times, edits, reviews, sends, fails Undo, and retries.
-// Give the whole flow room for the WebKit reloads while retaining the 5 s budget for each control.
-const roundtripTimeout = 30_000;
+// The round trip loads the whole composer four times: the first open, the reload after an edit, the reload in the Undo
+// window, and Retry's reopening of the draft. Four loads of 6 s and 24 s for the rest of the flow need more than 48 s.
+// Each control keeps its 5 s.
+const roundtripTimeout = 60_000;
 const now = "2026-10-11T10:00:00.000Z";
 // Pin only Date: autosave, leases, request deadlines and animation frames retain their real timers.
 const pinDate = (page: Page) =>
@@ -232,11 +233,19 @@ afterAll(async () => {
   server?.stop(true);
 });
 
+// The resource tab shows the composer's frame once the composer says that it is ready. Loading and starting the whole
+// composer has the test's own limit, not the 5 s of a control (#6799).
+const composerReady = (page: Page) => page.locator('.assistant-resource-tab[data-state="ready"]').waitFor({ timeout: 0 });
+
 // Gustav opens a provider document first. Wait for that handoff separately from mounting the editor inside it.
 const openDraft = async (page: Page) => {
   await pinDate(page);
+  // As in a returning person's browser: without this cookie the composer's page says it is ready and then loads once more.
+  const timeZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  await page.context().addCookies([{ name: "cloud.timezone", value: timeZone, url: server.url.href }]);
   await page.goto(`${server.url.href}?resource=mail.draft&resourceId=Draft1`);
   await page.getByRole("button", { name: draft.subject }).click();
+  await composerReady(page);
   const frame = page.frameLocator(".assistant-resource-tab iframe");
   await frame.locator('[data-cloud-panel-page][data-panel-provider="mail"]').waitFor({ state: "attached" });
   return frame;
@@ -435,6 +444,7 @@ for (const width of [1440, 390, 320])
         await frame.getByRole("textbox", { name: "Subject", exact: true }).fill("Reviewed offer");
         await saved;
         await page.reload();
+        await composerReady(page);
         await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
         expect(await frame.getByRole("textbox", { name: "Subject", exact: true }).inputValue()).toBe("Reviewed offer");
         expect(await frame.locator(".mail-inline-draft[data-suggestion]").count()).toBe(0);
@@ -476,6 +486,7 @@ for (const width of [1440, 390, 320])
         expect(Math.abs(place.bottom)).toBeLessThan(1);
         // A reload in the Undo window returns to the same state: the page brings the server's deadline along.
         await page.reload();
+        await composerReady(page);
         await sent.getByText("The message goes out in 20 s.", { exact: true }).waitFor();
         expect(await sent.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
         expect(await frame.getByRole("button", { name: "Send", exact: true }).count()).toBe(0);
@@ -495,7 +506,8 @@ for (const width of [1440, 390, 320])
             path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-reopen-failed-light-${width}.png`,
           });
         await failed.getByRole("button", { name: "Retry", exact: true }).click();
-        await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
+        // Undo opens the draft's page again in the frame, which loads the whole composer: the test's limit, not 5 s.
+        await frame.getByRole("button", { name: "Send", exact: true }).waitFor({ timeout: 0 });
         await frame.getByRole("textbox", { name: "Message body", exact: true }).waitFor();
         expect(cancelled).toBe(true);
         expect(sends).toHaveLength(1);

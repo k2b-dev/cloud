@@ -189,6 +189,12 @@ export type Calendar = CalendarWindows & {
    * frame knows and sets this.
    */
   isHidden: () => boolean;
+  /**
+   * Whether the calendar has got another size already and hears of it later in the same frame. What the browser scrolls until
+   * then is its own doing, such as at the end of a picture that gets higher: WebKit says so before the size, and nobody has
+   * rolled. The frame knows and sets this.
+   */
+  isResizing: () => boolean;
   /** Grows whenever the calendar shows again after it was hidden: a view then finds its place anew. */
   readonly appeared: Accessor<number>;
   /** The frame says with it that the calendar shows again: what it would have told and asked for meanwhile follows now. */
@@ -237,6 +243,9 @@ export type Calendar = CalendarWindows & {
   /** The days in the picture. A list tells with `setListEnd` how far it reaches. */
   readonly visible: Accessor<DayRange>;
   setListEnd: (to: Day | undefined) => void;
+  /** Whether the list is scrolled away from its first day, which is today. */
+  readonly listAway: Accessor<boolean>;
+  setListAway: (away: boolean) => void;
   /** Whether the days in the picture are there. A day that is not claims nothing, such as that it is free. */
   readonly loading: Accessor<"loaded" | "loading" | "failed" | "unknown">;
   readonly loadingOf: (range: DayRange) => "loaded" | "loading" | "failed" | "unknown";
@@ -350,9 +359,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   const chosenDrawn = () => (chosen() === "list" && !draws("list") ? "month" : chosen());
   const step = createMemo(() => shownStep(chosenDrawn(), offered()));
   const view = createMemo(() => viewOf(step(), { phone: phone(), times: times() }));
-  const picture = createMemo(
-    () => `${view()}${view() === "hours" ? ` ${step()}` : ""}${phone() ? " phone" : ""}${weekStart() === 0 ? " sunday" : ""}`,
-  );
+  // A view that also draws a narrow calendar stands on when the width changes, with everything it has.
+  const picture = createMemo(() => `${view()}${view() === "hours" ? ` ${step()}` : ""}${weekStart() === 0 ? " sunday" : ""}`);
   const bandRoom = createMemo(() => {
     const { height, head } = sizeNow();
     return Math.max(1, height - head - (phone() ? PHONE_WEEKDAYS_HEIGHT : WEEKDAYS_HEIGHT));
@@ -401,6 +409,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   const [handle, setHandle] = createSignal<ViewHandle>();
   const [entrance, setEntrance] = createSignal<{ inwards: -1 | 0 | 1; at?: Point }>({ inwards: 0 });
   const [listEnd, setListEnd] = createSignal<Day>();
+  const [listAway, setListAway] = createSignal(false);
   const [carried, setCarried] = createSignal<{ id: string; as: "move" | "size" }>();
   const isCarried = createSelector(() => carried()?.id);
   const [moved, setMoved] = createSignal<string>();
@@ -684,6 +693,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     ...createRolls(clock),
     // The frame holds the element and sets this.
     isHidden: () => false,
+    isResizing: () => false,
     appeared,
     vanished,
     vanish: () => setVanished((count) => count + 1),
@@ -725,6 +735,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
       setListEnd(to);
       touch();
     },
+    listAway,
+    setListAway,
     loading: createMemo(() => loadingOf(visible())),
     loadingOf,
     isLoaded: (at) => stateOf()(at) === "loaded",

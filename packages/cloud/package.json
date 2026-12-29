@@ -58,6 +58,10 @@
       "browser": "./src/ai/chat/proposal-lazy.tsx",
       "default": "./src/ai/chat/proposal-eager.tsx"
     },
+    "#chat-map": {
+      "browser": "./src/ai/chat/map-lazy.tsx",
+      "default": "./src/ai/chat/map-eager.tsx"
+    },
     "#view-form": {
       "browser": "./src/blocks/form-lazy.tsx",
       "default": "./src/blocks/form-eager.tsx"

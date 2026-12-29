@@ -95,6 +95,8 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
     { equals: (a, b) => a[0] === b[0] && a[1] === b[1] },
   );
   const showsToday = (room: Calendar) => {
+    // Its days always begin today, whatever of them is on the screen.
+    if (room.view() === "list") return !calendar.listAway();
     const { from, to } = room.visible();
     return calendar.today() >= from && calendar.today() < to;
   };

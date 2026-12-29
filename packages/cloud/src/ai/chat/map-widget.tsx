@@ -1,153 +1,20 @@
-import { Link, swapPage } from "@k2b/ssr/nav";
 import type { MapDialogMenuItem, MapPlace, MapViewLine, MapViewMarker, MapViewOwnLocation } from "@k2b/ui";
 import { Button, ButtonLink, Checkbox, MapDialog, MapTile, NumberInput, Select, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { z } from "zod";
-import { requestSearchNavigation } from "../../browser/search-bridge";
+import type { z } from "zod";
 import type { GeoCategorySchema, GeoPlace, GeoPoint } from "../../contracts/geo";
 import type { GeoRouteOptions } from "../../contracts/geo-route";
 import { AddressAutocomplete } from "../../geo/AddressAutocomplete";
 import { CloudMap } from "../../geo/CloudMap";
-import {
-  type AiMap,
-  type AiMapCommand,
-  AiMapReferenceSchema,
-  AiMapSchema,
-  AiMapToolResultSchema,
-  aiMapDetailLink,
-  aiMapWebsite,
-} from "../map-contracts";
+import { type AiMap, type AiMapCommand, AiMapReferenceSchema, AiMapSchema, aiMapDetailLink, aiMapWebsite } from "../map-contracts";
 import { mapOpeningHours } from "../map-opening-hours";
-import type { AiTurnBlock } from "../protocol";
 import { mapMessages } from "./map-messages";
+import { mapAnchor, mapEvent, mapResponseSchema } from "./map-shared";
 
-type ToolBlock = Extract<AiTurnBlock, { kind: "tool" }>;
-const responseSchema = z.object({ map: AiMapSchema, canAdmin: z.boolean().optional() });
-const eventName = "cloud:assistant-map";
-export const mapAnchor = (id: string) => `assistant-map-${id}`;
 /** The chat's map tile has one height at every width, so the server's frame and every client render match. */
 const TILE_HEIGHT = 240;
 /** From this many stops the tile names their number instead of their order. */
 const ORDER_STOPS = 6;
-
-/** Native result at the shared chat result seam, including follow-up links. Never an HTML artifact. */
-export function AiMapToolBlock(props: { block: ToolBlock }) {
-  const parsed = createMemo(() => {
-    const result = AiMapToolResultSchema.safeParse(props.block.result);
-    return result.success ? result.data : null;
-  });
-  const locale = useLocale();
-  const t = () => mapMessages(locale());
-  const initialFull = AiMapSchema.safeParse(parsed()?.map);
-  const [loaded, setLoaded] = createSignal<AiMap | undefined>(initialFull.success ? initialFull.data : undefined);
-  createEffect(() => {
-    const result = parsed();
-    if (!result) return;
-    const full = AiMapSchema.safeParse(result.map);
-    if (full.success) setLoaded(full.data);
-    if (typeof window === "undefined") return;
-    window.dispatchEvent(new CustomEvent(eventName, { detail: result.map }));
-    if (full.success || !result.anchor) return;
-    const abort = new AbortController();
-    onCleanup(() => abort.abort());
-    void fetch(`/api/ai/conversations/${encodeURIComponent(result.map.conversationId)}/maps/${result.map.id}`, { signal: abort.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("MAP_LOAD_FAILED");
-        const value = responseSchema.parse(await response.json());
-        if (!abort.signal.aborted) setLoaded(value.map);
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) setLoadFailed(true);
-      });
-  });
-  const [loadFailed, setLoadFailed] = createSignal(false);
-  const lifetime = new AbortController();
-  onCleanup(() => lifetime.abort());
-  return (
-    <Show
-      when={parsed()}
-      fallback={
-        <p role="status" class="text-dimmed">
-          {props.block.status === "running" ? t().loading : t().failed}
-        </p>
-      }
-    >
-      {(result) => (
-        <Show
-          when={result().anchor}
-          fallback={
-            <Link
-              class="ai-map__jump"
-              href={`?conversation=${encodeURIComponent(result().map.conversationId)}${result().map.anchorSeq ? `&message=${result().map.anchorSeq}` : ""}#${mapAnchor(result().map.id)}`}
-              onNavigate={async ({ url, signal: navigation }) => {
-                const signal = AbortSignal.any([navigation, lifetime.signal]);
-                if (signal.aborted) return;
-                setLoadFailed(false);
-                const target = document.getElementById(mapAnchor(result().map.id));
-                if (target) {
-                  target.scrollIntoView({ block: "start", behavior: "instant" });
-                  (target.querySelector<HTMLElement>(".k2b-map-tile__open") ?? target).focus({ preventScroll: true });
-                } else {
-                  try {
-                    const response = await fetch(
-                      `/api/ai/conversations/${encodeURIComponent(result().map.conversationId)}/maps/${result().map.id}`,
-                      { signal },
-                    );
-                    if (!response.ok) throw new Error("MAP_LOAD_FAILED");
-                    const current = responseSchema.parse(await response.json()).map;
-                    if (signal.aborted) return;
-                    // The host can be full Assistant or its panel. Keep the link's SSR/browser path
-                    // when loading an older map instead of navigating the panel to the full app.
-                    const targetUrl = new URL(url);
-                    targetUrl.searchParams.set("conversation", current.conversationId);
-                    if (current.anchorSeq) targetUrl.searchParams.set("message", String(current.anchorSeq));
-                    targetUrl.hash = mapAnchor(current.id);
-                    const destination = targetUrl.href;
-                    const handled = await requestSearchNavigation({
-                      href: destination,
-                      ref: { type: "assistant.chat", id: current.conversationId },
-                    });
-                    if (signal.aborted) return;
-                    if (!handled) await swapPage(destination);
-                    else document.getElementById(mapAnchor(current.id))?.scrollIntoView({ block: "start" });
-                  } catch {
-                    if (!signal.aborted) setLoadFailed(true);
-                  }
-                }
-              }}
-            >
-              {t().jump}: {result().map.title}
-              <Show when={loadFailed()}>
-                <span role="alert"> · {t().failed}</span>
-              </Show>
-            </Link>
-          }
-        >
-          <Show
-            when={loaded()}
-            fallback={
-              <section
-                id={mapAnchor(result().map.id)}
-                class="ai-map ai-map__placeholder"
-                data-kind={result().map.kind}
-                aria-busy={!loadFailed()}
-              >
-                <p role="status">{loadFailed() ? t().failed : t().loading}</p>
-                <Show when={loadFailed()}>
-                  <Button size="sm" onClick={() => window.location.reload()}>
-                    {t().reload}
-                  </Button>
-                </Show>
-              </section>
-            }
-          >
-            {(value) => <AssistantMap initial={value()} loading={props.block.status === "running"} />}
-          </Show>
-        </Show>
-      )}
-    </Show>
-  );
-}
 
 /**
  * The chat shows a map as a still tile. Its dialog is the small map app: the list of places or stops, the selected
@@ -200,13 +67,13 @@ export function AssistantMap(props: { initial: AiMap; loading?: boolean }) {
   });
   const publish = (value: AiMap) => {
     update(value);
-    window.dispatchEvent(new CustomEvent(eventName, { detail: value }));
+    window.dispatchEvent(new CustomEvent(mapEvent, { detail: value }));
   };
   const reload = async () => {
     try {
       const response = await fetch(url(), { signal: controller.signal });
       if (!response.ok) throw new Error(t().failed);
-      const result = responseSchema.parse(await response.json());
+      const result = mapResponseSchema.parse(await response.json());
       if (disposed) return;
       publish(result.map);
       setCanAdmin(result.canAdmin ?? false);
@@ -238,7 +105,7 @@ export function AssistantMap(props: { initial: AiMap; loading?: boolean }) {
       if (!busy()) void reload();
     };
     const connection = () => setOnline(navigator.onLine);
-    window.addEventListener(eventName, receive);
+    window.addEventListener(mapEvent, receive);
     window.addEventListener("focus", focus);
     window.addEventListener("online", connection);
     window.addEventListener("offline", connection);
@@ -246,7 +113,7 @@ export function AssistantMap(props: { initial: AiMap; loading?: boolean }) {
     onCleanup(() => {
       disposed = true;
       controller.abort();
-      window.removeEventListener(eventName, receive);
+      window.removeEventListener(mapEvent, receive);
       window.removeEventListener("focus", focus);
       window.removeEventListener("online", connection);
       window.removeEventListener("offline", connection);
@@ -268,7 +135,7 @@ export function AssistantMap(props: { initial: AiMap; loading?: boolean }) {
         throw new Error(t().conflict);
       }
       if (!response.ok) throw new Error(t().failed);
-      const result = responseSchema.parse(await response.json());
+      const result = mapResponseSchema.parse(await response.json());
       if (disposed) return;
       publish(result.map);
       if (result.map.issue || !result.map.picker) setMode("ready");

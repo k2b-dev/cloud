@@ -128,6 +128,21 @@ export const axeFaults = async (page: Page, low: string, faded?: string): Promis
   );
 };
 
+/** The same in the light and in the dark theme, where every target has to be large enough. */
+export const axeFaultsInBothThemes = async (page: Page): Promise<string[]> => {
+  const found: string[] = [];
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((name) => {
+      document.body.setAttribute("data-theme", name);
+      document.body.style.background = "var(--k2-surface)";
+    }, theme);
+    // Some parts fade to their new color, and axe would measure one in between.
+    await settled(page);
+    found.push(...(await axeFaults(page, ":not(*)")).map((fault) => `${theme} ${fault}`));
+  }
+  return found;
+};
+
 /**
  * Playwright reports every step of a wheel like a notch. Here 120 px are a notch and everything else is a trackpad, which
  * reports three times its way. The page also notes when each step came.
@@ -135,7 +150,8 @@ export const axeFaults = async (page: Page, low: string, faded?: string): Promis
 const likeTrackpad = () => {
   const steps: { time: number; way: number }[] = [];
   Reflect.set(window, "wheelSteps", steps);
-  window.addEventListener("wheel", ({ timeStamp, deltaX }) => steps.push({ time: timeStamp, way: deltaX }), {
+  const longer = ({ deltaX, deltaY }: WheelEvent) => (Math.abs(deltaY) > Math.abs(deltaX) ? deltaY : deltaX);
+  window.addEventListener("wheel", (event) => steps.push({ time: event.timeStamp, way: longer(event) }), {
     capture: true,
     passive: true,
   });
@@ -181,9 +197,14 @@ export const swing = (page: Page, across: number, down = 0, steps = 12): Promise
  * came since the last one as a single one. Returns the pages it has to turn.
  */
 export const swingWithHangs = (page: Page, target: string, peak: number, hangs: readonly number[]): Promise<number> =>
+  strongSwing(page, target, peak, hangs, "deltaX");
+/** The same swipe upwards or down. */
+export const swingDown = (page: Page, target: string, peak: number, hangs: readonly number[]): Promise<number> =>
+  strongSwing(page, target, peak, hangs, "deltaY");
+const strongSwing = (page: Page, target: string, peak: number, hangs: readonly number[], axis: "deltaX" | "deltaY"): Promise<number> =>
   pagesOf(page, () =>
     page.evaluate(
-      async ({ target, peak, hangs }) => {
+      async ({ target, peak, hangs, axis }) => {
         const element = document.querySelector(target)!;
         const box = element.getBoundingClientRect();
         const [clientX, clientY] = [box.left + box.width / 2, box.top + box.height / 2];
@@ -200,12 +221,15 @@ export const swingWithHangs = (page: Page, target: string, peak: number, hangs: 
           } else await new Promise((done) => setTimeout(done, start + 8 * (at + 1) - performance.now()));
           const come = Math.min(steps.length, Math.floor((performance.now() - start) / 8));
           if (come <= at) continue;
-          const deltaX = steps.slice(at, come).reduce((sum, step) => sum + step, 0);
-          element.dispatchEvent(new WheelEvent("wheel", { deltaX, clientX, clientY, bubbles: true, cancelable: true }));
+          const way = steps.slice(at, come).reduce((sum, step) => sum + step, 0);
+          const event = new WheelEvent("wheel", { [axis]: way, clientX, clientY, bubbles: true, cancelable: true });
+          // A browser says when the fingers took the last of these steps, not when the page got to hear of it.
+          Object.defineProperty(event, "timeStamp", { value: start + 8 * come });
+          element.dispatchEvent(event);
           at = come;
         }
       },
-      { target, peak, hangs },
+      { target, peak, hangs, axis },
     ),
   );
 
@@ -225,3 +249,25 @@ export const swingUnevenly = (page: Page, target: string, ways: readonly number[
       { target, ways, gaps },
     ),
   );
+
+/** One finger or two on the glass, given where they are at a share of their way from 0 to 1. Only Chromium lets a test send them. */
+export const fingers = async (page: Page) => {
+  const cdp = await page.context().newCDPSession(page);
+  return async (way: (share: number) => { x: number; y: number }[], ms: number, middle?: () => Promise<unknown>) => {
+    // Each touch says when it was meant to come: on a busy machine a quick swipe would arrive as a slow one.
+    const [begin, moves] = [Date.now(), Math.round(ms / 12)]; // real clock: the browser measures the speed of a touch by these time stamps
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: number) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : way(at / moves).map((point, id) => ({ id, ...point })),
+        ...(!middle && { timestamp: (begin + at * 12) / 1000 }),
+      });
+    await touch("touchStart", 0);
+    for (let at = 1; at <= moves; at++) {
+      await touch("touchMove", at);
+      if (at === Math.round(moves / 2)) await middle?.();
+      await page.waitForTimeout(12);
+    }
+    await touch("touchEnd", moves + 0.5);
+  };
+};
