@@ -41,6 +41,22 @@ const verifyPanelGeometry = async (page: Page, width: number) => {
   expect(box!.x >= 0 && box!.x + box!.width <= width).toBe(true);
   console.info("panel geometry", JSON.stringify({ viewport: width, ...box }));
 };
+// A draft saves itself two seconds after the last edit, and the first such save creates the chat. The tests that lose
+// the answer to a creation mean the saves the person asks for, so they stop the page's clock before anything is typed
+// and never let it run again: no draft saves itself unless the test moves the clock on. The stop is a fixed moment an
+// hour ahead of where the clock started, which no pause of a machine passes.
+const clockStart = Date.parse("2026-10-21T12:00:00Z");
+const installClock = (page: Page) => page.clock.install({ time: clockStart });
+/** Loses the answer to the creation that the person's "Save drafts" sends. Leaves the page's clock stopped. */
+const loseCreationOnSaveDrafts = async (page: Page, panel: ReturnType<Page["frameLocator"]>, draft: string) => {
+  await panel.locator('html[data-fixture-ready="true"]').waitFor();
+  await page.clock.pauseAt(clockStart + 3_600_000);
+  await panel.locator('textarea:not([aria-hidden="true"])').fill(draft);
+  fixture.assistant.loseCreate();
+  await page.locator("[data-cloud-panel-close]").click();
+  await panel.getByRole("button", { name: "Save drafts", exact: true }).click();
+  await panel.getByText("Conversation creation is unclear", { exact: true }).waitFor();
+};
 // The Assistant panel has no chat list. Back and Forward still switch its chat in place, through the same
 // opening path the full view uses; the tests drive that path for chats the panel has no visible control for.
 const switchPanelChat = async (page: Page, id: string) => {
@@ -1695,6 +1711,7 @@ for (const width of [1440, 390]) {
       releaseTarget = resolve;
     });
     try {
+      await installClock(page);
       await page.goto(fixture.url + "app/fixture");
       await page.locator('html[data-fixture-ready="true"]').waitFor();
       await page.locator("#open-chat").click();
@@ -1702,11 +1719,7 @@ for (const width of [1440, 390]) {
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       const composer = panel.locator('textarea:not([aria-hidden="true"])');
-      await composer.fill("Local draft A");
-      fixture.assistant.loseCreate();
-      await page.locator("[data-cloud-panel-close]").click();
-      await panel.getByRole("button", { name: "Save drafts", exact: true }).click();
-      await panel.getByText("Conversation creation is unclear", { exact: true }).waitFor();
+      await loseCreationOnSaveDrafts(page, panel, "Local draft A");
       const created = [...fixture.assistant.conversations.values()][0]!;
       // A desktop tab also restores the panel. Its writes must not satisfy the full-view save below.
       if (width === 1440) fixture.assistant.addConversation("Chat2C");
@@ -1751,6 +1764,8 @@ for (const width of [1440, 390]) {
         await extra.locator('textarea:not([aria-hidden="true"])').fill("Unrelated panel draft");
       }
       await other.locator('textarea:not([aria-hidden="true"])').fill("Other tab draft B");
+      // Both tabs save these drafts by themselves: move the stopped clock over their two seconds.
+      await other.clock.runFor(2_000);
       if (unrelatedSaved) {
         expect((await unrelatedSaved).ok()).toBe(true);
         // The unrelated acknowledgement arrived while the target write was still held.
@@ -2136,6 +2151,7 @@ for (const editDuringSave of [false, true]) {
       if (["POST", "PUT"].includes(request.method())) writes.push({ path: new URL(request.url()).pathname, body: request.postData() });
     });
     try {
+      await installClock(page);
       await page.goto(fixture.url + "app/fixture");
       await page.locator('html[data-fixture-ready="true"]').waitFor();
       await page.locator("#open-chat").click();
@@ -2143,11 +2159,7 @@ for (const editDuringSave of [false, true]) {
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       const composer = panel.locator('textarea:not([aria-hidden="true"])');
-      await composer.fill("Local creation draft A");
-      fixture.assistant.loseCreate();
-      await page.locator("[data-cloud-panel-close]").click();
-      await panel.getByRole("button", { name: "Save drafts", exact: true }).click();
-      await panel.getByText("Conversation creation is unclear", { exact: true }).waitFor();
+      await loseCreationOnSaveDrafts(page, panel, "Local creation draft A");
       const created = [...fixture.assistant.conversations.values()][0]!;
       await switchPanelChat(page, created.id);
       await page.waitForFunction(
@@ -2663,17 +2675,14 @@ test("Assistant offers a fresh creation after a definitive replay refusal withou
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   try {
+    await installClock(page);
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
     await page.locator("#open-chat").click();
     await page.locator('[data-cloud-panel-provider="assistant"]').click();
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     const composer = panel.locator('textarea:not([aria-hidden="true"])');
-    await composer.fill("Keep this draft after a deleted creation");
-    fixture.assistant.loseCreate();
-    await page.locator("[data-cloud-panel-close]").click();
-    await panel.getByRole("button", { name: "Save drafts", exact: true }).click();
-    await panel.getByText("Conversation creation is unclear", { exact: true }).waitFor();
+    await loseCreationOnSaveDrafts(page, panel, "Keep this draft after a deleted creation");
     fixture.assistant.denyCreate(404);
     await panel.getByRole("button", { name: "Retry creating conversation", exact: true }).click();
     await panel.getByText("Conversation could not be created", { exact: true }).waitFor();

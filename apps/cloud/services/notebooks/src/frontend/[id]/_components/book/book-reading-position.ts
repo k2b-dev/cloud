@@ -1,3 +1,4 @@
+import { pageMoves } from "@k2b/editor/markdown/lib/page-moves";
 import { BOOK_CONTENT_EVENT } from "./book-state";
 
 type Anchor = { element: Element; within: number; offset: number };
@@ -98,6 +99,89 @@ export const followBookReadingPosition = (article: HTMLElement, scroller: HTMLEl
     cancelAnimationFrame(frame);
     window.removeEventListener(BOOK_CONTENT_EVENT, onScroll);
     scroller.removeEventListener("scroll", onScroll);
+  };
+};
+
+/** What a block says, to know it again in a page drawn anew. */
+const says = (block: Element) => `${block.tagName} ${block.textContent}`;
+
+/**
+ * Where the block at `index` of `before` stands among the blocks of `now`: counted from the start as long as nothing
+ * changed before it, from the end as long as nothing changed after it. Between two changes it is the nearest block with
+ * the same words; one that has other words now, or is gone, follows the block that stood before it.
+ */
+const placeAmong = (before: readonly string[], index: number, now: readonly string[]): number => {
+  const shorter = Math.min(before.length, now.length);
+  let start = 0;
+  while (start < shorter && before[start] === now[start]) start++;
+  if (index < start) return index;
+  let end = 0;
+  while (end < shorter - start && before[before.length - 1 - end] === now[now.length - 1 - end]) end++;
+  if (before.length - index <= end) return now.length - (before.length - index);
+  for (let above = 0; index - above >= start; above++) {
+    const words = before[index - above];
+    const wanted = index - above;
+    let nearest: number | undefined;
+    for (let at = start; at < now.length - end; at++)
+      if (now[at] === words && (nearest === undefined || Math.abs(at - wanted) < Math.abs(nearest - wanted))) nearest = at;
+    if (nearest !== undefined) return Math.min(nearest + above, now.length - 1);
+  }
+  return Math.min(start, now.length - 1);
+};
+
+/** How long the diagrams and charts above the text may take to be drawn into a new page. */
+const SETTLING_MS = 3000;
+
+/**
+ * A live change replaces the article's blocks. Call this before it: the returned function, called right after it and
+ * before the next paint, finds the block at the top edge again and puts it where it stood. It stays there while the
+ * diagrams above it are drawn anew, until the person moves the page; the function returns the stop for that. Null while
+ * the head of the note stands at the top edge or the person moves the page: then nothing is moved.
+ */
+export const keepBookRow = (article: HTMLElement, scroller: HTMLElement): (() => () => void) | null => {
+  const moves = pageMoves(scroller);
+  const edge = () => scroller.getBoundingClientRect().top;
+  const anchor = readingAnchor(article, edge());
+  if (!anchor || anchor.element === article || anchor.element.closest(".nb-head") || moves.moving()) return null;
+  const path: { tag: string; top: number; blocks: string[]; index: number }[] = [];
+  for (let block = anchor.element; block !== article; block = block.parentElement!) {
+    const blocks = [...block.parentElement!.children];
+    path.unshift({
+      tag: block.tagName,
+      top: block.getBoundingClientRect().top - edge(),
+      blocks: blocks.map(says),
+      index: blocks.indexOf(block),
+    });
+  }
+  return () => {
+    let row: { element: Element; top: number } | undefined;
+    for (const { tag, top, blocks, index } of path) {
+      const now = [...(row?.element ?? article).children];
+      const element = now[placeAmong(blocks, index, now.map(says))];
+      if (!element) break;
+      row = { element, top };
+      // Something else stands there now: nothing inside it is the same.
+      if (element.tagName !== tag) break;
+    }
+    if (!row) return () => {};
+    const { element, top } = row;
+    const place = () => {
+      const moved = Math.round(element.getBoundingClientRect().top - edge() - top);
+      if (moved) scroller.scrollTop += moved;
+      moves.placed();
+    };
+    place();
+    const settling = new ResizeObserver(() => {
+      if (element.isConnected && moves.still()) place();
+      else stop();
+    });
+    const timer = setTimeout(() => stop(), SETTLING_MS);
+    const stop = () => {
+      clearTimeout(timer);
+      settling.disconnect();
+    };
+    settling.observe(article);
+    return stop;
   };
 };
 

@@ -127,6 +127,9 @@ const seed = () => {
   );
   return { lindenhof, lager, eltern };
 };
+/** The next answer to a save. A choice shows before the server has it, so ask for this before the press. */
+const saveAnswer = (page: Page) =>
+  page.waitForResponse((response) => response.url().endsWith("/notifications") && response.request().method() === "PUT");
 const section = (page: Page) => page.locator(".chat-notifications");
 const radio = (page: Page, name: string) => section(page).getByRole("radio", { name, exact: false });
 
@@ -162,7 +165,9 @@ describe("Chat notifications", () => {
         expect(Math.abs(middles.icon - middles.text)).toBeLessThanOrEqual(1);
         await shoot(page, `info-default-light-${name}`);
 
+        const saved = saveAnswer(page);
         await radio(page, "Nur Erwähnungen").click();
+        expect((await saved).status()).toBe(200);
         await page.waitForFunction(() => document.querySelector('[role="radio"][aria-checked="true"]')?.textContent?.startsWith("Nur"));
         expect(harness.notificationWrites.at(-1)).toEqual({ level: "mentions" });
 
@@ -209,7 +214,9 @@ describe("Chat notifications", () => {
       expect(await radio(page, "Alle Nachrichten").getAttribute("aria-checked")).toBe("true");
       expect(await offset()).toBe(before);
       await shoot(page, "info-error-light-desktop");
+      const saved = saveAnswer(page);
       await alert.getByRole("button", { name: "Erneut versuchen" }).click();
+      expect((await saved).status()).toBe(200);
       await alert.waitFor({ state: "detached" });
       expect(await radio(page, "Nur Erwähnungen").getAttribute("aria-checked")).toBe("true");
       expect(harness.notificationWrites).toEqual([{ level: "mentions" }, { level: "mentions" }]);

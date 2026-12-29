@@ -485,6 +485,31 @@ test("one gesture changes the view at most once, however far it goes on", () => 
   expect(outwards.opened).toEqual(["2weeks", "year"]);
 });
 
+test("a view that takes long to draw does not make two gestures of one, neither with fingers nor with notches", () => {
+  for (const { whole, factor, slow } of [
+    { whole: false, factor: 1.05, slow: 300 },
+    { whole: true, factor: 1.2, slow: 500 },
+  ]) {
+    const { zoom, clock, opened, holds } = zoomed("year");
+    const go = (steps: number) => {
+      for (let at = 0; at < steps; at++) {
+        zoom.by(factor, { x: 0, y: 0 }, whole);
+        clock.run(16);
+      }
+    };
+    while (opened.length === 0) go(1);
+    clock.hang(slow);
+    // The new picture stands, and the rest of the movement comes a moment later.
+    clock.run(60);
+    go(40);
+    expect([whole, opened, holds()]).toEqual([whole, ["month"], 1]);
+    clock.run(600);
+    expect(holds()).toBe(0);
+    go(whole ? 1 : 40);
+    expect(opened).toEqual(whole ? ["month", "4weeks"] : ["month", "week"]);
+  }
+});
+
 test("at the limit of the hours a pull past it on letting go opens the next step", () => {
   const { zoom, clock, opened, pinch, size } = zoomed("week");
   pinch(3);
@@ -631,7 +656,7 @@ test("a jump ends a roll of the trackpad: the rest of it is held back, and a new
 /**
  * Every jump ends whatever moves the calendar (`Calendar.begin`): a hand says how in `calendar.moves`, and a glide ends in
  * its view. This list names all that can set it in motion. What stands here for the first time has to end with a jump as
- * well, with a case in `hours-jumps.browser.test.ts` that shows it.
+ * well, with a case in `hours-jumps.browser.test.ts` or `year-list-phone-jumps.browser.test.ts` that shows it.
  */
 test("nothing new moves the calendar without a jump that ends it", async () => {
   const moves =
@@ -658,6 +683,10 @@ test("nothing new moves the calendar without a jump that ends it", async () => {
     "press.ts": ["pointermove"],
     "slider.tsx": ["calendar.moves", "onPointerMove"],
     "views/hours.tsx": ["calendar.moves", "calendar.moves", "pointermove"],
+    "views/list.tsx": ["calendar.moves", "createBrake", "createGlide"],
+    "views/phone.tsx": ["calendar.moves", "touchstart"],
     "views/weeks.tsx": ["calendar.moves", "touchstart"],
+    "views/year.tsx": ["calendar.moves"],
+    "year-pages.ts": ["createBrake", "createGlide", "createGlide", "createSwipe", "touchstart"],
   });
 });

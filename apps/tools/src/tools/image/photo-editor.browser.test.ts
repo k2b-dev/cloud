@@ -160,8 +160,9 @@ const turn = async (page: Page) => {
   await page.keyboard.press("2");
   await page.locator(".luma-dot").waitFor();
 };
-/** The area with the format, the size and the button that saves. */
+/** The area with the format, the size, the name and the button that exports, which has the same word. */
 const exporting = (page: Page) => page.locator(".luma-tabs").getByRole("button", { name: "Export", exact: true }).click();
+const exportButton = (page: Page) => page.locator(".luma-out").getByRole("button", { name: "Export", exact: true });
 const save = async (page: Page, press: () => Promise<void>) => {
   const download = page.waitForEvent("download");
   await press();
@@ -279,8 +280,9 @@ test("a saved file shows what the preview shows, for a turned JPEG, a transparen
       await open(page, file);
       await turn(page);
       await exporting(page);
-      const saved = await save(page, () => page.getByRole("button", { name: "Save", exact: true }).click());
+      const saved = await save(page, () => exportButton(page).click());
       expect(saved.name).toBe(name);
+      expect(await page.getByRole("button", { name: "Save", exact: true }).count()).toBe(0);
       const result = await compare(page, saved.bytes);
       expect([result.width, result.height], file.name).toEqual([width, height]);
       expect(result.difference, file.name).toBeLessThan(3);
@@ -438,14 +440,28 @@ test("the browser's Back asks first", async () => {
   });
 }, 90_000);
 
+test("a person chooses the name of the file, and the ending follows the format", async () => {
+  await visit({}, async ({ page }) => {
+    await open(page, jpeg);
+    await exporting(page);
+    const name = page.getByRole("textbox", { name: "File name" });
+    expect(await name.inputValue()).toBe("harbour");
+    await name.fill("Evening at the harbour");
+    await page.getByRole("combobox", { name: "Format" }).click();
+    await page.getByRole("option", { name: /^PNG/ }).click();
+    // WebKit on Linux gives the file "_" for a space.
+    expect((await save(page, () => exportButton(page).click())).name.replaceAll("_", " ")).toBe("Evening at the harbour.png");
+  });
+}, 90_000);
+
 test("a download that the browser refuses is never called saved, and can be made again", async () => {
   await visit({ acceptDownloads: false }, async ({ page }) => {
     await open(page, jpeg);
     await turn(page);
     await exporting(page);
-    for (const label of ["Save", "Download started"]) {
+    for (const label of ["Export", "Download started"]) {
       const download = page.waitForEvent("download");
-      await page.getByRole("button", { name: label, exact: true }).click();
+      await page.locator(".luma-out").getByRole("button", { name: label, exact: true }).click();
       expect(await (await download).failure(), label).not.toBeNull();
       await page.getByRole("button", { name: "Download started", exact: true }).waitFor();
       expect(await page.getByRole("button", { name: "Saved", exact: true }).count()).toBe(0);
@@ -466,7 +482,7 @@ test("a photo whose file could not be made stays unsaved, says so, and is asked 
       HTMLCanvasElement.prototype.toBlob = (callback) => callback(null);
     });
     await exporting(page);
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await exportButton(page).click();
     await page.getByText("Not saved.", { exact: true }).waitFor();
     await page.locator(".luma-dot").waitFor();
     expect(await page.getByRole("button", { name: "Download started", exact: true }).count()).toBe(0);
@@ -495,12 +511,12 @@ test("where the browser asks for the place, only a written file counts as saved"
     await open(page, jpeg);
     await turn(page);
     await exporting(page);
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await exportButton(page).click();
     await page.getByText("No file was chosen, so nothing was saved.").waitFor();
     await page.locator(".luma-dot").waitFor();
     expect(await page.getByRole("button", { name: "Saved", exact: true }).count()).toBe(0);
     await page.evaluate(() => Reflect.set(window, "choose", true));
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await exportButton(page).click();
     await page.getByRole("button", { name: "Saved", exact: true }).waitFor();
     expect(await page.locator(".luma-dot").count()).toBe(0);
     expect(await page.evaluate(() => Reflect.get(window, "written").length)).toBe(1);

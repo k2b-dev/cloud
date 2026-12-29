@@ -46,13 +46,7 @@ export function NotebookSettingsBody(props: NotebookSettingsProps & { close: () 
           group: t().notebook,
           label: t().viewBehavior,
           content: () => (
-            <FeaturesSection
-              settings={settings}
-              notebook={notebook()}
-              isAdmin={props.isAdmin}
-              onNotebookChange={setNotebook}
-              host={props.host}
-            />
+            <FeaturesSection settings={settings} notebook={notebook()} isAdmin={props.isAdmin} onNotebookChange={setNotebook} />
           ),
         },
         {
