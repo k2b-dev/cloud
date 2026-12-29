@@ -1134,7 +1134,10 @@ export const createFileWindow = (props: {
   const takeDevice = (files: readonly File[], ruledOut: readonly File[] = []) => {
     if (files.length === 0 && ruledOut.length === 0) return;
     // The window may close at any moment now, so a toast says it.
-    if (busy()) return void toast.error(t().notWhileAdding({ name: (files[0] ?? ruledOut[0]!).name }));
+    if (busy()) {
+      const { name } = files[0] ?? ruledOut[0]!;
+      return void toast.error(t().notWhileAdding({ name }), { title: t().notWhileAddingTitle });
+    }
     const { accept } = options;
     const good = accept ? files.filter((file) => checkMimeType(file, accept)) : [...files];
     const wrong = [...ruledOut, ...files.filter((file) => !good.includes(file))];

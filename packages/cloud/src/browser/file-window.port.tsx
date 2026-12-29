@@ -159,7 +159,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
   props.memory.onOther(() => {
     props.onOther();
     if (closed) return;
-    toast.error(t().personChanged);
+    toast.error(t().personChanged, { title: t().personChangedTitle });
     close([]);
   });
 
