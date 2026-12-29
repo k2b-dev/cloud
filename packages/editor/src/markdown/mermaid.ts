@@ -3,7 +3,7 @@ import type { EditorState, Extension, Range } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
 import { Decoration, type EditorView } from "@codemirror/view";
 import type { MermaidConfig } from "mermaid";
-import { createComponent, createSignal } from "solid-js";
+import { createComponent, createSignal, type Setter } from "solid-js";
 import { render } from "solid-js/web";
 import { type CursorZoneRange, type CursorZoneState, cursorZoneStateField } from "./_lib/cursor-zone-field";
 import {
@@ -18,15 +18,15 @@ import {
 } from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
 import { HtmlWidget } from "./_lib/html-widget";
-import { codeFenceLanguage } from "./lib/markdown-fences";
+import { closesCodeFence, codeFenceLanguage, type MarkdownCodeFence, openingCodeFence } from "./lib/markdown-fences";
 import { MermaidEditorPreview, type MermaidPreviewState } from "./mermaid-preview";
 import { renderMermaid } from "./mermaid-render";
 import { markdownMessages, pageLocale } from "./messages";
 
 const isDarkTheme = () => document.documentElement.classList.contains("dark");
 
-/** Cached SVGs carry theme colors, so a theme switch must not reuse them. */
-const svgCacheKey = (code: string) => `${isDarkTheme() ? "dark" : "light"}\n${code}`;
+/** Cached drawings carry theme colors, so a theme switch must not reuse them. */
+const drawingKey = (code: string) => `${isDarkTheme() ? "dark" : "light"}\n${code}`;
 
 export type MermaidOptions = {
   /** The host's rendering policy and theme colors. */
@@ -37,22 +37,34 @@ export type MermaidOptions = {
   locale?: string;
 };
 
-const svgCaches = new WeakMap<MermaidOptions["configuration"], Map<string, { svg: string; timestamp: number }>>();
-const SVG_CACHE_MAX = 50;
+/** What came of a diagram's source: its SVG, or Mermaid's message about a source it cannot draw. */
+type Drawing = Exclude<MermaidPreviewState, { kind: "loading" }>;
+type DrawingCache = Map<string, { drawing: Drawing; timestamp: number }>;
+const drawingCaches = new WeakMap<MermaidOptions["configuration"], DrawingCache>();
+const DRAWING_CACHE_MAX = 50;
+
+const drawingCacheOf = (configuration: MermaidOptions["configuration"]): DrawingCache => {
+  let cache = drawingCaches.get(configuration);
+  if (!cache) {
+    cache = new Map();
+    drawingCaches.set(configuration, cache);
+  }
+  return cache;
+};
 
 /** Single-pass min-by-timestamp over the cache. The previous
  *  `Array.from(...).sort()[0]` allocated + sorted the whole map
  *  on every overflow; this is O(n) with no allocation. */
-const evictOldestSvg = (globalSvgCache: Map<string, { svg: string; timestamp: number }>): void => {
+const evictOldestDrawing = (cache: DrawingCache): void => {
   let oldestKey: string | undefined;
   let oldestTs = Number.POSITIVE_INFINITY;
-  for (const [key, entry] of globalSvgCache) {
+  for (const [key, entry] of cache) {
     if (entry.timestamp < oldestTs) {
       oldestTs = entry.timestamp;
       oldestKey = key;
     }
   }
-  if (oldestKey !== undefined) globalSvgCache.delete(oldestKey);
+  if (oldestKey !== undefined) cache.delete(oldestKey);
 };
 
 interface MermaidBlockParams {
@@ -63,6 +75,62 @@ interface MermaidBlockParams {
 /** Mermaid is most of an editor's code: it loads with the first diagram that has to be drawn. */
 const loadMermaid = async () => (await import("mermaid")).default;
 
+const failure = (error: unknown): Drawing => ({ kind: "error", message: error instanceof Error ? error.message : String(error) });
+
+/**
+ * Draws one diagram in the page's current theme and keeps what came of it for every editor with the same configuration,
+ * also that it cannot be drawn. It rejects only where Mermaid itself does not load.
+ */
+const drawDiagram = async (code: string, { configuration }: Pick<MermaidOptions, "configuration">, id: string): Promise<Drawing> => {
+  const cache = drawingCacheOf(configuration);
+  const cacheKey = drawingKey(code);
+  const mermaid = await loadMermaid();
+  const drawing = await renderMermaid(mermaid, configuration({ dark: isDarkTheme() }), id, code).then(
+    ({ svg }): Drawing => ({ kind: "ready", svg }),
+    failure,
+  );
+  cache.set(cacheKey, { drawing, timestamp: Date.now() });
+  if (cache.size > DRAWING_CACHE_MAX) evictOldestDrawing(cache);
+  return drawing;
+};
+
+/** A range of source lines, both from 1 and included. */
+type LineRange = { from: number; to: number };
+
+/** The source of each closed diagram in `text` that touches `range`, as the editor reads it. */
+const diagramsIn = (text: string, range: LineRange): string[] => {
+  const codes: string[] = [];
+  const lines = text.split("\n");
+  let open: { fence: MarkdownCodeFence; at: number } | null = null;
+  for (const [at, line] of lines.entries()) {
+    if (!open) {
+      const fence = at < range.to && openingCodeFence(line);
+      if (fence) open = { fence, at };
+    } else if (closesCodeFence(line, open.fence)) {
+      if (at >= range.from - 1 && codeFenceLanguage(lines[open.at]!.trimStart()) === "mermaid")
+        codes.push(lines.slice(open.at + 1, at).join("\n"));
+      open = null;
+    }
+  }
+  return codes;
+};
+
+let drawnAhead = 0;
+
+/**
+ * Draws the diagrams of `text` before an editor shows it, so they stand there from its first frame; `range` names the
+ * lines that it shows first. For a diagram that cannot be drawn, the editor shows the error from its first frame.
+ */
+export const drawDiagramsAhead = async (
+  text: string,
+  options: Pick<MermaidOptions, "configuration">,
+  range: LineRange = { from: 1, to: Number.POSITIVE_INFINITY },
+): Promise<void> => {
+  const cache = drawingCacheOf(options.configuration);
+  const missing = new Set(diagramsIn(text, range).filter((code) => cache.get(drawingKey(code))?.drawing.kind !== "ready"));
+  await Promise.allSettled([...missing].map((code) => drawDiagram(code, options, `mermaid-ahead-${drawnAhead++}`)));
+};
+
 class MermaidWidget extends HtmlWidget {
   private code: string;
   private id: string;
@@ -72,7 +140,7 @@ class MermaidWidget extends HtmlWidget {
   constructor(
     { code, id }: MermaidBlockParams,
     private options: MermaidOptions,
-    private globalSvgCache: Map<string, { svg: string; timestamp: number }>,
+    private drawings: DrawingCache,
   ) {
     super();
     this.code = code;
@@ -94,12 +162,14 @@ class MermaidWidget extends HtmlWidget {
     const wrapper = container.lastElementChild as HTMLElement;
     wrapper.replaceChildren();
 
-    const cached = this.globalSvgCache.get(svgCacheKey(this.code));
+    const cached = this.drawings.get(drawingKey(this.code));
     // Cache hit: show the SVG straight away and skip mermaid.render. The key is
     // the theme plus `this.code`, so a re-render would produce the same SVG.
+    // An error shows straight away as well, and the diagram is tried again behind it:
+    // Mermaid loads the code of each kind of diagram on its own, and that may have failed.
     // Bump the timestamp so the LRU reflects "recently used".
     if (cached) cached.timestamp = Date.now();
-    const [state, setState] = createSignal<MermaidPreviewState>(cached ? { kind: "ready", svg: cached.svg } : { kind: "loading" });
+    const [state, setState] = createSignal<MermaidPreviewState>(cached?.drawing ?? { kind: "loading" });
     this.dispose = render(
       () =>
         createComponent(MermaidEditorPreview, {
@@ -112,8 +182,8 @@ class MermaidWidget extends HtmlWidget {
       wrapper,
     );
     // Only schedule the expensive mermaid.render (~50–200ms Dagre layout)
-    // when there is nothing cached to display.
-    if (!cached) this.debouncedRender(setState);
+    // when there is no SVG to display.
+    if (cached?.drawing.kind !== "ready") this.debouncedRender(setState);
   }
 
   /** Called by CM when the widget's DOM is being removed (user
@@ -131,7 +201,7 @@ class MermaidWidget extends HtmlWidget {
     this.dispose = undefined;
   }
 
-  private debouncedRender(setState: (state: MermaidPreviewState) => void) {
+  private debouncedRender(setState: Setter<MermaidPreviewState>) {
     if (this.renderTimer) clearTimeout(this.renderTimer);
 
     this.renderTimer = setTimeout(() => {
@@ -140,20 +210,11 @@ class MermaidWidget extends HtmlWidget {
     }, 500);
   }
 
-  private async renderDiagram(setState: (state: MermaidPreviewState) => void) {
-    try {
-      const cacheKey = svgCacheKey(this.code);
-      const renderId = `${this.id}-${Date.now()}`;
-      const { svg } = await renderMermaid(await loadMermaid(), this.options.configuration({ dark: isDarkTheme() }), renderId, this.code);
-
-      this.globalSvgCache.set(cacheKey, { svg, timestamp: Date.now() });
-
-      if (this.globalSvgCache.size > SVG_CACHE_MAX) evictOldestSvg(this.globalSvgCache);
-
-      if (this.dispose) setState({ kind: "ready", svg });
-    } catch (error) {
-      if (this.dispose) setState({ kind: "error", message: error instanceof Error ? error.message : String(error) });
-    }
+  private async renderDiagram(setState: Setter<MermaidPreviewState>) {
+    const drawing = await drawDiagram(this.code, this.options, `${this.id}-${Date.now()}`).catch(failure);
+    // The same error again leaves its details as the person opened them.
+    if (this.dispose)
+      setState((shown) => (shown.kind === "error" && drawing.kind === "error" && shown.message === drawing.message ? shown : drawing));
   }
 
   /** Exports need SVG text labels: HTML labels (foreignObject) taint a canvas and
@@ -174,12 +235,7 @@ class MermaidWidget extends HtmlWidget {
 }
 
 export const mermaidExtension = (options: MermaidOptions): Extension => {
-  let globalSvgCache = svgCaches.get(options.configuration);
-  if (!globalSvgCache) {
-    globalSvgCache = new Map();
-    svgCaches.set(options.configuration, globalSvgCache);
-  }
-  const cache = globalSvgCache;
+  const cache = drawingCacheOf(options.configuration);
   const decorate = (state: EditorState): CursorZoneState => {
     const decorations: Range<Decoration>[] = [];
     const atomicDecorations: Range<Decoration>[] = [];
