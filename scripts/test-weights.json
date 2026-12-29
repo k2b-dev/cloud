@@ -184,6 +184,8 @@
     "@k2b/cloud-app-core test/grids-receipts-layout.browser.test.ts": 3.9,
     "@k2b/cloud-app-dashboard src/frontend/dashboard-home.browser.test.ts": 42.2,
     "@k2b/cloud-app-dashboard src/frontend/page.shell.browser.test.ts": 24.5,
+    "@k2b/cloud-app-files src/frontend/Files.browser.test.ts": 208.5,
+    "@k2b/cloud-app-files src/frontend/Files.shell.browser.test.ts": 218.9,
     "@k2b/cloud-app-filesv2 src/frontend/DocumentView.browser.test.ts": 540.3,
     "@k2b/cloud-app-filesv2 src/frontend/FileLightbox.browser.test.ts": 30.3,
     "@k2b/cloud-app-filesv2 src/frontend/FileThumbnail.browser.test.ts": 3.2,

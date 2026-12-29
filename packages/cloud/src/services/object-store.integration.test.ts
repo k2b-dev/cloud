@@ -77,6 +77,25 @@ suite("platform object store against S3", () => {
       await expect(read(5, 6)).rejects.toThrow();
     });
 
+    test("stat and delete answer the same with a signal as without one", async () => {
+      inApp(`signal-${suffix}`);
+      const { signal } = new AbortController();
+      const [typed, untyped, missing] = [tracked("typed.txt"), tracked("untyped"), tracked("missing")];
+      await typed.write("typed", { type: "text/plain" });
+      await untyped.write("");
+      for (const file of [typed, untyped]) {
+        const [without, withSignal] = [await file.stat(), await file.stat({ signal })];
+        // Bun answers with a native object, whose values do not count as its own fields.
+        expect(withSignal).toEqual({ size: without.size, etag: without.etag, type: without.type, lastModified: without.lastModified });
+        await file.delete({ signal });
+        expect(await file.exists()).toBe(false);
+      }
+      // Deleting what is gone is not an error, asking for it is.
+      await missing.delete();
+      await missing.delete({ signal });
+      for (const options of [undefined, { signal }]) await expect(missing.stat(options)).rejects.toMatchObject({ code: "NoSuchKey" });
+    });
+
     test("isolates two apps, both visibility parts, metadata, copying, listing, and signed requests", async () => {
       inApp(appB);
       const victim = tracked("secret.txt");

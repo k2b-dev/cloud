@@ -1059,6 +1059,20 @@
 .k2-ui .k2-pane > .k2-scroll:where(:not(.k2-ws[data-k2-touch] *))::-webkit-scrollbar {
   display: none;
 }
+/* What comes and goes by itself under the column (`Pane below`): it takes its room from the end of the scroller. */
+.k2-ui .k2-pane > .k2-slot[data-slot="below"] {
+  display: block;
+  flex: none;
+  border-top: var(--k2-hairline);
+}
+.k2-ui .k2-pane > .k2-slot[data-slot="below"] > .k2-bar:last-child {
+  border-bottom: 0;
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-pane > .k2-slot[data-slot="below"] {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
 /* A pane's foot (`Pane foot`): the buttons that end its form, the main one last, as in a dialog's foot (its height). On
    a wide screen a bar at the end of the content, its buttons at the end of the form's one column (600 px, as its
    fields), so the main action stands under the last field and not across the pane; as the column's last part it draws
@@ -3127,6 +3141,13 @@
   margin-left: auto;
   font-size: 14px;
 }
+/* the "…" of a media tile ends its quiet line, which keeps its height */
+.k2-ui .k2-tile-line > .k2-btn {
+  margin: -8px -6px -8px auto;
+}
+.k2-ui .k2-tile-line > .k2-icon + .k2-btn {
+  margin-left: 0;
+}
 .k2-ui .k2-tile[data-open] :is(a, button):not(.k2-row-open) {
   position: relative;
   z-index: 1;
@@ -4871,7 +4892,7 @@
 .k2-ui .k2-table[data-marks]:not([data-lines="2"]) > tbody > :where(tr:not([data-group])) > td {
   height: var(--k2-h-row-mark);
 }
-.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) > tbody > :where(tr:not([data-group])) > td {
+.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) > tbody > :where(tr:not([data-group])) > td:where(:not([data-row-menu])) {
   padding-top: calc((var(--k2-h-row-mark) - 20px - 1px) / 2);
 }
 /* the mark keeps its 24 in a cell, and 32 in a table that shows pictures of its things, as a list does */
@@ -6603,6 +6624,19 @@
 }
 .k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) > .k2-row-marks {
   grid-area: marks;
+}
+/* A row whose marks hold its "…" shows it always, beside both lines, so the one of the table's own `menu` stays away. */
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) {
+  grid-template-areas: "lead l1 marks" "lead l2 marks";
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) > .k2-row-marks {
+  grid-area: marks;
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) > .k2-row-l2 {
+  grid-column-end: auto;
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) > .k2-row-end {
+  display: none;
 }
 /* a tap on a shortcut draws no box, as the pointer draws none in the table; the symbol alone stands there */
 .k2-ui .k2-table-phone .k2-row-end > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible):active,
@@ -10961,13 +10995,16 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  /* a space where the two parts meet belongs to the name: it stays */
+  white-space: pre;
 }
 .k2-ui .k2-ends-start {
   flex: 0 1000 auto;
 }
+/* it gives nothing away while the start has room left: a share of a pixel already costs its last letter */
 .k2-ui .k2-ends-end {
-  flex: 0 1 auto;
+  flex: none;
+  max-width: 100%;
 }
 .k2-ui .k2-input-value[data-placeholder] {
   color: var(--k2-subtle);
@@ -15315,6 +15352,25 @@
   /* and words beside a head's actions (`Text wideOnly`) */
   .k2-ui .k2-text[data-wide-only] {
     display: none;
+  }
+}
+
+/* the counterpart: a menu that only the phone has, such as the order of a list without column heads there */
+.k2-ui .k2-btn[data-phone-only] {
+  display: none;
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-btn[data-phone-only] {
+    display: inline-flex;
+  }
+}
+/* A thing that opens: its own sign turns, in a row, a tile and the sidebar, so the person sees what they wait for. */
+.k2-ui :is(.k2-mk, .k2-ni) > .k2-icon[data-name="loader-2"] {
+  animation: k2-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui :is(.k2-mk, .k2-ni) > .k2-icon[data-name="loader-2"] {
+    animation: none;
   }
 }
 

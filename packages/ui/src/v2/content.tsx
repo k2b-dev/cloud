@@ -1670,6 +1670,15 @@ export type OpenTarget =
   | { href: string; onNavigate?: OnNavigate; onOpen?: () => void }
   | { href?: undefined; onNavigate?: undefined; onOpen: () => void };
 
+/** What a `ref` of a `Table` can do. */
+export type TableHandle = RowsHandle & {
+  /**
+   * Puts the focus on the loaded row with this `rowKey` and leaves the list where it stands, also when the row is far
+   * outside the rows drawn: for a page that comes back to a place and its focus. Returns whether the row was found.
+   */
+  focus: (rowKey: string) => boolean;
+};
+
 type TableBase<T> = {
   /** A unique history key for the table’s own scroller. Use a different Pane.scrollKey for its surrounding column. */
   scrollKey?: string;
@@ -1706,8 +1715,8 @@ type TableBase<T> = {
    * (`"avatar"` for rows that start with a person), a time, an action. Plain text lines by default.
    */
   loadingShape?: Pick<LoadingProps, "lead" | "time" | "action" | "end" | "marks">;
-  /** Reveals a row by its `rowKey` from the app, such as a shortcut that moves to the next row (`RowsHandle`). */
-  ref?: RowsHandle | ((handle: RowsHandle) => void);
+  /** Reveals or focuses a row by its `rowKey` from the app, such as a shortcut that moves to the next row (`TableHandle`). */
+  ref?: RowsHandle | ((handle: TableHandle) => void);
   /** A name for the table, for assistive technology. */
   label?: string;
   /**
@@ -2901,19 +2910,38 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // stays takes it.
   // A reveal while a windowed table is hidden (behind an open entry on the phone) waits until a form of it shows, and
   // then takes the focus only if it has not gone elsewhere: to a control in view.
-  let whenShown: string | undefined;
+  let whenShown: { rowKey: string; deed: "reveal" | "focus" } | undefined;
   const shown = () => windowed.ready() || phoneWindow.ready();
   createEffect(() => {
     if (!shown() || whenShown === undefined) return;
-    const rowKey = whenShown;
+    const { rowKey, deed } = whenShown;
     whenShown = undefined;
     const now = document.activeElement;
-    if (!now || now === document.body || now.getClientRects().length === 0) handle.reveal(rowKey);
+    if (!now || now === document.body || now.getClientRects().length === 0) handle[deed](rowKey);
   });
-  const handle: RowsHandle = {
+  /** The place of a loaded row in the form that shows; the places first: they bring the items of rows that came in this same update. */
+  const indexNow = (rowKey: string, phone: boolean) => {
+    const positions = phone ? phonePositions() : itemPositions();
+    const item = lastItems.get(rowKey);
+    return item && positions.get(item);
+  };
+  const handle: TableHandle = {
+    focus: (rowKey) => {
+      if (isServer || !rowsByKey().has(rowKey)) return false;
+      whenShown = virtualized() && !shown() ? { rowKey, deed: "focus" } : undefined;
+      if (whenShown) return true;
+      focusSoon(() => {
+        const phone = phoneForm();
+        if (rowNow(rowKey, phone)?.isConnected) return focusRowNow(rowKey, phone, false);
+        const index = indexNow(rowKey, phone);
+        if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).draw(index);
+        return false;
+      });
+      return true;
+    },
     reveal: (rowKey) => {
       if (isServer || !rowsByKey().has(rowKey)) return false;
-      whenShown = virtualized() && !shown() ? rowKey : undefined;
+      whenShown = virtualized() && !shown() ? { rowKey, deed: "reveal" } : undefined;
       if (whenShown) {
         windowed.prepareReveal();
         phoneWindow.prepareReveal();
@@ -2924,10 +2952,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         const phone = phoneForm();
         const row = rowNow(rowKey, phone);
         if (!row?.isConnected) {
-          // the places first: they bring the items of rows that came in this same update
-          const positions = phone ? phonePositions() : itemPositions();
-          const item = lastItems.get(rowKey);
-          const index = item && positions.get(item);
+          const index = indexNow(rowKey, phone);
           if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).scrollToIndex(index);
           return false;
         }
@@ -3470,7 +3495,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // the table stands in, which outlives the table when it turns into its empty state; that state then takes the focus.
   let frame: HTMLDivElement | undefined;
   let emptied: HTMLElement | undefined;
-  type RowMark = { phone: boolean; order: TableItem<T>[]; index: number };
+  type RowMark = { phone: boolean; order: TableItem<T>[]; index: number; list: string | undefined };
   onMount(() => {
     const scope = (frame ?? emptied)?.parentElement;
     if (!scope) return;
@@ -3492,9 +3517,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             if (!virtualized()) return undefined;
             const phone = row.tagName !== "TR";
             const index = Number(row.dataset.virtualIndex);
-            return Number.isInteger(index) ? { phone, order: phone ? phoneItems() : items(), index } : undefined;
+            return Number.isInteger(index)
+              ? { phone, order: phone ? phoneItems() : items(), index, list: virtual()?.restoreKey }
+              : undefined;
           },
-          neighbour: ({ phone, order, index }) => {
+          neighbour: ({ phone, order, index, list }) => {
             const current = phone ? phoneItems() : items();
             const now = new Map<unknown, number>();
             current.forEach((item, at) => {
@@ -3519,7 +3546,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               }
             };
             const same = Math.min(index, current.length - 1);
-            const next = find(index + 1, 1) ?? find(index - 1, -1) ?? near(same, 1) ?? near(same, -1);
+            const kept = find(index + 1, 1) ?? find(index - 1, -1);
+            // Another list took the place of this one and goes to its own place: a row that is drawn takes the focus,
+            // and nothing scrolls for it.
+            if (kept === undefined && list !== virtual()?.restoreKey) return undefined;
+            const next = kept ?? near(same, 1) ?? near(same, -1);
             if (next === undefined) return null;
             (phone ? phoneWindow : windowed).scrollToIndex(next);
             return (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${next}"]`) ?? undefined;

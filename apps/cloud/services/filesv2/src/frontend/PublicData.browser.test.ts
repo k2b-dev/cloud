@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
-import type { Browser, Page } from "playwright";
+import type { Browser, Page, Request } from "playwright";
 import { createComponent } from "solid-js";
 import { Dynamic, renderToString } from "solid-js/web";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
@@ -711,13 +711,21 @@ test("two file downloads prepare their own leases concurrently", async () => {
   });
   try {
     const paths: string[] = [];
+    const leasePath = (request: Request) =>
+      new URL(request.url()).pathname === "/share/filesv2/s/test-token/api/download" ? request.postDataJSON().path : undefined;
+    page.on("request", (request) => {
+      const path = leasePath(request);
+      if (path) paths.push(path);
+    });
     await page.route("**/share/filesv2/s/test-token/api/download", async (route) => {
-      paths.push(route.request().postDataJSON().path);
       await pending;
       await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
     });
+    // A click returns before the page has sent its request. No answer is given until both are here.
+    const both = Promise.all(["Report.txt", "Invoice.txt"].map((path) => page.waitForRequest((request) => leasePath(request) === path)));
     await page.getByRole("button", { name: "Download Report.txt" }).click();
     await page.getByRole("button", { name: "Download Invoice.txt" }).click();
+    await both;
     expect(paths).toEqual(["Report.txt", "Invoice.txt"]);
     expect(await page.getByRole("button", { name: "Download Report.txt" }).getAttribute("aria-busy")).toBe("true");
     expect(await page.getByRole("button", { name: "Download Invoice.txt" }).getAttribute("aria-busy")).toBe("true");
@@ -743,12 +751,15 @@ test.each([1440, 390])(
         await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
       });
       const download = page.getByRole("button", { name: "Download Report.txt" });
+      const requested = page.waitForRequest("**/share/filesv2/s/test-token/api/download");
       await download.click();
+      await requested;
       await page.waitForFunction(
         () => document.querySelector('button[aria-label="Download Report.txt"]')?.getAttribute("aria-busy") === "true",
       );
       expect(await page.getByRole("button", { name: "Download all as ZIP" }).getAttribute("aria-busy")).toBeNull();
       await download.click({ force: true });
+      await settled(page);
       expect(calls).toBe(1);
       await shot(page, "download-busy", width);
       await gate.release();

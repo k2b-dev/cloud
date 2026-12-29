@@ -121,6 +121,23 @@ for (const [mode, width] of [
     );
   });
 
+for (const width of [1440, 390])
+  test(`virtual focus: table at ${width}: a row far outside the window takes the focus, and the list stays`, async () => {
+    await withPage(
+      { mode: "table", initial: 1000, total: 1000 },
+      async (page) => {
+        await page.evaluate(() => window.__virtual.reveal("row-500"));
+        await settled(page);
+        const before = await revealed(page);
+        expect(await page.evaluate(() => window.__virtual.focus("row-5000"))).toBe(false);
+        expect(await page.evaluate(() => window.__virtual.focus("row-3"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toEqual({ ...before, name: "Entry 3", inView: false });
+      },
+      width,
+    );
+  });
+
 // A reveal in the same batch as the change of the rows (a refetch lands and the app moves on in that update): the row
 // is drawn only after the call, and a new key is no item of the table until its places are read again.
 for (const [mode, width] of [
@@ -1558,6 +1575,8 @@ for (const mode of ["list", "table"] as const)
       await scroll(page, 900, table);
       await page.locator("body").click({ position: { x: 1, y: 1 } });
       expect(await places(page)).toEqual({ entries: 1500, "folder-2": 900 });
+      // The focus stands in a row that goes with its list: the row that takes it does not hold up the way back.
+      if (table) expect(await page.evaluate(() => window.__virtual.focus("row-1030"))).toBe(true);
       // back to the first folder: the list comes back to its place
       await page.evaluate(() => {
         window.__virtual.name("entries");
@@ -1567,8 +1586,10 @@ for (const mode of ["list", "table"] as const)
         (selector) => document.querySelector(selector)?.scrollTop === 1500,
         table ? ".k2-table-scroll" : ".k2-pane > .k2-scroll",
       );
+      await settled(page);
       expect(await top()).toBe(1500);
       expect((await places(page))["folder-2"]).toBe(900);
+      if (table) expect(await page.evaluate(() => document.activeElement?.closest("tr") !== null)).toBe(true);
     });
   });
 

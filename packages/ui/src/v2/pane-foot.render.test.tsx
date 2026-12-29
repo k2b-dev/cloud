@@ -155,3 +155,10 @@ test("the server marks a foot for the phone only, which may stand fixed like any
   // without it the foot has no such sign
   expect(renderToString(() => pane({ label: "Neuer Lieferant", foot: foot("Speichern") }))).not.toContain("data-phone-only");
 });
+
+test("the row `below` stands after the scroller, and parts that show nothing leave none", () => {
+  const html = (below: JSX.Element) => renderToString(() => pane({ label: "Dateien", children: "Zeilen", below }));
+  expect(html("Wird hochgeladen")).toMatch(/Zeilen[\s\S]*data-slot="below"[^>]*>\s*(?:<!--[^>]*-->)?Wird hochgeladen/);
+  expect(html([undefined, null, false])).not.toContain('data-slot="below"');
+  expect(html(undefined)).not.toContain('data-slot="below"');
+});

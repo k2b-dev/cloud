@@ -251,6 +251,10 @@ visible. The person can remove the application chip to search everywhere.
 On a public page a signed-out visitor has no search button in the bar, so
 the action appears first in the phone menu.
 
+When the sidebar has a search of its own entries (`Nav search`), pass the same
+object as `filter`. The phone menu then shows its field above the entries.
+Pass the groups as the search leaves them, as you do to `Nav`.
+
 When the page works inside one container that the person can switch, such as
 a base or a notebook, pass `switcher` as well: an accessor of the same
 `AppWorkspaceSidebarSwitcherProps` that

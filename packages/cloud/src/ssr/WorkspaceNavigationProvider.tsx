@@ -1,4 +1,5 @@
 import type { NavigationController, NavigationItem } from "@k2b/ui";
+import type { NavSearch } from "@k2b/ui/v2";
 import { isServer } from "solid-js/web";
 import { markShellContent } from "./shell-content-state";
 import { holdsCurrent, type PageMenu, provideWorkspaceNavigation } from "./workspace-navigation";
@@ -28,6 +29,8 @@ export default function WorkspaceNavigationProvider(props: {
   entries?: number;
   /** The page's menu "…", which the phone bar repeats beside its search (see `V2WorkspaceNavigation` `menu`). */
   menu?: () => PageMenu | undefined;
+  /** The search of the entries, which the phone menu shows above them (see `V2WorkspaceNavigation` `filter`). */
+  filter?: () => NavSearch | undefined;
 }) {
   let owner!: HTMLScriptElement;
   // The phone header shows the navigation's menu instead of the app title, and the page's menu beside its search.
@@ -35,7 +38,12 @@ export default function WorkspaceNavigationProvider(props: {
     markShellContent("workspaceNavigation");
     if (props.menu?.()) markShellContent("pageMenu");
   }
-  provideWorkspaceNavigation(props.navigation, { label: () => props.label, owner: () => owner, menu: () => props.menu?.() });
+  provideWorkspaceNavigation(props.navigation, {
+    label: () => props.label,
+    owner: () => owner,
+    menu: () => props.menu?.(),
+    filter: () => props.filter?.(),
+  });
   const snapshot = () => {
     const switcher = props.navigation.switcher?.();
     const menu = props.menu?.();
