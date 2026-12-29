@@ -237,16 +237,24 @@ suite("Who may do what with a storage", () => {
           if (expected === 404) expect(answer).toEqual(route.about === "entry" ? NO_ENTRY : NO_STORAGE);
         }
 
-        // Whoever may read a storage hears of its changes, and nobody else, also not when it is in Trash.
+        // Whoever may read a storage hears of its changes, and nobody else. Without access it is silent, and in Trash too.
         const { id: storage } = await createStorageOf(owner, level === "none" ? [] : [{ principal, permission: level }]);
-        const viewer = { ...(await identify(caller)).authority, id: caller.id };
-        const hears = async () => ({
-          one: (await filesLiveChannels.storage.authorize(storage, [viewer])).has(viewer.id),
-          all: (await filesLiveChannels.all.keys({}, viewer)).includes(storage),
-        });
-        expect(await hears()).toEqual({ one: level !== "none", all: level !== "none" });
+        const hears = async (who: Caller) => {
+          const viewer = { ...(await identify(who)).authority, id: who.id };
+          return {
+            one: (await filesLiveChannels.storage.authorize(storage, [viewer])).has(viewer.id),
+            all: (await filesLiveChannels.all.keys({}, viewer)).includes(storage),
+          };
+        };
+        expect(await hears(caller)).toEqual({ one: level !== "none", all: level !== "none" });
+        const others = await sql<{ id: string }[]>`
+          SELECT access_id AS id FROM files.storage_access
+          WHERE storage_id = ${storage}::uuid AND access_id <> ${await entryOf(storage, owner)}::uuid`;
+        for (const { id } of others) expect((await send(owner, "DELETE", `/storages/${storage}/access/${id}`)).status).toBe(200);
+        expect(await hears(caller)).toEqual({ one: false, all: false });
+        expect(await hears(owner)).toEqual({ one: true, all: true });
         expect((await send(owner, "DELETE", `/storages/${storage}`)).status).toBe(200);
-        expect(await hears()).toEqual({ one: false, all: false });
+        expect(await hears(owner)).toEqual({ one: false, all: false });
       });
     }
   }
