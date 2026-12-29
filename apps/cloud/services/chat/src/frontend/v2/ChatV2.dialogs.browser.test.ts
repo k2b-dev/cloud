@@ -420,6 +420,58 @@ for (const [width, height] of [
     }
   }, 60_000);
 
+// The chosen person used to move up in the list, and the second press of a double tap took the next one along.
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  test(`a double press in "Add people" adds only the person who was pressed, at ${width} px`, async () => {
+    const family = ["Ida Sommer", "Mina Sommer", "Nils Sommer", "Olga Sommer", "Paul Sommer"].map((name, index) => ({
+      id: `66666666-6666-4666-8666-${String(width * 10 + index).padStart(12, "0")}`,
+      name: `${name} ${width}`,
+    }));
+    for (const person of family) harness.addPerson(person);
+    const chat = harness.addChat({ members: [tobias, lena], name: `Double ${width}`, count: 2, end: harness.now() });
+    const { page, errors, close } = await load(`/app/chat/c/${chat}?panel=info`, width, height);
+    try {
+      const info = page.locator('[data-k2-part="Pane"][aria-label="Chat info"]');
+      await info.getByRole("button", { name: "Add people", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Add people" });
+      await dialog.locator('button[aria-haspopup="dialog"]', { hasText: "Add" }).click();
+      const options = page.getByRole("option");
+      await page.getByRole("searchbox", { name: "Search People", exact: true }).fill(`sommer ${width}`);
+      await page.waitForFunction(
+        ([count, word]) => {
+          const rows = [...document.querySelectorAll('[role="option"]')];
+          return rows.length === count && rows.every((row) => row.textContent?.includes(word as string));
+        },
+        [family.length, `Sommer ${width}`] as const,
+      );
+      await settled(page);
+      const chosen = () => dialog.locator(".k2-chip").evaluateAll((chips) => chips.map((chip) => chip.textContent?.trim()));
+      const place = async (index: number) => {
+        const box = (await options.nth(index).boundingBox())!;
+        return [box.x + box.width / 2, box.y + box.height / 2] as const;
+      };
+      const press = ([x, y]: readonly [number, number]) => (width === 390 ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+      const expected: string[] = [];
+      for (const [index, pause] of [0, 80, 150, 300].entries()) {
+        const at = await place(index + 1);
+        await press(at);
+        await page.waitForTimeout(pause);
+        await press(at);
+        // longer than a second press can belong to the first one
+        await page.waitForTimeout(560);
+        expected.push(family[index + 1]!.name);
+        expect({ pause, chosen: await chosen() }).toEqual({ pause, chosen: expected });
+      }
+      await shoot(page, `34-dialog-add-people-double-light-${width}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
 /** The dialog about the chat's notifications, opened from its row in the info. */
 const openNotifications = async (page: Page) => {
   const info = page.locator('[data-k2-part="Pane"][aria-label="Chat info"]');

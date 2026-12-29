@@ -20,7 +20,7 @@ import {
 // One field that searches while a person types, alone on a page or in a dialog (`#dialog`): `#part=` names it. The name of
 // each entry is its value too. `__chosen` holds what is chosen, `__ms` how long the next answers take. With `__hold` an
 // answer comes only when the test gives it from `__pressAnswers`, in any order and as often as it likes, also one that the
-// field no longer waits for.
+// field no longer waits for. Time stands still between two presses until the test moves `__clock`, however busy the machine is.
 
 export type Part = "select" | "closing" | "options" | "picker" | "lookup" | "one" | "tags" | "chips";
 declare global {
@@ -28,6 +28,7 @@ declare global {
     __k2Mounted?: boolean;
     __chosen: readonly string[];
     __ms: number;
+    __clock: number;
     __hold?: boolean;
     __pressAnswers: { query: string; give: () => void }[];
   }
@@ -37,6 +38,8 @@ const people = ["Ada", "Ben", "Clara", "Dario", "Edda", "Finn", "Greta", "Henri"
   ["Albers", "Brandt", "Conrad", "Ebert", "Falk"].map((family) => `${given} ${family}`),
 );
 window.__ms = 0;
+window.__clock = 10_000;
+performance.now = () => window.__clock;
 window.__pressAnswers = [];
 const load: LookupLoad = (query, { limit }) => {
   const found = people.filter((name) => name.toLowerCase().includes(query.toLowerCase())).slice(0, limit);

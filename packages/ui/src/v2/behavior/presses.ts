@@ -26,7 +26,8 @@ const NEAR_PX = 24;
 type Taken = {
   /** The list of the row; a chip has none. */
   list?: HTMLElement;
-  row: HTMLElement;
+  /** The row or the cross, until other rows stand in the list. */
+  row?: HTMLElement;
   /** Where the row stood when it was pressed, and where on it the press was. */
   box: DOMRect;
   x: number;
@@ -46,33 +47,37 @@ type Spot = { x: number; y: number };
 let mouse: Spot | undefined;
 /** The press that is under way means the row just taken. */
 let again = false;
+/** What the press under way was compared with, and whether a finger or a pen made it. */
+let compared: Taken | undefined;
+let finger = false;
 /** The lists on the page, and what a press on one of their rows does. */
 const lists = new Map<HTMLElement, (event: PointerEvent) => void>();
 
-const closest = (event: Event, selector: string) =>
-  (event.target instanceof Element && event.target.closest<HTMLElement>(selector)) || undefined;
+const closest = (target: EventTarget | null, selector: string) =>
+  (target instanceof Element && target.closest<HTMLElement>(selector)) || undefined;
 const inside = (box: DOMRect, x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
 const recent = (since: number, ms = AGAIN_MS) => performance.now() - since < ms;
 const listOf = (row: HTMLElement) => [...lists.keys()].find((list) => list.contains(row));
 
-const meansTaken = (event: PointerEvent) => {
-  const { clientX: x, clientY: y } = event;
+const meansTaken = ({ clientX: x, clientY: y }: MouseEvent) => {
+  // the place on the page: a list that `stay` moved back just now stands there again
+  const target = document.elementFromPoint(x, y);
   if (taken && recent(taken.since)) {
     const { list, row, box } = taken;
     // the row itself, where a list moved with it
-    if (closest(event, '[role="option"]') === row) return true;
+    if (row && closest(target, '[role="option"]') === row) return true;
     const open = !list || list.isConnected;
     if (open && inside(box, x, y)) return true;
     // Below a list that closed only the same spot counts: a person may go on at once with what stands there.
-    if ((event.pointerType !== "mouse" || !open) && Math.hypot(x - taken.x, y - taken.y) < NEAR_PX) return true;
+    if ((finger || !open) && Math.hypot(x - taken.x, y - taken.y) < NEAR_PX) return true;
   }
   if (!left || !recent(left.since) || !left.pane.isConnected || !inside(left.box, x, y)) return false;
-  if (!(event.target instanceof Node && left.pane.contains(event.target))) return true;
-  const row = closest(event, '[role="option"]');
+  if (!left.pane.contains(target)) return true;
+  const row = closest(target, '[role="option"]');
   const before = left.rows.find(({ box }) => inside(box, x, y));
   if (!row || !before || before.text === row.textContent || !recent(left.since, SEEN_MS)) return false;
   // a mouse that came to the row after the change was led there
-  return event.pointerType !== "mouse" || left.chosen || (!!left.under && inside(before.box, left.under.x, left.under.y));
+  return finger || left.chosen || (!!left.under && inside(before.box, left.under.x, left.under.y));
 };
 
 const swallow = (event: Event) => {
@@ -82,7 +87,7 @@ const swallow = (event: Event) => {
 
 /** The list scrolls by as much as it moved, so its rows stay where the person saw them. */
 const stay = () => {
-  if (!taken?.list || !taken.row.isConnected) return;
+  if (!taken?.list || !taken.row?.isConnected) return;
   const { list, row, box } = taken;
   const moved = row.getBoundingClientRect().top - box.top;
   if (Math.abs(moved) < 1) return;
@@ -130,10 +135,14 @@ const hear = (event: Event) => {
   }
   if (event instanceof PointerEvent && event.type === "pointerdown") {
     if (event.button) return;
+    finger = event.pointerType !== "mouse";
+    // the person saw the list before it moved
+    if (taken && recent(taken.since)) stay();
     // also for a press beside the rows: a browser may give the tap of a finger there to the nearest row
     again = meansTaken(event);
+    compared = taken;
     if (again) return swallow(event);
-    const row = closest(event, '[role="option"]');
+    const row = closest(event.target, '[role="option"]');
     const list = row && listOf(row);
     if (list) lists.get(list)?.(event);
     return;
@@ -145,9 +154,10 @@ const hear = (event: Event) => {
   }
   // The browser counts the clicks in one place, and 0 is one without a press (a screen reader, voice control): it
   // always counts. WebKit counts each tap of a finger as the first, so there the place and the time tell.
-  if (event.detail && (again || (taken && event.detail > 1))) return swallow(event);
+  // Of two taps without a pause the second can begin before the `click` of the first one: then it is compared here.
+  if (event.detail && (again || (taken && (event.detail > 1 || (taken !== compared && meansTaken(event)))))) return swallow(event);
   forget();
-  const row = closest(event, '[role="option"]:not([aria-disabled="true"]), .k2-chip-x');
+  const row = closest(event.target, '[role="option"]:not([aria-disabled="true"]), .k2-chip-x');
   const list = row && listOf(row);
   if (!row || !(list || row.matches(".k2-chip-x"))) return;
   taken = { list, row, box: row.getBoundingClientRect(), x: event.clientX, y: event.clientY, since: performance.now() };
@@ -246,7 +256,10 @@ export const watchRows = (): Rows => {
         text: row.textContent,
       }));
       left = { pane, box: pane.getBoundingClientRect(), rows, chosen, under: mouse, since };
-      if (taken && chosen) taken.since = since;
+      if (taken && chosen) {
+        taken.since = since;
+        taken.row = undefined;
+      }
       settle();
     },
   };
