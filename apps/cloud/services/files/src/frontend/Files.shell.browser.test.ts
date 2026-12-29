@@ -61,6 +61,35 @@ const scenes: Scene[] = [
       await tab.locator('[data-k2-part="Notice"]').first().waitFor();
     },
   },
+  {
+    name: "uploading",
+    files: usual,
+    path: `/app/files/${GARDEN}`,
+    async then(tab, files) {
+      files.before = ({ path }) => (path.endsWith("/files") ? locked().promise : undefined);
+      await tab.getByRole("button", { name: /^(Neu|New)$/ }).click();
+      const chooser = tab.waitForEvent("filechooser");
+      await tab.getByRole("menuitem", { name: /^(Hochladen|Upload)$/ }).click();
+      await tab.locator("dialog[open] .k2b-dropzone").waitFor();
+      await tab.keyboard.press("Enter");
+      await (await chooser).setFiles([{ name: "Saatplan 2027.pdf", mimeType: "application/pdf", buffer: Buffer.from("made up") }]);
+      await tab.locator('[data-slot="below"] .k2-bar').waitFor();
+    },
+  },
+  {
+    name: "storages-unread",
+    files(locale) {
+      const files = usual(locale);
+      files.before = ({ path }) => (path === "/storages" ? "offline" : undefined);
+      return files;
+    },
+    path: `/app/files/${GARDEN}`,
+    async then(tab, _files, width) {
+      if (width < 1024) await tab.locator(".layout-header-title-menu").click();
+      const unread = tab.getByText(/Die Ablagen konnten nicht geladen werden|The storages could not be loaded/);
+      await unread.filter({ visible: true }).waitFor();
+    },
+  },
 ];
 
 describe("Files in the Cloud shell", () => {

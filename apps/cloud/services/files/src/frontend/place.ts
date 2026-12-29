@@ -13,7 +13,10 @@ const readLook = (query: URLSearchParams): Omit<Place, "id"> => ({
   tiles: query.get("view") === "tiles",
 });
 
-/** The place an address names; `null` for My files of somebody who has none, and for an address of another page. */
+/** My files, as long as nobody knows its ID: the storages are unread, or the account has no files of its own. */
+export const NOWHERE = "none";
+
+/** The place an address names; `null` for an address of another page, and for My files without its ID. */
 export const readPlace = (url: URL, home: string | null): Place | null => {
   const [, id] = url.pathname.match(/^\/app\/files(?:\/([^/]+))?\/?$/) ?? [];
   if (!id && url.pathname.replace(/\/$/, "") !== FILES_PATH) return null;
@@ -28,7 +31,7 @@ export const placeHref = (place: Place, home: string | null): string => {
   if (place.direction !== "asc") query.set("direction", place.direction);
   if (place.tiles) query.set("view", "tiles");
   const text = query.toString();
-  return `${FILES_PATH}${place.id === home ? "" : `/${encodeURIComponent(place.id)}`}${text ? `?${text}` : ""}`;
+  return `${FILES_PATH}${place.id === home || place.id === NOWHERE ? "" : `/${encodeURIComponent(place.id)}`}${text ? `?${text}` : ""}`;
 };
 
 /** Names one list of rows: another look at the same rows (`tiles`) is no other list. */

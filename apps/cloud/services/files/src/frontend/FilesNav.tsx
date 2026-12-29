@@ -11,6 +11,8 @@ const SEARCH_FROM = 12;
 
 export type FilesNavProps = {
   storages: readonly Storage[];
+  /** Reads the storages again; `null` unless they could not be read. */
+  retry: (() => void) | null;
   timeZone: string;
   /** The storage on the screen, and the place that is on its way there. */
   current: string | null;
@@ -51,6 +53,7 @@ export const FilesNav = (props: FilesNavProps) => {
       ...(shared().length
         ? [{ label: t().storages, items: [...found.map(({ storage, label }) => item(storage, label, "folders")), ...none] }]
         : []),
+      ...(props.retry ? [{ label: t().storagesFailed, items: [{ label: t().retry, icon: "refresh", onClick: props.retry }] }] : []),
     ];
   });
   const search = () => (searchable() ? { label: t().findStorage, value: wanted(), onInput: setWanted } : undefined);

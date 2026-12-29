@@ -105,10 +105,14 @@ export const prepareShell = () =>
 
 const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ status: number; html: string }> => {
   const down = (await files.before({ method: "PAGE", path: url.pathname })) === "offline";
+  const unread = (await files.before({ method: "PAGE", path: "/storages" })) === "offline";
   const spies = [
     stubRailSnapshot(),
     spyOn(liveModule, "liveCursor").mockResolvedValue("1"),
-    spyOn(storagesService, "all").mockImplementation(async () => ({ ok: true, data: files.storages })),
+    spyOn(storagesService, "all").mockImplementation(async () => {
+      if (unread) throw new Error("unavailable");
+      return { ok: true, data: files.storages };
+    }),
     spyOn(entriesService, "view").mockImplementation(async (_caller, id, query) => {
       if (down) throw new Error("unavailable");
       const view = files.view(id, query);
@@ -128,13 +132,13 @@ const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ s
     server.get("/app/files", ...frontend);
     server.get("/app/files/:id", ...frontend);
     const response = await server.request(`${url.pathname}${url.search}`, { headers: { "Accept-Language": locale } });
-    const home = files.storages.find((storage) => storage.personal)?.id ?? null;
-    const place = readPlace(url, home);
+    const home = unread ? undefined : files.storages.find((storage) => storage.personal)?.id;
+    const place = readPlace(url, home ?? null);
     const props: FilesScreenProps = {
       place,
       view: place && !down ? files.view(place.id, { ...place, limit: 200 }) : null,
-      failed: down,
-      storages: files.storages,
+      failed: down || (unread && !place),
+      storages: unread ? null : files.storages,
       cursor: "1",
       now: NOW,
       timeZone: "Europe/Berlin",

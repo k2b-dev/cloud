@@ -23,20 +23,20 @@ import {
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { BlankFile, FolderItem, FolderView, Storage } from "../contracts";
 import { MAX_REQUEST_BYTES } from "../contracts";
 import { FilesLiveEventSchema } from "../live-events";
 import { createCalm } from "./calm";
 import { EntryList, type EntryListHandle } from "./EntryList";
 import { FilesNav } from "./FilesNav";
-import { focusMemory } from "./focus-memory";
-import { createFolderList, type Shown } from "./folder-list";
+import { createFolderList, type Shown, type Visit } from "./folder-list";
 import { listPlace } from "./list-place";
 import { useFilesMessages } from "./messages";
 import { NameDialog, type NameTask } from "./NameDialog";
 import { blankFiles, newMenu } from "./new-menu";
-import { chooseSort, contentHref, listKey, type Place, placeHref } from "./place";
+import { chooseSort, contentHref, NOWHERE, type Place, placeHref } from "./place";
+import { placeMemory } from "./place-memory";
 import { createBlankFile, createFolder, freeName, isGone, loadStorages, type Problem, readEntry, renameEntry } from "./requests";
 import { fileSize } from "./sizes";
 import { createUploads } from "./uploads";
@@ -57,16 +57,12 @@ export type FilesScreenProps = {
   timeZone: string;
 };
 
-/** A place that no request can find, for an account without files of its own. */
-const NOWHERE = "none";
-
 /** Storages, folders and files: the navigation, one folder with its path, and what can be done with what it holds. */
 export const FilesScreen = (props: FilesScreenProps) => {
   const locale = useLocale();
   const t = useFilesMessages();
   const toast = useToast();
   const start: Place = props.place ?? { id: NOWHERE, sort: "name", direction: "asc", tiles: false };
-  const home = props.storages?.find((storage) => storage.personal)?.id ?? null;
 
   // ── The storages ──
   const storages = query.create<string, Storage[]>({
@@ -74,6 +70,8 @@ export const FilesScreen = (props: FilesScreenProps) => {
     initial: props.storages ? { source: "all", data: props.storages } : undefined,
     load: (_source, { abortSignal }) => loadStorages(abortSignal),
   });
+  const home = createMemo(() => storages.data()?.find((storage) => storage.personal)?.id ?? null);
+  const readStorages = () => void storages.refresh().catch(() => {});
   live.create({
     url: "/api/files/live",
     channel: "all",
@@ -93,9 +91,16 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const [rows, setRows] = createSignal<EntryListHandle>();
   /** The entry that stands out: a file the address names, or one the person has just made. */
   const [marked, setMarked] = createSignal<string | null>(props.view?.fileId ?? null);
-  /** The row to bring into view and give the focus, as soon as it is loaded. */
-  let wantedRow: { id: string; made?: true; late?: boolean } | null = null;
-  const remember = (place: Place) => focusMemory.set(listKey(place), rows()?.focused() ?? null);
+  const markedNow = calm.hold(marked);
+  /**
+   * What shall get the focus as soon as it is there. The list moves for it only while the person has done nothing since
+   * they asked (`untouched`): what comes late is there and waits to be looked at.
+   */
+  let wish: { ids: readonly string[]; reveal: boolean; untouched: () => boolean; late?: true } | null = null;
+  const remember = ({ visit }: Visit) => {
+    const spot = rows()?.spot();
+    if (spot) placeMemory.set(visit, spot);
+  };
   const list = createFolderList({
     place: start,
     view: props.view,
@@ -114,7 +119,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
     level === undefined ? t().app : (level.name ?? (folder()?.storage.personal ? t().myFiles : (folder()?.storage.name ?? t().app)));
   const title = () => (folder() ? nameOf(here()) : shown() ? t().gone : t().app);
   const at = (id: string): Place => ({ ...list.place(), id });
-  const href = (id: string) => placeHref(at(id), home);
+  const href = (id: string) => placeHref(at(id), home());
   const go = (id: string) => list.go(at(id));
   const count = () => {
     const found = folder()?.count ?? 0;
@@ -131,66 +136,62 @@ export const FilesScreen = (props: FilesScreenProps) => {
   });
   const opening = () => (slow() && list.opening()?.id !== shown()?.place.id ? (list.opening()?.id ?? null) : null);
 
-  const settleRow = () => {
-    const wanted = wantedRow;
+  const grant = () => {
     const now = shown();
-    if (!wanted || !now) return;
-    if (now.items.some((item) => item.id === wanted.id)) {
-      wantedRow = null;
-      queueMicrotask(() => {
-        // What ends after a while takes no focus from where the person is by then, such as a field they type in.
-        if (wanted.late && document.activeElement && document.activeElement !== document.body) return;
-        rows()?.reveal(wanted.id);
-      });
-    } else if (now.complete && !wanted.made) wantedRow = null;
+    // What is shown may be older than the answer that made the wish, while a click may be on its way.
+    if (!wish || !now || list.behind()) return;
+    const asked = wish;
+    const id = asked.ids.find((each) => now.items.some((item) => item.id === each));
+    if (!id || (id !== asked.ids[0] && !now.complete)) {
+      if (now.complete) wish = null;
+      return;
+    }
+    wish = null;
+    queueMicrotask(() => {
+      if (document.querySelector("dialog[open]")) return;
+      if (asked.untouched()) return rows()?.focus(id, asked.reveal);
+      // The person has gone on. A focus that stands nowhere goes into the list they opened, and the list stays put.
+      if (!asked.late && (!document.activeElement || document.activeElement === document.body)) rows()?.focus(id, false);
+    });
   };
   createEffect(
-    on(shown, (now, before: Shown | null | undefined) => {
-      if (!now || !before) return now;
-      if (now.key !== before.key) {
+    on([shown, list.behind], ([now], previous) => {
+      const before = previous?.[0];
+      if (!now || !before || now === before) return grant();
+      if (now.place.visit !== before.place.visit) {
         const other = now.place.id !== before.place.id;
-        if (other) {
+        const spot = placeMemory.get(now.place.visit);
+        if (other) setMarked(now.folder?.fileId ?? null);
+        if (spot) wish = spot.focus.length ? { ids: spot.focus, reveal: false, untouched: list.untouched() } : null;
+        else if (other) {
+          // Out of a folder the focus stands on it, elsewhere on the first row.
           const left = before.folder?.path.at(-1)?.id;
-          setMarked(now.folder?.fileId ?? null);
-          const inside = now.folder?.path.some(({ id }) => id === left);
-          // Out of a folder the focus stands on it; elsewhere where it stood last, else on the first row.
-          const id =
-            now.folder?.fileId ??
-            (inside ? focusMemory.get(now.key) : now.items.some((item) => item.id === left) ? left : focusMemory.get(now.key)) ??
-            now.items[0]?.id;
-          wantedRow = id && !document.querySelector("dialog[open]") ? { id } : null;
-          if (now.folder) announce(`${title()}, ${count()}`);
+          const id = now.folder?.fileId ?? now.items.find((item) => item.id === left)?.id ?? now.items[0]?.id;
+          wish = id ? { ids: [id], reveal: true, untouched: list.untouched() } : null;
         }
+        if (other && now.folder) announce(`${title()}, ${count()}`);
         layout.update({ title: title(), breadcrumbs: [{ title: title() }] });
-      } else {
-        const focused = rows()?.focused();
-        // The focused row is gone: the focus goes to the one that stands in its place now.
-        if (focused && !now.items.some((item) => item.id === focused)) {
-          const from = before.items.findIndex((item) => item.id === focused);
-          const kept = new Set(now.items.map((item) => item.id));
-          const next =
-            before.items.slice(from + 1).find((item) => kept.has(item.id)) ??
-            before.items.slice(0, Math.max(from, 0)).findLast((item) => kept.has(item.id));
-          if (next) wantedRow = { id: next.id };
-        }
-        if (title() !== document.title) layout.update({ title: title(), breadcrumbs: [{ title: title() }] });
-      }
-      settleRow();
-      return now;
+      } else if (title() !== document.title) layout.update({ title: title(), breadcrumbs: [{ title: title() }] });
+      grant();
     }),
   );
   onMount(() => {
-    const navigated = performance.getEntriesByType("navigation")[0];
-    const again = navigated instanceof PerformanceNavigationTiming && navigated.type !== "navigate";
-    const id = marked() ?? (again && document.activeElement === document.body ? focusMemory.get(listKey(start)) : null);
-    if (id) wantedRow = { id };
-    settleRow();
+    const spot = placeMemory.get(list.place().visit);
+    const id = marked();
+    if (spot?.focus.length) wish = { ids: spot.focus, reveal: false, untouched: list.untouched() };
+    else if (id && !spot) wish = { ids: [id], reveal: true, untouched: list.untouched() };
+    grant();
     const leave = () => {
       const now = shown();
       if (now) remember(now.place);
     };
     window.addEventListener("pagehide", leave);
     onCleanup(() => window.removeEventListener("pagehide", leave));
+  });
+  // My files opens as soon as it is known which storage that is.
+  createEffect(() => {
+    const id = home();
+    if (id && list.place().id === NOWHERE) untrack(() => list.go(at(id), { replace: true }));
   });
 
   // ── What can be done ──
@@ -201,20 +202,23 @@ export const FilesScreen = (props: FilesScreenProps) => {
     if (isGone(problem.status)) void list.refresh();
   };
   const [task, setTask] = createSignal<NameTask | null>(null);
-  /** Runs what an answer to a deed changes on the screen, unless the person has gone on to another folder meanwhile. */
-  const showEntry = async (folderId: string, id: string, late = false) => {
+  /** Shows what a deed has made, unless the person has gone on to another folder meanwhile. */
+  const showEntry = async (folderId: string, id: string, untouched: () => boolean, late?: true) => {
     if (here()?.id !== folderId) return;
     setMarked(id);
-    const wanted = { id, made: true, late } as const;
-    wantedRow = wanted;
     await list.refresh();
-    settleRow();
-    // The list may still be held under the hand and show the new row a moment later. Otherwise the row is gone again.
-    if (wantedRow === wanted && !calm.busy()) wantedRow = null;
+    if (here()?.id !== folderId) return;
+    wish = { ids: [id], reveal: true, untouched, late };
+    grant();
   };
 
+  /** Files whose download was asked for and has not begun: a second press adds none. */
+  const saving = new Set<string>();
   const download = async (item: Pick<FolderItem, "id" | "name">) => {
+    if (saving.has(item.id)) return;
+    saving.add(item.id);
     const found = await readEntry(item.id);
+    saving.delete(item.id);
     if (!found.ok) {
       refreshed(found.problem);
       return void failedToast(reasonOf(found.problem), isGone(found.problem.status) ? undefined : () => void download(item));
@@ -236,21 +240,25 @@ export const FilesScreen = (props: FilesScreenProps) => {
       place: nameOf(here()),
       async run(name) {
         if (name === item.name) return { ok: true, data: null };
+        const untouched = calm.since();
         const result = await renameEntry(item.id, name);
         if (result.ok) {
           toast(t().renamed({ name: result.data.name ?? name }), { status: "ok" });
-          void showEntry(folderId, item.id);
+          void showEntry(folderId, item.id, untouched);
         } else refreshed(result.problem);
         return result;
       },
     });
   };
 
-  const uploads = createUploads(({ target, stored, failed }) => {
+  const uploads = createUploads(calm, ({ target, untouched, stored, failed }) => {
     const last = stored.at(-1);
     if (last) {
-      toast(stored.length === 1 ? t().uploaded({ name: last.name ?? "" }) : t().uploadedMany({ count: stored.length }), { status: "ok" });
-      void showEntry(target.id, last.id, true);
+      const said = stored.length === 1 ? t().uploaded({ name: last.name ?? "" }) : t().uploadedMany({ count: stored.length });
+      // The list stays where somebody has gone meanwhile, so the notice leads to the file.
+      const show = { label: t().show, onClick: () => void showEntry(target.id, last.id, calm.since()) };
+      toast(said, { status: "ok", ...(untouched() || here()?.id !== target.id ? {} : { action: show }) });
+      void showEntry(target.id, last.id, untouched, true);
     }
     for (const { job, problem } of failed) {
       if (problem !== "too large" && problem.code === "NAME_TAKEN") {
@@ -315,10 +323,14 @@ export const FilesScreen = (props: FilesScreenProps) => {
     const level = here();
     return level && writable() ? { id: level.id, name: nameOf(level) } : null;
   };
+  let choosing = false;
   const upload = async () => {
     const into = target();
-    if (!into) return;
-    const files = await chooseFiles({ multiple: true, maxBytes: MAX_REQUEST_BYTES });
+    if (!into || choosing) return;
+    choosing = true;
+    const files = await chooseFiles({ multiple: true, maxBytes: MAX_REQUEST_BYTES }).finally(() => {
+      choosing = false;
+    });
     if (files.length)
       uploads.add(
         into,
@@ -344,6 +356,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
       action: t().create,
       place: into.name,
       async run(name) {
+        const untouched = calm.since();
         const result = kind === "folder" ? await createFolder(into.id, name) : await createBlankFile(into.id, { name, type: kind });
         if (!result.ok) {
           refreshed(result.problem);
@@ -351,7 +364,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
         }
         toast(t().created({ name: result.data.name ?? name }), { status: "ok" });
         if (kind === "folder") go(result.data.id);
-        else void showEntry(into.id, result.data.id);
+        else void showEntry(into.id, result.data.id, untouched);
         return result;
       },
     });
@@ -381,6 +394,10 @@ export const FilesScreen = (props: FilesScreenProps) => {
       items: (["name", "changed", "size"] as const).map((value) => ({ value, label: t()[value] })),
     },
   ];
+  const switchView = () => {
+    remember(list.place());
+    list.go({ ...list.place(), tiles: !list.place().tiles }, { replace: true });
+  };
   const openUp = () => {
     const parent = above();
     if (parent) go(parent.id);
@@ -446,7 +463,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
             variant="ghost"
             icon={list.place().tiles ? "list" : "layout-grid"}
             label={list.place().tiles ? t().asList : t().asTiles}
-            onClick={() => list.go({ ...list.place(), tiles: !list.place().tiles }, { replace: true })}
+            onClick={() => switchView()}
           />
           <Menu variant="ghost" icon="dots" label={t().more} items={sortMenu()} />
           <Show
@@ -485,10 +502,23 @@ export const FilesScreen = (props: FilesScreenProps) => {
     );
   };
 
-  const notice = () => {
+  /** What could not be read, in its own words, and the way to read exactly that again. */
+  const failure = createMemo(() => {
     const failed = list.failed();
-    if (failed) return { text: t().openFailed, retry: failed.retry };
-    return list.stale() && shown() ? { text: t().stale, retry: () => void list.refresh() } : null;
+    if (failed) return { text: failed.target.id === shown()?.place.id ? t().sortFailed : t().openFailed, retry: failed.retry };
+    if (!shown()) return null;
+    if (list.stale()) return { text: t().stale, retry: () => void list.refresh() };
+    return list.cut() ? { text: t().cut, retry: list.loadRest } : null;
+  });
+  // Both come and go by themselves and change the height of the list, so they wait for the hand too.
+  const notice = calm.hold(failure);
+  const uploading = calm.hold(uploads.current);
+  /** My files is not known: the storages are unread, or the account has none of its own. */
+  const nowhere = () => list.place().id === NOWHERE;
+  const retryStart = () => (nowhere() ? readStorages() : void list.refresh());
+  const toHome = () => {
+    const id = home();
+    return id ? { label: t().toMyFiles, icon: "home", href: href(id), onNavigate: () => go(id) } : undefined;
   };
   const task1 = createMemo(() => task() ?? taken()[0] ?? null);
   const closeTask = () => (task() ? setTask(null) : setTaken((tasks) => tasks.slice(1)));
@@ -500,6 +530,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
         sidebar={
           <FilesNav
             storages={storages.data() ?? []}
+            retry={storages.error() ? readStorages : null}
             timeZone={props.timeZone}
             title={title()}
             current={folder()?.storage.id ?? null}
@@ -513,7 +544,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
           label={title()}
           scrollKey="files"
           head={<Show when={folder()}>{head()}</Show>}
-          status={
+          below={
             <>
               <Show when={notice()}>
                 {(found) => (
@@ -522,7 +553,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
                   </Notice>
                 )}
               </Show>
-              <Show when={uploads.current()}>
+              <Show when={uploading()}>
                 {(now) => (
                   <Bar
                     start={
@@ -544,8 +575,8 @@ export const FilesScreen = (props: FilesScreenProps) => {
           <Show
             when={shown()}
             fallback={
-              <Show when={list.unread()}>
-                <Failed fill illustration={<Illustration name="offline" />} text={t().loadFailed} onRetry={() => void list.refresh()} />
+              <Show when={nowhere() ? storages.error() : list.unread()}>
+                <Failed fill illustration={<Illustration name="offline" />} text={t().loadFailed} onRetry={retryStart} />
               </Show>
             }
           >
@@ -556,8 +587,8 @@ export const FilesScreen = (props: FilesScreenProps) => {
                   <Empty
                     fill
                     illustration={<Illustration name="search" />}
-                    text={props.place ? t().goneText : t().noHome}
-                    action={home ? { label: t().toMyFiles, icon: "home", href: href(home), onNavigate: () => go(home) } : undefined}
+                    text={now().place.id === NOWHERE ? t().noHome : t().goneText}
+                    action={toHome()}
                   />
                 }
               >
@@ -567,14 +598,16 @@ export const FilesScreen = (props: FilesScreenProps) => {
                     shown={now()}
                     tiles={list.place().tiles}
                     sort={list.place()}
-                    marked={marked()}
+                    marked={markedNow()}
+                    calm={calm}
+                    top={placeMemory.get(now().place.visit)?.top ?? null}
                     opening={opening()}
                     now={props.now}
                     timeZone={props.timeZone}
                     writable={writable()}
                     paging={list.paging}
                     href={href}
-                    sortHref={(sort) => placeHref(chooseSort(list.place(), sort), home)}
+                    sortHref={(sort) => placeHref(chooseSort(list.place(), sort), home())}
                     onSort={(sort) => list.go(chooseSort(list.place(), sort))}
                     onOpen={(item) => go(item.id)}
                     onDownload={(item) => void download(item)}

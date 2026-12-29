@@ -1,10 +1,17 @@
 import { type Accessor, createSignal, onCleanup } from "solid-js";
 import { type Entry, MAX_REQUEST_BYTES } from "../contracts";
+import type { Calm } from "./calm";
 import { type Problem, uploadFile } from "./requests";
 
 type Target = { id: string; name: string };
-type Job = { target: Target; file: File; name: string };
-export type UploadEnd = { target: Target; stored: Entry[]; failed: { job: Job; problem: Problem | "too large" }[] };
+type Job = { target: Target; file: File; name: string; untouched: () => boolean };
+/** `untouched` says whether the person has done nothing since they chose the last of these files. */
+export type UploadEnd = {
+  target: Target;
+  untouched: () => boolean;
+  stored: Entry[];
+  failed: { job: Job; problem: Problem | "too large" }[];
+};
 
 export type Uploads = {
   /** The file on its way, and which of how many it is. */
@@ -16,7 +23,7 @@ export type Uploads = {
 };
 
 /** Uploads one file after the other, each in one request. */
-export const createUploads = (onEnd: (end: UploadEnd) => void): Uploads => {
+export const createUploads = (calm: Calm, onEnd: (end: UploadEnd) => void): Uploads => {
   const [current, setCurrent] = createSignal<{ name: string; at: number; count: number } | null>(null);
   let waiting: Job[] = [];
   let count = 0;
@@ -29,7 +36,8 @@ export const createUploads = (onEnd: (end: UploadEnd) => void): Uploads => {
       const job = own.signal.aborted ? undefined : waiting.shift();
       if (!job) break;
       setCurrent({ name: job.name, at, count });
-      const end = ends.get(job.target.id) ?? { target: job.target, stored: [], failed: [] };
+      const end = ends.get(job.target.id) ?? { target: job.target, untouched: job.untouched, stored: [], failed: [] };
+      end.untouched = job.untouched;
       ends.set(job.target.id, end);
       if (job.file.size > MAX_REQUEST_BYTES) {
         end.failed.push({ job, problem: "too large" });
@@ -58,7 +66,8 @@ export const createUploads = (onEnd: (end: UploadEnd) => void): Uploads => {
   return {
     current,
     add(target, files) {
-      waiting.push(...files.map(({ file, name }) => ({ target, file, name: name ?? file.name })));
+      const untouched = calm.since({ aim: true });
+      waiting.push(...files.map(({ file, name }) => ({ target, file, name: name ?? file.name, untouched })));
       count += files.length;
       if (!controller) void run();
     },
