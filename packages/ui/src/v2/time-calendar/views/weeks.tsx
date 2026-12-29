@@ -54,7 +54,7 @@ const STOCK = 5;
 const KEEP = 16;
 /** What can wait takes this much of a frame, counted in entries that are drawn anew. */
 const WORK_A_FRAME = 32;
-/** The same while the view opens and fades in: its weeks are full after three frames then. */
+/** The same while the view opens and fades in: its weeks are full after four frames then. */
 const WORK_WHILE_OPENING = 2 * WORK_A_FRAME;
 /** A week without its entries is as much work as so many of them. */
 const BARE = 8;
@@ -231,8 +231,9 @@ const Weeks = (props: ViewProps) => {
           }
           wait(start);
         }
-        if (!opens && standing.size > count) work = WORK_A_FRAME;
         const most = opens ? WORK_WHILE_OPENING : WORK_A_FRAME;
+        // New weeks are enough for one frame.
+        if (standing.size > count) work = most;
         waiting.sort((a, b) => Number(isBegun(b)) - Number(isBegun(a)) || standing.get(a)!.height - standing.get(b)!.height || a - b);
         if (waiting.length === 0) opens = false;
         wait(first - 7);
@@ -261,7 +262,10 @@ const Weeks = (props: ViewProps) => {
           nextFrame ??= calendar.clock.frame(() => {
             nextFrame = undefined;
             work = 0;
-            if (!view.stretching) places.complete();
+            if (!view.stretching && !opens && !places.isComplete()) {
+              places.complete();
+              work = WORK_A_FRAME;
+            }
             if (left) fill();
           });
         }
@@ -274,6 +278,7 @@ const Weeks = (props: ViewProps) => {
         setShown({ from, weeks: view.weeks });
         if (gone || standing.size !== count || laid !== base) places.lay(base, standing.values());
         laid = base;
+        places.skip((week) => view.stretching && (week.start < first || week.start > last));
       });
     };
 
@@ -317,6 +322,7 @@ const Weeks = (props: ViewProps) => {
     );
     // Someone takes over in the middle of a glide: from here on it counts where they take it.
     const takeOver = () => {
+      places.complete();
       if (band?.take()) calendar.take();
     };
     const unwatch = calendar.moves(() => band?.brake());

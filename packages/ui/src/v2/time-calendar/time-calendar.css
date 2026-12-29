@@ -644,6 +644,10 @@
 .k2-ui .k2-tcal-band[data-free] > .k2-tcal-slot[data-empty] {
   display: none;
 }
+/* The weeks beside the picture while the rows stretch. One with the focus stays, because it would lose it. */
+.k2-ui .k2-tcal-slot[data-far]:not(:focus-within) {
+  content-visibility: hidden;
+}
 .k2-ui .k2-tcal-week {
   position: relative;
   isolation: isolate;

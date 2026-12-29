@@ -128,51 +128,53 @@ for (const [name, steps] of [
   }, 60_000);
 }
 
-test("a click counts while a full week changes its look, for every entry that shows then", async () => {
-  await pages.open(scene(3000, { manual: true }), WIDE, async (page) => {
-    await page.evaluate(measure);
-    await page.evaluate(() => window.bandWork.frames(60));
-    const wrong: unknown[] = [];
-    let tried = 0;
-    for (const factor of [2.6, 1 / 2.6, 2.6, 1 / 2.6]) {
-      for (let step = 0; step < 30; step++) {
-        const [now] = await page.evaluate((factor) => window.bandWork.pinch(factor ** (1 / 30), 1), factor);
-        // Two gestures in each direction: one for the days with their new look, one for those with the old one.
-        const look = factor > 1 === tried % 4 < 2 ? "line" : "flat";
-        const week = now!.mixed[0];
-        if (!week) continue;
-        const spot = await page.evaluate(
-          ({ week, look }) => {
-            for (const entry of document.querySelectorAll<HTMLElement>(`[data-week="${week}"] .k2-tcal-entry[data-look="${look}"]`)) {
-              const { left, top, width, height } = entry.getBoundingClientRect();
-              const at = { x: left + width / 2, y: top + height / 2 };
-              if (document.elementFromPoint(at.x, at.y)?.closest(".k2-tcal-entry") === entry) return { ...at, id: entry.dataset.entry! };
-            }
-          },
-          { week, look },
-        );
-        if (!spot) continue;
-        tried++;
-        await page.mouse.move(spot.x, spot.y);
-        await page.mouse.down();
-        await page.evaluate(() => window.bandWork.frames(4));
-        await page.mouse.up();
-        await page.evaluate(() => window.bandWork.frames(1));
-        const title = await page
-          .locator(".k2-tcal-window")
-          .innerText()
-          .catch(() => "nothing opened");
-        if (!title.includes(`Termin ${spot.id.slice(1)}`)) wrong.push({ factor, step, week, look, spot, title });
-        await page.keyboard.press("Escape");
-        await page.evaluate(() => window.bandWork.frames(30));
-        break;
+for (const size of [WIDE, { width: 1000, height: 800 }]) {
+  test(`a click counts while a full week changes its look, on a page ${size.width} px wide`, async () => {
+    await pages.open(scene(3000, { manual: true }), size, async (page) => {
+      await page.evaluate(measure);
+      await page.evaluate(() => window.bandWork.frames(60));
+      const wrong: unknown[] = [];
+      let tried = 0;
+      for (const factor of [2.6, 1 / 2.6, 2.6, 1 / 2.6]) {
+        for (let step = 0; step < 30; step++) {
+          const [now] = await page.evaluate((factor) => window.bandWork.pinch(factor ** (1 / 30), 1), factor);
+          // Two gestures in each direction: one for the days with their new look, one for those with the old one.
+          const look = factor > 1 === tried % 4 < 2 ? "line" : "flat";
+          const week = now!.mixed[0];
+          if (!week) continue;
+          const spot = await page.evaluate(
+            ({ week, look }) => {
+              for (const entry of document.querySelectorAll<HTMLElement>(`[data-week="${week}"] .k2-tcal-entry[data-look="${look}"]`)) {
+                const { left, top, width, height } = entry.getBoundingClientRect();
+                const at = { x: left + width / 2, y: top + height / 2 };
+                if (document.elementFromPoint(at.x, at.y)?.closest(".k2-tcal-entry") === entry) return { ...at, id: entry.dataset.entry! };
+              }
+            },
+            { week, look },
+          );
+          if (!spot) continue;
+          tried++;
+          await page.mouse.move(spot.x, spot.y);
+          await page.mouse.down();
+          await page.evaluate(() => window.bandWork.frames(4));
+          await page.mouse.up();
+          await page.evaluate(() => window.bandWork.frames(1));
+          const title = await page
+            .locator(".k2-tcal-window")
+            .innerText()
+            .catch(() => "nothing opened");
+          if (!title.includes(`Termin ${spot.id.slice(1)}`)) wrong.push({ factor, step, week, look, spot, title });
+          await page.keyboard.press("Escape");
+          await page.evaluate(() => window.bandWork.frames(30));
+          break;
+        }
+        await page.evaluate(() => window.bandWork.frames(90));
       }
-      await page.evaluate(() => window.bandWork.frames(90));
-    }
-    expect(wrong).toEqual([]);
-    expect(tried).toBeGreaterThan(2);
-  });
-}, 60_000);
+      expect(wrong).toEqual([]);
+      expect(tried).toBeGreaterThan(2);
+    });
+  }, 60_000);
+}
 
 test("the month opens from the year in small frames, and its empty places come only when it stands", async () => {
   for (const count of [300, 3000]) {
@@ -185,10 +187,11 @@ test("the month opens from the year in small frames, and its empty places come o
       const opens = frames.findIndex(({ rowHeight }) => rowHeight > 0);
       expect(opens).toBeGreaterThan(0);
       const after = frames.slice(opens);
-      expect({ count, empty: after[0]!.empty }).toEqual({ count, empty: 0 });
-      // The bare month with its days and numbers, and the first entries.
-      expect(after[0]!.brought).toBeLessThanOrEqual(420);
-      expect(most(after.slice(1))).toBeLessThanOrEqual(260);
+      // First the bare month, then its entries in parts, and at last all the empty places in a frame of their own.
+      expect(most(after)).toBeLessThanOrEqual(280);
+      const empty = after.flatMap((frame, at) => (frame.empty > 0 ? [{ at, brought: frame.brought }] : []));
+      expect(empty.map(({ brought }) => brought)).toEqual([0]);
+      expect(empty[0]!.at).toBeGreaterThan(1);
       expect(await page.locator(".k2-tcal-slot").count()).toBe(521);
       // Every day shows all it has room for, a few frames later.
       const entries = await page.locator(".k2-tcal-week .k2-tcal-entry").count();
@@ -213,6 +216,36 @@ test("a week stands alone in its place, so the browser lays out nothing else whe
       expect(contain).toEqual(["size layout style"]);
     });
   }
+}, 30_000);
+
+test("the browser skips the weeks beside the picture while the rows stretch, but not the one with the focus", async () => {
+  await pages.open(scene(3000, { manual: true }), WIDE, async (page) => {
+    await page.evaluate(measure);
+    const { wrong, skipped, focused, afterwards } = await page.evaluate(() => {
+      const skips = (slot: Element) => getComputedStyle(slot).contentVisibility === "hidden";
+      const slots = () => [...document.querySelectorAll<HTMLElement>(".k2-tcal-slot:not([data-empty])")];
+      window.bandWork.frames(60);
+      document.querySelector<HTMLElement>('[data-day="2027-03-10"]')!.focus();
+      const wrong: unknown[] = [];
+      let skipped = 0;
+      for (let step = 0; step < 30; step++) {
+        window.bandWork.pinch(2.6 ** (1 / 30), 1);
+        const box = document.querySelector(".k2-tcal-band")!.getBoundingClientRect();
+        for (const slot of slots()) {
+          const { top, bottom } = slot.getBoundingClientRect();
+          const shows = bottom > box.top + 1 && top < box.bottom - 1;
+          if (skips(slot)) skipped++;
+          if (skips(slot) && (shows || slot.contains(document.activeElement))) wrong.push({ step, top, bottom });
+        }
+      }
+      const focused = (document.activeElement as HTMLElement).dataset.day;
+      window.bandWork.frames(70);
+      return { wrong, skipped, focused, afterwards: slots().filter(skips).length };
+    });
+    expect(wrong).toEqual([]);
+    expect(skipped).toBeGreaterThan(100);
+    expect({ focused, afterwards }).toEqual({ focused: "2027-03-10", afterwards: 0 });
+  });
 }, 30_000);
 
 /** Runs in the page: waits until nothing has moved for a while, and says where the first week stands. */
@@ -253,6 +286,20 @@ const openMonth = (page: Page, frames: number, over = "2027-06-16") =>
     },
     { frames, over },
   );
+
+test("the month that opens out of the year is the one under the pointer", async () => {
+  for (const [over, title] of [
+    ["2027-04-14", "April 2027"],
+    ["2027-06-16", "Juni 2027"],
+    ["2027-11-17", "November 2027"],
+  ] as const) {
+    await pages.open(scene(3000, { step: "year" }), WIDE, async (page) => {
+      await openMonth(page, 0, over);
+      expect(await page.evaluate(rested)).toMatchObject({ step: "month", off: 0 });
+      expect(await page.locator(".k2-tcal-heading h2").innerText()).toBe(title);
+    });
+  }
+}, 30_000);
 
 test("the wheel and Today rest on a week right after the month has opened out of the year", async () => {
   // From April the band glides to today, and from June it jumps there.

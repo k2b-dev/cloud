@@ -115,6 +115,13 @@ export const createPlaces = <T extends object | number>(options: PlacesOptions<T
       complete = true;
       make(() => true);
     },
+    /** Whatever is far from the picture keeps its place, but the browser neither lays it out nor paints it. */
+    skip(isFar: (content: T) => boolean) {
+      for (const place of drawn) {
+        const content = untrack(place.content);
+        place.element.toggleAttribute("data-far", content !== undefined && isFar(content));
+      }
+    },
     /** Puts everything into its place. `next` is the number of the first one. */
     lay(next: number, contents: Iterable<T>) {
       const by = base === undefined ? 0 : (next - base) / options.apart;
