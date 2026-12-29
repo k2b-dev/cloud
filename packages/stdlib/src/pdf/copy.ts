@@ -504,7 +504,8 @@ export class Copier {
   /** Lets a jump into an attached file find that file in the result. False when the result does not have it. */
   private findsFile(action: PDFDict): boolean {
     const target = this.source.dict(action.get(T));
-    if (action.has(F) || !target || this.source.get(target.get(name("R"))) !== name("C")) return true;
+    const isOutside = this.joining ? hasFile(this.source, action) : action.has(F);
+    if (isOutside || !target || this.source.get(target.get(name("R"))) !== name("C")) return true;
     if (this.replaced.has(target)) return true;
     const key = this.source.get(target.get(N));
     if (isText(key)) {

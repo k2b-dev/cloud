@@ -17,7 +17,7 @@ import { associatedFiles, pageOfTag, streamsOf } from "./files";
 import { strange } from "./forms";
 import type { LeaveOut } from "./leave-out";
 import { Parted, upwards } from "./parted";
-import { ByName, hidesBytes, isText, name, type Pace, partsOf, perSource, Refusal, type Source, type SourcePage } from "./source";
+import { ByName, isText, name, type Pace, partsOf, perSource, Refusal, type Source, type SourcePage } from "./source";
 
 /** The parts of a document that lie beside its pages. Each function writes its part of the result. */
 
@@ -695,7 +695,6 @@ export const nameFiles = async (copier: Copier, pace: Pace) => {
     const unique = used.add(text);
     const renamed = unique !== text;
     const own = renamed ? PDFHexString.fromText(unique) : key;
-    if (renamed && hidesBytes(key)) copier.lostEntries.add("Names.EmbeddedFiles");
     keys.add(key, { key: own, renamed });
     source.grow(own.asString().length);
     copier.attached.push({ key: own, value });

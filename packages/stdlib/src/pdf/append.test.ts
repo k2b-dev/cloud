@@ -16,6 +16,7 @@ import {
 } from "../../test/pdf/joinable";
 import { drawPoppler, hasPoppler } from "../../test/pdf/poppler";
 import { readPdfjs } from "../../test/pdf/readers";
+import { compareJoined } from "../../test/pdf/walk";
 import { type PdfAppendError, type PdfAppendedFile, type PdfAppendResult, pdf } from ".";
 
 // `append-collection.test.ts` runs `append` on every file of the collection.
@@ -528,7 +529,7 @@ describe("what stands in the catalog itself or beside a list", () => {
         expect([one, two, data(await pdf.append([info(one!), info(two!)])).notices]).toEqual([one, two, removed(1, "Trailer.Info")]);
     expect(data(await pdf.append([info("/Title (a) /Author (b)"), info("/Author <62> /Title (a)")])).notices).toEqual([]);
   });
-  test("a new name for a text with more than viewers show", async () => {
+  test("two names that look the same: a new one for the second, and nothing is lost", async () => {
     const draft = (key: string) => {
       const file = new Draft("key");
       const page = file.page();
@@ -541,9 +542,11 @@ describe("what stands in the catalog itself or beside a list", () => {
       ["<FEFF007800>", "<FEFF007842>"],
       ["<FEFFD800>", "<FEFFD801>"],
     ] as const) {
-      expect(data(await pdf.append([draft(seen), draft(hidden)])).notices).toEqual(removed(1, "Names.EmbeddedFiles", "Names.Dests"));
+      const both = [draft(seen), draft(hidden)];
+      const { bytes, notices } = data(await pdf.append(both));
+      expect({ notices, problems: await compareJoined(both, bytes, notices) }).toEqual({ notices: [], problems: [] });
+      expect((await readPdfjs(bytes)).attachments).toHaveLength(2);
     }
-    expect(data(await pdf.append([draft("(x)"), draft("<FEFF0078>")])).notices).toEqual([]);
   });
   test("the first file loses a part of an entry that a later one has as well", async () => {
     const both = (words: string) => pdf.append([small("one", { catalog: words }), small("two", { catalog: words })]);
@@ -560,6 +563,11 @@ describe("what stands in the catalog itself or beside a list", () => {
     const lost = (document: number) => [{ document, code: "links_removed" as const, count: 1 }];
     expect(data(await pdf.append([idle, video])).notices).toEqual(lost(0));
     expect(data(await pdf.append([video, idle])).notices).toEqual(lost(1));
+    // Two titles that look the same are not the same. This file could mean its own video or the one of the other file.
+    const alike = new Draft("alike");
+    const actions = ["<< /S /Movie /T <FEFF007842> >>"];
+    alike.page({ actions, annotations: ["<< /Type /Annot /Subtype /Movie /T <FEFF007800> /Rect [0 0 9 9] /Movie << /F (own.avi) >> >>"] });
+    expect(data(await pdf.append([alike.build(), video])).notices).toEqual(lost(0));
   });
   test("the first and the last page of a file stay its own", async () => {
     const named = samples["first-and-last-page"]!;

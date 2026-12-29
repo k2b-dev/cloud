@@ -11,7 +11,7 @@ import {
   type PDFString,
 } from "@cantoo/pdf-lib";
 import { arrayOf, nameTree, Unique } from "./parts";
-import { hidesBytes, isText, name, plainName, Refusal, textOf } from "./source";
+import { isText, name, plainName, Refusal, textOf } from "./source";
 
 /** What a file has to know about the files in front of it, so that their results fit together. */
 export type Joining = {
@@ -62,7 +62,7 @@ const TAKEN = new Set(["Type", "Pages", "PageLabels", "Outlines", "Names", "Dest
 const TREES = new Set([DESTS, FILES]);
 const CHAIN = new Set(["Type", "First", "Last", "Count"].map(name));
 
-type Place = { document: number; key: PDFName | PDFString | PDFHexString; value: PDFObject };
+type Place = { key: PDFName | PDFString | PDFHexString; value: PDFObject };
 type Layers = {
   document: number;
   listed: readonly PDFObject[];
@@ -135,9 +135,9 @@ export class Join {
     if (names instanceof PDFDict) {
       if (document === 0) this.names = names;
       for (const pair of this.pairs(names.get(FILES))) this.files.push(pair);
-      for (const [key, value] of this.pairs(names.get(DESTS))) this.places.push({ document, key, value });
+      for (const [key, value] of this.pairs(names.get(DESTS))) this.places.push({ key, value });
     }
-    if (old instanceof PDFDict) for (const [key, value] of old.entries()) this.places.push({ document, key, value });
+    if (old instanceof PDFDict) for (const [key, value] of old.entries()) this.places.push({ key, value });
     const associated = catalog.get(name("AF"));
     if (this.dict(associated)) this.associated.push(associated!);
     else for (const file of this.list(associated)) this.associated.push(file);
@@ -249,11 +249,10 @@ export class Join {
    */
   private writePlaces(): [PDFString | PDFHexString, PDFObject][] {
     const names = new Unique();
-    return this.places.map(({ document, key, value }) => {
+    return this.places.map(({ key, value }) => {
       const own = key instanceof PDFName ? PDFHexString.fromBytes(key.asBytes()) : key;
       const text = textOf(own);
       const unique = names.add(text);
-      if (unique !== text && hidesBytes(own)) this.lost(document, "Names.Dests");
       return [unique === text ? own : PDFHexString.fromText(unique), value];
     });
   }
