@@ -317,6 +317,49 @@ for (const width of WIDTHS)
     });
   }, 30_000);
 
+for (const width of WIDTHS)
+  for (const part of ["select", "picker"] as const)
+    test(`${part}, ${width} px: rows that come back when the text is emptied are taken at once`, async () => {
+      await withPage({ part, width }, async (page) => {
+        await enter(page, part);
+        await search(page, "ada conrad");
+        await page.evaluate(() => {
+          window.__hold = true;
+          window.__pressAnswers = [];
+        });
+        await ask(page, "");
+        await giveAll(page);
+        const next = (await names(page)).slice(0, 3);
+        expect(next).toEqual(["Ada Albers", "Ada Brandt", "Ada Conrad"]);
+        for (const name of next) await press(page, await middle(row(page, name)));
+        expect(await chosen(page)).toEqual(next);
+      });
+    }, 30_000);
+
+for (const width of WIDTHS)
+  test(`select, ${width} px: a button that the longer list covered counts as soon as a person can have seen it`, async () => {
+    await withPage({ part: "select", width, dialog: true }, async (page) => {
+      await enter(page, "select");
+      await page.evaluate(() => {
+        window.__hold = true;
+        document.addEventListener("click", (event) => {
+          if (event.target instanceof Element && event.target.closest("button")?.textContent === "Add") window.__chosen = ["Add"];
+        });
+      });
+      const at = await middle(page.getByRole("button", { name: "Add", exact: true }));
+      const covered = () => page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest("[data-k2-part='Select.list']"), at);
+      expect(await covered()).toBe(true);
+      await ask(page, "ben albers");
+      await giveAll(page);
+      expect(await covered()).toBe(false);
+      await press(page, at);
+      expect({ chosen: await chosen(page), rows: await names(page) }).toEqual({ chosen: [], rows: ["Ben Albers"] });
+      await wait(page, READ);
+      await press(page, at);
+      expect(await chosen(page)).toEqual(["Add"]);
+    });
+  }, 30_000);
+
 test("tags: a name typed again at once and taken with Enter stays chosen", async () => {
   await withPage({ part: "tags" }, async (page) => {
     await enter(page, "tags");

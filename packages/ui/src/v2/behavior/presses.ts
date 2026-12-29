@@ -23,6 +23,9 @@ const SEEN_MS = 200;
 /** How far beside its first tap the second one of a finger can land and still mean the same: less than a row is high. */
 const NEAR_PX = 24;
 
+/** The lists that lie on the page. */
+const POPUPS = ".k2-menu, .k2-picker";
+
 type Taken = {
   /** The list of the row; a chip has none. */
   list?: HTMLElement;
@@ -53,7 +56,7 @@ const closest = (target: EventTarget | null, selector: string) =>
   (target instanceof Element && target.closest<HTMLElement>(selector)) || undefined;
 const inside = (box: DOMRect, x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
 const recent = (since: number, ms = AGAIN_MS) => performance.now() - since < ms;
-const paneOf = (list: HTMLElement) => list.closest<HTMLElement>(".k2-menu, .k2-picker") ?? list;
+const paneOf = (list: HTMLElement) => list.closest<HTMLElement>(POPUPS) ?? list;
 const listOf = (row: HTMLElement) => [...lists.keys()].find((list) => list.contains(row));
 
 const meansTaken = ({ clientX: x, clientY: y }: MouseEvent) => {
@@ -69,13 +72,20 @@ const meansTaken = ({ clientX: x, clientY: y }: MouseEvent) => {
     if ((finger || !open) && Math.hypot(x - taken.x, y - taken.y) < NEAR_PX) return true;
   }
   if (!left || !recent(left.since) || !left.pane.isConnected || !inside(left.box, x, y)) return false;
-  if (!left.pane.contains(target)) return true;
+  // Only a list that lies on the page closes with a press beside it. A control that it covered counts as soon as a person
+  // can have seen it.
+  if (!left.pane.contains(target))
+    return left.pane.matches(POPUPS) && (!closest(target, "a[href], button, input, textarea, select") || recent(left.since, SEEN_MS));
   const row = closest(target, '[role="option"]');
   const before = left.rows.find(({ box }) => inside(box, x, y));
   if (!row || !before || before.text === row.textContent || !recent(left.since, SEEN_MS)) return false;
   // After typing, a row that is gone did not fit the text, so nobody meant it, nor one that moved to the chosen ones above
-  // the results. One that only moved among them may be meant.
-  return left.chosen || [...(row.parentElement?.children ?? [])].some((each) => each.textContent === before.text);
+  // the results. One that moved up among them, because the text left out others, may be meant. A row that moved down
+  // belongs to a text that the person took back.
+  if (left.chosen) return true;
+  let above = row.previousElementSibling;
+  while (above && above.textContent !== before.text) above = above.previousElementSibling;
+  return !!above;
 };
 
 const swallow = (event: Event) => {
@@ -92,7 +102,7 @@ const stay = () => {
   let pane: HTMLElement | null = row.parentElement;
   while (pane && !/auto|scroll/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
   // the list scrolls itself, or the popup around it does: never the page or a dialog
-  if (!pane || !(list.contains(pane) || pane.contains(list)) || !pane.closest(".k2-menu, .k2-picker")) return;
+  if (!pane || !(list.contains(pane) || pane.contains(list)) || !pane.closest(POPUPS)) return;
   const to = pane.scrollTop + moved;
   const missing = to + pane.clientHeight - pane.scrollHeight;
   if (missing > 0) {
