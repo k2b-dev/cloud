@@ -319,6 +319,31 @@ databaseSuite()("an account of a person with rights of its own has only keys wit
     expect(await isOwn(account)).toBe(true);
   });
 
+  /** One statement in which a new account gets the id that another account had until then. */
+  const takingOver = (id: string, adds: Step) =>
+    `WITH away AS (UPDATE auth.service_accounts SET id = '${crypto.randomUUID()}' WHERE id = '${id}' RETURNING '${id}'::uuid AS id) ${adds("away")}`;
+  test.each(Object.entries(adding))("%s does not stay when a new account takes over the id of its account", async (_name, add) => {
+    for (const adds of [newAccount, upserted]) {
+      const used = await personal();
+      await add(used, sql);
+      await expect(at("READ COMMITTED", takingOver(used, adds))).rejects.toMatchObject(refused);
+      for (const level of ["REPEATABLE READ", "SERIALIZABLE"])
+        await expect(at(level, takingOver(used, adds))).rejects.toMatchObject(olderView);
+      expect(await isOwn(used)).toBe(false);
+    }
+  });
+
+  test("an id can change and be taken over when nothing stands against it", async () => {
+    const used = await personal();
+    await addKey(used, "NULL");
+    await at("READ COMMITTED", takingOver(used, newAccount));
+    expect(await isOwn(used)).toBe(true);
+    for (const level of LEVELS) {
+      const account = await others["of the organization"]!();
+      await at(level, `UPDATE auth.service_accounts SET id = '${crypto.randomUUID()}' WHERE id = '${account}'`);
+    }
+  });
+
   test.each(Object.entries(others))("an account %s keeps its keys with and without scopes and its mandates", async (_name, create) => {
     const account = await create();
     const key = idOf(await addKey(account, "'{read}'"));
