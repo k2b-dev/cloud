@@ -41,17 +41,25 @@ export const clickBefore = async (page: Page, before: string, after: string) => 
   const { x, y } = await pointAt(page, before, after);
   await page.mouse.click(x, y);
 };
-/** Copies a text on another page and pastes it here, with the browser's own keys. */
-export const paste = async (page: Page, text: string) => {
-  const other = await page.context().browser()!.newPage();
-  try {
-    await other.setContent("<textarea></textarea>");
-    await other.locator("textarea").fill(text);
-    for (const key of ["a", "c"]) await other.keyboard.press(`ControlOrMeta+${key}`);
-  } finally {
-    await other.close();
-  }
-  await page.keyboard.press("ControlOrMeta+v");
+let clipboard: Promise<unknown> = Promise.resolve();
+/**
+ * Copies a text on another page and pastes it here, with the browser's own keys. One after the other: all pages of a
+ * browser share one clipboard, and a copy on one page empties a paste that another page is just reading.
+ */
+export const paste = (page: Page, text: string): Promise<void> => {
+  const pasted = clipboard.then(async () => {
+    const other = await page.context().browser()!.newPage();
+    try {
+      await other.setContent("<textarea></textarea>");
+      await other.locator("textarea").fill(text);
+      for (const key of ["a", "c"]) await other.keyboard.press(`ControlOrMeta+${key}`);
+    } finally {
+      await other.close();
+    }
+    await page.keyboard.press("ControlOrMeta+v");
+  });
+  clipboard = pasted.catch(() => {});
+  return pasted;
 };
 export const MOMENTS = ["the early view", "an editor that takes no input yet"] as const;
 export const NOTICE = ":::info\nIm Kasten steht etwas.\n:::";
