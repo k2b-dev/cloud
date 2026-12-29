@@ -21,6 +21,7 @@ type Person = Awaited<ReturnType<typeof person>>;
 
 const LEVELS = ["read", "write", "admin"] as const;
 const Board = z.object({ id: z.uuid(), title: z.string(), notice: z.string(), writtenBy: z.string() });
+const Made = z.object({ id: z.uuid() });
 const Account = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -49,7 +50,7 @@ suiteFor(
     return schema.parse(body);
   };
   const board = async (title: string) => {
-    const made = await answered(Board, await send(manager.session, "POST", "/api/notice-boards/boards", { title }), 201);
+    const made = await answered(Made, await send(manager.session, "POST", "/api/notice-boards/boards", { title }), 201);
     await share(made.id, editor, "write");
     return made;
   };

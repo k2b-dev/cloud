@@ -77,8 +77,9 @@ export const mountExample = (routes: Hono<AuthContext>) => {
 export type Person = { id: string; session: Credential; token: string };
 const people: string[] = [];
 export const person = async (name: string): Promise<Person> => {
-  const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
-    VALUES (${`notice-boards-${crypto.randomUUID()}`}, 'local', 'user', ${name}) RETURNING id`;
+  const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, given_name, sn)
+    VALUES (${`notice-boards-${crypto.randomUUID()}`}, 'local', 'user', ${name}, ${name.split(" ")[0] ?? name}, ${name.split(" ")[1] ?? name})
+    RETURNING id`;
   if (!row) throw new Error("The person is missing");
   people.push(row.id);
   const token = await createTestSession(row.id);

@@ -33,6 +33,7 @@ type Person = Awaited<ReturnType<typeof person>>;
 
 setDefaultTimeout(120_000);
 const film = process.env.CLOUD_SERVICE_ACCOUNT_SHOTS;
+const logo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="#0f766e"/></svg>';
 const type = (path: string) => (path.endsWith(".css") ? "text/css" : path.endsWith(".js") ? "text/javascript" : "font/woff2");
 
 suiteFor(
@@ -84,6 +85,7 @@ suiteFor(
         const file = files.get(pathname);
         if (file) return new Response(file, { headers: { "content-type": type(pathname) } });
         if (pathname.includes("/_ssr/")) return new Response(Bun.file(join(islands, pathname.split("/").at(-1) ?? "")));
+        if (pathname === "/branding/logo") return new Response(logo, { headers: { "content-type": "image/svg+xml" } });
         const face = /^\/api\/accounts\/users\/([^/]+)\/avatar$/.exec(pathname)?.[1];
         if (face) return new Response(renderAvatarSvg(robotAvatarFromSeed(face)), { headers: { "content-type": "image/svg+xml" } });
         const response = await answer(request);
@@ -138,6 +140,7 @@ suiteFor(
       // A modal dialog lies above the page, so the caption goes into the one on top.
       (Array.from(document.querySelectorAll("dialog[open]")).at(-1) ?? document.body).append(caption);
     }, words);
+    // fixed wait: a reader of the video needs the time; without a video this line does not run
     await new Promise((done) => setTimeout(done, 2_000));
   };
   const program = async (key: string, boardId: string, notice: string) =>

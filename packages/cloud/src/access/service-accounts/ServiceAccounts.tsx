@@ -29,7 +29,7 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
   const context = () => ({ t: t(), locale: locale() });
   const object = (): CloudResourceRef => ({ type: props.type, id: props.id });
 
-  // client-only: the app gives the type and the ID alone, so no page has to read accounts before it can show itself.
+  // client-only: a page shows its object without the accounts. They come from routes that Cloud adds, so no page reads them.
   const list = query.createInfinite<CloudResourceRef, AccountPage & { levels: Level[] }, number>({
     source: object,
     isSameSource: (left, right) => left.type === right.type && left.id === right.id,

@@ -1,6 +1,6 @@
 import { ServiceAccounts } from "@k2b/cloud/access/v2";
 import { api } from "@k2b/cloud/browser";
-import { navigate } from "@k2b/ssr/nav";
+import { navigateTo } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { Bar, Button, confirm, Field, Input, Nav, Pane, Section, Text, Workspace } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
@@ -27,7 +27,7 @@ export default function BoardScreen(props: { board: BoardWithLevel }) {
     mutation: async (_: void) => {
       const response = await client.boards[":id"].$delete({ param: { id } });
       if (!response.ok) throw new Error("The board was not deleted. Try again.");
-      navigate("/app/notice-boards");
+      navigateTo("/app/notice-boards");
     },
   });
   const askToRemove = async () => {

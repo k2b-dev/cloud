@@ -1,5 +1,5 @@
 import { api } from "@k2b/cloud/browser";
-import { navigate } from "@k2b/ssr/nav";
+import { navigateTo } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, Empty, Field, Illustration, Input, List, Nav, Pane, Row, Section, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
@@ -13,7 +13,7 @@ export default function BoardsScreen(props: { boards: { id: string; title: strin
     mutation: async (_: void) => {
       const response = await client.boards.$post({ json: { title: title() } });
       if (!response.ok) throw new Error("The board was not created. Try again.");
-      navigate(`/app/notice-boards/${(await response.json()).id}`);
+      navigateTo(`/app/notice-boards/${(await response.json()).id}`);
     },
   });
   return (

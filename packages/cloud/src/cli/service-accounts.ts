@@ -104,8 +104,8 @@ const objectAt = async (ctx: CloudCliContext, words: readonly string[]): Promise
   if (!type.success || !second)
     throw new Error(
       cliText(ctx, {
-        en: "Name the object with its type and its ID, such as contacts.book 42, or with its Cloud link.",
-        de: "Nenne das Objekt mit Typ und ID, zum Beispiel contacts.book 42, oder mit seinem Cloud-Link.",
+        en: "Name the object with its type and its ID, such as inventory.item 42, or with its Cloud link.",
+        de: "Nenne das Objekt mit Typ und ID, zum Beispiel inventory.item 42, oder mit seinem Cloud-Link.",
       }),
     );
   return { object: { type: type.data, id: second }, rest: others };
@@ -266,7 +266,7 @@ const build = (locale?: string): CloudCliModule => {
         summary: t("List the service accounts of an object", "Dienstkonten eines Objekts auflisten"),
         args: { object },
         flags: paginationFlags({ maxPerPage: PAGE_SIZE }),
-        examples: ["cld service-accounts ls contacts.book 42"],
+        examples: ["cld service-accounts ls inventory.item 42"],
         async run({ ctx, args, flags }) {
           const target = await findObject(ctx, args.object, 0);
           const result = await readPage(ctx, target, flags.page ?? 1, flags.perPage ?? PAGE_SIZE);
@@ -313,8 +313,8 @@ const build = (locale?: string): CloudCliModule => {
           out,
         },
         examples: [
-          'cld service-accounts add contacts.book 42 --name "Website form" --level write --out ./form.key',
-          "cld service-accounts add contacts.book 42 --name Backup --level read --expires never --json",
+          'cld service-accounts add inventory.item 42 --name "Website form" --level write --out ./form.key',
+          "cld service-accounts add inventory.item 42 --name Backup --level read --expires never --json",
         ],
         async run({ ctx, args, flags }) {
           if (flags.noKey && flags.out !== undefined)
@@ -339,7 +339,7 @@ const build = (locale?: string): CloudCliModule => {
           level: flag.enum(OBJECT_SERVICE_ACCOUNT_LEVELS, { description: t("What it may do", "Was es darf") }),
           name: flag.string({ description: t("New name", "Neuer Name") }),
         },
-        examples: ["cld service-accounts set contacts.book 42 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --level read"],
+        examples: ["cld service-accounts set inventory.item 42 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --level read"],
         async run({ ctx, args, flags }) {
           const { level, name } = flags;
           if (level === undefined && name === undefined)
@@ -369,7 +369,7 @@ const build = (locale?: string): CloudCliModule => {
           out,
           yes: confirmFlag(t("Stop the old key", "Den alten Schlüssel beenden")),
         },
-        examples: ["cld service-accounts replace-key contacts.book 42 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --out ./form.key --yes"],
+        examples: ["cld service-accounts replace-key inventory.item 42 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --out ./form.key --yes"],
         async run({ ctx, args, flags }) {
           const chosen = flags.expires === undefined ? undefined : endOf(ctx, flags.expires);
           const target = await findObject(ctx, args.account, 1);
@@ -403,7 +403,7 @@ const build = (locale?: string): CloudCliModule => {
         summary: t("Delete a service account with its key and its access", "Dienstkonto mit Schlüssel und Zugriff löschen"),
         args: { account },
         flags: { yes: confirmFlag(t("Delete the service account", "Das Dienstkonto löschen")) },
-        examples: ["cld service-accounts rm contacts.book 42 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --yes"],
+        examples: ["cld service-accounts rm inventory.item 42 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --yes"],
         async run({ ctx, args, flags }) {
           if (!flags.yes)
             throw new Error(

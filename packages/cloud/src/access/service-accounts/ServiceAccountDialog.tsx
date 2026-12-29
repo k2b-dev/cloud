@@ -112,9 +112,10 @@ export function ServiceAccountDialog(props: {
     setError(null);
     setStep(next);
     queueMicrotask(() => {
-      const control = ".k2-dialog-body :is(button, input, [tabindex='0']):not(:disabled), [data-slot='foot'] button:not(:disabled)";
-      const first = next === "form" ? frame?.querySelector<HTMLElement>("[data-slot='foot'] button:not(:disabled)") : null;
-      (first ?? frame?.querySelector<HTMLElement>(control))?.focus();
+      const foot = "[data-slot='foot'] button:not(:disabled)";
+      const body = ":is(button, input, [tabindex='0']):not(:disabled, [data-slot='head'] *, [data-slot='foot'] *)";
+      const first = next === "form" ? null : frame?.querySelector<HTMLElement>(body);
+      (first ?? frame?.querySelector<HTMLElement>(foot))?.focus();
     });
   };
   const goToKey = (key: NewKey) => {
@@ -362,7 +363,7 @@ export function ServiceAccountDialog(props: {
           lines={[props.t.noKey, props.t.noKeyText]}
           end={
             <Show when={usable() && !inApp}>
-              <Button disabled={busy()} onClick={askForKey}>
+              <Button variant="ghost" disabled={busy()} onClick={askForKey}>
                 {props.t.createKeyShort}
               </Button>
             </Show>
@@ -379,7 +380,7 @@ export function ServiceAccountDialog(props: {
         end={
           <Show when={!inApp}>
             <Show when={usable()}>
-              <Button disabled={busy()} onClick={askForKey}>
+              <Button variant="ghost" disabled={busy()} onClick={askForKey}>
                 {props.t.replace}
               </Button>
             </Show>

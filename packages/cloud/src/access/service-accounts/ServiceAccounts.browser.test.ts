@@ -18,6 +18,22 @@ setDefaultTimeout(30_000);
 const shots = process.env.CLOUD_SERVICE_ACCOUNT_SHOTS;
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
 const NOW = new Date("2027-03-10T10:00:00Z");
+/** Lets the page start at this moment. Only `Date` changes, so timers and animations run as they do for a person. */
+const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned moment
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned moment
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned moment
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
 
 const buildHarness = async (): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -209,7 +225,7 @@ const withPage = async (
   try {
     const tab = await context.newPage();
     tab.setDefaultTimeout(10_000);
-    await tab.clock.setFixedTime(NOW);
+    await tab.addInitScript(pinPageClock, NOW.getTime());
     const errors = pageErrors(tab);
     await tab.addInitScript((refuses) => {
       const copied: string[] = [];
@@ -334,10 +350,10 @@ describe("the section", () => {
       (await row(tab, name).first().locator("xpath=ancestor-or-self::*[@data-k2-part='Row']").innerText()).replace(/\s+/g, " ");
     await withPage(new Server(usual()), {}, async (tab) => {
       await row(tab, "Website form").waitFor();
-      expect(await line(tab, "Website form")).toContain("Can edit · Key until 30 Jun 2027 · last used today at 09:40");
-      expect(await line(tab, "Scale")).toContain("Can view · Key until 29 Mar 2027 · last used yesterday at 16:02");
+      expect(await line(tab, "Website form")).toContain("Can edit · Key until Jun 30, 2027 · last used today at 09:40");
+      expect(await line(tab, "Scale")).toContain("Can view · Key until Mar 29, 2027 · last used yesterday at 16:02");
       expect(await line(tab, "Scale")).toContain("Ends in 19 days");
-      expect(await line(tab, "Night backup")).toContain("Key ended on 1 Feb 2027 · last used on 31 Jan 2027");
+      expect(await line(tab, "Night backup")).toContain("Key ended on Feb 1, 2027 · last used on Jan 31, 2027");
       expect(await line(tab, "Night backup")).toContain("Key ended");
       expect(await line(tab, "Old import")).toContain("Key without an end · never used");
       expect(await line(tab, "Old import")).toContain("Blocked");
@@ -348,7 +364,7 @@ describe("the section", () => {
     await withPage(new Server(usual()), { locale: "de", timeZone: "Pacific/Auckland" }, async (tab) => {
       await row(tab, "Website form").waitFor();
       // 08:40 in London is 21:40 of the same day in Auckland, where it is 23:00 now.
-      expect(await line(tab, "Website form")).toContain("Darf bearbeiten · Schlüssel bis 30.06.2027 · zuletzt heute um 21:40");
+      expect(await line(tab, "Website form")).toContain("Darf bearbeiten · Schlüssel bis 30. Juni 2027 · zuletzt heute um 21:40");
       expect(await line(tab, "Scale")).toContain("Läuft in 19 Tagen ab");
     });
   });
@@ -506,7 +522,7 @@ describe("a new account", () => {
       expect(await tab.getByText("a1b2c3d4", { exact: false }).count()).toBe(0);
       // Opened again, the account says when its key ends and nothing of the key itself.
       await row(tab, "Harbour scale").click();
-      await dialog(tab, "Service account").getByText("Key until 8 Jun 2027").waitFor();
+      await dialog(tab, "Service account").getByText("Key until Jun 8, 2027").waitFor();
       expect(await tab.getByText("a1b2c3d4", { exact: false }).count()).toBe(0);
     });
   });
@@ -729,7 +745,7 @@ describe("an account", () => {
       await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace key" }).click();
       await tab.getByText("Somebody changed this at the same time.", { exact: false }).waitFor();
       await dialog(tab, "Replace the API key?").getByRole("button", { name: "Back" }).click();
-      await opened.getByText("Key until 24 Dec 2027").waitFor();
+      await opened.getByText("Key until Dec 24, 2027").waitFor();
     });
   });
 
