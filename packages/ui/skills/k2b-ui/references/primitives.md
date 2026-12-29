@@ -1814,7 +1814,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   keeps its rows while the button or a finger is down. For half a second a
   press in the same place belongs to the row just taken, or to the chip just
   removed, so a double click counts once; a press on another row counts at
-  once. After a choice the old rows stay until the next answer is there.
+  once. If the list moved in that time, a press on a place where another row
+  stood before takes nobody.
+  After a choice the old rows stay until the next answer is there.
   So `onChange` can bring a value of an earlier answer: a `load` that keeps
   more than the value, such as a whole person, adds to what it kept and
   never replaces it.

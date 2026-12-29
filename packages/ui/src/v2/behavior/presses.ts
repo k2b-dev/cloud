@@ -73,8 +73,12 @@ const meansTaken = ({ clientX: x, clientY: y }: MouseEvent) => {
     const { list, row, rows, box } = taken;
     // The same rows still stand there. Whatever moved them, a press counts only for the one that the person saw there.
     const under = closest(target, '[role="option"]');
-    if (row && under && list?.contains(under) && (under === row || rows.find((place) => inside(place.box, x, y))?.row !== under))
-      return true;
+    if (row && under && list?.contains(under)) {
+      const moved = rows.find((place) => inside(place.box, x, y))?.row !== under;
+      // who still presses the old places has not looked up yet
+      if (moved) taken.since = performance.now();
+      if (moved || under === row) return true;
+    }
     const open = !list || list.isConnected;
     // A button that came to the place of a wide row is no other row: a person may press it at once.
     const control = !!list && !paneOf(list).contains(target) && !!closest(target, CONTROLS);

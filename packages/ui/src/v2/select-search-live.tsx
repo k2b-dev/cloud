@@ -263,7 +263,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     };
     let next = 0;
     // A list above the field would go up with it, under the hand of a person who presses one row after the other. So the
-    // field grows downwards then, and the browser brings it into view with the next letter.
+    // field grows downwards then, and comes into view with the next letter. WebKit scrolls to it by itself all the same.
     const above = () => open() && !!list && list.getBoundingClientRect().top < box.getBoundingClientRect().top;
     const grown = new ResizeObserver(() => {
       if (picker) {

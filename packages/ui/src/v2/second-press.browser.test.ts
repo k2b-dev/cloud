@@ -349,8 +349,8 @@ for (const width of WIDTHS)
       });
     }, 30_000);
 
-// The list stands above the last field of a form. A chip that takes a new line makes the form scroll the field into view,
-// and the list goes up with it. The press on the place of the next row took the one below.
+// The list stands above the last field of a form. A chip that takes a new line made the form scroll the field into view,
+// the list went up with it, and the press on the place of the next row took the one below.
 for (const width of WIDTHS)
   for (const part of ["select", "options", "tags"] as const)
     test(`${part}, ${width} px: quick presses in a list above its field take their rows or nobody while the field grows`, async () => {
@@ -372,7 +372,9 @@ for (const width of WIDTHS)
             await settled(page);
             const taken = (await chosen(page)).slice(2);
             expect({ gap, taken }).toEqual({ gap, taken: next.filter((name) => taken.includes(name)) });
-            expect(taken).toContain(next[0]!);
+            // WebKit scrolls to the field by itself, and then a press takes nobody
+            if (browserName === "webkit") expect(taken).toContain(next[0]!);
+            else expect(taken).toEqual(next);
             expect((await box.boundingBox())!.height).toBeGreaterThan(before.height);
             // a row that is pressed where it stands now counts
             await later(page);
