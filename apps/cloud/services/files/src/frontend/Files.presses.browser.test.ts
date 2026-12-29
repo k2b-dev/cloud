@@ -18,6 +18,8 @@ afterAll(async () => {
 });
 
 const STOOD_MS = 300;
+/** A browser tells of a scroll a frame after it has moved the rows, so the page notes them that much later than this test. */
+const FRAME_MS = 50;
 const DELAYS = [0, 200, 400];
 const folder = (number: number) => idOf(0x30000 + number);
 const garden = `/app/files/${GARDEN}`;
@@ -261,11 +263,12 @@ for (const [form, look, width] of [
           const hit = on[what]?.match(/[0-9a-f-]{36}/)?.[0];
           await Bun.sleep(150);
           // A folder counts when it is one of those in this list: the page reads its own folder again by itself.
-          const siblings = hit && files.entries.get(hit)?.parent;
-          const asked = seen.filter(({ id, view }) => !view || files.entries.get(id)?.parent === siblings).map(({ id }) => id);
+          const list = files.entries.get(hit ?? "")?.parent;
+          const asked = seen.filter(({ id, view }) => !view || (list && files.entries.get(id)?.parent === list)).map(({ id }) => id);
           lines.push(`${delay} ms: ${Math.round(stood)} ms after the change, ${asked.length ? "acts" : "nothing"}`);
           if (stood < STOOD_MS) expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [] });
-          else if (at - noted[what] > STOOD_MS && hit) expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [hit] });
+          else if (at - noted[what] > STOOD_MS + FRAME_MS && hit)
+            expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [hit] });
           files.before = answer;
           const opened = asked.find((id) => files.entries.get(id)?.size === null);
           if (opened) {
@@ -283,12 +286,8 @@ for (const [form, look, width] of [
         await page.context.close();
       }
     };
-    test(`by ${phone ? "finger" : "mouse"}`, async () => {
-      for (const name of Object.keys(changes)) await run(name, false);
-    });
-    test("by key", async () => {
-      for (const name of FOCUS) await run(name, true);
-    });
+    for (const name of Object.keys(changes)) test(`by ${phone ? "finger" : "mouse"}: ${name}`, () => run(name, false));
+    for (const name of FOCUS) test(`by key: ${name}`, () => run(name, true));
 
     test("an entry that stays where it was counts at once", async () => {
       const files = chain();
