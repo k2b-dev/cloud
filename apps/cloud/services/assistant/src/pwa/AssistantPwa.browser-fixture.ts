@@ -3,7 +3,7 @@
  * `bun AssistantPwa.browser-fixture.ts --help` explains the commands. Invented data only.
  */
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 
 const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
 const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
@@ -62,6 +62,8 @@ export async function startAssistantPwaHarness(options: { port?: number; accent?
   if (!build.success) throw new AggregateError(build.logs, "Assistant part harness build failed");
   for (const sheet of [styles, assistantStyles]) if (!sheet.success) throw new AggregateError(sheet.logs, "Stylesheet build failed");
   const harness = await build.outputs[0]!.text();
+  // What the harness loads beside itself, such as the worker that draws a map.
+  const assets = new Map(build.outputs.slice(1).map((output) => [`/${basename(output.path)}`, output]));
   const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
@@ -74,6 +76,8 @@ export async function startAssistantPwaHarness(options: { port?: number; accent?
     fetch: (request) => {
       const url = new URL(request.url);
       if (url.pathname === "/harness.js") return new Response(harness, { headers: { "content-type": "text/javascript" } });
+      const asset = assets.get(url.pathname);
+      if (asset) return new Response(asset, { headers: { "content-type": "text/javascript" } });
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
       return new Response(
         `<!doctype html><html lang="de" class="light" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` +
