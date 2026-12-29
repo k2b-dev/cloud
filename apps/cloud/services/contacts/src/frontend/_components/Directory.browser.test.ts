@@ -2328,14 +2328,15 @@ for (const [moment, second] of moments.flatMap((moment) => [[moment, "Zusammenf√
       for (const name of pressNames) {
         const { dialog, merge, both } = await review(many);
         const target = second === "Zusammenf√ºhren" ? merge : both;
+        // "in the pause" means before the pause of the new pair is over, however long the press takes. Stopping moves
+        // the clock an hour on, so it comes before the merge: a read that waits would reach its time limit.
+        if (moment === "in the pause") await stopClock(page);
         await merge.click();
         await reads.waits();
         await settled(page);
         const key = name === "Enter" || name === "Space";
         const at = await middle(target);
         if (moment === "in the pause" || moment === "after the pause") {
-          // "in the pause" means before the pause of the new pair is over, however long the press takes
-          if (moment === "in the pause") await stopClock(page);
           await reads.letGo();
           await dialog.getByText("2 von 3").waitFor();
           if (moment === "after the pause") await looked(dialog);
