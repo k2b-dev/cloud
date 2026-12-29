@@ -1,0 +1,26 @@
+# Applications whose capabilities still have texts that are too long, titles that occur twice, or deprecated fields.
+# An application that is not listed fails on its first finding. Remove an entry once nothing is left to do; do not add one.
+# `bun scripts/capability-texts.ts <app>` lists what is left. The blank lines keep parallel removals free of conflicts.
+assistant
+
+chat
+
+contacts
+
+core
+
+filesv2
+
+grids
+
+mail
+
+notebooks
+
+pulse
+
+spaces
+
+venue
+
+weather

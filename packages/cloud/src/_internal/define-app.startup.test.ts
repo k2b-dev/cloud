@@ -1,9 +1,13 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { Sync } from "@k2b/sync";
+import { z } from "zod";
 import * as appSkills from "../ai/app-skills";
+import { defineCapabilities } from "../contracts/capabilities";
 import { stubConnections } from "../runtime/connections.test-fixture";
 import * as catalogStore from "../services/app-catalog-store";
 import * as linksRuntime from "../services/links/runtime";
+import * as logging from "../services/logging";
+import * as capabilityRevisions from "../services/mandates/capability-revisions";
 import * as notificationCatalog from "../services/notifications/catalog";
 import * as settingsService from "../services/settings";
 import * as applicationPackage from "./application-package";
@@ -14,6 +18,20 @@ import * as registry from "./registry";
 import * as registryStartup from "./registry-startup";
 import * as watcher from "./runtime-watcher";
 import * as workload from "./workload-credential";
+
+const longTexts = defineCapabilities({
+  protocolVersion: 2,
+  queries: {
+    "shelf.read": {
+      title: "T".repeat(60),
+      description: "D".repeat(400),
+      input: z.object({}).strict(),
+      data: z.object({}).strict(),
+      openWorld: false,
+      run: async () => ({ ok: true, data: { data: {} } }),
+    },
+  },
+});
 
 describe("application startup readiness", () => {
   for (const mode of [
@@ -28,16 +46,19 @@ describe("application startup readiness", () => {
     "workload",
     "unanswered",
     "calendar",
+    "long-texts",
     null,
     "skip",
     "budget",
     "spent-budget",
   ] as const) {
     const skipSetup = mode === "skip";
-    const failure = skipSetup || mode === "budget" || mode === "spent-budget" ? null : mode;
+    const failure = skipSetup || mode === "budget" || mode === "spent-budget" || mode === "long-texts" ? null : mode;
     test(`advertises only ready resources and cleans up ${mode ?? "successful startup"}`, async () => {
       const events: string[] = [];
       let publishCatalogs: ((force?: boolean) => Promise<void>) | undefined;
+      const registered: unknown[] = [];
+      const problems: string[] = [];
       const skillWrite = spyOn(appSkills, "registerAppSkills").mockImplementation(() => step("skills").then(() => true));
       let elapsed = 0;
       const timeout = spyOn(AbortSignal, "timeout");
@@ -113,7 +134,8 @@ describe("application startup readiness", () => {
           adopt: async () => {},
           renew: async () => {},
         }),
-        spyOn(heartbeat, "createHeartbeat").mockImplementation((_id, _entry, options) => {
+        spyOn(heartbeat, "createHeartbeat").mockImplementation((_id, entry, options) => {
+          if (options.key) return { start: async () => void registered.push(entry), stop: async () => {} };
           publishCatalogs = options.beforeWrite;
           return {
             start: async () => {
@@ -148,6 +170,17 @@ describe("application startup readiness", () => {
               }),
             ]
           : []),
+        ...(mode === "long-texts"
+          ? [
+              spyOn(capabilityRevisions, "applyCapabilityRevisions").mockResolvedValue({ mandates: 0, codes: 0, activations: 0, lowered: 0 }),
+              spyOn(logging, "logger").mockReturnValue({
+                debug: () => {},
+                info: () => {},
+                warn: (message) => problems.push(message),
+                error: (message) => problems.push(message),
+              }),
+            ]
+          : []),
         spyOn(settingsService, "loadCache").mockImplementation((signal) => {
           settingsSignal = signal;
           if (mode === "budget") expect(timeout.mock.calls.at(-1)).toEqual([60_000]);
@@ -171,6 +204,8 @@ describe("application startup readiness", () => {
           ...(mode === "calendar"
             ? { capabilities: { protocolVersion: 2 as const, calendarSource: { calendars: "missing", events: "missing" } } }
             : {}),
+          // Longer than the texts of built-in applications may be; that advice is no condition for anyone else.
+          ...(mode === "long-texts" ? { capabilities: longTexts } : {}),
           lifecycle: {
             setup: async () => {
               expect(events).toContain("setup-lock-acquire");
@@ -207,6 +242,15 @@ describe("application startup readiness", () => {
           expect(() => processSync.getProcessSync()).toThrow("not available");
         } else {
           const server = await started;
+          if (mode === "long-texts") {
+            expect(registered).toMatchObject([
+              {
+                appId: "startup-test",
+                manifest: { queries: [{ localId: "shelf.read", title: "T".repeat(60), description: "D".repeat(400) }] },
+              },
+            ]);
+            expect(problems).toEqual([]);
+          }
           expect(publishCatalogs).toBeDefined();
           const skillHash = skillWrite.mock.calls[0]?.[2];
           if (!skillHash) throw new Error("Missing published catalogs");

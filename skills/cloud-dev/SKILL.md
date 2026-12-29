@@ -54,6 +54,7 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 - In `src/service/index.ts`, export named functions and a `<name>Service` object. Avoid classes and default exports. Re-export the object as `service` from `src/index.ts`.
 - Export the final router type as `ApiType` from `src/api/index.ts`. Re-export it with `export type { ApiType } from "./api"` in `src/index.ts`.
 - Declare capabilities once with `defineCapabilities()` from `@k2b/cloud` in `src/capabilities.ts`. Import them in `src/index.ts` and pass them to `app.start({ capabilities: inventoryCapabilities, … })`.
+- Write capability titles and descriptions for people, see `/en/docs/platform/capability-presentation#write-titles-and-descriptions-for-people`.
 - Translate capability titles, descriptions, search tags and widget settings and choices in each shipped locale. Keep built-in manifests at least 24 KiB below the 400 KiB limit.
 - Built-in `i18n.define()` catalogs need `baseLocale: "en"` and complete inline English and German messages. See `/en/docs/conventions/text-and-help`.
 
