@@ -179,6 +179,18 @@ for (const [what, selector, inLine, atHeading] of LEADS)
     for (const [state, text] of Object.entries(await inEveryState(given, act, MOMENTS))) expect(text, state).toBe(expected);
   }, 30_000);
 
+test("a double click beside the last line loses no letter, although nothing stands below the note", async () => {
+  const given = "# Kopf\n\nMitte.\n\nLetzte Zeile.";
+  const act = async (page: Page) => {
+    const { x, y } = await pointAt(page, "Letzte Zeile", ".");
+    await page.mouse.dblclick(x + 60, y);
+    await page.keyboard.type("NEU");
+  };
+  // The editor selects the full stop there, and the browser no letter at all.
+  for (const [state, text] of Object.entries(await inEveryState(given, act, MOMENTS)))
+    expect(text, state).toBe(`${state.startsWith(MOMENTS[0]) ? given : given.slice(0, -1)}NEU`);
+}, 30_000);
+
 /** One of every kind of block. The last line is for the clicks between two points. */
 const EVERY_BLOCK = [
   "# Kopf der Seite",

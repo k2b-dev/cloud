@@ -124,6 +124,8 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
   if (window.notebookEarlyInput) return;
   const tell = () => window.dispatchEvent(new Event(changed));
 
+  /** The last press went into the text. Its click finds the next place, and until then the person has not gone elsewhere. */
+  let intoText = false;
   /** A plain text field: input methods, arrow keys, Enter and erasing work in it as everywhere, and only in its own text. */
   const openField = (note: string, near: EarlyTyping["near"]): EarlyTyping => {
     const field = document.createElement("textarea");
@@ -187,11 +189,10 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     field.onkeyup = tell;
     field.onblur = ({ relatedTarget }) => {
       composing = false;
-      // In another window the field still is the page's own active element. The search of the note gives the focus back, and
-      // so does the text, whose press gives the focus to what scrolls it as long as it takes no input.
+      // In another window the field still is the page's own active element. The search of the note gives the focus back.
       const back =
-        document.activeElement === field || (relatedTarget instanceof Element && relatedTarget.closest(".cm-panels, .cm-scroller"));
-      if (!back) typing.left = true;
+        document.activeElement === field || (relatedTarget instanceof Element && relatedTarget.closest(".cm-panels, .cm-content"));
+      if (!back && !intoText) typing.left = true;
       busy();
     };
     return typing;
@@ -316,7 +317,7 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       if (last && field.value) places.push({ ...last, text: field.value, kinds: typing.kinds });
       field.value = typing.kinds = "";
       typing.near = near;
-      typing.left = false;
+      typing.left = intoText = false;
       places.push({ place, text: "", kinds: "" });
       input.selected = null;
       field.style.left = `${left}px`;
@@ -431,6 +432,8 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       const [from, to] = [selection?.anchorNode, selection?.focusNode].map((node) => cellAround(node));
       // Only text within one cell of a table can be replaced there. Any other selection from a cell ends: a click it was.
       if (from && from !== to) selection?.removeAllRanges();
+      // A double click beside the last line selects from its end to what stands below the note, and no letter.
+      if (!selectionOf() && !selection?.toString().trim()) selection?.removeAllRanges();
       if (selection?.isCollapsed !== false) input.write(noteOf(), { click }, event, rowAt(click.line));
     };
   };
@@ -518,6 +521,7 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     "mousedown",
     (event) => {
       const { target } = event;
+      intoText = false;
       // Any press into the text ends the old selection. The browser keeps it at some places, such as beside a task.
       if (!event.shiftKey && document.getSelection()?.isCollapsed === false && clickOf(event)) document.getSelection()?.removeAllRanges();
       if (!input.typing || !(target instanceof Element)) return;
@@ -535,6 +539,7 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       if (target.closest(".cm-tag-add, .k2b-ste-table-add button")) return input.typing.field.blur();
       if (!rowOf(target) && target.closest("input[type=checkbox]")) return;
       if (target.closest(input.pressable) || input.cellAt(event) === null) event.preventDefault();
+      else intoText = true;
     },
     true,
   );
