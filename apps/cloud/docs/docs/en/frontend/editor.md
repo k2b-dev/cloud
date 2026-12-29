@@ -476,6 +476,13 @@ the list. Pass the whole text: its cost grows with the length of the text.
 On a server, import both and the extensions from `@k2b/editor/markdown/static`.
 It leaves out the previews, which need the build of a page.
 
+To ask only about one place of a long text, draw the piece around it:
+`textPieces(text, covers)` returns a function that takes a place and returns the
+paragraph, the table row or the list item there, or `null` inside code and HTML.
+`covers` are the ranges of blocks that show something else in place of their
+text. The piece shows at this place what the whole text shows, except a link
+whose address stands elsewhere under a word, as in `[the plan][p]`.
+
 A widget of the application that draws a link, a file or a box says so in its
 `drawn()`. A widget without it counts as drawing none.
 

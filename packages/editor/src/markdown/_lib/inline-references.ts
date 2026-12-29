@@ -1,5 +1,6 @@
 /** Links, files and code in a text that is drawn as one piece, such as a table cell or a notice. */
 import { markdownLinkReference, renderMarkdownLink } from "@k2b/ui";
+import type { SyntaxNode } from "@lezer/common";
 import { GFM, parser } from "@lezer/markdown";
 import { sizedImageSyntax } from "../image-syntax";
 import { parseNoteLink } from "../lib/heading-anchors";
@@ -7,34 +8,9 @@ import { bracketLinkSyntax } from "../link-syntax";
 import { extractAttachmentId, isSafeMarkdownUrl } from "../urls";
 import { escapeHtml } from "./escape-html";
 import { definitionsIn, type NamedAddress, namesOwnContent, picturesIn, targetOf } from "./link-target";
-import { blockMathPattern } from "./math-syntax";
 
 /** The same Markdown as the text around it. */
 const reader = parser.configure([GFM, sizedImageSyntax, bracketLinkSyntax]);
-
-/** The blocks of a text alone: it reads no line for its links and marks, which takes most of the time. */
-const blockReader = parser.configure({
-  remove: ["Escape", "Entity", "InlineCode", "HTMLTag", "Emphasis", "HardBreak", "Link", "Image", "LinkEnd"],
-});
-const LITERAL = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "CommentBlock", "ProcessingInstructionBlock", "LinkReference"]);
-
-/** Where whole lines of a note are code, HTML, a formula or an address, so nothing in them is a link; read up to `end`. */
-export const literalBlocks = (text: string, end = text.length): { from: number; to: number }[] => {
-  const blocks = [...text.matchAll(blockMathPattern())]
-    .map(({ index, 0: { length } }) => ({ from: index, to: index + length }))
-    .filter(({ from, to }) => (from === 0 || text[from - 1] === "\n") && (to === text.length || text[to] === "\n"));
-  // Without one of these signs a text has no other such block.
-  const read = text.slice(0, end);
-  if (!/```|~~~|<|\]:|\t| {4}/.test(read)) return blocks;
-  blockReader.parse(read).iterate({
-    enter: ({ name, from, to }) => {
-      if (!LITERAL.has(name)) return;
-      blocks.push({ from, to });
-      return false;
-    },
-  });
-  return blocks;
-};
 
 export type InlinePiece =
   | { kind: "code"; from: number; to: number; text: string }
@@ -73,6 +49,39 @@ export const inlinePieces = (text: string, { blocks = false, named }: { blocks?:
     },
   });
   return pieces;
+};
+
+/** Stands in place of a sign that `lineOfLink` takes away. No note holds this character. */
+export const HIDDEN = "\u0003";
+const MARKS = new Set(["CodeMark", "EmphasisMark", "StrikethroughMark", "LinkMark", "LinkLabel", "LinkTitle", "URL"]);
+const MARKED = new Set(["InlineCode", "Emphasis", "StrongEmphasis", "Strikethrough", "Link", "Image"]);
+
+/**
+ * The line of `text` with the link at `at`, or its lines if its name goes on in the next one. A line says nothing about
+ * what began before it, so words in a comment and the marks of what another line begins or ends are `HIDDEN` here.
+ */
+export const lineOfLink = (text: string, at: number): { from: number; line: string } => {
+  const lineStart = (place: number) => text.lastIndexOf("\n", place - 1) + 1;
+  const lineEnd = (place: number) => (text.indexOf("\n", place) + 1 || text.length + 1) - 1;
+  const tree = reader.parse(text);
+  let [from, to] = [lineStart(at), lineEnd(at)];
+  for (let node: SyntaxNode | null = tree.resolveInner(at, 1); node; node = node.parent)
+    if (node.name === "Link") [from, to] = [lineStart(node.from), lineEnd(node.to)];
+  let line = text.slice(from, to).replaceAll("\n", " ");
+  tree.iterate({
+    from,
+    to,
+    enter: ({ name, from: start, to: end, node: { parent } }) => {
+      const goesOn = (span: { from: number; to: number } | null) => span !== null && (span.from < from || to < span.to);
+      const isHidden =
+        name === "Comment" ||
+        (name === "HTMLTag" ? goesOn({ from: start, to: end }) : MARKS.has(name) && MARKED.has(parent!.name) && goesOn(parent));
+      if (!isHidden) return;
+      const [first, last] = [Math.max(start, from) - from, Math.min(end, to) - from];
+      if (first < last) line = line.slice(0, first) + HIDDEN.repeat(last - first) + line.slice(last);
+    },
+  });
+  return { from, line };
 };
 
 export type ReferenceUrls = {

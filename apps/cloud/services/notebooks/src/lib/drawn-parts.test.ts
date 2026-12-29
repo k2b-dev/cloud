@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { bookPage, editorPage, type Shown, shownIn } from "./drawn.fixture";
-import { drawnInEditor, partsOf } from "./drawn-parts";
+import { drawnInEditor, firstLinkInEditor, partsOf } from "./drawn-parts";
 import { linkSentenceOf } from "./link-sentence";
 import type { NoteParts } from "./note-insights";
 import { randomNote } from "./random-note.fixture";
@@ -171,26 +171,25 @@ describe("links", () => {
     expect(inEditor(`[b](note://note02) ${LINK} [again](note://note02#site)`).links).toEqual(["note02", ID]);
   });
 
-  test("the sentence around a link is the one the page draws, whatever stands before it", () => {
-    for (let seed = 1; seed <= PART; seed++) {
-      // The sentence is read from one line, which does not know of a formula or of code that goes on in the next line.
-      const text = randomNote(seed)
-        .replaceAll("$", "€")
-        .replaceAll("\\(", "(")
-        .replace(/^(?![ >]*`{3,}\w*$).*$/gm, (line) =>
-          /^(?:[^`]|(`+)(?!`).*?[^`]\1(?!`))*$/.test(line) ? line : line.replaceAll("`", ""),
-        );
-      const lineAt = (at: number) => text.slice(text.lastIndexOf("\n", at - 1) + 1).split("\n", 1)[0]!;
-      const first = [...drawnInEditor(text).links].find(([id, at]) => lineAt(at).includes(`note://${id}`))?.[0];
-      // Every link leads to the same note now, so the first one on the page has to be found among all of them.
-      const alike = (words: string | null) => words && words.replace(/N\d{5}/g, ID);
-      expect([seed, text, linkSentenceOf(alike(text)!, ID)]).toEqual([seed, text, first ? alike(linkSentenceOf(text, first)) : null]);
-    }
-  }, 30_000);
+  test.each(PARTS)(
+    "the first link to a note is found without drawing the whole text, random notes, part %i",
+    (part) => {
+      for (let seed = part * PART + 1; seed <= (part + 1) * PART; seed++) {
+        // Every link leads to the same note, except by a word: that one has no address of its own to be found by.
+        const text = randomNote(seed)
+          .replace(/^([ >]*\[[^\]]+\]: note:\/\/)N\d/gm, "$1M0")
+          .replace(/N\d{5}/g, ID);
+        const at = drawnInEditor(text).links.get(ID);
+        expect([seed, text, firstLinkInEditor(text, ID)?.from]).toEqual([seed, text, at]);
+      }
+    },
+    30_000,
+  );
 
   test("the sentence around a link is the one the page draws, also behind an example of it", () => {
     expect(linkSentenceOf(`| Who\`s | see ${LINK} first |\n| --- | --- |\n| What\`s | x |`, ID)).toBe("Who`s see Plan first");
     expect(linkSentenceOf(`<!-- Old: ${LINK} -->\nNew: ${LINK} & more`, ID)).toBe("New: Plan & more");
+    expect(linkSentenceOf(`| Example |\n| --- |\n| \`${LINK}\` for the ${LINK} |`, ID)).toBe("Plan for the Plan");
   });
 });
 

@@ -3,6 +3,7 @@
  * process without the server-rendering build cannot load.
  */
 export type { DrawnPart } from "./_lib/html-widget";
+export { textPieces } from "./_lib/text-piece";
 export { dataBlocksExtension } from "./data-blocks";
 export { drawnParts } from "./drawn-parts";
 export { imageExtension } from "./images";

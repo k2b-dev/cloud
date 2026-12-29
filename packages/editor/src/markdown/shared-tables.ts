@@ -336,9 +336,9 @@ export const createNotebookTablePresentation = (
       index === 1
         ? []
         : line.cells.flatMap((cell) =>
-            cellReferences(displayCell(cell.text), index === 0, references).map(({ url }): DrawnPart => {
-              // A cell shows an escaped pipe as "|", so the address is looked up in its source.
-              const at = state.sliceDoc(cell.from, cell.to).indexOf(url);
+            cellReferences(displayCell(cell.text), index === 0, references).map(({ url, from }): DrawnPart => {
+              // A cell shows an escaped pipe as "|", so the address is looked up in its source, behind the ones in code before it.
+              const at = state.sliceDoc(cell.from, cell.to).indexOf(url, from);
               return { kind: "link", url, from: cell.from + Math.max(0, at) };
             }),
           ),

@@ -146,41 +146,46 @@ class InfoBlockWidget extends HtmlWidget {
 
 /** Finds notices with the same block scanner as the book view, so every
  *  directive ends at its own `:::` and code or list content stays source. */
+export const noticesIn = (text: string) => {
+  if (!text.includes(":::")) return [];
+  const literal = literalMarkdownLines(text);
+  const found: { from: number; to: number; bodyFrom: number; notice: NonNullable<ReturnType<typeof scanMarkdownInfoBlock>> }[] = [];
+  let from = 0;
+  for (const [index, line] of text.split("\n").entries()) {
+    const notice = NOTEBOOK_DIRECTIVE_START.test(line) && !literal.has(index) ? scanMarkdownInfoBlock(text.slice(from)) : null;
+    if (notice?.closed) {
+      const to = from + text.slice(from, from + notice.length).replace(/\n$/, "").length;
+      const bodyFrom = from + line.length + 1 + notice.body.length - notice.body.trimStart().length;
+      found.push({ from, to, bodyFrom, notice });
+    }
+    from += line.length + 1;
+  }
+  return found;
+};
+
 const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: DecorateBody, urls?: MarkdownUrlOptions): CursorZoneState => {
   const decorations: Range<Decoration>[] = [];
   const ranges: { from: number; to: number }[] = [];
   const cursor = revealedSelection(state)?.main;
-  const text = state.doc.toString();
-  if (!text.includes(":::")) return { decorations: Decoration.none, atomicDecorations: Decoration.none, ranges };
-  const literal = literalMarkdownLines(text);
+  const notices = noticesIn(state.doc.toString());
+  if (!notices.length) return { decorations: Decoration.none, atomicDecorations: Decoration.none, ranges };
   const addresses = linkDefinitions(state);
 
-  for (let number = 1; number <= state.doc.lines; number++) {
-    const opener = state.doc.line(number);
-    if (!NOTEBOOK_DIRECTIVE_START.test(opener.text) || literal.has(number - 1)) continue;
-    const notice = scanMarkdownInfoBlock(text.slice(opener.from));
-    if (!notice?.closed) continue;
-    const blockLines = text
-      .slice(opener.from, opener.from + notice.length)
-      .replace(/\n$/, "")
-      .split("\n");
-    const blockStart = opener.from;
-    const blockEnd = state.doc.line(number + blockLines.length - 1).to;
-    const sourceVisibleStart = state.doc.lineAt(Math.max(blockStart - 1, 0)).from;
-    const sourceVisibleEnd = state.doc.lineAt(Math.min(blockEnd + 1, state.doc.length)).to;
+  for (const { from, to, bodyFrom, notice } of notices) {
+    const sourceVisibleStart = state.doc.lineAt(Math.max(from - 1, 0)).from;
+    const sourceVisibleEnd = state.doc.lineAt(Math.min(to + 1, state.doc.length)).to;
     ranges.push({ from: sourceVisibleStart, to: sourceVisibleEnd });
 
     // Cursor is inside the block → don't render the widget so the user
     // can edit the raw `:::xxx` markers.
     if (selectionIntersectsRange(cursor, sourceVisibleStart, sourceVisibleEnd)) continue;
 
-    const bodyFrom = opener.to + 1 + notice.body.length - notice.body.trimStart().length;
     const blockData = { type: notice.type, title: notice.title, content: notice.body.trim(), bodyFrom, addresses };
     decorations.push(
       Decoration.replace({
-        widget: new InfoBlockWidget(blockData, blockStart, locale, decorateBody, urls),
+        widget: new InfoBlockWidget(blockData, from, locale, decorateBody, urls),
         block: true,
-      }).range(blockStart, blockEnd),
+      }).range(from, to),
     );
   }
 

@@ -20,6 +20,7 @@ import {
   listsExtension,
   staticState,
   staticTables,
+  textPieces,
 } from "@k2b/editor/markdown/static";
 import { extractAttachmentId, type MarkdownUrlOptions } from "@k2b/editor/markdown/urls";
 import type { NoteParts, NoteTask } from "./note-insights";
@@ -100,6 +101,35 @@ export const drawnInEditor = (md: string | null): PlacedParts => {
   extensions ??= drawing();
   const doc = Text.of(md.split(/\r\n?|\n/));
   return placeParts(doc, drawnParts(staticState(doc, extensions)));
+};
+
+/** The blocks that show something else in place of their text. */
+const DIRECTIVE = /^ {0,3}:::(?:query|toc|data|chart|map)/m;
+
+/** How many pieces of a note are drawn one by one before all of it is drawn at once. */
+const PIECES = 50;
+
+/**
+ * The first link to `noteId` that the editor draws of a text whose lines end with "\n": the piece of the text around it,
+ * and its place there. It draws the pieces around the addresses until one shows a link: a list asks for a hundred notes at
+ * once, and to draw all of them takes seconds.
+ */
+export const firstLinkInEditor = (text: string, noteId: string): { text: string; at: number; from: number } | null => {
+  const name = `note://${noteId}`;
+  const covers = DIRECTIVE.test(text) ? notebookExcludedRanges(text) : [];
+  const pieceAt = textPieces(text, covers);
+  let address = text.indexOf(name);
+  for (let drawn = 0; address >= 0 && drawn < PIECES; ) {
+    const piece = covers.some(({ from, to }) => from <= address && address < to) ? null : pieceAt(address);
+    if (piece) {
+      const at = drawnInEditor(piece.text).links.get(noteId);
+      if (at !== undefined) return { text: piece.text, at, from: piece.placeOf(at) };
+      drawn++;
+    }
+    address = text.indexOf(name, piece ? piece.to : address + name.length);
+  }
+  const at = address < 0 ? undefined : drawnInEditor(text).links.get(noteId);
+  return at === undefined ? null : { text, at, from: at };
 };
 
 export const partsOf = ({ links, files, tasks }: PlacedParts): NoteParts => ({

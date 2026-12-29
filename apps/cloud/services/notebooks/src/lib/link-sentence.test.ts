@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import * as drawnParts from "./drawn-parts";
+import * as editor from "@k2b/editor/markdown/static";
 import { linkSentence, linkSentenceOf } from "./link-sentence";
 
 const id = "Abc123";
@@ -22,6 +22,11 @@ test("the spaces around the link are the note's own, and marks around it leave n
     [`The office (see [Plan](note://${id})) opens`, "The office (see Plan) opens"],
     [`Two [Plan](note://${id})s of "[Plan](note://${id})"`, 'Two Plans of "Plan"'],
     [`Read **[Plan](note://${id})** and *[Plan](note://${id}) today*`, "Read Plan and Plan today"],
+    [
+      `From [Fair [2026]](note://Zzz999) to [Plan](note://${id}) and [Fair [2027]](note://Zzz999)`,
+      "From Fair [2026] to Plan and Fair [2027]",
+    ],
+    [`| [Fair [2026]](note://Zzz999) | [Plan](note://${id}) |`, "Fair [2026] Plan"],
     [`| Gate | [Plan](note://${id}) | 12 |`, "Gate Plan 12"],
     [`| Ada\`s | **All** of [Plan](note://${id}) | 12. Ben\`s |`, "Ada`s All of Plan 12. Ben`s"],
   ])
@@ -70,18 +75,68 @@ test("a note that shows the link in code first gives the words around the real l
   expect(linkSentenceOf("Write `[stock](note://note01)` or `note://note01`.", "note01")).toBeNull();
 });
 
-test("the words around a link never cost the drawing of the note, however often it names the other one", () => {
+const link = "[Price list](note://note01)";
+const real = `The real ${link} here`;
+
+test.each([
+  ["a comment that goes on in the next line of a list", `- Hall 3 <!-- open:\n  ask about ${link} first\n  -->\n- ${real}`],
+  ["a comment that begins behind words", `Text <!-- old draft\nsee ${link} of May\n--> more.\n\n${real}`],
+  ["a comment in a quote", `> Text <!-- old draft\n> see ${link} of May\n> --> more.\n\n${real}`],
+  ["code that goes on in the next line", `Use \`one\ntwo ${link} three\nfour\` now.\n\n${real}`],
+  ["a formula between two prices", `Costs $5 on ${link} to $7.\n\n${real}`],
+  ["a formula between two prices, in a list", `- Costs $5 on ${link} to $7.\n- ${real}`],
+  ["a formula over several blocks", `$$\na\n\n${link}\n$$\n\n${real}`],
+  ["the title of a notice", `:::info Old ${link}\nBody\n:::\n\n${real}`],
+  ["code in a notice", `:::info\nOld \`one\n${link}\`\n:::\n\n${real}`],
+  ["an address in HTML", `<b title="${link}">Old</b> words\n\n${real}`],
+  ["a link that is escaped", `Write \\${link} here.\n\n${real}`],
+  ["a plain address", `See note://note01 first.\n\n${real}`],
+  ["contents", `:::toc\n\n${link}\n:::\n\n${real}`],
+])("the words come from the real link and not from %s", (_, text) => {
+  expect(linkSentenceOf(text, "note01")).toBe("The real Price list here");
+});
+
+test.each([
+  ["a comment that ends before it", `Text <!-- old\ndraft --> more on ${link}`, "more on Price list"],
+  ["a comment that begins behind it", `More on ${link} <!-- old\ndraft -->`, "More on Price list"],
+  ["a comment with a tag in it", `More <!-- <b>old</b> --> on ${link}`, "More on Price list"],
+  ["code that ends before it", `Use \`one\ntwo\` for ${link} and \`three\``, "two for Price list and three"],
+  ["bold words from the line before", `**All\nof** ${link}`, "of Price list"],
+  ["a link from the line before", `[Old\nplan](https://example.test) and ${link}`, "plan and Price list"],
+  ["a name that goes on in the next line", "See the [Price\nlist](note://note01) first", "See the Price list first"],
+  ["one dollar sign in two lines each", `Sum $a\n${link} b$ end`, "Price list b$ end"],
+  ["a notice without its end", `:::info Old ${link}`, "Old Price list"],
+])("nothing hidden and no half mark stands in the words: %s", (_, text, sentence) => {
+  // The note names the other one once, or again further down.
+  expect(linkSentence(text, "note01")).toBe(sentence);
+  expect(linkSentenceOf(`${text}\n\n${real}`, "note01")).toBe(sentence);
+});
+
+test("the real link is found behind any number of hidden ones", () => {
+  for (const count of [3, 200])
+    expect(linkSentenceOf(`Text <!-- old\n${link} -->\n\n`.repeat(count) + real, "note01")).toBe("The real Price list here");
+});
+
+test("the words around a link cost the drawing of a few lines, however long the note is", () => {
   // "Linked by" asks for a hundred notes at once, each time somebody opens the note they lead to.
-  const draw = spyOn(drawnParts, "drawnInEditor");
+  const draw = spyOn(editor, "staticState");
   try {
-    const words = "Words of a paragraph.\n\n".repeat(200);
-    const code = "```\n[Plan](note://note01)\n```\n\n";
+    const drawn = (text: string) => {
+      draw.mockClear();
+      expect(linkSentenceOf(text, "note01")).toBe("The real Price list here");
+      return draw.mock.calls.reduce((sum, [doc]) => sum + doc.length, 0);
+    };
+    const code = `\`\`\`\n${link}\n\`\`\`\n\n`;
+    const row = "| Words of a cell | 12 |\n";
     for (const text of [
-      `${words}See [Plan](note://note01) today.\n\n${words}And [Plan](note://note01) again.`,
-      `${code}${words}See [Plan](note://note01) today.\n\n${words}${code}`,
-    ])
-      expect(linkSentenceOf(text, "note01")).toBe("See Plan today.");
-    expect(draw).not.toHaveBeenCalled();
+      (count: number) => `${"Words of a paragraph.\n\n".repeat(count)}${real}\n\n${"Words.\n\n".repeat(count)}${real}`,
+      (count: number) => `${code}${"Words of a paragraph.\n\n".repeat(count)}${real}\n\n${code}`,
+      (count: number) => `${"- Words of an item\n".repeat(count)}- ${real}\n${"- Words of an item\n".repeat(count)}- ${real}`,
+      (count: number) => `| Item | Number |\n| --- | --- |\n${row.repeat(count)}| ${real} | |\n${row.repeat(count)}| ${real} | |`,
+    ]) {
+      expect(drawn(text(400))).toBe(drawn(text(20)));
+      expect(drawn(text(400))).toBeLessThan(200);
+    }
   } finally {
     draw.mockRestore();
   }
