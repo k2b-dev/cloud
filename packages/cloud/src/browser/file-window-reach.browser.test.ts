@@ -80,6 +80,15 @@ describe("search", () => {
     await page.keyboard.type("nothing like this");
     await until(page, "No file or folder is called “nothing like this”.");
   }, 45_000);
+
+  test("an application that left folders out of its search shows its hits and says so", async () => {
+    const { page, attach } = await start({ apps: [{ ...drive, skips: true }] });
+    await attach();
+    await until(page, "Notes.txt");
+    await page.keyboard.type("notes");
+    await until(page, "Drive could not search some folders.");
+    expect(await names(page)).toContain("Notes.txt");
+  }, 45_000);
 });
 
 describe("keyboard", () => {

@@ -43,6 +43,8 @@ export type FakeApp = {
   recent?: readonly Entry[];
   /** The entries of the top level for a caller's context. */
   matching?: Record<string, readonly Entry[]>;
+  /** Its search over all folders leaves some out and says so. */
+  skips?: boolean;
   /** Entries per page. */
   page?: number;
   /** The most bytes of one file. */
@@ -226,7 +228,12 @@ export const createStage = async (launch: typeof launchBrowser) => {
       items = all.filter((entry) => words.every((word) => entry.name.toLowerCase().includes(word)));
     }
     return json({
-      data: { writable: false, items: items.slice(from, from + size), next: from + size < items.length ? String(from + size) : null },
+      data: {
+        writable: false,
+        items: items.slice(from, from + size),
+        next: from + size < items.length ? String(from + size) : null,
+        ...(app.skips && input.scope === "tree" ? { incomplete: true } : {}),
+      },
     });
   };
   let openReads = 0;
