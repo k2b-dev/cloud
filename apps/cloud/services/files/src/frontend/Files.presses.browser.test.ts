@@ -110,6 +110,17 @@ const under = (tab: Page, [x, y]: readonly [number, number]) =>
         ?.match(/[0-9a-f-]{36}/)?.[0] ?? null,
     [x, y],
   );
+/** A point near the middle of the list that lies well inside an entry, and not in the gap between two tiles. */
+const spot = async (tab: Page): Promise<readonly [number, number]> => {
+  const area = (await tab.locator('[data-scroll-preserve="files"]').boundingBox())!;
+  const [x, middle] = [area.x + 70, area.y + Math.round(area.height * 0.55)];
+  for (let away = 0; away < 100; away += 4)
+    for (const y of [middle + away, middle - away]) {
+      const [above, here, below] = [await under(tab, [x, y - 12]), await under(tab, [x, y]), await under(tab, [x, y + 12])];
+      if (here && above === here && below === here) return [x, y];
+    }
+  throw new Error("No entry in the middle of the list");
+};
 /** Follows a link without a pointer, so nothing but the change comes to the point. */
 const follow = (tab: Page, id: string) =>
   tab.evaluate((wanted) => {
@@ -224,8 +235,7 @@ for (const [form, look, width] of [
       await settled(tab);
       const lines: string[] = [];
       try {
-        const area = (await tab.locator('[data-scroll-preserve="files"]').boundingBox())!;
-        let point: readonly [number, number] = [area.x + 70, area.y + Math.round(area.height * 0.55)];
+        let point = await spot(tab);
         await watch(tab, ...point);
         for (const [round, delay] of DELAYS.entries()) {
           if (key)
@@ -293,8 +303,7 @@ for (const [form, look, width] of [
       const files = chain();
       const { tab, context } = await openFiles(browser, files, { path: `${garden}${look}`, width });
       try {
-        const area = (await tab.locator('[data-scroll-preserve="files"]').boundingBox())!;
-        const point = [area.x + 70, area.y + Math.round(area.height * 0.55)] as const;
+        const point = await spot(tab);
         const hit = await under(tab, point);
         const asked: string[] = [];
         files.before = ({ method, path }) => void (method === "GET" && /^\/entries\/[^/]+$/.test(path) && asked.push(path.split("/")[2]!));
