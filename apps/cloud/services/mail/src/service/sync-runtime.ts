@@ -4674,9 +4674,10 @@ const confirmLookedFolder = async (
  * confirms that the stored state is still the same, so whatever commits meanwhile makes the folder
  * count as changed. Every folder that is not certainly unchanged goes to its own job (`mail:sync-folder`):
  * a changed one, Drafts, a folder without CONDSTORE, one that somebody waits for or that is due for a
- * full reconciliation, one the server refuses or does not answer for at once, and all of them when the
- * server cannot be asked. That job finds out about a failure and records it; a look records none. The jobs
- * start after the look has closed its connection, so a mailbox needs no more connections than without looks.
+ * full reconciliation, one the server refuses or does not answer for at once, the ones behind a changed
+ * folder when the server answers folder by folder, and all of them when the server cannot be asked. That
+ * job finds out about a failure and records it; a look records none. The jobs start after the look has
+ * closed its connection, so a mailbox needs no more connections than without looks.
  */
 export const lookIntoFolders = async (
   { remoteResourceId, folderIds }: FolderLookInput,
@@ -4689,12 +4690,14 @@ export const lookIntoFolders = async (
   try {
     const look = await prepareFolderLook(remoteResourceId, rows);
     if (look) {
+      const cursors = new Map(look.folders.map((folder) => [folder.path, folder.cursor]));
       const statuses = await imapSmtpConnector.withSession(
         look.runtime,
         (runtime) =>
           imapSmtpConnector.getFolderStatuses(
             runtime,
-            look.folders.map((folder) => folder.path),
+            [...cursors.keys()],
+            (path, status) => matchesCursor(cursors.get(path)!, status),
             signal,
           ),
         { reuseKey: look.reuseKey, look: true },

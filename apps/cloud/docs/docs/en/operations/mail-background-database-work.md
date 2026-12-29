@@ -59,7 +59,7 @@ before, in these cases:
   folder on a server without CONDSTORE. They cost about 15 entries a minute each.
 - A full reconciliation is due.
 - The server refuses the folder.
-- The server did not answer for the folder in time.
+- The server did not answer for the folder in time, or the look ended before it.
 - The look could not connect. Then all folders get their job.
 
 A look that fails marks no folder or mailbox as broken. The folder's own job
@@ -69,7 +69,8 @@ alone, no look asks it either. The first try afterwards is made by a folder job.
 A server that offers `LIST-STATUS` reports all folders with one command. Mail asks
 any other server folder by folder. Folder jobs start only after the look, so a look
 takes less than a second. It also ends when the server needs more than 0.5 seconds
-to connect or more than 0.3 seconds for one answer. Every folder that is left gets its job, and such a
+to connect or more than 0.3 seconds for one answer, and with the first changed folder
+when Mail asks folder by folder. Every folder that is left gets its job, and such a
 mailbox costs up to 15 entries a minute for each of them.
 
 A look closes its connection before the folder jobs start. A mailbox therefore needs

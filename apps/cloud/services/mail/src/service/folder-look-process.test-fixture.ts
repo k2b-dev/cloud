@@ -19,7 +19,7 @@ process.on("SIGTERM", async () => {
   process.exit(0);
 });
 
-imapSmtpConnector.getFolderStatuses = async (config, _paths, signal) => {
+imapSmtpConnector.getFolderStatuses = async (config, _paths, _isUnchanged, signal) => {
   process.send?.(`asked ${config.username}`);
   const closed = Promise.withResolvers<never>();
   signal?.addEventListener("abort", () => closed.reject(signal.reason), { once: true });

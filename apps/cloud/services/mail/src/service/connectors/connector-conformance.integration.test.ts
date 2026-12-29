@@ -130,7 +130,7 @@ const exerciseImapContract = async (params: { connector: MailConnector; config: 
     expect(downloaded).toEqual([source]);
 
     const missingPath = folderPath(personalPrefix, delimiter, `Cloud Conformance ${suffix} Missing`);
-    const statuses = await params.connector.getFolderStatuses(params.config, [destinationPath, sourcePath, missingPath]);
+    const statuses = await params.connector.getFolderStatuses(params.config, [destinationPath, sourcePath, missingPath], () => true);
     expect(statuses).toEqual(
       new Map<string, FolderStatusSnapshot | null>([
         [destinationPath, await params.connector.getFolderStatus(params.config, destinationPath)],

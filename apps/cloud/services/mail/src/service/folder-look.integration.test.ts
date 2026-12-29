@@ -448,6 +448,18 @@ suiteFor(
     expect(submitted).toEqual([...mailbox.folders.keys()].slice(-submitted.length));
   });
 
+  test("one by one, a look ends with the first changed folder, so its message waits for no other", async () => {
+    server.listStatus = false;
+    const mailbox = await server.connect("changed", { folders: 12 });
+    const paths = [...mailbox.folders.keys()];
+    server.deliver(mailbox, paths[4]!);
+    server.deliver(mailbox, paths[8]!);
+    expect(await look(mailbox)).toEqual(paths.slice(4));
+    expect(server.statuses.filter((status) => status.look && status.account === mailbox.account).map((status) => status.path)).toEqual(
+      paths.slice(0, 5),
+    );
+  });
+
   // A slow mailbox needs more than a minute for a round, so a folder that changes places waits up to two rounds.
   test("the folder jobs are queued one after the other in the order of the scheduler", async () => {
     server.withoutCondstore = true;

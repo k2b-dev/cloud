@@ -267,7 +267,7 @@ export const useCheckedMailboxes = () => {
           messages: folder.entries.size,
         };
       }),
-      spyOn(imapSmtpConnector, "getFolderStatuses").mockImplementation(async (config, paths, signal) => {
+      spyOn(imapSmtpConnector, "getFolderStatuses").mockImplementation(async (config, paths, isUnchanged, signal) => {
         const until = performance.now() + 800;
         await openConnection(config.username);
         // An aborted look loses its connection, as the connector closes it.
@@ -322,7 +322,10 @@ export const useCheckedMailboxes = () => {
           return listed;
         };
         try {
-          return await Promise.race([readFolderStatuses(Object.assign(client, { status, list }) as never, paths, until), closed.promise]);
+          return await Promise.race([
+            readFolderStatuses(Object.assign(client, { status, list }) as never, paths, isUnchanged, until),
+            closed.promise,
+          ]);
         } finally {
           closeConnection(config.username);
         }

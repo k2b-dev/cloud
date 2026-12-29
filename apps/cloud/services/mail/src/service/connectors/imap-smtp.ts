@@ -1255,6 +1255,7 @@ const answerWithin = async <T>(work: Promise<T>, ms: number): Promise<{ value: T
 export const readFolderStatuses = async (
   client: FolderStatusClient,
   folderPaths: readonly string[],
+  isUnchanged: (path: string, status: FolderStatusSnapshot) => boolean,
   until: number,
 ): Promise<Map<string, FolderStatusSnapshot | null>> => {
   const answers = new Map<string, FolderStatusSnapshot | null>();
@@ -1283,6 +1284,8 @@ export const readFolderStatuses = async (
     const answer = await ask(status(path));
     if (!answer) return answers;
     answers.set(path, answer.value);
+    // The message in this folder must not wait until the server has answered for the ones behind it.
+    if (!together && answer.value && !isUnchanged(path, answer.value)) return answers;
   }
   if (!together || first === undefined) return answers;
   const listed = await ask(client.list({ statusQuery: FOLDER_STATUS_QUERY }));
@@ -1292,7 +1295,7 @@ export const readFolderStatuses = async (
   return answers;
 };
 
-const getFolderStatuses: MailConnector["getFolderStatuses"] = async (config, folderPaths, signal) => {
+const getFolderStatuses: MailConnector["getFolderStatuses"] = async (config, folderPaths, isUnchanged, signal) => {
   const until = performance.now() + FOLDER_STATUSES_MS;
   const slow = new AbortController();
   const connecting = setTimeout(
@@ -1301,7 +1304,7 @@ const getFolderStatuses: MailConnector["getFolderStatuses"] = async (config, fol
   );
   const read = async (client: ImapFlow): Promise<Map<string, FolderStatusSnapshot | null>> => {
     clearTimeout(connecting);
-    const answers = await readFolderStatuses(client, folderPaths, until);
+    const answers = await readFolderStatuses(client, folderPaths, isUnchanged, until);
     // The jobs of the changed folders connect next, so they do not wait for a slow goodbye either.
     if (client.usable && !(await answerWithin(client.logout(), Math.max(100, until - performance.now())))) client.close();
     return answers;

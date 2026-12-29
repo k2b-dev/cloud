@@ -1835,9 +1835,9 @@ describe("IMAP status of many folders", () => {
   const refusal = () => Object.assign(new Error("Command failed"), { responseStatus: "NO" });
   type Client = Parameters<typeof readFolderStatuses>[0];
 
-  const read = async (client: Partial<Client>, paths: string[], ms = 60_000) => {
+  const read = async (client: Partial<Client>, paths: string[], ms = 60_000, changed?: string) => {
     const connected = { usable: true, enabled: new Set<string>(), capabilities: new Map(), ...client } as Client;
-    return Object.fromEntries(await readFolderStatuses(connected, paths, performance.now() + ms));
+    return Object.fromEntries(await readFolderStatuses(connected, paths, (path) => path !== changed, performance.now() + ms));
   };
 
   test("asks for the first folder alone and for the others with one command", async () => {
@@ -1913,6 +1913,24 @@ describe("IMAP status of many folders", () => {
       } else expect(answered).toEqual(slow === "one folder" ? ["INBOX", "A"] : ["INBOX"]);
     });
 
+  test("folder by folder, a changed folder waits for none behind it; one the server refuses ends nothing", async () => {
+    const answers = {
+      status: async (path: string) => {
+        if (path === "Refused") throw refusal();
+        return status(path);
+      },
+      list: async () => ["INBOX", "A", "B"].map((path) => ({ path, status: status(path) })) as unknown as ListResponse[],
+    } as Partial<Client>;
+    expect(await read(answers, ["INBOX", "Refused", "A", "B"], undefined, "A")).toEqual({
+      INBOX: snapshot(),
+      Refused: null,
+      A: snapshot(),
+    });
+    // One command answers for all of them at once anyway.
+    const together = { ...answers, capabilities: new Map([["LIST-STATUS", true]]) };
+    expect(Object.keys(await read(together, ["INBOX", "A", "B"], undefined, "INBOX"))).toEqual(["INBOX", "A", "B"]);
+  });
+
   test("a lost connection says nothing about the folders", async () => {
     const client = {
       usable: true,
@@ -1924,9 +1942,9 @@ describe("IMAP status of many folders", () => {
         throw new Error("Connection not available");
       },
     };
-    await expect(readFolderStatuses(client as unknown as Client, ["INBOX", "A", "B", "C"], performance.now() + 60_000)).rejects.toThrow(
-      "Connection not available",
-    );
+    await expect(
+      readFolderStatuses(client as unknown as Client, ["INBOX", "A", "B", "C"], () => true, performance.now() + 60_000),
+    ).rejects.toThrow("Connection not available");
   });
 
   // The real client library against a scripted server, for the commands that reach the server. `silent`
@@ -1975,7 +1993,7 @@ describe("IMAP status of many folders", () => {
         statuses = Object.fromEntries(
           await runImapSession(
             () => session,
-            (client) => readFolderStatuses(client, ["INBOX", "B", "A"], performance.now() + 60_000),
+            (client) => readFolderStatuses(client, ["INBOX", "B", "A"], () => true, performance.now() + 60_000),
           ),
         );
       } finally {

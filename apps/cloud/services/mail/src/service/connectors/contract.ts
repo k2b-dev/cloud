@@ -229,11 +229,14 @@ export interface MailConnector {
    * The STATUS of many folders over one connection, without selecting any of them, for a look into
    * quiet folders. A folder whose status the server refuses or leaves out comes as `null`. It takes
    * less than a second: a folder the server did not answer for in time is missing, and a server that
-   * takes too long to connect rejects. The connection is closed when this settles.
+   * takes too long to connect rejects. A server that answers folder by folder is asked for no more
+   * after the first one that is not `isUnchanged`, so that folder waits for no other. The connection
+   * is closed when this settles.
    */
   getFolderStatuses(
     config: ProviderConnectionInput,
     folderPaths: readonly string[],
+    isUnchanged: (path: string, status: FolderStatusSnapshot) => boolean,
     signal?: AbortSignal,
   ): Promise<ReadonlyMap<string, FolderStatusSnapshot | null>>;
   fetchEnvelopeBatch(config: ProviderConnectionInput, request: EnvelopeBatchRequest, signal?: AbortSignal): Promise<EnvelopeBatch>;
