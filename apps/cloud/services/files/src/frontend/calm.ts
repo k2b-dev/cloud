@@ -5,7 +5,7 @@ import { entriesInSight, entryOf, listColumn } from "./list-place";
 const STOOD_MS = 300;
 /** A busy page hears of a press only later, so what stood where is kept for longer than that. */
 const KEPT_MS = 1_000;
-/** How long after a press its place still belongs to it: a second one there is the rest of a double click. */
+/** How long after a first press its place still belongs to it: a second one there is the rest of a double click. */
 const DOUBLE_CLICK_MS = 500;
 const DOUBLE_CLICK_PX = 8;
 
@@ -44,9 +44,12 @@ export const createCalm = (): Calm => {
   let aims = 0;
   /** What stood where, one layout after the other. */
   let layouts: { at: number; things: Thing[] }[] = [];
-  /** The press that is going on: whether it counts, and what it hit. */
-  let press: { is: Thing["is"] | null; counts: boolean; at: number; x: number; y: number } | undefined;
+  /** Whether the press that is going on counts. */
+  let counts = true;
+  /** The first of the presses at one place, whether it counted or not. Those after it never make its time longer. */
+  let first: { is: Thing["is"] | null; at: number; x: number; y: number } | undefined;
   let focus: { is: string | null; element: Element; since: number } | undefined;
+  /** The entry the page gives the focus to, until it is there: the focus may stand on another one on its way. */
   let given: string | undefined;
 
   const look = () => {
@@ -91,35 +94,41 @@ export const createCalm = (): Calm => {
     };
     const down = (event: PointerEvent) => {
       deeds++;
+      given = undefined;
       setPressed(true);
       look();
-      const [is, before] = [thingOf(event.target), press];
+      const is = thingOf(event.target);
       const { timeStamp: at, clientX: x, clientY: y } = event;
-      const again = before && at - before.at < DOUBLE_CLICK_MS && Math.hypot(x - before.x, y - before.y) <= DOUBLE_CLICK_PX;
+      const again = first && at - first.at < DOUBLE_CLICK_MS && Math.hypot(x - first.x, y - first.y) <= DOUBLE_CLICK_PX;
       // The second press of a double click does nothing more. Only the same button may be pressed again.
-      const twice = again && !(is === before.is && event.target instanceof Element && event.target.closest("button"));
-      press = { is, counts: is === null || (!twice && stood(is, event)), at, x, y };
-      if (!press.counts) drop(event);
+      const twice = again && !(is === first?.is && event.target instanceof Element && event.target.closest("button"));
+      counts = is === null || (!twice && stood(is, event));
+      if (!again) first = { is, at, x, y };
+      if (!counts) drop(event);
     };
     // The click comes after the pointer is up: what it hits must still be there.
     const up = () => void setTimeout(() => setPressed(false));
     const click = (event: MouseEvent) => {
       // A key or a screen reader makes a click too, without a place on the screen.
       if (event.type === "click" && event.detail === 0) return;
-      if (press && !press.counts) drop(event);
+      if (!counts) drop(event);
     };
     const key = (event: KeyboardEvent) => {
       deeds++;
-      press = undefined;
-      if (!focus?.is || !["Enter", " ", "F2", "ContextMenu", "F10"].includes(event.key) || event.target !== focus.element) return;
+      counts = true;
+      first = undefined;
+      const presses = ["Enter", " ", "F2", "ContextMenu", "F10"].includes(event.key);
+      // Any other key may move the focus, and then the person has set it.
+      if (!presses) given = undefined;
+      if (!presses || !focus?.is || event.target !== focus.element) return;
       // A key that is held down presses again and again: on an entry one press is one deed.
       if (event.repeat || event.timeStamp - focus.since < STOOD_MS) drop(event);
     };
     const focused = ({ target, timeStamp }: FocusEvent) => {
       const is = target instanceof Element ? entryOf(target) : null;
-      // The focus moved by itself where the page gave it, or where the entry that had it went away.
-      const itself = is !== null && (is === given || (focus !== undefined && !focus.element.isConnected));
-      given = undefined;
+      // The focus moved by itself where the page gave it, or where the entry, dialog or menu that had it went away.
+      const itself = is === given || (focus !== undefined && (!focus.element.isConnected || focus.element.closest(OVERLAYS) !== null));
+      if (is === given) given = undefined;
       if (target instanceof Element)
         focus = { is, element: target, since: is !== null && is === focus?.is ? focus.since : itself ? timeStamp : 0 };
       menu();

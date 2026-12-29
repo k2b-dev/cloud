@@ -18,6 +18,7 @@ afterAll(async () => {
 });
 
 const STOOD_MS = 300;
+const DOUBLE_CLICK_MS = 500;
 /** A browser tells of a scroll a frame after it has moved the rows, so the page notes them that much later than this test. */
 const FRAME_MS = 50;
 const DELAYS = [0, 200, 400];
@@ -30,7 +31,8 @@ const chain = () => {
   for (let level = 0; level <= DELAYS.length; level++) {
     const parent = level === 0 ? GARDEN : folder(level);
     if (level < DELAYS.length) files.add(parent, "Weiter", null, { id: folder(level + 1) });
-    for (let index = 0; index < 60; index++)
+    // Long enough that the list draws only a part of it, and an entry can come far outside of that.
+    for (let index = 0; index < 150; index++)
       files.add(parent, `Blatt ${level}-${index}.txt`, 100 + ((index * 37) % 61), { id: idOf(0x40000 + level * 0x100 + index) });
   }
   return files;
@@ -173,11 +175,13 @@ const changes: Record<string, Change> = {
       files.tell(GARDEN);
     };
   },
-  async "an upload ends, and Stop goes away"({ tab, files, round }) {
+  async "an upload ends, and Stop goes away"({ tab, files, round, key }) {
     const wait = Promise.withResolvers<void>();
     files.before = ({ path }) => (path.endsWith("/files") ? wait.promise : undefined);
-    await drop(tab, `Zz ${round}.txt`);
-    await tab.getByText(`„Zz ${round}.txt“ wird hochgeladen`).waitFor();
+    // The focus follows the new file, each time to the other end of the list.
+    const name = key && round === 1 ? "AA 1.txt" : `Zz ${round}.txt`;
+    await drop(tab, name);
+    await tab.getByText(`„${name}“ wird hochgeladen`).waitFor();
     return wait.resolve;
   },
   async "a failure goes away with its Retry"({ tab, files }) {
@@ -189,6 +193,12 @@ const changes: Record<string, Change> = {
       files.tell(GARDEN);
     };
   },
+  async "a dialog closes"({ tab }) {
+    await tab.keyboard.press("F2");
+    const cancel = tab.getByRole("dialog").getByRole("button", { name: "Abbrechen" });
+    await cancel.focus();
+    return () => cancel.press("Enter");
+  },
   async "the view changes"({ tab }) {
     const view = tab.getByRole("button", { name: /^Als (Kacheln|Liste) zeigen$/ });
     await view.focus();
@@ -198,7 +208,15 @@ const changes: Record<string, Change> = {
 /** The changes that take the row under the list away: there the press is meant for its button. */
 const BELOW = ["an upload ends, and Stop goes away", "a failure goes away with its Retry"];
 /** What moves the focus by itself. */
-const FOCUS = ["a slow folder opens", "Back shows the folder before", "somebody else removes this file"];
+const FOCUS = [
+  "a slow folder opens",
+  "Back shows the folder before",
+  "somebody else removes this file",
+  "an upload ends, and Stop goes away",
+  "a dialog closes",
+];
+/** The dialog covers the rows, so only the focus comes to one of them. */
+const BY_KEY_ONLY = ["a dialog closes"];
 
 for (const [form, look, width] of [
   ["list", "", 1440],
@@ -234,7 +252,7 @@ for (const [form, look, width] of [
               links.filter((link) => link.getClientRects().length)[2 + 1]!.focus();
             });
           const happen = await changes[name]!({ tab, files, point, round, key });
-          if (BELOW.includes(name)) {
+          if (!key && BELOW.includes(name)) {
             const box = (await tab.locator('[data-slot="below"] button').filter({ visible: true }).last().boundingBox())!;
             point = [box.x + box.width / 2, box.y + box.height / 2];
             await tab.evaluate(([x, y]) => Object.assign(window.__point, { x, y }), point);
@@ -286,8 +304,63 @@ for (const [form, look, width] of [
         await page.context.close();
       }
     };
-    for (const name of Object.keys(changes)) test(`by ${phone ? "finger" : "mouse"}: ${name}`, () => run(name, false));
+    for (const name of Object.keys(changes).filter((name) => !BY_KEY_ONLY.includes(name)))
+      test(`by ${phone ? "finger" : "mouse"}: ${name}`, () => run(name, false));
     for (const name of FOCUS) test(`by key: ${name}`, () => run(name, true));
+
+    test("pressed again and again, a file counts soon; the second half of a double click never does", async () => {
+      const files = chain();
+      const { tab, context } = await openFiles(browser, files, { path: `${garden}${look}`, width });
+      try {
+        const area = (await tab.locator('[data-scroll-preserve="files"]').boundingBox())!;
+        const point = [area.x + 70, area.y + Math.round(area.height * 0.55)] as const;
+        const changed = new Set<string>();
+        await tab.exposeFunction("__tell", (what: string) => void changed.add(what));
+        await watch(tab, ...point);
+        await tab.evaluate(() => window.addEventListener("pointerdown", ({ timeStamp }) => window.__note?.(timeStamp), { capture: true }));
+        if (!phone) await tab.mouse.move(...point);
+        const asked: string[] = [];
+        files.before = ({ method, path }) => void (method === "GET" && /^\/entries\/[^/]+$/.test(path) && asked.push(path.split("/")[2]!));
+        let above = 9;
+        /** Lets another file come to the point; the answer is when, on the page's clock, and which one. */
+        const change = async () => {
+          await Bun.sleep(600);
+          asked.length = 0;
+          changed.clear();
+          files.add(GARDEN, `AA ${above--}.txt`, 5);
+          files.tell(GARDEN);
+          await until("the change", () => changed.has("place"));
+          return { since: await tab.evaluate(() => window.__since.place), hit: await under(tab, point) };
+        };
+        /** Presses once the file has stood there for so long. */
+        const pressAt = async (since: number, stood: number) => {
+          const now = await tab.evaluate(() => performance.now());
+          await Bun.sleep(Math.max(0, since + stood - now));
+          await (phone ? tab.touchscreen.tap(...point) : tab.mouse.click(...point));
+          return (await tab.evaluate(() => window.__press.at)) - since;
+        };
+        for (const pace of [200, 350, 450]) {
+          const { since, hit } = await change();
+          const stood: number[] = [];
+          while (asked.length === 0) {
+            stood.push(await pressAt(since, 100 + stood.length * pace));
+            await Bun.sleep(80);
+            // The first press and what belongs to it may do nothing, and neither may what comes too early.
+            const [first, now] = [stood[0]!, stood.at(-1)!];
+            if (now < STOOD_MS) expect({ pace, stood, asked }).toEqual({ pace, stood, asked: [] });
+            else if (now > STOOD_MS + 2 * FRAME_MS && (now === first || now - first > DOUBLE_CLICK_MS))
+              expect({ pace, stood, asked }).toEqual({ pace, stood, asked: [hit!] });
+          }
+          expect(asked).toEqual([hit!]);
+        }
+        const { since } = await change();
+        const [first, second] = [await pressAt(since, 220), await pressAt(since, 370)];
+        await Bun.sleep(150);
+        if (first < STOOD_MS && second - first < DOUBLE_CLICK_MS) expect({ first, second, asked }).toEqual({ first, second, asked: [] });
+      } finally {
+        await context.close();
+      }
+    });
 
     test("an entry that stays where it was counts at once", async () => {
       const files = chain();
