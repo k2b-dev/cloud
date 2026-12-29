@@ -1,4 +1,4 @@
-import type { PhotoEditorHandle, PhotoEditorProps, SavePhoto } from "@k2b/luma/editor";
+import type { PhotoEditorHandle, PhotoEditorProps } from "@k2b/luma/editor";
 import { files as fileTools } from "@k2b/stdlib/browser";
 import { announce, Button, Canvas, Empty, Notice, Pane, useLocale, useToast } from "@k2b/ui/v2";
 import { type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
@@ -10,7 +10,6 @@ import { imageIntakeMessages } from "../../image-intake/messages";
 import type { Site } from "../../site";
 import { type LoadedPhoto, loadPhoto, PhotoLoadError } from "./load-photo";
 import { photoMessages } from "./messages";
-import { savedName, saveFile } from "./save-file";
 
 type OpenPhoto = LoadedPhoto & { name: string; Editor: Component<PhotoEditorProps> };
 
@@ -68,7 +67,7 @@ export default function PhotoEditorTool(props: { site: Site }) {
       });
       const { PhotoEditor } = await import("@k2b/luma/editor");
       signal.throwIfAborted();
-      // Asked here and not by another `source`, so that the name and the file of a save always belong to the shown photo.
+      // Asked here and not by another `source`, so that the name and the file of an export always belong to the shown photo.
       if (editor && !(await editor.mayLeave())) return;
       signal.throwIfAborted();
       editor = undefined;
@@ -87,15 +86,6 @@ export default function PhotoEditorTool(props: { site: Site }) {
     } catch (error) {
       if (!(error instanceof Error && error.message === "File dialog cancelled")) throw error;
     }
-  };
-
-  const save: SavePhoto = async ({ blob }, { photo, signal }) => {
-    const outcome = await saveFile(blob, savedName(photo.name ?? "", blob.type), signal).catch((error: unknown) => {
-      if (!signal.aborted) reportError(error);
-      throw new Error(t().saveFailed);
-    });
-    if (outcome === "cancelled") throw new Error(t().saveCancelled);
-    return outcome === "started" ? "started" : undefined;
   };
 
   askBeforeLeaving(
@@ -176,7 +166,6 @@ export default function PhotoEditorTool(props: { site: Site }) {
               <Canvas label={t().title} height="fill">
                 <open.Editor
                   photos={[{ source: open.source, name: open.name, originalType: open.originalType }]}
-                  onSave={save}
                   onClose={close}
                   ref={(handle) => {
                     editor = handle;

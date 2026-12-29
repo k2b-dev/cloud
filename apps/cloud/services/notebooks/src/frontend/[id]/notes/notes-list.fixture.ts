@@ -228,7 +228,6 @@ export const notesContext = (all: PageListEntry[], permission: "read" | "write" 
     userId: "user01",
     settings: { lastNoteId: null, richMode: "rich", treeSort: "title" },
     navigationHidden: false,
-    fullWidth: false,
     permission,
     attachmentCount: 12,
     favoriteNoteIds: [],

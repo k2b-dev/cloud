@@ -105,8 +105,8 @@ const phone: View = { width: 390, height: 844, touch: true };
 
 /** What the API was asked: every write with its method, path and body, every directory search, every page. */
 type Log = { writes: { method: string; path: string; body: unknown }[]; searches: URL[]; pages: string[]; relations: string[] };
-/** How the API answers the next writes: a status per write, 200 when the list runs out. */
-type Answers = { statuses: number[] };
+/** How the API answers the next writes: a status per write, 200 when the list runs out, each once `held` resolves. */
+type Answers = { statuses: number[]; held?: Promise<void> };
 
 const page = (db: GroupDb, url: URL) => htmlPage(JSON.stringify({ screen: "group", locale: "en", props: propsFor(db, url) }));
 /**
@@ -198,6 +198,7 @@ const open = async (view: View, address: string, db: GroupDb, answers: Answers =
       const body = request.postDataJSON();
       log.writes.push({ method: "POST", path, body });
       const status = answers.statuses.shift() ?? 200;
+      await answers.held;
       if (status !== 200) return route.fulfill({ status, json: { message: "Group already exists" } });
       return route.fulfill({
         json: { id: SALES, name: body.name, provider: body.provider, description: null, gidnumber: null, personalOwner: null },
@@ -717,7 +718,8 @@ describe("the dialog for a new group on v2", () => {
   }, 60_000);
 
   test("a local POSIX group is chosen on purpose, its name is checked first, and one press sends once", async () => {
-    const { context, tab, errors, log } = await open(wide, "/new-group?linux=1", sampleDb());
+    const answer = Promise.withResolvers<void>();
+    const { context, tab, errors, log } = await open(wide, "/new-group?linux=1", sampleDb(), { statuses: [], held: answer.promise });
     try {
       expect(await posix(tab).isChecked()).toBe(false);
       await posix(tab).check();
@@ -726,7 +728,9 @@ describe("the dialog for a new group on v2", () => {
       await dialogOf(tab).getByText(a.localPosixNameInvalid).waitFor();
       expect(log.writes).toEqual([]);
       await nameField(tab).fill("research-team");
+      // the answer comes only after both presses of the double click: the second one meets the form while it sends
       await create(tab).dblclick();
+      answer.resolve();
       await tab.waitForFunction(() => document.body.dataset.closed === "created");
       expect(log.writes).toEqual([
         { method: "POST", path: "/api/accounts/groups", body: { provider: "local", name: "research-team", posix: true } },

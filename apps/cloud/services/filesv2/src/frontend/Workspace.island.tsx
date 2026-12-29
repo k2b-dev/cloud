@@ -2,15 +2,23 @@ import { openCommand } from "@k2b/cloud/browser/commands";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
-import { beginNavigation, navigate as commitHistory, type LinkNavigateEvent, listenPopState, swapPage } from "@k2b/ssr/nav";
-import { AppWorkspace, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
+import {
+  beginNavigation,
+  captureScroll,
+  navigate as commitHistory,
+  type EnhancedNavigateOptions,
+  type LinkNavigateEvent,
+  listenPopState,
+  swapPage,
+} from "@k2b/ssr/nav";
+import { AppWorkspace, Button, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import type { ActivityEntry } from "../activity-contracts";
 import { apiClient } from "../api/client";
 import { ErrorSchema, type FileEntry, type MarkedEntry, type QuickPlace } from "../contracts";
 import ActivityView from "./ActivityView";
 import { createActivityVersionLoader } from "./activity-versions";
-import Browser from "./Browser";
+import Browser, { LIST_PLACE, type ListPlace, OPENED_HERE } from "./Browser";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
 import { browseOptions, browseQuery, parsePreferences, type ViewPreference, viewFor } from "./browser-preferences";
@@ -57,6 +65,32 @@ const viewUrl = (baseId: string | null | undefined, view: "trash" | "shares" | "
 /** Listings are polled while the tab is visible; Filegate has no change feed yet. */
 const LIVE_REFRESH_MS = 20_000;
 const fingerprint = (items: readonly FileEntry[]) => JSON.stringify(items);
+/** The history state of a document opened from a list: that list's address and scroll positions. */
+type Opened = { list: string; place: number };
+/** A read that failed, with the code the folder view names it by. */
+class LoadError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    /** The list of storages as just read, where it no longer holds the one the address names. */
+    readonly bases?: WorkspaceSnapshot["bases"],
+  ) {
+    super(message);
+  }
+}
+/** What a refused answer means. An ended sign-in answers without a code. */
+const failureCode = (status: number, code: string | undefined) =>
+  status === 401 ? "signed_out" : status === 404 ? "not_found" : (code ?? "unavailable");
+/** Failures that another try cannot change: the person needs another way on. */
+const LASTING = new Set([
+  "signed_out",
+  "not_found",
+  "forbidden",
+  "area_disabled",
+  "not_configured",
+  "local_linux_disabled",
+  "freeipa_disabled",
+]);
 
 export default function Workspace(props: {
   initial: WorkspaceSnapshot;
@@ -76,9 +110,10 @@ export default function Workspace(props: {
   const b = useBrowserMessages();
   const h = useHistoryMessages();
   const locale = useLocale();
-  const apiError = async (response: { json: () => Promise<unknown> }) => {
+  const apiError = async (response: { status: number; json: () => Promise<unknown> }) => {
     const parsed = ErrorSchema.safeParse(await response.json().catch(() => null));
-    return new Error(parsed.success ? parsed.data.message : t().unavailable);
+    const code = failureCode(response.status, parsed.success ? parsed.data.code : undefined);
+    return new LoadError(parsed.success ? parsed.data.message : t().unavailable, code);
   };
   const invalidCursors = new Set<string>();
   const [cursorNotice, setCursorNotice] = createSignal(
@@ -88,125 +123,145 @@ export default function Workspace(props: {
   let previousSnapshot: WorkspaceSnapshot = props.initial;
   // A successful poll hands its authorized directory to the canonical loader once.
   let polledDirectory: { source: string; value: NonNullable<WorkspaceSnapshot["directory"]> } | null = null;
-  const workspace = createWorkspaceState<WorkspaceSnapshot>({
-    initial: props.initial,
-    load: async (source, signal) => {
-      const polled = polledDirectory;
-      polledDirectory = null;
-      const url = new URL(source, window.location.origin);
-      const basesResponse = await apiClient.bases.$get({}, { init: { signal } });
-      if (!basesResponse.ok) throw await apiError(basesResponse);
-      const bases = await basesResponse.json();
-      const requested = url.searchParams.get("base");
-      const overview = showsOverview(url.searchParams, bases.items.length);
-      const filters = url.searchParams.get("view") === "activity" ? parseActivityFilters(url.searchParams) : undefined;
-      if (filters === null) throw new Error(t().unavailable);
-      const selected = overview
-        ? undefined
-        : filters
-          ? bases.items.find((base) => base.id === filters.baseId)
-          : requested
-            ? bases.items.find((base) => base.id === requested)
-            : (bases.items.find((base) => base.status === "existing") ?? bases.items[0]);
-      if (requested && !selected) throw new Error(t().missingDescription);
-      const view = url.searchParams.get("view");
-      const file = url.searchParams.get("file");
-      let directory: WorkspaceSnapshot["directory"] = null;
-      let editor: WorkspaceSnapshot["editor"];
-      let marks: WorkspaceSnapshot["marks"];
-      let moved: MovedSnapshot | null = null;
-      if (view === "recent" || view === "favorites") {
-        const response =
-          view === "recent"
-            ? await apiClient.recent.$get({}, { init: { signal } })
-            : await apiClient.favorites.$get({}, { init: { signal } });
-        if (!response.ok) throw await apiError(response);
-        marks = await response.json();
-      } else if (view === "edit" && file && selected?.status === "existing") {
-        const response = await apiClient.bases[":baseId"].editor.$post(
-          { param: { baseId: selected.id }, json: { path: file } },
-          { init: { signal } },
-        );
-        if (!response.ok) throw await apiError(response);
-        editor = await response.json();
-      } else if (!filters && selected?.status === "existing" && view !== "trash") {
-        // Bound cumulative replay by the existing visible-refresh budget, including its API requests.
-        signal = AbortSignal.any([signal, AbortSignal.timeout(LIVE_REFRESH_MS)]);
-        // Activity loads and pages its own entries, so its filters can change without leaving the view.
-        const page = { path: url.searchParams.get("path") ?? "", after: url.searchParams.get("after") ?? undefined };
-        const search = searchState(url.searchParams);
-        const count = directoryPageCount(url.searchParams);
-        const previous = previousSnapshot;
-        const reuse =
-          directoryContext(previous.source) === directoryContext(source) &&
-          previous.directory?.base.locationKey === selected.locationKey &&
-          (previous.directory?.loadedPages ?? 1) < count
-            ? (previous.directory ?? undefined)
-            : undefined;
-        directory =
-          polled?.source === source && polled.value.base.locationKey === selected.locationKey
-            ? polled.value
-            : await directoryPages(
-                count,
-                page.after,
-                async (after) => {
-                  const response = search
-                    ? await apiClient.bases[":baseId"].search.$get(
-                        { param: { baseId: selected.id }, query: { ...page, after, facts: "1", ...searchRequest(search) } },
-                        { init: { signal } },
-                      )
-                    : await apiClient.bases[":baseId"].entries.$get(
-                        {
-                          param: { baseId: selected.id },
-                          query: { ...page, after, facts: "1", ...browseQuery(browseOptions(url.searchParams, preference(selected.id))) },
-                        },
-                        { init: { signal } },
-                      );
-                  if (!response.ok) {
-                    const error = ErrorSchema.safeParse(await response.json().catch(() => null));
-                    const code = error.success ? error.data.code : "unavailable";
-                    if ((after || count > 1) && !signal.aborted && code === "cursor_invalid") invalidCursors.add(source);
-                    // A failed search stays a search, so its field and filters can narrow it.
-                    if (search && code !== "cursor_invalid" && !signal.aborted)
-                      directory = {
-                        base: selected,
-                        path: page.path,
-                        items: [],
-                        next: null,
-                        query: search.q,
-                        scope: search.scope,
-                        total: null,
-                        failure: code,
-                      };
-                    else {
-                      // An old folder address: the same lookup as SSR; without visible history it stays an error.
-                      if (Number(response.status) === 404 && !search && page.path && !page.after)
-                        moved = await movedLookup(selected.id, page.path, signal).catch(() => null);
-                      if (!moved) throw new Error(error.success ? error.data.message : t().unavailable);
-                    }
-                  } else return await response.json();
-                  if (!directory && moved) return { base: selected, path: page.path, items: [], next: null };
-                  if (!directory) throw new Error(t().unavailable);
-                  return directory;
-                },
-                signal,
-                reuse ? { ...reuse, loadedPages: reuse.loadedPages ?? 1 } : undefined,
-              );
-        if (moved) directory = null;
-      }
+  const view = (source: string) => new URL(source, "https://files.invalid").searchParams.get("view");
+  /**
+   * A document closes whatever its folder answers: a folder that cannot be read shows the view of Files with its own
+   * message, and the person is never held in the document.
+   */
+  const load = async (source: string, signal: AbortSignal): Promise<WorkspaceSnapshot> => {
+    try {
+      return await read(source, signal);
+    } catch (error) {
+      if (signal.aborted || view(previousSnapshot.source) !== "edit" || view(source) === "edit") throw error;
+      const requested = new URL(source, "https://files.invalid").searchParams.get("base");
       return {
         source,
-        bases,
-        selectedId: selected?.id ?? null,
-        directory,
-        errorCode: null,
-        editor,
-        marks,
-        moved,
+        bases: (error instanceof LoadError && error.bases) || previousSnapshot.bases,
+        selectedId: requested ?? previousSnapshot.selectedId,
+        directory: null,
+        errorCode: error instanceof LoadError ? error.code : "unavailable",
         now: new Date().toISOString(),
       };
-    },
-  });
+    }
+  };
+  const read = async (source: string, signal: AbortSignal): Promise<WorkspaceSnapshot> => {
+    const polled = polledDirectory;
+    polledDirectory = null;
+    const url = new URL(source, window.location.origin);
+    const basesResponse = await apiClient.bases.$get({}, { init: { signal } });
+    if (!basesResponse.ok) throw await apiError(basesResponse);
+    const bases = await basesResponse.json();
+    const requested = url.searchParams.get("base");
+    const overview = showsOverview(url.searchParams, bases.items.length);
+    const filters = url.searchParams.get("view") === "activity" ? parseActivityFilters(url.searchParams) : undefined;
+    if (filters === null) throw new Error(t().unavailable);
+    const selected = overview
+      ? undefined
+      : filters
+        ? bases.items.find((base) => base.id === filters.baseId)
+        : requested
+          ? bases.items.find((base) => base.id === requested)
+          : (bases.items.find((base) => base.status === "existing") ?? bases.items[0]);
+    if (requested && !selected) throw new LoadError(t().missingDescription, "not_found", bases);
+    const view = url.searchParams.get("view");
+    const file = url.searchParams.get("file");
+    let directory: WorkspaceSnapshot["directory"] = null;
+    let editor: WorkspaceSnapshot["editor"];
+    let marks: WorkspaceSnapshot["marks"];
+    let moved: MovedSnapshot | null = null;
+    if (view === "recent" || view === "favorites") {
+      const response =
+        view === "recent"
+          ? await apiClient.recent.$get({}, { init: { signal } })
+          : await apiClient.favorites.$get({}, { init: { signal } });
+      if (!response.ok) throw await apiError(response);
+      marks = await response.json();
+    } else if (view === "edit" && file && selected?.status === "existing") {
+      const response = await apiClient.bases[":baseId"].editor.$post(
+        { param: { baseId: selected.id }, json: { path: file } },
+        { init: { signal } },
+      );
+      if (!response.ok) throw await apiError(response);
+      editor = await response.json();
+    } else if (!filters && selected?.status === "existing" && view !== "trash") {
+      // Bound cumulative replay by the existing visible-refresh budget, including its API requests.
+      signal = AbortSignal.any([signal, AbortSignal.timeout(LIVE_REFRESH_MS)]);
+      // Activity loads and pages its own entries, so its filters can change without leaving the view.
+      const page = { path: url.searchParams.get("path") ?? "", after: url.searchParams.get("after") ?? undefined };
+      const search = searchState(url.searchParams);
+      const count = directoryPageCount(url.searchParams);
+      const previous = previousSnapshot;
+      const reuse =
+        directoryContext(previous.source) === directoryContext(source) &&
+        previous.directory?.base.locationKey === selected.locationKey &&
+        (previous.directory?.loadedPages ?? 1) < count
+          ? (previous.directory ?? undefined)
+          : undefined;
+      directory =
+        polled?.source === source && polled.value.base.locationKey === selected.locationKey
+          ? polled.value
+          : await directoryPages(
+              count,
+              page.after,
+              async (after) => {
+                const response = search
+                  ? await apiClient.bases[":baseId"].search.$get(
+                      { param: { baseId: selected.id }, query: { ...page, after, facts: "1", ...searchRequest(search) } },
+                      { init: { signal } },
+                    )
+                  : await apiClient.bases[":baseId"].entries.$get(
+                      {
+                        param: { baseId: selected.id },
+                        query: { ...page, after, facts: "1", ...browseQuery(browseOptions(url.searchParams, preference(selected.id))) },
+                      },
+                      { init: { signal } },
+                    );
+                if (!response.ok) {
+                  const error = ErrorSchema.safeParse(await response.json().catch(() => null));
+                  const code = error.success ? error.data.code : "unavailable";
+                  if ((after || count > 1) && !signal.aborted && code === "cursor_invalid") invalidCursors.add(source);
+                  // A failed search stays a search, so its field and filters can narrow it.
+                  if (search && code !== "cursor_invalid" && !signal.aborted)
+                    directory = {
+                      base: selected,
+                      path: page.path,
+                      items: [],
+                      next: null,
+                      query: search.q,
+                      scope: search.scope,
+                      total: null,
+                      failure: code,
+                    };
+                  else {
+                    // An old folder address: the same lookup as SSR; without visible history it stays an error.
+                    if (Number(response.status) === 404 && !search && page.path && !page.after)
+                      moved = await movedLookup(selected.id, page.path, signal).catch(() => null);
+                    if (!moved)
+                      throw new LoadError(error.success ? error.data.message : t().unavailable, failureCode(Number(response.status), code));
+                  }
+                } else return await response.json();
+                if (!directory && moved) return { base: selected, path: page.path, items: [], next: null };
+                if (!directory) throw new Error(t().unavailable);
+                return directory;
+              },
+              signal,
+              reuse ? { ...reuse, loadedPages: reuse.loadedPages ?? 1 } : undefined,
+            );
+      if (moved) directory = null;
+    }
+    return {
+      source,
+      bases,
+      selectedId: selected?.id ?? null,
+      directory,
+      errorCode: null,
+      editor,
+      marks,
+      moved,
+      now: new Date().toISOString(),
+    };
+  };
+  const workspace = createWorkspaceState<WorkspaceSnapshot>({ initial: props.initial, load });
   async function movedLookup(baseId: string, path: string, signal: AbortSignal): Promise<MovedSnapshot | null> {
     const page = await loadActivity({ baseId, path, scope: "item" }, signal, t().unavailable);
     const entry = movedEntry(page, path);
@@ -359,7 +414,14 @@ export default function Workspace(props: {
     );
     if (!event.signal.aborted) await resetCursor(target);
   };
-  const go = async (target: string, replace = false, signal?: AbortSignal) => {
+  const go = async (
+    target: string,
+    replace = false,
+    signal?: AbortSignal,
+    history?: Pick<EnhancedNavigateOptions, "state" | "scrollSnapshot">,
+    /** Runs on the current entry right before it is left, so not for a target that fails or is given up. */
+    leaving?: () => void,
+  ) => {
     if (!signal) workspace.cancelNavigationActions();
     if (leavesWorkspace(new URL(target, window.location.origin).searchParams)) return void swapPage(target, { replace });
     if (editorGuard && !(await editorGuard())) return;
@@ -371,7 +433,8 @@ export default function Workspace(props: {
         target,
         () => {
           intent?.finish();
-          commitHistory(target, { replace, scroll: "manual" });
+          leaving?.();
+          commitHistory(target, { replace, scroll: "manual", ...history });
         },
         undefined,
         intent?.signal,
@@ -441,7 +504,8 @@ export default function Workspace(props: {
       layout.handleUp((href) => {
         const url = new URL(href, window.location.origin);
         if (url.pathname !== "/app/filesv2") return false;
-        void go(`${url.pathname}${url.search}`);
+        if (currentView() === "edit" && isDocumentFolder(url)) closeDocument();
+        else void go(`${url.pathname}${url.search}`);
         return true;
       }),
     ),
@@ -535,8 +599,78 @@ export default function Workspace(props: {
   const centered = (content: () => ReturnType<typeof Placeholder>) => (
     <div class="flex min-h-0 flex-1 items-center justify-center">{content()}</div>
   );
-  const editorBack = (launch: NonNullable<WorkspaceSnapshot["editor"]>) =>
-    filesUrl(launch.base.id, launch.entry.path.split("/").slice(0, -1).join("/"), null, launch.entry.path);
+  /** The open document's storage, path and folder, read from the address, which also holds when it failed to open. */
+  const documentPlace = () => {
+    const params = new URL(snapshot().source, "https://files.invalid").searchParams;
+    const path = params.get("file") ?? "";
+    return { baseId: params.get("base") ?? undefined, path, folder: path.split("/").slice(0, -1).join("/") };
+  };
+  /** The folder of the open document with its file selected. */
+  const documentFolder = () => filesUrl(documentPlace().baseId, documentPlace().folder, null, documentPlace().path);
+  /** Whether an address shows that folder, such as the shell's way up, which may carry the folder's sort or search. */
+  const isDocumentFolder = (url: URL) =>
+    !url.searchParams.has("view") &&
+    url.searchParams.get("base") === documentPlace().baseId &&
+    (url.searchParams.get("path") ?? "") === documentPlace().folder;
+  /** Opens a document from the list. The way back leads to this list as it stands, with the file selected. */
+  const openDocument = (entry: FileEntry) => {
+    // the list is gone when the document's address is pushed: take its scroll position now
+    const scrollSnapshot = captureScroll();
+    const list = new URL(workspace.committedSource(), window.location.origin);
+    if (list.searchParams.get("file") !== entry.path) {
+      list.searchParams.set("file", entry.path);
+      const source = `${list.pathname}${list.search}`;
+      workspace.rememberSource(source);
+      commitHistory(source, { replace: true, scroll: "manual", viewTransition: false });
+    }
+    const target = editorUrl(snapshot().directory!.base.id, entry.path);
+    const opened: Opened = { list: `${list.pathname}${list.search}`, place: 0 };
+    // The list's own entry keeps the place, so it is there after a reload and after Back. Only a list that is really
+    // left keeps one, and it is the one then: the person may scroll on while the document loads.
+    const keepPlace = () => {
+      opened.place = listPlace.top;
+      window.history.replaceState({ ...window.history.state, [LIST_PLACE]: opened.place }, "");
+    };
+    void go(target, false, undefined, { state: { [OPENED_HERE]: opened }, scrollSnapshot }, keepPlace).then(() => {
+      // the list's notice stands behind a phone's file details: the failure has to be seen there too
+      const failed = workspace.failure();
+      if (failed?.source === target) toast.error(failed.message, { title: b().editorNotOpened });
+    });
+  };
+  const listPlace: ListPlace = { key: "", top: 0 };
+  /** What the open document keeps of its list; none where it was opened by its address. */
+  const openedFrom = (): Opened | undefined => window.history.state?.[OPENED_HERE];
+  /**
+   * The one way back from a document. It goes to the list's own history entry: the office editor adds entries of its
+   * own, which `history.back()` would only step through. A document opened by its address has no list before it in
+   * history: its folder takes the place of the document, so Back never opens it again.
+   */
+  const closeDocument = () => {
+    // the address has left the document already: the folder is on its way
+    if (new URL(window.location.href).searchParams.get("view") !== "edit") return;
+    const opened = openedFrom();
+    if (!opened) return void go(documentFolder(), true);
+    const navigation = window.navigation;
+    const address = new URL(opened.list, window.location.origin).href;
+    const list = navigation
+      ?.entries()
+      .slice(0, navigation.currentEntry?.index)
+      .findLast((entry) => entry.url === address);
+    if (navigation && list) {
+      const step = navigation.traverseTo(list.key);
+      // a step that a newer navigation replaces ends as a rejection nobody has to hear
+      step.committed?.catch(() => {});
+      step.finished?.catch(() => {});
+      return;
+    }
+    // without the Navigation API the list takes the document's place, and takes its own place in the list with it
+    void go(opened.list, true, undefined, { state: { [LIST_PLACE]: opened.place } });
+  };
+  /** The folder is on its way while the document still stands. */
+  const leaving = () => {
+    const next = workspace.pendingSource();
+    return !!next && new URL(next, "https://files.invalid").searchParams.get("view") !== "edit";
+  };
   // The shell shows the folder path, or the open document below its folder, and follows every in-page navigation.
   createEffect(
     on(
@@ -564,9 +698,23 @@ export default function Workspace(props: {
       />
     );
   };
+  const backToFolder = () => (
+    <Button type="button" size="sm" variant="secondary" onClick={closeDocument}>
+      {b().backToFolder}
+    </Button>
+  );
+  // The document takes the whole workspace: no head row with the page trail stands above it.
   const editorView = () => (
-    <AppWorkspace mobileSurface="flush">
+    <AppWorkspace mobileSurface="flush" head={false}>
       <FilesPhoneNav {...navigation()} />
+      {/* the head held the page's heading */}
+      <h1 class="sr-only">{snapshot().editor?.entry.name ?? documentPlace().path.split("/").at(-1)}</h1>
+      {/* over the document until the folder is there: the way back shows that it works on it */}
+      <Show when={leaving()}>
+        <div class="absolute inset-0 z-10 flex items-center justify-center bg-[color-mix(in_srgb,var(--k2b-surface)_80%,transparent)]">
+          <Placeholder state="loading" variant="panel" description={t().loadingFiles} />
+        </div>
+      </Show>
       <AppWorkspace.Content>
         <Show
           when={snapshot().editor}
@@ -575,14 +723,17 @@ export default function Workspace(props: {
             <AppWorkspace.Main class="flex min-h-0 flex-col gap-3 p-[var(--ui-space-shell)]" aria-busy={workspace.pending()}>
               <Show
                 when={!workspace.pending()}
-                fallback={centered(() => <Placeholder state="loading" variant="panel" description={b().editorLoading} />)}
+                fallback={centered(() => (
+                  <Placeholder state="loading" variant="panel" description={b().editorLoading} action={backToFolder()} />
+                ))}
               >
                 {centered(() => (
                   <Placeholder
                     state="error"
                     variant="panel"
                     description={b().editorFailed}
-                    inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
+                    action={backToFolder()}
+                    onRetry={() => void go(retryHref(), true)}
                     illustration={<Illustration name="error" />}
                   />
                 ))}
@@ -598,10 +749,10 @@ export default function Workspace(props: {
                 onGuard={(guard) => {
                   editorGuard = guard;
                 }}
-                onBack={() => void go(editorBack(launch))}
+                onBack={closeDocument}
               />
             ) : (
-              <Editor launch={launch} onBack={() => void go(editorBack(launch))} />
+              <Editor launch={launch} onBack={closeDocument} />
             )
           }
         </Show>
@@ -674,6 +825,19 @@ export default function Workspace(props: {
         illustration={<Illustration name={snapshot().bases.issues.length ? "offline" : "folder"} />}
       />
     ));
+  /** A way on from a place that could not be read: another try only where one can help. */
+  const wayOn = () => {
+    const code = workspace.failure() ? null : snapshot().errorCode;
+    if (code === "signed_out") return { href: `/auth/login?redirectTo=${encodeURIComponent(retryHref())}`, label: b().signIn };
+    if (!code || !LASTING.has(code)) return { href: retryHref(), replace: true, label: b().retry, onNavigate };
+    const storage = selected();
+    // A storage that is not in the list may be gone, not the person's to see, or its file server away: nothing here
+    // tells them apart. The page is loaded again, which shows the same message until the storage is there.
+    if (code === "not_found" && !storage) return { href: retryHref(), label: t().refresh };
+    const inFolder = new URL(retryHref(), "https://files.invalid").searchParams.get("path");
+    const inside = storage && inFolder ? filesUrl(storage.id) : "/app/filesv2";
+    return { href: inside, replace: true, label: b().backToFiles, onNavigate };
+  };
   /** A place without a listing: it loads, could not be read, moved away, or its storage is not there. */
   const stateView = () => (
     <AppWorkspace.Main class="flex min-h-0 flex-col gap-3 p-[var(--ui-space-shell)]" aria-busy={workspace.pending()}>
@@ -688,7 +852,7 @@ export default function Workspace(props: {
               state="error"
               variant="panel"
               description={workspace.failure() ? t().loadFailed : issueMessage(snapshot().errorCode, t)}
-              inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
+              inlineAction={wayOn()}
               illustration={<Illustration name="error" />}
             />
           ))}
@@ -733,6 +897,7 @@ export default function Workspace(props: {
   const listing = (directory: () => NonNullable<WorkspaceSnapshot["directory"]>) => (
     <Browser
       directory={directory()}
+      listPlace={listPlace}
       bases={snapshot().bases.items}
       after={after()}
       source={snapshot().source}
@@ -790,7 +955,7 @@ export default function Workspace(props: {
         void dialog?.openShareDialog({ baseId: shown.base.id, entries, defaultTitle });
       }}
       editor={snapshot().bases.editor}
-      onEdit={(entry) => void go(editorUrl(directory().base.id, entry.path))}
+      onEdit={openDocument}
       onNavigate={onNavigate}
       uploads={uploads}
     />
