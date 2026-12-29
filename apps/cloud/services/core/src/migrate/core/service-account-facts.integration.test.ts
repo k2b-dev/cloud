@@ -130,6 +130,25 @@ const refusal = (statement: { execute(): Promise<unknown> }) =>
     (error: { errno?: string; constraint?: string; message: string }) => `${error.errno} ${error.constraint ?? error.message}`,
   );
 
+/** The check as #6928 first installed it: without a kind there was only the account with rights of its own. */
+const CHECK_BEFORE = `CASE WHEN kind IS NULL THEN owned_by_user_id IS NOT NULL AND account_access IS NOT DISTINCT FROM 'own' AND num_nonnulls(
+  delegated_user_id, app_id, resource_type, resource_id, owned_by_type, owned_by_id, managed_by_app, managed_for_type, managed_for_id, handle) = 0 ELSE
+    owned_by_user_id IS NOT DISTINCT FROM CASE WHEN kind = 'user_delegated' THEN delegated_user_id END
+    AND owned_by_type IS NOT DISTINCT FROM CASE kind
+      WHEN 'resource_bound' THEN CASE WHEN 'cloud.app' IN (resource_type, app_id || '.' || resource_type) THEN 'cloud.app' ELSE app_id || '.' || resource_type END
+      WHEN 'code' THEN CASE WHEN name LIKE 'code:app:_%' THEN 'cloud.app' ELSE substring(name FROM '^code:([^:]*[.][^:]*):.+$') END
+    END
+    AND owned_by_id IS NOT DISTINCT FROM CASE kind
+      WHEN 'resource_bound' THEN CASE WHEN 'cloud.app' IN (resource_type, app_id || '.' || resource_type) THEN app_id ELSE resource_id END
+      WHEN 'code' THEN CASE WHEN name LIKE 'code:app:_%' THEN substr(name, 10) ELSE substring(name FROM '^code:[^:]*[.][^:]*:(.+)$') END
+    END
+    AND account_access IS NOT DISTINCT FROM CASE WHEN kind = 'user_delegated' THEN 'owner' ELSE 'own' END
+    AND (managed_by_app IS NULL OR COALESCE(
+      ((kind = 'resource_bound' AND resource_type = 'cloud.app' AND resource_id = app_id) AND managed_by_app = app_id AND managed_for_type IS NULL)
+      OR (owned_by_type <> 'cloud.app' AND managed_by_app = app_id AND managed_for_type IS NOT NULL)
+      OR (kind = 'code' AND managed_by_app = 'core' AND managed_for_type = 'core.code'), false))
+  END`;
+
 databaseSuite()("the facts about a service account", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   useTestAppRegistry(["core", "grids", "mail", "inventory"]);
@@ -469,6 +488,80 @@ databaseSuite()("the facts about a service account", () => {
     for (const change of ["name = 'code:grids.base:b_2'", "managed_for_id = 'c_ofapp'", "managed_by_app = NULL", "kind = 'agent'"])
       expect(await update(account.codeOfObject, change)).toStartWith("23514 ");
     for (const [name, accountId] of Object.entries(account)) expect(await facts(accountId)).toEqual(expected[name as keyof typeof account]);
+  });
+
+  test("Core keeps an account with the rights of a person for a named thing, and every other managed account of a person is refused", async () => {
+    const FACTS = "23514 service_accounts_facts_check";
+    const columns =
+      "id, name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id, kind, delegated_user_id, app_id, resource_type, resource_id, owned_by_type, owned_by_id, handle";
+    const form = { access: "'owner'", app: "'core'", type: "'example.thing'", thing: "'1'" };
+    const insert = (accountId: string, change: Partial<typeof form>, rest: Record<string, string> = {}) => {
+      const { access, app, type, thing } = { ...form, ...change };
+      const older = ["kind", "delegated_user_id", "app_id", "resource_type", "resource_id", "owned_by_type", "owned_by_id", "handle"];
+      return refusal(
+        sql.unsafe(`INSERT INTO auth.service_accounts(${columns}) VALUES ('${accountId}', 'Example', '${person}', ${access}, ${app},
+          ${type}, ${thing}, ${older.map((column) => rest[column] ?? "NULL").join(", ")})`),
+      );
+    };
+    const managed = id(100);
+    try {
+      expect(await insert(managed, {})).toBe("accepted");
+      // Whatever the thing is: the rule knows no type.
+      expect(await insert(id(101), { type: "'core.code'", thing: "'c_example'" })).toBe("accepted");
+      expect(await insert(id(102), {})).toBe("23505 uniq_service_accounts_managed");
+
+      expect(await insert(id(102), { access: "'own'", thing: "'2'" })).toBe(FACTS);
+      for (const app of ["'mail'", "NULL"])
+        expect(["23514 service_accounts_managed_check", FACTS]).toContain(await insert(id(102), { app, thing: "'2'" }));
+      expect(await insert(id(102), { type: "NULL", thing: "NULL" })).toBe(FACTS);
+      expect(await insert(id(102), { app: "NULL", type: "NULL", thing: "NULL" })).toBe(FACTS);
+      expect(["23514 service_accounts_managed_check", FACTS]).toContain(await insert(id(102), { thing: "NULL" }));
+      for (const [column, value] of [
+        ["kind", "'agent'"],
+        ["delegated_user_id", `'${person}'`],
+        ["app_id", "'core'"],
+        ["resource_type", "'thing'"],
+        ["resource_id", "'2'"],
+        ["handle", "'example'"],
+      ] as const)
+        expect(await insert(id(102), { thing: "'2'" }, { [column]: value }), column).toStartWith("23514 ");
+
+      const update = (accountId: string, change: string) =>
+        refusal(sql.unsafe(`UPDATE auth.service_accounts SET ${change} WHERE id = '${accountId}'`));
+      expect(await update(managed, "account_access = 'own'")).toBe(FACTS);
+      expect(await update(managed, "managed_by_app = NULL, managed_for_type = NULL, managed_for_id = NULL")).toBe(FACTS);
+      expect(await update(managed, "status = 'disabled'")).toBe("accepted");
+      // Neither can an account by hand of the same person become one.
+      await sql`INSERT INTO auth.service_accounts(id, name, owned_by_user_id, account_access)
+        VALUES (${id(103)}::uuid, 'By hand', ${person}::uuid, 'own')`;
+      expect(await update(id(103), "managed_by_app = 'core', managed_for_type = 'example.thing', managed_for_id = '3'")).toBe(FACTS);
+    } finally {
+      await sql`DELETE FROM auth.service_accounts WHERE id IN (${managed}::uuid, ${id(101)}::uuid, ${id(103)}::uuid)`;
+    }
+  });
+
+  test("a database with the check from before gets the new one, and the start after that changes nothing", async () => {
+    const wanted = await schema();
+    await sql`DELETE FROM auth.service_accounts WHERE kind IS NULL`;
+    await sql
+      .unsafe(`ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_facts_check,
+        ADD CONSTRAINT service_accounts_facts_check CHECK (${CHECK_BEFORE})`)
+      .simple();
+    expect(await schema()).not.toEqual(wanted);
+    const store = () =>
+      refusal(sql`INSERT INTO auth.service_accounts(id, name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
+        VALUES (${id(110)}::uuid, 'Example agent', ${person}::uuid, 'owner', 'core', 'example.thing', '10')`);
+    expect(await store()).toBe("23514 service_accounts_facts_check");
+
+    await migrate();
+    expect(await schema()).toEqual(wanted);
+    expect(await store()).toBe("accepted");
+    const constraint = () => sql`SELECT oid FROM pg_constraint WHERE conname = 'service_accounts_facts_check'`.values();
+    const [rows, second] = [await table(), await constraint()];
+    await migrate();
+    expect(await table()).toEqual(rows);
+    expect(await constraint()).toEqual(second);
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${id(110)}::uuid`;
   });
 
   test("one managed account per owner and purpose, a blocked one counts, and accounts by hand stay free", async () => {

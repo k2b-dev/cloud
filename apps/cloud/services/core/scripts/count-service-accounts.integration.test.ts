@@ -451,6 +451,27 @@ databaseSuite()("count-service-accounts", () => {
       expect(secrets.filter((secret) => result.stdout.includes(secret))).toEqual([]);
     });
 
+  test("tells an account with rights of its own from one that is managed and has all rights of its person", async () => {
+    const [own, managed] = [account(901), account(902)];
+    await sql`INSERT INTO auth.service_accounts(id, name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
+      VALUES (${own}::uuid, 'Program', ${user(1)}::uuid, 'own', NULL, NULL, NULL),
+        (${managed}::uuid, 'Example agent', ${user(1)}::uuid, 'owner', 'core', 'example.thing', '1')`;
+    try {
+      await addClient("managed", managed);
+      const { stdout, stderr, exitCode } = await run([script], { DATABASE_URL: database.url });
+      expect({ stderr, exitCode }).toEqual({ stderr: "", exitCode: 0 });
+      // all, active, disabled, with a valid key, without one
+      expect(stdout).toMatch(/\n {2}Of a person, with rights of its own +1 +1 +0 +0 +1\n/);
+      expect(stdout).toMatch(/\n {2}Of a person, with all rights of that person, managed +1 +1 +0 +0 +1\n/);
+      // clients, accounts
+      expect(stdout).toMatch(/\n {2}Of a person, with all rights of that person, managed +1 +1\n/);
+      expect(stdout).toMatch(/\n {2}Unknown +3 +2 +1 +2 +1\n/);
+    } finally {
+      await sql`DELETE FROM oauth.clients WHERE name = 'managed'`;
+      await sql`DELETE FROM auth.service_accounts WHERE id IN (${own}::uuid, ${managed}::uuid)`;
+    }
+  });
+
   test("the database refuses a write inside the transaction of the command", async () => {
     const before = await checksum();
     const write = readOnly(sql, (tx) => tx`UPDATE auth.service_accounts SET status = 'disabled'`);

@@ -21,7 +21,8 @@ const refuseNewerTables = async () => {
 /** Takes the columns away that say who owns and manages an account, and puts the older checks back. */
 export const withoutFacts = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
-  await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts`.simple();
+  await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS agent_account_kept ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS service_account_object_ended ON auth.service_accounts;
     DROP TRIGGER IF EXISTS managed_account_transition ON auth.service_accounts;
     DROP TRIGGER IF EXISTS managed_account_permission ON auth.access;
@@ -78,6 +79,12 @@ export const toReleaseSchema = async () => {
     CREATE UNIQUE INDEX uniq_service_accounts_user_delegated ON auth.service_accounts(delegated_user_id)
       WHERE kind = 'user_delegated' AND delegated_user_id IS NOT NULL`.simple();
   await withoutFacts();
+  // Agents, with the rules that they need at grants and accounts.
+  await sql`DROP TRIGGER agent_access_level ON auth.access;
+    DROP TABLE ai.agent_changeover, ai.agent_places, ai.agent_rules, ai.agent_access, ai.agents;
+    DROP FUNCTION ai.refuse_agent_identity_change(), ai.refuse_foreign_agent_account(), ai.delete_agent_account(),
+      ai.refuse_agent_account_change(), ai.refuse_at_personal_agent(), ai.refuse_agent_access_level(),
+      ai.refuse_level_of_agent_access()`.simple();
   // The rules for the accounts of objects and for the accounts that an app looks after.
   await sql`DROP TRIGGER service_account_credential_unmanaged ON auth.service_account_credentials;
     DROP FUNCTION auth.refuse_account_of_ended_object(), auth.refuse_key_of_managed_account(),

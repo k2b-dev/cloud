@@ -1,0 +1,209 @@
+import type { SQL } from "bun";
+import { sql } from "../../runtime/clients";
+import { createIndexes, replaceTrigger, withTableLock } from "../../services/migration-ddl";
+import { AGENT_ACCESS_LEVELS, AGENT_PLACE_LEVELS, AGENT_RESOURCE_TYPE, AGENT_RULE_LEVELS } from "./contracts";
+
+const list = (values: readonly string[]) => values.map((value) => `'${value}'`).join(", ");
+
+const createTables = async (tx: SQL) => {
+  await tx
+    .unsafe(`
+    CREATE TABLE IF NOT EXISTS ai.agents (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      short_id TEXT NOT NULL,
+      owner_user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+      private_chats BOOLEAN NOT NULL DEFAULT false,
+      is_default BOOLEAN NOT NULL DEFAULT false,
+      account_id UUID NOT NULL REFERENCES auth.service_accounts(id),
+      name TEXT NOT NULL,
+      avatar JSONB,
+      summary TEXT NOT NULL DEFAULT '',
+      instructions TEXT NOT NULL DEFAULT '',
+      model JSONB,
+      revision INTEGER NOT NULL DEFAULT 1,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CONSTRAINT ai_agents_short_id_key UNIQUE (short_id),
+      CONSTRAINT ai_agents_account_key UNIQUE (account_id),
+      CONSTRAINT ai_agents_kind_check CHECK (NOT (private_chats AND owner_user_id IS NOT NULL)),
+      CONSTRAINT ai_agents_default_check CHECK (NOT is_default OR owner_user_id IS NOT NULL),
+      CONSTRAINT ai_agents_short_id_check CHECK (length(short_id) BETWEEN 1 AND 64),
+      CONSTRAINT ai_agents_name_check CHECK (length(btrim(name)) BETWEEN 1 AND 120),
+      CONSTRAINT ai_agents_avatar_check CHECK (jsonb_typeof(avatar) = 'object'),
+      CONSTRAINT ai_agents_summary_check CHECK (length(summary) <= 500),
+      CONSTRAINT ai_agents_instructions_check CHECK (length(instructions) <= 16000),
+      CONSTRAINT ai_agents_model_check CHECK (jsonb_typeof(model) = 'object')
+    );
+    CREATE TABLE IF NOT EXISTS ai.agent_access (
+      agent_id UUID NOT NULL REFERENCES ai.agents(id) ON DELETE CASCADE,
+      access_id UUID NOT NULL REFERENCES auth.access(id) ON DELETE CASCADE,
+      short_id TEXT NOT NULL,
+      PRIMARY KEY (agent_id, access_id),
+      CONSTRAINT ai_agent_access_short_id_key UNIQUE (agent_id, short_id)
+    );
+    CREATE TABLE IF NOT EXISTS ai.agent_rules (
+      agent_id UUID NOT NULL REFERENCES ai.agents(id) ON DELETE CASCADE,
+      capability TEXT NOT NULL,
+      level TEXT NOT NULL,
+      revision INTEGER NOT NULL DEFAULT 1,
+      set_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+      PRIMARY KEY (agent_id, capability),
+      CONSTRAINT ai_agent_rules_level_check CHECK (level IN (${list(AGENT_RULE_LEVELS)})),
+      CONSTRAINT ai_agent_rules_capability_check CHECK (length(capability) BETWEEN 1 AND 180)
+    );
+    CREATE TABLE IF NOT EXISTS ai.agent_places (
+      agent_id UUID NOT NULL REFERENCES ai.agents(id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      level TEXT NOT NULL,
+      added_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+      PRIMARY KEY (agent_id, type, id),
+      CONSTRAINT ai_agent_places_level_check CHECK (level IN (${list(AGENT_PLACE_LEVELS)})),
+      CONSTRAINT ai_agent_places_type_check CHECK (length(type) BETWEEN 1 AND 180),
+      CONSTRAINT ai_agent_places_id_check CHECK (length(id) BETWEEN 1 AND 512),
+      CONSTRAINT ai_agent_places_title_check CHECK (length(title) BETWEEN 1 AND 500)
+    );
+    COMMENT ON TABLE ai.agent_places IS 'A reminder of where somebody added the agent. It gives no access.'`)
+    .simple();
+};
+
+/**
+ * What a rule over several tables refuses. Every function has a name that no release had before, so an older Core that
+ * starts again does not replace its text. Each one reads with the rights of its owner: an application that changes a
+ * grant or an account needs no right on the tables of agents.
+ *
+ * All of them run after the write, so that a missing row or a taken name keeps the words of its own constraint.
+ *
+ * One statement can move or delete a row and put another one under its id, and no foreign key refuses that. So a rule about
+ * the account or the grant of an agent looks at every row that comes to stand under such an id, not at what changed in it.
+ */
+const createFunctions = (db: SQL) => {
+  const define = (name: string, declare: string, body: string) => `
+    CREATE OR REPLACE FUNCTION ai.${name}() RETURNS trigger AS $$
+    ${declare}
+    BEGIN
+      ${body}
+      RETURN NULL;
+    END $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
+    REVOKE EXECUTE ON FUNCTION ai.${name}() FROM PUBLIC;`;
+  /** `account` was made for exactly `agent`. */
+  const madeFor = (account: string, agent: string) => `(${account}.managed_by_app = 'core'
+    AND ${account}.managed_for_type = '${AGENT_RESOURCE_TYPE}' AND ${account}.managed_for_id = ${agent}.short_id
+    AND CASE WHEN ${agent}.owner_user_id IS NULL
+      THEN ${account}.owned_by_type = '${AGENT_RESOURCE_TYPE}' AND ${account}.owned_by_id = ${agent}.short_id AND ${account}.account_access = 'own'
+      ELSE ${account}.owned_by_user_id = ${agent}.owner_user_id AND ${account}.account_access = 'owner' END)`;
+  const refuse = (message: string) => `RAISE EXCEPTION '${message}' USING ERRCODE = '23514';`;
+  return db
+    .unsafe(
+      [
+        define(
+          "refuse_agent_identity_change",
+          "",
+          `IF (NEW.id, NEW.short_id, NEW.owner_user_id, NEW.private_chats, NEW.account_id)
+            IS DISTINCT FROM (OLD.id, OLD.short_id, OLD.owner_user_id, OLD.private_chats, OLD.account_id) THEN
+            ${refuse("An agent keeps its id, its kind, its person and its account")}
+          END IF;`,
+        ),
+        define(
+          "refuse_foreign_agent_account",
+          "",
+          // Writes the row instead of only reading it, for the same reason as at a grant below.
+          `UPDATE auth.service_accounts account SET managed_for_id = managed_for_id
+            WHERE account.id = NEW.account_id AND ${madeFor("account", "NEW")};
+          IF NOT FOUND THEN
+            ${refuse("The account of an agent must be made for exactly this agent")}
+          END IF;`,
+        ),
+        define("delete_agent_account", "", "DELETE FROM auth.service_accounts WHERE id = OLD.account_id;"),
+        define(
+          "refuse_agent_account_change",
+          "",
+          `IF EXISTS (SELECT 1 FROM ai.agents agent WHERE agent.account_id = NEW.id AND ${madeFor("NEW", "agent")} IS NOT TRUE) THEN
+            ${refuse("The account of an agent keeps its owner, its access and its agent")}
+          END IF;`,
+        ),
+        define(
+          "refuse_at_personal_agent",
+          "",
+          `IF NOT EXISTS (SELECT 1 FROM ai.agents agent WHERE agent.id = NEW.agent_id AND agent.owner_user_id IS NULL) THEN
+            ${refuse("Only a shared agent can have grants and places")}
+          END IF;`,
+        ),
+        define(
+          "refuse_agent_access_level",
+          "DECLARE level text;",
+          // Writes the row instead of only reading it. Of two transactions that attach the grant and change its level at the
+          // same moment the second one then sees the first, at every isolation level.
+          `UPDATE auth.access SET permission = permission WHERE id = NEW.access_id RETURNING permission::text INTO level;
+          IF level IS NULL OR level NOT IN (${list(AGENT_ACCESS_LEVELS)}) THEN
+            ${refuse("An agent has only the levels Use (read) and Manage (admin)")}
+          END IF;`,
+        ),
+        define(
+          "refuse_level_of_agent_access",
+          "",
+          `IF NEW.permission::text NOT IN (${list(AGENT_ACCESS_LEVELS)})
+            AND EXISTS (SELECT 1 FROM ai.agent_access grants WHERE grants.access_id = NEW.id) THEN
+            ${refuse("An agent has only the levels Use (read) and Manage (admin)")}
+          END IF;`,
+        ),
+      ].join("\n"),
+    )
+    .simple();
+};
+
+const TRIGGERS: [table: string, name: string, definition: string][] = [
+  ["ai.agents", "agent_identity", "AFTER UPDATE ON ai.agents FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_identity_change()"],
+  ["ai.agents", "agent_account", "AFTER INSERT ON ai.agents FOR EACH ROW EXECUTE FUNCTION ai.refuse_foreign_agent_account()"],
+  ["ai.agents", "agent_account_ends", "AFTER DELETE ON ai.agents FOR EACH ROW EXECUTE FUNCTION ai.delete_agent_account()"],
+  [
+    "ai.agent_access",
+    "agent_access_shared",
+    "AFTER INSERT OR UPDATE ON ai.agent_access FOR EACH ROW EXECUTE FUNCTION ai.refuse_at_personal_agent()",
+  ],
+  [
+    "ai.agent_access",
+    "agent_access_level",
+    "AFTER INSERT OR UPDATE ON ai.agent_access FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_access_level()",
+  ],
+  [
+    "ai.agent_places",
+    "agent_places_shared",
+    "AFTER INSERT OR UPDATE ON ai.agent_places FOR EACH ROW EXECUTE FUNCTION ai.refuse_at_personal_agent()",
+  ],
+  [
+    "auth.access",
+    "agent_access_level",
+    "AFTER INSERT OR UPDATE ON auth.access FOR EACH ROW EXECUTE FUNCTION ai.refuse_level_of_agent_access()",
+  ],
+  [
+    "auth.service_accounts",
+    "agent_account_kept",
+    "AFTER INSERT OR UPDATE ON auth.service_accounts FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_account_change()",
+  ],
+];
+
+/**
+ * The tables of agents, and every state that an agent must never have. The database refuses it whoever writes, also past
+ * every function: `AGENT_KINDS` says the same for the code.
+ *
+ * - The kind and the person of an agent never change, and neither does its account.
+ * - A person has at most one default agent, and only an agent of a person can be one.
+ * - A personal agent has no grants and no places. A shared one has only the levels "Use" (`read`) and "Manage" (`admin`).
+ * - The account of an agent is made for exactly this agent. It ends with the agent, and a personal agent ends with its
+ *   person. The row of an account that still has an agent cannot be deleted.
+ *
+ * It needs the accounts and grants of Core with all their columns, so Core runs it after its own tables.
+ */
+export const migrateCloudAgents = async (db: SQL = sql): Promise<void> => {
+  const [installed] = await db<{ exists: boolean }[]>`SELECT to_regclass('ai.agent_places') IS NOT NULL AS exists`;
+  if (!installed?.exists) await withTableLock(db, ["auth.users", "auth.service_accounts", "auth.access"], createTables);
+  await createIndexes(db, "ai.agents", [
+    { name: "uniq_ai_agents_default", definition: "(owner_user_id) WHERE is_default", unique: true },
+    { name: "idx_ai_agents_owner", definition: "(owner_user_id) WHERE owner_user_id IS NOT NULL" },
+  ]);
+  await createIndexes(db, "ai.agent_access", [{ name: "idx_ai_agent_access_access", definition: "(access_id)" }]);
+  await createFunctions(db);
+  for (const [table, name, definition] of TRIGGERS) await replaceTrigger(db, table, name, `CREATE TRIGGER ${name} ${definition}`);
+};
