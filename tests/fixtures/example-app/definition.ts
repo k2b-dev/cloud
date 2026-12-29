@@ -102,9 +102,9 @@ export const exampleApp = (
         kind: "Table",
         title: "Plants",
         columns: [
-          { key: "name", label: "Plant" },
-          { key: "bed", label: "Bed" },
-          { key: "waterings", label: "Watered", type: "number" },
+          { path: ["name"], label: "Plant" },
+          { path: ["bed"], label: "Bed" },
+          { path: ["waterings"], label: "Watered", type: "number" },
         ],
         rows: { from: [] },
       },

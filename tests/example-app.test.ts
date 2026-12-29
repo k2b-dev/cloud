@@ -5,7 +5,7 @@ import { buildAiCapabilityCatalog, buildAiToolCatalog, searchAiTools } from "../
 import { readAiResource } from "../packages/cloud/src/ai/resource-readers";
 import { addCloudResourceHrefs, collectConversationResourceObservations } from "../packages/cloud/src/ai/resource-refs";
 import { capabilityResultView } from "../packages/cloud/src/ai/result-view";
-import { blocksText } from "../packages/cloud/src/blocks";
+import { blocksText, validateBlocks } from "../packages/cloud/src/blocks";
 import { callExampleApp, EXAMPLE_APP_VERSIONS, exampleApp, exampleAppEntry, examplePerson } from "./fixtures/example-app";
 
 describe.each([...EXAMPLE_APP_VERSIONS])("the %s example app", (version) => {
@@ -74,8 +74,11 @@ describe.each([...EXAMPLE_APP_VERSIONS])("the %s example app", (version) => {
     const answer = await callExampleApp(example, "plant.list", {});
     expect(answer).toMatchObject({ data: [{ name: "Tomato by the door", bed: "South bed" }, {}, {}] });
     const view = capabilityResultView(answer, `${example.id}.plant.list`);
-    if (full) expect(blocksText(view!.blocks)).toContain("Tomato by the door");
-    else expect(view).toBeNull();
+    if (full) {
+      // Cloud refuses the whole answer if this fails.
+      const blocks = validateBlocks(view!.blocks, "result", { appId: example.id, appPrefixes: example.options.routes, envelope: answer });
+      expect(blocksText(blocks)).toContain("Tomato by the door");
+    } else expect(view).toBeNull();
   });
 });
 

@@ -24,7 +24,7 @@ export const PLACES: readonly Places[] = [
       "apps/cloud/services/core/src/code/usage.ts": 1,
       "apps/cloud/services/core/src/code/waiting.ts": 1,
       "packages/cloud/src/ai/browser.ts": 1,
-      "packages/cloud/src/ai/chat/map-widget.tsx": 1,
+      "packages/cloud/src/ai/chat/map-block.tsx": 1,
       "packages/cloud/src/ai/message-origin.ts": 2,
     },
   },
