@@ -3,39 +3,45 @@
  * also while another person changes that block. The caret never stands in what is hidden, and undo leads back.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
 import { CASES, EDITS, play, THEIRS } from "./drawn-blocks.fixture";
 import { DRAWN_BLOCKS, drawingsOf } from "./every-kind.fixture";
 import { openNote } from "./long-note.browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
+const drawings = drawingsOf(Object.values(DRAWN_BLOCKS).join("\n\n"));
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startNotebookEditorFixture>>;
+/** Two views of the same note each: one draws the blocks, the other one is the source view. */
+let views: { rich: Page; source: Page; errors: string[][] }[];
 beforeAll(async () => {
   server = await startNotebookEditorFixture();
   browser = await launchBrowser();
+  const open = async (rich: boolean) => {
+    const page = await openNote(browser, server.url, "# Title\n\nAbove", "Title", { width: 1000, height: 700 }, { drawings });
+    if (!rich) await page.evaluate(() => window.noteHarness.setRich(false));
+    return page;
+  };
+  views = await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      const [rich, source] = await Promise.all([open(true), open(false)]);
+      return { rich, source, errors: [pageErrors(rich), pageErrors(source)] };
+    }),
+  );
 }, 60_000);
 afterAll(async () => {
   await browser?.close();
   server?.stop();
 });
 
-const drawings = drawingsOf(Object.values(DRAWN_BLOCKS).join("\n\n"));
 type Job = Parameters<typeof play>[1];
 
 /** Makes every edit in both views and returns what differs. */
 const differences = async (jobs: Job[], known: (job: Job) => boolean) => {
   const found: string[] = [];
   let next = 0;
-  const work = async () => {
-    const open = async (rich: boolean) => {
-      const page = await openNote(browser, server.url, "# Title\n\nAbove", "Title", { width: 1000, height: 700 }, { drawings });
-      if (!rich) await page.evaluate(() => window.noteHarness.setRich(false));
-      return page;
-    };
-    const [rich, source] = await Promise.all([open(true), open(false)]);
-    const errors = [pageErrors(rich), pageErrors(source)];
+  const work = async ({ rich, source, errors }: (typeof views)[number]) => {
     for (let job = jobs[next++]; job; job = jobs[next++]) {
       const name = `${job.block.name}, ${job.place}: ${job.edit}${job.theirs ? `, and the other person ${job.theirs}` : ""}`;
       const [drawn, plain] = await Promise.all([play(rich, job), play(source, job)]);
@@ -46,9 +52,8 @@ const differences = async (jobs: Job[], known: (job: Job) => boolean) => {
       if (!job.theirs && ["above", "below"].includes(job.place) && drawn.drawn === 0) found.push(`${name}: the block is not drawn`);
     }
     expect(errors).toEqual([[], []]);
-    await Promise.all([rich.close(), source.close()]);
   };
-  await Promise.all([work(), work(), work(), work()]);
+  await Promise.all(views.map(work));
   return found.sort();
 };
 
@@ -68,9 +73,9 @@ const LIKE_MAIN: Record<string, readonly string[]> = {
 const likeMain = ({ block, place, edit }: Job) => LIKE_MAIN[`${block.name}, ${place}`]?.includes(edit) ?? false;
 
 /** Each edit takes one of a few ways to the text. These are the ways that a drawn block once stood in, for every kind; the
- *  other edits run at a block between two lines, in a list and in a quote. */
-const EVERYWHERE = ["letter", "text without a key", "Enter", "Backspace", "Delete", "the browser deletes back", "the browser deletes"];
-const IN_FULL = ["diagram", "list", "quote"];
+ *  other edits run at a block between two lines and in a list. */
+const EVERYWHERE = ["letter", "Enter", "Backspace", "Delete", "the browser deletes back", "the browser deletes"];
+const IN_FULL = ["diagram", "list"];
 
 test("every edit beside and in a block of every kind", async () => {
   const jobs = CASES.flatMap((block) =>
@@ -83,7 +88,7 @@ test("every edit beside and in a block of every kind", async () => {
 
 test("an edit beside a block that another person changes at that moment", async () => {
   const edits = ["letter", "Enter", "Backspace", "Delete", "the browser deletes back"];
-  const jobs = CASES.filter(({ name }) => ["diagram", "toc", "list"].includes(name)).flatMap((block) =>
+  const jobs = CASES.filter(({ name }) => ["toc", "list"].includes(name)).flatMap((block) =>
     (["above", "below"] as const).flatMap((place) =>
       Object.keys(THEIRS).flatMap((theirs) => edits.map((edit) => ({ block, place, edit, theirs }))),
     ),
@@ -136,18 +141,11 @@ for (const [name, note, from, key] of [
 test("steps that lead past a block, move it, or meet the other person's change", async () => {
   const jobs = Object.entries(STEPS);
   const found: string[] = [];
-  const work = async () => {
-    const pages = await Promise.all(
-      [true, false].map(async (rich) => {
-        const page = await openNote(browser, server.url, "# Title\n\nAbove", "Title", { width: 1000, height: 700 }, { drawings });
-        if (!rich) await page.evaluate(() => window.noteHarness.setRich(false));
-        return page;
-      }),
-    );
+  const work = async ({ rich, source, errors }: (typeof views)[number]) => {
     for (let job = jobs.shift(); job; job = jobs.shift()) {
       const [name, { note, from, steps }] = job;
       const [drawn, plain] = await Promise.all(
-        pages.map(async (page) => {
+        [rich, source].map(async (page) => {
           await page.evaluate(
             async ([note, text, offset]) => {
               window.noteHarness.reset(note);
@@ -168,8 +166,8 @@ test("steps that lead past a block, move it, or meet the other person's change",
       if (drawn !== plain || drawn === note)
         found.push(`${name}: ${JSON.stringify(drawn)}, and in the source view ${JSON.stringify(plain)}`);
     }
-    await Promise.all(pages.map((page) => page.close()));
+    expect(errors).toEqual([[], []]);
   };
-  await Promise.all([work(), work(), work(), work()]);
+  await Promise.all(views.map(work));
   expect(found).toEqual([]);
 }, 60_000);

@@ -61,8 +61,7 @@ const kindsNote = [
 const measure = async (page: Page, kind: string) => {
   await settled(page);
   return page.evaluate(
-    async ([first, last]) => {
-      await window.noteHarness.settle();
+    ([first, last]) => {
       const children = [...document.querySelector(".cm-content")!.children];
       const at = (text: string) => children.findIndex((child) => child.textContent === text);
       const box = (index: number) => children[index]!.getBoundingClientRect();
