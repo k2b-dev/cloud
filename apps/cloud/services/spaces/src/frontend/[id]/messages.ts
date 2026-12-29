@@ -1084,7 +1084,7 @@ export const spaceMessages = i18n.define({
       deleteThisHelp: ({ day }) => `Nur der Termin am ${day} fällt weg. Alle anderen bleiben.`,
       deleteFollowingHelp: ({ day }) => `Der Termin am ${day} und alle späteren fallen weg, auch einzeln geänderte. Frühere bleiben.`,
       deleteSeriesHelp: "Alle Termine der Serie fallen weg, auch vergangene und einzeln geänderte.",
-      entryNotFound: "Der Server hat diesen Eintrag nicht gefunden. Es wurde nichts geändert.",
+      entryNotFound: "Der Server hat diesen Eintrag nicht gefunden, deshalb wurde nichts geändert.",
       inProgress: "In Arbeit",
       imOnIt: "Ich übernehme",
       rowActions: ({ title }) => `Weitere Aktionen für „${title}“`,
