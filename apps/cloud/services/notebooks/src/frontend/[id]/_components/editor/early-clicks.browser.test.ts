@@ -891,6 +891,7 @@ test("a press on what stands under the title is no place for letters, and those 
       await settle(page);
       if (first) await clickBefore(page, "Letzte ", "Zeile");
       await page.keyboard.type(first);
+      // settled: the page has settled before the click, and the letters typed since stand only in the hidden field.
       const box = (await page.locator(part).first().boundingBox())!;
       // On the button, or in the room beside it.
       await page.mouse.click(/part|head/.test(part) ? box.x + 20 : box.x + box.width - 4, box.y + box.height / 2);
