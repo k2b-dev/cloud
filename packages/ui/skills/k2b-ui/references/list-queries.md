@@ -67,8 +67,8 @@ current group or invites the reader to group the list. Below 768 px,
 the button keeps its icon and accessible name next to the funnel.
 A quick filter in `quick` is in sight there at every width: the search field
 gets shorter first, then its words are cut with “…”. In every other form
-of the bar it can be hidden below 1024 px of the window, so use this one
-when it must stay in sight on a phone.
+of the bar it can be hidden, depending on the width of the window, so use
+this one when it must stay in sight on a phone.
 For a short result count, put the count and `ListOrder` in one `Inline`.
 If the tabs already show the count, keep it in the tabs.
 

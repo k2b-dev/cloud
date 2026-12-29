@@ -379,7 +379,7 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
   /**
    * A quick way into a filter that matters now, such as a pressable `Chip` "● 2 fehlgeschlagen" (the old status chip
    * of a head). With `search` and `statements="below"` it is in sight at every width. In every other form it can be
-   * hidden below 1024 px of the window, so use that form when it must stay in sight on a phone.
+   * hidden, depending on the width of the window, so use that form when it must stay in sight on a phone.
    * It stands: with `statements="below"` in the search line, below 768 px of the bar's own width after the filter
    * button, where the search field gives room first and then the words are cut with "…"; with `search` alone or with
    * `fields` after the filters; without `search` at the start of the bar's end; in a toolbar in front of its other
