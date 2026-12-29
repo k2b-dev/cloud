@@ -9,8 +9,10 @@ apps/cloud/services/chat/src/frontend/MemberPicker.tsx | 7
 apps/cloud/services/chat/src/frontend/create-intent.ts | 1
 apps/cloud/services/chat/src/frontend/page.tsx | 1
 apps/cloud/services/chat/src/frontend/pwa.page.tsx | 1
-apps/cloud/services/chat/src/frontend/v2/ChatCreateDialogsV2.tsx | 6
+apps/cloud/services/chat/src/frontend/v2/ChatCreateDialogsV2.tsx | 2
 apps/cloud/services/chat/src/frontend/v2/ChatInfoV2.tsx | 7
+apps/cloud/services/chat/src/frontend/v2/NewChatDialogV2.tsx | 1
+apps/cloud/services/chat/src/frontend/v2/picked-members.ts | 4
 apps/cloud/services/chat/src/service/access.ts | 5
 apps/cloud/services/chat/src/service/conversations.ts | 8
 apps/cloud/services/chat/src/service/maintenance.ts | 2

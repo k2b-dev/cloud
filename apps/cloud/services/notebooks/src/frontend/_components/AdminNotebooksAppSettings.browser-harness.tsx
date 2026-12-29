@@ -51,6 +51,5 @@ window.openBookSettings = (initialTab) => {
     canWrite: true,
     dateConfig: { locale: "en", timeZone: "UTC" },
     initialTab,
-    host: () => document.documentElement,
   });
 };
