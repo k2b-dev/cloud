@@ -147,7 +147,7 @@ test("the enrichment runs by hand and a failure says why; the jobs page is one l
 
   await goto("sec=jobs&state=runfail");
   await button("Run now").click();
-  await page.getByText("The provider did not answer.").waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("The provider did not answer.").waitFor();
   expect(await button("Run now").isDisabled()).toBe(false);
   expect(errors).toEqual([]);
 });

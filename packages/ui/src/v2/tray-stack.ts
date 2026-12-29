@@ -16,7 +16,7 @@ const toasts = Symbol.for("k2b.ui.v2.toastStack");
 const placed = Symbol.for("k2b.ui.v2.trayPlaced");
 
 /** The heights of the layers of one kind an element owns, kept on the element under `key`. */
-const stackOf = (owner: HTMLElement, key: symbol): Map<Element, number> => {
+export const stackOf = (owner: HTMLElement, key: symbol): Map<Element, number> => {
   const found: unknown = Reflect.get(owner, key);
   if (found instanceof Map) return found;
   const made = new Map<Element, number>();
@@ -25,7 +25,7 @@ const stackOf = (owner: HTMLElement, key: symbol): Map<Element, number> => {
 };
 
 /** Writes the highest of them, and `gap` above it, as `property` on their owner; none while all are 0. */
-const write = (owner: HTMLElement, stack: Map<Element, number>, property: string, gap: number) => {
+export const writeStack = (owner: HTMLElement, stack: Map<Element, number>, property: string, gap: number) => {
   const height = Math.max(0, ...stack.values());
   if (height > 0) owner.style.setProperty(property, `${Math.ceil(height) + gap}px`);
   else owner.style.removeProperty(property);
@@ -48,7 +48,7 @@ export const measureLayer = (
   let frame = 0;
   const take = () => {
     stack.set(layer, layer.getBoundingClientRect().height);
-    write(owner, stack, property, gap);
+    writeStack(owner, stack, property, gap);
   };
   const observer = new ResizeObserver(() => {
     if (!bar) return take();
@@ -60,7 +60,7 @@ export const measureLayer = (
     cancelAnimationFrame(frame);
     observer.disconnect();
     stack.delete(layer);
-    write(owner, stack, property, gap);
+    writeStack(owner, stack, property, gap);
   };
 };
 

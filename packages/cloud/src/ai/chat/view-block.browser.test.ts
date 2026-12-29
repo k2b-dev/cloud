@@ -1730,7 +1730,10 @@ test("a failed table module keeps its frame and offers a reload", async () => {
       },
       present("/views/campaigns-4d5e6f7a.view.json", cloudAiViewSummary(parsed)),
     );
-    await page.getByText("Part of this page could not load. Reload the page and try again.").waitFor();
+    await page
+      .locator("[data-k2b-toast-container]")
+      .getByText("Part of this page could not load. Reload the page and try again.")
+      .waitFor();
     expect(await page.getByRole("button", { name: "Reload", exact: true }).count()).toBe(1);
     expect(await page.locator(VIEW_STATE).textContent()).toBe("This view is no longer available. Its file was changed or deleted.");
     expect(await page.locator("[data-view-path]").boundingBox()).not.toBeNull();
@@ -1790,7 +1793,10 @@ test("a failed stats module preserves its frame and offers a reload", async () =
     await settled(page);
     const first = await boxes(page);
     failure.resolve();
-    await page.getByText("Part of this page could not load. Reload the page and try again.").waitFor();
+    await page
+      .locator("[data-k2b-toast-container]")
+      .getByText("Part of this page could not load. Reload the page and try again.")
+      .waitFor();
     expect(await page.getByRole("button", { name: "Reload", exact: true }).count()).toBe(1);
     expect(await page.locator(VIEW_STATE).textContent()).toBe("This view is no longer available. Its file was changed or deleted.");
     await settled(page);

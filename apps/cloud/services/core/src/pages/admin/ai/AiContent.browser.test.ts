@@ -94,7 +94,7 @@ test("a refused delete keeps the Skill open and says why", async () => {
   await main().getByRole("button", { name: "Aktionen für Angebot entwerfen" }).click();
   await page.getByRole("menuitem", { name: "Skill löschen" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Löschen", exact: true }).click();
-  await page.getByText("Synthetic fixture: the change was refused.", { exact: true }).waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Synthetic fixture: the change was refused.", { exact: true }).waitFor();
   expect(new URL(page.url()).searchParams.get("skill")).toBe("sk0006");
   expect(errors).toEqual([]);
 });
@@ -170,7 +170,7 @@ test("a refused app Skill reset shows the server's reason", async () => {
   await dialog.getByText("references/felder.md", { exact: true }).waitFor();
   await dialog.getByRole("button", { name: "Auf App-Version zurücksetzen" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Auf App-Version zurücksetzen", exact: true }).click();
-  await page.getByText("Synthetic fixture: the change was refused.", { exact: true }).waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Synthetic fixture: the change was refused.", { exact: true }).waitFor();
   await dialog.waitFor({ state: "visible" });
   expect(errors).toEqual([]);
 });

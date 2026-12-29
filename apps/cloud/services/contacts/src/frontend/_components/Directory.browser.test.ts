@@ -1268,7 +1268,7 @@ test("bulk tag retry keeps the original selection and locks actions until the li
     expect(await tag.isDisabled()).toBeTrue();
     expect(await page.getByText("Tags hinzugefügt").count()).toBe(0);
     release.resolve();
-    await page.getByText("Tags hinzugefügt").waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Tags hinzugefügt").waitFor();
     await tag.waitFor({ state: "hidden" });
     // The tags have been saved. A second retry must only reload data.
     await retry.click();
