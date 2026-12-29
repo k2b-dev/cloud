@@ -14,7 +14,7 @@ const LEAST_ROW = 40;
 const MOST_ROW = BAND_ROWS - 60;
 /** Rows that a glide of the browser may pass. */
 const NEAR = 8;
-/** After this long without scrolling, the next scroll is a new movement, the same time as in `rolls.ts`. */
+/** After this long without scrolling, the next scroll is a new movement of the band. */
 const PAUSE = 250;
 /** The band rests when it has not scrolled for this long; a glide of the browser may take a moment to begin. */
 const REST = 140;
@@ -177,6 +177,8 @@ export const createBand = (options: BandOptions) => {
     if (
       options.still() ||
       isHidden() ||
+      // Its rows were just set, maybe with another height, and nothing of that is drawn. Firefox breaks a glide from there off.
+      held !== undefined ||
       !Number.isInteger(row) ||
       row < NEAR ||
       row > BAND_ROWS - NEAR - size.weeks ||

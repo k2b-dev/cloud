@@ -23,6 +23,8 @@ const STARTS = [
   ["4weeks", ["2027-02-10", "2027-04-14"]],
   ["month", ["2027-02-10", "2027-04-14"]],
 ] as const;
+/** Years away, where "Today" jumps and does not glide. */
+const FAR = ["2024-08-14", "2029-08-08"] as const;
 /** How far the glide to today is when the zoom begins. */
 const SHARES = [0, 0.25, 0.5, 0.75, 0.95];
 /** How much of the time after which a gesture comes to rest has passed when the jump comes. The last one is just before. */
@@ -200,6 +202,21 @@ for (const [step, dates] of STARTS) {
     for (const [index, at] of WAITS.entries()) {
       cases.push({ step, date: dates[index % 2]!, change: GESTURES[(index + 2) % 4]!, jump: JUMPS[1 + (index % 4)]!, first: "zoom", at });
     }
+    expect(await wrongOf(cases)).toEqual([]);
+  }, 60_000);
+
+  test(`${step}: years away from today, a jump out of an open zoom gesture goes on from what the zoom leads to`, async () => {
+    const cases = (["today", "next", "previous"] as const).flatMap((jump, turn) =>
+      GESTURES.map((change, index): Case => {
+        const at = WAITS[(index + 2 * turn) % WAITS.length]!;
+        return { step, date: FAR[(index + turn) % 2]!, change, jump, first: "zoom", at };
+      }),
+    );
+    expect(await wrongOf(cases)).toEqual([]);
+  }, 60_000);
+
+  test(`${step}: a zoom right after "Today" from years away begins today`, async () => {
+    const cases = CHANGES.map((change, index): Case => ({ step, date: FAR[index % 2]!, change, jump: "today", first: "jump", at: 0 }));
     expect(await wrongOf(cases)).toEqual([]);
   }, 60_000);
 }
