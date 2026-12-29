@@ -362,6 +362,18 @@
 [data-port="file-window"] .fw-scroll[data-old] {
   opacity: 0.55;
 }
+/* WebKit only reserves the custom track when it is present. A list that grows past the fold must not move its tiles,
+   nor the buttons beside the places; there the track takes the room of the padding. */
+@media (pointer: fine) and (forced-colors: none) {
+  @supports selector(::-webkit-scrollbar) {
+    [data-port="file-window"] :is(.fw-scroll, .fw-side-places) {
+      overflow-y: scroll;
+    }
+    [data-port="file-window"] .fw-side-places {
+      padding-inline-end: 0;
+    }
+  }
+}
 [data-port="file-window"] .fw-full {
   display: grid;
   min-height: 100%;
