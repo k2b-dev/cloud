@@ -9,6 +9,8 @@ const ofPersonWithOwnRights = (alias: string) => `(${alias}.owned_by_user_id IS 
  * An account of a person with rights of its own signs in only with a key without scopes, and no mandate acts as it. The
  * database keeps this rule for every writer, also for an app that brings an older `@k2b/cloud`.
  *
+ * A key of an app is no API key: another rule keeps it at the account of an app.
+ *
  * Both rules hold when a key, a mandate or an account is added and when one is changed. The key and the mandate lock their
  * account, so of two changes at the same time the later one sees the earlier one. An older Core writes the text of its own
  * functions again at every start, so everything here has a name that no release knows.
@@ -48,7 +50,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION 'Giving an account of a person rights of its own needs a READ COMMITTED transaction' USING ERRCODE = '25000';
       END IF;
-      IF EXISTS (SELECT 1 FROM auth.service_account_credentials WHERE service_account_id = NEW.id AND scopes IS NOT NULL)
+      IF EXISTS (SELECT 1 FROM auth.service_account_credentials WHERE service_account_id = NEW.id AND kind = 'api_token' AND scopes IS NOT NULL)
         OR EXISTS (SELECT 1 FROM auth.mandates WHERE subject_service_account_id = NEW.id) THEN
         RAISE EXCEPTION 'An account of a person with rights of its own has only keys without scopes and no mandate' USING ERRCODE = '23514';
       END IF;
@@ -60,7 +62,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     db,
     "auth.service_account_credentials",
     "own_account_key_without_scopes",
-    "CREATE TRIGGER own_account_key_without_scopes BEFORE INSERT OR UPDATE OF service_account_id, scopes ON auth.service_account_credentials FOR EACH ROW WHEN ((new.scopes IS NOT NULL)) EXECUTE FUNCTION auth.refuse_scopes_of_own_account()",
+    "CREATE TRIGGER own_account_key_without_scopes BEFORE INSERT OR UPDATE OF service_account_id, kind, scopes ON auth.service_account_credentials FOR EACH ROW WHEN (((new.kind = 'api_token'::text) AND (new.scopes IS NOT NULL))) EXECUTE FUNCTION auth.refuse_scopes_of_own_account()",
   );
   await replaceTrigger(
     db,
