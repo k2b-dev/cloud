@@ -57,7 +57,7 @@ import ChatConversation, { type ChatFeedItem } from "./ChatConversation";
 import { createChatCommands } from "./chat-commands";
 import { ChatInfoPanel, ChatSearch, ChatThreadColumn, ChatThreadsPage, DiscoverChannels, ForYou } from "./chat-deferred-views";
 import { ChatDraftConflict, chatDrafts } from "./chat-drafts";
-import { lastMessageLine, messageTime, sameDay, sameEntries } from "./chat-format";
+import { lastMessageLine, messageTime, sameDay } from "./chat-format";
 import type { DraftQuote } from "./chat-quote-selection";
 import { createChatSearch } from "./chat-search-state";
 import { type ChatSend, createAttachmentUpload, createChatSends, createChatSendsApi } from "./chat-sends";
@@ -932,7 +932,7 @@ export function ChatWorkspaceView(
     if (placeFilter() !== filter || conversation()?.id !== chatId) return;
     setPlaceFound({ chat: chatId, filter, list: { ...page, items: more && same ? [...previous.list.items, ...page.items] : page.items } });
   };
-  const feedItems = createMemo<readonly ChatFeedItem[]>((previous) => {
+  const items = createMemo<readonly ChatFeedItem[]>((previous) => {
     const current = openChat();
     if (!current) return [];
     const cache = new Map(previous?.map((item) => [item.key, item]));
@@ -1107,10 +1107,6 @@ export function ChatWorkspaceView(
     }
     return result;
   });
-  // A change of state that changes no row and no edge, such as "caught up" right after the answer, leaves the feed alone.
-  const items = createMemo(feedItems, [], { equals: sameEntries });
-  const hasOlder = createMemo(() => openChat()?.hasOlder ?? false);
-  const hasNewer = createMemo(() => openChat()?.hasNewer ?? false);
   // A send that was not sent holds back the later ones of its chat until it is retried or discarded.
   const waiting = () => {
     const current = openChat();
@@ -2997,8 +2993,8 @@ export function ChatWorkspaceView(
                       : undefined
               }
               items={items()}
-              hasOlder={hasOlder()}
-              hasNewer={hasNewer()}
+              hasOlder={openChat()?.hasOlder ?? false}
+              hasNewer={openChat()?.hasNewer ?? false}
               onLoadOlder={() => store?.loadOlder() ?? Promise.resolve(false)}
               onLoadNewer={() => store?.loadNewer() ?? Promise.resolve(false)}
               onLoadNewest={() => store?.loadLatest() ?? Promise.resolve()}
