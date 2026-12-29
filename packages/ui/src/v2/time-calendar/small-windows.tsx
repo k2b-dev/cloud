@@ -239,7 +239,7 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
       .then(
         (events) => {
           if (mine.signal.aborted) return;
-          setSaid({ call, events: new Map(events.map((event) => [event.id, event])) });
+          setSaid({ call, day, events: new Map(events.map((event) => [event.id, event])) });
           setState("ready");
         },
         () => !mine.signal.aborted && setState("failed"),
@@ -260,7 +260,8 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   const rest = createMemo(() => {
     const more = new Map<string, Entry>();
     for (const [id, event] of said().events) {
-      if (given().has(id) || taken().has(id)) continue;
+      // One that was moved out of a list stands in the calendar already.
+      if (given().has(id) || taken().has(id) || calendar.changed().has(id)) continue;
       const entry = readEntry(calendar.changedRest().get(id) ?? event, calendar.zone());
       if (entry && isHere(entry)) more.set(id, entry);
     }

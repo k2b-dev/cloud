@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { compileCapabilityManifest as compileCapabilities } from "@k2b/cloud/capabilities/testing";
 import { defineCapabilities } from "@k2b/cloud/contracts/capabilities";
 import { ok } from "@k2b/stdlib";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { z } from "zod";
 import { launchBrowser, pageErrors } from "../../../../../../packages/ui/test/browser";
 import type { ChatWorkspaceSnapshot, SaveChatWorkspaceInput } from "../chat-workspace";
@@ -109,6 +109,10 @@ afterAll(async () => {
 // Max + one 5 s action budget rounds up to 10 s; individual locators retain 5 s.
 const roundtripTimeout = 10_000;
 
+// The tab shows the provider's frame once its page says that it is ready. That load has the test's own limit, not the
+// 5 s of a control (#6799).
+const frameReady = (page: Page) => page.locator(".assistant-resource-tab[data-state='ready']").waitFor({ timeout: 0 });
+
 test("the first resource card reserves its final height while the provider read is pending", async () => {
   reset();
   const page = await browser.newPage();
@@ -164,6 +168,7 @@ test(
       expect(await page.locator(".assistant-resource-tab").getByRole("button", { name: "Try again" }).count()).toBe(1);
       await page.unroute("**/api/capabilities/v1/queries/sketches/item.read");
       await page.locator(".assistant-resource-tab").getByRole("button", { name: "Try again" }).click();
+      await frameReady(page);
       await page.frameLocator(".assistant-resource-tab iframe").getByRole("textbox").waitFor();
     } finally {
       await page.close();
@@ -182,6 +187,7 @@ test(
     try {
       await page.goto(server.url.href);
       await page.getByRole("button", { name: "sketches current title" }).click();
+      await frameReady(page);
       const frame = page.frameLocator(".assistant-resource-tab iframe");
       await frame.getByRole("textbox", { name: "Provider text" }).fill("unfinished");
       expect(await page.locator("[data-cloud-panel-frame]").count()).toBe(0);
@@ -197,6 +203,7 @@ test(
       expect(stored.state.tabs[0]!.key).toBe(JSON.stringify(["resource", "chat", "sketches.item", "one"]));
       expect(JSON.stringify(stored)).not.toContain("/panel");
       await page.reload();
+      await frameReady(page);
       await page.frameLocator(".assistant-resource-tab iframe").getByRole("textbox", { name: "Provider text" }).waitFor();
       expect(await page.locator(".assistant-resource-tab iframe").count()).toBe(1);
       expect(errors).toEqual([]);
@@ -242,6 +249,7 @@ test(
     try {
       await page.goto(server.url.href);
       await page.getByRole("button", { name: "sketches current title" }).click();
+      await frameReady(page);
       await page.frameLocator(".assistant-resource-tab iframe").getByRole("textbox").waitFor();
       available = false;
       await page.reload();
@@ -250,6 +258,7 @@ test(
       expect(await page.getByRole("region", { name: "Results" }).getByRole("button", { name: "sketches current title" }).count()).toBe(0);
       available = true;
       await page.locator(".assistant-resource-tab").getByRole("button", { name: "Try again" }).click();
+      await frameReady(page);
       await page.frameLocator(".assistant-resource-tab iframe").getByRole("textbox").waitFor();
       expect(errors).toEqual([]);
     } catch (error) {

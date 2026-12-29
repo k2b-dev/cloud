@@ -396,10 +396,13 @@ export const createBand = (options: BandOptions) => {
       );
       return first;
     },
-    /** Something is held close to an edge: rolls a week on, faster after a while. A single week turns at its sides. */
-    rollAt(at: Point, time: number, left: number): -1 | 0 | 1 {
+    /**
+     * Something is held close to an edge: rolls a week on, faster after a while. A single week turns at its sides. Without
+     * a point the next edge begins anew.
+     */
+    rollAt(at: Point | undefined, time: number, left: number): -1 | 0 | 1 {
       const area = box();
-      const pull = size.weeks === 1 ? edgeOf(at.x, area.left + left, area.right, 18) : edgeOf(at.y, area.top, area.bottom, 26);
+      const pull = !at ? 0 : size.weeks === 1 ? edgeOf(at.x, area.left + left, area.right, 18) : edgeOf(at.y, area.top, area.bottom, 26);
       return edges.due(pull, time) ? pull : 0;
     },
     dispose() {

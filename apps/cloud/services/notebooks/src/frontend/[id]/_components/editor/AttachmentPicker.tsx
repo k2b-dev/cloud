@@ -21,6 +21,7 @@ import { Button, Dialog, Empty, Failed, FileDrop, Loading, Notice, Row, Section 
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { openV2Dialog } from "../../../lib/open-v2-dialog";
+import { whileUnsent } from "../../../lib/unsent-words";
 import { notebookWorkspaceMessages } from "../../messages";
 import { EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
 import type { Attachment, AttachmentRef } from "./attachments-client";
@@ -150,4 +151,4 @@ const AttachmentPicker = (props: Props) => {
 
 /** Open the picker dialog. Used by `/file` slash command + footer button. */
 export const openAttachmentPicker = (notebookId: string, locale = document.documentElement.lang): Promise<void> =>
-  openV2Dialog<void>((close) => <AttachmentPicker notebookId={notebookId} close={() => close()} />, locale);
+  whileUnsent(openV2Dialog<void>((close) => <AttachmentPicker notebookId={notebookId} close={() => close()} />, locale));

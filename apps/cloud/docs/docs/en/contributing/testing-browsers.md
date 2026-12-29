@@ -5,7 +5,7 @@ section: Contributing
 order: 1307
 description: Run Chromium and WebKit suites, diagnose browser failures, and verify page swaps.
 tags: [contributing, testing, ci]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Browser testing
@@ -197,6 +197,10 @@ WebKit then sends a `pointermove` without any mouse movement, up to about
 100 ms later. Do not mix clicks into a keyboard flow that scrolls: press the
 control by keyboard instead. See `showFirst` and the repeated enhancement case
 in `apps/cloud/services/notebooks/src/frontend/lib/notebook-charts.browser.test.ts`.
+The menus and lists of `@k2b/ui/v2` ignore that event. A list of your own that
+marks the row under the mouse has to tell it from a movement. To test that, send
+the event as `reportAgain` does in
+`packages/ui/src/v2/resting-mouse.browser.test.ts`.
 
 WebKit sends no `pointerleave` when the element under the pointer leaves the
 document, as when a row drops a line while the pointer rests on it. A state
@@ -288,6 +292,9 @@ again after the navigation cancelled it. It logs the refusal as
 `Fetch API cannot load <url> due to access control checks.`, also for a
 same-origin request whose promise is handled
 ([playwright#43120](https://github.com/microsoft/playwright/issues/43120)).
+Reading a `Blob` that the page already holds, as `blob.text()` or
+`blob.arrayBuffer()` does, is such a load too, and WebKit logs it as
+`Cannot load blob:<url> due to access control checks.`
 Playwright reports that log as a page error, so a test that navigates fails at
 random. `pageErrors()` ignores only that report, only in WebKit, only for a URL
 with the origin of the page, and only while a `goto`, `reload`, `goBack`, or

@@ -69,6 +69,17 @@ const switchPanelChat = async (page: Page, id: string) => {
     window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
   }, id);
 };
+// The shell shows a panel's frame once its page says that it is ready. That load has the test's own limit, not the
+// shorter one of a step (#6799). Tests that hold the load back open the panel themselves.
+const panelReady = (page: Page, provider?: "assistant") =>
+  page.locator(`#cloud-panel${provider ? `[data-provider="${provider}"]` : ""}[data-state="ready"]`).waitFor({ timeout: 0 });
+const openPanel = async (page: Page, provider?: "assistant") => {
+  await page.locator("#open-chat").click();
+  await panelReady(page);
+  if (!provider) return;
+  await page.locator(`[data-cloud-panel-provider="${provider}"]`).click();
+  await panelReady(page, provider);
+};
 const root = mkdtempSync(resolve(tmpdir(), "conversation-panel-ssr-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
@@ -92,7 +103,7 @@ for (const width of [1440, 390]) {
     try {
       await page.goto(fixture.url + "app/fixture");
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
-      await page.locator("#open-chat").click();
+      await openPanel(page);
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       await panel.locator(`a[href="/app/chat/panel/c/${chat}"]:visible`).click();
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
@@ -153,7 +164,7 @@ test("Chat in the panel never takes the focus from the host page when a pane com
   try {
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
-    await page.locator("#open-chat").click();
+    await openPanel(page);
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
     await panel.locator(`a[href="/app/chat/panel/c/${id}"]:visible`).waitFor();
@@ -202,7 +213,7 @@ test("Chat in the panel opens a dialog that loaded late only while the panel sti
   try {
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
-    await page.locator("#open-chat").click();
+    await openPanel(page);
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
     await settled(page);
@@ -245,7 +256,7 @@ test("Chat in the panel shows all chats again after Unread, moves the focus with
   try {
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
-    await page.locator("#open-chat").click();
+    await openPanel(page);
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
     const row = panel.locator(`a[href^="/app/chat/panel/c/${read}"]:visible`);
@@ -333,7 +344,7 @@ test('Chat in the panel keeps one deed per head: Info for a chat, "…" for a di
   try {
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
-    await page.locator("#open-chat").click();
+    await openPanel(page);
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
     const head = panel.locator(DETAIL_HEAD);
@@ -434,7 +445,7 @@ for (const width of [1440, 390]) {
     try {
       await page.goto(fixture.url + "app/fixture/board/Shelf-7");
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
-      await page.locator("#open-chat").click();
+      await openPanel(page);
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       const header = panel.locator(DETAIL_HEAD);
       await shows(header, "Lager Ost").waitFor();
@@ -575,14 +586,15 @@ for (const width of [1440, 390]) {
       // A chat opened in the panel before is remembered; the ready start of another resource must not give way to it.
       await page.goto(fixture.url + "app/fixture/board/Shelf-7");
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
-      await page.locator("#open-chat").click();
+      await openPanel(page);
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       await shows(panel.locator(DETAIL_HEAD), "Lager Ost").waitFor();
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       await page.goto(fixture.url + "app/fixture/board/Bay-9");
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
       // A phone does not keep the sheet open across pages.
-      if (width < 1024) await page.locator("#open-chat").click();
+      if (width < 1024) await openPanel(page);
+      await panelReady(page);
       const start = panel.getByRole("region", { name: "About Halle Süd", exact: true });
       await start.getByText("Write the first message below.", { exact: true }).waitFor();
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
@@ -648,7 +660,7 @@ for (const known of [true, false]) {
       // Without consent yet, the panel loads without a place and shows its start.
       await page.goto(fixture.url + "app/fixture/board/Shelf-7");
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
-      await page.locator("#open-chat").click();
+      await openPanel(page);
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       // the shell shares the place by message below; it counts once the panel's receiver is in place (#4538)
@@ -753,7 +765,7 @@ test("Chat follows only the latest host place when earlier places answer late", 
   try {
     await page.goto(fixture.url + "app/fixture/board/Shelf-7");
     await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
-    await page.locator("#open-chat").click();
+    await openPanel(page);
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     const header = panel.locator(DETAIL_HEAD);
     await shows(header, "Lager Ost").waitFor();
@@ -839,8 +851,7 @@ for (const width of [1440, 390]) {
     try {
       await page.goto(fixture.url + "app/fixture");
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
-      await page.locator("#open-chat").click();
-      await page.locator('[data-cloud-panel-provider="assistant"]').click();
+      await openPanel(page, "assistant");
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       const composer = panel.locator('textarea:not([aria-hidden="true"])');
@@ -901,8 +912,7 @@ for (const width of [1440, 390]) {
       await page.locator("[data-cloud-panel-close]").click();
       await panel.getByText("Draft not saved yet", { exact: true }).waitFor({ state: "hidden" });
       await page.locator("[data-cloud-panel-close]").click();
-      await page.locator("#open-chat").click();
-      await page.locator('[data-cloud-panel-provider="assistant"]').click();
+      await openPanel(page, "assistant");
       await page.waitForFunction(
         () =>
           document
@@ -912,9 +922,9 @@ for (const width of [1440, 390]) {
       await page.reload();
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
       if (width < 640) {
-        await page.locator("#open-chat").click();
-        await page.locator('[data-cloud-panel-provider="assistant"]').click();
+        await openPanel(page, "assistant");
       }
+      await panelReady(page, "assistant");
       await page.waitForFunction(
         () =>
           document
@@ -1001,8 +1011,7 @@ test("Assistant keeps an uploading panel mounted and restores the confirmed file
   try {
     await page.goto(fixture.url + "app/fixture");
     await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
-    await page.locator("#open-chat").click();
-    await page.locator('[data-cloud-panel-provider="assistant"]').click();
+    await openPanel(page, "assistant");
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
     await panel
@@ -1051,7 +1060,7 @@ for (const provider of ["chat", "assistant"] as const) {
     try {
       await page.goto(fixture.url + "app/fixture");
       await page.locator('html[data-fixture-ready="true"]').waitFor();
-      await page.locator("#open-chat").click();
+      await openPanel(page);
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       holdScripts = true;
@@ -1093,8 +1102,7 @@ test("Assistant keeps the chosen conversation when an older empty creation compl
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
     await page.evaluate(() => sessionStorage.setItem("cloud.assistant.panel:fixture-user", "Chat2A"));
-    await page.locator("#open-chat").click();
-    await page.locator('[data-cloud-panel-provider="assistant"]').click();
+    await openPanel(page, "assistant");
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
     await panel.getByRole("button", { name: "New chat", exact: true }).click();
@@ -1131,8 +1139,7 @@ test("Assistant locks a lost queue receipt and checks it without saving or enque
     });
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
-    await page.locator("#open-chat").click();
-    await page.locator('[data-cloud-panel-provider="assistant"]').click();
+    await openPanel(page, "assistant");
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     const composer = panel.locator('textarea:not([aria-hidden="true"])');
     await composer.fill("Queued follow-up");
@@ -1169,8 +1176,7 @@ test("Assistant offers a confirmed local exit when message status remains inacce
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
     await page.evaluate(() => sessionStorage.setItem("cloud.assistant.panel:fixture-user", "Chat2A"));
-    await page.locator("#open-chat").click();
-    await page.locator('[data-cloud-panel-provider="assistant"]').click();
+    await openPanel(page, "assistant");
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     const composer = panel.locator('textarea:not([aria-hidden="true"])');
     await composer.fill("Other conversation keeps this draft");
@@ -1227,8 +1233,7 @@ for (const alsoSend of [false, true]) {
       await page.goto(fixture.url + "app/fixture");
       await page.locator('html[data-fixture-ready="true"]').waitFor();
       await page.evaluate(() => sessionStorage.setItem("cloud.assistant.panel:fixture-user", "Chat2A"));
-      await page.locator("#open-chat").click();
-      await page.locator('[data-cloud-panel-provider="assistant"]').click();
+      await openPanel(page, "assistant");
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       fixture.assistant.loseCreate();
@@ -1310,8 +1315,7 @@ test("a late server acceptance after a confirmed exit never triggers another sub
   try {
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
-    await page.locator("#open-chat").click();
-    await page.locator('[data-cloud-panel-provider="assistant"]').click();
+    await openPanel(page, "assistant");
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator('textarea:not([aria-hidden="true"])').fill("Late acceptance");
     await panel.getByRole("button", { name: "Send message", exact: true }).click();
@@ -1399,7 +1403,7 @@ for (const provider of ["chat", "assistant"] as const) {
     try {
       await page.goto(fixture.url + "app/fixture");
       await page.locator('html[data-fixture-ready="true"]').waitFor();
-      await page.locator("#open-chat").click();
+      await openPanel(page);
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       if (provider === "assistant") await page.locator('[data-cloud-panel-provider="assistant"]').click();
       else await panel.locator(`a[href="/app/chat/panel/c/${id}"]:visible`).click();
@@ -1419,8 +1423,7 @@ for (const provider of ["chat", "assistant"] as const) {
       expect(await panel.locator('textarea:not([aria-hidden="true"])').isDisabled()).toBe(true);
       await page.locator("[data-cloud-panel-close]").click();
       await page.locator("[data-cloud-panel-frame]").waitFor({ state: "detached" });
-      await page.locator("#open-chat").click();
-      if (provider === "assistant") await page.locator('[data-cloud-panel-provider="assistant"]').click();
+      await openPanel(page, provider === "assistant" ? provider : undefined);
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       await page.locator('[data-cloud-panel-provider="second"]').click();
       await page.locator('#cloud-panel[data-provider="second"][data-state="ready"]').waitFor();
@@ -1439,7 +1442,7 @@ test("Chat protects a draft after a storage write failure and releases it only a
   try {
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
-    await page.locator("#open-chat").click();
+    await openPanel(page);
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator(`a[href="/app/chat/panel/c/${id}"]:visible`).click();
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
@@ -1545,8 +1548,7 @@ for (const preparation of ["resource", "image"] as const) {
         await page.goto(fixture.url + "app/fixture");
         await page.locator('html[data-fixture-ready="true"]').waitFor();
         if (unknownCreation) await page.evaluate(() => sessionStorage.setItem("cloud.assistant.panel:fixture-user", "Chat2A"));
-        await page.locator("#open-chat").click();
-        await page.locator('[data-cloud-panel-provider="assistant"]').click();
+        await openPanel(page, "assistant");
         const panel = page.frameLocator("[data-cloud-panel-frame]");
         await panel.locator('html[data-fixture-ready="true"]').waitFor();
         if (unknownCreation) {
@@ -1714,8 +1716,7 @@ for (const width of [1440, 390]) {
       await installClock(page);
       await page.goto(fixture.url + "app/fixture");
       await page.locator('html[data-fixture-ready="true"]').waitFor();
-      await page.locator("#open-chat").click();
-      await page.locator('[data-cloud-panel-provider="assistant"]').click();
+      await openPanel(page, "assistant");
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       const composer = panel.locator('textarea:not([aria-hidden="true"])');
@@ -2053,7 +2054,7 @@ for (const historyFailure of [false, true]) {
     try {
       await page.goto(fixture.url + "app/fixture");
       await page.locator('html[data-fixture-ready="true"]').waitFor();
-      await page.locator("#open-chat").click();
+      await openPanel(page);
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       // The list opens the chat in place, one entry above the list, so All chats would step back in history.
       // A click before the island mounted would load the chat as a document instead and test another way back.
@@ -2123,7 +2124,7 @@ for (const historyFailure of [false, true]) {
         expect(fixture.backend.posted).toHaveLength(0);
         await page.locator("[data-cloud-panel-close]").click();
         await page.locator("[data-cloud-panel-frame]").waitFor({ state: "detached" });
-        await page.locator("#open-chat").click();
+        await openPanel(page);
         await panel.locator('html[data-fixture-ready="true"]').waitFor();
         expect(await panel.locator('textarea:not([aria-hidden="true"])').inputValue()).toBe("Send from the older window");
         return;
@@ -2154,8 +2155,7 @@ for (const editDuringSave of [false, true]) {
       await installClock(page);
       await page.goto(fixture.url + "app/fixture");
       await page.locator('html[data-fixture-ready="true"]').waitFor();
-      await page.locator("#open-chat").click();
-      await page.locator('[data-cloud-panel-provider="assistant"]').click();
+      await openPanel(page, "assistant");
       const panel = page.frameLocator("[data-cloud-panel-frame]");
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       const composer = panel.locator('textarea:not([aria-hidden="true"])');
@@ -2371,8 +2371,7 @@ for (const { embedded, width } of [
       await page.goto(fixture.url + (embedded ? "app/fixture" : "app/assistant"));
       await page.locator('html[data-fixture-ready="true"]').waitFor();
       if (embedded) {
-        await page.locator("#open-chat").click();
-        await page.locator('[data-cloud-panel-provider="assistant"]').click();
+        await openPanel(page, "assistant");
       }
       const view = embedded ? page.frameLocator("[data-cloud-panel-frame]") : page;
       await view.locator('html[data-fixture-ready="true"]').waitFor();
@@ -2562,7 +2561,7 @@ test("Chat synchronizes panel and full-view drafts and preserves a simultaneous 
   try {
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
-    await page.locator("#open-chat").click();
+    await openPanel(page);
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator(`a[href="/app/chat/panel/c/${id}"]:visible`).click();
     const panelComposer = panel.locator('textarea:not([aria-hidden="true"])');
@@ -2634,8 +2633,7 @@ for (const embedded of [false, true]) {
       await page.locator('html[data-fixture-ready="true"]').waitFor();
       if (embedded) {
         await page.evaluate(() => sessionStorage.setItem("cloud.assistant.panel:fixture-user", "Chat2A"));
-        await page.locator("#open-chat").click();
-        await page.locator('[data-cloud-panel-provider="assistant"]').click();
+        await openPanel(page, "assistant");
       }
       const view = embedded ? page.frameLocator("[data-cloud-panel-frame]") : page;
       const composer = view.locator('textarea:not([aria-hidden="true"])');
@@ -2681,8 +2679,7 @@ test("Assistant offers a fresh creation after a definitive replay refusal withou
     await installClock(page);
     await page.goto(fixture.url + "app/fixture");
     await page.locator('html[data-fixture-ready="true"]').waitFor();
-    await page.locator("#open-chat").click();
-    await page.locator('[data-cloud-panel-provider="assistant"]').click();
+    await openPanel(page, "assistant");
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     const composer = panel.locator('textarea:not([aria-hidden="true"])');
     await loseCreationOnSaveDrafts(page, panel, "Keep this draft after a deleted creation");
@@ -2705,8 +2702,7 @@ test("Assistant offers a fresh creation after a definitive replay refusal withou
     expect(retried[2]!.body).not.toEqual(retried[0]!.body);
     await page.locator("[data-cloud-panel-close]").click();
     await page.locator("[data-cloud-panel-frame]").waitFor({ state: "detached" });
-    await page.locator("#open-chat").click();
-    await page.locator('[data-cloud-panel-provider="assistant"]').click();
+    await openPanel(page, "assistant");
     await page.waitForFunction(
       () =>
         document
@@ -2751,7 +2747,7 @@ test("Chat can close during a read-only conversation load and restores the saved
       },
       { id, viewerId: viewer.id },
     );
-    await page.locator("#open-chat").click();
+    await openPanel(page);
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
     await started;
@@ -2759,7 +2755,7 @@ test("Chat can close during a read-only conversation load and restores the saved
     await page.locator("[data-cloud-panel-frame]").waitFor({ state: "detached" });
     hold = false;
     release();
-    await page.locator("#open-chat").click();
+    await openPanel(page);
     await page.waitForFunction(
       () =>
         document
@@ -2797,7 +2793,7 @@ test("Chat keeps storage recovery visible when retry still cannot read the draft
       id,
       viewerId: viewer.id,
     });
-    await page.locator("#open-chat").click();
+    await openPanel(page);
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator(`a[href="/app/chat/panel/c/${id}"]:visible`).click();
     // The list behind the open chat says it too; the reader sees the open chat's.

@@ -752,31 +752,13 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
     // Highlight changes also update the store. Only restore the parent on close.
     const shown = createMemo(() => props.item.submenuBelow && sub.shown());
     createEffect(() => {
-      const open = shown();
-      if (!open && !lift) return;
+      if (!shown()) return;
       const parent = menu();
       if (!parent || parent.dataset.presentation === "sheet") return;
-      if (open) {
-        onCleanup(() => {
-          parent.style.translate = parent.style.maxHeight = "";
-        });
-        return;
-      }
-      lift = 0;
-      // A late pointerleave caused by lowering the menu is not cancelable. Keep
-      // keyboard focus on its trigger until the mouse moves over the menu again.
-      const guard = new AbortController();
-      const options = { capture: true, signal: guard.signal };
-      const stop = () => guard.abort();
-      parent.addEventListener(
-        "pointerleave",
-        (event) => {
-          if (event.target === parent && document.activeElement === trigger) event.stopImmediatePropagation();
-        },
-        options,
-      );
-      parent.addEventListener("pointermove", stop, options);
-      onCleanup(stop);
+      onCleanup(() => {
+        parent.style.translate = parent.style.maxHeight = "";
+        lift = 0;
+      });
     });
     // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
     const side = () => (props.item.submenuBelow ? "bottom" : menu()?.dataset.side === "left" ? "left" : undefined);
