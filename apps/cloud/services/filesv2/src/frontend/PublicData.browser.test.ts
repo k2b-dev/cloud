@@ -486,7 +486,7 @@ test("a download failure remains visible and retryable while its folder row is u
     await requested;
     expect(await page.getByRole("button", { name: "Download Report.txt" }).count()).toBe(0);
     releaseDownload();
-    await page.getByText("The download could not be prepared.", { exact: true }).waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("The download could not be prepared.", { exact: true }).waitFor();
     expect(await page.locator('[data-k2-part="Toast"]').count()).toBe(1);
     await page.getByRole("button", { name: "Try again" }).click();
     await retried;
@@ -694,7 +694,7 @@ test("a download stays busy when an invalid pagination cursor replaces the folde
     await settled(page);
     expect(downloads).toEqual(["Report.txt"]);
     releaseDownload();
-    await page.getByText("The download could not be prepared.", { exact: true }).waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("The download could not be prepared.", { exact: true }).waitFor();
   } finally {
     nextPage.close();
     releaseRead();
@@ -752,7 +752,7 @@ test.each([1440, 390])(
       expect(calls).toBe(1);
       await shot(page, "download-busy", width);
       await gate.release();
-      await page.getByText("The download could not be prepared.", { exact: true }).waitFor();
+      await page.locator('[data-k2-part="Toast"]').getByText("The download could not be prepared.", { exact: true }).waitFor();
       expect(await page.locator('[data-k2-part="Toast"]').count()).toBe(1);
       await shot(page, "download-failure", width);
       await page.getByRole("button", { name: "Try again" }).click();

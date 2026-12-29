@@ -644,7 +644,6 @@ describe("a group's record on v2", () => {
 
   test("relation tree: one tab stop, keys, Enter selects in place, cycles end, and a control keeps the selection", async () => {
     const { context, tab, errors, log } = await open(wide, `${record}?tab=relations&view=list`, sampleDb());
-    const focused = () => tab.evaluate(() => document.activeElement?.textContent ?? "");
     try {
       const items = tab.getByRole("treeitem");
       await items.first().waitFor();
@@ -663,9 +662,9 @@ describe("a group's record on v2", () => {
       await tab.keyboard.press("ArrowRight");
       await tab.getByRole("treeitem", { name: "leads back to Engineering" }).waitFor();
       await tab.keyboard.press("End");
-      expect(await focused()).toContain("leads back to Engineering");
+      await tab.locator('[role="treeitem"]:focus', { hasText: "leads back to Engineering" }).waitFor();
       await tab.keyboard.press("ArrowLeft");
-      expect(await focused()).toContain("On call");
+      await tab.locator('[role="treeitem"]:focus', { hasText: "On call" }).waitFor();
       await tab.keyboard.press("Home");
       await tab.keyboard.press("ArrowDown");
       await tab.keyboard.press("Enter");

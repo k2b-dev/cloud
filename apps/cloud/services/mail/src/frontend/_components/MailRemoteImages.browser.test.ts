@@ -240,10 +240,10 @@ const row = (page: Page) =>
       frameTop: Math.round(document.querySelector("iframe")!.getBoundingClientRect().top),
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       announcement: section.querySelector(".sr-only")!.textContent,
-      focused:
-        document.activeElement?.textContent?.trim() ||
-        document.activeElement?.getAttribute("aria-label") ||
-        document.activeElement?.tagName,
+      // Only a button gives its name: the body holds every text of the page.
+      focused: document.activeElement?.matches("button")
+        ? document.activeElement.textContent?.trim() || document.activeElement.getAttribute("aria-label")
+        : document.activeElement?.tagName,
     };
   });
 
