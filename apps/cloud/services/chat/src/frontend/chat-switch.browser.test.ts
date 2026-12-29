@@ -241,6 +241,78 @@ test("words typed right after the click belong to the chat that shows, and a mes
   await close();
 }, 60_000);
 
+/** A direct link whose own code is held back: the page from the server stands alone until `takeOver`. */
+const direct = async (chat: Chat) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
+  await context.addInitScript(pinPageClock, harness.now().getTime());
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const errors = pageErrors(page);
+  const code = Promise.withResolvers<void>();
+  await page.route("**/harness.js", async (route) => {
+    await code.promise;
+    await route.continue();
+  });
+  const path = `/app/chat/c/${chat.id}`;
+  await page.goto(new URL(path, harness.url).href, { waitUntil: "commit" });
+  await shown(page, chat);
+  const field = await composer(page).elementHandle();
+  return {
+    page,
+    errors,
+    takeOver: async () => {
+      expect(await page.evaluate(() => "takeOver" in window)).toBe(false);
+      code.resolve();
+      await page.waitForFunction(() => "takeOver" in window);
+      await page.evaluate((props) => window.takeOver(props), propsFor(path));
+      // The browser draws the field anew, so what stands in it now was carried over.
+      expect(await field!.evaluate((element) => element.isConnected)).toBe(false);
+      await settled(page);
+    },
+    close: () => context.close(),
+  };
+};
+
+test("words typed after a direct link stay when the page's own code takes over, and typing goes on", async () => {
+  harness.reset();
+  const [a] = addChats(2) as [Chat, Chat];
+  const { page, errors, takeOver, close } = await direct(a);
+  await composer(page).click();
+  await page.keyboard.type("See you at");
+  await takeOver();
+  await page.keyboard.type(" noon");
+  expect(await composer(page).inputValue()).toBe("See you at noon");
+  expect(harness.posted).toEqual([]);
+  expect(errors).toEqual([]);
+  await close();
+}, 60_000);
+
+test("Enter after a direct link, before the page's own code takes over, loses nothing: the words wait in their chat and go out once", async () => {
+  harness.reset();
+  const [a, b] = addChats(2) as [Chat, Chat];
+  const { page, errors, takeOver, close } = await direct(a);
+  await composer(page).click();
+  await page.keyboard.type("See you at noon");
+  await page.keyboard.press("Enter");
+  await takeOver();
+  // Nobody can tell whether the person wanted a new line, so nothing is sent for them.
+  expect((await composer(page).inputValue()).trim()).toBe("See you at noon");
+  expect(harness.posted).toEqual([]);
+  await open(page, b);
+  expect(await composer(page).inputValue()).toBe("");
+  await open(page, a);
+  expect((await composer(page).inputValue()).trim()).toBe("See you at noon");
+  await composer(page).click();
+  await page.keyboard.press("Enter");
+  await feed(page).getByText("See you at noon").waitFor();
+  expect(await composer(page).inputValue()).toBe("");
+  await settled(page);
+  expect(harness.posted.map(({ chat, body }) => ({ chat, body: body.trim() }))).toEqual([{ chat: a.id, body: "See you at noon" }]);
+  expect(await feed(page).getByText("See you at noon").count()).toBe(1);
+  expect(errors).toEqual([]);
+  await close();
+}, 60_000);
+
 test("a reader who scrolled up before the answer keeps their place", async () => {
   harness.reset();
   const [a, b] = addChats(2, { messages: 40 }) as [Chat, Chat];
