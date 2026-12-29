@@ -12,6 +12,7 @@ import {
   unavailableMailStorage,
 } from "./blob-objects";
 import { sha256Text } from "./canonical";
+import type { StoredFiles } from "./compact-source";
 
 export type StoredBlob = {
   id: string;
@@ -22,32 +23,50 @@ export type StoredBlob = {
   object?: MailObject;
 };
 
+type StoredBlobRow = {
+  id: string;
+  content_hash: string;
+  byte_length: string | number;
+  chunk_size: number;
+  chunk_count: number;
+  object_id: string | null;
+  object_bucket: string | null;
+  copy_error: string | null;
+};
+
+const storedBlob = (blob: StoredBlobRow): StoredBlob => ({
+  id: blob.id,
+  contentHash: blob.content_hash,
+  byteLength: Number(blob.byte_length),
+  chunkSize: blob.chunk_size,
+  chunkCount: blob.chunk_count,
+  object: readableMailObject(blob),
+});
+
 export const getStoredBlob = async (blobId: string): Promise<StoredBlob> => {
-  const [blob] = await sql<
-    {
-      id: string;
-      content_hash: string;
-      byte_length: string | number;
-      chunk_size: number;
-      chunk_count: number;
-      object_id: string | null;
-      object_bucket: string | null;
-      copy_error: string | null;
-    }[]
-  >`
+  const [blob] = await sql<StoredBlobRow[]>`
     SELECT id, content_hash, byte_length, chunk_size, chunk_count, object_id, object_bucket, copy_error
     FROM mail.message_part_blobs
     WHERE id = ${blobId}::uuid AND complete = true
   `;
   if (!blob) throw Object.assign(new Error("Stored mail blob is unavailable"), { code: "MAIL_BLOB_MISSING" });
-  return {
-    id: blob.id,
-    contentHash: blob.content_hash,
-    byteLength: Number(blob.byte_length),
-    chunkSize: blob.chunk_size,
-    chunkCount: blob.chunk_count,
-    object: readableMailObject(blob),
-  };
+  return storedBlob(blob);
+};
+
+/** The stored attachments of one message by content. It never finds the file of another message, whatever hash is asked for. */
+export const messageAttachmentFiles = async (messageId: string): Promise<StoredFiles> => {
+  const rows = await sql<StoredBlobRow[]>`
+    SELECT id, content_hash, byte_length, chunk_size, chunk_count, object_id, object_bucket, copy_error
+    FROM mail.message_part_blobs
+    WHERE id IN (SELECT blob_id FROM mail.attachments WHERE message_id = ${messageId}::uuid) AND complete = true
+  `;
+  return new Map(
+    rows.map((row) => [
+      row.content_hash,
+      // A file in quarantine fails when it is read, as every other read of it does.
+      { size: Number(row.byte_length), read: () => createBlobReadable(storedBlob(row)) as AsyncIterable<Uint8Array> },
+    ]),
+  );
 };
 
 export const createBlobReadable = (source: string | StoredBlob): Readable =>
@@ -87,12 +106,12 @@ export const createBlobReadable = (source: string | StoredBlob): Readable =>
   );
 
 export const readStoredBlobPrefix = async (
-  blobId: string,
+  source: string | StoredBlob,
   maxBytes: number,
   signal?: AbortSignal,
 ): Promise<{ blob: StoredBlob; bytes: Uint8Array; truncated: boolean }> => {
   const boundedMaxBytes = Math.min(Math.max(Math.floor(maxBytes), 1), 4 * 1024 * 1024);
-  const blob = await getStoredBlob(blobId);
+  const blob = typeof source === "string" ? await getStoredBlob(source) : source;
   if (blob.byteLength === 0) return { blob, bytes: new Uint8Array(), truncated: false };
 
   const requiredBytes = Math.min(blob.byteLength, boundedMaxBytes);
@@ -104,7 +123,7 @@ export const readStoredBlobPrefix = async (
   const chunks = await sql<{ position: number; bytes: Uint8Array }[]>`
     SELECT position, bytes
     FROM mail.message_part_chunks
-    WHERE blob_id = ${blobId}::uuid
+    WHERE blob_id = ${blob.id}::uuid
       AND position >= 0
       AND position < ${requiredChunks}
     ORDER BY position
@@ -349,11 +368,15 @@ export const deleteOrphanedBlobs = async (olderThanMinutes = 60): Promise<number
   return result?.removed ?? 0;
 };
 
+export type OpenRange = (range: { start: number; endExclusive: number; signal: AbortSignal }) => ReadableStream<Uint8Array>;
+
 export const createAttachmentStream = (params: {
   blobId: string;
   chunkSize: number;
   chunkCount: number;
   object?: MailObject;
+  /** Gives exactly the asked range, or fails. Takes the place of the stored blob. */
+  open?: OpenRange;
   total?: number;
   signal?: AbortSignal;
   start: number;
@@ -391,16 +414,20 @@ export const createAttachmentStream = (params: {
         signal.throwIfAborted();
         // Legacy callers can supply only an ID and chunk counts. Normal downloads
         // already carry the private location from the access-checked metadata read.
-        if (!object && params.chunkCount === 0) object = (await getStoredBlob(params.blobId)).object;
-        if (object) {
+        if (!object && !params.open && params.chunkCount === 0) object = (await getStoredBlob(params.blobId)).object;
+        const stored = object;
+        const open: OpenRange | undefined =
+          params.open ??
+          (stored &&
+            (({ start, endExclusive, signal }) =>
+              objectFile(stored).stream({
+                range: start === 0 && endExclusive === params.total ? undefined : { start, endExclusive },
+                maxBytes: endExclusive - start,
+                signal,
+              })));
+        if (open) {
           const { start, endExclusive } = params;
-          reader ??= objectFile(object)
-            .stream({
-              range: start === 0 && endExclusive === params.total ? undefined : { start, endExclusive },
-              maxBytes: endExclusive - start,
-              signal,
-            })
-            .getReader();
+          reader ??= open({ start, endExclusive, signal }).getReader();
           // Authorize by logical block, independent of how the network fragments it.
           const first = Math.max(start, nextPosition * params.chunkSize);
           const length = Math.min(endExclusive, (nextPosition + 1) * params.chunkSize) - first;
