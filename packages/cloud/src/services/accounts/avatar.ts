@@ -324,21 +324,21 @@ export const updateAvatar = async (params: { id: string; change: AvatarChange })
 };
 
 /** Saves a service account's picture: a photo, a customised robot, or which of them others see. */
-export const updateServiceAccountAvatar = async (params: {
-  id: string;
-  change: AvatarChange;
-}): Promise<MutationResult<AvatarState<RobotAvatar>>> => {
+export const updateServiceAccountAvatarIn = async (
+  tx: typeof sql,
+  params: { id: string; change: AvatarChange },
+): Promise<MutationResult<AvatarState<RobotAvatar>>> => {
   const change = prepareChange(params.change);
   if (!change.ok) return change;
-  return sql.begin(async (tx) => {
-    const row = await readServiceAccountRow(tx, params.id, true);
-    if (!row) return { ok: false, error: "Service account not found", status: 404 };
-    const next = nextServiceAccountColumns(row, change.data);
-    if (!next.ok) return next;
-    await writeServiceAccountColumns(tx, params.id, next.data);
-    return { ok: true, data: serviceAccountState(next.data) };
-  });
+  const row = await readServiceAccountRow(tx, params.id, true);
+  if (!row) return { ok: false, error: "Service account not found", status: 404 };
+  const next = nextServiceAccountColumns(row, change.data);
+  if (!next.ok) return next;
+  await writeServiceAccountColumns(tx, params.id, next.data);
+  return { ok: true, data: serviceAccountState(next.data) };
 };
+export const updateServiceAccountAvatar = (params: { id: string; change: AvatarChange }) =>
+  sql.begin((tx) => updateServiceAccountAvatarIn(tx, params));
 
 /** Stores and shows a photo. Kept for the photo-only callers; same as `updateAvatar` with `{ dataUrl }`. */
 export const setAvatar = async (params: { id: string; dataUrl: string }): Promise<MutationResult<{ avatarHash: string }>> => {
@@ -363,15 +363,18 @@ export const clearAvatar = async (params: { id: string }): Promise<MutationResul
   });
 
 /** Deletes a service account's photo; its robot shows again. */
-export const clearServiceAccountAvatar = async (params: { id: string }): Promise<MutationResult<AvatarState<RobotAvatar>>> =>
-  sql.begin(async (tx) => {
-    const row = await readServiceAccountRow(tx, params.id, true);
-    if (!row) return { ok: false, error: "Service account not found", status: 404 };
-    const config = parseRobot(row.avatar_config);
-    const next: AvatarRow = { ...row, avatar_kind: "built", avatar_data_url: null, avatar_hash: config ? builtAvatarHash(config) : null };
-    await writeServiceAccountColumns(tx, params.id, next);
-    return { ok: true, data: serviceAccountState(next) };
-  });
+export const clearServiceAccountAvatarIn = async (
+  tx: typeof sql,
+  params: { id: string },
+): Promise<MutationResult<AvatarState<RobotAvatar>>> => {
+  const row = await readServiceAccountRow(tx, params.id, true);
+  if (!row) return { ok: false, error: "Service account not found", status: 404 };
+  const config = parseRobot(row.avatar_config);
+  const next: AvatarRow = { ...row, avatar_kind: "built", avatar_data_url: null, avatar_hash: config ? builtAvatarHash(config) : null };
+  await writeServiceAccountColumns(tx, params.id, next);
+  return { ok: true, data: serviceAccountState(next) };
+};
+export const clearServiceAccountAvatar = (params: { id: string }) => sql.begin((tx) => clearServiceAccountAvatarIn(tx, params));
 
 const REFRESH_BATCH = 500;
 

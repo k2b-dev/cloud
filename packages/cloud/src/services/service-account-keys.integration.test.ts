@@ -366,8 +366,6 @@ suiteFor(
     const [code] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
       (name, kind, owned_by_type, owned_by_id, account_access, managed_by_app, managed_for_type, managed_for_id)
       VALUES (${`code:${APP}.box:1`}, 'code', ${`${APP}.box`}, '1', 'own', 'core', 'core.code', 'code-1') RETURNING id`;
-    // No app can have such an account yet, but the rule must already hold when one can.
-    await sql`ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_facts_check`;
     const [managed] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
       (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access, managed_by_app, managed_for_type, managed_for_id)
       VALUES ('Sync', 'resource_bound', ${APP}, 'box', '1', ${`${APP}.box`}, '1', 'own', ${APP}, ${`${APP}.sync`}, '1') RETURNING id`;

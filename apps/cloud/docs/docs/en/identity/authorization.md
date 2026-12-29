@@ -486,9 +486,9 @@ if (created.ok) {
 
 | Helper | Result |
 | --- | --- |
-| `createAccess()` | Validate and create a platform access entry; pass `resourceAccess` so that an [account of a person](/en/docs/identity/service-accounts#add-it-to-an-object) can receive it |
+| `createAccess()` | Validate and create a platform access entry; pass `resourceAccess` so that an [account of a person](/en/docs/identity/service-accounts#add-it-to-an-object) can receive it, and `object` to give `admin` to a [service account of this object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object) |
 | `renewAccess()` | Give an entry at rest a new basis |
-| `updateAccess()` | Change its permission |
+| `updateAccess()` | Change its permission; pass `object` as for `createAccess()` |
 | `deleteAccess()` | Delete the entry |
 
 If linking a new entry fails, remove it again. Protect grant mutations with

@@ -1,17 +1,19 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQLQuery } from "bun";
+import type { SQLQuery, TransactionSQL } from "bun";
 import { HTTPException } from "hono/http-exception";
 import { type ManagerCandidate, removesLastManager } from "../../access/managers";
 import { accessMessages } from "../../access/messages";
+import type { CloudResourceRef } from "../../contracts/resource-reference";
 import { sql } from "../../runtime/clients";
 import {
   ACCESS_BASIS_INHERITED_ROWS_SETTING,
+  ACCESS_BASIS_REFUSED_CONSTRAINT,
   ACCESS_BASIS_ROWS_SETTING,
   type AccessBasisColumns,
   basisCountsSql,
 } from "../../services/access-basis";
 import { recursiveGroupIdsSubquery, recursiveServiceAccountGroupIdsSubquery } from "../../services/accounts/group-sql";
-import { toPgUuidArray } from "../../services/postgres";
+import { type PgError, toPgUuidArray } from "../../services/postgres";
 import type { ServiceAccountKind } from "../../services/service-accounts";
 import type { RequestAuthority } from "../middleware/auth";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../request-timeout";
@@ -204,6 +206,42 @@ const ownerDoesNotManage = () =>
       "This account belongs to a person who does not manage this through a share, so it cannot be added. Administering Cloud does not count.",
   });
 
+/**
+ * The account of an object ends with this object. "Manage" elsewhere would outlive what its managers can see and stop, so
+ * it may manage only this one object, and whoever gives the level says at which object the entry stands.
+ */
+const managesOnlyOwnObject = () =>
+  fail({
+    code: "ACCOUNT_MANAGES_ONLY_ITS_OBJECT",
+    status: 403,
+    message: "This account belongs to an object, so it can manage only this object. Everywhere else it can edit at most.",
+  });
+
+type AccountOwnerRow = { managed: boolean; own_of_person: boolean; owned_by_type: string | null; owned_by_id: string | null };
+const accountOwnerSql = () => sql`account.managed_by_app IS NOT NULL AS managed,
+  account.owned_by_user_id IS NOT NULL AND account.account_access = 'own' AS own_of_person, account.owned_by_type, account.owned_by_id`;
+
+/** Why this account cannot get "Manage" at `object`, or null. */
+const manageRefusal = (account: AccountOwnerRow, object: CloudResourceRef | undefined) => {
+  if (account.managed) return fail(managedAccountCannotManage());
+  if (account.own_of_person) return fail(ownAccountCannotManage());
+  // The account of an app belongs to no object and keeps its rights.
+  const ofObject = account.owned_by_type !== null && account.owned_by_type !== "cloud.app";
+  if (ofObject && (object?.type !== account.owned_by_type || object.id !== account.owned_by_id)) return managesOnlyOwnObject();
+  return null;
+};
+
+/** Writes a grant that rests on a basis. In a transaction the refusal leaves everything before it usable. */
+const writeWithBasis = async <T>(db: AccessDb, write: (db: AccessDb) => Promise<T>): Promise<T | null> => {
+  try {
+    return "savepoint" in db ? await (db as TransactionSQL).savepoint(write) : await write(db);
+  } catch (error) {
+    const { constraint, constraint_name } = error as PgError;
+    if ((constraint ?? constraint_name) === ACCESS_BASIS_REFUSED_CONSTRAINT) return null;
+    throw error;
+  }
+};
+
 /** Entry IDs, or a subquery that selects one uuid column. */
 type AccessIds = readonly string[] | SQLQuery;
 /** All entries that apply to one object. */
@@ -243,9 +281,13 @@ const chosenBasis = (serviceAccountId: SQLQuery, resource: ResourceAccess) => sq
  * `resourceAccess`, inherited ones apart. The new entry then rests on the one through which that person manages the
  * object. Without such an entry the grant is refused with `ACCOUNT_OWNER_DOES_NOT_MANAGE`. If the account already has an
  * entry at the object, call `renewAccess()` instead of refusing.
+ *
+ * An account that belongs to an object may get `admin` only at exactly this object. Name the object of the entry as
+ * `object`, the way its accounts are stored. Without it, or at another object, `admin` is refused with
+ * `ACCOUNT_MANAGES_ONLY_ITS_OBJECT`.
  */
 export const createAccess = async (
-  params: { principal: Principal; permission: PermissionLevel; resourceAccess?: ResourceAccess },
+  params: { principal: Principal; permission: PermissionLevel; resourceAccess?: ResourceAccess; object?: CloudResourceRef },
   db: AccessDb = sql,
 ): Promise<Result<{ id: string }>> => {
   const { principal, permission } = params;
@@ -275,25 +317,30 @@ export const createAccess = async (
     }
   } else if (principal.type === "service_account") {
     serviceAccountId = principal.serviceAccountId;
-    const [serviceAccount] = await db<{ id: string; managed: boolean; own_of_person: boolean }[]>`
-      SELECT id, managed_by_app IS NOT NULL AS managed, owned_by_user_id IS NOT NULL AND account_access = 'own' AS own_of_person FROM auth.service_accounts WHERE id = ${serviceAccountId}::uuid AND status = 'active' FOR SHARE
+    const [serviceAccount] = await db<AccountOwnerRow[]>`
+      SELECT ${accountOwnerSql()} FROM auth.service_accounts account
+      WHERE account.id = ${serviceAccountId}::uuid AND account.status = 'active' FOR SHARE
     `;
     if (!serviceAccount) {
       return fail(err.notFound("Service account"));
     }
-    if (serviceAccount.managed && permission === "admin") return fail(managedAccountCannotManage());
+    const refusal = permission === "admin" ? manageRefusal(serviceAccount, params.object) : null;
+    if (refusal) return refusal;
     if (serviceAccount.own_of_person) {
-      if (permission === "admin") return fail(ownAccountCannotManage());
-      if (!params.resourceAccess)
+      const { resourceAccess } = params;
+      if (!resourceAccess)
         return fail(err.badInput("This application cannot share with an account of a person that has rights of its own yet"));
       const account = sql`${serviceAccountId}::uuid`;
-      const [granted] = await db<{ id: string }[]>`
-        WITH ${chosenBasis(account, params.resourceAccess)}
+      const granted = await writeWithBasis(
+        db,
+        (tx) => tx<{ id: string }[]>`
+        WITH ${chosenBasis(account, resourceAccess)}
         INSERT INTO auth.access (service_account_id, permission, basis_id)
         SELECT ${account}, ${permission}::auth.permission_level, chosen.id FROM chosen CROSS JOIN named WHERE named.own_rows IS NOT NULL
         RETURNING id
-      `;
-      return granted ? ok({ id: granted.id }) : ownerDoesNotManage();
+      `,
+      );
+      return granted?.[0] ? ok({ id: granted[0].id }) : ownerDoesNotManage();
     }
   } else if (principal.type === "authenticated") {
     authenticatedOnly = true;
@@ -330,13 +377,16 @@ export const renewAccess = async (
   `;
   if (!entry) return fail(err.notFound("Access entry"));
   if (!entry.at_rest) return fail(err.conflict("This account already has access"));
-  const renewed = await db`
+  const renewed = await writeWithBasis(
+    db,
+    (tx) => tx`
     WITH ${chosenBasis(sql`${entry.service_account_id}::uuid`, params.resourceAccess)}
     UPDATE auth.access a SET permission = ${params.permission}::auth.permission_level, basis_id = chosen.id
     FROM chosen CROSS JOIN named
     WHERE a.id = ${params.id}::uuid AND named.own_rows IS NOT NULL
-  `;
-  return renewed.count ? ok() : ownerDoesNotManage();
+  `,
+  );
+  return renewed?.count ? ok() : ownerDoesNotManage();
 };
 
 /**
@@ -354,17 +404,21 @@ export const getAccess = async (params: { id: string; resourceAccessIds?: Access
 };
 
 /**
- * Update an access entry's permission level.
+ * Update an access entry's permission level. To raise the account of an object to `admin`, name the object of the entry
+ * as in `createAccess()`.
  */
-export const updateAccess = async (params: { id: string; permission: PermissionLevel }, db: AccessDb = sql): Promise<Result<void>> => {
+export const updateAccess = async (
+  params: { id: string; permission: PermissionLevel; object?: CloudResourceRef },
+  db: AccessDb = sql,
+): Promise<Result<void>> => {
   if (params.permission === "admin") {
-    const [account] = await db<{ managed: boolean; own_of_person: boolean }[]>`
-      SELECT account.managed_by_app IS NOT NULL AS managed, account.owned_by_user_id IS NOT NULL AND account.account_access = 'own' AS own_of_person
+    const [account] = await db<AccountOwnerRow[]>`
+      SELECT ${accountOwnerSql()}
       FROM auth.service_accounts account
       JOIN auth.access entry ON entry.service_account_id = account.id
       WHERE entry.id = ${params.id}::uuid FOR SHARE OF account`;
-    if (account?.managed) return fail(managedAccountCannotManage());
-    if (account?.own_of_person) return fail(ownAccountCannotManage());
+    const refusal = account ? manageRefusal(account, params.object) : null;
+    if (refusal) return refusal;
   }
   const result = await db`
     UPDATE auth.access

@@ -1,6 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
-import { createAccess } from "@k2b/cloud/server";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
@@ -33,13 +32,15 @@ suite("chat membership maintenance", () => {
     permission: "none" | "read" | "write" | "admin" = "write",
     role: "member" | "discoverable" = "member",
   ) => {
-    const access = await createAccess({ principal: { type: "service_account", serviceAccountId: account.id }, permission });
-    if (!access.ok) throw new Error(access.error.message);
+    // The account of an object no longer gets "Manage" elsewhere, but an entry from before can still be there.
+    const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
+      VALUES (${account.id}::uuid, ${permission}) RETURNING id`;
+    if (!access) throw new Error("Missing fixture access");
     await sql`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
-      VALUES (${chat.id}::uuid, ${access.data.id}::uuid, ${role}, 'user', ${author.id}::uuid)`;
+      VALUES (${chat.id}::uuid, ${access.id}::uuid, ${role}, 'user', ${author.id}::uuid)`;
     await sql`INSERT INTO chat.participants (conversation_id, principal_type, principal_id, origin, joined_seq)
       VALUES (${chat.id}::uuid, 'service_account', ${account.id}::uuid, 'direct', 0) ON CONFLICT DO NOTHING`;
-    return access.data.id;
+    return access.id;
   };
   afterAll(async () => {
     for (const id of serviceIds) {

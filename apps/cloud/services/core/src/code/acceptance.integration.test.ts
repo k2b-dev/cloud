@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as cloud from "@k2b/cloud";
-import { sql } from "@k2b/cloud";
+import { resourceEnded, resourceRestored, sql } from "@k2b/cloud";
 import * as catalog from "@k2b/cloud/capabilities/server";
 import { signCodeRunToken } from "@k2b/cloud/code/run-token";
 import {
@@ -384,6 +384,15 @@ suiteFor(
       (SELECT count(*)::int FROM code.codes) AS codes,
       (SELECT count(*)::int FROM auth.service_accounts) AS accounts`,
     ).toEqual(before);
+  });
+
+  test("Core refuses Code for an object that ended after its application said yes", async () => {
+    await sql.begin((tx) => resourceEnded(tx, mailboxRef));
+    const create = () => code.init({ title: "Zu spät", owner: { kind: "resource", ref: mailboxRef } }, manager);
+    await expect(create()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await sql`SELECT id FROM auth.service_accounts WHERE owned_by_id=${mailboxRef.id}`).toHaveLength(0);
+    await sql.begin((tx) => resourceRestored(tx, mailboxRef));
+    await sql`DELETE FROM events.outbox WHERE kind='code_owner_deleted'`;
   });
 
   test("Lea checks, Ben activates, both runners execute, the manager revokes and Mail deletion cleans up", async () => {

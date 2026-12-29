@@ -76,6 +76,36 @@ says what an administrator does.
   `serviceAccounts.getByResource()` returns only the managed account of an application,
   and leaves out accounts of objects that wait or that the changeover disabled.
 
+## The end of an object is one call
+
+`codeOwnerDeleted()` from `@k2b/cloud` and `serviceAccounts.deleteForResource()` from
+`@k2b/cloud/services` are removed. Call `resourceEnded(tx, { type, id })` from
+`@k2b/cloud` in the transaction that deletes the object. It ends all service
+accounts of the object and its Code. If the object can come back, call
+`resourceRestored(tx, { type, id })` in the transaction that restores it.
+
+- **`type` names the application too.** For `deleteForResource({ appId: "inventory",
+  resourceType: "item", resourceId })`, pass `{ type: "inventory.item", id: resourceId }`.
+- **After the end, nobody can add an account or Code to the object.** Without
+  `resourceRestored()`, a restored object cannot get new ones.
+- **A failure throws.** Answer `AccessMutationBusyError` with `409`.
+
+`createAccess()` and `updateAccess()` refuse `admin` for the account of an object with
+`ACCOUNT_MANAGES_ONLY_ITS_OBJECT`, unless you pass the object of the entry as `object`.
+Entries from before keep their level. See
+[Manage only at the own object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object).
+
+A key of an object without scopes now enters every application that is open to all
+signed-in people, like a key with scopes. Check requests with a
+[permission context](/en/docs/identity/permission-context), and compare the
+application before you use the ID of an object.
+
+Stop all applications for the update and start the new Core before the others. An
+application with a database role of its own also needs
+[new rights](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles),
+among them `SELECT`, `INSERT` and `DELETE` on `auth.ended_resources`. Without them,
+it cannot delete an object.
+
 ## A shared query names the basis of a grant
 
 `columns` of `buildAccessPrincipalCondition()`, `buildAccessPrincipalPermission()`,
@@ -153,7 +183,8 @@ Core converts at the same start. See
 
 A program that writes `auth.service_accounts` itself can keep its statements. The
 database now refuses a `code` account whose name does not contain its owner, and a
-row whose old and new columns contradict each other. See
+row whose old and new columns contradict each other. It also refuses an active account
+at an object [that has ended](/en/docs/identity/resource-api-keys#end-the-accounts-with-the-object). See
 [API surface](/en/docs/reference/api-surface) for the new fields of `ServiceAccount`.
 
 ## Cloud's deployment files are in one folder

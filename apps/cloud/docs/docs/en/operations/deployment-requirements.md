@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # Deployment requirements
@@ -1087,7 +1087,7 @@ for the service contract and device limits.
 ## Code owner deletion
 
 Core must migrate the platform events outbox before applications use
-`codeOwnerDeleted`. Keep Core running to drain owner-deletion reports and
+`resourceEnded()`. Keep Core running to drain owner-deletion reports and
 durable Code account cleanup. Cleanup waits for the activation worker and
 owner reports to drain, then deletes the account and its normal shares through
 existing foreign keys. Failed deletion remains visible in the administrator

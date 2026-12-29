@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { resourceEnded, sql } from "@k2b/cloud";
 import {
   type AccessPrincipalColumns,
   type AccessSubject,
@@ -6,13 +6,12 @@ import {
   buildAccessPrincipalPermission,
   type PermissionLevel,
 } from "@k2b/cloud/server";
-import { escapeLikePattern, serviceAccounts } from "@k2b/cloud/services";
+import { escapeLikePattern } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
 import { withShortId } from "../lib/short-id";
 import {
   addBookAccess,
-  CONTACT_BOOK_RESOURCE_TYPE,
-  CONTACTS_APP_ID,
+  bookObject,
   countBookAccess,
   grantBookAccess,
   listBookAccessPaginated,
@@ -406,6 +405,7 @@ export const remove = async (config: { id: string }): Promise<Result<void>> => {
       RETURNING short_id
     `;
     if (book) {
+      await resourceEnded(tx, bookObject(config.id));
       await contactsLive.publish(tx, {
         key: config.id,
         data: { type: "book.deleted", bookId: book.short_id, at: new Date().toISOString() },
@@ -414,13 +414,7 @@ export const remove = async (config: { id: string }): Promise<Result<void>> => {
     return Boolean(book);
   });
 
-  if (!deleted) return fail(err.notFound("Book"));
-  await serviceAccounts.deleteForResource({
-    appId: CONTACTS_APP_ID,
-    resourceType: CONTACT_BOOK_RESOURCE_TYPE,
-    resourceId: config.id,
-  });
-  return ok();
+  return deleted ? ok() : fail(err.notFound("Book"));
 };
 
 /**

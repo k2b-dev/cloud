@@ -5,7 +5,7 @@ section: Platform services
 order: 964
 description: Report owner deletion transactionally, clean up its account and pause Code whose owner is missing.
 tags: [code, identity, permissions]
-updated: 2026-11-11
+updated: 2026-12-28
 ---
 
 # Code owner lifecycle
@@ -27,31 +27,34 @@ There is no automatic deletion of an unused database while its Code exists.
 
 ## Report deletion in the owning transaction
 
-Import `codeOwnerDeleted` from `@k2b/cloud` and call it in the transaction that
-deletes or soft-deletes the resource:
+Call `resourceEnded()` from `@k2b/cloud` in the transaction that deletes or
+soft-deletes the resource:
 
 ```ts
-import { codeOwnerDeleted, sql } from "@k2b/cloud";
+import { resourceEnded, sql } from "@k2b/cloud";
 
 await sql.begin(async (tx) => {
   await tx`UPDATE example.projects SET deleted_at=now() WHERE short_id=${projectId}`;
-  await codeOwnerDeleted(tx, { type: "example.project", id: projectId });
+  await resourceEnded(tx, { type: "example.project", id: projectId });
 });
 ```
 
-Use the public resource ID from the canonical reader. Report every Code owner
-removed indirectly, including children removed with a parent. A rollback
-reports nothing. Duplicate reports are safe. Do not call the helper for an
-outage, an unregistered application or a temporary permission refusal.
-Core also reports personal owners when their user row is deleted.
-The helper accepts only the running application's declared `code.owners`.
-Call it after `app.start()` has bound the application declaration.
+The same call ends the other service accounts of the resource. Its rules, and
+`resourceRestored()` for a resource that comes back, are in
+[End the accounts with the object](/en/docs/identity/resource-api-keys#end-the-accounts-with-the-object).
+
+For Code, use the public resource ID from the canonical reader. If your API keys belong
+to another ID of the same resource, call the function once for each of the two.
+Report every Code owner removed indirectly, including children removed with a
+parent. Duplicate reports are safe. In the same transaction, the account of the
+Code is disabled and loses its access, and nobody can create Code for this
+resource any more. Core also reports personal owners when their user row is deleted.
 
 Your delete dialog says what goes along before this happens: `core.code.summary`
 gives the numbers. A soft delete is final for the Code even when the resource
 can be restored, so say that too.
 
-The helper writes the existing platform transactional outbox. Core consumes the
+The function writes to the platform's transactional outbox. Core consumes the
 committed report at least once without depending on event-stream retention.
 Before contacting another application, Core atomically marks the Code
 `deleting`, disables its account, revokes its version mandates, cancels runs and

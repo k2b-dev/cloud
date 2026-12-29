@@ -1,7 +1,7 @@
 // An administrator stops keys and accounts, and only the intended requests stop. Every step is a real request: the
 // administrator uses the routes of Core with a browser session, and each program uses its own API key or OAuth token.
 
-import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
 import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
@@ -10,7 +10,9 @@ import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin
 import meRoutes from "../../../packages/cloud/src/api/me";
 import { ApiKeyStateSchema } from "../../../packages/cloud/src/contracts/shared";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
+import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { type AuthContext, auth } from "../../../packages/cloud/src/server";
+import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
@@ -317,7 +319,13 @@ suiteFor(
     if (!bound.ok) throw new Error(bound.error.message);
     const ofObject = await key(bound.data.id);
     await setStatus(bound.data.id, "disabled");
-    expect(await serviceAccounts.deleteForResource({ appId: "boxes", resourceType: "box", resourceId: boxId })).toBe(1);
+    const own = connectionState.connections();
+    const spy = spyOn(connectionState, "connections").mockReturnValue({ ...own, appId: "boxes" });
+    try {
+      await sql.begin((tx) => resourceEnded(tx, { type: "boxes.box", id: boxId }));
+    } finally {
+      spy.mockRestore();
+    }
     expect((await setStatus(bound.data.id, "active")).status).toBe(404);
     expect(await statusFor(ofObject.token)).toBe(401);
   });

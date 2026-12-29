@@ -1,7 +1,7 @@
-import { sql } from "@k2b/cloud";
+import { resourceEnded, sql } from "@k2b/cloud";
 import type { MutationResult } from "@k2b/cloud/contracts";
 import { createAccess, deleteAccess, type PermissionLevel } from "@k2b/cloud/server";
-import { escapeLikePattern, logger, serviceAccounts, get as settingsGet, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { escapeLikePattern, logger, get as settingsGet, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import type { DateContext } from "@k2b/stdlib";
 import { publishNotebooksEvent } from "../app-events";
 import { isNoteDeletePermission, type NoteDeletePermission } from "../lib/note-delete-permission";
@@ -13,8 +13,7 @@ import {
   buildNotebookVisibleAccessCondition,
   getNotebookPermission,
   mayReadAcrossNotebooks,
-  NOTEBOOK_RESOURCE_TYPE,
-  NOTEBOOKS_APP_ID,
+  notebookObject,
 } from "./access";
 import * as activity from "./activity";
 import * as notes from "./notes";
@@ -794,8 +793,10 @@ export const remove = async (params: { id: string }): Promise<MutationResult<voi
   >`SELECT access_id AS id FROM notebooks.notebook_access WHERE notebook_id=${params.id}::uuid`;
   const result = await workspaceTransaction(async (tx) => {
     const result = await tx`DELETE FROM notebooks.notebooks WHERE id = ${params.id}::uuid`;
-    if (result.count > 0)
+    if (result.count > 0) {
+      await resourceEnded(tx, notebookObject(params.id));
       await invalidated({ notebookId: params.id, reason: "bulk", scopes: ["notebook", "tree", "tags", "references", "permissions"] }, tx);
+    }
     return result;
   });
 
@@ -813,12 +814,6 @@ export const remove = async (params: { id: string }): Promise<MutationResult<voi
       });
     }
   }
-
-  await serviceAccounts.deleteForResource({
-    appId: NOTEBOOKS_APP_ID,
-    resourceType: NOTEBOOK_RESOURCE_TYPE,
-    resourceId: params.id,
-  });
 
   return { ok: true, data: undefined };
 };

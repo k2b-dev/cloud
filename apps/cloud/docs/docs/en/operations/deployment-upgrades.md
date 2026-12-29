@@ -77,6 +77,7 @@ GRANT USAGE ON SCHEMA auth TO application_role;
 GRANT SELECT ON auth.service_accounts TO application_role;
 GRANT SELECT ON auth.deleted_service_accounts TO application_role;
 GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
+GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
 ```
 
 Each table is needed for something else:
@@ -96,8 +97,16 @@ Each table is needed for something else:
   changeover disabled. Without the grant, an application cannot find or create the
   account for the keys of an object. Nobody can create a key in Spaces and Notebooks or
   a source key in Pulse, and Gateway cannot list, create or revoke metrics tokens.
+- **`auth.ended_resources`** is new and lists the objects that are deleted, so that
+  nobody can add a service account or Code to them. It holds only the type and the ID of
+  each object. Without the grant, Contacts, Grids, Mail, Notebooks, Spaces, Venue and
+  every other application that calls `resourceEnded()` cannot delete or restore an
+  object. Deleting an object also changes `auth.service_accounts` and `auth.access` and
+  adds an entry to `events.outbox`. If you grant rights table by table, grant `SELECT`,
+  `UPDATE` and `DELETE` on the first two.
 
-Do not grant write access to the two new tables. Only an application from elsewhere
+Do not grant write access to `auth.deleted_service_accounts` and
+`auth.changeover_disabled_accounts`. Only an application from elsewhere
 that enables accounts itself with `serviceAccounts.setStatus()` also needs
 `GRANT UPDATE (enabled_at) ON auth.changeover_disabled_accounts TO application_role;`.
 
@@ -157,6 +166,13 @@ you removed long ago can stand there too. To enable a disabled account:
 ```bash
 cld admin service-accounts enable <account-id> --yes
 ```
+
+### If an older Core starts by mistake
+
+Stop it and start the new Core again. The older Core creates the index
+`uniq_service_accounts_user_delegated` again if every person has at most one personal API
+key. Creating a second one then fails with a database error until the new Core has
+started, because only its start removes the index.
 
 ### Go back
 

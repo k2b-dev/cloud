@@ -453,6 +453,10 @@ databaseSuite()("the facts about a service account", () => {
     expect(await insert(`${bound}, managed_by_app`, "'resource_bound', 'mail', 'mailbox', 'm', 'own', 'mail.mailbox', 'm', 'mail'")).toBe(
       FACTS,
     );
+    // An app looks after an account for a thing of its own, at an object of its own.
+    const managed = `${bound}, managed_by_app, managed_for_type, managed_for_id`;
+    const atMailbox = "'resource_bound', 'mail', 'mailbox', 'm', 'own', 'mail.mailbox', 'm'";
+    expect(await insert(managed, `${atMailbox}, 'spaces', 'spaces.rule', '1'`)).toBe(FACTS);
 
     const update = (accountId: string, change: string) =>
       refusal(sql.unsafe(`UPDATE auth.service_accounts SET ${change} WHERE id = '${accountId}'`));

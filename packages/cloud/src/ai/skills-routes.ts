@@ -10,7 +10,7 @@ import { appAccessAuthority, canUseApp } from "../services/app-access";
 import { recordAppAccessDenied } from "../services/app-access-metrics";
 import { localizedAppName, registeredApp } from "../ssr/runtime";
 import { aiProjects } from "./projects";
-import { AiResourceCredentialError } from "./projects-authorization";
+import { AiAccessRefusedError, AiResourceCredentialError } from "./projects-authorization";
 import {
   AI_SKILL_DESCRIPTION_MAX_CHARS,
   AI_SKILL_EXTRA_FRONTMATTER_MAX_CHARS,
@@ -121,6 +121,7 @@ const buildAiSkillsRoutes = (dependencies: AiSkillsRouteDependencies = {}) =>
     .use("*", noTransform())
     .onError((error, c) => {
       if (error instanceof AiResourceCredentialError) return respond(c, fail(err.forbidden(error.message)));
+      if (error instanceof AiAccessRefusedError) return respond(c, fail(error.refusal));
       if (error instanceof AiSkillAppForbiddenError) return respond(c, fail(err.forbidden(error.message)));
       if (error instanceof HTTPException) return error.getResponse();
       throw error;

@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { databaseSuite, testInfra } from "../../../../../../scripts/fixtures/test-infra";
+import { serviceAccounts } from "@k2b/cloud/services";
+import { databaseSuite, initializeTestPlatform, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { testRequest } from "../permissions.test-fixture";
+import { grantSpaceAccess, updateSpaceAccessPermission } from "./access";
 import * as itemDependencies from "./item-dependencies";
 import * as items from "./items";
 import * as spaces from "./spaces";
 import * as wormholes from "./wormholes";
+
+// Only the application itself can end its objects.
+if (testInfra.database) await initializeTestPlatform("spaces");
 
 type Pending = { payload: { a?: true; d?: { type: string; itemId?: string } } };
 
@@ -156,7 +161,22 @@ suite("Spaces live updates", () => {
     ]);
     expect((await pendingFor(target.id)).slice(2)).toEqual([{ type: "item.transferred", itemId }]);
 
+    const account = await serviceAccounts.createResourceBound({
+      name: "Import",
+      appId: "spaces",
+      resourceType: "space",
+      resourceId: target.id,
+    });
+    if (!account.ok) throw new Error(account.error.message);
+    // Its own account may manage it, because the application names the object.
+    const principal = { type: "service_account" as const, serviceAccountId: account.data.id };
+    const granted = await grantSpaceAccess({ spaceId: target.id, principal, permission: "admin" });
+    if (!granted.ok) throw new Error(granted.error.message);
+    const managing = { spaceId: target.id, accessId: granted.data.id, permission: "admin" as const };
+    expect(await updateSpaceAccessPermission(managing)).toMatchObject({ ok: true });
+    const before = (await pendingFor(target.id)).length;
     expect((await spaces.remove({ id: target.id })).ok).toBe(true);
-    expect((await pendingFor(target.id)).slice(3)).toEqual(["access", { type: "space.deleted" }]);
+    expect(await serviceAccounts.get({ id: account.data.id })).toBeNull();
+    expect((await pendingFor(target.id)).slice(before)).toEqual(["access", { type: "space.deleted" }]);
   });
 });

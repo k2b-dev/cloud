@@ -1,26 +1,11 @@
-import { sql } from "@k2b/cloud";
+import { resourceEnded, sql } from "@k2b/cloud";
 import type { AccessSubject, PermissionLevel } from "@k2b/cloud/server";
-import {
-  audit,
-  decryptSecret,
-  encryptSecret,
-  escapeLikePattern,
-  logger,
-  serviceAccounts,
-  toPgTextArray,
-  toPgUuidArray,
-} from "@k2b/cloud/services";
+import { audit, decryptSecret, encryptSecret, escapeLikePattern, logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { CreateSpace, MutationResult, Space, SpaceDetail, UpdateSpace } from "@/contracts";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
-import {
-  buildSpacePermission,
-  buildSpacePrincipalCondition,
-  grantSpaceAccess,
-  mayReadAcrossSpaces,
-  SPACE_RESOURCE_TYPE,
-  SPACES_APP_ID,
-} from "./access";
+import { spaceObject } from "../permissions";
+import { buildSpacePermission, buildSpacePrincipalCondition, grantSpaceAccess, mayReadAcrossSpaces } from "./access";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { listVirtual as listVirtualColumns } from "./columns";
@@ -691,6 +676,7 @@ export const remove = async (params: { id: string; actorId?: string }): Promise<
   const deleted = await sql.begin(async (tx) => {
     const result = await tx`DELETE FROM spaces.spaces WHERE id = ${params.id}`;
     if (result.count > 0) {
+      await resourceEnded(tx, spaceObject(params.id));
       if (params.actorId)
         await audit.record(
           { action: "spaces.delete", outcome: "allowed", actor: { userId: params.actorId }, target: { type: "space", id: params.id } },
@@ -704,12 +690,6 @@ export const remove = async (params: { id: string; actorId?: string }): Promise<
     return { ok: false, error: "Space not found", status: 404 };
   }
   spacesLive.wake();
-
-  await serviceAccounts.deleteForResource({
-    appId: SPACES_APP_ID,
-    resourceType: SPACE_RESOURCE_TYPE,
-    resourceId: params.id,
-  });
 
   return { ok: true, data: undefined };
 };

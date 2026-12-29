@@ -259,8 +259,16 @@ condition in the page, use `waitInPage(page, what, condition, reported)` from
 reason, and what `reported()` returns, such as the page's errors. The
 `test-error-causes` check enforces this rule. A condition that returns a
 promise needs `waitInPageAsync(page, what, condition, { arg })` from the same
-file: `waitForFunction` takes the promise for a yes and goes on at once, also
-when it resolves to `false`.
+file: `waitForFunction` calls its condition once per try and takes the promise
+for a yes, also when it resolves to `false`. On the pages of `launchBrowser()`
+a condition has to answer with a plain value: a promise, a function, a class or
+a generator fails the wait at once and names the line of the test, whether the
+condition is `async`, a browser call such as `caches.has()`, a function passed
+by name, or a text. A text has to be one expression, with a semicolon at its
+very end at most, that begins with no comment, `{`, `function`, `async
+function`, `class` or `let`; write anything else as a function. A function given
+to `waitForURL` answers with a plain value too. A script that starts its own browser, such as the steps of
+the `verify-cloud` skill, has no such guard.
 
 Every page from `launchBrowser()` answers Cloud's own capability catalog read
 (`GET /api/capabilities/v1/catalog`) with an empty catalog, in the page and

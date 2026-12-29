@@ -3,7 +3,7 @@ title: Resource API keys
 navTitle: Resource API keys
 section: Identity and access
 order: 350
-description: Create API keys for one application resource without bypassing resource authorization.
+description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
 updated: 2026-12-28
 ---
@@ -37,18 +37,282 @@ Do not combine the person's grants with the key's own grants.
 See [Resource authorization](/en/docs/identity/authorization#limit-resource-bound-credentials)
 for the complete binding, grant, and scope check.
 
-## Create a resource API key
+## Offer service accounts for your objects
 
-A resource API key gives an integration access to one application resource. The
-key created here has no scopes and enters only the application that owns the
-resource.
+Declare `serviceAccounts` at the type of the object in your capabilities. Cloud
+then adds the routes with which people create service accounts and API keys for
+one object. You write no route, no key handling and no audit entry of your own.
+
+Each account belongs to one object, has at most one key and has one level at that
+object. An account without a key keeps its access and only cannot sign in.
+
+```ts
+import { defineCapabilities, type ObjectServiceAccountLevel, type ObjectServiceAccountsDeclaration } from "@k2b/cloud";
+import { createAccess, deleteAccess, getEffectivePermission, ok, updateAccess } from "@k2b/cloud/server";
+import type { TransactionSQL } from "bun";
+
+const accountEntry = async (tx: TransactionSQL, itemId: string, serviceAccountId: string) => {
+  const [entry] = await tx<{ id: string }[]>`
+    SELECT a.id FROM inventory.item_access i JOIN auth.access a ON a.id = i.access_id
+    WHERE i.item_id = ${itemId}::uuid AND a.service_account_id = ${serviceAccountId}::uuid`;
+  return entry ?? null;
+};
+
+const itemServiceAccounts: ObjectServiceAccountsDeclaration = {
+  levels: ["read", "write"],
+  authorize: async (tx, { id }, { authority }) => {
+    // The id can be any text, so compare it as text.
+    const [item] = await tx<{ id: string }[]>`
+      SELECT id FROM inventory.items WHERE id::text = ${id} AND deleted_at IS NULL FOR UPDATE`;
+    if (!item) return ok(null);
+    const entries = await tx<{ access_id: string }[]>`SELECT access_id FROM inventory.item_access WHERE item_id = ${item.id}::uuid`;
+    const accessIds = entries.map((entry) => entry.access_id);
+    return ok({ id: item.id, level: await getEffectivePermission({ accessIds, subject: authority.accessSubject }, tx) });
+  },
+  grants: {
+    read: (tx, { id }, serviceAccountIds) =>
+      tx<{ serviceAccountId: string; level: ObjectServiceAccountLevel }[]>`
+        SELECT a.service_account_id AS "serviceAccountId", a.permission AS level
+        FROM inventory.item_access i JOIN auth.access a ON a.id = i.access_id
+        WHERE i.item_id = ${id}::uuid AND a.service_account_id IN ${tx(serviceAccountIds)} AND a.permission <> 'none'`,
+    write: async (tx, { id, ref }, { serviceAccountId, level }) => {
+      const entry = await accountEntry(tx, id, serviceAccountId);
+      if (entry) return updateAccess({ id: entry.id, permission: level, object: ref }, tx);
+      const created = await createAccess({ principal: { type: "service_account", serviceAccountId }, permission: level, object: ref }, tx);
+      if (created.ok) await tx`INSERT INTO inventory.item_access (item_id, access_id) VALUES (${id}::uuid, ${created.data.id}::uuid)`;
+      return created;
+    },
+    remove: async (tx, { id }, serviceAccountId) => {
+      const entry = await accountEntry(tx, id, serviceAccountId);
+      return entry ? deleteAccess({ id: entry.id }, tx) : ok();
+    },
+  },
+};
+
+export const inventoryAccountCapabilities = defineCapabilities({
+  protocolVersion: 2,
+  types: {
+    item: {
+      title: "Inventory item",
+      description: "One item in the inventory catalog.",
+      serviceAccounts: itemServiceAccounts,
+    },
+  },
+});
+```
+
+The source of this example is
+[`identity-object-service-accounts.ts`](https://github.com/k2b-dev/cloud/blob/main/apps/cloud/docs/examples/cloud-docs/identity-object-service-accounts.ts).
+
+| Field | Required | What it does |
+| --- | --- | --- |
+| `levels` | Yes | The levels that people can choose, of `read`, `write` and `admin` |
+| `authorize(tx, object, caller)` | Yes | Locks the object and returns its stored ID and the level that the caller has now. Return `null` for an object that does not exist or has ended |
+| `grants.read` | With `grants` | Returns the level of each of the given accounts at the object |
+| `grants.write` | With `grants` | Gives the account this level, also when it already has another one |
+| `grants.remove` | With `grants` | Removes the grant of the account |
+
+All functions run in one transaction. Use only the `tx` they receive, and call no
+other application and no network there, because Cloud holds locks meanwhile.
+Pass `object.ref` to `createAccess()` and `updateAccess()`, or they refuse
+[**Manage**](#manage-only-at-the-own-object).
+
+`object.id` comes from the request and can be any text. Return the `id` from your table
+in `authorize`, never the one you received. Cloud compares the two and answers `404` if
+they differ. A `uuid` column also finds an ID in capitals, and an account
+with that spelling would not end with its object.
+
+Put rules of your application into `authorize`. For example, a source of
+measurements can be changed only while its base is active. Read the level first and
+return it if it is `none`. A failed `Result` goes to the caller as it is, so an
+earlier rule would tell a stranger that the object exists.
+
+Leave out `grants` if belonging to the object is the whole right, as for a source
+of measurements. Declare exactly one level then, and compare
+`actor.serviceAccount.owner` with the object when a request arrives.
+
+The functions stay on the server. The manifest of your application says only that
+the type offers service accounts, and with which levels.
+
+### The routes
+
+The routes start with the first prefix in `routes` of your application, followed by
+`/_cloud/service-accounts/<type>`. For the type `item` and the prefix
+`/api/inventory`, this is `/api/inventory/_cloud/service-accounts/item`. They are part
+of the OpenAPI document of your application.
+
+| Route | What it does |
+| --- | --- |
+| `GET /<object>` | Lists every account of the object, also those that Cloud or your application manages |
+| `POST /<object>` | Creates an account with `name`, `level` and, if `key` is an object, a key |
+| `PATCH /<object>/<account>` | Changes the name, the level, or both |
+| `DELETE /<object>/<account>` | Deletes the account with its key and all its access |
+| `GET`, `PUT`, `DELETE /<object>/<account>/avatar` | Reads, changes or deletes the picture |
+| `POST /<object>/<account>/key` | Creates the key of an account without one |
+| `POST /<object>/<account>/key/<key>/replace` | Ends the key and returns a new one |
+| `DELETE /<object>/<account>/key/<key>` | Deletes the key; the account and its access stay |
+
+A new key is in the answer once, as `key.token`. Cloud cannot show it again.
+
+Only a person who has `admin` at the object right now can use these routes:
+
+- **Someone who can only view or edit** gets `403`, also for the list.
+- **Someone who cannot see the object** gets the same `404` as for an object that
+  does not exist.
+- **A service account** gets `403`, whatever level it has.
+- **A personal API key** can list and rename accounts, change their level up to
+  `admin`, and create accounts without a key. It cannot create, replace or delete a
+  key, and it cannot delete an account (`API_KEY_CANNOT_CHANGE_KEYS`). A new level
+  stays when the personal key ends. If somebody else got hold of such a key, also
+  check the levels of the accounts after you revoke it.
+- **Accounts that Cloud or your application manages** can only be read
+  (`SERVICE_ACCOUNT_MANAGED`).
+
+Every route can answer `409` if someone else changes the same object at that moment.
+The person can try again.
+
+An account keeps working after the person who created it is gone. Each change
+writes one entry to the audit log, with the person who made it.
+
+### What a new key can enter
+
+The key enters every application that is open to all signed-in people, also one with
+`noGuests()` when a guest created the key. There it gets only what is public or shared
+with its account. It never enters an
+application for administrators, and it enters an application with a list only if
+its account is on that list. See [app access](/en/docs/identity/app-access).
+
+So your application can receive the key of an object of another application.
+Require a person with `auth.requireUser()` for personal data, and check every
+other request with a [permission context](/en/docs/identity/permission-context).
+
+### Manage only at the own object
+
+A service account of an object can have `admin` only at exactly that object. Everywhere
+else it can have `write` at most. `createAccess()` and `updateAccess()` therefore
+need the object of the entry when they give `admin` to such an account:
+
+```ts
+await updateAccess({ id: accessId, permission: "admin", object: { type: "inventory.item", id: item.id } }, tx);
+```
+
+Without `object`, or with another object, they refuse with
+`ACCOUNT_MANAGES_ONLY_ITS_OBJECT`. This applies wherever your application gives
+access, also in the dialog for access.
+
+## End the accounts with the object
+
+Call `resourceEnded()` in the transaction that deletes the object, also for a soft
+delete. Call it for every object that goes with another one, too:
+
+```ts
+import { resourceEnded, resourceRestored, sql } from "@k2b/cloud";
+
+const itemRef = (id: string) => ({ type: "inventory.item", id });
+
+export const deleteItem = (id: string) =>
+  sql.begin(async (tx) => {
+    await tx`UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid`;
+    await resourceEnded(tx, itemRef(id));
+  });
+
+export const restoreItem = (id: string) =>
+  sql.begin(async (tx) => {
+    await tx`UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid`;
+    await resourceRestored(tx, itemRef(id));
+  });
+```
+
+`resourceEnded()` stops every account of the object, whoever manages it. The keys
+end, and the grants at other objects are gone. Live connections end within seconds.
+[Code of the object](/en/docs/platform/code-lifecycle) stops as well, and Core then
+deletes it. Nobody can add an account or Code to the object afterwards. A
+rollback changes nothing.
+
+`resourceRestored()` allows new accounts and new Code again. The accounts that ended
+stay ended, so say that in your delete dialog.
+
+The rules for both functions:
+
+- Use the type and ID that the accounts have. For accounts from the routes, this is
+  `<app>.<type>` and the ID that `authorize` returns.
+- Lock the object first, for example with the `UPDATE` above.
+- Use an ordinary transaction. Both refuse another isolation level than
+  `READ COMMITTED`. The same applies when you add an account to an object, move it
+  to another object, or enable it again, because an older view of the data does not
+  show that the object has ended. This is a mistake in your application, so do not
+  try again. An account that stays or becomes disabled can change in every level.
+- Statements of your own on `auth.service_accounts` follow the same rules. After the end
+  no account at the object can be active or become active. A disabled one can still be
+  added, moved and changed. If you add or move an account, `resourceEnded()` waits until
+  your transaction is over and then ends the account too.
+- Only the application of the object can call them. They throw for a type of another
+  application.
+- Both throw `AccessMutationBusyError` if someone changes the object or one of its
+  accounts at the same time. Do not catch it inside your transaction. Answer with
+  `409`; the person can try again.
+- Do not call `resourceEnded()` when your application only goes offline.
+
+Every application needs a test for this, because Cloud cannot notice a missing call.
+Create an account at an object, delete the object the way your application does, and
+expect that the account is gone:
+
+```ts
+const account = await startReminder(item.id, reminderId);
+if (!account.ok) throw new Error(account.error.message);
+
+await deleteItem(item.id);
+
+expect(await serviceAccounts.get({ id: account.data.id })).toBeNull();
+expect(await startReminder(item.id, reminderId)).toMatchObject({ ok: false });
+```
+
+## Keep an account for your application
+
+An automation or another part of your application can have a service account of its
+own. `ensureManagedServiceAccount()` creates it at the first call and returns the
+same account from then on, also when two calls run at the same time:
+
+```ts
+import { ensureManagedServiceAccount, removeManagedServiceAccount } from "@k2b/cloud";
+
+const reminder = (itemId: string, reminderId: string) => ({
+  owner: itemRef(itemId),
+  for: { type: "inventory.reminder", id: reminderId },
+});
+
+export const startReminder = (itemId: string, reminderId: string) =>
+  ensureManagedServiceAccount({ ...reminder(itemId, reminderId), name: "Inventory reminder" });
+
+export const stopReminder = (itemId: string, reminderId: string) => removeManagedServiceAccount(reminder(itemId, reminderId));
+```
+
+`owner` is the object that the account belongs to, and `for` is the thing it works
+for. Both must be types of your application. The account has no access at first. Give
+it what it needs with `createAccess()`, `write` at most. It never gets an API
+key, and it ends with its object.
+
+Pass `{ db: tx }` as the second argument to run in your own transaction. To create an
+account, it must have the isolation level
+[`READ COMMITTED`](#end-the-accounts-with-the-object). Both functions
+throw `AccessMutationBusyError` if another transaction gets in the way. Let it end your
+transaction, and run the whole transaction again or answer with `409`. Never put
+the title of an object into the name, because the name
+[stays after the account is deleted](/en/docs/identity/service-accounts#after-an-account-is-deleted).
+
+## Create a key with your own routes
+
+Use `createServiceAccountWithKey()` when the declaration does not fit: your
+application already has routes for its keys, or it creates the key as one step of a
+larger change. For everything else, [declare the type](#offer-service-accounts-for-your-objects).
+
+The key has no scopes and [enters the same applications](#what-a-new-key-can-enter)
+as a key from the declared routes.
 
 An older key, or one from
 [`createResourceApiToken()`](#share-one-account-between-keys), has scopes. With
-`read`, `write` or `admin` it can also enter other applications that are open to
-all signed-in people. There it gets only what is public or shared with its
-account. With a scope for one application, such as `inventory:read`, it enters only
-that application.
+`read`, `write` or `admin` it can enter the same applications. With a scope for one
+application, such as `inventory:read`, it enters only that application.
 
 Each create, list, and revoke route requires a user-backed actor with `admin`
 permission on that resource.
@@ -130,7 +394,7 @@ the same time only one succeeds.
 
 `createResourceApiToken()` creates a key with scopes at an account that several
 keys share. Applications that compare scopes by name still use it. For a new
-application, use `createServiceAccountWithKey()`.
+application, [declare the type](#offer-service-accounts-for-your-objects).
 
 Provision one `resource_bound` account for the resource's keys in the application's serialized
 resource lifecycle:
@@ -279,8 +543,7 @@ it with them. Scopes never create access.
 Your application can also receive the key of a resource of another application,
 because [app access](/en/docs/identity/app-access) does not depend on the
 binding. Compare `appId` before you use `resourceId`, and require a person with
-`auth.requireUser()` for personal data. This applies to a key with scopes. A key
-without scopes enters only the application that owns the resource.
+`auth.requireUser()` for personal data.
 
 Use the canonical
 [resource-credential authorization recipe](/en/docs/identity/authorization#limit-resource-bound-credentials)
@@ -288,7 +551,8 @@ in the service with a context created from the verified authority.
 
 ## Add the API-key UI
 
-Use `ResourceApiKeys` in the resource's admin-only settings surface:
+There is no ready-made section for the declared routes yet. For routes of your own,
+use `ResourceApiKeys` in the resource's admin-only settings surface:
 
 ```tsx
 import {

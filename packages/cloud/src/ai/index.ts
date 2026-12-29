@@ -304,7 +304,7 @@ export {
   type AiProjectReference,
   aiProjects,
 } from "./projects";
-export { type AiResourceContext, AiResourceCredentialError } from "./projects-authorization";
+export { AiAccessRefusedError, type AiResourceContext, AiResourceCredentialError } from "./projects-authorization";
 export {
   type AiProjectsRoutes,
   aiProjectsRoutes,

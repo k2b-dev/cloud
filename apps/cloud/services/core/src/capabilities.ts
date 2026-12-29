@@ -6,6 +6,7 @@ import {
   AI_SKILL_NAME_PATTERN,
   AI_SKILL_REFERENCE_MAX_CHARS,
   AI_SKILL_REFERENCE_PATH_PATTERN,
+  AiAccessRefusedError,
   AiChatOriginSchema,
   type AiConversation,
   type AiConversationResourceRef,
@@ -533,13 +534,15 @@ const skillData = (skill: AiSkill): z.infer<typeof SkillDetailDataSchema> => ({
 const skillRevisionError = (error: unknown) =>
   error instanceof AiSkillAppForbiddenError || error instanceof AiResourceCredentialError
     ? fail(err.forbidden(error.message))
-    : error instanceof AiSkillRevisionConflictError
-      ? fail(err.conflict(error.message))
-      : error instanceof AiSkillInputError || error instanceof AiSkillLastAdminError
-        ? fail(err.badInput(error.message))
-        : typeof error === "object" && error !== null && "code" in error && error.code === "23505"
-          ? fail(err.conflict("A Skill with this name already exists."))
-          : null;
+    : error instanceof AiAccessRefusedError
+      ? fail(error.refusal)
+      : error instanceof AiSkillRevisionConflictError
+        ? fail(err.conflict(error.message))
+        : error instanceof AiSkillInputError || error instanceof AiSkillLastAdminError
+          ? fail(err.badInput(error.message))
+          : typeof error === "object" && error !== null && "code" in error && error.code === "23505"
+            ? fail(err.conflict("A Skill with this name already exists."))
+            : null;
 
 // The framework must supply the resolved request authority. Missing metadata
 // fails closed for declared app Skills; never reconstruct OAuth scopes from an actor.

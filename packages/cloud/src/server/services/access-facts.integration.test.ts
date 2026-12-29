@@ -408,14 +408,22 @@ suite("access by the owner and the access of an account", () => {
 
     // An app that looks after an account may remove it at any time, so the account never gets `admin`.
     const managed = sort === "app" || sort === "code";
+    // The account of an object manages only this object, so whoever gives it `admin` names the object.
+    const owner = serviceAccount.owner;
+    const object = sort === "resource_bound" && owner.kind === "resource" ? owner.ref : undefined;
+    if (object)
+      expect(await createAccess({ principal, permission: "admin" })).toMatchObject({
+        ok: false,
+        error: { status: 403, code: "ACCOUNT_MANAGES_ONLY_ITS_OBJECT" },
+      });
     if (sort !== "disabled") {
-      const granted = await createAccess({ principal, permission: "admin" });
+      const granted = await createAccess({ principal, permission: "admin", object });
       if (granted.ok) created.access.push(granted.data.id);
       expect(granted.ok).toBe(!managed);
       if (!granted.ok) expect(granted.error.status).toBe(400);
     }
     const share = await addAccess({ serviceAccountId: accounts[sort] }, "write");
-    const raised = await updateAccess({ id: share, permission: "admin" });
+    const raised = await updateAccess({ id: share, permission: "admin", object });
     expect(raised.ok).toBe(!managed);
     const write = sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${accounts[sort]}::uuid, 'admin') RETURNING id`;
     if (managed) await expect(write.execute()).rejects.toMatchObject({ errno: "23514" });

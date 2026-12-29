@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
-import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { databaseSuite, initializeTestPlatform, testInfra } from "../../../../../scripts/fixtures/test-infra";
 import type { VenueAccessScope, VenuePermissions } from "./access-control";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
@@ -12,6 +12,9 @@ import { resolveVenuePermissions, venueRule } from "./permissions";
 import { venueTestPermissions } from "./permissions.test-fixture";
 import { venueService } from "./service";
 import { listVenueApiKeys, loadVenueSettingsContext } from "./service/settings-context";
+
+// Only the application itself can end its objects.
+if (testInfra.database) await initializeTestPlatform("venue");
 
 databaseSuite()("Venue permission entry", () => {
   test("a read service checks the exact target without querying grants again", async () => {
