@@ -51,10 +51,18 @@ afterAll(async () => {
 });
 
 /** `contact`: "New chat" opens for this person, as another application's button to contact them does. */
-type Options = { lang?: Lang; dark?: boolean; guest?: boolean; still?: boolean; contact?: { id: string; name: string } };
+type Options = {
+  lang?: Lang;
+  dark?: boolean;
+  guest?: boolean;
+  still?: boolean;
+  /** A narrow window with a mouse, not a phone. */
+  mouse?: boolean;
+  contact?: { id: string; name: string };
+};
 /** Chat with the "New chat" dialog open. */
-const open = async (view: View, { lang = "de", dark, guest, still, contact }: Options = {}) => {
-  const touch = view.width < 600;
+const open = async (view: View, { lang = "de", dark, guest, still, mouse, contact }: Options = {}) => {
+  const touch = view.width < 600 && !mouse;
   const scheme = dark ? "dark" : "light";
   const context = await browser.newContext({
     viewport: view,
@@ -974,14 +982,18 @@ const doubleClicks = async (page: Page, view: View, field: Locator, names: reado
     await option(page, name).waitFor();
     await settled(page);
     const { x, y, width, height } = (await option(page, name).boundingBox())!;
-    const press = () => {
+    const press = async (count = 1) => {
       const at = [x + width / 2, y + height / 2] as const;
-      return view.width < 600 ? page.touchscreen.tap(...at) : page.mouse.click(...at);
+      if (view.width < 600) return page.touchscreen.tap(...at);
+      await page.mouse.move(...at);
+      // the browser of a real mouse counts the second click of a double click
+      await page.mouse.down({ clickCount: count });
+      await page.mouse.up({ clickCount: count });
     };
     await press();
     const pause = [0, 80, 150, 300][index % 4]!;
     if (pause) await page.waitForTimeout(pause);
-    await press();
+    await press(2);
     await option(page, first).waitFor();
     expect(await field.getAttribute("placeholder")).toBe(
       names
@@ -1098,3 +1110,65 @@ test("only who was chosen gets into the chat, also when the directory answers du
     await close();
   }
 }, 60_000);
+
+// Review of #7152: the row under a resting mouse was marked, and a second Enter put that person into the chat. A browser
+// tells of such a mouse only now and then, so the test does it.
+for (const view of [desktop, phone])
+  test(`${view.width} px: whoever is only under the mouse does not get into the chat, and a click without a press counts`, async () => {
+    const { page, dialog, people, startChat, errors, close } = await open(view, { mouse: true });
+    try {
+      await people.click();
+      const fifth = page.getByRole("option").nth(4);
+      await fifth.waitFor();
+      await settled(page);
+      const { x, y, width, height } = (await fifth.boundingBox())!;
+      const at = { x: x + width / 2, y: y + height / 2 };
+      const marked = page.locator('[role="option"][data-highlighted]');
+      // others at each width: a chat with exactly the same people would be found instead
+      const floor = view === desktop ? 3 : 2;
+      const ways: [name: string, before: () => Promise<void>, beside: () => Promise<void>][] = [
+        [`Ben Conrad ${floor}`, async () => {}, async () => {}],
+        [`Clara Dietz ${floor}`, () => page.mouse.wheel(0, -40), async () => {}],
+        [`David Ebert ${floor}`, () => page.mouse.wheel(0, 40), async () => {}],
+        [`Emma Franke ${floor}`, async () => {}, () => page.mouse.move(at.x + 5, at.y + 2)],
+        [`Finn Gerlach ${floor}`, () => page.mouse.move(at.x + 3, at.y - 2), async () => {}],
+      ];
+      const taken: string[] = [];
+      for (const [name, before, beside] of ways) {
+        await page.mouse.move(at.x, at.y);
+        await before();
+        await people.fill(name);
+        await option(page, "Ada Albers").waitFor({ state: "detached" });
+        await option(page, name).waitFor();
+        await settled(page);
+        await beside();
+        await page.keyboard.press("Enter");
+        taken.push(name);
+        await option(page, "Ada Albers").waitFor();
+        await settled(page);
+        const under = await page.evaluate(({ x: clientX, y: clientY }) => {
+          const row = document.elementFromPoint(clientX, clientY)?.closest('[role="option"]');
+          row?.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX, clientY }));
+          return row?.getAttribute("aria-label");
+        }, at);
+        expect(under).toBeTruthy();
+        expect(await visibleCount(marked)).toBe(0);
+        await page.keyboard.press("Enter");
+        expect(await people.getAttribute("placeholder")).toBe(taken.toReversed().join(", "));
+      }
+      // as voice control or a screen reader does it
+      await option(page, "Ada Albers").evaluate((row) => {
+        if (row instanceof HTMLElement) row.click();
+      });
+      taken.push("Ada Albers");
+      expect(await people.getAttribute("placeholder")).toBe(taken.toReversed().join(", "));
+      await page.keyboard.press("Escape");
+      await page.getByRole("listbox").waitFor({ state: "detached" });
+      const body = await created(page, dialog, () => startChat.click());
+      const ids = taken.map((name) => directory.find((person) => person.name === name)!.id);
+      expect(body.members).toEqual(ids.map((userId) => ({ type: "user", userId })));
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);

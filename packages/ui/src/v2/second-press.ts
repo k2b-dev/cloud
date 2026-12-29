@@ -12,49 +12,36 @@ const rowOf = ({ target }: Event) => (target instanceof Element && target.closes
 
 /**
  * The presses on a list whose rows change while a person chooses. The list keeps its rows while the main button or a
- * finger is down on one (`held`), so the browser alone decides what a click is and whom it takes. After a choice the
- * pointer rests while other rows come: the second press of a double click, or the next Enter, would take one of them,
- * which nobody chose.
+ * finger is down on one (`held`), so the browser alone decides what a click is and whom it takes. After a choice other
+ * rows come under the pointer, and the second press of a double click would take one of them, which nobody chose.
  */
 export const watchPresses = () => {
   const [held, setHeld] = createSignal(false);
   let pressed: AbortController | undefined;
-  /** The press comes too soon in the place of the row just taken. */
-  let late = false;
+  /** The press that is under way comes too soon in the place of the row just taken. */
+  let again = false;
   let taken: DOMRect | undefined;
   /** The place of the row that changed the list, and since when the rows of now stand there. */
   let last: { box: DOMRect; since: number } | undefined;
-  /** Where the pointer rests on the list; unknown where the list opened under it. */
-  let rest: { x: number; y: number } | undefined;
-  let scrolled = false;
   const free = () => {
     pressed?.abort();
+    again = false;
     setHeld(false);
   };
   onCleanup(free);
   const press = (event: PointerEvent) => {
-    const { clientX: x, clientY: y } = event;
-    rest = { x, y };
-    const box = last && performance.now() - last.since < AGAIN_MS ? last.box : undefined;
-    late = !!box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
     if (event.button || !rowOf(event)) return;
     pressed?.abort();
+    const { clientX: x, clientY: y } = event;
+    const box = last && performance.now() - last.since < AGAIN_MS ? last.box : undefined;
+    again = !!box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
     pressed = afterPress(event, free);
     setHeld(true);
   };
-  // When the list opens or other rows come, the browser sends a move to the row that is now under the resting pointer.
-  // That would mark it, and the next Enter would take it, unasked. Rows that the person scrolls there may be marked.
-  const move = (event: PointerEvent) => {
-    const rests = !scrolled && (!rest || (rest.x === event.clientX && rest.y === event.clientY));
-    rest = { x: event.clientX, y: event.clientY };
-    scrolled = false;
-    if (rests) event.stopPropagation();
-  };
-  const wheel = () => {
-    scrolled = true;
-  };
   const click = (event: MouseEvent) => {
-    if (late || (last && event.detail > 1)) return event.stopPropagation();
+    // The browser counts the clicks in one place, and 0 is one without a press (a screen reader, voice control): it
+    // always counts. WebKit counts each tap of a finger as the first, so there the place and the time tell.
+    if (event.detail && (again || (last && event.detail > 1))) return event.stopPropagation();
     last = undefined;
     taken = rowOf(event)?.getBoundingClientRect();
   };
@@ -64,10 +51,7 @@ export const watchPresses = () => {
     /** Ends the press for the list, such as when it closes. */
     free,
     watch: (list: HTMLElement) => {
-      rest = undefined;
       list.addEventListener("pointerdown", press, true);
-      list.addEventListener("pointermove", move, true);
-      list.addEventListener("wheel", wheel, { capture: true, passive: true });
       list.addEventListener("click", click, true);
     },
     /** The choice of this press changes the list. */

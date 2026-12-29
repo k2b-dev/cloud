@@ -1130,7 +1130,13 @@ type Point = { x: number; y: number };
 const everybody = ["Ada", "Ben", "Clara", "Dario", "Edda", "Finn", "Greta", "Henri", "Ida", "Jonas"].flatMap((given) =>
   ["Alt", "Brandt", "Conrad", "Dörr", "Engel", "Falk", "Gruber", "Haas", "Ilić", "Jung"].map((family) => `${given} ${family}`),
 );
-const pressAt = (page: Page, touch: boolean, { x, y }: Point) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+/** A press at this point; `count` is what the browser of a real mouse says for the second one of a double click: 2. */
+const pressAt = async (page: Page, touch: boolean, { x, y }: Point, count = 1) => {
+  if (touch) return page.touchscreen.tap(x, y);
+  await page.mouse.move(x, y);
+  await page.mouse.down({ clickCount: count });
+  await page.mouse.up({ clickCount: count });
+};
 const middle = async (row: Locator): Promise<Point> => {
   await row.scrollIntoViewIfNeeded();
   const { x, y, width, height } = (await row.boundingBox())!;
@@ -1201,7 +1207,7 @@ for (const width of [1440, 390])
           await pressAt(page, touch, at);
           if (gap === "with the rows") await again(name);
           else if (gap) await page.waitForTimeout(gap);
-          await pressAt(page, touch, at);
+          await pressAt(page, touch, at, 2);
           await again(name);
           await settled(page);
           expected.push(name);
@@ -1265,77 +1271,235 @@ for (const width of [1440, 390])
     });
   }, 30_000);
 
-// The browser tells the row that came under a resting mouse of a move, although nobody moved it. It does so only now and
-// then, so the test sends that move itself.
+// Only typing and the keys say what Enter takes. A browser may tell the row under a mouse of a move at any time, also when
+// nobody moved it. It does so only now and then, so the tests send that report themselves, with every event it can have.
+const tellOfMouse = (page: Page, { x, y }: Point) =>
+  page.evaluate(
+    ([clientX, clientY]) => {
+      const row = document.elementFromPoint(clientX!, clientY!)?.closest('[role="option"]');
+      const init = { bubbles: true, clientX, clientY };
+      for (const type of ["pointerover", "pointerenter", "pointermove"])
+        row?.dispatchEvent(new PointerEvent(type, { ...init, pointerType: "mouse" }));
+      for (const type of ["mouseover", "mouseenter", "mousemove"]) row?.dispatchEvent(new MouseEvent(type, init));
+      return row?.getAttribute("aria-label");
+    },
+    [x, y],
+  );
+/** What is marked on the page, and what a screen reader is told. */
+const mark = (page: Page) =>
+  page.evaluate(() => {
+    const names = (rows: Iterable<Element | null>) => [...rows].map((row) => row?.getAttribute("aria-label"));
+    const active = document.querySelector("[aria-activedescendant]")?.getAttribute("aria-activedescendant");
+    return { marked: names(document.querySelectorAll("[data-highlighted]")), told: active ? names([document.getElementById(active)]) : [] };
+  });
+const only = (...names: string[]) => ({ marked: names, told: names });
+/** A second press of Enter, and one that is held down. */
+const enterAgain = async (page: Page) => {
+  await page.keyboard.press("Enter");
+  for (let held = 0; held < 3; held += 1) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+};
+
+/** What the mouse did before the browser reports it. It rests on the row at `at`, and the list below it is short. */
+const mouseWays = {
+  "that did nothing before": async () => {},
+  "after a turn of the wheel that scrolls nothing": async (page) => {
+    await page.mouse.wheel(0, -40);
+  },
+  "after a turn of the wheel that scrolls": async (page) => {
+    const top = () => list(page).evaluate((element) => element.scrollTop);
+    await page.mouse.wheel(0, 36);
+    await page.waitForFunction(() => document.querySelector("[data-k2-part='Select.list']")!.scrollTop > 0);
+    expect(await top()).toBeGreaterThan(0);
+  },
+  "after a small move beside the short list": async (page, at) => {
+    await page.mouse.move(at.x + 5, at.y + 2);
+  },
+  "after a small move on a row": async (page, at) => {
+    await page.mouse.move(at.x + 3, at.y);
+    await page.mouse.move(at.x, at.y + 2);
+  },
+} satisfies Record<string, (page: Page, at: Point) => Promise<unknown>>;
 for (const width of [1440, 390])
-  test(`${width} px: a row that comes under the resting mouse is not marked, so a second Enter takes nobody`, async () => {
-    await withPage({ scene: "line", width }, async (page) => {
-      const { input, holds, find, again } = await enter(page);
-      const at = await middle(page.getByRole("option", { name: "Ada Conrad", exact: true }));
-      await page.evaluate(() => {
-        document.addEventListener(
-          "pointerdown",
-          ({ clientX, clientY }) => Object.assign(document.body.dataset, { x: clientX, y: clientY }),
-          true,
-        );
+  for (const [way, act] of Object.entries(mouseWays))
+    test(`${width} px: a second Enter takes nobody under a mouse ${way}`, async () => {
+      await withPage({ scene: "line", width }, async (page) => {
+        // low enough for a list that scrolls
+        await page.setViewportSize({ width, height: 420 });
+        const { input, holds, find, again } = await enter(page);
+        const at = await middle(page.getByRole("option", { name: "Ada Conrad", exact: true }));
+        await page.mouse.move(at.x, at.y);
+        const short = way.endsWith("beside the short list");
+        if (!short) await act(page, at);
+        const expected: string[] = [];
+        for (const name of ["Clara Haas", "Ben Haas"]) {
+          await find(name);
+          if (short) await act(page, at);
+          expect(await mark(page)).toEqual(only(name));
+          await input.press("Enter");
+          await again(name);
+          expected.push(name);
+          await settled(page);
+          if (!short) await act(page, at);
+          expect(await tellOfMouse(page, at)).toBeTruthy();
+          await settled(page);
+          expect(await mark(page)).toEqual(only());
+          await enterAgain(page);
+          expect(await holds()).toEqual(expected);
+        }
+        // the arrows begin at the top, not at the row under the mouse, and Enter takes the row they marked
+        await input.press("ArrowDown");
+        await input.press("ArrowDown");
+        await input.press("ArrowDown");
+        const third = (await rows(page))[2]!;
+        await tellOfMouse(page, at);
+        expect(await mark(page)).toEqual(only(third));
+        await input.press("Enter");
+        expect(await holds()).toEqual([...expected, third]);
+        // a click takes the row that was clicked
+        const clicked = page.getByRole("option", { name: "Ada Engel", exact: true });
+        await clicked.click();
+        expect(await holds()).toEqual([...expected, third, "Ada Engel"]);
+        expect(await mark(page)).toEqual(only());
       });
-      await page.mouse.click(at.x, at.y);
-      const expected = [...(await holds())];
-      for (const name of ["Clara Haas", "Ben Haas", "Dario Haas"]) {
-        await find(name);
-        await input.press("Enter");
-        await again(name);
-        expected.push(name);
-        await settled(page);
-        const told = await page.evaluate(() => {
-          const [clientX, clientY] = [Number(document.body.dataset.x), Number(document.body.dataset.y)];
-          const row = document.elementFromPoint(clientX, clientY)?.closest('[role="option"]');
-          row?.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX, clientY }));
-          return !!row;
-        });
-        expect(told).toBe(true);
-        await settled(page);
-        expect(await visibleCount(page.locator('[role="option"][data-highlighted]'))).toBe(0);
-        await input.press("Enter");
-        expect(await holds()).toEqual(expected);
-      }
-      // whoever moves the mouse still marks the row under it
-      await page.mouse.move(at.x + 3, at.y);
-      await page.getByRole("option", { name: "Ada Dörr", exact: true }).hover();
-      await page.locator('[role="option"][data-highlighted][aria-label="Ada Dörr"]').waitFor();
-      await input.press("Enter");
-      expect(await holds()).toEqual([...expected, "Ada Dörr"]);
-    });
-  }, 30_000);
+    }, 30_000);
 
 test("a list that opens under a resting mouse marks its own first match, and Enter takes that one", async () => {
   await withPage({ scene: "line" }, async (page) => {
     const { input, holds, again } = await enter(page);
-    const { x, y } = await middle(page.getByRole("option", { name: "Ada Conrad", exact: true }));
+    const at = await middle(page.getByRole("option", { name: "Ada Conrad", exact: true }));
     await page.keyboard.press("Escape");
     await list(page).waitFor({ state: "detached" });
-    await page.mouse.move(x, y);
+    await page.mouse.move(at.x, at.y);
     await page.keyboard.press("ArrowDown");
     await opened(page);
     await input.fill("clara");
     await page.getByRole("option", { name: "Clara Alt", exact: true }).waitFor();
     await settled(page);
-    // the browser sends this move only now and then, so the test sends it itself
-    const told = await page.evaluate(
-      ([clientX, clientY]) => {
-        const row = document.elementFromPoint(clientX!, clientY!)?.closest('[role="option"]');
-        row?.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX, clientY }));
-        return row?.getAttribute("aria-label");
-      },
-      [x, y],
-    );
-    expect(told).toBe("Clara Conrad");
+    expect(await tellOfMouse(page, at)).toBe("Clara Conrad");
     await settled(page);
+    expect(await mark(page)).toEqual(only("Clara Alt"));
     await input.press("Enter");
     await again("Clara Alt");
     expect(await holds()).toEqual(["Clara Alt"]);
   });
 }, 30_000);
+
+test("after a choice from the first entries nothing is marked, a second or held Enter changes nothing, and the arrows go on from there", async () => {
+  await withPage({ scene: "line" }, async (page) => {
+    const { input, holds, find, again } = await enter(page);
+    for (let step = 0; step < 3; step += 1) await input.press("ArrowDown");
+    expect(await mark(page)).toEqual(only("Ada Conrad"));
+    await input.press("Enter");
+    expect(await mark(page)).toEqual(only());
+    await enterAgain(page);
+    expect(await holds()).toEqual(["Ada Conrad"]);
+    await input.press("ArrowDown");
+    expect(await mark(page)).toEqual(only("Ada Dörr"));
+    await input.press("Enter");
+    await input.press("ArrowUp");
+    expect(await mark(page)).toEqual(only("Ada Conrad"));
+    // whoever goes back to somebody chosen takes them out
+    await input.press("Enter");
+    expect(await holds()).toEqual(["Ada Dörr"]);
+    // the whole name of somebody chosen: nothing is marked, so Enter does not take them out
+    await find("Ada Dörr");
+    expect(await mark(page)).toEqual(only());
+    await enterAgain(page);
+    expect(await holds()).toEqual(["Ada Dörr"]);
+    // a key held down before the answer came takes nobody from it
+    await page.evaluate(() => {
+      window.__k2LoadMs = 60;
+    });
+    await input.fill("clara");
+    await page.keyboard.down("Enter");
+    await page.getByRole("option", { name: "Clara Alt", exact: true }).waitFor();
+    await settled(page);
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    expect(await holds()).toEqual(["Ada Dörr"]);
+    await input.press("Enter");
+    await again("Clara Alt");
+    expect(await holds()).toEqual(["Ada Dörr", "Clara Alt"]);
+  });
+}, 30_000);
+
+for (const width of [1440, 390])
+  for (const dark of [false, true])
+    test(`${width} px${dark ? ", dark" : ""}: the row under the mouse has the light tone, and the marked one is stronger`, async () => {
+      await withPage({ scene: "line", width, dark }, async (page) => {
+        const { input } = await enter(page);
+        const looks = (name: string) =>
+          page.getByRole("option", { name, exact: true }).evaluate((row) => {
+            const { backgroundColor, boxShadow } = getComputedStyle(row);
+            return { backgroundColor, boxShadow };
+          });
+        const light = await list(page).evaluate((element) => {
+          const probe = element.appendChild(document.createElement("i"));
+          probe.style.background = "var(--k2-n100)";
+          const { backgroundColor } = getComputedStyle(probe);
+          probe.remove();
+          return { backgroundColor, boxShadow: "none" };
+        });
+        await input.press("ArrowDown");
+        await input.press("ArrowDown");
+        const marked = await looks("Ada Brandt");
+        expect(marked.backgroundColor).not.toBe(light.backgroundColor);
+        expect(marked.boxShadow).not.toBe("none");
+        await page.getByRole("option", { name: "Ada Dörr", exact: true }).hover();
+        expect(await looks("Ada Dörr")).toEqual(light);
+        expect(await looks("Ada Brandt")).toEqual(marked);
+        expect((await looks("Ada Alt")).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+        await shot(page, `line-tones-${width}${dark ? "-dark" : ""}`);
+        // the same row
+        await page.getByRole("option", { name: "Ada Brandt", exact: true }).hover();
+        expect(await looks("Ada Brandt")).toEqual(marked);
+      });
+    }, 30_000);
+
+// A screen reader or voice control sends a click with no press before it. It means the row, whatever was pressed before.
+for (const width of [1440, 390])
+  test(`${width} px: a click without a press always counts`, async () => {
+    const touch = width === 390;
+    await withPage({ scene: "line", width, touch }, async (page) => {
+      const { input, holds, find, again } = await enter(page);
+      const expected: string[] = [];
+      const click = async (after: string, name: string) => {
+        await page.getByRole("option", { name, exact: true }).evaluate((row) => {
+          if (row instanceof HTMLElement) row.click();
+        });
+        expected.push(name);
+        expect({ after, holds: await holds() }).toEqual({ after, holds: expected });
+      };
+      await click("nothing", "Ada Alt");
+      await click("another one", "Ada Brandt");
+      const pressed = async (name: string, twice: boolean) => {
+        const at = await find(name);
+        await pressAt(page, touch, at);
+        if (twice) await pressAt(page, touch, at, 2);
+        await again(name);
+        await settled(page);
+        expected.push(name);
+        expect(await holds()).toEqual(expected);
+      };
+      await pressed("Ben Haas", false);
+      await click("a press", "Ada Conrad");
+      await pressed("Clara Haas", true);
+      await click("a double click", "Ada Dörr");
+      await click("a double click and a click", "Ada Engel");
+      await pressed("Dario Haas", true);
+      await page.keyboard.press("Escape");
+      await list(page).waitFor({ state: "detached" });
+      await page.keyboard.press("ArrowDown");
+      await opened(page);
+      await click("closing and opening the list", "Ada Falk");
+      await pressed("Edda Haas", true);
+      await find("Finn Haas");
+      await click("a search", "Finn Haas");
+      await again("Finn Haas");
+      expect(await input.inputValue()).toBe("");
+    });
+  }, 30_000);
 
 // The list keeps its rows while a button is down on one, so the browser alone decides what a click is.
 test("while the main button is down an answer changes nothing in the list, and the press takes the row it began on", async () => {
@@ -1554,7 +1718,7 @@ for (const width of [1440, 390])
           await pressAt(page, touch, at);
           if (twice) {
             if (gap) await page.waitForTimeout(gap);
-            await pressAt(page, touch, at);
+            await pressAt(page, touch, at, 2);
           }
           await again(label);
           await settled(page);

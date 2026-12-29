@@ -1798,7 +1798,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   line for a dialog that must not move: the chosen names stand in it
   instead of chips, the newest first (`value` keeps the order of choice),
   the open list begins with them and is where one is taken out, and the
-  `Field`'s hint says how many there are.
+  `Field`'s hint says how many there are. Enter takes only the row that
+  typing or the arrow keys marked; the mouse shows its row in a lighter
+  tone and takes it with a click.
   `placeholder` is required and says what is searched ("Search people").
   `known` names the chosen values for the first picture (the field
   remembers each name it had), `resolve` finds

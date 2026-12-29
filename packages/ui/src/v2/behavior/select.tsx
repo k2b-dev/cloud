@@ -204,6 +204,8 @@ export type ComboboxParts = SelectParts & {
   ChipRemove: SlotComponent;
   /** Marks the first or last option of the open list, or none. */
   highlight: (to: "first" | "last" | { value: string } | null) => void;
+  /** The value of the marked option, the one Enter takes. */
+  marked: () => string | null;
 };
 
 /** A combobox: a search field that filters its list. Several values show as chips. */
@@ -225,6 +227,8 @@ export function useCombobox(
     autoHighlight?: boolean | "selected";
     /** The mark moved to this value: with the `event` of a key or the pointer, without one by core itself. */
     onHighlight?: (value: string | null, details: { event?: Event }) => void;
+    /** `false`: the pointer marks nothing. It only shows its row (`:hover`), and only typing and the keys say what Enter takes. */
+    pointerMarks?: false;
     /** What is said while no option shows, in place of "No results"; `""` says nothing. */
     empty?: string;
   },
@@ -235,6 +239,8 @@ export function useCombobox(
     return empty ?? say(change);
   };
   const handle = usePrimitive(comboboxPrimitive, () => ({ ...options(), announcement }));
+  // the one way by which a pointer marks an option in core, whatever event told of it
+  if (options().pointerMarks === false) handle.api.internal.hover = () => {};
   // names given by the owner need no items in the page
   if (!options().itemToLabel) prepareLabels(handle);
   // Chips are a feature core adds to an instance on demand, as `@ui-sdk/solid` does when it renders them.
@@ -260,6 +266,10 @@ export function useCombobox(
       if (to === null) listbox.highlight(null);
       else if (typeof to === "object") handle.api.highlight(to.value);
       else listbox.move(to);
+    },
+    marked: () => {
+      const value = handle.api.getHighlighted();
+      return typeof value === "string" ? value : null;
     },
   };
 }

@@ -113,7 +113,13 @@ export default showcase(Select, {
     return (
       <Field
         label={p.label}
-        hint={p.hint ? "People see it at once." : undefined}
+        hint={
+          p.search && p.multiple && p.oneLine
+            ? "Enter takes the row that typing or the arrow keys marked. The mouse shows its row, and a click takes it."
+            : p.hint
+              ? "People see it at once."
+              : undefined
+        }
         error={p.error && !p.multiple ? (choice() ? undefined : "Choose one.") : undefined}
       >
         {p.search && p.multiple ? (
