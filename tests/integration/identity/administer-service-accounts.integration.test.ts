@@ -345,10 +345,14 @@ suiteFor(
   test("enabling brings back nothing that has ended", async () => {
     for (const sort of SORTS) {
       const id = await account(sort, sort === "person" ? await person() : adminId);
+      const inAnHour = () => key(id, new Date(Date.now() + HOUR).toISOString());
       const revoked = await key(id);
-      const short = await key(id, new Date(Date.now() + HOUR).toISOString());
-      expect(await statuses([revoked.token, short.token]), sort).toEqual([204, 204]);
+      // An account of a person with rights of its own has one key at a time, so its second key comes after the first.
+      const beside = sort === "own" ? null : await inAnHour();
+      expect(await statusFor(revoked.token), sort).toBe(204);
       expect((await asAdmin(`/service-accounts/${id}/api-keys/${revoked.id}`, { method: "DELETE" })).status).toBe(200);
+      const short = beside ?? (await inAnHour());
+      expect(await statusFor(short.token), sort).toBe(204);
       await sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 minute' WHERE id = ${short.id}::uuid`;
       expect((await setStatus(id, "disabled")).status).toBe(200);
       expect((await setStatus(id, "active")).status).toBe(200);
