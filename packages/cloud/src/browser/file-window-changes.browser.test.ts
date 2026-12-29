@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchBrowser } from "../../../ui/test/browser";
-import { answered, createStage, moved, person, poll, type Scene, type Stage, spots, until } from "./choose-files.browser-fixture";
+import { aimed, answered, createStage, moved, person, poll, type Scene, type Stage, spots, until } from "./choose-files.browser-fixture";
 import { boards, drive, letters } from "./choose-files.scenes";
 
 // What changes while the window is open: the signed-in person, and parts that come and go under the pointer.
@@ -25,9 +25,7 @@ const kept = (page: Page, userId = "person-1") =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), `cloud:user:${userId}:file-window`) as Promise<Kept | null>;
 /** Opens a tab of the phone, once it has stood there long enough to aim at. */
 const tab = async (page: Page, name: "Places" | "Recent") => {
-  await page.getByRole("tab", { name }).waitFor();
-  await page.waitForTimeout(320);
-  await page.getByRole("tab", { name }).click();
+  await (await aimed(page.getByRole("tab", { name }))).click();
 };
 const lastUsed = (page: Page) => page.getByRole("list", { name: "Last used" }).getByRole("button");
 /** Leaves "Office" of Drive as the folder used last, and the window closed. */
@@ -258,8 +256,7 @@ describe("something goes and the rest takes its place", () => {
       await attach();
       if (phone) await tab(page, "Places");
       expect(await lastUsed(page).count()).toBe(1);
-      await page.waitForTimeout(320);
-      await lastUsed(page).click();
+      await (await aimed(lastUsed(page))).click();
       await page.getByText("“Office” no longer exists.").waitFor();
       await click("Back to Recent", { where: "button" });
       await until(page, "Notes.txt");

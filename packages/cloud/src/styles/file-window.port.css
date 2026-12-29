@@ -1108,6 +1108,8 @@
   height: 20px;
   background: none;
   box-shadow: none;
+}
+[data-port="file-window"][data-narrow] .fw-last .fw-small > .k2-icon {
   font-size: 20px;
 }
 [data-port="file-window"][data-narrow] .fw-last .fw-words {

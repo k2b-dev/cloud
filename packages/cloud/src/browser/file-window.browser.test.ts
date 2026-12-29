@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { z } from "zod";
 import { launchBrowser, settled } from "../../../ui/test/browser";
 import {
+  aimed,
   answered,
   createStage,
   type FakeApp,
@@ -122,7 +123,7 @@ describe("ways to a file, in clicks", () => {
     const { page, click, attach, clicks } = await start({ apps, phone: true });
     await attach();
     expect(await page.locator(".fw-device button").allInnerTexts()).toEqual(["Photos", "Camera", "From device"]);
-    await page.getByRole("tab", { name: "Places" }).click();
+    await (await aimed(page.getByRole("tab", { name: "Places" }))).click();
     await click("Library rebuild", { where: "place" });
     await click("Shelf plan library.pdf");
     await click("Back", { where: "button" });
@@ -176,7 +177,7 @@ describe("a click means what stood there", () => {
       expect(kept).toBe(drive.recent!.length);
       // Newer files of the late applications wait for the person.
       expect(await page.locator(".fw-newer").innerText()).toMatch(/^Show \d newer files$/);
-      await page.locator(".fw-newer").click();
+      await (await aimed(page.locator(".fw-newer"))).click();
       await until(page, "Window niche.jpg");
       s.stage.reset();
     }
@@ -199,9 +200,9 @@ describe("a click means what stood there", () => {
     expect(moved(before, await spots(page))).toEqual([]);
     expect(s.stage.lists.filter((call) => call.app === "letters").every((call) => call.aborted)).toBe(true);
     s.stage.reset();
-    await group("Boards").getByRole("button", { name: "Boards: Try again" }).click();
+    await (await aimed(group("Boards").getByRole("button", { name: "Boards: Try again" }))).click();
     await group("Boards").getByText("Fleet").waitFor();
-    await group("Letters").getByRole("button", { name: "Letters: Try again" }).click();
+    await (await aimed(group("Letters").getByRole("button", { name: "Letters: Try again" }))).click();
     await group("Letters").getByText("Mira Summer").waitFor();
     never.resolve();
     await click("Add", { where: "button" });
@@ -215,8 +216,7 @@ describe("a click means what stood there", () => {
     await until(page, "Holidays 2027.xlsx");
     await click("Workshop", { where: "place" });
     await until(page, "Projects");
-    await page.waitForTimeout(320);
-    const box = (await entry("Projects").boundingBox())!;
+    const box = (await (await aimed(entry("Projects"))).boundingBox())!;
     const [x, y] = [box.x + 40, box.y + 60];
     await page.mouse.dblclick(x, y);
     await until(page, "Stairs Northgate");
@@ -332,7 +332,7 @@ describe("applications", () => {
     });
     await attach();
     for (const name of ["alpha", "beta", "gamma"]) {
-      await page.getByRole("region", { name, exact: true }).getByText("All files").click();
+      await (await aimed(page.getByRole("region", { name, exact: true }).getByText("All files"))).click();
       await click(`${name}.txt`);
     }
     expect(await page.getByText("Shelf four").count()).toBe(0);

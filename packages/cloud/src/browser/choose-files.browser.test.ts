@@ -1,7 +1,18 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { launchBrowser } from "../../../ui/test/browser";
-import { answered, chosen, createStage, type FakeApp, file, folder, poll, type Scene, type Stage } from "./choose-files.browser-fixture";
+import {
+  aimed,
+  answered,
+  chosen,
+  createStage,
+  type FakeApp,
+  file,
+  folder,
+  poll,
+  type Scene,
+  type Stage,
+} from "./choose-files.browser-fixture";
 import { archive, boards, drive, letters } from "./choose-files.scenes";
 
 // The options of `chooseFiles`, one by one, through the real window: user activation for the device's dialog, focus and
@@ -29,22 +40,15 @@ const attach = async (page: Page) => {
 const option = (page: Page, name: string) => page.getByRole("option", { name });
 /** One click on a file or folder that has stood there long enough to aim at. */
 const click = async (page: Page, name: string) => {
-  await option(page, name).first().waitFor();
-  await page.waitForTimeout(320);
+  await aimed(option(page, name).first());
   // A file that is not possible answers a click with the reason, so it can be clicked although it is marked disabled.
   await option(page, name).first().click({ force: true });
 };
 /** A press on something that has just come, once a person can have seen and aimed at it. */
-const press = async (page: Page, target: Locator) => {
-  await target.waitFor();
-  await page.waitForTimeout(320);
-  await target.click();
-};
+const press = async (target: Locator) => (await aimed(target)).click();
 const openPlace = async (page: Page, name: string) => {
   const place = page.locator(".fw-place", { hasText: name }).first();
-  await place.waitFor();
-  await page.waitForTimeout(320);
-  await place.click();
+  await press(place);
   await page.locator(".fw-scroll:not([aria-busy])").waitFor();
 };
 const notice = (page: Page) => page.locator(".fw-notice > span").innerText();
@@ -126,18 +130,18 @@ describe("options", () => {
     await attach(page);
     await openPlace(page, "All files");
     await click(page, "Index.pdf");
-    await page.locator(".fw-app", { hasText: "Sized" }).locator(".fw-place").click();
+    await press(page.locator(".fw-app", { hasText: "Sized" }).locator(".fw-place"));
     await click(page, "a.txt");
     await click(page, "c.txt");
     expect(await notice(page)).toBe("Up to 2 files are possible here.");
     expect(await add(page, 3).isDisabled()).toBe(true);
-    await page.getByRole("button", { name: "Remove Index.pdf" }).click();
+    await press(page.getByRole("button", { name: "Remove Index.pdf" }));
     expect(await page.locator(".fw-notice").count()).toBe(0);
     await click(page, "c.txt");
     await click(page, "b.txt");
     expect(await notice(page)).toMatch(/^The files are 900 .+ together\. Up to 800 .+ together is possible\.$/);
     expect(await add(page, 2).isDisabled()).toBe(true);
-    await press(page, page.getByRole("button", { name: "Leave out “b.txt”" }));
+    await press(page.getByRole("button", { name: "Leave out “b.txt”" }));
     await add(page).click();
     expect(await answered(page)).toEqual(["a.txt"]);
   }, 40_000);
@@ -145,7 +149,7 @@ describe("options", () => {
   test("context reaches only an application that accepts it, whose matching files are one click away", async () => {
     const page = await start({ apps: [drive, letters], query: "?customer=customer-1&noMatching=Nothing%20for%20this%20customer" });
     await attach(page);
-    await page.locator(".fw-app", { hasText: "Letters" }).locator(".fw-place", { hasText: "All files" }).click();
+    await press(page.locator(".fw-app", { hasText: "Letters" }).locator(".fw-place", { hasText: "All files" }));
     await click(page, "Measurements.csv");
     await add(page).click();
     expect(await answered(page)).toEqual(["Measurements.csv"]);
@@ -302,10 +306,10 @@ describe("the way into the choice", () => {
     await add(page, 2).click();
     await page.getByText("Loading “Stock list.xlsx” failed.").waitFor();
     expect(await page.locator(".fw-chip[data-failed]").count()).toBe(1);
-    await press(page, page.getByRole("button", { name: "Try again" }));
+    await press(page.getByRole("button", { name: "Try again" }));
     await poll(() => s.stage.reads.filter((id) => id === "drive:stock").length === 2);
     await page.getByText("Loading “Stock list.xlsx” failed.").waitFor();
-    await press(page, page.getByRole("button", { name: "Add the others" }));
+    await press(page.getByRole("button", { name: "Add the others" }));
     expect(await answered(page)).toEqual(["Notes.txt"]);
     // What was read once is not read again.
     expect(s.stage.reads.filter((id) => id === "drive:notes").length).toBe(1);
@@ -329,7 +333,7 @@ describe("the way into the choice", () => {
       await page.getByText("“a.txt” is larger than listed and cannot be added.").waitFor();
       expect(await chosen(page)).toEqual([]);
       expect(s.stage.reads).toEqual(["sized:c"]);
-      await press(page, page.getByRole("button", { name: "Add the others" }));
+      await press(page.getByRole("button", { name: "Add the others" }));
       expect(await answered(page)).toEqual(["c.txt"]);
     }, 30_000);
 
@@ -366,8 +370,7 @@ describe("what goes on while files are read", () => {
     s.stage.contents.set("sized:a", "a".repeat(600));
     const page = await start({ apps: [sized], query: "?maxTotal=700" });
     await attach(page);
-    await option(page, "a.txt").hover();
-    await page.waitForTimeout(320);
+    await (await aimed(option(page, "a.txt"))).hover();
     await page.getByRole("button", { name: "View a.txt large" }).click();
     await page.getByText("a".repeat(600)).waitFor();
     await page.getByRole("button", { name: "Select", exact: true }).click();
@@ -377,7 +380,7 @@ describe("what goes on while files are read", () => {
     await click(page, "c.txt");
     await add(page, 2).click();
     await page.getByText("“a.txt” is larger than listed and cannot be added.").waitFor();
-    await page.getByRole("button", { name: "Remove c.txt" }).click();
+    await press(page.getByRole("button", { name: "Remove c.txt" }));
     await add(page).click();
     expect(await answered(page)).toEqual(["a.txt"]);
     expect((await chosen(page))[0]![0]!.size).toBe(600);
@@ -392,7 +395,7 @@ describe("what goes on while files are read", () => {
     const page = await start({ apps: [plain, twin] });
     await attach(page);
     await click(page, "a.txt");
-    await page.getByRole("region", { name: "Twin", exact: true }).getByText("All files").click();
+    await press(page.getByRole("region", { name: "Twin", exact: true }).getByText("All files"));
     await click(page, "other.txt");
     await add(page, 2).click();
     await poll(() => s.stage.reads.length === 2);
@@ -428,7 +431,7 @@ describe("folders and searches that fail", () => {
     // It is not asked again by itself.
     expect(s.stage.lists.filter((call) => call.input.cursor).length).toBe(asked);
     s.stage.errors.clear();
-    await press(page, page.getByRole("button", { name: "Try again" }));
+    await press(page.getByRole("button", { name: "Try again" }));
     await poll(async () => {
       await page.locator(".fw-scroll").evaluate((area) => area.scrollTo(0, area.scrollHeight));
       return (await option(page, "Entry 149.txt").count()) === 1;
@@ -440,8 +443,7 @@ describe("folders and searches that fail", () => {
     s.stage.errors.set("read/drive:notes", 500);
     const page = await start({ apps: [drive] });
     await attach(page);
-    await option(page, "Notes.txt").hover();
-    await page.waitForTimeout(320);
+    await (await aimed(option(page, "Notes.txt"))).hover();
     await page.getByRole("button", { name: "View Notes.txt large" }).click();
     const retry = page.locator("dialog[open]").last().getByRole("button", { name: "Try again" });
     await retry.waitFor();
@@ -477,7 +479,7 @@ describe("folders and searches that fail", () => {
     await page.keyboard.type("entry");
     await page.getByText("More than 100 results").waitFor();
     await option(page, "Entry 0.txt").getByText("Shelf / Box four").waitFor();
-    await press(page, option(page, "Show more"));
+    await press(option(page, "Show more"));
     await option(page, "Entry 99.txt").waitFor();
     await option(page, "Show more").waitFor();
     // The next words get no answer; the files that match them stay, without the way on through the earlier answer.
@@ -511,7 +513,7 @@ describe("folders and searches that fail", () => {
       last: element.querySelector("strong.fw-here")!.getBoundingClientRect().width > 60,
     }));
     expect(bar).toEqual({ height: 48, fits: true, last: true });
-    await press(page, page.locator(".fw-path button").first());
+    await press(page.locator(".fw-path button").first());
     await option(page, "Beside, Folder").waitFor();
     expect(await page.locator(".fw-here").last().innerText()).toBe(`${name} 1`);
     // The folder the person came from is marked.
@@ -525,7 +527,7 @@ describe("folders and searches that fail", () => {
       const frame = () => page.locator("dialog[open]").boundingBox();
       const size = await frame();
       const open = async (name: string) => {
-        if (phone) await press(page, page.getByRole("tab", { name: "Places" }));
+        if (phone) await press(page.getByRole("tab", { name: "Places" }));
         await openPlace(page, name);
       };
       for (const [status, words] of [
@@ -537,15 +539,15 @@ describe("folders and searches that fail", () => {
         s.stage.errors.set("drive/office", status);
         await open("Office");
         await page.getByText(words).waitFor();
-        if (phone) await press(page, page.getByRole("button", { name: "Back", exact: true }));
-        if (phone) await press(page, page.getByRole("tab", { name: "Recent" }));
+        if (phone) await press(page.getByRole("button", { name: "Back", exact: true }));
+        if (phone) await press(page.getByRole("tab", { name: "Recent" }));
         else await openPlace(page, "Recent");
         await option(page, "Notes.txt").waitFor();
         expect(await frame()).toEqual(size);
       }
       await open("Favourites");
       await page.getByText("This folder is empty.").waitFor();
-      if (phone) await press(page, page.getByRole("button", { name: "Back", exact: true }));
+      if (phone) await press(page.getByRole("button", { name: "Back", exact: true }));
       await page.context().setOffline(true);
       await openPlace(page, "Price lists");
       await page.getByText("No connection. Files from this device are still possible.").waitFor();
@@ -609,20 +611,19 @@ describe("the large view", () => {
     expect(await marked()).toBe(name);
     expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("combobox");
     expect(await page.locator(".fw-chip").count()).toBe(1);
-    await press(page, add(page));
+    await press(add(page));
     expect(await answered(page)).toHaveLength(1);
   }, 30_000);
 
   test("it shows the text of a file through the application's stream, and adding uses these bytes", async () => {
     const page = await start({ apps: [drive] });
     await attach(page);
-    await option(page, "Notes.txt").hover();
-    await page.waitForTimeout(320);
+    await (await aimed(option(page, "Notes.txt"))).hover();
     await page.getByRole("button", { name: "View Notes.txt large" }).click();
     await page.getByText("drive notes").waitFor();
     await page.getByRole("button", { name: "Select", exact: true }).click();
     await page.keyboard.press("Escape");
-    await press(page, add(page));
+    await press(add(page));
     expect(await answered(page)).toEqual(["Notes.txt"]);
     expect(s.stage.reads).toEqual(["drive:notes"]);
   }, 30_000);
@@ -636,7 +637,7 @@ describe("opening and closing", () => {
     await attach(page);
     await page.getByText("The apps could not be loaded. Files from this device are still possible.").waitFor();
     s.stage.catalog = 200;
-    await page.getByRole("button", { name: "Try again" }).click();
+    await press(page.getByRole("button", { name: "Try again" }));
     await option(page, "Notes.txt").waitFor();
   }, 30_000);
 
@@ -722,7 +723,7 @@ describe("what is kept for the person", () => {
     const page = await start({ apps: [many] });
     await attach(page);
     await openPlace(page, "Show all 28");
-    await page.getByRole("button", { name: "Show as list" }).click();
+    await press(page.getByRole("button", { name: "Show as list" }));
     await openPlace(page, "Office");
     await click(page, "Holidays 2027.xlsx");
     await add(page).click();
@@ -758,10 +759,9 @@ describe("what is kept for the person", () => {
     await answered(page);
     s.stage.errors.set("drive/office", 403);
     await attach(page);
-    await page.waitForTimeout(320);
-    await page.getByRole("list", { name: "Last used" }).getByRole("button").click();
+    await press(page.getByRole("list", { name: "Last used" }).getByRole("button"));
     await page.getByText("You no longer have access to “Office”.").waitFor();
-    await press(page, page.getByRole("button", { name: "Back to Recent" }));
+    await press(page.getByRole("button", { name: "Back to Recent" }));
     await option(page, "Notes.txt").waitFor();
     await page.keyboard.press("Escape");
     await answered(page, 2);

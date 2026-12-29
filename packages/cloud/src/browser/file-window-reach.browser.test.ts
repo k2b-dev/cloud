@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import type { Page } from "playwright";
 import { launchBrowser, settled } from "../../../ui/test/browser";
 import {
+  aimed,
   answered,
   createStage,
   type FakeApp,
@@ -34,9 +35,7 @@ const start = async (scene: Scene) => {
 };
 /** Opens a tab of the phone, once it has stood there long enough to aim at. */
 const tab = async (page: Page, name: "Places" | "Recent") => {
-  await page.getByRole("tab", { name }).waitFor();
-  await page.waitForTimeout(320);
-  await page.getByRole("tab", { name }).click();
+  await (await aimed(page.getByRole("tab", { name }))).click();
 };
 const heads = (page: Page) => page.locator(".fw-scroll h3").allInnerTexts();
 const names = (page: Page) => page.locator(".fw-scroll [role=option] .fw-name").allInnerTexts();
@@ -94,8 +93,7 @@ describe("search", () => {
     await page.keyboard.type("photo");
     await until(page, "Show all 25");
     expect((await names(page)).length).toBe(5);
-    await page.waitForTimeout(320);
-    await page.getByRole("option", { name: "Show all 25" }).click();
+    await (await aimed(page.getByRole("option", { name: "Show all 25" }))).click();
     await poll(async () => (await names(page)).length === 25);
     await click("Photo 24.jpg");
     await click("Add", { where: "button" });
@@ -210,7 +208,7 @@ describe("slow applications and small windows", () => {
     await attach();
     await until(page, "Notes.txt");
     await page.getByText("Letters is not responding. Its recent files are missing.").waitFor();
-    await page.getByRole("tab", { name: "Places" }).click();
+    await tab(page, "Places");
     await until(page, "Show all 30");
     expect(await heads(page)).toEqual(["Archive", "Boards", "Drive", "Letters", "Rooms"]);
     const group = page.getByRole("region", { name: "Letters", exact: true });
@@ -218,7 +216,7 @@ describe("slow applications and small windows", () => {
     await page.waitForTimeout(600);
     const before = await spots(page);
     s.stage.reset();
-    await group.getByRole("button", { name: "Letters: Try again" }).click();
+    await (await aimed(group.getByRole("button", { name: "Letters: Try again" }))).click();
     await until(page, "Mira Summer");
     expect(moved(before, await spots(page))).toEqual([]);
     await click("Library rebuild", { where: "place" });
@@ -295,8 +293,7 @@ describe("matching files of a context", () => {
         await until(page, "Mailbox 1");
         const places = page.getByRole("region", { name: "Letters", exact: true }).locator(".fw-place");
         expect((await places.allInnerTexts())[0]).toBe("All files");
-        await page.waitForTimeout(320);
-        await places.first().click();
+        await (await aimed(places.first())).click();
         await until(page, seen);
       }
     }, 60_000);

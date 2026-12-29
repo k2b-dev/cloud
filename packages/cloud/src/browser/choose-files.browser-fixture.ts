@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, BrowserContextOptions, Page } from "playwright";
+import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import { z } from "zod";
 import type { launchBrowser } from "../../../ui/test/browser";
 import { compileCapabilityManifest } from "../capabilities/testing";
@@ -479,6 +479,33 @@ export const poll = async (holds: () => boolean | undefined | Promise<boolean | 
 
 // ── What a person does and sees ──
 
+/**
+ * Waits until something has stood in one place longer than the window still arranges late answers. The window drops a
+ * press on what has just moved, so a click after a fixed time would depend on how fast the applications answer.
+ */
+export const aimed = async (target: Locator): Promise<Locator> => {
+  await target.waitFor();
+  await poll(() =>
+    target.evaluate(
+      (element) =>
+        new Promise<boolean>((done) => {
+          const spot = () => {
+            const { left, top, width } = element.getBoundingClientRect();
+            return `${left} ${top} ${width}`;
+          };
+          const [first, since] = [spot(), performance.now()];
+          const look = () => {
+            if (!element.isConnected || spot() !== first) return done(false);
+            if (performance.now() - since > 420) return done(true);
+            requestAnimationFrame(look);
+          };
+          look();
+        }),
+    ),
+  );
+  return target;
+};
+
 const attachOn = async (page: Page) => {
   await page.locator("#attach").click();
   await page.locator('[data-port="file-window"]').waitFor();
@@ -493,8 +520,7 @@ export const person = (page: Page) => {
     const { where = "entry" } = options;
     const target = where === "button" ? page.getByRole("button", { name, exact: true }) : where === "place" ? place(name) : entry(name);
     if (where === "entry") await page.locator(".fw-scroll:not([aria-busy])").waitFor();
-    await target.waitFor();
-    await page.waitForTimeout(320);
+    await aimed(target);
     if (options.dblclick) await target.dblclick();
     else await target.click();
     clicks++;

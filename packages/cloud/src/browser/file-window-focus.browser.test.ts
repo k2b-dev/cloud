@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { launchBrowser } from "../../../ui/test/browser";
-import { createStage, person, poll, type Scene, type Stage, until } from "./choose-files.browser-fixture";
+import { aimed, createStage, person, poll, type Scene, type Stage, until } from "./choose-files.browser-fixture";
 import { boards, drive } from "./choose-files.scenes";
 
 // Where the focus goes when the thing that had it goes needs a real engine: each one gives it up in its own way.
@@ -45,15 +45,12 @@ describe("a button that goes gives the focus back to the search", () => {
         if (name.includes("folder") || name.startsWith("Back")) await click("Office", { where: "place" });
         if (name.endsWith("search")) await page.keyboard.type("plan");
         if (name.includes("notice")) {
-          await until(page, "Notes.txt");
-          await page.waitForTimeout(320);
-          await page.getByRole("option", { name: "Notes.txt" }).click({ force: true });
+          await (await aimed(page.getByRole("option", { name: "Notes.txt" }))).click({ force: true });
         }
         if (name.startsWith("taking") || name.startsWith("leaving")) await click("Notes.txt");
         if (name.startsWith("leaving")) await click("Front view oak.jpg");
         const target = page.getByRole("button", { name: button, exact: typeof button === "string" });
-        await target.waitFor();
-        await page.waitForTimeout(320);
+        await aimed(target);
         // What is asked again gets no answer, so the button is gone for good.
         for (const app of ["drive", "boards"]) s.stage.gates.set(app, new Promise(() => {}));
         if (how === "pointer") await target.click();
@@ -71,8 +68,7 @@ describe("a button that goes gives the focus back to the search", () => {
     const { page, attach, click } = await start({ apps: [drive], phone: true });
     await attach();
     await until(page, "Notes.txt");
-    await page.waitForTimeout(320);
-    await page.getByRole("tab", { name: "Places" }).click();
+    await (await aimed(page.getByRole("tab", { name: "Places" }))).click();
     await click("Office", { where: "place" });
     await click("Back to Recent", { where: "button" });
     await page.waitForFunction(() => document.activeElement?.classList.contains("fw-scroll"));
