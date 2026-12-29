@@ -10,6 +10,7 @@ import { signedInScopes } from "../server/credential-scope";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { coreOrigin } from "../services/identity/core-origin";
 import { invocationAuthorityFromRequest } from "../services/identity/invocation-authority";
+import { refusedAsUnknownForm } from "../services/identity/invocation-forms";
 import { type InvocationAuthority, signAppAccessProbe } from "../services/identity/invocation-token";
 import { logger } from "../services/logging";
 import { appAccessCredential, appAccessRequest } from "./app-access-request";
@@ -69,6 +70,9 @@ export const bindResourceAppAccess = (appId: string, declaration?: AppAccessDecl
   };
 };
 
+/** The application is older than Core and does not know the form of this call. Asking again does not help. */
+export class AppOlderThanCoreError extends Error {}
+
 // This probe authorizes only a boolean existence check, never an app operation.
 // Retain the original credential ceilings and mandate provenance when Core probes.
 export const probeAuthority = (authority: RequestAuthority): InvocationAuthority => {
@@ -84,11 +88,12 @@ export const probeAuthority = (authority: RequestAuthority): InvocationAuthority
     access_subject_id: subject.type === "user" ? subject.userId : subject.serviceAccountId,
     ...(actor.kind === "service_account" && actor.delegatedUser ? { delegated_user_id: actor.delegatedUser.id } : {}),
     credential_kind: provenance.credentialKind,
-    ...(actor.kind === "user" && actor.sessionKind === "app" ? { session_kind: "app" as const } : {}),
+    ...(actor.sessionKind === "app" ? { session_kind: "app" as const } : {}),
     ...(actor.kind === "service_account" && actor.credentialId ? { credential_id: actor.credentialId } : {}),
     ...(provenance.oauthClientId ? { oauth_client_id: provenance.oauthClientId } : {}),
     ...(provenance.credentialExpiresAt ? { credential_expires_at: provenance.credentialExpiresAt } : {}),
     scopes: signedInScopes(authority),
+    ...(provenance.signInLimit ? { sign_in_limit: provenance.signInLimit } : {}),
     ...(provenance.mandateId
       ? {
           mandate_id: provenance.mandateId,
@@ -201,10 +206,8 @@ const resolveResourceAccess = async (
       if (!target || target.access?.kind !== "resources" || !isDeepStrictEqual(target.access, rule)) return false;
       signal.throwIfAborted();
       nextPhase("signing");
-      const token = await signAppAccessProbe({
-        appId,
-        authority: probeAuthority(authority),
-      });
+      const probe = probeAuthority(authority);
+      const token = await signAppAccessProbe({ appId, authority: probe });
       signal.throwIfAborted();
       nextPhase("http");
       const response = await fetch(new URL(`${RESOURCE_ACCESS_PATH}/check`, target.baseUrl), {
@@ -215,6 +218,7 @@ const resolveResourceAccess = async (
       });
       nextPhase("body");
       await response.body?.cancel();
+      if (refusedAsUnknownForm(probe, response)) throw new AppOlderThanCoreError(appId);
       if (response.status !== 204 && response.status !== 403) throw new Error("Resource app-access probe unavailable");
       outcome = response.status === 204 ? "allowed" : "denied";
       return response.status === 204;

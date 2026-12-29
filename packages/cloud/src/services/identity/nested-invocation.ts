@@ -101,12 +101,13 @@ const sameScopes = (claimed: readonly string[] | null, current: readonly string[
 /** Recheck the source's revocation coordinates; no reusable credential is stored. */
 export const isNestedSourceCurrent = async (
   proof: RequestCredentialProof,
-  parent: Pick<CloudInvocationClaims, "sub" | "credential_kind" | "credential_id" | "principal_type" | "scopes">,
+  parent: Pick<CloudInvocationClaims, "sub" | "credential_kind" | "credential_id" | "principal_type" | "delegated_user_id" | "scopes">,
 ): Promise<boolean> => {
   if (proof.kind !== parent.credential_kind) return false;
   if (proof.kind === "session") {
     return (
-      proof.userId === parent.sub &&
+      // Beside an account the session is still the one of its person.
+      proof.userId === (parent.principal_type === "user" ? parent.sub : parent.delegated_user_id) &&
       Date.parse(proof.expiresAt) > Date.now() &&
       !!(await loadJwtSessionIdentity({ userId: proof.userId, sid: proof.sid, authEpoch: proof.authEpoch }))
     );

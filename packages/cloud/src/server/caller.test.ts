@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { person } from "../_internal/define-app.test-fixture";
 import type { ServiceAccountKind } from "../services/service-accounts";
 import { requestCaller } from "./caller";
-import type { RequestAuthority, ServiceAccountRequestActor } from "./middleware/auth";
+import type { InvocationProvenance, RequestAuthority, ServiceAccountRequestActor } from "./middleware/auth";
 
 const accountId = "33333333-3333-4333-8333-333333333333";
 const keyId = "44444444-4444-4444-8444-444444444444";
@@ -122,4 +122,45 @@ test("the end of the sign-in and the short life of an invocation stay apart", ()
     relayedBy: "core",
     mandate: null,
   });
+});
+
+const passedOn = (authority: RequestAuthority, delegation: Partial<InvocationProvenance>): RequestAuthority => ({
+  ...authority,
+  credentialKind: "invocation",
+  actor: {
+    ...authority.actor,
+    delegation: { kind: "invocation", callingAppId: "core", credentialKind: "mandate", invocationId: keyId, ...delegation },
+  },
+});
+
+test("an account beside the session of its person shows both, and a phone stays a phone", () => {
+  const beside = key("user_delegated", { owned: true, scopes: ["read", "write", "admin"] });
+  const { credentialId: _none, ...actor } = beside.actor as Extract<ServiceAccountRequestActor, { delegatedUser: object }>;
+  const caller = (sessionKind?: "app") =>
+    requestCaller(
+      passedOn(
+        { ...beside, scopes: [], actor: { ...actor, ...(sessionKind ? { sessionKind } : {}) } },
+        { credentialKind: "session", credentialExpiresAt: "2027-01-31T00:00:00.000Z" },
+      ),
+    );
+  expect(caller()).toEqual({
+    account: { kind: "service_account", id: accountId, name: "code:mail.mailbox:1", avatarHash: null, ownerName: "Mia Muster" },
+    person,
+    // The list for older readers is no limit of the session.
+    credential: { kind: "session", id: null, scopes: null, expiresAt: "2027-01-31T00:00:00.000Z" },
+    relayedBy: "core",
+    mandate: null,
+    signInLimit: null,
+  });
+  expect(caller("app").credential?.kind).toBe("mobile");
+});
+
+test("a mandate shows the limit of the sign-in it came from, and a copy of it", () => {
+  const signInLimit = { kind: "oauth" as const, scopes: ["read"] };
+  const mandate = { mandateId: accountId, mandateRevision: 2 };
+  const limited = requestCaller(passedOn(key("standalone"), { ...mandate, signInLimit }));
+  expect(limited).toMatchObject({ credential: null, mandate: { id: accountId, revision: 2 }, signInLimit });
+  limited.signInLimit!.scopes.push("admin");
+  expect(signInLimit.scopes).toEqual(["read"]);
+  expect(requestCaller(passedOn(key("standalone"), mandate)).signInLimit).toBeNull();
 });

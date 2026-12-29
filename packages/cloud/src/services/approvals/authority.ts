@@ -15,6 +15,8 @@ export const approvalAdminActor = (userId: string, authority: RequestAuthority):
   if (!user || user.id !== userId || isAppSessionActor(actor) || scopes.includes("ai:inference")) return null;
   if (authority.credentialKind === "invocation" || actor.delegation) return null;
   const credential = authority.credentialKind;
+  // An account beside a person's session acts for the person, it is not the person at the browser.
+  if (credential === "session" && actor.kind !== "user") return null;
   if (
     actor.kind === "service_account" &&
     (actor.serviceAccount.kind !== "user_delegated" ||

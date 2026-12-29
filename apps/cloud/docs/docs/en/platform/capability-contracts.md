@@ -5,7 +5,7 @@ section: Platform services
 order: 573
 description: Write versioned capability contracts and return structured results for people and machines.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-12
+updated: 2026-12-29
 ---
 
 # Capability contracts and results
@@ -547,7 +547,7 @@ descriptions; validation feedback is recovery, not primary documentation.
 Framework errors include `VALIDATION_FAILED`, `SCHEMA_MISMATCH`,
 `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_NOT_ALLOWED`,
 `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_IN_PROGRESS`, `IDEMPOTENCY_UNCERTAIN`,
-`APP_UNAVAILABLE`, `CAPABILITY_NOT_FOUND`,
+`APP_UNAVAILABLE`, `APP_UPDATE_REQUIRED`, `CAPABILITY_NOT_FOUND`,
 `DEADLINE_EXCEEDED`, `ACTION_OUTCOME_UNKNOWN`, `REQUEST_CANCELLED`,
 `INVALID_APP_RESPONSE`, and `RESPONSE_TOO_LARGE`. Applications may return their
 own domain error codes. Provider failures accept the explicit HTTP statuses
@@ -563,6 +563,9 @@ semantics. Provider-owned failures remain the application's responsibility and
 must already contain their final localized message. Follow
 [Product language and tone](/en/docs/build/product-language-and-tone) for
 specific, recoverable error wording.
+`APP_UPDATE_REQUIRED` means that the target application is older than Core and
+does not know this kind of call. Nothing happened. The message names the
+application, and a retry helps only after its update.
 `DEADLINE_EXCEEDED` is retry-safe for Queries and required-idempotency Actions.
 `ACTION_OUTCOME_UNKNOWN` means a non-idempotent
 Action may already have taken effect and must not be retried automatically.

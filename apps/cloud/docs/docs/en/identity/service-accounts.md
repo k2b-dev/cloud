@@ -327,6 +327,19 @@ for all of them, so a lock can use it. `serviceAccounts.isOwnActor(own, kind, id
 says whether a stored entry is in this list. Entries from before are found too, as
 long as they name the person or the account that acted.
 
+### Beside the session of its person
+
+An account that has all rights of its person usually signs in with a key or an OAuth
+client. In a call that Core passes on, it can also stand beside the session of this
+person, in the browser or the Cloud app. Then nobody uses a key: `credential.kind` is
+`session` or `mobile`, `account` is the service account, and `person` is its person.
+
+An account with rights of its own never stands there, and neither does an account of
+another person or of an object. Core signs no further call once the person signed out,
+is locked or expired, or once the account is disabled, deleted or has another owner. A
+call that is already signed ends after 30 seconds at the latest. See
+[Rights in a passed-on call](/en/docs/identity/authorization#rights-in-a-passed-on-call).
+
 ### Ask the platform what a credential allows
 
 `actor.scopes` is an empty list for a key without scopes, and `actor.unscoped` is

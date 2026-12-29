@@ -9,6 +9,7 @@ export {
   type RequestAuthority,
   type RequestCredentialKind,
   type ServiceAccountRequestActor,
+  type SignInLimit,
   type UserRequestActor,
 } from "./auth";
 export { type InvocationExpectation, requireInvocation } from "./invocation";

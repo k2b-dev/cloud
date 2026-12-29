@@ -2,7 +2,7 @@ import { isOwnAccountOfPerson } from "../../access/service-account-facts";
 import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 
-import type { RequestActor } from "../../server/middleware/auth";
+import type { RequestActor, SignInLimit } from "../../server/middleware/auth";
 import type { AccessSubject } from "../../server/services/access";
 import { isAccountAllowed } from "../account-category-policy";
 import { isAccountExpired } from "../account-model";
@@ -27,6 +27,7 @@ import {
   userProjectionSql,
   withoutAdminRole,
 } from "../session/user";
+import { SESSION_ACCOUNT_SCOPES } from "./invocation-authority";
 import type { CloudInvocationClaims } from "./invocation-token";
 import { isNestedSourceCurrent, nestedInvocationLeases } from "./nested-invocation";
 
@@ -60,8 +61,10 @@ export type InvocationPrincipalClaims = Pick<
   | "principal_type"
   | "access_subject_type"
   | "access_subject_id"
+  | "delegated_user_id"
   | "session_kind"
   | "scopes"
+  | "sign_in_limit"
   | "credential_id"
   | "oauth_client_id"
   | "credential_expires_at"
@@ -90,6 +93,7 @@ const provenance = (claims: InvocationPrincipalClaims): NonNullable<RequestActor
   requestId: claims.request_id ?? null,
   ...(claims.oauth_client_id ? { oauthClientId: claims.oauth_client_id } : {}),
   ...(claims.credential_expires_at ? { credentialExpiresAt: claims.credential_expires_at } : {}),
+  ...(claims.sign_in_limit ? { signInLimit: claims.sign_in_limit } : {}),
   ...(claims.mandate_id
     ? {
         mandateId: claims.mandate_id,
@@ -120,9 +124,34 @@ const mapServiceAccount = (row: ServiceAccountRow): ServiceAccount & ServiceAcco
   ...serviceAccountFacts(row),
 });
 
-/** An OAuth program keeps its limits through another app. The operation itself checks whether it needs `read` or `write`. */
-const actingUser = (user: User, claims: InvocationPrincipalClaims): User =>
-  claims.credential_kind === "oauth" ? oauthActingUser(user, claims.scopes ?? [], "write") : user;
+/**
+ * An OAuth program keeps its limits through another app and under a mandate it gave. The mobile app never acts as an
+ * administrator. The operation itself checks whether it needs `read` or `write`.
+ */
+const actingUser = (user: User, claims: InvocationPrincipalClaims): User => {
+  if (claims.session_kind === "app") return withoutAdminRole(user);
+  if (claims.credential_kind === "oauth") return oauthActingUser(user, claims.scopes ?? [], "write");
+  return claims.sign_in_limit?.kind === "oauth" ? oauthActingUser(user, claims.sign_in_limit.scopes, "write") : user;
+};
+
+/**
+ * Older readers in applications look at the scopes of an account and know neither a session nor a mandate. They see the
+ * full list beside the session of its person, and at most `read` and `write` for Code, never more than the limit of the
+ * sign-in the Code came from. The signed claims and `RequestAuthority.scopes` stay empty, and no scope grants anything.
+ */
+const projectedScopes = (claims: InvocationPrincipalClaims, code: boolean, scopes: string[]): string[] => {
+  if (claims.credential_kind === "session") return [...SESSION_ACCOUNT_SCOPES];
+  if (!code) return scopes;
+  return claims.sign_in_limit ? upToWrite(claims.sign_in_limit) : ["read", "write"];
+};
+const upToWrite = ({ scopes }: SignInLimit): string[] => [
+  ...new Set(
+    scopes.flatMap((scope) => {
+      const [, app = "", level] = /^(.+:)?(read|write|admin|\*)$/.exec(scope) ?? [];
+      return !level || (level === "*" && !app) ? [] : level === "read" ? [scope] : [`${app}read`, `${app}write`];
+    }),
+  ),
+];
 
 export const resolveInvocationAuthority = async (
   claims: InvocationPrincipalClaims,
@@ -210,7 +239,7 @@ export const resolveInvocationAuthority = async (
     if (!(await isAccountAllowed(current, query))) return null;
     // The mobile app's session never acts as an installation administrator, also not through another app.
     const app = claims.session_kind === "app";
-    const user = app ? withoutAdminRole(current) : actingUser(current, claims);
+    const user = actingUser(current, claims);
     return {
       actor: {
         kind: "user",
@@ -279,12 +308,9 @@ export const resolveInvocationAuthority = async (
   }
 
   const delegatedUser = serviceAccount.access === "owner" ? actingUser(buildProjectedUser(row), claims) : null;
-  if (
-    delegatedUser &&
-    hasReservedEmergencyUid(delegatedUser) &&
-    (claims.credential_kind === "api_key" || claims.credential_kind === "oauth" || claims.credential_kind === "mandate")
-  )
-    return null;
+  if (delegatedUser && hasReservedEmergencyUid(delegatedUser)) return null;
+  // A person signs in for the accounts that act for them, never for one with rights of its own.
+  if (claims.credential_kind === "session" && !delegatedUser) return null;
   if (serviceAccount.access === "owner" && (!delegatedUser || isAccountExpired(delegatedUser.accountExpires))) return null;
   if (delegatedUser && !(await isAccountAllowed(delegatedUser, query))) return null;
 
@@ -294,20 +320,19 @@ export const resolveInvocationAuthority = async (
   )
     return null;
 
-  const actor: Extract<RequestActor, { kind: "service_account" }> = {
-    kind: "service_account",
+  const facts = {
+    kind: "service_account" as const,
     serviceAccount,
-    delegatedUser,
-    // Legacy app resolvers intersect their live grants with actor.scopes. The mandate
-    // replaces credential scopes for Code; project only a non-admin compatibility ceiling.
-    // Signed claims and RequestAuthority.scopes stay empty. This grants no resource access.
-    scopes: serviceAccount.kind === "code" ? ["read", "write"] : scopes,
+    scopes: projectedScopes(claims, serviceAccount.kind === "code", scopes),
     ...(claims.scopes === null ? { unscoped: true as const } : {}),
     credentialId: claims.credential_id ?? null,
     oauthClientId: claims.oauth_client_id ?? null,
     credentialExpiresAt: new Date(credentialExpiresAt).toISOString(),
     delegation,
   };
+  const actor: Extract<RequestActor, { kind: "service_account" }> = delegatedUser
+    ? { ...facts, delegatedUser, ...(claims.session_kind ? { sessionKind: claims.session_kind } : {}) }
+    : { ...facts, delegatedUser };
   const accessSubject: AccessSubject = delegatedUser
     ? { type: "user", userId: delegatedUser.id, delegatedByServiceAccountId: serviceAccount.id }
     : { type: "service_account", serviceAccountId: serviceAccount.id };

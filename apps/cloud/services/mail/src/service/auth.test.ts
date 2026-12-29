@@ -56,6 +56,21 @@ describe("durable Mail credential snapshots", () => {
     ).toBeNull();
   });
 
+  test("work of an account beside the session of its person lasts as long as this sign-in, not only during the short call", () => {
+    const call = new Date(Date.now() + 30_000).toISOString();
+    const signIn = new Date(Date.now() + 3_600_000).toISOString();
+    const context = serviceContext({ credentialId: null, credentialExpiresAt: call });
+    const passedOn = (credentialKind: "session" | "oauth"): MailRequestContext => ({
+      ...context,
+      actor: {
+        ...context.actor,
+        delegation: { kind: "invocation", callingAppId: "core", credentialKind, invocationId: "call", credentialExpiresAt: signIn },
+      },
+    });
+    expect(durableCredentialSnapshot(passedOn("session"))?.credentialExpiresAt).toBe(signIn);
+    expect(durableCredentialSnapshot(passedOn("oauth"))?.credentialExpiresAt).toBe(call);
+  });
+
   test("rejects legacy service work without credential provenance", () => {
     expect(durableCredentialSnapshot(serviceContext({ credentialId: null, credentialExpiresAt: null }))).toBeNull();
   });

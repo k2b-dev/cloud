@@ -6,6 +6,7 @@ import type { AppMeta } from "../../contracts/app";
 import { AppAccessUnavailableError, canUseApp } from "../../services/app-access";
 import { recordAppAccessDenied } from "../../services/app-access-metrics";
 import { type ResolvedInvocationAuthority, resolveInvocationAuthority } from "../../services/identity/invocation-actor";
+import { INVOCATION_FORMS, INVOCATION_FORMS_HEADER } from "../../services/identity/invocation-forms";
 import { type CloudInvocationClaims, isInvocationJwtCandidate, verifyInvocationToken } from "../../services/identity/invocation-token";
 import { appAccessDeniedBody } from "./app-access";
 import { type AuthContext, noteRequestAccount, requireOAuthMutationScope } from "./auth";
@@ -29,7 +30,7 @@ const bearerToken = (c: Context): string | null => {
 };
 
 const reject = (c: Context<AuthContext>): Response =>
-  c.json({ code: "UNAUTHORIZED", message: "A valid Cloud invocation is required" }, 401);
+  c.json({ code: "UNAUTHORIZED", message: "A valid Cloud invocation is required" }, 401, { [INVOCATION_FORMS_HEADER]: INVOCATION_FORMS });
 
 const installAuthority = (c: Context<AuthContext>, claims: CloudInvocationClaims, authority: ResolvedInvocationAuthority): void => {
   c.set("actor", authority.actor);
@@ -39,6 +40,7 @@ const installAuthority = (c: Context<AuthContext>, claims: CloudInvocationClaims
   if (authority.actor.kind === "user") c.set("user", authority.actor.user);
   else if (authority.actor.delegatedUser) c.set("user", authority.actor.delegatedUser);
   if (claims.credential_kind === "oauth") c.set("oauthScopes", authority.scopes);
+  else if (claims.sign_in_limit?.kind === "oauth") c.set("oauthScopes", claims.sign_in_limit.scopes);
   noteRequestAccount(authority);
 };
 

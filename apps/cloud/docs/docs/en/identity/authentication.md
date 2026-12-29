@@ -5,7 +5,7 @@ section: Identity and access
 order: 310
 description: Resolve Cloud credentials into the actor and access subject used by an application.
 tags: [identity, authentication, sessions, middleware]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Request identity
@@ -233,13 +233,19 @@ for this, see
 | `credential` | How the request signed in: `session` (browser), `mobile` (Cloud app), `oauth`, or `api_key`. `id` is the key or OAuth client. `scopes` is the upper limit, and null means no limit. `expiresAt` is the end of the sign-in, and null for a key without an end |
 | `relayedBy` | The application that passed the request on, such as `core` for a capability call. Null when the browser, phone, or program sent it directly |
 | `mandate` | `id` and `revision` of the lasting order behind the call, such as an approved version of Code. `credential` is then null, because nobody signed in |
+| `signInLimit` | Only beside a `mandate`: how much the sign-in allowed that gave the order. `kind` is `oauth` or `api_key`, and `scopes` is the upper limit. An empty list allows nothing. Null means that there is no limit. Cloud applies it in every scope check, so you only show it |
 
 When Core or an application passes a request on, only `relayedBy` changes.
 
+In a request that was passed on, a service account can stand beside the session of its
+person. Then `account` is the service account, and `person` and `credential` are those of
+the person. See
+[Rights in a passed-on call](/en/docs/identity/authorization#rights-in-a-passed-on-call).
+
 Cloud also runs the reader of an event's place itself, to learn which accounts
 may read there. `account` and `person` then name the account it asks about.
-`credential`, `relayedBy`, and `mandate` are null, because nobody signed in and
-nobody sent a request.
+`credential`, `relayedBy`, `mandate`, and `signInLimit` are null, because nobody signed
+in and nobody sent a request.
 
 These facts describe the request and grant nothing. Rights are decided only by
 `accessSubject`, see [Authorization](/en/docs/identity/authorization).

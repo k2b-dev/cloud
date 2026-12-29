@@ -728,6 +728,12 @@ export type SettingEntry = {
 // "whose grants should be checked?". They differ for a user-bound credential:
 // the actor is a service account, the subject is its user.
 
+/**
+ * How much a sign-in allows that is itself no longer part of the call: a program (`oauth`) or a key (`api_key`) gave an
+ * order that goes on later under a mandate. An empty list allows nothing. Every scope check of Cloud applies it.
+ */
+export type SignInLimit = { kind: "oauth" | "api_key"; scopes: string[] };
+
 export type InvocationProvenance = {
   kind: "invocation";
   callingAppId: string;
@@ -739,6 +745,8 @@ export type InvocationProvenance = {
   oauthClientId?: string;
   /** The end of the original sign-in, never that of this invocation. */
   credentialExpiresAt?: string;
+  /** The limit of the sign-in from which the order under this mandate came. Absent when it has none. */
+  signInLimit?: SignInLimit;
   mandateId?: string;
   mandateRevision?: number;
   workloadType?: string;
@@ -771,6 +779,8 @@ export type ServiceAccountRequestActor = {
   oauthClientId?: string | null;
   credentialExpiresAt?: string | null;
   delegation?: InvocationProvenance;
+  /** `"app"` when the account acts beside the mobile app's session of its person; see the server's `ServiceAccountRequestActor`. */
+  sessionKind?: "app";
 };
 
 export type RequestActor = UserRequestActor | ServiceAccountRequestActor;

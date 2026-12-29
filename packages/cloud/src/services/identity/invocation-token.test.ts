@@ -384,13 +384,22 @@ describe("Cloud invocation JWT", () => {
   test("rejects inconsistent actor and access-subject combinations", async () => {
     const inconsistent = [
       { ...baseClaims(), access_subject_id: serviceAccountId },
-      { ...baseClaims(), principal_type: "service_account", delegated_user_id: userId },
+      // A session beside an account that names no person, and one that names another person than the rights apply to.
+      { ...baseClaims(), sub: serviceAccountId, principal_type: "service_account" },
+      { ...baseClaims(), sub: serviceAccountId, principal_type: "service_account", delegated_user_id: serviceAccountId },
       {
         ...baseClaims(),
         sub: serviceAccountId,
         principal_type: "service_account",
         access_subject_type: "service_account",
         access_subject_id: userId,
+      },
+      {
+        ...baseClaims(),
+        sub: serviceAccountId,
+        principal_type: "service_account",
+        access_subject_type: "service_account",
+        access_subject_id: serviceAccountId,
       },
       { ...baseClaims(), credential_kind: "api_key" },
     ];

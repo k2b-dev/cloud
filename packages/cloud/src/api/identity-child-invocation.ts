@@ -103,11 +103,12 @@ export function createIdentityChildInvocationRoutes(
         )
           return denied();
         if (lease.origin === "assistant" || lease.origin === "choice") {
-          if (!lease.assistantTurn || parent.principal_type !== "user") return denied();
+          // Beside an account the turn is still the one of the person who signed in.
+          const person =
+            parent.principal_type === "user" ? parent.sub : parent.credential_kind === "session" ? parent.delegated_user_id : undefined;
+          if (!lease.assistantTurn || !person) return denied();
           if (
-            !(await deadline.wait(() =>
-              authorizeTurn(lease.assistantTurn!, parent.sub, `${input.data.targetApp}.${input.data.capabilityId}`),
-            ))
+            !(await deadline.wait(() => authorizeTurn(lease.assistantTurn!, person, `${input.data.targetApp}.${input.data.capabilityId}`)))
           )
             return denied();
         }

@@ -10,7 +10,13 @@ export {
   CLOUD_SESSION_TOKEN_TYPE,
 } from "./constants";
 export { type ResolvedInvocationAuthority, resolveInvocationAuthority } from "./invocation-actor";
-export { authorityFromParentInvocation, invocationAuthorityFromRequest, matchesInvocationSubject } from "./invocation-authority";
+export {
+  authorityFromParentInvocation,
+  delegateSessionToAccount,
+  invocationAuthorityFromRequest,
+  matchesInvocationSubject,
+  withSignInLimit,
+} from "./invocation-authority";
 export { capabilityInvocationOperation, searchInvocationOperation, widgetInvocationOperation } from "./invocation-operations";
 export {
   type CloudInvocationClaims,

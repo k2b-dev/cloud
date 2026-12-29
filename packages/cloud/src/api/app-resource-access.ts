@@ -7,6 +7,7 @@ import { type AuthContext, auth, oauthScopeByOperation, type RequestAuthority } 
 import { rateLimit } from "../server/middleware/rate-limit";
 import { AppAccessUnavailableError, canUseApp } from "../services/app-access";
 import { resolveInvocationAuthority } from "../services/identity/invocation-actor";
+import { INVOCATION_FORMS, INVOCATION_FORMS_HEADER } from "../services/identity/invocation-forms";
 import { isInvocationJwtCandidate, verifyAppAccessProbe } from "../services/identity/invocation-token";
 
 /** Framework-only endpoint, mounted before the app gate to avoid recursive entry checks. */
@@ -21,6 +22,7 @@ export const createResourceAppAccessRoutes = (app: Pick<AppMeta, "id" | "access"
   if (app.access?.kind === "resources")
     router.post("/check", auth.readOnly, async (c) => {
       c.header("Cache-Control", "private, no-store");
+      c.header(INVOCATION_FORMS_HEADER, INVOCATION_FORMS);
       const token = c.req.header("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
       if (!token || !isInvocationJwtCandidate(token)) return c.body(null, 401);
       const claims = await verifyAppAccessProbe(token, app.id);

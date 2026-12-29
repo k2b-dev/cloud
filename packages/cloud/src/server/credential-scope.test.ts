@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { buildProjectedUser } from "../services/session/user";
 import { actorCredentialScopeCeiling, credentialScopeCeiling, hasCredentialScope } from "./credential-scope";
-import type { RequestActor, RequestAuthority } from "./middleware/auth";
+import type { RequestActor, RequestAuthority, SignInLimit } from "./middleware/auth";
 
 const user = buildProjectedUser({ id: "11111111-1111-4111-8111-111111111111", uid: "scope", provider: "local", profile: "user" });
 const actor: RequestActor = {
@@ -95,4 +95,45 @@ test("a key without scopes has no limit of its own; code that compares names sti
   // Only an API key can be without scopes; every other sign-in without them opens nothing.
   for (const kind of ["oauth", "mandate", "session"] as const)
     expect(credentialScopeCeiling({ credentialKind: kind, scopes: null }, "demo")).toBe("none");
+});
+
+/** What an order may do that came from a sign-in with this limit, for a person and for an account of the person. */
+const underMandate = (signInLimit?: SignInLimit): RequestAuthority[] => {
+  const delegation = { kind: "invocation", callingAppId: "core", credentialKind: "mandate", invocationId: "limit" } as const;
+  const beside = { delegation: { ...delegation, ...(signInLimit ? { signInLimit } : {}) } };
+  const rest = { accessSubject: { type: "user", userId: user.id }, credentialKind: "invocation", scopes: [] } as const;
+  return [
+    { ...rest, scopes: [], actor: { kind: "user", user, ...beside } },
+    { ...rest, scopes: [], actor: { ...actor, scopes: ["read", "write"], ...beside } },
+  ];
+};
+
+test("the limit of the sign-in under a mandate counts exactly like this sign-in itself", () => {
+  for (const kind of ["api_key", "oauth"] as const)
+    for (const scopes of [[], ["read"], ["write"], ["admin"], ["read", "write"], ["demo:read"], ["demo:write"], ["other:write"]]) {
+      const signIn: RequestAuthority = {
+        actor: { ...actor, scopes },
+        accessSubject: { type: "user", userId: user.id },
+        credentialKind: kind,
+        scopes,
+      };
+      for (const authority of underMandate({ kind, scopes }))
+        for (const level of ["read", "write", "admin"] as const)
+          expect(hasCredentialScope(authority, "demo", level, "admin"), `${kind} ${scopes} ${level}`).toBe(
+            hasCredentialScope(signIn, "demo", level, "admin"),
+          );
+    }
+});
+
+test("of the limit and the own scopes of a call the narrower one is the ceiling, and no limit changes nothing", () => {
+  const ceilings = (limit?: SignInLimit) => underMandate(limit).map((authority) => actorCredentialScopeCeiling(authority, "demo"));
+  expect(ceilings()).toEqual(["admin", "write"]);
+  expect(ceilings({ kind: "api_key", scopes: ["admin"] })).toEqual(["admin", "write"]);
+  expect(ceilings({ kind: "api_key", scopes: ["write"] })).toEqual(["write", "write"]);
+  for (const kind of ["api_key", "oauth"] as const) {
+    expect(ceilings({ kind, scopes: ["read"] })).toEqual(["read", "read"]);
+    expect(ceilings({ kind, scopes: [] })).toEqual(["none", "none"]);
+  }
+  expect(ceilings({ kind: "api_key", scopes: ["demo:read"] })).toEqual(["read", "read"]);
+  expect(ceilings({ kind: "api_key", scopes: ["other:admin"] })).toEqual(["none", "none"]);
 });

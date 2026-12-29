@@ -29,6 +29,7 @@ export type {
   RequestAuthority,
   RequestCredentialKind,
   ServiceAccountRequestActor,
+  SignInLimit,
   UserRequestActor,
 } from "./middleware";
 export {
