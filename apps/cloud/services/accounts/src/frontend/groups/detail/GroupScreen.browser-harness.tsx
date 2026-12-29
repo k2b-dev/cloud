@@ -1,4 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
+import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import GroupsScreen from "../GroupsScreen";
 import NewGroupDialog from "../NewGroupDialog";
@@ -8,7 +9,8 @@ import { groupList } from "./group-screens.fixture";
 
 /**
  * A group's page for a browser test: `<html data-state>` carries the language and the props the server would pass, or
- * the dialog for a new group alone; when the dialog closes, `<body data-closed>` says how.
+ * the dialog for a new group alone; when the dialog closes, it leaves the page, as on the group list, and
+ * `<body data-closed>` says how.
  */
 type State =
   | { screen: "group"; locale: string; props: GroupScreenProps }
@@ -20,6 +22,22 @@ document.documentElement.dataset.renderStart = String(performance.now());
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const state = JSON.parse(document.documentElement.dataset.state ?? "{}") as State;
+const NewGroup = (props: { freeIpaEnabled: boolean; linuxEnabled: boolean }) => {
+  const [open, setOpen] = createSignal(true);
+  return (
+    <Show when={open()}>
+      <NewGroupDialog
+        open
+        freeIpaEnabled={props.freeIpaEnabled}
+        linuxEnabled={props.linuxEnabled}
+        close={(result) => {
+          setOpen(false);
+          document.body.dataset.closed = result ? "created" : "cancelled";
+        }}
+      />
+    </Show>
+  );
+};
 render(
   () => (
     <LocaleProvider locale={state.locale}>
@@ -40,14 +58,7 @@ render(
           ignored={null}
         />
       ) : (
-        <NewGroupDialog
-          open
-          freeIpaEnabled={state.freeIpaEnabled}
-          linuxEnabled={state.linuxEnabled}
-          close={(result) => {
-            document.body.dataset.closed = result ? "created" : "cancelled";
-          }}
-        />
+        <NewGroup freeIpaEnabled={state.freeIpaEnabled} linuxEnabled={state.linuxEnabled} />
       )}
     </LocaleProvider>
   ),

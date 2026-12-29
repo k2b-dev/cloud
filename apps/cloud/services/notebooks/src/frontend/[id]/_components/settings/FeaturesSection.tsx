@@ -1,54 +1,33 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { useLocale, watchAppHostWidth } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
 import { Check, createDraft, Section, Select, Setting, type Settings } from "@k2b/ui/v2";
-import { createSignal, onCleanup } from "solid-js";
-import { isServer } from "solid-js/web";
+import { onCleanup } from "solid-js";
 import { apiClient } from "@/api/client";
 import { defaultView, type PresentationMode } from "@/lib/presentation-mode";
 import { TAB_KEY_PREFERENCE_EVENT } from "../detail/events";
-import { changeFullWidth } from "../full-width";
 import type { Notebook } from "../sidebar/types";
 import { notebookSettingsMessages } from "./messages";
-import { readFullWidth, readTabMovesFocus, setTabMovesFocus } from "./NotebookSettingsStore";
+import { readTabMovesFocus, setTabMovesFocus } from "./NotebookSettingsStore";
 import { readErrorMessage } from "./utils";
 
-/**
- * Personal preferences stored in this browser; an open note applies them without a reload. `host` returns an element
- * inside the app: the dialog mounts outside the app's host, so CSS here cannot query it. Below a 64 rem host "Full width"
- * changes nothing yet (app.css): the option stays, as the View menu's entry and the command do, and says when it applies.
- */
-function PersonalViewSection(props: { settings: Settings; host: () => Element }) {
+/** Personal preferences stored in this browser; an open note applies them without a reload. */
+function PersonalViewSection(props: { settings: Settings }) {
   const locale = useLocale();
   const t = () => notebookSettingsMessages.resolve([locale()]).t;
-  const draft = createDraft({ width: readFullWidth(), tab: readTabMovesFocus() });
-  const [wide, setWide] = createSignal(false);
-  // Measures before the first render, so the dialog opens in its final layout.
-  if (!isServer) onCleanup(watchAppHostWidth(props.host(), 64, setWide));
-  const describe = (key: "width" | "tab", label: string) =>
-    draft.changed(key)
-      ? [label + " · " + (draft.stored()[key] ? t().enabled : t().disabled) + " → " + (draft.value()[key] ? t().enabled : t().disabled)]
-      : [];
+  const draft = createDraft({ tab: readTabMovesFocus() });
+  const word = (on: boolean) => (on ? t().enabled : t().disabled);
   props.settings.add({
-    changes: () => [...describe("width", t().fullWidth), ...describe("tab", t().tabMovesFocus)],
+    changes: () => (draft.dirty() ? [`${t().tabMovesFocus} · ${word(draft.stored().tab)} → ${word(draft.value().tab)}`] : []),
     discard: draft.discard,
     save: async () => {
       const sent = draft.value();
-      if (draft.changed("width")) changeFullWidth(sent.width);
-      if (draft.changed("tab")) {
-        setTabMovesFocus(sent.tab);
-        window.dispatchEvent(new Event(TAB_KEY_PREFERENCE_EVENT));
-      }
+      setTabMovesFocus(sent.tab);
+      window.dispatchEvent(new Event(TAB_KEY_PREFERENCE_EVENT));
       draft.saved(sent);
     },
   });
   return (
     <Section title={t().onlyForYou} summary={t().yourViewDescription}>
-      <Check
-        label={t().fullWidth}
-        description={wide() ? t().fullWidthDescription : t().fullWidthNarrowDescription}
-        checked={draft.value().width}
-        onChange={(value) => draft.set("width", value)}
-      />
       <Check
         label={t().tabMovesFocus}
         description={t().tabMovesFocusDescription}
@@ -122,7 +101,6 @@ export function FeaturesSection(props: {
   notebook: Notebook;
   isAdmin: boolean;
   onNotebookChange: (notebook: Notebook) => void;
-  host: () => Element;
 }) {
   return (
     <>
@@ -132,7 +110,7 @@ export function FeaturesSection(props: {
         isAdmin={props.isAdmin}
         onNotebookChange={props.onNotebookChange}
       />
-      <PersonalViewSection settings={props.settings} host={props.host} />
+      <PersonalViewSection settings={props.settings} />
     </>
   );
 }

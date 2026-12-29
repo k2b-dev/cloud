@@ -5,7 +5,7 @@ import { type EditorMessages, useMessages } from "./messages";
 import { type EditorArea, useModel } from "./model";
 
 type Shortcut = { label: string; keys: string[] | string };
-const keys = (t: EditorMessages, area: EditorArea, closes: boolean): Shortcut[] => {
+const keys = (t: EditorMessages, area: EditorArea, saves: boolean, closes: boolean): Shortcut[] => {
   const own: Record<EditorArea, Shortcut[]> = {
     crop: [{ label: t.keysRotate, keys: ["r", "shift+r"] }],
     adjust: [
@@ -24,7 +24,7 @@ const keys = (t: EditorMessages, area: EditorArea, closes: boolean): Shortcut[] 
   return [
     ...own[area],
     { label: t.keysAreas, keys: ["1", "2", "3", "4"] },
-    { label: t.keysSave, keys: ["mod+s"] },
+    { label: saves ? t.save : t.exportFile, keys: ["mod+s"] },
     ...(closes ? [{ label: t.close, keys: ["escape"] }] : []),
     { label: t.undo, keys: ["mod+z"] },
     { label: t.redo, keys: ["mod+shift+z"] },
@@ -112,7 +112,7 @@ export const ViewBar = () => {
           content={
             <div class="luma-shortcuts">
               <Facts
-                items={keys(t(), model.area(), model.close !== undefined).map(({ label, keys }) => ({
+                items={keys(t(), model.area(), model.canSave(), model.close !== undefined).map(({ label, keys }) => ({
                   label,
                   value:
                     typeof keys === "string" ? (

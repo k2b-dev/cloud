@@ -23,9 +23,11 @@ describe("The gate between two questions in the same place", () => {
   });
   const mount = () => {
     const [question, setQuestion] = createSignal("first");
+    const [busy, setBusy] = createSignal(false);
+    let refused = 0;
     let gate: ReturnType<typeof createQuestionGate> | undefined;
     dispose = render(() => {
-      gate = createQuestionGate(question);
+      gate = createQuestionGate(question, { busy, refused: () => (refused += 1) });
       return null;
     }, dom.root);
     const fire = (type: string) => window.dispatchEvent(new window.Event(type));
@@ -41,7 +43,12 @@ describe("The gate between two questions in the same place", () => {
     };
     jest.advanceTimersByTime(600);
     expect(press()).toBe(true);
-    return { ready: () => gate!.ready(), next: (name = "second") => setQuestion(name), fire, key, click, press };
+    /** Whether a mouse event on the button may move the focus there, and how many clicks were refused so far. */
+    const mouse = (type: string, detail = 1) => ({
+      focus: button.dispatchEvent(new window.MouseEvent(type, { detail, bubbles: true, cancelable: true })),
+      refused,
+    });
+    return { ready: () => gate!.ready(), next: (name = "second") => setQuestion(name), setBusy, fire, key, click, press, mouse };
   };
 
   test("a new question is not ready from its first moment on, and is after 600 ms", () => {
@@ -121,5 +128,31 @@ describe("The gate between two questions in the same place", () => {
     expect(press()).toBe(true);
     // a click of assistive technology comes without a pointer
     expect(click()).toBe(true);
+  });
+
+  test("a press that does not count takes no focus and its click is refused, in the pause, while busy and when it began before", () => {
+    const { ready, next, setBusy, fire, press, mouse } = mount();
+    fire("pointerdown");
+    expect(mouse("mousedown")).toEqual({ focus: true, refused: 0 });
+    expect(mouse("click")).toEqual({ focus: true, refused: 0 });
+    next();
+    fire("pointerdown");
+    expect(mouse("mousedown")).toEqual({ focus: false, refused: 0 });
+    expect(mouse("click").refused).toBe(1);
+    // the finger is still down when the question is ready: the press began before
+    jest.advanceTimersByTime(600);
+    expect(mouse("mousedown").focus).toBe(false);
+    expect(mouse("click").refused).toBe(2);
+    setBusy(true);
+    expect(ready()).toBe(false);
+    fire("pointerdown");
+    expect(mouse("mousedown").focus).toBe(false);
+    // a key, too
+    expect(mouse("click", 0).refused).toBe(3);
+    setBusy(false);
+    expect(ready()).toBe(true);
+    expect(mouse("click").refused).toBe(4);
+    expect(press()).toBe(true);
+    expect(mouse("mousedown")).toEqual({ focus: true, refused: 4 });
   });
 });

@@ -233,26 +233,41 @@ export const listStateField = StateField.define<ListState>({
   },
 });
 
+const taskBox = (event: Event): HTMLElement | null => {
+  const box = event.target instanceof Element ? event.target.closest<HTMLElement>(".custom-list-task-marker") : null;
+  return box?.getAttribute("type") === "checkbox" ? box : null;
+};
+
+const toggleTask = (view: EditorView, box: HTMLElement) => {
+  if (view.state.readOnly) return;
+  const line = view.state.doc.lineAt(view.posAtDOM(box));
+  const structure = view.state.field(listStateField).structure;
+  const item = structure.items[listItemAtLine(structure, line.number)];
+  if (!item || item.taskFrom === null || item.taskTo === null) return;
+  const focused = view.dom.ownerDocument.activeElement === box;
+  view.dispatch({ changes: { from: item.taskFrom, to: item.taskTo, insert: item.checked ? "[ ]" : "[x]" } });
+  if (!focused || box.isConnected) return;
+  // The line is drawn anew with another box, and the next key is for the same task.
+  const { node } = view.domAtPos(line.from);
+  const row = (node instanceof Element ? node : node.parentElement)?.closest(".cm-line");
+  row?.querySelector<HTMLElement>(".custom-list-task-marker")?.focus({ preventScroll: true });
+};
+
 const taskPress = ViewPlugin.define(() => ({}), {
   eventHandlers: {
     mousedown(event, view) {
-      if (!(event.target instanceof Element)) return;
-      const checkbox = event.target.closest(".custom-list-task-marker");
-      if (!checkbox || checkbox.getAttribute("type") !== "checkbox") return;
-      if (view.state.readOnly) return true;
-      const line = view.state.doc.lineAt(view.posAtDOM(checkbox));
-      const structure = view.state.field(listStateField).structure;
-      const item = structure.items[listItemAtLine(structure, line.number)];
-      if (item && item.taskFrom !== null && item.taskTo !== null) {
-        view.dispatch({ changes: { from: item.taskFrom, to: item.taskTo, insert: item.checked ? "[ ]" : "[x]" } });
-      }
+      const box = taskBox(event);
+      if (!box) return;
+      toggleTask(view, box);
       return true;
     },
     // Cancelling mousedown does not stop the box's own toggle on click. The box shows what the note says and nothing else.
-    click(event) {
-      if (!(event.target instanceof Element)) return;
-      if (!event.target.closest(".custom-list-task-marker")) return;
+    click(event, view) {
+      if (!(event.target instanceof Element) || !event.target.closest(".custom-list-task-marker")) return;
       event.preventDefault();
+      // The space key and code click without a pointer. A pointer has done it as it went down.
+      const box = event.detail === 0 ? taskBox(event) : null;
+      if (box) toggleTask(view, box);
       return true;
     },
   },
