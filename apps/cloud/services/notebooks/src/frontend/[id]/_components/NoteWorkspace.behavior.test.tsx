@@ -34,6 +34,7 @@ const noteView = (
         ? `<div class="nb-title-meta"><span>${editor.lastChange.by.displayName} · last changed Nov 20, 13:00</span></div>`
         : "",
     ],
+    lines: 1,
     lastNumber: "9",
   },
   editor: {

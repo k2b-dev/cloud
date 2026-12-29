@@ -36,6 +36,8 @@ export type EarlyPos = {
   pos: number;
   cell: boolean;
   apart?: boolean;
+  /** The drawn block that it stands beside. */
+  block?: { from: number; to: number };
   gone?: boolean;
   selected?: { from: number; to: number; text: string };
 };

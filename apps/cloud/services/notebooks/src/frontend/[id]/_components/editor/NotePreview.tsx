@@ -65,6 +65,7 @@ export default function NotePreview(props: Props) {
       ref={view}
       id={NOTE_PREVIEW_ID}
       data-note={props.noteId}
+      data-lines={props.view.lines}
       data-mode={props.mode}
       data-label={t().editorSurface}
       data-readonly={props.readOnly ? "" : undefined}

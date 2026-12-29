@@ -474,7 +474,8 @@ editor. A presentation choice never changes access.
 
 A person who may write in a note can click into its text and type as soon as
 the note shows, also before the editor has loaded. The text appears at the
-clicked place once the editor is ready.
+clicked place once the editor is ready. If someone else changed that line in the
+meantime, it appears in a paragraph of its own.
 
 In Edit, use Alt + Up or Down to move a paragraph, list item or section.
 Use Control + Shift + D (Command + Shift + D on a Mac) to duplicate it. A heading

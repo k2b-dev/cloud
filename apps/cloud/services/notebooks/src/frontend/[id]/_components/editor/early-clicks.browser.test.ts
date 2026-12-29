@@ -15,6 +15,7 @@ import {
   WRITABLE,
 } from "./early-typing.fixture";
 import { collectErrors, serverState, settle, snapshot, startNoteServer } from "./note-preview.browser-fixture";
+import { chance, EVERYTHING, fenced, secondPerson, wrongPlace } from "./second-person.fixture";
 
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startNoteServer>>;
@@ -364,14 +365,20 @@ const HELD: Held[] = [
       saved: HELD_NOTE.replace(line, one + other),
       expected: HELD_NOTE.replace(line, `${one}Hallo${other}`),
     });
-    const all = [goes("and nothing changes", before, after), goes("and there is more above", above + before, after)];
-    if (empty) return all;
     // The click does not count then, and the letters go nowhere.
+    const ends = (what: string, now: string): Held => {
+      const saved = HELD_NOTE.replace(line, now);
+      return { what: `${kind}, ${what}`, spot, saved, expected: saved };
+    };
+    const all = [goes("and nothing changes", before, after)];
+    // One empty line is like the other.
+    if (empty) return [...all, ends("and there is more above", above + line)];
     const gone = HELD_NOTE.replace(/^[-|]/.test(line) ? `\n${line}` : `${line}\n\n`, "");
     return [
       ...all,
-      goes("and there is more before the place", before.replace("gute", "ganz gute"), after),
-      goes("and there is more behind the place", before, after.replace("hier", "hier mehr")),
+      goes("and there is more above", above + before, after),
+      ends("and there is more before the place", before.replace("gute", "ganz gute") + after),
+      ends("and there is more behind the place", before + after.replace("hier", "hier mehr")),
       { what: `${kind}, and it is gone`, spot, saved: gone, expected: gone },
     ];
   }),
@@ -394,7 +401,7 @@ const HELD: Held[] = [
     spot: near("Unten gute ", "neue"),
     drag: near("neue ", "Plan"),
     saved: HELD_NOTE.replace("Unten gute", "Unten ganz gute"),
-    expected: HELD_NOTE.replace("Unten gute neue ", "Unten ganz gute Hallo"),
+    expected: HELD_NOTE.replace("Unten gute", "Unten ganz gute"),
   },
 ];
 /** When the button comes up: after the editor is ready, or in one of the two moments before. */
@@ -404,10 +411,10 @@ const focused = (page: Page) => page.evaluate(() => document.activeElement?.tagN
 /** Presses, lets another person's change arrive and looks at the page then. `letters` are typed before the editor is ready. */
 const during = async <T>(
   { spot, saved, drag }: Pick<Held, "spot" | "saved" | "drag">,
-  { width = 1440, release = RELEASES[0] as Release, letters = "", gone = false },
+  { width = 1440, height = 1200, release = RELEASES[0] as Release, letters = "", gone = false },
   look: (page: Page) => Promise<T>,
 ) => {
-  const page = await browser.newPage({ viewport: { width, height: 1200 } });
+  const page = await browser.newPage({ viewport: { width, height } });
   try {
     await page.routeWebSocket(/\/ws/, () => {});
     const document = { generation: "0", mode: "current", historyIncomplete: false, locked: false };
@@ -506,6 +513,194 @@ for (const [kind, head, before, after] of [
     }
   }, 90_000);
 
+/** The button still down, and the two moments before the editor is ready, there also with letters typed at once. */
+const EVERY_MOMENT = [...RELEASES.map((release) => ({ release, letters: "" })), ...MOMENTS.map((release) => ({ release, letters: "QQ" }))];
+const [JANUARY, MAY] = ["Miete Halle Januar 2026", "Miete Halle Mai 2026"];
+const rows = (...lines: string[]) => ["| Posten | Betrag |", "| --- | --- |", ...lines].join("\n");
+const ALIGNED = "| Posten                  | Betrag |\n| ----------------------- | ------ |";
+/**
+ * What another person makes of the lines, and the lines with the letters. If the pressed line does not count, they stand
+ * below everything, or where `apart` says.
+ */
+const NEIGHBOURS: [what: string, given: string, saved: string, typed?: string | { apart: string }][] = [
+  [
+    "a row is deleted, and the columns are lined up anew",
+    `${ALIGNED}\n| ${JANUARY} | 800    |\n| ${MAY}    | 800    |`,
+    rows(`| ${MAY} | 800    |`),
+  ],
+  ["a row is deleted, and the next one gets another amount", rows(`| ${JANUARY} | 800 |`, `| ${MAY} | 800 |`), rows(`| ${MAY} | 820 |`)],
+  [
+    "two rows change places, and a longer one comes",
+    rows(`| ${JANUARY} | 800 |`, `| ${MAY} | 800 |`),
+    rows(`| ${MAY}    | 800 |`, `| ${JANUARY} | 800 |`, "| Reinigung der grossen Halle | 90 |"),
+    rows(`| ${MAY}    | 800 |`, "| Miete Halle Januar QQ2026 | 800 |", "| Reinigung der grossen Halle | 90 |"),
+  ],
+  ["a task is deleted, and the next one ticked", `- [ ] ${JANUARY}\n- [ ] ${MAY}`, `- [x] ${MAY}`],
+  ["the task itself is ticked", `- [ ] ${JANUARY}\n- [ ] ${MAY}`, `- [x] ${JANUARY}\n- [ ] ${MAY}`],
+  [
+    "a neighbour is ticked",
+    `- [ ] ${JANUARY}\n- [ ] ${MAY}`,
+    `- [ ] ${JANUARY}\n- [x] ${MAY}`,
+    `- [ ] Miete Halle Januar QQ2026\n- [x] ${MAY}`,
+  ],
+  ["a list entry is deleted, and the next one written on", `- ${JANUARY}\n- ${MAY}`, `- ${MAY} bezahlt`],
+  ["a list entry goes one step further in", `- ${MAY}\n- ${JANUARY}`, `- ${MAY}\n    - ${JANUARY}`],
+  ["a line is deleted, and the next one written on", `${JANUARY}\n\n${MAY}`, `${MAY} bezahlt`],
+  [
+    "a line is there twice",
+    `${JANUARY}\n\n${MAY}`,
+    `${JANUARY}\n\n${JANUARY}\n\n${MAY}`,
+    { apart: `${JANUARY}\n\nQQ\n\n${JANUARY}\n\n${MAY}` },
+  ],
+  ["a line only moves", `${JANUARY}\n\n${MAY}`, `${MAY}\n\n${JANUARY}`, `${MAY}\n\nMiete Halle Januar QQ2026`],
+];
+test("letters never go into a line that somebody changed beside the pressed one", async () => {
+  // The page of each case reads its own note.
+  for (const [what, before, after, typed] of NEIGHBOURS) {
+    serverState.given = note(before);
+    const saved = note(after);
+    await each(EVERY_MOMENT, ({ release, letters }) =>
+      during({ spot: near("Miete Halle Januar ", "2026"), saved }, { release, letters }, async (page) => {
+        const where = `${what}: ${release}${letters && ", with letters"}`;
+        const counts = typeof typed === "string";
+        if (!counts && !letters) return nowhere(page, saved, where);
+        if (!letters) await page.keyboard.type("QQ");
+        await settle(page);
+        expect(await noteText(page), where).toBe(typed ? note(counts ? typed : typed.apart) : note(after, "QQ"));
+        // One step takes back the paragraph, too, and nothing of the other person.
+        await page.keyboard.press("ControlOrMeta+z");
+        await settle(page);
+        expect(await noteText(page), `${where}, after Undo`).toBe(saved);
+      }),
+    );
+  }
+}, 150_000);
+
+test("selected lines are replaced only while each of them says the same, in the same order", async () => {
+  const list = (...lines: string[]) => note(lines.map((line) => `- ${line}`).join("\n"));
+  serverState.given = list(JANUARY, MAY, "Strom");
+  const selected = { spot: near("Miete Halle ", "Januar"), drag: near("Miete Halle ", "Mai") };
+  const january = "Miete Halle QQJanuar 2026";
+  /** Without letters, a selection that does not count is gone, and nothing is written. */
+  const cases: [what: string, saved: string, typed: string, counts?: boolean][] = [
+    ["nothing changes", serverState.given, list("Miete Halle QQMai 2026", "Strom"), true],
+    [
+      "both move",
+      serverState.given.replace("- Miete", "Ganz neu.\n\n- Miete"),
+      list("Miete Halle QQMai 2026", "Strom").replace("- Miete", "Ganz neu.\n\n- Miete"),
+      true,
+    ],
+    ["the second one got a word", list(JANUARY, `${MAY} bezahlt`, "Strom"), list(january, `${MAY} bezahlt`, "Strom")],
+    ["there is a new one between them", list(JANUARY, "Neu", MAY, "Strom"), list(january, "Neu", MAY, "Strom")],
+    ["they change places", list(MAY, JANUARY, "Strom"), list(MAY, january, "Strom")],
+    ["the second one is gone", list(JANUARY, "Strom"), list(january, "Strom")],
+  ];
+  const all = cases.flatMap(([what, saved, typed, counts]) => EVERY_MOMENT.map((moment) => ({ what, saved, typed, counts, ...moment })));
+  await each(all, ({ what, saved, typed, counts, release, letters }) =>
+    during({ ...selected, saved }, { release, letters }, async (page) => {
+      const where = `${what}: ${release}${letters && ", with letters"}`;
+      if (!counts && !letters) return nowhere(page, saved, where);
+      if (!letters) await page.keyboard.type("QQ");
+      await settle(page);
+      expect(await noteText(page), where).toBe(typed);
+      await page.keyboard.press("ControlOrMeta+z");
+      await settle(page);
+      expect(await noteText(page), `${where}, after Undo`).toBe(saved);
+    }),
+  );
+}, 150_000);
+
+test("in a long note a line counts beside an equal one while the part that the first view shows is the same", async () => {
+  const twice = "Gleiche Zeile.\n\nGleiche Zeile.";
+  const long = Array.from({ length: 1200 }, (_, index) => `Absatz ${index + 1}`).join("\n");
+  serverState.given = note(twice, long);
+  const saved = `${serverState.given} Mehr.`;
+  await each(EVERY_MOMENT, ({ release, letters }) =>
+    during({ spot: near("Gleiche ", "Zeile"), saved }, { release, letters }, async (page) => {
+      if (!letters) await page.keyboard.type("QQ");
+      await settle(page);
+      expect(await noteText(page), `${release}${letters && ", with letters"}`).toBe(saved.replace("Gleiche Zeile", "Gleiche QQZeile"));
+    }),
+  );
+}, 60_000);
+
+/** Where a letter of a line of the note stands on the page. The early view and the editor draw the same rows. */
+const spotOf = (line: number, offset: number): Spot => {
+  const text = EVERYTHING[line]!;
+  const word = [...text.matchAll(/[\p{L}\p{N}]+/gu)].find(({ index, 0: { length } }) => index <= offset && offset < index + length);
+  const again = word ? text.slice(0, word.index).split(word[0]).length - 1 : 0;
+  return async (page) => {
+    const spot = await page.evaluate(
+      ({ lines, line, word, again, offset }) => {
+        const early = document.querySelector("#notebook-note-preview .notebook-note-preview__rows");
+        const drawn = early
+          ? [...early.querySelectorAll("[data-line]")]
+          : [...document.querySelectorAll(".cm-content > *")].filter((row) => !row.matches(".nb-title-meta"));
+        // A table is one row of the page, and so is a block between signs.
+        const starts: number[] = [];
+        let open = false;
+        for (const [index, text] of lines.entries()) {
+          const sign = /^(:::.*|\$\$)$/.test(text);
+          if (!open && !(text.startsWith("|") && lines[index - 1]?.startsWith("|"))) starts.push(index);
+          if (sign) open = !open;
+        }
+        const at = starts.findLastIndex((start) => start <= line);
+        let row: Element = drawn[at]!;
+        if (lines[line]!.startsWith("|")) row = row.querySelectorAll("tr")[Math.max(0, line - starts[at]! - 1)]!;
+        const box = row.getBoundingClientRect();
+        if (!word) return { x: box.left + 2, y: box.top + box.height / 2 };
+        const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(), left = again; node; node = walker.nextNode())
+          for (let from = node.textContent!.indexOf(word); from >= 0; from = node.textContent!.indexOf(word, from + 1)) {
+            if (left-- > 0) continue;
+            const range = document.createRange();
+            range.setStart(node, from + offset);
+            range.setEnd(node, from + offset + 1);
+            const letter = range.getBoundingClientRect();
+            return { x: letter.left + 1, y: letter.top + letter.height / 2 };
+          }
+        return null;
+      },
+      { lines: EVERYTHING, line, word: word?.[0], again, offset: offset - (word?.index ?? 0) },
+    );
+    if (!spot) throw new Error(`Line ${line} is not drawn: ${text}`);
+    return spot;
+  };
+};
+/** Raise it for a longer search. The rounds without a browser are in `early-typing.behavior.test.ts`. */
+const ROUNDS = 40;
+test(`letters stand in the pressed line or in a paragraph of their own, in ${ROUNDS} rounds of chance`, async () => {
+  serverState.given = EVERYTHING.join("\n");
+  const failed: object[] = [];
+  const kasten = EVERYTHING.indexOf("im kasten steht etwas.");
+  await each(
+    Array.from({ length: ROUNDS }, (_, index) => index + 1),
+    async (seed) => {
+      const random = chance(seed);
+      const inside = fenced(EVERYTHING);
+      const lines = EVERYTHING.flatMap((text, index) =>
+        index === kasten || (index && !inside[index] && !/^\| ---/.test(text)) ? [index] : [],
+      );
+      const line = lines[Math.floor(random() * lines.length)]!;
+      const letters = [...EVERYTHING[line]!.replace(/^(- \[.\]|\d+\.)/, (sign) => " ".repeat(sign.length)).matchAll(/[a-z0-9]/g)];
+      const offset = letters[Math.floor(random() * letters.length)]?.index ?? 0;
+      const { lines: saved, steps } = secondPerson(EVERYTHING, random);
+      const moment = EVERY_MOMENT[seed % EVERY_MOMENT.length]!;
+      const spot = spotOf(line, offset);
+      const now = await during({ spot, saved: saved.map(({ text }) => text).join("\n") }, { ...moment, height: 3000 }, async (page) => {
+        if (!moment.letters) await page.keyboard.type("QQ");
+        await settle(page);
+        return await noteText(page);
+      });
+      const wrong =
+        wrongPlace(EVERYTHING, saved, { line, offset, apart: line === kasten }, now) ??
+        (moment.letters && !now.includes("QQ") ? "the letters are lost" : null);
+      if (wrong) failed.push({ seed, moment, steps, line, text: EVERYTHING[line], offset, wrong, now });
+    },
+  );
+  expect(failed).toEqual([]);
+}, 150_000);
+
 test("nothing typed beside a table, beside a notice or in a column that is gone stands in a cell of somebody else", async () => {
   const table = "| Artikel | Lager | Ort |\n| --- | --- | --- |\n| Grosse Mutter hier | sieben | Halle |";
   const given = note(table, "Dazwischen.", NOTICE, "Danach.");
@@ -534,6 +729,10 @@ test("nothing typed beside a table, beside a notice or in a column that is gone 
       if (!letters) await page.keyboard.type("Hallo");
       await settle(page);
       expect(await noteText(page), what).toBe(expected);
+      // The first letter made the paragraph, too: one Undo takes back both.
+      await page.keyboard.press("ControlOrMeta+z");
+      await settle(page);
+      expect(await noteText(page), `${what}, after Undo`).toBe(saved);
     }),
   );
 }, 90_000);

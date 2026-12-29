@@ -279,7 +279,10 @@ budget: 5000
 :::
 
 Letzte Zeile.`;
-/** What the note says after a person did something in it before it took input, while another person saved `saved`. */
+/**
+ * What the note says after a person did something in it before it took input, while another person saved `saved`. One
+ * Undo then takes back all of it, and nothing else.
+ */
 const written = async (moment: (typeof MOMENTS)[number], act: (page: Page) => Promise<void>, saved?: string, given = WARE) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
   const errors = collectErrors(page);
@@ -296,8 +299,12 @@ const written = async (moment: (typeof MOMENTS)[number], act: (page: Page) => Pr
     await page.locator(WRITABLE).waitFor();
     await page.locator(FIELD).waitFor({ state: "detached" });
     await settle(page);
+    const now = await noteText(page);
+    await page.keyboard.press("ControlOrMeta+z");
+    await settle(page);
+    expect(await noteText(page)).toBe(saved ?? given);
     expect(errors).toEqual([]);
-    return await markdownOf(page);
+    return now;
   } finally {
     await page.close();
   }
@@ -398,7 +405,7 @@ const CASES: Case[] = [
       await page.mouse.dblclick(x + 5, y);
       await page.keyboard.type("NEU");
     },
-    () => swap("Montag", "NEUDienstag und Mittwoch"),
+    () => swap(MONDAY, "Eingang der Ware am Dienstag und Mittwoch.\n\nNEU\n\n"),
     () => swap("Montag", "Dienstag und Mittwoch"),
   ],
   ...(
@@ -469,6 +476,7 @@ const CASES: Case[] = [
       ["Shift and Home", "abc", ["Shift+Home"], "Z", "Z"],
       ["Control and Backspace", "abc", ["Control+Backspace"], "Z", "Z"],
       ["a blank at the end", "ab ", ["ArrowRight", "Backspace"], "c", "abc"],
+      ["a blank that stays at the end", "ab ", [], "", "ab "],
       ["blanks and arrow keys", "1. ä. ", ["Shift+ArrowLeft", "Backspace", "ArrowRight", "Backspace", "Backspace"], "Rest", "1. Rest"],
     ] as const
   ).map(
@@ -1163,11 +1171,11 @@ for (const [change, saved, expected] of [
     parityMarkdown
       .replace("Vorher ein Absatz", "Ein neuer Absatz.\n\nNoch einer.\n\nVorher ein Absatz")
       .replace("Nachher steht", "Danach und nachher steht"),
-    /^Danach und nachher steht immer der Text unter der Tabelle\.$/,
+    /^immer $/,
   ],
   ["the clicked line is gone", parityMarkdown.replace("Nachher steht der Text unter der Tabelle.\n\n", ""), /^immer $/],
 ] as const)
-  test(`letters keep their place when another person changed the note since: ${change}`, async () => {
+  test(`letters for a line that another person changed since get a paragraph of their own: ${change}`, async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
     try {
       const { takeOver, read } = await openHeld(page, "parity");

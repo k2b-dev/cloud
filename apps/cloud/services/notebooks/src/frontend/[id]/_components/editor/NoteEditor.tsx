@@ -1,6 +1,6 @@
 import { autocompletion } from "@codemirror/autocomplete";
 import { history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
-import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
+import { Annotation, ChangeSet, Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { createLiveDictationSource } from "@k2b/cloud/ai/browser";
 import { registerSearchNavigation } from "@k2b/cloud/browser/search";
@@ -751,11 +751,15 @@ function EditorInstance(
     if (!view || !undoManager || collabActive()) return;
     const edited = view.state.doc.toString();
     const text = ytext.toString();
-    if (text !== edited)
+    if (text !== edited) {
+      const insert = view.state.toText(text);
+      const changes = changesBetween(edited, text) ?? ChangeSet.of({ from: 0, to: edited.length, insert }, edited.length);
       view.dispatch({
-        changes: changesBetween(edited, text) ?? { from: 0, to: edited.length, insert: text },
+        changes,
+        selection: earlyTyping?.arrives(changes, insert),
         annotations: [firstEditsSettled.of(true), Transaction.addToHistory.of(false), Transaction.remote.of(true)],
       });
+    }
     view.dispatch({
       effects: collab.reconfigure([
         yCollab(ytext, null, { undoManager }),
@@ -875,14 +879,17 @@ function EditorInstance(
   addExtension(() => (!props.readOnly && !deviceReady() ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []));
   /** Read-only only until the note's document has opened: what needs writing keeps its place, so nothing moves then. */
   const settling = () => !props.readOnly && !deviceReady() && !syncEnded.ended();
+  // The first view stands until the editor is mounted. A note opened in the page has none.
+  const shownLines = document.getElementById(NOTE_PREVIEW_ID)?.dataset.lines;
   const earlyTyping = props.readOnly
     ? null
     : followEarlyTyping({
         noteId: props.noteId,
-        text: baseText,
+        linesShown: shownLines ? Number(shownLines) : Number.POSITIVE_INFINITY,
         port: () => scrollPort,
         settling: () => settling() && deviceOpenError() !== "access",
         writable: () => deviceReady() && !syncEnded.ended(),
+        groupUndo: () => provider?.groupUndo() ?? (() => {}),
       });
   const [typedLost, setTypedLost] = createSignal(false);
   createEffect(() => {
@@ -899,7 +906,7 @@ function EditorInstance(
         if (tr.docChanged) {
           const compared = tr.annotation(Transaction.remote) === true && !tr.annotation(ySyncAnnotation);
           earlyPresses?.moved(tr, compared);
-          earlyTyping?.moved(tr, compared);
+          if (!compared) earlyTyping?.moved(tr);
         }
     }),
   );

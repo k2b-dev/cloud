@@ -173,9 +173,11 @@ export const drawEarlyView = (input: Input): EarlyView => {
   };
   let size = 0;
   let rows = 0;
+  let end = 0;
   for (const row of renderStaticRows(state, part.length, "notebook-note-preview__line")) {
     size += row.html.length;
     if (size > LONGEST_HTML) break;
+    end = row.to;
     // Markdown's rows stay cells of one grid.
     if (rich && rows > 0 && rows % GROUP_ROWS === 0) add(`${rows > GROUP_ROWS ? "</div>" : ""}<div class="notebook-note-preview__later">`);
     rows++;
@@ -193,6 +195,7 @@ export const drawEarlyView = (input: Input): EarlyView => {
   if (rich && rows > GROUP_ROWS) add("</div>");
   return {
     parts,
+    lines: rows && state.doc.lineAt(end).number,
     lastNumber: "9".repeat(String(text.split("\n").length).length),
     check: tableCheck(text, input.locale),
   };

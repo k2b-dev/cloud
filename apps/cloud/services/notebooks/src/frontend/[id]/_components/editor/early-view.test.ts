@@ -208,8 +208,11 @@ test("a long note ends between two blocks, in both modes", () => {
     const drawn = html(long, { mode });
     expect(drawn).toContain("Paragraph 80<");
     expect(drawn).not.toContain("Paragraph 81<");
+    // The line of the last paragraph drawn.
+    expect(earlyViewOf(long, { mode }).lines).toBe(161);
   }
   expect(earlyViewOf(long, { mode: "source" }).lastNumber).toBe("9999");
+  expect(earlyViewOf("# Eins\n\nZwei\nDrei").lines).toBe(4);
   const wide = Array.from({ length: 40 }, () => "x".repeat(1000)).join("\n\n");
   expect(earlyText(wide).length).toBeLessThanOrEqual(17 * 1024);
 });

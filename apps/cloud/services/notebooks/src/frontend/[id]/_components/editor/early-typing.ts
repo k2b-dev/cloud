@@ -3,9 +3,13 @@
  * (`early-input.ts`) until the note's document has been read. The clicked places move along with every change of the
  * text. Then the final text of the hidden field goes in once, through the editor's own input. It never removes or joins
  * what somebody else wrote: where the place is not certain, it gets a paragraph of its own.
+ *
+ * The editor begins with the text of the first view. When the note's document says something else, `arrives` compares the
+ * two texts once, for everything that waits (`pressed-line.ts`). From then on the places move along with each change.
  */
+import { isolateHistory } from "@codemirror/commands";
 import { ensureSyntaxTree } from "@codemirror/language";
-import type { ChangeDesc, EditorSelection, EditorState, Text, Transaction } from "@codemirror/state";
+import type { ChangeDesc, EditorSelection, Text, Transaction } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { cellAt, tableAround, tablesOf } from "@k2b/editor";
 import { renameTableColumn } from "@k2b/editor/formula-references";
@@ -24,8 +28,8 @@ import {
   editorRow,
   endIn,
 } from "./early-input";
+import { followPressed } from "./pressed-line";
 import { drawnAt, keepReadingPosition } from "./reading-position";
-import { sameLine } from "./same-line";
 
 type Range = { from: number; to: number };
 
@@ -50,7 +54,7 @@ const inCell = ({ state }: EditorView, lineFrom: number, { row, column, text, of
  */
 const besideBlock = (view: EditorView, pos: number, front = false): EarlyPos => {
   const { from, to } = view.lineBlockAt(pos);
-  return { pos: front ? from : to, cell: false, apart: true };
+  return { pos: front ? from : to, cell: false, apart: true, block: { from, to } };
 };
 
 /** Where the editor puts the caret for a click at a point, beside the text as well. */
@@ -83,6 +87,13 @@ const selectedText = ({ state }: EditorView, ends: [EarlyPos, EarlyPos]): EarlyP
   };
   if (first.apart || last.apart || cellFrom(first) !== cellFrom(last)) return first;
   return { ...first, selected: { from: first.pos, to: last.pos, text: state.sliceDoc(first.pos, last.pos) } };
+};
+
+/** The text of the note that is selected on the page. */
+const selectionOf = (view: EditorView): EarlyPos | null => {
+  const { anchorNode, anchorOffset, focusNode, focusOffset, isCollapsed } = document.getSelection()!;
+  if (isCollapsed || !view.contentDOM.contains(anchorNode) || !view.contentDOM.contains(focusNode)) return null;
+  return selectedText(view, [posOf(view, anchorNode!, anchorOffset), posOf(view, focusNode!, focusOffset)]);
 };
 
 /** Where the editor puts the caret for a click made in the early view. The rows are the same in both. */
@@ -130,7 +141,8 @@ const endOfBlock = (view: EditorView, pos: number): number => {
     .filter(
       ({ from, to }) => doc.lineAt(from).from === from && doc.lineAt(to).to === to && !code.some((at) => at.from < to && at.to > from),
     );
-  let at = Math.max(pos, doc.line(1).to);
+  const line = doc.lineAt(pos);
+  let at = Math.max(pos === line.from ? pos : line.to, doc.line(1).to);
   for (;;) {
     // The parser takes a block between `:::` for paragraphs. It begins at the next line above that is not inside a block.
     let first = doc.lineAt(at);
@@ -164,6 +176,8 @@ const ownParagraph = (view: EditorView, pos: number) => {
     changes: { from: at, insert: above + below },
     selection: { anchor: at + above.length },
     userEvent: above ? BEHIND : "input",
+    // One step with the letters that follow.
+    annotations: isolateHistory.of("before"),
   });
 };
 
@@ -196,37 +210,16 @@ const deletes = (changes: ChangeDesc, doc: Text, pos: number) => {
   return gone;
 };
 
-/** Whether a line is still the clicked one, only written on. Two compared texts do not say so themselves. */
-const writtenOn = (before: Text, was: string, now: string) => {
-  if (!was.trim() || !now.trim()) return was.trim() === now.trim();
-  if ([...before.iterLines()].includes(now)) return false;
-  const words = was.match(/[\p{L}\p{N}]+/gu) ?? [];
-  const left = new Set(now.match(/[\p{L}\p{N}]+/gu));
-  return words.filter((word) => left.has(word)).length * 2 > words.length;
-};
-
-/** The column of a cell of a table: what its title says, and whether that tells it from the others. */
-const columnAt = (state: EditorState, pos: number) => {
-  const table = tableAround(state, pos);
-  const cell = table && cellAt(table, pos);
-  const titles = table && gridLine(table, 0)?.cells.map(({ text }) => text.trim());
-  if (!cell || !titles) return null;
-  const title = titles[cell.column];
-  return { title, count: titles.length, only: !!title && titles.filter((other) => other === title).length === 1 };
-};
-const sameColumn = (state: EditorState, pos: number, after: EditorState, now: number) => {
-  const [was, is] = [columnAt(state, pos), columnAt(after, now)];
-  return !!was && !!is && was.title === is.title && (was.count === is.count || (was.only && is.only));
-};
-
 export const followEarlyTyping = (options: {
   noteId: string;
-  /** The text that the early view shows. */
-  text: string;
+  /** How many lines of the note the first view shows. */
+  linesShown: number;
   port: () => HTMLElement | undefined;
   /** The note's document has not been read yet, and nothing speaks against writing in it. */
   settling: () => boolean;
   writable: () => boolean;
+  /** Makes one step of Undo of everything that happens until the returned function is called. */
+  groupUndo: () => () => void;
 }) => {
   let view: EditorView | undefined;
   /** What an input method is still composing already stands here, and changes with it. */
@@ -241,6 +234,10 @@ export const followEarlyTyping = (options: {
   let gap: number | null = null;
   /** The person's own selection, while the letters go elsewhere. */
   let kept: EditorSelection | null = null;
+  /** What was selected when the note's document came does not count any more. */
+  let unselected = false;
+  /** Ends the step of Undo that the first letters have begun. */
+  let endStep: (() => void) | null = null;
   const typing = () => {
     const typing = window.notebookEarlyInput?.typing;
     return typing?.note === options.noteId ? typing : null;
@@ -252,31 +249,27 @@ export const followEarlyTyping = (options: {
     const port = options.port();
     if (!port || !early) return;
     const { doc } = view.state;
-    const now = doc.toString();
     /** `find` runs while the row is drawn: the person may have scrolled on since. */
-    const at = (place: EarlyClick | EarlySelection["head"], find: (line: number) => EarlyPos | null): EarlyPos => {
-      const line = sameLine(options.text, now, place.line);
-      const lost = { pos: doc.line(Math.min(place.line, doc.lines)).to, cell: false, apart: true, gone: true };
-      if (line === null) return lost;
-      const act = () => find(line);
-      return (editorRow(view, { ...place, line }) ? act() : drawnAt(view, port, doc.line(line).from, act)) ?? lost;
+    const at = (place: EarlyClick | EarlySelection["head"], find: () => EarlyPos | null): EarlyPos => {
+      const line = doc.line(place.line);
+      return (
+        (editorRow(view, place) ? find() : drawnAt(view, port, line.from, find)) ?? { pos: line.to, cell: false, apart: true, gone: true }
+      );
     };
     for (const typed of early.places) {
       const { place } = typed;
       if ("pos" in place) continue;
       early.near = () => view.dom;
-      if ("click" in place) typed.place = at(place.click, (line) => clickedAt(view, { ...place.click, line }));
+      if ("click" in place) typed.place = at(place.click, () => clickedAt(view, place.click));
       else {
         const { anchor, head } = place.selection;
         const [one, other] = [anchor, head].map((end) =>
-          at(end, (line) => {
-            const found = endIn(editorRow(view, { ...end, line }), end);
+          at(end, () => {
+            const found = endIn(editorRow(view, end), end);
             return found && posOf(view, found.node, found.offset);
           }),
         );
         typed.place = selectedText(view, [one!, other!]);
-        // Somebody may have written into it already.
-        if (options.text !== now) typed.place.selected = undefined;
       }
     }
   };
@@ -377,6 +370,7 @@ export const followEarlyTyping = (options: {
     const last = places.at(-1)?.place;
     const nowhere = !value && !!last && "pos" in last && missed(view, last);
     if (nowhere) places.pop();
+    endStep ??= options.groupUndo();
     const top = port.scrollTop;
     const restore = keepReadingPosition(view, port);
     if (!ours) kept = view.state.selection;
@@ -429,6 +423,8 @@ export const followEarlyTyping = (options: {
         if (!seen) port.scrollTop = top;
       });
     }
+    queueMicrotask(endStep);
+    endStep = null;
     dropEarlyTyping(options.noteId);
   };
 
@@ -458,11 +454,11 @@ export const followEarlyTyping = (options: {
    * Where the last press went down while the editor took no input. It follows each change until the button is up: by then
    * something else can stand under the pointer, because the line shows its source or another person wrote above it.
    */
-  let down: { place: EarlyPos } | null = null;
+  let down: { place: EarlyPos; event: MouseEvent } | null = null;
   const onMouseDown = (event: MouseEvent) => {
     gap = null;
     const at = options.settling() ? pressed(event) : undefined;
-    down = at ? { place: placeOf(at, event) } : null;
+    down = at ? { place: placeOf(at, event), event } : null;
     if (!at || at.row?.classList.contains("cm-line")) return;
     // Any press ends the old selection. In a line the editor does that itself.
     const { main } = at.view.state.selection;
@@ -496,11 +492,9 @@ export const followEarlyTyping = (options: {
   const onKeyDown = (event: KeyboardEvent) => {
     const input = window.notebookEarlyInput;
     if (!view || !options.settling() || !input?.overwrites(event)) return;
-    const { anchorNode, anchorOffset, focusNode, focusOffset } = document.getSelection()!;
-    const { dom, contentDOM } = view;
-    if (!anchorNode || !focusNode || !contentDOM.contains(anchorNode) || !contentDOM.contains(focusNode)) return;
-    const ends: [EarlyPos, EarlyPos] = [posOf(view, anchorNode, anchorOffset), posOf(view, focusNode, focusOffset)];
-    input.write(options.noteId, selectedText(view, ends), event, () => dom);
+    const { dom } = view;
+    const place = selectionOf(view);
+    if (place) input.write(options.noteId, place, event, () => dom);
   };
   /** Beside a drawn block, the first letter in the finished editor makes the paragraph, too. The click changes nothing. */
   const onFirstLetter = ({ key, ctrlKey, metaKey }: KeyboardEvent) => {
@@ -528,49 +522,74 @@ export const followEarlyTyping = (options: {
     view = current;
     // The editor took the focus when it got ready, and the button is still down.
     if (down && options.writable() && missed(view, down.place)) leave(view);
+    if (unselected && options.writable()) {
+      unselected = false;
+      if (view.hasFocus) leave(view);
+    }
     resolve(view);
     told();
   };
 
+  /** The places that wait, also the one of a press whose button is still down. */
+  const waiting = () => [...(typing()?.places ?? []), ...(down ? [down] : [])].flatMap(({ place }) => ("pos" in place ? [place] : []));
+  /** Everything else that moves along with a change. */
+  const carry = (changes: ChangeDesc) => {
+    // What others write directly before or behind the composed text is not a part of it.
+    if (shown) {
+      const from = changes.mapPos(shown.from, 1);
+      shown = { from, to: Math.max(from, changes.mapPos(shown.to, -1)) };
+    }
+    if (title) title.at = changes.mapPos(title.at, -1);
+    if (caret !== null) caret = changes.mapPos(caret, -1);
+    if (gap !== null) gap = changes.mapPos(gap, -1);
+    kept = kept?.map(changes) ?? null;
+  };
+
   return {
-    /** The text changed: what waits stays at its place. `compared` as in `followEarlyPresses`. */
-    moved: (tr: Transaction, compared: boolean) => {
-      const { changes, newDoc: after } = tr;
+    /**
+     * The note's document says something else than the first view, and `changes` come next. Finds what waits in the new
+     * text and answers what is selected there.
+     */
+    arrives: (changes: ChangeDesc, after: Text): { anchor: number; head?: number } | undefined => {
+      if (!view) return;
+      // The editor would go on selecting from a place that it compares itself, so a press ends here, with the button down.
+      if (down && options.settling()) {
+        const { target, clientX, clientY, detail } = down.event;
+        target?.dispatchEvent(new MouseEvent("mouseup", { clientX, clientY, detail, bubbles: true }));
+        down = null;
+      }
+      const { main } = view.state.selection;
+      const { from, to } = main;
+      const chosen = !options.settling()
+        ? null
+        : (selectionOf(view) ??
+          (main.empty ? null : { pos: from, cell: false, selected: { from, to, text: view.state.sliceDoc(from, to) } }));
+      const follow = followPressed(view.state.doc, after, options.linesShown);
+      const near = ({ pos }: EarlyPos) => changes.mapPos(pos, -1);
+      for (const place of waiting()) {
+        const now = follow(place, near(place));
+        Object.assign(place, { apart: undefined, block: undefined, selected: undefined }, now);
+      }
+      carry(changes);
+      if (!chosen) return;
+      const { selected } = follow(chosen, near(chosen));
+      unselected = !selected;
+      return selected ? { anchor: selected.from, head: selected.to } : { anchor: 0 };
+    },
+    /** The text changed: what waits stays at its place. */
+    moved: (tr: Transaction) => {
+      const { changes } = tr;
       const before = tr.startState.doc;
       // Letters written at the same place before stand before these. A new paragraph behind a line leaves its end alone.
       const side = (place: EarlyPos) => (tr.isUserEvent("input") && (place.apart || !tr.isUserEvent(BEHIND)) ? 1 : -1);
-      const move = (pos: number, side: 1 | -1) => {
-        const line = before.lineAt(pos);
-        const same = compared ? sameLine(before.toString(), after.toString(), line.number) : null;
-        const now = same === null ? null : after.line(same);
-        if (now?.text === line.text) return { pos: pos + now.from - line.from, gone: false };
-        const moved = changes.mapPos(pos, side);
-        const gone = compared ? !now && !writtenOn(before, line.text, after.lineAt(moved).text) : deletes(changes, before, pos);
-        return { pos: moved, gone };
-      };
-      // Rows and columns that the person adds here keep the place.
-      const lostCell = ({ pos, cell }: EarlyPos, now: number) =>
-        cell && !tr.isUserEvent("input") && !sameColumn(tr.startState, pos, tr.state, now);
-      const places = typing()?.places.map(({ place }) => place) ?? [];
-      for (const place of down ? [...places, down.place] : places) {
-        if (!("pos" in place)) continue;
-        const { selected } = place;
-        const now = move(place.pos, selected ? -1 : side(place));
-        const gone = now.gone || lostCell(place, now.pos);
-        place.pos = now.pos;
-        if (gone) Object.assign(place, { apart: true, gone: true, cell: false, selected: undefined });
+      for (const place of waiting()) {
+        const { pos, selected } = place;
+        place.pos = changes.mapPos(pos, selected ? -1 : side(place));
+        if (deletes(changes, before, pos)) Object.assign(place, { apart: true, gone: true, cell: false, selected: undefined });
         // What comes to the edge of a selection is not selected.
-        else if (selected) Object.assign(selected, { from: move(selected.from, 1).pos, to: move(selected.to, -1).pos });
+        else if (selected) Object.assign(selected, { from: changes.mapPos(selected.from, 1), to: changes.mapPos(selected.to, -1) });
       }
-      // What others write directly before or behind the composed text is not a part of it.
-      if (shown) {
-        const from = changes.mapPos(shown.from, 1);
-        shown = { from, to: Math.max(from, changes.mapPos(shown.to, -1)) };
-      }
-      if (title) title.at = changes.mapPos(title.at, -1);
-      if (caret !== null) caret = changes.mapPos(caret, -1);
-      if (gap !== null) gap = changes.mapPos(gap, -1);
-      kept = kept?.map(changes) ?? null;
+      carry(changes);
     },
     replay,
     /** Nobody can write in the note any more: the field goes, and whether letters go with it. */
