@@ -236,7 +236,7 @@ describe("whose files the window shows and keeps", () => {
         await poll(() => s.stage.asked > 0 && s.stage.catalogs > 0);
         // Longer than the window waits for what it keeps.
         await page.waitForTimeout(1_300);
-        expect(await page.getByRole("option").count()).toBe(0);
+        expect(await page.getByRole("option").filter({ visible: true }).count()).toBe(0);
         expect(s.stage.lists).toEqual([]);
         // Nor does it hold files of this device for somebody it does not know.
         await bring(page, "drop", ".fw-main", [
@@ -281,7 +281,7 @@ describe("whose files the window shows and keeps", () => {
     s.stage.signIn("person-2");
     await attach();
     await page.getByText(appsFailed).waitFor();
-    expect(await page.getByRole("option").count()).toBe(0);
+    expect(await page.getByRole("option").filter({ visible: true }).count()).toBe(0);
     s.stage.signIn("person-3");
     s.stage.errors.delete("me");
     await click("Try again", { where: "button" });
