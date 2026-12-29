@@ -1,6 +1,7 @@
 import { createEffect, createRenderEffect, createSignal, Index, type JSX, on, onCleanup, onMount, untrack } from "solid-js";
 import { useLightboxMessages } from "./lightbox-frame-messages";
 import { type Opened, release, sheetOf } from "./lightbox-pdf-document";
+import { tipText } from "./tips";
 
 /** The most a small page takes, in the two columns of `.k2-lightbox-pages`. */
 const SMALL = { width: 124, height: 175 };
@@ -97,6 +98,7 @@ export function PdfPages(props: {
           <button
             type="button"
             aria-label={t().page({ number: index + 1, total: pages().length })}
+            data-k2-tip={tipText()}
             data-page={index}
             aria-current={props.current === index ? "page" : undefined}
             tabIndex={props.current === index ? 0 : -1}

@@ -44,6 +44,23 @@ describe("Files reports its current page to the shell", () => {
     }
   });
 
+  test("a document that was not handed out an editor is named by its address", () => {
+    const failed = (query: string) => ({ source: `/app/filesv2?${query}&view=edit`, bases, directory: null, editor: null });
+    expect(trailOf(failed("base=b1&path=Projects&file=Projects%2FPlan%20%26%20offer%20%231.odt"))).toEqual({
+      title: "Plan & offer #1.odt",
+      ancestors: [{ title: "Projects", href: "/app/filesv2?base=b1&path=Projects&file=Projects%2FPlan+%26+offer+%231.odt" }],
+    });
+    expect(trailOf(failed("base=b1&file=plan.md"))).toEqual({
+      title: "plan.md",
+      ancestors: [{ title: "Personal", href: "/app/filesv2?base=b1&file=plan.md" }],
+    });
+    // a storage this person cannot see: the folder keeps its name, the top of the storage is called Files
+    expect(trailOf(failed("base=gone&file=plan.md"))).toEqual({
+      title: "plan.md",
+      ancestors: [{ title: "Files", href: "/app/filesv2?base=gone&file=plan.md" }],
+    });
+  });
+
   test("a document leads up to its folder with its row selected, or to the storage at the top", () => {
     const editor = (path: string) => ({
       source: "/app/filesv2?base=b1&view=edit",

@@ -685,7 +685,10 @@ for (const [width, height] of [
         await dialog.getByRole("status").getByText(says).waitFor();
         expect(await dialogPlaces(dialog)).toEqual(before);
       }
+      // The button goes when the save begins: only its answer says that the server has it.
+      const saved = page.waitForResponse((response) => response.url().endsWith(`/conversations/${chat}/notifications`));
       await again.click();
+      expect((await saved).status()).toBe(200);
       await again.waitFor({ state: "detached" });
       expect(writes()).toEqual([{ level: "mentions" }, { level: "mentions" }]);
       expect(await dialogPlaces(dialog)).toEqual(before);
