@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled, waitInPageAsync } from "../../test/browser";
 import { pdfFixture } from "../../test/pdf-fixture";
 import { toneFixture } from "../../test/tone-fixture";
 
@@ -490,7 +490,7 @@ describe("two fingers over the file", () => {
             await send("touchStart", [{ x: left!.x, y: left!.y + 120 }]);
             for (let step = 1; step <= 6; step++) await send("touchMove", [{ x: left!.x, y: left!.y + 120 - step * 20 }]);
             // the finger rests, and the browser has scrolled as far as it moved
-            await page.waitForFunction(async () => {
+            await waitInPageAsync(page, "the finger scrolled the PDF and it rests", async () => {
               const area = document.querySelector(".k2-lightbox-pdf")!;
               const top = area.scrollTop;
               for (let frame = 0; frame < 6; frame++) await new Promise(requestAnimationFrame);

@@ -157,7 +157,8 @@ The bar is a small white pill. The number of selected rows stands in a blue circ
 
 #### Details
 
-- **Too little room:** the `primary` action loses its words first and then actions move into the “…” menu, the last one first. The words stay as a hint, so every action needs an `icon`.
+- **Too little room:** the other actions move into the “…” menu, the last one first, then “Select all”. After that the words of the `primary` action end in an ellipsis; they stay its accessible name and its tooltip. The `primary` action, the number and the button that clears the selection always stay. Every action needs an `icon`.
+- **Long list:** where the list does not scroll by itself, such as on the phone or with a `Pane side` column below it, the bar stays at the bottom of the window while rows are selected, also once the list is scrolled out of view. It stands above the other bars at the bottom. The app needs no CSS for this.
 - **Deleting:** put it in `more` with `danger` and ask first. Among the `actions` it has a red symbol, and red words if it is the main one.
 - **Keyboard:** the bar is one Tab stop and the arrow keys move inside it. Escape calls `onClear`, but closes an open menu or dialog first.
 - **Not possible now:** set `disabled` and say why in `reason`, such as “One of the entries is locked”. The reason shows on hover, focus and touch, screen readers read it, and in the “…” menu it stands under the action.

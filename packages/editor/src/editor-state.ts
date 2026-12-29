@@ -3,6 +3,7 @@ import { Compartment, type EditorState, type Extension, StateEffect } from "@cod
 import { EditorView } from "@codemirror/view";
 import type { TextEditorController, TextEditorControls } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createSignal, getOwner, onCleanup, untrack } from "solid-js";
+import { steadyPress } from "./steady-press";
 
 /**
  * One command a person can run on the editor. The toolbar, the bubble menu and the slash menu render the same
@@ -174,6 +175,7 @@ export function createEditor(): EditorHandle {
     isEnabled,
     extension: () => [
       tracker,
+      steadyPress,
       [...slots].map((slot) => {
         slot.joined = true;
         return slot.compartment.of(slot.value);
