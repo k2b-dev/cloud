@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Resource API keys
@@ -42,6 +42,9 @@ for the complete binding, grant, and scope check.
 Declare `serviceAccounts` at the type of the object in your capabilities. Cloud
 then adds the routes with which people create service accounts and API keys for
 one object. You write no route, no key handling and no audit entry of your own.
+Show the accounts on your page with [one component](#show-the-section).
+The [notice boards example](/en/docs/frontend/service-accounts-example) is a small
+application with all of it.
 
 Each account belongs to one object, has at most one key and has one level at that
 object. An account without a key keeps its access and only cannot sign in.
@@ -144,7 +147,7 @@ of the OpenAPI document of your application.
 | Route | What it does |
 | --- | --- |
 | `GET /<object>` | Lists every account of the object, also those that Cloud or your application manages |
-| `POST /<object>` | Creates an account with `name`, `level` and, if `key` is an object, a key |
+| `POST /<object>` | Creates an account with `name`, `level` and, if `key` is an object, a key. `picture` is optional and takes what `PUT …/avatar` takes; without it the account gets a robot |
 | `PATCH /<object>/<account>` | Changes the name, the level, or both |
 | `DELETE /<object>/<account>` | Deletes the account with its key and all its access |
 | `GET`, `PUT`, `DELETE /<object>/<account>/avatar` | Reads, changes or deletes the picture |
@@ -173,6 +176,69 @@ The person can try again.
 
 An account keeps working after the person who created it is gone. Each change
 writes one entry to the audit log, with the person who made it.
+
+To find these routes from the type alone, ask Core with
+`GET /api/resources/types/<app>.<type>/service-accounts`. The answer has the `path` before
+`/<object>` and the `levels` of the type. It is `404` with the code
+`RESOURCE_TYPE_UNKNOWN` if no running application has the type or the caller cannot use
+that application, and `404` with `SERVICE_ACCOUNTS_NOT_OFFERED` if the type has no service
+accounts. The section and `cld` use this address.
+
+### Show the section
+
+Place `ServiceAccounts` from `@k2b/cloud/access/v2` on the page or in the settings of the
+object. The page must be built with `@k2b/ui/v2`:
+
+```tsx
+import { ServiceAccounts } from "@k2b/cloud/access/v2";
+import { Show } from "solid-js";
+
+export function ItemAccounts(props: { item: { id: string; level: "read" | "write" | "admin" } }) {
+  return (
+    <Show when={props.item.level === "admin"}>
+      <ServiceAccounts type="inventory.item" id={props.item.id} />
+    </Show>
+  );
+}
+```
+
+`type` is the full type with the ID of your application, and `id` is the ID of the
+object. There are no other props. The section finds the routes and the levels itself. It
+loads the list in the browser, page by page, and says so when loading fails.
+
+People can do all of this in the section:
+
+- See each account with its level, the end of its key and its last use. An account that
+  Cloud or your application manages is in the same list and can only be read.
+- Create an account with a name, a robot, a level and a key. The key is valid for 90 days
+  unless the person chooses another end.
+- Copy a new key. The section shows it once, and asks before somebody closes it without a
+  copy.
+- Change the name, the robot and the level, replace or delete the key, and delete the
+  account.
+
+Show the section only to people with `admin` at the object. For everybody else the routes
+answer `403`, and the section then says who can see the accounts. If an administrator
+blocks an account, the section shows that, and only an administrator can unblock it.
+
+Texts, dates and times follow the language and the time zone of the person.
+
+### Use the command line
+
+`cld service-accounts` does the same for every type that offers service accounts. Your
+application supplies nothing for it:
+
+```bash
+cld service-accounts ls inventory.item 42
+cld service-accounts add inventory.item 42 --name "Website form" --level write --out ./form.key
+cld service-accounts set inventory.item 42 <account> --level read
+cld service-accounts replace-key inventory.item 42 <account> --out ./new.key --yes
+cld service-accounts rm inventory.item 42 <account> --yes
+```
+
+A Cloud link can stand in place of the type and the ID. `--out` writes the key to a new
+file that only the person can read. Without it the key is on standard output once.
+`cld service-accounts reference` explains every command.
 
 ### What a new key can enter
 
@@ -546,8 +612,8 @@ in the service with a context created from the verified authority.
 
 ## Add the API-key UI
 
-There is no ready-made section for the declared routes yet. For routes of your own,
-use `ResourceApiKeys` in the resource's admin-only settings surface:
+For a declared type, [show the section](#show-the-section) and skip this chapter. For
+routes of your own, use `ResourceApiKeys` in the admin-only settings of the resource:
 
 ```tsx
 import {

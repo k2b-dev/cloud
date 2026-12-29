@@ -83,7 +83,14 @@ const writeErrors = {
 /** The type stands in this closure. A request names only the object, the account and the key. */
 const createTypeRoutes = (type: ObjectServiceAccountType) => {
   const LevelSchema = z.enum(type.declaration.levels as [ObjectServiceAccountLevel, ...ObjectServiceAccountLevel[]]);
-  const CreateInput = z.object({ name: NameSchema, level: LevelSchema, key: KeyInput.nullable().default(null) }).strict();
+  const CreateInput = z
+    .object({
+      name: NameSchema,
+      level: LevelSchema,
+      key: KeyInput.nullable().default(null),
+      picture: SaveServiceAccountAvatarSchema.optional().describe("Without it the account gets a robot of its own."),
+    })
+    .strict();
   const UpdateInput = z
     .object({ name: NameSchema.optional(), level: LevelSchema.optional() })
     .strict()
@@ -128,7 +135,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
         ...writeErrors,
         201: jsonResponse(CreatedSchema, "Service account created"),
       }),
-      bodyLimit({ maxSize: BODY_MAX_BYTES }),
+      bodyLimit({ maxSize: PICTURE_MAX_BYTES }),
       v("param", ObjectParams),
       v("json", CreateInput),
       async (c) => respond(c, objectServiceAccounts.create(type, c.req.valid("param").objectId, caller(c), c.req.valid("json")), 201),
@@ -249,6 +256,9 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
       },
     );
 };
+
+/** For the typed client of one type: every type has the same routes. */
+export type ObjectServiceAccountRoutes = ReturnType<typeof createTypeRoutes>;
 
 const declaredTypes = (definitions: CapabilityDefinitions | undefined): [string, ObjectServiceAccountsDeclaration][] =>
   Object.entries(definitions?.types ?? {}).flatMap(([localType, { serviceAccounts }]) =>

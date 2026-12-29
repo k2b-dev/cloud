@@ -350,6 +350,25 @@ suiteFor(
     expect((await send(editorSession, "GET", `${path}/${account.id}/avatar`)).status).toBe(403);
   });
 
+  test("an account starts with the picture that somebody chose, or it does not start at all", async () => {
+    const path = `${SENSOR_ROUTES}/${await sensor()}`;
+    const photo = `data:image/png;base64,${Buffer.from(tinyPng()).toString("base64")}`;
+    const input = { name: "Harbour scale", level: "write", key: {} };
+    const { account } = await answered(
+      CreatedSchema,
+      await send(managerSession, "POST", path, { ...input, picture: { dataUrl: photo } }),
+      201,
+    );
+    expect(account.avatarHash).not.toBeNull();
+    expect(await answered(AvatarStateSchema, await send(managerSession, "GET", `${path}/${account.id}/avatar`))).toMatchObject({
+      kind: "photo",
+      hasPhoto: true,
+    });
+    const broken = `data:image/png;base64,${Buffer.from("not a picture").toString("base64")}`;
+    expect((await send(managerSession, "POST", path, { ...input, picture: { dataUrl: broken } })).status).toBe(400);
+    expect(await listOf(path)).toHaveLength(1);
+  });
+
   test("without grants, belonging to the object is the whole right", async () => {
     const id = await sensor();
     const other = await sensor();

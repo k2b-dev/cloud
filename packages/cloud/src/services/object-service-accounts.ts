@@ -223,27 +223,40 @@ const newKey = (credential: ServiceAccountCredential, token: string) => ({ id: c
 const accountNow = (type: ObjectServiceAccountType, object: ServiceAccountObject, id: string) =>
   readAgain(async (tx) => (await readAccounts(tx, type, object, { id }))[0]);
 
+type PictureChange = SaveServiceAccountAvatar | "clear";
+const savePicture = async (tx: TransactionSQL, id: string, picture: PictureChange) => {
+  const saved =
+    picture === "clear" ? await clearServiceAccountAvatarIn(tx, { id }) : await updateServiceAccountAvatarIn(tx, { id, change: picture });
+  if (!saved.ok) return refuse(saved.status === 409 ? err.conflict(saved.error) : err.badInput(saved.error));
+  return saved.data;
+};
+
 const create = async (
   type: ObjectServiceAccountType,
   objectId: string,
   caller: ObjectServiceAccountCaller,
-  input: { name: string; level: ObjectServiceAccountLevel; key: { expiresAt: string | null } | null },
+  input: {
+    name: string;
+    level: ObjectServiceAccountLevel;
+    key: { expiresAt: string | null } | null;
+    /** Without it the account gets a robot of its own. */
+    picture?: SaveServiceAccountAvatar;
+  },
 ): Promise<Result<Omit<NewKey, "key"> & { key: NewKey["key"] | null }>> => {
   const person = personWhoAsks(type, caller, input.key !== null);
   if (!person.ok) return person;
   const { grants, levels } = type.declaration;
   if (!levels.includes(input.level)) return fail(levelNotOffered());
   const object = objectOf(type, objectId);
+  const { name, picture } = input;
   const owner = {
     ...ownerFor(type, object, caller, person.data),
-    ...(grants
-      ? {
-          grant: (tx: TransactionSQL, account: { id: string }) =>
-            grants.write(tx, object, { serviceAccountId: account.id, level: input.level }),
-        }
-      : {}),
+    // In the transaction that creates the account: a picture that cannot be saved leaves no account and no key behind.
+    grant: async (tx: TransactionSQL, account: { id: string }) => {
+      if (picture) await savePicture(tx, account.id, picture);
+      return grants ? grants.write(tx, object, { serviceAccountId: account.id, level: input.level }) : ok();
+    },
   };
-  const { name } = input;
   const { requestId } = caller;
   const created = input.key
     ? await createServiceAccountWithKey({ owner, name, expiresAt: input.key.expiresAt, requestId })
@@ -335,7 +348,6 @@ const pictureOf = async (type: ObjectServiceAccountType, objectId: string, accou
   return state ? ok(state) : fail(accountNotFound());
 };
 
-type PictureChange = SaveServiceAccountAvatar | "clear";
 const changePicture = (
   type: ObjectServiceAccountType,
   objectId: string,
@@ -350,12 +362,8 @@ const changePicture = (
     caller,
     { action: picture === "clear" ? "service_account.avatar.clear" : "service_account.avatar.update" },
     async (tx) => {
-      const saved =
-        picture === "clear"
-          ? await clearServiceAccountAvatarIn(tx, { id: accountId })
-          : await updateServiceAccountAvatarIn(tx, { id: accountId, change: picture });
-      if (!saved.ok) return refuse(saved.status === 409 ? err.conflict(saved.error) : err.badInput(saved.error));
-      return { data: saved.data, metadata: { kind: saved.data.kind } };
+      const data = await savePicture(tx, accountId, picture);
+      return { data, metadata: { kind: data.kind } };
     },
   );
 

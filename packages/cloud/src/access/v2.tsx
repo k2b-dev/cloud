@@ -17,6 +17,7 @@ export {
 } from "./PrincipalPickerV2";
 export type { ResourceApiKey, ResourceApiKeyPermissionOption } from "./ResourceApiKeys";
 export { ResourceApiKeysV2 as ResourceApiKeys, type ResourceApiKeysV2Props as ResourceApiKeysProps } from "./ResourceApiKeysV2";
+export { ServiceAccounts, type ServiceAccountsProps } from "./service-accounts/ServiceAccounts";
 
 /**
  * Opens the access dialog for a page built with `@k2b/ui/v2` (its layout has `ui: "v2"`); resolves `true` when changes
