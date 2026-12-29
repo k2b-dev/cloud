@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Coordinate deployment upgrades
@@ -42,6 +42,36 @@ Part 3 lists every key that ends, with its owner and its last use. Tell the owne
 to create a new key after the update. Part 5 says how many OAuth clients use the
 account of an object. Part 6 says how many accounts Core disables.
 The output contains names of people, so only administrators may see it.
+
+### Find what is shared publicly with Edit or Manage
+
+After the update, an API key of an object only reads what is public, also when the public
+share allows **Edit** or **Manage**. Until now such a key could change its object if only
+the public share allowed it. After the update it can only read the object, until it has
+a permission of its own.
+
+This query lists the public shares above **View**. It only reads. Leave out the lines of
+applications that never ran in your installation:
+
+```sql
+SELECT share.permission, object.app, object.name, share.id AS share_id
+FROM auth.access share
+LEFT JOIN (
+  SELECT 'Contacts' AS app, book.name, link.access_id FROM contacts.book_access link JOIN contacts.books book ON book.id = link.book_id
+  UNION ALL SELECT 'Notebooks', notebook.name, link.access_id FROM notebooks.notebook_access link JOIN notebooks.notebooks notebook ON notebook.id = link.notebook_id
+  UNION ALL SELECT 'Pulse', base.name, link.access_id FROM pulse.base_access link JOIN pulse.bases base ON base.id = link.base_id
+  UNION ALL SELECT 'Spaces', space.name, link.access_id FROM spaces.space_access link JOIN spaces.spaces space ON space.id = link.space_id
+  UNION ALL SELECT 'Venue', venue.name, link.access_id FROM venue.venue_access link JOIN venue.venues venue ON venue.id = link.venue_id
+) object ON object.access_id = share.id
+WHERE share.user_id IS NULL AND share.group_id IS NULL AND share.service_account_id IS NULL
+  AND NOT share.authenticated_only AND share.permission > 'read'
+ORDER BY object.app, object.name;
+```
+
+A row without a name belongs to another application. If the list is empty, no key loses
+anything here. Otherwise ask the people who manage these objects whether a program writes
+there with a key. If it does, create a new key with **Edit** at the object after the
+update, because an account can write only with a permission of its own.
 
 ### Update
 

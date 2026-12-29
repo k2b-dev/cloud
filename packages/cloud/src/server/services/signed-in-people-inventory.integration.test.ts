@@ -50,19 +50,28 @@ databaseSuite()("a tier meant for people admits machines: pre-switch inventory",
           "denied-group",
           "weaker-public",
           "stronger-public",
+          "write-public",
           "admin",
         ]) {
           const id = `${prefix}-${suffix}`;
           await db`INSERT INTO auth.rail_shortcuts(id, position, shortcut) VALUES (${id}, 0, '{}'::jsonb)`;
-          await link(id, { authenticated: true }, suffix === "admin" ? "admin" : suffix.startsWith("weaker-") ? "write" : "read");
+          await link(
+            id,
+            { authenticated: true },
+            suffix === "admin" ? "admin" : suffix.startsWith("weaker-") || suffix === "write-public" ? "write" : "read",
+          );
           if (["direct", "denied", "weaker-direct", "admin"].includes(suffix)) {
             for (const account of [agent, standalone, bound])
               await link(id, { accountId: account.id }, suffix === "denied" ? "none" : suffix === "admin" ? "write" : "read");
           }
           if (["group", "weaker-group", "denied-group"].includes(suffix))
             await link(id, { groupId: parent.id }, suffix === "denied-group" ? "none" : "read");
-          if (["public", "deny-public", "weaker-public", "stronger-public"].includes(suffix))
-            await link(id, {}, suffix === "deny-public" ? "none" : suffix === "stronger-public" ? "write" : "read");
+          if (["public", "deny-public", "weaker-public", "stronger-public", "write-public"].includes(suffix))
+            await link(
+              id,
+              {},
+              suffix === "deny-public" ? "none" : suffix === "stronger-public" || suffix === "write-public" ? "write" : "read",
+            );
         }
         // An app-owned link table, like a third-party app's, found through its foreign key to auth.access.
         const appSchema = `inventory_app_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -122,6 +131,8 @@ databaseSuite()("a tier meant for people admits machines: pre-switch inventory",
             ]),
             `${standalone.id}:${prefix}-group:read`,
             `${bound.id}:${prefix}-group:read`,
+            // The account of an object only reads what is public.
+            `${bound.id}:${prefix}-write-public:write`,
           ].sort(),
         );
         const appRows = rows.filter((row) => row.link_table === `${appSchema}.workspace_access`);

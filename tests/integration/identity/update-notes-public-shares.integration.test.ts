@@ -1,0 +1,40 @@
+// The query in the update notes that finds the public shares above View. The key of an object could write through them
+// before the update, and only reads through them afterwards.
+
+import { afterAll, expect, test } from "bun:test";
+import { sql } from "../../../packages/cloud/src/runtime/clients";
+import type { PermissionLevel } from "../../../packages/cloud/src/server";
+import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+
+const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
+
+suiteFor(
+  "database",
+  "valkey",
+  "nats",
+)("the public shares that the update notes look for", () => {
+  test("every one above View is in the list, with the name of its object, and no other share", async () => {
+    const database = await useMigratedDatabase("public_shares");
+    afterAll(() => database.drop());
+    const query = /```sql\n(SELECT share\.permission[^`]*)```/.exec(await Bun.file(notes).text())?.[1];
+    if (!query) throw new Error("The update notes have no query for public shares");
+
+    const share = async (level: PermissionLevel, signedIn = false) => {
+      const [access] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.access (authenticated_only, permission) VALUES (${signedIn}, ${level}) RETURNING id`;
+      return access!.id;
+    };
+    const [book] = await sql<{ id: string }[]>`INSERT INTO contacts.books (name, short_id) VALUES ('Suppliers', 'Public') RETURNING id`;
+    const edit = await share("write");
+    for (const id of [edit, await share("read"), await share("write", true)])
+      await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${book!.id}::uuid, ${id}::uuid)`;
+    const elsewhere = await share("admin");
+
+    const listed = await sql.unsafe<object[]>(query);
+    expect(listed.map((row) => ({ ...row }))).toEqual([
+      { permission: "write", app: "Contacts", name: "Suppliers", share_id: edit },
+      { permission: "admin", app: null, name: null, share_id: elsewhere },
+    ]);
+  });
+});

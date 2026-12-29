@@ -388,9 +388,10 @@ See [AI providers use their OpenAI-compatible endpoints](/en/docs/reference/migr
 ## Authenticated grants apply only to people
 
 **Breaking:** “All signed-in people” (`authenticated`) now includes people
-and guests, with their delegated credentials, and excludes service
-accounts with rights of their own. Public grants keep their behavior. Give affected machines
-a direct or group grant before upgrading. Third-party apps using an older
+and guests, with their delegated credentials, and excludes service accounts
+with rights of their own. Public grants still match them, but give an account of an
+object [`read` at most](/en/docs/identity/public-and-anonymous-access#who-gets-a-public-grant).
+Give affected machines a direct or group grant before upgrading. Third-party apps using an older
 `@k2b/cloud` keep the previous behavior until their dependency is updated and
 they are redeployed. Run the read-only
 [pre-switch inventory](/en/docs/operations/app-access-upgrade#all-signed-in-people)

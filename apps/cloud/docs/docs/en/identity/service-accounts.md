@@ -49,8 +49,8 @@ account of a program. An account of the organization authenticates as a
   key.
 - `resource_bound` carries an API key at one resource, such as a Space or a
   Pulse source, and reaches that resource. The key can also sign in to other
-  applications that are open to all signed-in people. There it gets only what is
-  public or shared with this account; see [Which shares count](#which-shares-count).
+  applications that are open to all signed-in people. There it can read what is
+  public, and gets what is shared with this account; see [Which shares count](#which-shares-count).
   An account that an application keeps for an automation has this kind too, but no key.
   Applications [offer these accounts](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
   for their objects. Such an account can have `admin` only at
@@ -81,11 +81,13 @@ manages it (`managedBy`). Every resolver of the platform applies this table:
 | Uses the rights of its owner (`access: "owner"`), such as a personal API key | Shares of the person count instead | Yes, as the person | Yes, as the person | Yes |
 | Owned by a person, with rights of its own (`access: "own"`) | Yes, View or Edit, while its [basis](#an-account-of-a-person-with-rights-of-its-own) counts | No | No | Yes, but only for reading |
 | Owned by the organization | Yes | Yes | No | Yes |
-| Owned by an object or an app, such as an API key at a Space | Yes | No | No | Yes |
+| Owned by an object, such as an API key at a Space | Yes | No | No | Yes, but only for reading |
+| Kept by an app for itself | Yes | No | No | Yes |
 | Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
 
-Code reads what is public and never changes it, also when the public share
-allows Edit or Manage. To let Code write, share the target with its account.
+An API key of an object and Code read what is public and never change it, also
+when the public share allows Edit or Manage. To let them write, share the target
+with their account.
 
 Only an account of the organization that was created by hand keeps a resource
 manageable. The platform and the database refuse `admin` for every account that
@@ -752,7 +754,7 @@ management authority, or an installation role. See
 Two limits apply to every request, and the lower one wins:
 
 - the account's grant on the resource, resolved through the same shared
-  resolver as for a user (direct grant, local group grants, authenticated, and public grants);
+  resolver as for a user (direct grant, local group grants, and public grants);
 - the scopes of an OAuth token or of an API key that has some. A token with only
   `read` cannot write, even with a `write` grant; a token without `read` reaches
   nothing. A key without scopes sets no limit, so only the grant counts.
