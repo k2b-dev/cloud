@@ -1362,6 +1362,8 @@ describe("Assistant on v2", () => {
       await page.locator(".k2-mi[data-pending]").waitFor();
       await settled(page);
       await shoot(page, "1440-skill-download-waits");
+      // The person presses the waiting entry again.
+      await entry.click({ force: true });
       const saved = page.waitForEvent("download");
       gate.resolve();
       expect((await saved).suggestedFilename()).toBe("SKILL.md");

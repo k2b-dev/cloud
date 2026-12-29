@@ -168,6 +168,14 @@ const LONG_TEXT =
   "4. **Wasser** vermeidest du ganz. Ein feuchter Fleck lässt einen Rand.\n" +
   "5. **Sonne** bleicht Samt aus. Stell die Stühle nicht direkt ans Fenster.\n\n" +
   "Für die Kundschaft kann ich daraus eine kurze Karte zum Ausdrucken machen. Sie passt auf A6 und liegt dann jedem Auftrag bei.";
+const STAND_TEXT =
+  "Diese Dinge packst du ein:\n\n" +
+  "1. **Stoffmuster** in allen Farben, nach Farbton sortiert\n" +
+  "2. **Werkzeug** für kleine Reparaturen am Aufbau\n" +
+  "3. **Preisliste** und Visitenkarten\n" +
+  "4. **Bürste und Tuch**, damit die Bezüge am zweiten Tag noch gut aussehen\n" +
+  "5. **Verlängerungskabel** und zwei Lampen\n\n" +
+  "Die Sitzinseln kommen getrennt mit der Spedition.";
 const STREAM_TEXT =
   "Hier ist ein Entwurf für das Angebot an die Polsterei Weber. Ich habe die Maße aus der Mail vom Montag genommen und den Stoff aus deinem Foto erkannt: **Samt „Moos 14“**.\n\n" +
   "| Posten | Menge | Preis |\n|---|---:|---:|\n| Stühle neu beziehen | 12 | 1.140 € |\n| Stoff Samt Moos 14 | 9 m | 486 € |\n| Abholen und Liefern | 1 | 60 € |\n\n" +
@@ -372,15 +380,20 @@ const detailOf = (id: string): Detail | null => {
         ],
       },
     };
-  // `map=1`: the chat holds a map, as the server stores it: a reference, whose places the browser reads.
+  // `map=1`: the chat holds a map, as the server stores it: a reference, whose places the browser reads. The answers
+  // before it make the chat more than two phone screens long, so its first message and its end never show together.
   if (id === "messe" && params.get("map"))
     return {
       ...base,
       messages: [
-        stored(id, 1, { role: "user", content: [{ type: "text", text: "Welche Museen gibt es dort?" }] }),
-        stored(id, 2, { role: "assistant", content: [{ type: "tool_call", id: "map", name: "map", args: {} }] }),
-        stored(id, 3, { role: "tool_result", callId: "map", name: "map", result: MAP_RESULT }),
-        stored(id, 4, { role: "assistant", content: [{ type: "text", text: "Drei Museen liegen nah beieinander." }] }),
+        stored(id, 1, { role: "user", content: [{ type: "text", text: "Wie pflege ich die Samtbezüge am Stand?" }] }),
+        stored(id, 2, { role: "assistant", content: [{ type: "text", text: LONG_TEXT }] }),
+        stored(id, 3, { role: "user", content: [{ type: "text", text: "Was gehört in die Kiste für den Stand?" }] }),
+        stored(id, 4, { role: "assistant", content: [{ type: "text", text: STAND_TEXT }] }),
+        stored(id, 5, { role: "user", content: [{ type: "text", text: "Welche Museen gibt es dort?" }] }),
+        stored(id, 6, { role: "assistant", content: [{ type: "tool_call", id: "map", name: "map", args: {} }] }),
+        stored(id, 7, { role: "tool_result", callId: "map", name: "map", result: MAP_RESULT }),
+        stored(id, 8, { role: "assistant", content: [{ type: "text", text: "Drei Museen liegen nah beieinander." }] }),
       ],
       activeTurn: null,
     };

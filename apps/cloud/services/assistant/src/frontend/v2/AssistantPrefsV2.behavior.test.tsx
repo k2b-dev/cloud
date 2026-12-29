@@ -688,7 +688,7 @@ test("an import of a file that is no Skill says why, and offers no retry that co
   expect(toast?.querySelector("button")?.textContent ?? "").not.toMatch(/try again|retry/i);
 });
 
-test("a Skill's SKILL.md downloads from the list, with the code that writes it loaded then", async () => {
+test("a Skill's SKILL.md downloads from the list", async () => {
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
   const stored = { ...skill("s1", "release-notes"), instructions: "List what changed.", extraFrontmatter: {}, references: [] } as AiSkill;
   const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(stored);
