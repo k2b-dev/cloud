@@ -8,6 +8,16 @@ export const STORAGE_NAME_LIMIT = 120;
 /** How long a deleted storage, and My files of a deleted account, can still be brought back. */
 export const KEPT_DAYS = 30;
 
+/** UTF-8 bytes, after the name is written in composed characters (Unicode NFC). */
+export const ENTRY_NAME_BYTES = 255;
+/** The entries directly in a storage are on level 1. */
+export const MAX_LEVELS = 100;
+/** What one request changes at most, the folder itself included. Renaming and moving within a storage change one row. */
+export const MAX_COPIED_ENTRIES = 100_000;
+export const MAX_MOVED_ENTRIES = 50_000;
+/** The servers of Cloud take no larger request. The operator's setting for the largest object can be lower. */
+export const MAX_REQUEST_BYTES = 128 * 1024 ** 2;
+
 const StoragePermissionSchema = z.enum(["read", "write", "admin"]);
 const when = z.iso.datetime();
 
@@ -53,6 +63,94 @@ export const StorageAccessParamSchema = z.object({ id, accessId: z.string().desc
 export const StorageNameSchema = z.object({
   name: z.string().describe(`1 to ${STORAGE_NAME_LIMIT} characters after spaces around it are removed. Two storages may share a name.`),
 });
+
+/** The version of a file that holds its content. It never changes; new content is a new version. */
+export const VersionSchema = z.object({
+  id: z.uuid().describe("Pass it as version to replace exactly this content. It is also the ETag of a download."),
+  size: z.number().int().min(0).describe("Bytes."),
+  /**
+   * SHA-256 over the SHA-256 values of the parts of 8 MiB each, calculated by Cloud: cut the content into parts of
+   * 8,388,608 bytes (the last one may be shorter), write the 32 bytes of each part's SHA-256 one after the other, and
+   * take the SHA-256 of that, also when there is only one part. An empty file has no parts, so its fingerprint is the
+   * SHA-256 of nothing. Equal contents have equal fingerprints, no matter how they were sent.
+   */
+  fingerprint: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .describe("SHA-256 over the 32-byte SHA-256 values of the parts of 8 MiB each, in hexadecimal digits. Calculated by Cloud."),
+  createdAt: when,
+});
+export type Version = z.infer<typeof VersionSchema>;
+
+export const EntrySchema = z.object({
+  id: z.uuid().describe("Stays the same when the entry is renamed, moved, moved to another storage, or gets new content."),
+  type: z.enum(["folder", "file"]),
+  name: z.string().nullable().describe("Null for the top folder of a storage."),
+  folderId: z.uuid().nullable().describe("The folder the entry is in; null for the top folder of a storage."),
+  storageId: z.uuid().describe("The storage the entry is in. Its top folder has the same ID."),
+  createdAt: when,
+  version: VersionSchema.nullable().describe("The current version of a file; null for a folder."),
+});
+export type Entry = z.infer<typeof EntrySchema>;
+export const EntryListSchema = z.object({
+  items: z.array(EntrySchema),
+  nextCursor: z.string().nullable().describe("Pass it as cursor to read the next page; null on the last page."),
+});
+export type EntryList = z.infer<typeof EntryListSchema>;
+
+// PostgreSQL cannot store or compare a zero byte or half a character.
+const text = z
+  .string()
+  .refine((value) => value.isWellFormed() && !value.includes("\0"), "The value contains characters that cannot be stored.");
+const entryName = z
+  .string()
+  .describe(
+    `1 to ${ENTRY_NAME_BYTES} bytes in UTF-8, unique in its folder, without a slash or control characters, and neither "." nor "..". Stored with composed characters (Unicode NFC).`,
+  );
+export const EntryParamSchema = z.object({
+  id: z.string().describe("ID of the file or folder. The top folder has the ID of its storage."),
+});
+export const EntryListQuerySchema = z.object({
+  name: entryName.optional().describe("Only the entry with exactly this name."),
+  cursor: text.optional().describe("The nextCursor of the page before."),
+  limit: z.coerce.number().int().min(1).max(200).default(50).describe("How many entries one page holds."),
+});
+export type EntryListQuery = z.infer<typeof EntryListQuerySchema>;
+export const EntryNameSchema = z.object({ name: entryName });
+export const ReplaceQuerySchema = z.object({ version: requestedId.describe("The ID of the version the account has seen last.") });
+export const ChangeEntrySchema = z
+  .object({
+    name: entryName.optional(),
+    folderId: requestedId.optional().describe("The folder to move the entry to, also in another storage."),
+  })
+  .refine((change) => change.name !== undefined || change.folderId !== undefined, "Give a name, a folder, or both.");
+export type ChangeEntry = z.infer<typeof ChangeEntrySchema>;
+export const CopyEntrySchema = z.object({
+  folderId: requestedId.describe("The folder the copy goes to, also in another storage."),
+  name: entryName.optional().describe("The name of the copy; without it, the name of the original."),
+});
+export type CopyEntry = z.infer<typeof CopyEntrySchema>;
+export const MovePreviewQuerySchema = z.object({ folderId: requestedId.describe("The folder the entry would move to.") });
+export const MovePreviewSchema = z.object({
+  storageId: z.uuid().describe("The storage of the folder."),
+  otherStorage: z.boolean().describe("Whether the entry would change its storage, and with it who has access."),
+  people: z.number().int().describe("How many people the storage is shared with directly, the caller included."),
+  groups: z.number().int().describe("How many groups the storage is shared with. Their members are not counted."),
+});
+export type MovePreview = z.infer<typeof MovePreviewSchema>;
+export const VersionConflictSchema = ErrorResponseSchema.extend({
+  current: VersionSchema.optional().describe("The version the file has now."),
+});
+
+export const StorageUsageSchema = z.object({
+  files: z.number().int(),
+  size: z.number().int().describe("Bytes of the current version of every file."),
+  earlierVersions: z
+    .number()
+    .int()
+    .describe("Bytes of all earlier versions. Copies share their content in object storage, but each copy counts here and in size."),
+});
+export type StorageUsage = z.infer<typeof StorageUsageSchema>;
 
 /** Whom a storage can be shared with. Everyone signed in, or everyone with a link, is no choice here. */
 export const StoragePrincipalSchema = z.discriminatedUnion("type", [

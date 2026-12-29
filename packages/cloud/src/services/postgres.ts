@@ -89,3 +89,8 @@ export const isUniqueViolation = (error: unknown, constraintName?: string): bool
   if (!constraintName) return true;
   return e.constraint === constraintName || e.constraint_name === constraintName;
 };
+
+/** For a check inside a transaction that must see what others have committed since it began. */
+export const requireReadCommitted = (isolation: string | undefined): void => {
+  if (isolation !== "read committed") throw new Error("This check requires a READ COMMITTED transaction");
+};

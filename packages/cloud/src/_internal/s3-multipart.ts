@@ -25,6 +25,14 @@ const transfer = (bytes: number, rate = MIN_BYTES_PER_SECOND) => Math.ceil((byte
 // Copies stay inside the store; budget them at 1 MiB/s, far below any disk.
 const STORE_BYTES_PER_SECOND = MiB;
 
+/** What Bun's S3 client calls the errors of a connection that `fetch` reports with the names of the system. */
+const CONNECTION_CODES: Record<string, string> = {
+  ECONNREFUSED: "ConnectionRefused",
+  ENOTFOUND: "DNSResolveFailed",
+  ECONNRESET: "ConnectionClosed",
+  EPROTO: "TLSHandshakeFailed",
+};
+
 /** A request that got an answer (`answered`) proves the store refused it; without an answer the effect is unknown. */
 export class S3RequestFailure extends Error {
   constructor(
@@ -39,6 +47,14 @@ export class S3RequestFailure extends Error {
   }
   get answered(): boolean {
     return this.status !== undefined;
+  }
+  /** The `code` that Bun's S3 client gives the same failure, so that callers of `storage` meet one set of codes. */
+  get code(): string {
+    if (this.s3Code) return this.s3Code;
+    const { cause } = this;
+    if (this.answered || !(cause instanceof Error) || !("code" in cause)) return "UnknownError";
+    const code = String(cause.code);
+    return CONNECTION_CODES[code] ?? code;
   }
 }
 
@@ -212,7 +228,16 @@ export const headObject = async (connection: S3Connection, path: string, signal:
   if (!response.ok) throw new S3RequestFailure("lookup", response.status, undefined);
   const etag = response.headers.get("etag");
   if (!etag) throw new S3RequestFailure("lookup", response.status, "MissingETag");
-  return { size: Number(response.headers.get("content-length")), type: response.headers.get("content-type") ?? undefined, etag };
+  return {
+    size: Number(response.headers.get("content-length")),
+    type: response.headers.get("content-type") ?? undefined,
+    etag,
+    lastModified: new Date(response.headers.get("last-modified") ?? Number.NaN),
+  };
+};
+
+export const deleteObject = async (connection: S3Connection, path: string, signal: AbortSignal) => {
+  await send(connection, "delete", { method: "DELETE", key: path, signal: within(signal) });
 };
 
 /** A partial read must not silently turn into a full download or a shorter interval. */
