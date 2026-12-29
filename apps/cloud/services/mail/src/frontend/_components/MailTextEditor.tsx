@@ -3,7 +3,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { createLiveDictationSource } from "@k2b/cloud/ai/browser";
-import { isolateYjsHistory } from "@k2b/editor/collab";
+import { isolateYjsHistory, steadyPress } from "@k2b/editor/collab";
 import { Button, type Completion, useLocale } from "@k2b/ui";
 import { type TableHost, TextEditor, type TextEditorController, type TextEditorControls, textEditorCommands } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
@@ -252,6 +252,7 @@ export default function MailTextEditor(props: {
           dictation={props.liveDictation ? { source: liveDictationSource } : undefined}
           maxLength={2_097_152}
           extensions={[
+            steadyPress,
             autocompletion({ override: [complete], activateOnTypingDelay: 180 }),
             // The caret never moves under the foot of the composer band, which stays at the bottom of the view while
             // the text runs below it in the conversation, raised above a phone's keyboard.
