@@ -6,7 +6,7 @@ import { afterAll, expect, test } from "bun:test";
 import { distinctBytes, pacedObjectStore } from "../../../../../scripts/fixtures/paced-object-store";
 import { answerAtPace, at, pausing } from "../../../../../scripts/fixtures/slow-reader";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { contentUrl, headersOf, listenWithGateway, versionOf } from "../src/api/download.test-fixture";
+import { contentUrl, headersOf, listenWithGateway, versionOf, type Ways } from "../src/api/download.test-fixture";
 import { createFile, useObjectStorage } from "../src/api/entries.test-fixture";
 import { createPerson, createStorageOf } from "../src/api/storages.test-fixture";
 
@@ -134,27 +134,35 @@ suite("An object storage that sends slowly but steadily", () => {
     LONG,
   );
 
-  test(
-    "7,000 bytes a second, and the next piece is refused while the pieces ahead are served",
-    async () => {
+  test.each<{ name: string; way: Ways; furthest?: boolean; fault: typeof source.state.fault }>([
+    {
+      name: "7,000 bytes a second, and the next piece is refused while the pieces ahead are served",
+      way: "through the gateway",
+      fault: ({ start }) => (start === MiB && (source.asked.length <= 3 || source.open() > 1) ? { status: 503 } : undefined),
+    },
+    {
+      name: "7,000 bytes a second for the piece furthest ahead, and the first answer comes after 12 seconds",
+      way: "directly",
+      furthest: true,
+      fault: (_request, count) => (count === 1 ? { late: 12_000 } : undefined),
+    },
+  ])(
+    "$name",
+    async ({ name, way, furthest, fault }) => {
       const owner = await createPerson();
       const storage = (await createStorageOf(owner)).id;
       const size = 3 * MiB;
       const file = await versionOf(storage, content.length);
       const servers = listenWithGateway();
       source.asked.length = 0;
-      source.state.bytesPerSecond = Number.POSITIVE_INFINITY;
-      source.state.fault = ({ start }) => {
-        if (source.asked.length === 2) source.state.bytesPerSecond = 7_000;
-        return start === MiB && (source.asked.length <= 3 || source.open() > 1) ? { status: 503 } : undefined;
-      };
+      Object.assign(source.state, { bytesPerSecond: 7_000, inTurn: furthest ? "furthest" : undefined, fault });
       try {
         const headers = headersOf(owner, `bytes=0-${size - 1}`);
-        const read = answerAtPace(contentUrl(servers.ways["through the gateway"], file.id), headers, () => 0);
-        const result = await measured("next piece refused, 7,000 bytes a second", content.subarray(0, size), read);
+        const read = answerAtPace(contentUrl(servers.ways[way], file.id), headers, () => 0);
+        const result = await measured(`${name}, ${way}`, content.subarray(0, size), read);
         expect(result).toMatchObject({ same: true, complete: true });
       } finally {
-        source.state.fault = () => undefined;
+        Object.assign(source.state, { inTurn: undefined, fault: () => undefined });
         await servers.stop();
       }
     },

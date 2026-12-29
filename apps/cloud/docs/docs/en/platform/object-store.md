@@ -403,9 +403,9 @@ After that, a failure breaks the stream. The person's connection then breaks as
 well, so a part of a file never looks complete.
 
 If the reader has waited 10 seconds for the next piece, a third of `silentMs`, they
-get the bytes of it that are there. If none are there, the download stops its requests
-for the pieces ahead until this piece is complete, and keeps what has arrived of
-them. So S3 causes at most about 40 seconds without traffic. Then the reader gets
+get the bytes of it that are there. If none are there, the download asks for no other
+piece until this one is complete. It stops the requests for the pieces ahead, and
+keeps what has arrived of them. So S3 causes at most about 40 seconds without traffic. Then the reader gets
 bytes, or the download ends.
 
 The interval has to be nonempty and fit the operator's limit. Your HTTP

@@ -17,13 +17,15 @@ export type Fault = {
   extra?: number;
   /** Not even the head of the answer arrives. */
   silent?: boolean;
+  /** So many milliseconds later the answer begins. */
+  late?: number;
 };
 export type StoreRequest = Interval & { ifMatch: string | undefined; at: number };
 
 /**
  * An object storage with one content, for tests about its line. All its answers together get `bytesPerSecond`, in equal
- * shares and steadily, however many there are; with `inTurn` the oldest or the newest one gets everything. `fault` says
- * for each request what goes wrong with it.
+ * shares and steadily, however many there are; with `inTurn` the oldest one gets everything, or the one furthest ahead in
+ * the content. `fault` says for each request what goes wrong with it.
  */
 export const pacedObjectStore = async (content: Uint8Array, initial: { bytesPerSecond?: number; port?: number } = {}) => {
   type Sending = { response: ServerResponse; from: number; until: number; credit: number; then: "silence" | "break" | "end" };
@@ -32,7 +34,7 @@ export const pacedObjectStore = async (content: Uint8Array, initial: { bytesPerS
   const asked: StoreRequest[] = [];
   const state = {
     bytesPerSecond: initial.bytesPerSecond ?? Number.POSITIVE_INFINITY,
-    inTurn: undefined as "oldest" | "newest" | undefined,
+    inTurn: undefined as "oldest" | "furthest" | undefined,
     etag: '"stored"',
     fault: (_request: StoreRequest, _count: number): Fault | undefined => undefined,
   };
@@ -50,7 +52,8 @@ export const pacedObjectStore = async (content: Uint8Array, initial: { bytesPerS
   const pump = setInterval(() => {
     const now = performance.now();
     const all = [...sending];
-    const served = state.inTurn === "oldest" ? all.slice(0, 1) : state.inTurn === "newest" ? all.slice(-1) : all;
+    const served =
+      state.inTurn === "oldest" ? all.slice(0, 1) : state.inTurn === "furthest" ? all.sort((a, b) => b.from - a.from).slice(0, 1) : all;
     const share = (state.bytesPerSecond * (now - last)) / 1000 / served.length;
     last = now;
     for (const item of served) {
@@ -61,7 +64,7 @@ export const pacedObjectStore = async (content: Uint8Array, initial: { bytesPerS
       if (whole > 0 || item.from === item.until) send(item, whole);
     }
   }, 20);
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     request.resume();
     open.add(response);
     response.on("close", () => {
@@ -76,6 +79,8 @@ export const pacedObjectStore = async (content: Uint8Array, initial: { bytesPerS
     asked.push(heard);
     const fault = state.fault(heard, asked.length);
     if (fault?.silent) return;
+    if (fault?.late) await new Promise((resolve) => setTimeout(resolve, fault.late));
+    if (response.destroyed) return;
     if (ifMatch !== undefined && ifMatch !== state.etag) return void response.writeHead(412).end();
     if (fault?.status !== undefined) return void response.writeHead(fault.status).end();
     const { start, endExclusive } = interval;

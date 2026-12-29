@@ -45,7 +45,7 @@ const passes = (error: unknown): boolean => {
  * | --- | --- |
  * | Pieces are coming, or wait to be asked for again | The one of the store: `silentMs` since the last byte of any of them |
  * | The reader has waited a third of `silentMs` for the next piece, and something of it is here | The same. They get it |
- * | The same, and nothing of it is here | The same, but only the next piece still counts: the requests for the pieces ahead stop until it is complete |
+ * | The same, and nothing of it is here | The same, but only the next piece still counts: until it is complete, no other one is asked for, and requests that run stop |
  * | The reader takes nothing, and all pieces ahead are here | None. No request is open. The HTTP server watches the reader |
  *
  * So a reader who pauses does not make the store silent. A slow store does not make the reader look absent either: bytes
@@ -66,6 +66,8 @@ export const downloadObjectRange = (
   let next = start;
   let etag: string | undefined;
   let coming = 0;
+  /** The reader has waited too long for the next piece, and nothing of it is here. Until it is complete, only it is asked for. */
+  let starving = false;
   let silence: ReturnType<typeof setTimeout> | undefined;
   const listen = () => {
     clearTimeout(silence);
@@ -134,6 +136,8 @@ export const downloadObjectRange = (
   };
   /** Asks for the pieces ahead of the reader. The first one goes alone, because it says which object the others belong to. */
   const fill = () => {
+    if (starving) return;
+    for (const piece of pieces) if (piece.state === "stopped") request(piece);
     while (!wanted.aborted && next < endExclusive && pieces.length < (etag === undefined ? 1 : DOWNLOAD_PIECES)) {
       const range = { start: next, endExclusive: Math.min(next + DOWNLOAD_PIECE_BYTES, endExclusive) };
       const piece: Piece = { ...range, received: next, chunks: [], ready: 0, state: "stopped", stop: () => {}, changed: () => {} };
@@ -150,9 +154,10 @@ export const downloadObjectRange = (
       const partly = () => late && piece.chunks.length > 0 && piece.received < piece.endExclusive;
       const timer = setTimeout(() => {
         late = true;
-        // The store serves the pieces ahead and not this one. It gets the line for itself.
-        if (!partly()) for (const ahead of pieces) if (ahead !== piece && ahead.state === "coming") ahead.stop();
         piece.changed();
+        if (partly()) return;
+        starving = true;
+        for (const ahead of pieces) if (ahead !== piece && ahead.state === "coming") ahead.stop();
       }, silentMs / 3);
       try {
         while (piece.state === "coming" && !partly()) await new Promise<void>((resolve) => (piece.changed = resolve));
@@ -167,7 +172,7 @@ export const downloadObjectRange = (
     piece.ready--;
     if (piece.state === "complete" && piece.chunks.length === 0) {
       pieces.shift();
-      for (const ahead of pieces) if (ahead.state === "stopped") request(ahead);
+      starving = false;
     }
     return chunk;
   };

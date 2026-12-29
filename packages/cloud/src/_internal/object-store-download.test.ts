@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { distinctBytes, type Fault, pacedObjectStore, type StoreRequest } from "../../../../scripts/fixtures/paced-object-store";
-import { downloadObjectRange, DOWNLOAD_PIECE_BYTES as PIECE, DOWNLOAD_PIECES as PIECES } from "./object-store-download";
+import { downloadObjectRange, type OpenRange, DOWNLOAD_PIECE_BYTES as PIECE, DOWNLOAD_PIECES as PIECES } from "./object-store-download";
 import { openObjectRange } from "./s3-multipart";
 
 const content = distinctBytes(5 * PIECE + 5);
@@ -115,16 +115,16 @@ describe("a store that is slow", () => {
     expect(got.longest).toBeLessThan(SILENT);
   }, 20_000);
 
-  test.each<[string, "arrives" | "breaks off", { newest?: true; fault?: Fault }]>([
-    ["serves the newest request first", "arrives", { newest: true }],
+  test.each<[string, "arrives" | "breaks off", { furthest?: true; fault?: Fault }]>([
+    ["serves the piece furthest ahead first", "arrives", { furthest: true }],
     ["refuses the next piece while it serves the ones ahead", "arrives", { fault: { status: 503 } }],
     ["sends nothing of the next piece while it serves the ones ahead", "breaks off", { fault: { silent: true } }],
   ])(
     "one that %s: the file %s, and the reader does not wait for the pieces ahead",
-    async (_name, end, { newest, fault }) => {
+    async (_name, end, { furthest, fault }) => {
       // Longer than the longest wait before a piece is asked for again.
       const silentMs = 4_500;
-      if (newest) store.state.inTurn = "newest";
+      if (furthest) store.state.inTurn = "furthest";
       // After the first piece the line is so slow that even one piece ahead would take twelve seconds.
       store.state.fault = ({ start }) => {
         if (store.asked.length === 2) store.state.bytesPerSecond = PIECE / 12;
@@ -144,6 +144,45 @@ describe("a store that is slow", () => {
     },
     30_000,
   );
+
+  test("whichever piece is held back while others are served, and however late the first answer is, the reader soon hears something", async () => {
+    const waits = async (late: number, held: number, from: "head" | "body") => {
+      const running = new Set<AbortSignal>();
+      let served = false;
+      const alone = async (signal: AbortSignal) => {
+        for (; running.size > 1; await Bun.sleep(5)) signal.throwIfAborted();
+      };
+      const open: OpenRange = async ({ start, endExclusive }, _etag, signal) => {
+        const piece = Math.floor(start / PIECE);
+        running.add(signal);
+        signal.addEventListener("abort", () => running.delete(signal), { once: true });
+        if (start === 0) await Bun.sleep(late);
+        if (piece === held && from === "head") await alone(signal);
+        let at = start;
+        const pull = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+          if (piece === held) await alone(signal);
+          served ||= piece === held;
+          // The pieces ahead of the one that is held back come so slowly that they would take five seconds each.
+          if (piece > held && !served) await Bun.sleep(50);
+          const until = piece > held && !served ? Math.min(at + 10_000, endExclusive) : endExclusive;
+          controller.enqueue(content.slice(at, until));
+          at = until;
+          if (at < endExclusive) return;
+          running.delete(signal);
+          controller.close();
+        };
+        return { body: new ReadableStream({ pull }, { highWaterMark: 0 }), etag: '"stored"' };
+      };
+      const got = await arrived(downloadObjectRange(open, { start: 0, endExclusive: content.length }, { silentMs: SILENT }));
+      return { late, held, from, size: got.size, right: got.right, failure: got.failure, soon: got.longest < (SILENT * 4) / 3 + 500 };
+    };
+    // Before and after the moment at which the reader has waited too long.
+    const cases = [0, SILENT / 2].flatMap((late) =>
+      [0, 1, 2, 3, 4, 5].flatMap((held) => (["head", "body"] as const).map((from) => ({ late, held, from }))),
+    );
+    const all = await Promise.all(cases.map(({ late, held, from }) => waits(late, held, from)));
+    expect(all).toEqual(cases.map((of) => ({ ...of, size: content.length, right: true, failure: undefined, soon: true })));
+  }, 20_000);
 
   test("14 readers share the line, and all get everything", async () => {
     store.state.bytesPerSecond = 14 * PIECE;
