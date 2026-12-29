@@ -1,7 +1,7 @@
-import { afterAll, expect, test } from "bun:test";
-import { createRoot } from "solid-js";
+import { afterAll, expect, spyOn, test } from "bun:test";
+import { createRoot, createSignal } from "solid-js";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
-import { TOC_SCROLL_EVENT } from "../detail/events";
+import { PRESENCE_EVENT, PRESENCE_LOCATIONS_EVENT, TOC_SCROLL_EVENT } from "../detail/events";
 import { NOTE_HEAD_EVENT, type NoteHeadEventDetail } from "./head-events";
 
 const dom = createDomTestHarness();
@@ -101,6 +101,52 @@ test("the headings follow the text of the editor, and each keeps its key", async
     expect(shown().map(([, text]) => text)).toEqual(["News", "One", "Two", "Three"]);
     contents.remove();
   } finally {
+    dispose();
+  }
+});
+
+test("who writes where and a comparison that comes late stay with their own note", async () => {
+  const text = "# Plan\n## One\n## Two\n## Three";
+  const answers: ((response: Response) => void)[] = [];
+  const answer = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(() => new Promise<Response>((resolve) => answers.push(resolve)), { preconnect: () => {} }),
+  );
+  const [data, setData] = createSignal(noteHeadOf(text, { yesterday: "failed" }));
+  const { head, dispose } = createRoot((dispose) => ({
+    dispose,
+    head: createNoteHead({
+      notebookId: "book01",
+      data,
+      locale: () => "en",
+      timeZone: "UTC",
+      now: "2026-10-01T00:00:00.000Z",
+      me: "user01",
+      live: true,
+    }),
+  }));
+  await Promise.resolve();
+  try {
+    const heading = head.headings()[1]!.id;
+    window.dispatchEvent(new CustomEvent(PRESENCE_EVENT, { detail: [{ userId: "user02", displayName: "Jonas Kern", color: "teal" }] }));
+    window.dispatchEvent(new CustomEvent(PRESENCE_LOCATIONS_EVENT, { detail: { user02: { headingId: heading, writing: true } } }));
+    expect(head.html()).toContain("Jonas Kern");
+    head.compareAgain();
+    expect(head.html()).toContain('aria-busy="true"');
+    // The next note names its headings alike.
+    setData(noteHeadOf(text, { noteId: "note02", yesterday: "failed" }));
+    expect(head.html()).not.toContain("Jonas Kern");
+    expect(head.html()).toContain('aria-busy="false"');
+    head.compareAgain();
+    expect(answers).toHaveLength(2);
+    const compared = () => Response.json({ version: { contentMd: "# Plan" } });
+    answers[1]!(compared());
+    while (head.html().includes("data-nb-compare")) await Bun.sleep(1);
+    answers[0]!(compared());
+    await Bun.sleep(20);
+    expect(head.html()).not.toContain("data-nb-compare");
+    expect(head.headings().every(({ changed }) => changed)).toBe(true);
+  } finally {
+    answer.mockRestore();
     dispose();
   }
 });

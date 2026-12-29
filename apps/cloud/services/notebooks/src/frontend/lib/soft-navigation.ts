@@ -43,9 +43,12 @@ export const handleSoftNoteNavigationRequests = (
   return () => window.removeEventListener(SOFT_NOTE_NAVIGATION_REQUEST_EVENT, listener);
 };
 
-/** A local action wins over a page request still loading. Keep this entry, including its scroll and state. */
-export function stayOnNotebookPage(shownHref: string, shell = document.querySelector("[data-nav-shell]")) {
-  if (shell?.hasAttribute("data-nav-pending")) {
-    navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
-  }
+/**
+ * A local action wins over a page request still loading. Keep this entry, including its scroll and state. Returns whether
+ * a request was loading: after Back or Forward, the entry was another page's until now.
+ */
+export function stayOnNotebookPage(shownHref: string, shell = document.querySelector("[data-nav-shell]")): boolean {
+  if (!shell?.hasAttribute("data-nav-pending")) return false;
+  navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
+  return true;
 }

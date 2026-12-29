@@ -4,7 +4,7 @@ import { launchBrowser } from "../../../../../../../../../packages/ui/test/brows
 import { headState, noteHeadHtml } from "../head/note-head";
 import { noteHeadOf } from "../head/note-head.fixture";
 import { atRest, READ_NOTE, readRowPlaces, watchReadRow } from "../head/read-row.fixture";
-import { EARLY_VIEW_BUDGET } from "./early-view";
+import { EARLY_VIEW_BUDGET } from "./early-text";
 import { NOTE_PREVIEW_ID } from "./note-preview";
 import {
   collectErrors,
