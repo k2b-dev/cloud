@@ -78,13 +78,12 @@ const operation = (title: string, description = "Changes one shelf.") => ({
   run: async () => ok({ data: {} }),
 });
 const action = (title: string) => ({ ...operation(title), destructive: false, idempotency: "none" as const });
-const oldReview = async () => ok({ message: "The shelf will be moved.", details: [{ label: "Shelf", value: "A 12" }] });
-const newReview = async () =>
-  ok({
-    locale: "en",
-    sentence: { action: "Move shelf", running: "Moving shelf", done: "Moved shelf", confirm: "Move", decline: "Cancel" },
-    slots: {},
-  });
+const oldReview = { message: "The shelf will be moved.", details: [{ label: "Shelf", value: "A 12" }] };
+const newReview = {
+  locale: "en",
+  sentence: { action: "Move shelf", running: "Moving shelf", done: "Moved shelf", confirm: "Move", decline: "Cancel" },
+  slots: {},
+};
 
 type Fixture = Omit<Parameters<typeof defineCapabilities>[0], "protocolVersion">;
 /** The entries of the made-up application `shelves`. */
@@ -166,12 +165,12 @@ test("each deprecated field is found in the declaration", () => {
   const actions = {
     "a.none": action("No field"),
     "b.approval": { ...action("Approval"), approval: "none" as const },
-    "c.review": { ...action("Review"), review: oldReview },
+    "c.review": { ...action("Review"), review: async () => ok(oldReview) },
     "d.sentences": action("Base sentences"),
     "e.translated": action("Translated sentences"),
-    "f.all": { ...action("All"), approval: "rememberable" as const, review: oldReview },
+    "f.all": { ...action("All"), approval: "rememberable" as const, review: async () => ok(oldReview) },
     // The manifest derives approval from this policy, but the declaration is the new form.
-    "g.policy": { ...action("Policy"), policy: { silent: "you" as const }, review: newReview },
+    "g.policy": { ...action("Policy"), policy: { silent: "you" as const }, review: async () => ok(newReview) },
   };
   const presentation = {
     baseLocale: "en",
@@ -194,13 +193,13 @@ test("each deprecated field is found in the declaration", () => {
   expect(found[2]).toStartWith("shelves.d.sentences still declares presentation sentences.");
 });
 
-test("policy decides which review Cloud accepts, so a missing policy proves the old one", async () => {
-  const accepts = async (review: typeof oldReview | typeof newReview, policy?: CapabilityActionPolicy) =>
-    capabilityActionReviewIssues((await review()).data, { policy, queries: [], validateQueryInput: () => true }).length === 0;
-  expect(await accepts(oldReview)).toBe(true);
-  expect(await accepts(newReview)).toBe(false);
-  expect(await accepts(oldReview, { ask: "app_asks" })).toBe(false);
-  expect(await accepts(newReview, { ask: "app_asks" })).toBe(true);
+test("policy decides which review Cloud accepts, so a missing policy proves the old one", () => {
+  const accepts = (review: unknown, policy?: CapabilityActionPolicy) =>
+    capabilityActionReviewIssues(review, { policy, queries: [], validateQueryInput: () => true }).length === 0;
+  expect(accepts(oldReview)).toBe(true);
+  expect(accepts(newReview)).toBe(false);
+  expect(accepts(oldReview, { ask: "app_asks" })).toBe(false);
+  expect(accepts(newReview, { ask: "app_asks" })).toBe(true);
 });
 
 test("an exception may have findings, any other application may not, and an exception that nothing needs must go", () => {

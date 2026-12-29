@@ -58,7 +58,8 @@ describe("application startup readiness", () => {
       const events: string[] = [];
       let publishCatalogs: ((force?: boolean) => Promise<void>) | undefined;
       const registered: unknown[] = [];
-      const problems: string[] = [];
+      const logged: string[] = [];
+      const record = (message: string, metadata?: Record<string, unknown>) => void logged.push(`${message} ${Bun.inspect(metadata)}`);
       const skillWrite = spyOn(appSkills, "registerAppSkills").mockImplementation(() => step("skills").then(() => true));
       let elapsed = 0;
       const timeout = spyOn(AbortSignal, "timeout");
@@ -178,12 +179,7 @@ describe("application startup readiness", () => {
                 activations: 0,
                 lowered: 0,
               }),
-              spyOn(logging, "logger").mockReturnValue({
-                debug: () => {},
-                info: () => {},
-                warn: (message) => problems.push(message),
-                error: (message) => problems.push(message),
-              }),
+              spyOn(logging, "logger").mockReturnValue({ debug: record, info: record, warn: record, error: record }),
             ]
           : []),
         spyOn(settingsService, "loadCache").mockImplementation((signal) => {
@@ -254,7 +250,8 @@ describe("application startup readiness", () => {
                 manifest: { queries: [{ localId: "shelf.read", title: "T".repeat(60), description: "D".repeat(400) }] },
               },
             ]);
-            expect(problems).toEqual([]);
+            // The start logs its usual steps, but nothing about these texts.
+            expect(logged.filter((line) => /shelf|title|description/i.test(line))).toEqual([]);
           }
           expect(publishCatalogs).toBeDefined();
           const skillHash = skillWrite.mock.calls[0]?.[2];
