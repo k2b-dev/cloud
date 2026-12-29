@@ -129,12 +129,13 @@ button or a comment before the editor is ready, Notebooks does it as soon as you
 also when you have scrolled on by then, and the note stays where you read. If
 someone changed that line in the meantime, a message asks you to press again.
 You can also click into the text, beside a line or below the last one, and type:
-your words appear at that place as soon as you can write. If someone changes the
-note in the meantime, your words go into the clicked line only if that line still
-says the same and the note has it only once. Otherwise they appear in a paragraph
-of their own, and text you had selected stays as it is. If you had typed nothing
-by then, the click does not count, and you click again. Until you can write, the
-arrow keys and **Backspace** reach only what you have just typed.
+your words appear at that place as soon as you can write. If anything in the note
+changed in the meantime, your words appear in a paragraph of their own near that
+place, and no other text changes. Text you had selected is then no longer
+selected. If you had typed nothing by then, the click does not count, and you
+click again. This can also happen when you open a note again right after you wrote
+in it, because the page can show its text from a few seconds before. Until you
+can write, the arrow keys and **Backspace** reach only what you have just typed.
 If you leave the note before that, Notebooks or your browser asks first.
 
 If the editor cannot load, the note stays readable. Choose **Retry** above the

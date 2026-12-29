@@ -1,7 +1,4 @@
-/**
- * A second person changes a note at random while it is still loading. They know where each line went, because they moved
- * it themselves: a test compares with that, and never looks for a line.
- */
+/** What a second person makes of a note while it is still loading, once in chosen cases and once at random. */
 
 /** The same numbers in every run. */
 export const chance = (seed: number) => () => {
@@ -86,10 +83,10 @@ export const [JANUARY, MAY] = ["Miete Halle Januar 2026", "Miete Halle Mai 2026"
 const rows = (...lines: string[]) => ["| Posten | Betrag |", "| --- | --- |", ...lines].join("\n");
 const ALIGNED = "| Posten                  | Betrag |\n| ----------------------- | ------ |";
 /**
- * What another person makes of the lines around the place before "2026" in `JANUARY`, and the lines once "QQ" is typed there.
- * Without `typed` the pressed line does not count: the letters stand below everything, or where `apart` says.
+ * What another person makes of the lines around the place before "2026" in `JANUARY`. The letters typed there stand below
+ * all of these lines, or as `apart` says.
  */
-export const NEIGHBOURS: { what: string; given: string; saved: string; typed?: string; apart?: string; inBrowser?: true }[] = [
+export const NEIGHBOURS: { what: string; given: string; saved: string; apart?: string; inBrowser?: true }[] = [
   {
     what: "a row is deleted, and the columns are lined up anew",
     given: `${ALIGNED}\n| ${JANUARY} | 800    |\n| ${MAY}    | 800    |`,
@@ -105,8 +102,6 @@ export const NEIGHBOURS: { what: string; given: string; saved: string; typed?: s
     what: "two rows change places, and a longer one comes",
     given: rows(`| ${JANUARY} | 800 |`, `| ${MAY} | 800 |`),
     saved: rows(`| ${MAY}    | 800 |`, `| ${JANUARY} | 800 |`, "| Reinigung der grossen Halle | 90 |"),
-    typed: rows(`| ${MAY}    | 800 |`, "| Miete Halle Januar QQ2026 | 800 |", "| Reinigung der grossen Halle | 90 |"),
-    inBrowser: true,
   },
   { what: "a task is deleted, and the next one ticked", given: `- [ ] ${JANUARY}\n- [ ] ${MAY}`, saved: `- [x] ${MAY}` },
   { what: "the task itself is ticked", given: `- [ ] ${JANUARY}\n- [ ] ${MAY}`, saved: `- [x] ${JANUARY}\n- [ ] ${MAY}` },
@@ -114,7 +109,6 @@ export const NEIGHBOURS: { what: string; given: string; saved: string; typed?: s
     what: "a neighbour is ticked",
     given: `- [ ] ${JANUARY}\n- [ ] ${MAY}`,
     saved: `- [ ] ${JANUARY}\n- [x] ${MAY}`,
-    typed: `- [ ] Miete Halle Januar QQ2026\n- [x] ${MAY}`,
   },
   {
     what: "a list entry is deleted, and the next one written on",
@@ -135,12 +129,10 @@ export const NEIGHBOURS: { what: string; given: string; saved: string; typed?: s
     what: "a line only moves",
     given: `${JANUARY}\n\n${MAY}`,
     saved: `${MAY}\n\n${JANUARY}`,
-    typed: `${MAY}\n\nMiete Halle Januar QQ2026`,
+    apart: `${MAY}\n\nQQ\n\n${JANUARY}`,
   },
 ];
 
-/** A line of the note. `was` is its number in the first text, while it says the same apart from blanks. */
-export type Line = { was: number | null; text: string };
 const isRow = (text: string) => text.startsWith("|");
 /** What is drawn as one thing or stands in signs of its own: nothing is put between its lines. */
 const FENCES = /^(:::.*|```.*|\$\$)$/;
@@ -154,35 +146,32 @@ export const fenced = (lines: readonly string[]): boolean[] => {
 };
 
 export const secondPerson = (first: readonly string[], random: () => number) => {
-  let lines: Line[] = first.map((text, was) => ({ was, text }));
+  let lines = [...first];
   const steps: string[] = [];
   const below = (count: number) => Math.floor(random() * count);
   /** Any line with text that is no sign of a block. */
   const some = (allowed = (_text: string) => true) => {
-    const inside = fenced(lines.map(({ text }) => text));
-    const all = lines.flatMap(({ text }, index) =>
+    const inside = fenced(lines);
+    const all = lines.flatMap((text, index) =>
       text && !inside[index] && !/^\| (---|posten|kurz)/.test(text) && allowed(text) ? [index] : [],
     );
     return all.length ? all[below(all.length)]! : null;
   };
   /** Where a line can go: a row into a table, everything else between two lines that are no rows. */
   const place = (text: string) => {
-    const inside = fenced(lines.map(({ text }) => text));
-    const all = lines.flatMap(({ text: here }, index) => {
-      const above = lines[index - 1]?.text ?? "";
+    const inside = fenced(lines);
+    const all = lines.flatMap((here, index) => {
+      const above = lines[index - 1] ?? "";
       if (index === 0 || (inside[index] && inside[index - 1])) return [];
       return (isRow(text) ? isRow(here) && !/^\| (---|posten|kurz)/.test(here) : !isRow(here) && !isRow(above)) ? [index] : [];
     });
     return all.length ? all[below(all.length)]! : lines.length;
   };
-  const rewrite = (index: number, text: string) => {
-    lines[index] = { was: null, text };
-  };
   /** The rows of the table around a line. */
   const table = (index: number) => {
     let [from, to] = [index, index];
-    while (isRow(lines[from - 1]?.text ?? "")) from--;
-    while (isRow(lines[to + 1]?.text ?? "")) to++;
+    while (isRow(lines[from - 1] ?? "")) from--;
+    while (isRow(lines[to + 1] ?? "")) to++;
     return [from, to] as const;
   };
   const changes: Record<string, () => void> = {
@@ -194,67 +183,61 @@ export const secondPerson = (first: readonly string[], random: () => number) => 
       const at = some();
       if (at === null) return;
       const [line] = lines.splice(at, 1);
-      lines.splice(place(line!.text), 0, line!);
+      lines.splice(place(line!), 0, line!);
     },
     swap: () => {
       const at = some();
       const other = at === null ? undefined : lines[at + 1];
-      if (at === null || !other?.text || isRow(other.text) !== isRow(lines[at]!.text) || FENCES.test(other.text)) return;
+      if (at === null || !other || isRow(other) !== isRow(lines[at]!) || FENCES.test(other)) return;
       lines.splice(at, 2, other, lines[at]!);
     },
     double: () => {
       const at = some();
       if (at === null) return;
-      const copy = { was: null, text: lines[at]!.text };
+      const copy = lines[at]!;
       // Also right above: then the second one is the line that was there.
-      lines.splice(random() < 0.5 ? at + below(2) : place(copy.text), 0, copy);
+      lines.splice(random() < 0.5 ? at + below(2) : place(copy), 0, copy);
     },
     tick: () => {
       const at = some((text) => /^- \[/.test(text));
       if (at === null) return;
-      const { text } = lines[at]!;
-      rewrite(at, text.includes("[ ]") ? text.replace("[ ]", "[x]") : text.replace("[x]", "[ ]"));
+      const text = lines[at]!;
+      lines[at] = text.includes("[ ]") ? text.replace("[ ]", "[x]") : text.replace("[x]", "[ ]");
     },
     word: () => {
       const at = some();
       if (at === null) return;
-      const { text } = lines[at]!;
-      rewrite(at, isRow(text) ? text.replace(/ \|/, " bezahlt |") : `${text} bezahlt`);
+      const text = lines[at]!;
+      lines[at] = isRow(text) ? text.replace(/ \|/, " bezahlt |") : `${text} bezahlt`;
     },
     amount: () => {
       const at = some((text) => /\d/.test(text));
-      if (at !== null)
-        rewrite(
-          at,
-          lines[at]!.text.replace(/\d(?=\D*$)/, (digit) => `${(Number(digit) + 1) % 10}`),
-        );
+      if (at !== null) lines[at] = lines[at]!.replace(/\d(?=\D*$)/, (digit) => `${(Number(digit) + 1) % 10}`);
     },
     quote: () => {
       const at = some((text) => !isRow(text));
-      if (at !== null) rewrite(at, `${["> ", "- ", "    "][below(3)]}${lines[at]!.text}`);
+      if (at !== null) lines[at] = `${["> ", "- ", "    "][below(3)]}${lines[at]!}`;
     },
     blanks: () => {
       const at = some((text) => / /.test(text.trim()));
       if (at === null) return;
       const line = lines[at]!;
-      const [indent] = /^ */.exec(line.text)!;
-      line.text = indent + line.text.slice(indent.length).replaceAll(" ", () => " ".repeat(1 + below(3))) + " ".repeat(below(3));
+      const [indent] = /^ */.exec(line)!;
+      lines[at] = indent + line.slice(indent.length).replaceAll(" ", () => " ".repeat(1 + below(3))) + " ".repeat(below(3));
     },
     align: () => {
       const at = some(isRow);
       if (at === null) return;
       const [from, to] = table(at);
       for (let index = from; index <= to; index++) {
-        const cells = lines[index]!.text.split("|").slice(1, -1);
+        const cells = lines[index]!.split("|").slice(1, -1);
         const text = `| ${cells.map((cell) => (/^ *-+ *$/.test(cell) ? "-".repeat(28) : cell.trim().padEnd(28))).join(" | ")} |`;
-        if (/---/.test(text)) rewrite(index, text);
-        else lines[index]!.text = text;
+        lines[index] = text;
       }
     },
     row: () => {
       const at = some(isRow);
-      if (at !== null)
-        lines.splice(at, 0, { was: null, text: `| ${["ganz neu und viel laenger", "miete halle mai 2026"][below(2)]} | ${below(3)}0 |` });
+      if (at !== null) lines.splice(at, 0, `| ${["ganz neu und viel laenger", "miete halle mai 2026"][below(2)]} | ${below(3)}0 |`);
     },
     column: () => {
       const at = some(isRow);
@@ -262,19 +245,13 @@ export const secondPerson = (first: readonly string[], random: () => number) => 
       const [from, to] = table(at);
       const left = random() < 0.5;
       for (let index = from; index <= to; index++) {
-        const { text } = lines[index]!;
+        const text = lines[index]!;
         const cell = index === from ? "neu" : index === from + 1 ? "---" : "7";
-        rewrite(index, left ? `| ${cell} ${text}` : `${text} ${cell} |`);
+        lines[index] = left ? `| ${cell} ${text}` : `${text} ${cell} |`;
       }
     },
     paragraph: () => {
-      lines.splice(
-        place(""),
-        0,
-        { was: null, text: "" },
-        { was: null, text: ["ganz neuer satz.", "gleiche zeile."][below(2)]! },
-        { was: null, text: "" },
-      );
+      lines.splice(place(""), 0, "", ["ganz neuer satz.", "gleiche zeile."][below(2)]!, "");
     },
   };
   const names = Object.keys(changes);
@@ -283,12 +260,9 @@ export const secondPerson = (first: readonly string[], random: () => number) => 
     changes[name]!();
     steps.push(name);
   }
-  if (random() < 0.1) lines = lines.map(({ was, text }) => ({ was, text: isRow(text) ? text : `${text}  ` }));
+  if (random() < 0.1) lines = lines.map((text) => (isRow(text) ? text : `${text}  `));
   return { lines, steps };
 };
-
-/** A line without any blank, and how many of its letters stand before a place in it. */
-export const bare = (text: string) => text.replace(/[ \t]/g, "");
 
 const QQ = "QQ";
 /** Whether the typed letters stand in a paragraph of their own, and everything else says what the second person saved. */
@@ -313,29 +287,21 @@ const alone = (now: string, saved: string): boolean => {
 
 /**
  * What is wrong with a note after somebody pressed before the letter `offset` of line `line` and typed "QQ". It has to
- * stand there if that line is the only one of its kind before and after, and else it may stand in a paragraph of its own.
- * Without any letter, the click did not count.
+ * stand there if the second person changed nothing, and else in a paragraph of its own. Beside a drawn block (`apart`) it
+ * does so in any case. Without any letter, the click did not count.
  */
 export const wrongPlace = (
   first: readonly string[],
-  saved: readonly Line[],
+  saved: readonly string[],
   { line, offset, apart }: { line: number; offset: number; apart: boolean },
   now: string,
 ): string | null => {
-  const text = saved.map(({ text }) => text).join("\n");
-  const single = (lines: readonly string[]) => lines.filter((other) => bare(other) === bare(first[line]!)).length === 1;
-  const known =
-    saved.some(({ was }) => was === line) && bare(first[line]!) !== "" && single(first) && single(saved.map(({ text }) => text));
-  const counts = !apart && (known || text === first.join("\n"));
-  if (now === text) return counts ? "the line still counts, and the letters are lost" : null;
+  const text = saved.join("\n");
+  const changed = text !== first.join("\n");
+  if (now === text) return changed ? null : "the note is unchanged, and the letters are lost";
   if (now.split(QQ).length !== 2) return "the letters are not there once";
-  if (alone(now, text)) return counts ? "the line still counts, and the letters stand in a paragraph of their own" : null;
-  const at = now.indexOf(QQ);
-  if (now.replace(QQ, "") !== text) return "the text of the other person is not the same";
-  const number = now.slice(0, at).split("\n").length - 1;
-  if (apart || saved[number]!.was !== line) return `the letters stand in the line of somebody else: "${now.split("\n")[number]}"`;
-  const before = now.slice(now.lastIndexOf("\n", at) + 1, at);
-  return bare(before) === bare(first[line]!.slice(0, offset))
-    ? null
-    : `the letters stand at another place of the line: "${now.split("\n")[number]}"`;
+  if (changed || apart)
+    return alone(now, text) ? null : "the letters stand in no paragraph of their own, or the text beside them is not the same";
+  const there = first.with(line, first[line]!.slice(0, offset) + QQ + first[line]!.slice(offset)).join("\n");
+  return now === there ? null : "the letters do not stand at the pressed place";
 };

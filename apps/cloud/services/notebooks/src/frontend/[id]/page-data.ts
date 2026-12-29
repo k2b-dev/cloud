@@ -263,7 +263,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
         blocks: earlyBlocks?.blocks ?? undefined,
         imageSize: (url) => earlyBlocks?.imageSizes[url],
       })
-    : { parts: [], lines: 0, lastNumber: "" };
+    : { parts: [], lastNumber: "" };
 
   return {
     kind: "ok" as const,

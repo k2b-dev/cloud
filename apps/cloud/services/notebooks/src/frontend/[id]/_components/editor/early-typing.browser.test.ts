@@ -381,7 +381,7 @@ const CASES: Case[] = [
       await inWare("x", "ControlOrMeta+a")(page);
       await page.keyboard.type("NEU");
     },
-    () => swap(MONDAY, "Eingang der Ware am NEUMontag.\n\nWichtiger Satz eines anderen.\n\n"),
+    () => swap(MONDAY, `${MONDAY}NEU\n\nWichtiger Satz eines anderen.\n\n`),
     () => swap(MONDAY, `${MONDAY}Wichtiger Satz eines anderen.\n\n`),
   ],
   [
@@ -395,7 +395,7 @@ const CASES: Case[] = [
       await page.mouse.up();
       await page.keyboard.type("NEU");
     },
-    () => swap("Zweite Zeile hier.\n\n", "Zweite NEUZeile hier.\n\nWichtiger Satz.\n\n"),
+    () => swap("Zweite Zeile hier.\n\n", "Zweite Zeile hier.\n\nNEU\n\nWichtiger Satz.\n\n"),
     () => swap("Zweite Zeile hier.\n\n", "Zweite Zeile hier.\n\nWichtiger Satz.\n\n"),
   ],
   [
@@ -579,7 +579,7 @@ const IN_BLOCKS: [what: string, given: string, act: (page: Page) => Promise<void
       await clickBehind(page, "Letzte Zeile", ".");
       await page.keyboard.type(" Ja.");
     },
-    note(NOTICE, "| A | B |\n| --- | --- |\n| drei | 3 |", "Hallo", "Welt").replace("Letzte Zeile.", "Letzte Zeile. Ja."),
+    note(NOTICE, "| A | B |\n| --- | --- |\n| drei | 3 |", "Hallo", "Welt").concat("\n\n Ja."),
     note(NOTICE, "| A | B |\n| --- | --- |\n| drei | 3 |"),
   ],
   [
@@ -590,7 +590,7 @@ const IN_BLOCKS: [what: string, given: string, act: (page: Page) => Promise<void
       await clickBehind(page, "Ein", "s");
       await page.keyboard.type(" Ja");
     },
-    `${HEAD}\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins Ja\n\nHallo`,
+    `${HEAD}\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins\n\nHallo\n\n Ja`,
     `${HEAD}\n\nLetzte Zeile.\n\n${NOTICE}\n\n- Eins`,
   ],
   [
@@ -853,7 +853,8 @@ const round = async (seed: number) => {
     const changed = saved.filter((line) => line.trim() && !rows.includes(line));
     // An Enter goes on in the next line, or in the cell below.
     const typedLines = held.filter((text) => text).flatMap((text) => text.split("\n"));
-    if (changed.length > typedLines.length) problems.push(`too many lines changed: ${changed.join(" / ")}`);
+    if (changed.length > (saved.join("\n") === SMALL ? typedLines.length : 0))
+      problems.push(`too many lines changed: ${changed.join(" / ")}`);
   } catch (error) {
     problems.push(String(error));
   } finally {

@@ -35,7 +35,6 @@ const opened = async (first: string, saved: string, place: EarlyPos, letters: st
   let ready = false;
   const typing = followEarlyTyping({
     noteId: "note01",
-    linesShown: Number.POSITIVE_INFINITY,
     port: () => dom.root,
     settling: () => !ready,
     writable: () => ready,
@@ -66,7 +65,7 @@ const opened = async (first: string, saved: string, place: EarlyPos, letters: st
     // As `settleFirstEdits` in NoteEditor.tsx.
     if (saved !== first) {
       const changes = changesBetween(first, saved) ?? ChangeSet.of({ from: 0, to: first.length, insert: saved }, first.length);
-      const selection = typing.arrives(changes, view.state.toText(saved));
+      const selection = typing.arrives(view, changes);
       view.dispatch({ changes, selection, annotations: Transaction.remote.of(true) });
     }
     view.dispatch({ effects: collab.reconfigure(yCollab(text, null, { undoManager })) });
@@ -90,16 +89,16 @@ const ROUNDS = 300;
 if (isServer) test.skip("needs browser export conditions", () => {});
 else {
   const note = (...blocks: string[]) => ["# Kopf", ...blocks, "Letzte Zeile."].join("\n\n");
-  test.each(NEIGHBOURS)("letters never go into a line that somebody changed beside the pressed one: $what", async (neighbour) => {
-    const { given, saved, typed, apart } = neighbour;
+  test.each(NEIGHBOURS)("in a note that somebody changed, letters get a paragraph of their own: $what", async (neighbour) => {
+    const { given, saved, apart } = neighbour;
     const first = note(given);
     const pos = first.indexOf("Januar 2026") + "Januar ".length;
     const { now, undone } = await opened(first, note(saved), { pos, cell: given.startsWith("|") }, "QQ");
-    expect(now).toBe(typed || apart ? note((typed ?? apart)!) : note(saved, "QQ"));
+    expect(now).toBe(apart ? note(apart) : note(saved, "QQ"));
     expect(undone).toBe(note(saved));
   });
 
-  test(`letters stand in the pressed line or in a paragraph of their own, in ${ROUNDS} rounds of chance`, async () => {
+  test(`in a note that somebody changed, letters stand in a paragraph of their own and nowhere else, in ${ROUNDS} rounds of chance`, async () => {
     const first = EVERYTHING.join("\n");
     const inside = fenced(EVERYTHING);
     const lines = EVERYTHING.flatMap((_, index) => (index && !inside[index] ? [index] : []));
@@ -112,7 +111,7 @@ else {
       const offset = letters[Math.floor(random() * letters.length)] ?? 0;
       const { lines: saved, steps } = secondPerson(EVERYTHING, random);
       const from = EVERYTHING.slice(0, line).join("\n").length + 1;
-      const other = saved.map(({ text }) => text).join("\n");
+      const other = saved.join("\n");
       const { now, undone } = await opened(first, other, { pos: from + offset, cell: text.startsWith("|") }, "QQ");
       const wrong =
         wrongPlace(EVERYTHING, saved, { line, offset, apart: false }, now) ??

@@ -8,8 +8,6 @@ export const NOTE_PREVIEW_ID = "notebook-note-preview";
 export type EarlyView = {
   /** The rows' HTML. A number stands for the drawing of that block in `BlockPreviewResult.blocks`, which the editor gets too. */
   parts: (string | number)[];
-  /** How many lines of the note it shows, from the first one on. */
-  lines: number;
   /** Hidden in Markdown: CodeMirror sizes the gutter for the note's last line number, which can lie past the early view. */
   lastNumber: string;
   /** What the bar above the text says when a table of the note needs a look, and what its button offers. */

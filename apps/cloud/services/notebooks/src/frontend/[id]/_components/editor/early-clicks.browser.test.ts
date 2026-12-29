@@ -359,42 +359,12 @@ const HELD: Held[] = [
     const empty = kind === "an empty line";
     const [first, last] = [before, after].map((part) => part.replace(/^(#+|-( \[ \])?|\|) | \| 7 \|$/g, "")) as [string, string];
     const spot = empty ? near("Oben ", "leer", 0, 26) : near(first, last);
-    const goes = (what: string, one: string, other: string): Held => ({
-      what: `${kind}, ${what}`,
-      spot,
-      saved: HELD_NOTE.replace(line, one + other),
-      expected: HELD_NOTE.replace(line, `${one}Hallo${other}`),
-    });
-    // The click does not count then, and the letters go nowhere.
-    const ends = (what: string, now: string): Held => {
-      const saved = HELD_NOTE.replace(line, now);
-      return { what: `${kind}, ${what}`, spot, saved, expected: saved };
-    };
-    const all = [goes("and nothing changes", before, after)];
-    // One empty line is like the other.
-    if (empty) return [...all, ends("and there is more above", above + line)];
-    const gone = HELD_NOTE.replace(/^[-|]/.test(line) ? `\n${line}` : `${line}\n\n`, "");
+    // In a changed note the click does not count, and the letters go nowhere.
+    const more = HELD_NOTE.replace(line, above + line);
     return [
-      ...all,
-      goes("and there is more above", above + before, after),
-      ends("and there is more before the place", before.replace("gute", "ganz gute") + after),
-      ends("and there is more behind the place", before + after.replace("hier", "hier mehr")),
-      { what: `${kind}, and it is gone`, spot, saved: gone, expected: gone },
+      { what: `${kind}, and nothing changes`, spot, saved: HELD_NOTE, expected: HELD_NOTE.replace(line, `${before}Hallo${after}`) },
+      { what: `${kind}, and there is more above`, spot, saved: more, expected: more },
     ];
-  }),
-  // The release reads nothing from what stands under the pointer by then.
-  ...[
-    ["a notice, and there is more above", near("Im Kasten ", "steht"), "Ganz neu.\n\nUnten gute", NOTICE, `${NOTICE}\n\nHallo`] as const,
-    [
-      "a line, and a task takes its place",
-      near("U", "nten gute"),
-      "- [ ] Ganz neu\n\nUnten gute",
-      "Unten gute",
-      "UHallonten gute",
-    ] as const,
-  ].map(([what, spot, above, line, typed]): Held => {
-    const saved = HELD_NOTE.replace("Unten gute", above);
-    return { what, spot, saved, expected: saved.replace(line, typed) };
   }),
   {
     what: "a selected word, and there is more before it",
@@ -406,12 +376,23 @@ const HELD: Held[] = [
 ];
 /** When the button comes up: after the editor is ready, or in one of the two moments before. */
 const RELEASES = ["the button still down", ...MOMENTS] as const;
-type Release = (typeof RELEASES)[number];
+type Release = (typeof RELEASES)[number] | "outside the window";
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.tagName);
-/** Presses, lets another person's change arrive and looks at the page then. `letters` are typed before the editor is ready. */
+/**
+ * Presses, lets another person's change arrive and looks at the page then. `letters` are typed and `next` runs before the
+ * editor is ready.
+ */
 const during = async <T>(
   { spot, saved, drag }: Pick<Held, "spot" | "saved" | "drag">,
-  { width = 1440, height = 1200, release = RELEASES[0] as Release, letters = "", gone = false },
+  {
+    width = 1440,
+    height = 1200,
+    release = RELEASES[0] as Release,
+    letters = "",
+    gone = false,
+    twice = false,
+    next = undefined as ((page: Page) => Promise<void>) | undefined,
+  },
   look: (page: Page) => Promise<T>,
 ) => {
   const page = await browser.newPage({ viewport: { width, height } });
@@ -426,10 +407,12 @@ const during = async <T>(
     const from = await spot(page);
     const to = await drag?.(page);
     await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
+    if (twice) await page.mouse.click(from.x, from.y);
+    await page.mouse.down({ clickCount: twice ? 2 : 1 });
     if (to) await page.mouse.move(to.x, to.y, { steps: 4 });
-    if (release !== RELEASES[0]) await page.mouse.up();
+    if (release === MOMENTS[0] || release === MOMENTS[1]) await page.mouse.up({ clickCount: twice ? 2 : 1 });
     if (letters) await page.keyboard.type(letters);
+    await next?.(page);
     if (release === MOMENTS[0]) await takeOver();
     read();
     await page.locator(WRITABLE).waitFor();
@@ -514,19 +497,18 @@ for (const [kind, head, before, after] of [
 
 /** The button still down, and the two moments before the editor is ready, there also with letters typed at once. */
 const EVERY_MOMENT = [...RELEASES.map((release) => ({ release, letters: "" })), ...MOMENTS.map((release) => ({ release, letters: "QQ" }))];
-test("letters never go into a line that somebody changed beside the pressed one", async () => {
-  // One case for each way it can end. The others run without a browser, in `early-typing.behavior.test.ts`.
+test("in a note that somebody changed, letters get a paragraph of their own, and a click alone does not count", async () => {
+  // One in a table and one in a list. The others run without a browser, in `early-typing.behavior.test.ts`.
   // The page of each case reads its own note.
-  for (const { what, given, saved: after, typed, apart } of NEIGHBOURS.filter(({ inBrowser }) => inBrowser)) {
+  for (const { what, given, saved: after, apart } of NEIGHBOURS.filter(({ inBrowser }) => inBrowser)) {
     serverState.given = note(given);
     const saved = note(after);
     await each(EVERY_MOMENT, ({ release, letters }) =>
       during({ spot: near("Miete Halle Januar ", "2026"), saved }, { release, letters }, async (page) => {
         const where = `${what}: ${release}${letters && ", with letters"}`;
-        if (!typed && !letters) return nowhere(page, saved, where);
-        if (!letters) await page.keyboard.type("QQ");
+        if (!letters) return nowhere(page, saved, where);
         await settle(page);
-        expect(await noteText(page), where).toBe(typed || apart ? note((typed ?? apart)!) : note(after, "QQ"));
+        expect(await noteText(page), where).toBe(apart ? note(apart) : note(after, "QQ"));
         // One step takes back the paragraph, too, and nothing of the other person.
         await page.keyboard.press("ControlOrMeta+z");
         await settle(page);
@@ -536,20 +518,14 @@ test("letters never go into a line that somebody changed beside the pressed one"
   }
 }, 150_000);
 
-test("selected lines are replaced only while each of them says the same, in the same order", async () => {
+test("selected lines are replaced only in a note that nobody changed", async () => {
   const list = (...lines: string[]) => note(lines.map((line) => `- ${line}`).join("\n"));
   serverState.given = list(JANUARY, MAY, "Strom");
   const selected = { spot: near("Miete Halle ", "Januar"), drag: near("Miete Halle ", "Mai") };
-  const january = "Miete Halle QQJanuar 2026";
-  /** Without letters, a selection that does not count is gone, and nothing is written. The rule itself: `pressed-line.test.ts`. */
+  /** Without letters, a selection that does not count is gone, and nothing is written. */
   const cases: [what: string, saved: string, typed: string, counts?: boolean][] = [
-    [
-      "both move",
-      serverState.given.replace("- Miete", "Ganz neu.\n\n- Miete"),
-      list("Miete Halle QQMai 2026", "Strom").replace("- Miete", "Ganz neu.\n\n- Miete"),
-      true,
-    ],
-    ["there is a new one between them", list(JANUARY, "Neu", MAY, "Strom"), list(january, "Neu", MAY, "Strom")],
+    ["nothing changes", serverState.given, list("Miete Halle QQMai 2026", "Strom"), true],
+    ["there is a new one below them", list(JANUARY, MAY, "Strom", "Neu"), list(JANUARY, MAY, "Strom", "Neu\n\nQQ")],
   ];
   const all = cases.flatMap(([what, saved, typed, counts]) => EVERY_MOMENT.map((moment) => ({ what, saved, typed, counts, ...moment })));
   await each(all, ({ what, saved, typed, counts, release, letters }) =>
@@ -566,16 +542,129 @@ test("selected lines are replaced only while each of them says the same, in the 
   );
 }, 150_000);
 
-test("in a long note a line counts beside an equal one while the part that the first view shows is the same", async () => {
-  const twice = "Gleiche Zeile.\n\nGleiche Zeile.";
+const PLAN = note("Mitte Plan hier.");
+const PLAN_ABOVE = PLAN.replace("Mitte", "Ganz neu.\n\nMitte");
+/** A field beside the note, at its right edge in the line with "Plan". */
+const OUTSIDE = "#outside";
+const addOutside = async (page: Page) => {
+  const { y } = await pointAt(page, "Mitte ", "Plan");
+  await page.evaluate((y) => {
+    const field = document.createElement("input");
+    field.id = "outside";
+    field.style.cssText = `position:fixed;right:0;top:${y - 12}px;z-index:9999;width:80px;height:24px`;
+    document.body.append(field);
+  }, y);
+};
+const inOutside: Spot = async (page) => {
+  const { x, y, width, height } = (await page.locator(OUTSIDE).boundingBox())!;
+  return { x: x + width / 2, y: y + height / 2 };
+};
+/** The page hears nothing of the next release. */
+const loseRelease = (page: Page) =>
+  page.evaluate(() => {
+    for (const type of ["pointerup", "mouseup", "click"])
+      window.addEventListener(type, (event) => event.stopImmediatePropagation(), { capture: true, once: true });
+  });
+type Way = Pick<Held, "spot" | "drag"> & { twice?: boolean; lost?: boolean; typed: string };
+/** How a press can end, and the line once "NEU" is typed after it in an unchanged note. */
+const WAYS = {
+  "a click": { spot: near("Mitte ", "Plan"), typed: "Mitte NEUPlan hier." },
+  "a double click": { spot: near("Mitte P", "lan"), twice: true, typed: "Mitte NEU hier." },
+  "a drag": { spot: near("Mitte ", "Plan"), drag: near("Plan", " hier"), typed: "Mitte NEU hier." },
+  "a drag that ends beside the note": { spot: near("Mitte ", "Plan"), drag: inOutside, typed: "Mitte NEU" },
+  "a release outside the window": { spot: near("Mitte ", "Plan"), lost: true, typed: "Mitte NEUPlan hier." },
+} satisfies Record<string, Way>;
+/** What the person does next, and whether that is a press of its own. */
+const NEXT: Record<string, { press?: "line" | "field"; act: (page: Page) => Promise<void> }> = {
+  "a click into another line": {
+    press: "line",
+    act: async (page) => {
+      await clickBefore(page, "Letzte ", "Zeile");
+      await page.keyboard.type("NEU");
+    },
+  },
+  "a click into a field outside": {
+    press: "field",
+    act: async (page) => {
+      await page.click(OUTSIDE);
+      await page.keyboard.type("NEU");
+    },
+  },
+  "a key": { act: (page) => page.keyboard.type("NEU") },
+  "a paste": { act: (page) => paste(page, "NEU") },
+};
+type Ended = { way: keyof typeof WAYS; next: keyof typeof NEXT; changed: boolean; over?: boolean; early?: boolean };
+const ENDED: Ended[] = [
+  ...Object.keys(WAYS).flatMap((way) =>
+    Object.keys(NEXT).flatMap((next) => [false, true].map((changed) => ({ way: way as Ended["way"], next, changed }))),
+  ),
+  // Typed over the selected text first, or the next press comes before the note does.
+  ...(["a double click", "a drag"] as const).flatMap((way, index) =>
+    ["a click into another line", "a click into a field outside"].flatMap((next) => [
+      ...[false, true].map((changed): Ended => ({ way, next, changed, over: true })),
+      { way, next, changed: index === 1, early: true },
+    ]),
+  ),
+];
+test("a press ends with its button, and nothing goes back to its place", async () => {
+  serverState.given = PLAN;
+  await each(ENDED, async ({ way, next, changed, over = false, early = false }) => {
+    const { typed, lost = false, twice = false, spot, drag }: Way = WAYS[way];
+    const { press, act } = NEXT[next]!;
+    const saved = changed ? PLAN_ABOVE : PLAN;
+    const what = `${way}${over ? ", typed over" : ""}, then ${next}, ${changed ? "changed" : "unchanged"}${early ? ", before the note arrives" : ""}`;
+    const from: Spot = async (page) => {
+      await addOutside(page);
+      return spot(page);
+    };
+    const between = async (page: Page) => {
+      if (lost) {
+        await loseRelease(page);
+        await page.mouse.up();
+      }
+      if (early) await act(page);
+    };
+    const options = { release: lost ? ("outside the window" as const) : MOMENTS[1], letters: over ? "ERS" : "", twice, next: between };
+    await during({ spot: from, drag, saved }, options, async (page) => {
+      if (!early) await act(page);
+      await settle(page);
+      // In a changed note the first press counts for nothing, and what was typed for it has its own paragraph.
+      const first = !over ? saved : changed ? saved.replace("Plan hier.", "Plan hier.\n\nERS") : saved.replace("Plan", "ERS");
+      const apart = early && changed;
+      const line = apart ? first.concat("\n\nNEU") : first.replace("Letzte Zeile", "Letzte NEUZeile");
+      const expected = press === "line" ? line : press || changed ? first : first.replace("Mitte Plan hier.", typed);
+      expect(await noteText(page), what).toBe(expected);
+      expect(await page.inputValue(OUTSIDE), what).toBe(press === "field" ? "NEU" : "");
+      const focus = await page.evaluate((outside) => {
+        const { activeElement } = document;
+        return activeElement?.closest(".cm-content") ? "the note" : activeElement?.matches(outside) ? "the field" : activeElement?.tagName;
+      }, OUTSIDE);
+      expect(focus, what).toBe(press === "field" ? "the field" : press || !changed ? "the note" : "BODY");
+    });
+  });
+}, 200_000);
+
+test("a change far below in a long note costs the click, and no letter", async () => {
   const long = Array.from({ length: 1200 }, (_, index) => `Absatz ${index + 1}`).join("\n");
-  serverState.given = note(twice, long);
+  serverState.given = note("Gleiche Zeile.", long);
   const saved = `${serverState.given} Mehr.`;
   await each(EVERY_MOMENT, ({ release, letters }) =>
     during({ spot: near("Gleiche ", "Zeile"), saved }, { release, letters }, async (page) => {
-      if (!letters) await page.keyboard.type("QQ");
+      if (!letters) return nowhere(page, saved, release);
       await settle(page);
-      expect(await noteText(page), `${release}${letters && ", with letters"}`).toBe(saved.replace("Gleiche Zeile", "Gleiche QQZeile"));
+      expect(await noteText(page), release).toBe(saved.replace("Gleiche Zeile.", "Gleiche Zeile.\n\nQQ"));
+    }),
+  );
+}, 60_000);
+
+test("a note with the line breaks of Windows is no changed note", async () => {
+  serverState.given = "# Kopf\r\nErste Zeile.\r\n- Zweite Zeile.\r\n";
+  const saved = serverState.given;
+  await each(MOMENTS, (release) =>
+    during({ spot: near("Zweite ", "Zeile"), saved }, { release }, async (page) => {
+      await page.keyboard.type("NEU");
+      await settle(page);
+      expect(await noteText(page), release).toBe(saved.replaceAll("\r", "\n").replace("Zweite Zeile", "Zweite NEUZeile"));
     }),
   );
 }, 60_000);
@@ -625,7 +714,7 @@ const spotOf = (line: number, offset: number): Spot => {
 };
 /** Three in each moment. Raise it for a longer search. 300 rounds without a browser are in `early-typing.behavior.test.ts`. */
 const ROUNDS = 15;
-test(`letters stand in the pressed line or in a paragraph of their own, in ${ROUNDS} rounds of chance`, async () => {
+test(`in a note that somebody changed, letters stand in a paragraph of their own and nowhere else, in ${ROUNDS} rounds of chance`, async () => {
   serverState.given = EVERYTHING.join("\n");
   const failed: object[] = [];
   const kasten = EVERYTHING.indexOf("im kasten steht etwas.");
@@ -643,7 +732,7 @@ test(`letters stand in the pressed line or in a paragraph of their own, in ${ROU
       const { lines: saved, steps } = secondPerson(EVERYTHING, random);
       const moment = EVERY_MOMENT[seed % EVERY_MOMENT.length]!;
       const spot = spotOf(line, offset);
-      const now = await during({ spot, saved: saved.map(({ text }) => text).join("\n") }, { ...moment, height: 3000 }, async (page) => {
+      const now = await during({ spot, saved: saved.join("\n") }, { ...moment, height: 3000 }, async (page) => {
         if (!moment.letters) await page.keyboard.type("QQ");
         await settle(page);
         return await noteText(page);

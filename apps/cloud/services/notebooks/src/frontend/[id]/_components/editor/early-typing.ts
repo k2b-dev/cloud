@@ -2,14 +2,14 @@
  * Brings into the editor what a person typed before they could write there: from the first click into the early view
  * (`early-input.ts`) until the note's document has been read. The clicked places move along with every change of the
  * text. Then the final text of the hidden field goes in once, through the editor's own input. It never removes or joins
- * what somebody else wrote: where the place is not certain, it gets a paragraph of its own.
+ * what somebody else wrote.
  *
- * The editor begins with the text of the first view. When the note's document says something else, `arrives` compares the
- * two texts once, for everything that waits (`pressed-line.ts`). From then on the places move along with each change.
+ * The editor begins with the text of the first view. If the note's document says anything else, no click and no selection
+ * counts any more (`arrives`): what was typed gets a paragraph of its own, and no line is searched for.
  */
 import { isolateHistory } from "@codemirror/commands";
 import { ensureSyntaxTree } from "@codemirror/language";
-import { type ChangeDesc, EditorSelection, type Text, type Transaction } from "@codemirror/state";
+import type { ChangeDesc, ChangeSet, EditorSelection, Text, Transaction } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { cellAt, tableAround, tablesOf } from "@k2b/editor";
 import { renameTableColumn } from "@k2b/editor/formula-references";
@@ -28,7 +28,6 @@ import {
   editorRow,
   endIn,
 } from "./early-input";
-import { followPressed } from "./pressed-line";
 import { drawnAt, keepReadingPosition } from "./reading-position";
 
 type Range = { from: number; to: number };
@@ -54,7 +53,7 @@ const inCell = ({ state }: EditorView, lineFrom: number, { row, column, text, of
  */
 const besideBlock = (view: EditorView, pos: number, front = false): EarlyPos => {
   const { from, to } = view.lineBlockAt(pos);
-  return { pos: front ? from : to, cell: false, apart: true, block: { from, to } };
+  return { pos: front ? from : to, cell: false, apart: true };
 };
 
 /** Where the editor puts the caret for a click at a point, beside the text as well. */
@@ -212,8 +211,6 @@ const deletes = (changes: ChangeDesc, doc: Text, pos: number) => {
 
 export const followEarlyTyping = (options: {
   noteId: string;
-  /** How many lines of the note the first view shows. */
-  linesShown: number;
   port: () => HTMLElement | undefined;
   /** The note's document has not been read yet, and nothing speaks against writing in it. */
   settling: () => boolean;
@@ -234,13 +231,8 @@ export const followEarlyTyping = (options: {
   let gap: number | null = null;
   /** The person's own selection, while the letters go elsewhere. */
   let kept: EditorSelection | null = null;
-  /** What was selected when the note's document came does not count any more. */
-  let unselected = false;
-  /**
-   * A press that ended when the note's document came, and its button is still down. `rest` is where the caret belongs since,
-   * or `null` if the press did not count: in a table cell the browser goes on selecting by itself until the button is up.
-   */
-  let held: { rest?: EditorSelection | null } | null = null;
+  /** The note has changed since the first view, so nothing that was clicked or selected there counts. */
+  let uncounted = false;
   /** Ends the step of Undo that the first letters have begun. */
   let endStep: (() => void) | null = null;
   const typing = () => {
@@ -428,7 +420,6 @@ export const followEarlyTyping = (options: {
         if (!seen) port.scrollTop = top;
       });
     }
-    if (held && ours) held.rest = nowhere ? null : view.state.selection;
     queueMicrotask(endStep);
     endStep = null;
     dropEarlyTyping(options.noteId);
@@ -457,11 +448,32 @@ export const followEarlyTyping = (options: {
     return view.lineBlockAt(end).widget ? besideBlock(view, end) : { pos: end, cell: false };
   };
   /**
-   * Where the last press went down while the editor took no input. It follows each change until the button is up: by then
-   * something else can stand under the pointer, because the line shows its source or another person wrote above it.
+   * The press that began while the editor took no input, from then until its button is up. Its place follows each change:
+   * something else can stand under the pointer by then, because the line shows its source or another person wrote above it.
+   * It has no place any more once the note's document has come and says something else.
    */
-  let down: { place: EarlyPos; event: MouseEvent } | null = null;
+  let down: { place: EarlyPos | null; event: MouseEvent } | null = null;
+  /** Counts the press once more in its own click. The next press or key comes before that at times, and then it is over. */
+  let late: (() => void) | null = null;
+  /**
+   * The press ends, and nothing goes back to its place. In a table cell the browser went on selecting until now, also where
+   * the press did not count.
+   */
+  const end = () => {
+    const lost = down && !down.place;
+    down = null;
+    if (lost && view?.dom.isConnected) leave(view);
+  };
+  /** Only a person's own press begins or ends one here, not a press that waited and is done now (`early-input.ts`). */
+  const onAnyMouseDown = (event: MouseEvent) => {
+    if (!event.isTrusted) return;
+    late = null;
+    end();
+  };
+  /** No release comes from outside the window: the pointer comes back without a button. */
+  const onPointerMove = ({ pointerType, buttons }: PointerEvent) => pointerType === "mouse" && !buttons && end();
   const onMouseDown = (event: MouseEvent) => {
+    if (!event.isTrusted) return;
     gap = null;
     const at = options.settling() ? pressed(event) : undefined;
     down = at ? { place: placeOf(at, event), event } : null;
@@ -477,34 +489,37 @@ export const followEarlyTyping = (options: {
   };
   /**
    * It counts once the button is up, also when the editor is ready by then. The browser may send no click if the pressed
-   * text was drawn anew, by the press itself or by another person's change. Selected text is let go only by the click.
+   * text was drawn anew, by the press itself or by another person's change.
    */
   const onRelease = (event: MouseEvent) => {
     const input = window.notebookEarlyInput;
-    if (!down || !view || !input || !(options.settling() || options.writable())) return;
-    if (options.writable() && missed(view, down.place)) {
-      down = null;
-      return leave(view);
-    }
-    input.selectWhole(event);
-    if (document.getSelection()?.isCollapsed === false || !view.state.selection.main.empty) return;
-    const { dom } = view;
-    input.write(options.noteId, down.place, event, () => dom);
-    // From here on it is one of the places that wait.
+    const pressed = down;
+    if (!event.isTrusted || !pressed || !view || !input) return;
+    const { place } = pressed;
+    // After the browser has done its part of the event.
+    if (!place) return void setTimeout(() => down === pressed && end());
     down = null;
-    told();
-  };
-  /** After the browser has done its part of the event. */
-  const onButtonUp = () => {
-    if (!held) return;
-    setTimeout(() => {
-      const rest = held?.rest;
-      held = null;
-      if (!view?.dom.isConnected || rest === undefined) return;
-      if (!rest) return leave(view);
-      view.focus();
-      view.dispatch({ selection: rest });
-    });
+    if (!(options.settling() || options.writable())) return;
+    if (options.writable() && missed(view, place)) return leave(view);
+    const { dom } = view;
+    const { doc } = view.state;
+    const count = () => {
+      input.selectWhole(event);
+      if (document.getSelection()?.isCollapsed === false || !view?.state.selection.main.empty) return false;
+      // From here on it is one of the places that wait.
+      input.write(options.noteId, place, event, () => dom);
+      told();
+      return true;
+    };
+    if (count()) return;
+    // Text that was selected before is let go only by the click, which comes right after this, if the browser sends one.
+    const again = () => {
+      if (late !== again) return;
+      late = null;
+      if (dom.isConnected && view?.state.doc.eq(doc)) count();
+    };
+    late = again;
+    setTimeout(again);
   };
   /** Selected text counts, too, by the first key that replaces it. */
   const onKeyDown = (event: KeyboardEvent) => {
@@ -512,7 +527,9 @@ export const followEarlyTyping = (options: {
     if (!view || !options.settling() || !input?.overwrites(event)) return;
     const { dom } = view;
     const place = selectionOf(view);
-    if (place) input.write(options.noteId, place, event, () => dom);
+    if (!place) return;
+    down = late = null;
+    input.write(options.noteId, place, event, () => dom);
   };
   /** Beside a drawn block, the first letter in the finished editor makes the paragraph, too. The click changes nothing. */
   const onFirstLetter = ({ key, ctrlKey, metaKey }: KeyboardEvent) => {
@@ -530,19 +547,21 @@ export const followEarlyTyping = (options: {
   /** Finds the clicked places at once, before a press changes the text. The letters come after the presses. */
   const replay = (current: EditorView) => {
     if (!view) {
+      window.addEventListener("mousedown", onAnyMouseDown, { signal, capture: true });
       options.port()?.addEventListener("mousedown", onMouseDown, { signal, capture: true });
-      options.port()?.addEventListener("click", onRelease, { signal });
       // The editor ends its own selection on the document first.
       window.addEventListener("mouseup", onRelease, { signal });
-      window.addEventListener("mouseup", onButtonUp, { signal });
+      window.addEventListener("click", () => late?.(), { signal });
+      window.addEventListener("pointermove", onPointerMove, { signal });
+      // The browser takes the pointer for a scroll, its menu or a drag, or the person goes to another window.
+      for (const type of ["pointercancel", "contextmenu", "dragstart", "blur"]) window.addEventListener(type, end, { signal });
       window.addEventListener("keydown", onKeyDown, { signal, capture: true });
       window.addEventListener("keydown", onFirstLetter, { signal, capture: true });
     }
     view = current;
-    // The editor took the focus when it got ready, and the button is still down.
-    if (down && options.writable() && missed(view, down.place)) leave(view);
-    if (unselected && options.writable()) {
-      unselected = false;
+    // The editor took the focus when it got ready.
+    if (uncounted && options.writable()) {
+      uncounted = false;
       if (view.hasFocus) leave(view);
     }
     resolve(view);
@@ -550,7 +569,8 @@ export const followEarlyTyping = (options: {
   };
 
   /** The places that wait, also the one of a press whose button is still down. */
-  const waiting = () => [...(typing()?.places ?? []), ...(down ? [down] : [])].flatMap(({ place }) => ("pos" in place ? [place] : []));
+  const waiting = () =>
+    [...(typing()?.places ?? []), ...(down ? [down] : [])].flatMap(({ place }) => (place && "pos" in place ? [place] : []));
   /** Everything else that moves along with a change. */
   const carry = (changes: ChangeDesc) => {
     // What others write directly before or behind the composed text is not a part of it.
@@ -562,41 +582,34 @@ export const followEarlyTyping = (options: {
     if (caret !== null) caret = changes.mapPos(caret, -1);
     if (gap !== null) gap = changes.mapPos(gap, -1);
     kept = kept?.map(changes) ?? null;
-    if (held?.rest) held.rest = held.rest.map(changes, 1);
   };
 
   return {
     /**
-     * The note's document says something else than the first view, and `changes` come next. Finds what waits in the new
-     * text and answers what is selected there.
+     * The note's document has come, and `changes` make the text of the first view into its text. Unless that is the same,
+     * what was typed goes into a paragraph below its place, and nothing else that was clicked or selected counts. Answers
+     * what is selected then.
      */
-    arrives: (changes: ChangeDesc, after: Text): { anchor: number; head?: number } | undefined => {
-      if (!view) return;
-      // The editor would go on selecting from a place that it compares itself, so a press ends here, with the button down.
-      if (down && options.settling()) {
+    arrives: (view: EditorView, changes: ChangeSet): { anchor: number } | undefined => {
+      const { doc, selection } = view.state;
+      // Two texts with other signs for a line break are the same here.
+      if (changes.apply(doc).eq(doc)) return;
+      resolve(view);
+      const settling = options.settling();
+      const places = typing()?.places ?? [];
+      const clicked = settling && (down || places.length > 0 || !selection.main.empty || !!selectionOf(view));
+      for (const typed of places)
+        if ("pos" in typed.place) typed.place = { pos: changes.mapPos(typed.place.pos, -1), cell: false, apart: true, gone: true };
+      if (down) {
         const { target, clientX, clientY, detail } = down.event;
+        down.place = null;
+        // The editor would go on selecting from a place that it compares itself.
         target?.dispatchEvent(new MouseEvent("mouseup", { clientX, clientY, detail, bubbles: true }));
-        down = null;
-        held = {};
-      }
-      const { main } = view.state.selection;
-      const { from, to } = main;
-      const chosen = !options.settling()
-        ? null
-        : (selectionOf(view) ??
-          (main.empty ? null : { pos: from, cell: false, selected: { from, to, text: view.state.sliceDoc(from, to) } }));
-      const follow = followPressed(view.state.doc, after, options.linesShown);
-      const near = ({ pos }: EarlyPos) => changes.mapPos(pos, -1);
-      for (const place of waiting()) {
-        const now = follow(place, near(place));
-        Object.assign(place, { apart: undefined, block: undefined, selected: undefined }, now);
       }
       carry(changes);
-      if (!chosen) return;
-      const { selected } = follow(chosen, near(chosen));
-      unselected = !selected;
-      if (held) held.rest = selected ? EditorSelection.single(selected.from, selected.to) : null;
-      return selected ? { anchor: selected.from, head: selected.to } : { anchor: 0 };
+      if (!clicked) return;
+      uncounted = true;
+      return { anchor: 0 };
     },
     /** The text changed: what waits stays at its place. */
     moved: (tr: Transaction) => {

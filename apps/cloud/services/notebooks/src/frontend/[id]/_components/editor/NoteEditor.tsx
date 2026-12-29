@@ -752,11 +752,10 @@ function EditorInstance(
     const edited = view.state.doc.toString();
     const text = ytext.toString();
     if (text !== edited) {
-      const insert = view.state.toText(text);
-      const changes = changesBetween(edited, text) ?? ChangeSet.of({ from: 0, to: edited.length, insert }, edited.length);
+      const changes = changesBetween(edited, text) ?? ChangeSet.of({ from: 0, to: edited.length, insert: text }, edited.length);
       view.dispatch({
         changes,
-        selection: earlyTyping?.arrives(changes, insert),
+        selection: earlyTyping?.arrives(view, changes),
         annotations: [firstEditsSettled.of(true), Transaction.addToHistory.of(false), Transaction.remote.of(true)],
       });
     }
@@ -879,13 +878,10 @@ function EditorInstance(
   addExtension(() => (!props.readOnly && !deviceReady() ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []));
   /** Read-only only until the note's document has opened: what needs writing keeps its place, so nothing moves then. */
   const settling = () => !props.readOnly && !deviceReady() && !syncEnded.ended();
-  // The first view stands until the editor is mounted. A note opened in the page has none.
-  const shownLines = document.getElementById(NOTE_PREVIEW_ID)?.dataset.lines;
   const earlyTyping = props.readOnly
     ? null
     : followEarlyTyping({
         noteId: props.noteId,
-        linesShown: shownLines ? Number(shownLines) : Number.POSITIVE_INFINITY,
         port: () => scrollPort,
         settling: () => settling() && deviceOpenError() !== "access",
         writable: () => deviceReady() && !syncEnded.ended(),
