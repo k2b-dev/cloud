@@ -3,9 +3,9 @@ title: Retry and concurrent Spaces task writes
 navTitle: Spaces task writes
 section: Reference
 order: 1260
-description: Change assignees and titles safely and retry task creation without duplicates.
+description: Change assignees, titles and repetitions safely and retry task creation without duplicates.
 tags: [spaces, api, cli, concurrency]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 
 # Retry and concurrent Spaces task writes
@@ -60,6 +60,31 @@ Omitting the field skips this check. The detail view and the form that edits
 an item keep the draft and show the current description for comparison before
 a retry.
 
+## Check the repetition of an event
+
+The same PATCH route accepts `expectedRecurrence`. Send the `recurrence` you
+read, or `null` for an event that did not repeat, whenever you change how an
+event repeats or move a whole series:
+`{"recurrence":null,"expectedRecurrence":{"rrule":"FREQ=WEEKLY;COUNT=5","dtstart":"2027-03-01T08:00:00.000Z"}}`.
+The server compares it under the write lock. If somebody changed, ended or
+removed the repetition meanwhile, it answers HTTP 409 with
+`RECURRENCE_CONFLICT` and saves nothing of the request. Read the event again and
+let the person see the current repetition before a retry.
+
+- **What counts:** the frequency, the interval, the weekdays, the number of
+  events and the last day, in the time zone of the person.
+- **What does not count:** `exdate`, the order of the parts and the way the end
+  is written. A rule that only moved along with the start of its series is the
+  same one.
+
+Omitting the field skips this check. An update that an organizer sends by mail
+replaces the event and compares nothing.
+
+CLI: `cld spaces set Item01 --starts-at … --ends-at … --expected-recurrence "FREQ=WEEKLY;COUNT=5"`,
+or `none` for no repetition. When the flag is omitted, the CLI uses the
+repetition it reads before writing. The `spaces.event.update` capability accepts
+`expectedRecurrence` too.
+
 ## Send only what changed
 
 A field that the patch leaves out keeps its current value. The form that edits
@@ -68,10 +93,14 @@ and sends only those that differ, so a save keeps what someone else changed in
 the other fields meanwhile. An emptied field is sent as `null`, or as an empty
 list for tags. A save without a difference sends nothing.
 
-- **Time of an event:** `startsAt`, `endsAt`, `allDay`, and `recurrence` are one
-  entry. When one of them changed, the form sends all four. Sent one by one,
-  they could combine with someone else's change into an event that nobody
-  wanted. `deadline` and `estimatedDurationMinutes` are fields of their own.
+- **Time of an event:** `startsAt`, `endsAt`, and `allDay` are one entry. When
+  one of them or the repetition changed, the form sends all three with
+  `expectedRecurrence`. Sent one by one, they could combine with someone else's
+  change into an event that nobody wanted. `deadline` and
+  `estimatedDurationMinutes` are fields of their own.
+- **Repetition:** the form sends `recurrence` when the person changed it. When a
+  series moves to another day, its weekday and its last day are part of that
+  change.
 - **Title and description:** the form sends them with `expectedTitle` or
   `expectedDescription`.
 - **Assignees:** the form sends `addAssigneeIds` and `removeAssigneeIds`.

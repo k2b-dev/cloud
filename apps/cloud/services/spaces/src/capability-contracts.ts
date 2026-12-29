@@ -574,6 +574,11 @@ const EventFieldsInputShape = {
   endsAt: TimestampSchema.optional().describe("Replacement event end; provide together with startsAt."),
   allDay: z.boolean().optional().describe("Whether the event uses all-day presentation."),
   recurrence: RecurrenceUpdateSchema.nullable().optional().describe("Optional recurrence series; null removes recurrence."),
+  expectedRecurrence: RecurrenceUpdateSchema.nullable()
+    .optional()
+    .describe(
+      "Previously read recurrence, null for none. Send it with recurrence, or with a new time of a series; another repetition by now returns RECURRENCE_CONFLICT.",
+    ),
 };
 
 const validTimeRange = (value: { startsAt?: string; endsAt?: string }) =>
