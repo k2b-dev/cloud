@@ -125,6 +125,17 @@ suiteFor(
       { name: "session_token", value: who.token, url: server.url.origin },
       { name: "cloud.timezone", value: "Europe%2FBerlin", url: server.url.origin },
     ]);
+    // A browser without a window may refuse the clipboard of the machine, so the page gets one of its own.
+    await context.addInitScript(() => {
+      let copied = "";
+      const own = {
+        writeText: async (text: string) => {
+          copied = text;
+        },
+        readText: async () => copied,
+      };
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: own });
+    });
     const tab = await context.newPage();
     tab.setDefaultTimeout(20_000);
     return { context, tab };
@@ -145,6 +156,7 @@ suiteFor(
     // fixed wait: a reader of the video needs the time; without a video this line does not run
     await new Promise((done) => setTimeout(done, 2_000));
   };
+  const clipboard = (tab: Page) => tab.evaluate(() => navigator.clipboard.readText());
   /** The drawing of the first robot in a dialog: in the page itself before the account exists, then as a file. */
   const robotIn = async (dialog: Locator) => {
     const source = (await dialog.locator("img").first().getAttribute("src")) ?? "";
@@ -190,10 +202,11 @@ suiteFor(
     await question.getByText("You have not copied the key yet").waitFor();
     await say(tab, "Closing without a copy asks first");
     await question.getByRole("button", { name: "Back to the key" }).click();
-    await ready.getByRole("button", { name: /^(Copy|Copied)$/ }).click();
-    await ready.getByRole("button", { name: "Copied" }).or(ready.getByText("could not be copied")).waitFor();
+    await ready.getByRole("button", { name: "Copy" }).click();
+    await ready.getByRole("button", { name: "Copied" }).waitFor();
+    expect(await clipboard(tab)).toBe(first);
+    // With a copy nothing asks.
     await ready.getByRole("button", { name: "Done" }).click();
-    if (await question.isVisible()) await question.getByRole("button", { name: "Close without the key" }).click();
     await ready.waitFor({ state: "detached" });
 
     expect(await program(first, boardId, "The harbour office opens at 9.")).toBe(200);
@@ -218,10 +231,11 @@ suiteFor(
     expect(old).toBe(401);
     expect(await program(second, boardId, "The harbour office opens at 8 now.")).toBe(200);
     await say(tab, `The old key: ${old}. The new key: 200`);
-    await shown.getByRole("button", { name: /^(Copy|Copied)$/ }).click();
-    await shown.getByRole("button", { name: "Copied" }).or(shown.getByText("could not be copied")).waitFor();
+    await shown.getByRole("button", { name: "Copy" }).click();
+    await shown.getByRole("button", { name: "Copied" }).waitFor();
+    expect(await clipboard(tab)).toBe(second);
+    // With a copy nothing asks.
     await shown.getByRole("button", { name: "Done" }).click();
-    if (await question.isVisible()) await question.getByRole("button", { name: "Close without the key" }).click();
     await opened.getByRole("button", { name: "Cancel" }).click();
     await opened.waitFor({ state: "detached" });
     await tab.reload();
