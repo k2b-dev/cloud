@@ -384,7 +384,9 @@ class SourceToggles {
     this.docViewUpdate();
   }
 
-  update({ geometryChanged }: ViewUpdate) {
+  update({ geometryChanged, state }: ViewUpdate) {
+    // In the text Escape does the same.
+    for (const button of this.buttons) button.tabIndex = state.facet(EditorView.editable) ? -1 : 0;
     if (geometryChanged && this.buttons.length > 0) this.place();
   }
 
@@ -397,8 +399,6 @@ class SourceToggles {
       toggledLine.set(button, line);
       const label = line.getAttribute(TOGGLE_LABEL)!;
       if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
-      // In the text Escape does the same.
-      button.tabIndex = this.view.state.facet(EditorView.editable) ? -1 : 0;
     }
     if (lines.length > 0) this.place();
   }
@@ -413,6 +413,7 @@ class SourceToggles {
     wrapper.className = "cm-block-source-toggle";
     wrapper.innerHTML = toggleHtml("", true);
     const button = wrapper.querySelector("button")!;
+    button.tabIndex = view.state.facet(EditorView.editable) ? -1 : 0;
     button.addEventListener("mousedown", (event) => {
       event.stopPropagation();
       // The focus stays in the text: without it the source would close before the button comes up.
