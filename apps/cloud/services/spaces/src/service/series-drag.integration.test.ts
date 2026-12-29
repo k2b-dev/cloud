@@ -19,7 +19,8 @@ import { newShortId } from "../lib/short-id";
 import * as items from "./items";
 
 const suite = databaseSuite();
-setDefaultTimeout(110_000);
+const ORDERS = Number(process.env.SPACES_DRAG_ORDERS ?? 60);
+setDefaultTimeout(Math.max(110_000, ORDERS * 1500));
 const [HOUR, DAY] = [3_600_000, 86_400_000];
 const later = (at: string, by: number) => new Date(Date.parse(at) + by).toISOString();
 /** Three weeks before the clocks change in Berlin. */
@@ -133,6 +134,12 @@ suite("Two people at one series, one of them in the calendar", () => {
       };
 
       let shown = await read();
+      /** The events that were single ones when the first person's calendar was read: a series may land on their day. */
+      let single = new Set<string>();
+      const seeSingle = async () => {
+        single = new Set((await read()).filter((item) => !item.recurringEventId).map((item) => item.id));
+      };
+      await seeSingle();
       let unread: OwnSeriesChange[] = [];
       let othersActed = false;
       const outcome = { saved: 0, refused: 0 };
@@ -141,6 +148,7 @@ suite("Two people at one series, one of them in the calendar", () => {
         if (unread.length === 0 || roll() < 0.4) {
           const from = roll() < 0.4 ? later(START, pick([0, 7, 14]) * DAY - 2 * DAY) : undefined;
           shown = await read(from, from && later(from, 7 * DAY));
+          await seeSingle();
           unread = [];
           othersActed = false;
         }
@@ -191,7 +199,7 @@ suite("Two people at one series, one of them in the calendar", () => {
         const saved = Boolean(moved && !apart) && (await update(id, moved!));
         const after = await read();
         const days = (list: CalendarItem[]) => {
-          const all = list.map((item) => item.startsAt!.slice(0, 10));
+          const all = list.filter((item) => !single.has(item.id)).map((item) => item.startsAt!.slice(0, 10));
           return all.filter((day, index) => all.indexOf(day) !== index).length;
         };
         const told = said.join("; ");
@@ -215,6 +223,7 @@ suite("Two people at one series, one of them in the calendar", () => {
           expect({ told, after }).toEqual({ told, after: before });
           expect({ told, othersActed }).toEqual({ told, othersActed: true });
           shown = after;
+          await seeSingle();
           unread = [];
           othersActed = false;
         }
@@ -228,7 +237,7 @@ suite("Two people at one series, one of them in the calendar", () => {
   test("a series moved in the calendar lands where it was dropped or stays as it is, whatever somebody else saves meanwhile", async () => {
     const first = Number(process.env.SPACES_DRAG_SEED ?? 1);
     const total = { saved: 0, refused: 0 };
-    for (let seed = first; seed < first + Number(process.env.SPACES_DRAG_ORDERS ?? 60); seed++) {
+    for (let seed = first; seed < first + ORDERS; seed++) {
       const { saved, refused } = await play(seed);
       total.saved += saved;
       total.refused += refused;
