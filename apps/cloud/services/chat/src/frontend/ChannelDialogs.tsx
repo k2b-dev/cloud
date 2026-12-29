@@ -1,5 +1,5 @@
 import { Button, Combobox, IconButton, InlineGuidance, Select, TextInput } from "@k2b/ui";
-import { createEffect, createResource, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { z } from "zod";
 import { type DiscoveryEntrySchema, MEMBER_PAGE_SIZE } from "../service/contracts";
 import { type ChannelApi, createChannelApi } from "./channel-api";
@@ -41,10 +41,14 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
   const [name, setName] = createSignal(props.conversation?.name ?? "");
   const [purpose, setPurpose] = createSignal(props.conversation?.purpose ?? "");
   const [entries, setEntries] = createSignal<Entry[]>([]);
-  const [permission, setPermission] = createSignal<"read" | "write">("write");
+  // Who joins a new channel reads it; whoever creates it decides otherwise.
+  const [permission, setPermission] = createSignal<"read" | "write">(props.conversation ? "write" : "read");
   const [busy, setBusy] = createSignal(false);
   createEffect(() => props.onBusyChange?.(busy()));
   const [error, setError] = createSignal("");
+  /** What the last save and the last count failed with, for a dialog that says it at the field it is about. */
+  const [failure, setFailure] = createSignal<unknown>();
+  const [previewFailure, setPreviewFailure] = createSignal<unknown>();
   const [previewError, setPreviewError] = createSignal(false);
   const [count, setCount] = createSignal<number>();
   const [countLoading, setCountLoading] = createSignal(false);
@@ -55,6 +59,7 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
         setRecovering(true);
         setName(saved.input.name ?? "");
         setPurpose(saved.input.purpose ?? "");
+        setPermission(saved.input.discovery?.[0]?.permission ?? "read");
         setEntries(
           (saved.input.discovery ?? []).map((entry) => ({
             ...entry,
@@ -89,7 +94,10 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
     const mine = ++previewGeneration;
     setCountLoading(true);
     setPreviewError(false);
+    setPreviewFailure(undefined);
     if (
+      // a new channel without an audience has nobody to count
+      (!props.conversation && !entries().length) ||
       intent?.pending() ||
       options.loading ||
       options.error ||
@@ -104,15 +112,24 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
         props.conversation?.id,
       );
       if (mine === previewGeneration) setCount(result.audienceCount);
-    } catch {
-      if (mine === previewGeneration) setPreviewError(true);
+    } catch (failure) {
+      if (mine === previewGeneration) {
+        setPreviewError(true);
+        setPreviewFailure(failure);
+      }
     } finally {
       if (mine === previewGeneration) setCountLoading(false);
     }
   };
+  // Who finds the channel decides the count, not what they may do in it.
+  const audience = createMemo(() =>
+    entries()
+      .map(({ principal }) => (principal.type === "group" ? principal.groupId : principal.type))
+      .join(),
+  );
   createEffect(
     on(
-      () => [entries(), options.loading, options.error ? undefined : options()?.allowAuthenticated],
+      () => [audience(), options.loading, options.error ? undefined : options()?.allowAuthenticated],
       () => {
         previewGeneration++;
         setCount(undefined);
@@ -139,6 +156,7 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
     }
     setBusy(true);
     setError("");
+    setFailure(undefined);
     try {
       const discovery = entries().map(({ principal, permission }) => ({ principal, permission }));
       if (props.conversation) {
@@ -167,6 +185,7 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
       }
     } catch (failure) {
       intent?.failed(failure);
+      setFailure(failure);
       setRecovering(!!intent?.pending());
       // Someone else changed the audience: show the stored one, so a second save cannot bring back what they removed.
       const changed = failure instanceof ChatRequestError && failure.code === "DISCOVERY_CHANGED";
@@ -189,6 +208,18 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
     );
   const setEntryPermission = (entry: Entry, next: "read" | "write") =>
     setEntries(entries().map((known) => (known === entry ? { ...known, permission: next } : known)));
+  /** A new channel has one right for everybody who joins, whoever finds it. */
+  const setAudience = (audience: Omit<Entry, "permission">[]) =>
+    setEntries(audience.slice(0, MEMBER_PAGE_SIZE).map((entry) => ({ ...entry, permission: permission() })));
+  const setJoining = (next: "read" | "write") => {
+    setPermission(next);
+    setEntries(entries().map((entry) => ({ ...entry, permission: next })));
+  };
+  /** An edited field takes back what the last save was refused for. */
+  const forgive = () => {
+    setError("");
+    setFailure(undefined);
+  };
   const removeEntry = (entry: Entry) => setEntries(entries().filter((known) => known !== entry));
   /** Whether the audience is known well enough to save, or an unknown answer waits for its retry. */
   const canSave = () =>
@@ -215,7 +246,10 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
     setPermission,
     busy,
     error,
+    failure,
+    forgive,
     previewError,
+    previewFailure,
     count,
     countLoading,
     recovering,
@@ -229,6 +263,8 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
     choose,
     findGroups,
     setEntryPermission,
+    setAudience,
+    setJoining,
     removeEntry,
     canSave,
     disabledAudience,

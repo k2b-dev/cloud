@@ -366,14 +366,13 @@ export {
   aiSkillLoadTools,
   isAiSkillManualOnly,
   mountAiSkillInstructionLinks,
-  parseAiSkillMarkdown,
-  serializeAiSkillMarkdown,
   validateAiSkillDescription,
   validateAiSkillExtraFrontmatter,
   validateAiSkillInstructions,
   validateAiSkillName,
   validateAiSkillReferences,
 } from "./skill-format";
+export { parseAiSkillMarkdown, serializeAiSkillMarkdown } from "./skill-markdown";
 export {
   type AiConversationSkillUse,
   type AiLoadedSkillSnapshot,

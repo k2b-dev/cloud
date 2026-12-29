@@ -45,19 +45,24 @@ The output contains names of people, so only administrators may see it.
 
 ### Find what is shared publicly with Edit or Manage
 
-After the update, an API key of an object only reads what is public, also when the public
-share allows **Edit** or **Manage**. Until now such a key could change its object if only
-the public share allowed it. After the update it can only read the object, until it has
-a permission of its own.
+Until now, an API key of an object could change what is shared publicly with **Edit** or
+**Manage**. After the update, such a key only reads what is public. This holds for every
+key of an object that works, such as a new one. The keys of objects that your programs use
+now are refused at first, also where they only read, as described at the top of this page. A
+permission of their own does not change that. They work again when their application has
+[taken over its accounts](#when-an-application-takes-over-its-accounts), and then they only
+read what is public, too.
 
-This query lists the public shares above **View**. It only reads. Leave out the lines of
-applications that never ran in your installation:
+This query lists the public shares above **View**. It only reads. For each application that
+never ran in your installation, remove the line that begins with `UNION ALL` and has its name:
 
 ```sql
 SELECT share.permission, object.app, object.name, share.id AS share_id
 FROM auth.access share
 LEFT JOIN (
-  SELECT 'Contacts' AS app, book.name, link.access_id FROM contacts.book_access link JOIN contacts.books book ON book.id = link.book_id
+  SELECT NULL::text AS app, NULL::text AS name, NULL::uuid AS access_id WHERE false
+  UNION ALL SELECT 'Contacts', book.name, link.access_id FROM contacts.book_access link JOIN contacts.books book ON book.id = link.book_id
+  UNION ALL SELECT 'Grids', base.name, link.access_id FROM grids.base_access link JOIN grids.bases base ON base.id = link.base_id
   UNION ALL SELECT 'Notebooks', notebook.name, link.access_id FROM notebooks.notebook_access link JOIN notebooks.notebooks notebook ON notebook.id = link.notebook_id
   UNION ALL SELECT 'Pulse', base.name, link.access_id FROM pulse.base_access link JOIN pulse.bases base ON base.id = link.base_id
   UNION ALL SELECT 'Spaces', space.name, link.access_id FROM spaces.space_access link JOIN spaces.spaces space ON space.id = link.space_id
@@ -68,14 +73,15 @@ WHERE share.user_id IS NULL AND share.group_id IS NULL AND share.service_account
 ORDER BY object.app, object.name;
 ```
 
-A row without a name belongs to another application. If the list is empty, no key loses
-anything here. Otherwise ask the people who manage these objects whether a program writes
-there with a key. If it does, give the account of this key **Edit** at the object after the
-application has [taken over its accounts](#when-an-application-takes-over-its-accounts), or
-create a new key with **Edit**.
+A row without a name belongs to an application that Cloud does not ship, or it is left over
+from an object that is already deleted. If no such application runs in your installation, all
+rows without a name are left over. They need no action.
 
-Every old key can also read what is public, even if its scopes opened nothing until now.
-Revoke a key that must not do this.
+If the list is empty or holds only such leftovers, there is nothing to do here. Otherwise ask
+the people who manage these objects whether a program writes there with a key of an object. If
+it does, the account of this key needs **Edit** at the object that it changes, because it can
+write only with a permission of its own. Give it to the account of a new key right after the
+update, or to the account of the old key once its application has taken it over.
 
 ### Find the scheduled mails that may not go out
 
@@ -252,7 +258,8 @@ Two things are different from before:
 
 - An old key only reads what is public. A key that could write only through a public share
   needs a [permission of its own](#find-what-is-shared-publicly-with-edit-or-manage).
-- Every old key can read what is public, also one whose scopes opened nothing.
+- Every old key can read what is public, also one whose scopes opened nothing. Revoke a key
+  that must not do this.
 
 An account whose object is gone or in the trash goes on waiting, and its keys stay refused.
 The application starts all the same. If you need such a key, restore the object and start the

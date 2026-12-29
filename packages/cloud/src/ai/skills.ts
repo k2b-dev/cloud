@@ -39,14 +39,13 @@ import {
   aiSkillLoadTools,
   isAiSkillManualOnly,
   mountAiSkillInstructionLinks,
-  serializeAiSkillMarkdown,
-  splitAiSkillMarkdown,
   validateAiSkillDescription,
   validateAiSkillExtraFrontmatter,
   validateAiSkillInstructions,
   validateAiSkillName,
   validateAiSkillReferences,
 } from "./skill-format";
+import { serializeAiSkillMarkdown, splitAiSkillMarkdown } from "./skill-markdown";
 import { aiSkillSearchSql, withAiSkillSearch } from "./skill-search";
 import type { AiSkillFileToolContent, AiSkillFileToolStat } from "./types";
 

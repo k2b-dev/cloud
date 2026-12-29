@@ -94,7 +94,7 @@ cld spaces rm Item01 --occurrence 2027-03-09T09:00:00Z --yes
 cld spaces create "Hiring" --description "Open roles"
 ```
 
-- `add` creates a task; `--starts-at` and `--ends-at` make it an event. Without `--column` a task lands in the space's first open column, the first one in board order that is not marked done, like `spaces.task.create`; an event lands in the first column. `add` takes the field flags of `set` except `--title`, `--expected-title`, the assignee delta flags and `--clear-*`, including the description from `--description <text>` or `--from <file|->` (5,000 characters at most). It adds `--template`, `--kind`, `--date`, `--no-date`, and `--request-key`; see [Templates](#templates).
+- `add` creates a task; `--starts-at` and `--ends-at` make it an event. Without `--column` a task lands in the space's first open column, the first one in board order that is not marked done, like `spaces.task.create`; an event lands in the first column. `add` takes the field flags of `set` except `--title`, `--expected-title`, `--expected-recurrence`, the assignee delta flags and `--clear-*`, including the description from `--description <text>` or `--from <file|->` (5,000 characters at most). It adds `--template`, `--kind`, `--date`, `--no-date`, and `--request-key`; see [Templates](#templates).
 - `set` changes only the fields you pass. `--description` or `--from` replaces the description. Repeat `--tag` and `--assignee` to set several; they replace the current selection. `--clear-*` cannot be combined with new values.
 - Assignees are `me`, a user or service account UUID, a username, or a service account name with access to the space. Service account names match without regard to case. `assign` replaces all assignees with one person or account, or none.
 - Task deadlines default to all-day: `--deadline YYYY-MM-DD` and `due <item> YYYY-MM-DD` keep that calendar date without a timezone conversion. An ISO date-time sets a timed deadline; offset-free date-times keep their local wall-clock interpretation (`TZ` overrides the system timezone). Responses include `deadlineAllDay`: true only for an all-day deadline, false for timed or absent deadlines. `due <item> none` clears it. `--due-before` keeps its instant comparison and excludes an all-day deadline on the named date. Date-only event bounds still use local midnight, with the end including its whole day; two date-only bounds make an all-day event.
@@ -320,6 +320,13 @@ stale title with `TITLE_CONFLICT` (409). Without `--expected-title`, `set` uses
 the title it reads immediately before writing. Reload and review a conflict
 before sending another title change.
 
+New times of a series move all its events. `set --starts-at … --ends-at …`
+refuses with `RECURRENCE_CONFLICT` (409) when somebody changed or removed the
+repetition since it was read. Pass the `recurrence.rrule` you read with
+`--expected-recurrence "FREQ=WEEKLY;COUNT=5"`, or `none` for an event that did
+not repeat. Without the flag, `set` uses the repetition it reads immediately
+before writing. Deleted dates of the series do not count.
+
 Use `set Item01 --add-assignee me` or `--remove-assignee <account>` to change
 individual assignments without replacing other people. Both flags are
 repeatable. Do not combine them with `--assignee` or `--clear-assignees`, which
@@ -327,6 +334,7 @@ retain their explicit whole-list replacement behavior. Removing a claim holder
 still requires releasing the active claim first.
 
 The `spaces.task.update` capability accepts `addAssigneeIds` and
-`removeAssigneeIds`; a title edit also requires `expectedTitle`. The
+`removeAssigneeIds`; a title edit also requires `expectedTitle`. For a new time
+or repetition of a series, `spaces.event.update` accepts `expectedRecurrence`. The
 `spaces.task.create` Action uses its invocation idempotency key. Reuse the same
 key and input after an uncertain result.

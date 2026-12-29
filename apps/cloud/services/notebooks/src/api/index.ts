@@ -664,12 +664,46 @@ const TocItemSchema = z.object({
   tasks: TaskProgressSchema.optional(),
   /** A fingerprint of the text directly under the heading: equal text, equal digest. */
   digest: z.string().optional(),
+  title: z.boolean().optional().describe("This heading is the note's title: its first line, a heading of the highest level"),
+  /** The heading's place in Book's page. */
+  anchor: z.string().optional(),
 });
 
 const NamedBlockSummarySchema = z.object({
   name: z.string(),
   type: z.enum(["table", "list", "data", "section", "unknown"]),
   line: z.number().int(),
+});
+
+const NoteHeadActorSchema = NotebookActivitySchema.shape.actor.nullable();
+const NoteHeadSchema = z.object({
+  noteId: ResourceShortIdSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  noteAuthors: z.object({ createdBy: NoteHeadActorSchema, lastEditedBy: NoteHeadActorSchema }),
+  initialActivity: z
+    .object({
+      data: z.array(
+        NotebookActivitySchema.pick({ id: true, actor: true, action: true, metadata: true, occurrenceCount: true, lastOccurredAt: true }),
+      ),
+      nextCursor: z.string().nullable(),
+    })
+    .nullable(),
+  tocItems: z.array(TocItemSchema),
+  titled: z.boolean().describe("The note begins with its title"),
+  ownContents: z.boolean().describe("The text draws its own contents"),
+  words: z.number().int().nonnegative(),
+  versions: z
+    .object({
+      items: z.array(NoteVersionSchema.pick({ id: true, createdAt: true, contributors: true })),
+      total: z.number().int().nonnegative(),
+    })
+    .nullable()
+    .describe("The newest versions, for those who may write"),
+  yesterday: z
+    .union([z.array(z.object({ id: z.string(), digest: z.string() })), z.literal("failed")])
+    .nullable()
+    .describe("The sections of the newest version older than a day"),
 });
 
 const EditableNoteRouteStateSchema = z.object({
@@ -685,15 +719,6 @@ const EditableNoteRouteStateSchema = z.object({
     parentId: ResourceShortIdSchema.nullable(),
   }),
   detail: z.object({
-    initialActivity: z
-      .object({
-        data: z.array(
-          NotebookActivitySchema.pick({ id: true, actor: true, action: true, metadata: true, occurrenceCount: true, lastOccurredAt: true }),
-        ),
-        nextCursor: z.string().nullable(),
-      })
-      .nullable()
-      .optional(),
     noteId: ResourceShortIdSchema,
     noteTitle: z.string(),
     contentMd: z.string().nullable(),
@@ -702,13 +727,13 @@ const EditableNoteRouteStateSchema = z.object({
     lockedAt: z.string().nullable(),
     historyIncomplete: z.boolean(),
     isLocked: z.boolean(),
-    tocItems: z.array(TocItemSchema),
     taskProgress: TaskProgressSchema,
     attachments: z.array(AttachmentSchema),
     backlinks: z.array(BacklinkSchema),
     /** All readable backlinks; `backlinks` holds the first page of them. */
     backlinksTotal: z.number().int().nonnegative(),
     namedBlocks: z.array(NamedBlockSummarySchema),
+    head: NoteHeadSchema.describe("What stands under the title: the last change and the contents"),
   }),
 });
 
@@ -728,6 +753,7 @@ const BookSnapshotSchema = z.object({
   locked: z.boolean(),
   historyIncomplete: z.boolean(),
   cursor: z.string().nullable(),
+  head: NoteHeadSchema.nullable().describe("What stands under the title of the open note"),
 });
 // Same request envelope budget as a collaboration sync payload. Preview never
 // persists the draft; query block/row work is further bounded by its parser.
@@ -1817,6 +1843,7 @@ const app = new Hono<AuthContext>()
         permissions: c.get("notebookPermissions"),
         notebookId: notebook!.id,
         notebookShortId: notebook!.shortId,
+        requestId: c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
         userId: actor.data.id,
         bypassAccess: hasRole(actor.data, "admin"),
         locale: getLocale(c),

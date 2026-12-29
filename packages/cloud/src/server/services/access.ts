@@ -77,7 +77,8 @@ export type AccessPrincipalColumns = {
    * The level of the entry. With it the predicates also match public entries for the accounts that may only read them,
    * whatever level they give: Code, an account of an object, and an account of a person with rights of its own. So read
    * every level through `buildAccessPrincipalPermission()` and never from this column. Without it, these accounts match no
-   * public entry.
+   * public entry: nothing fails, but the key of an object gets no answer about what is public. So leave it out only where
+   * no entry can be public, or where the query never meets such an account.
    */
   permission?: SQLQuery;
 };
@@ -637,7 +638,8 @@ export type ResourceAccessAdapter<TResourceId = string> = {
   /**
    * Whether any resource in this adapter has an effective read/write/admin right.
    * Use an existence query, never enumerate resources. Preserve domain eligibility,
-   * principal semantics, resource binding and credential ceilings. Use db and signal.
+   * principal semantics, resource binding and credential ceilings. Use db and signal. With
+   * `buildAccessPrincipalCondition()` pass `columns.permission`, or the key of a public object cannot enter.
    * The key of another app's object can ask too: its binding counts only when `appId` is this app.
    * Optional for existing adapters; required when selected by appAccess.resources().
    */

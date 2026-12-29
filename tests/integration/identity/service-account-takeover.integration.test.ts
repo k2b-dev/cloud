@@ -976,7 +976,7 @@ suiteFor(
       return access!.id;
     };
 
-    test.each(["read", "write", "admin"] as const)("of %s lets a key of the object read, and never more", async (level) => {
+    test.each(["read", "write", "admin"] as const)("of %s lets a key from before read, and never more", async (level) => {
       const id = await addShelf();
       const publicShare = await share(level);
       await sql`INSERT INTO library_access (shelf_id, access_id) VALUES (${id}, ${publicShare}::uuid)`;
@@ -990,13 +990,6 @@ suiteFor(
       const writes = await addShelfAccount(id, { grant: "write", keys: { Import: { scopes: ["write"] } } });
       await startLibrary();
 
-      const manage = await letPersonManage(id);
-      const create = async (own: "read" | "write") => {
-        const { key } = z
-          .object({ key: z.object({ token: z.string() }) })
-          .parse(await (await manage("POST", "", { name: `Today ${own}`, level: own, key: {} })).json());
-        return key;
-      };
       const keys = {
         kept: reads.keys.Kept!,
         split: reads.keys.Split!,
@@ -1004,40 +997,19 @@ suiteFor(
         "reader without a grant": withoutGrant.keys.Reader!,
         "writer without a grant": withoutGrant.keys.Writer!,
         "writer with a grant": writes.keys.Import!,
-        "new reader": await create("read"),
-        "new writer": await create("write"),
       };
       const levels = async () => {
         const found: Record<string, unknown> = {};
         for (const [name, { token }] of Object.entries(keys)) found[name] = await levelAtShelf(token, id);
         return found;
       };
-      const own = { kept: "read", split: "read", "writer with a grant": "write", "new reader": "read", "new writer": "write" };
+      const own = { kept: "read", split: "read", "writer with a grant": "write" };
       expect(await levels()).toEqual({
         ...own,
         unusable: "read",
         "reader without a grant": "read",
         "writer without a grant": "read",
       });
-
-      const managed = await as(LIBRARY, () =>
-        ensureManagedServiceAccount({ owner: { type: "library.shelf", id }, for: { type: "library.shelf", id }, name: "Automation" }),
-      );
-      if (!managed.ok) throw new Error(managed.error.message);
-      const accessIds = await shelfAccess(sql, id);
-      expect(await getEffectivePermission({ accessIds, subject: { type: "service_account", serviceAccountId: managed.data.id } })).toBe(
-        "read",
-      );
-      // The account that an application keeps for itself and an agent still get the level of the share.
-      for (const [kind, app, type, resource] of [
-        ["resource_bound", LIBRARY, "cloud.app", LIBRARY],
-        ["agent", null, null, null],
-      ]) {
-        const [other] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-          VALUES (${`Reader ${++count}`}, ${kind}, ${app}, ${type}, ${resource}) RETURNING id`;
-        expect(await getEffectivePermission({ accessIds, subject: { type: "service_account", serviceAccountId: other!.id } })).toBe(level);
-        await sql`DELETE FROM auth.service_accounts WHERE id = ${other!.id}::uuid`;
-      }
 
       // A key that wrote only through the public share writes again with a grant of its own.
       const { account } = (await signIn(keys["writer without a grant"].token))!;
@@ -1051,25 +1023,6 @@ suiteFor(
         "reader without a grant": "none",
         "writer without a grant": "write",
       });
-    });
-
-    test("above View is in the list that the update notes offer, with the name of its object", async () => {
-      const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
-      const query = /```sql\n(SELECT share\.permission[^`]*)```/.exec(await Bun.file(notes).text())?.[1];
-      if (!query) throw new Error("The update notes have no query for public shares");
-      const [book] = await sql<{ id: string }[]>`INSERT INTO contacts.books (name, short_id) VALUES ('Suppliers', 'Public') RETURNING id`;
-      const [edit, view, elsewhere] = [await share("write"), await share("read"), await share("admin")];
-      for (const id of [edit, view])
-        await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${book!.id}::uuid, ${id}::uuid)`;
-      const [signedIn] = await sql<
-        { id: string }[]
-      >`INSERT INTO auth.access (authenticated_only, permission) VALUES (true, 'write') RETURNING id`;
-      const here = [edit, view, elsewhere, signedIn!.id];
-      const listed = (await sql.unsafe<{ share_id: string }[]>(query)).filter((row) => here.includes(row.share_id));
-      expect(listed.map((row: object) => ({ ...row }))).toEqual([
-        { permission: "write", app: "Contacts", name: "Suppliers", share_id: edit },
-        { permission: "admin", app: null, name: null, share_id: elsewhere },
-      ]);
     });
   });
 

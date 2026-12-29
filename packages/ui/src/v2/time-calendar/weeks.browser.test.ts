@@ -17,6 +17,8 @@ afterAll(() => pages?.close());
 const WIDE = { width: 1126, height: 820 };
 const scene = (rest: CalendarScene = {}): CalendarScene => ({
   views: "real",
+  // the band and what it opens, so that zooming out ends at the month
+  steps: ["day", "week", "2weeks", "3weeks", "4weeks", "month"],
   step: "month",
   date: "2027-03-10",
   events: shopEvents(),
@@ -81,7 +83,8 @@ const rested = async (page: Page) => {
 
 /** What someone sees in the band: numbers, entries and "+n more", with their places. */
 const picture = () => {
-  const band = document.querySelector(".k2-tcal-band")!.getBoundingClientRect();
+  // The first picture brings the band of a phone and the wide one, and the style sheet shows one of them.
+  const band = [...document.querySelectorAll(".k2-tcal-band")].find((one) => one.clientHeight > 0)!.getBoundingClientRect();
   const seen = ".k2-tcal-head :is(h2, button, .k2-tcal-slider), .k2-tcal-weekdays > span, .k2-tcal-number, .k2-tcal-entry, .k2-tcal-more";
   return [...document.querySelectorAll<HTMLElement>(seen)].flatMap((element) => {
     const box = element.getBoundingClientRect();

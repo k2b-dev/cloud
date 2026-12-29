@@ -158,7 +158,8 @@ can have shares of a part that the entry does not show.
 
 `getEffectivePermission()`, `getEffectivePermissions()`, `grantRule`, and the
 functions that build a condition for SQL know this rule. Your query passes the
-columns `basis_id` and `basis_inherited`; the type requires them. Never compare
+columns `basis_id` and `basis_inherited`; the type requires them. It also passes
+`permission`, or the account does not find what is public. Never compare
 `auth.access.service_account_id` with the caller yourself: that finds permissions
 that no longer count. For a query over accounts instead of one caller, such as
 "who can be assigned here", use `buildAccessServiceAccountCondition()` from
@@ -481,6 +482,7 @@ binding requirements. Neither predicate authorizes a request. Application
 resolvers use `buildAccessPrincipalCondition` or
 `buildAccessPrincipalTierConditions` from `@k2b/cloud/server` to retain the
 shared principal rules; batched `getEffectivePermissions` uses those same rules.
+Pass the column `permission` too, or the key of an object cannot read what is public.
 A query that takes the level from the access entry itself also uses
 `buildAccessPrincipalPermission`; see
 [Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql).

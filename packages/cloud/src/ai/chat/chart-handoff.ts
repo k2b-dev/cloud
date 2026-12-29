@@ -10,8 +10,8 @@ declare module "solid-js" {
 
 /** Only drawing SVGs, never toolbar or legend icons. */
 export const drawingSvg = ".k2b-chart__svg > svg";
-/** What the browser keeps of the server's drawing: a chart, a view's form or an open approval (`blocks/on-demand.tsx`). */
-const drawn = `${drawingSvg}, form, [data-chat-approval]`;
+/** What the browser keeps of the server's drawing: a chart, a view's form, an open approval or a map (`blocks/on-demand.tsx`). */
+const drawn = `${drawingSvg}, form, [data-chat-approval], .ai-map`;
 
 /** A stable 64-bit FNV-1a fingerprint keeps chart data out of the handoff attribute. */
 export const drawingKey = (name: string, props: object): string => {

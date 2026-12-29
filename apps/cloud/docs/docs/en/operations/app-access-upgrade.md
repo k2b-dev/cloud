@@ -240,7 +240,10 @@ For application authors: an app that checks its own resources with
 `@k2b/cloud`; service accounts then lose access that only an
 `authenticated` grant gave them. Align everything the app shows about access
 with it: a preview of who may do what, a count of an audience, or a copy of
-the predicate must count people only for `authenticated`. The remedy for a
+the predicate must count people only for `authenticated`. A query with
+`buildAccessPrincipalCondition` also needs the column `permission`, or the key of an
+object no longer finds what is public; see
+[Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql). The remedy for a
 machine that needs access is an explicit grant for it, or for a local group it
 belongs to; there is no setting that restores the old tier.
 
@@ -266,8 +269,9 @@ it keeps access: review it in the owning app. The result does not depend on
 the session's `search_path`.
 `assistant.artifact_machine_rights` is grant metadata, not another object
 link. The second result lists grants for all signed-in people that no table
-links with a foreign key. An application keeps their IDs elsewhere; ask its
-owner which resources they belong to. Mail's assigned-conversation
+links with a foreign key. Either an application that Cloud does not ship keeps
+their IDs elsewhere; then ask its owner which resources they belong to. Or they are
+left over from an object that is already deleted, and need no action. Mail's assigned-conversation
 links are included for any stored audience grants; mailbox-wide alternatives
 exclude them only at an equal or higher permission, and conversation assignments
 still restrict actual reads.
