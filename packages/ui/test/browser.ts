@@ -1462,8 +1462,9 @@ export const mostAtOnce = async (page: Page, selector: string, change: () => Pro
 // WebKit refuses a load that a page starts while its main frame waits for the next document, and logs the refusal as
 // "Fetch API cannot load <url> due to access control checks." even for a same-origin request whose promise is
 // handled. Playwright's WebKit reports that log as a pageerror and splits it at the URL's colon
-// (https://github.com/microsoft/playwright/issues/43120).
-const refusedLoad = /^(?:Fetch API|XMLHttpRequest|EventSource) cannot load (\S+) due to access control checks\.$/;
+// (https://github.com/microsoft/playwright/issues/43120). Reading a Blob the page already holds, as `blob.text()` does, is
+// such a load too: WebKit gives the Blob a blob: address of its own, and that report names no kind of request.
+const refusedLoad = /^(?:(?:Fetch API|XMLHttpRequest|EventSource) cannot load |Cannot load (?=blob:))(\S+) due to access control checks\.$/;
 // The development server of @k2b/ssr opens its reload stream when a tab takes over the reload lock: at any moment, also
 // after a click that already left the page. It belongs to that server and to no page under test.
 const reloadStreamPath = "/_ssr/_reload";
@@ -1501,8 +1502,8 @@ export const pageErrors = (page: Page): string[] => {
     if (message.text().includes("rendered again while a person was typing in it")) errors.push(message.text());
   });
   page.on("pageerror", (error) => {
-    // The split leaves the scheme in the name and drops one slash of the URL; joined again, it is WebKit's text.
-    const joined = `${error.name}:/${error.message}`;
+    // The split at the URL's first colon drops the character after it: a slash, or the "h" of the address in a blob: URL.
+    const joined = `${error.name}:${error.name.endsWith(" blob") ? "h" : "/"}${error.message}`;
     const url = browserName === "webkit" ? refusedLoad.exec(joined)?.[1] : undefined;
     if (url === undefined) {
       errors.push(`${error.name}: ${error.message}`);

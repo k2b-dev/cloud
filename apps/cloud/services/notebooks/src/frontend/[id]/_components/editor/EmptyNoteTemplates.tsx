@@ -27,6 +27,10 @@ export function EmptyNoteTemplates(props: {
   view: Accessor<EditorView | undefined>;
   host: () => HTMLElement | undefined;
   notebookId: string;
+  /** The templates, where they came with the note. */
+  initial?: PageTemplateSummary[] | null;
+  /** The offer shows before the note can be written in, and does nothing until then. */
+  inert?: boolean;
   /** Changes whenever the editor's text or geometry does, so the offer follows the note's last line. */
   layout: Accessor<number>;
 }) {
@@ -34,6 +38,7 @@ export function EmptyNoteTemplates(props: {
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const templates = query.create({
     source: () => props.notebookId,
+    ...(props.initial ? { initial: { source: props.notebookId, data: props.initial } } : {}),
     load: (notebookId, { abortSignal }) => loadPageTemplates(notebookId, abortSignal),
   });
   const [place, setPlace] = createSignal<Place | null>(null);
@@ -82,6 +87,7 @@ export function EmptyNoteTemplates(props: {
           style={{ top: `${at().top}px`, left: `${at().left}px`, width: `${at().width}px` }}
           aria-label={t().startWithTemplate}
           onMouseDown={(event) => event.stopPropagation()}
+          inert={props.inert}
           data-notebook-empty-templates
         >
           <p class="notebook-start-templates__label">{t().startWithTemplate}</p>
