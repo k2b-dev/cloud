@@ -305,8 +305,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A button that names a changing day or number keeps its width (`evenDigits`, a class on its words). Measured 27.12.2026
 // against main 9a83476bd8: 72 607 bytes, with it 72 636 (29 more). The reserve stays.
 // A mouse at rest never changes the choice in a menu (#7205): the page listens to the mouse from before a menu opens
-// (`behavior/resting-mouse.ts`, 676 B). Every `Menu` needs this. Measured 29.12.2026 against main 28d94535c1: 72 695 bytes,
-// with it 73 300 (605 more). No reserve is left, as before.
+// (`behavior/resting-mouse.ts`). Every `Menu` needs this. Measured 29.12.2026 against main 28d94535c1: 72 695 bytes,
+// with it 73 212 (517 more). No reserve is left, as before.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -350,7 +350,7 @@ const leanBudget =
   63 +
   874 +
   29 +
-  605;
+  517;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

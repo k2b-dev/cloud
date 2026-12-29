@@ -4,16 +4,21 @@
  * a menu for a movement, because it knows no earlier place of the mouse, and in a list every one: the entry that slid
  * under the mouse took the choice from the arrow keys, and Enter did another deed (#7205).
  *
- * So the page listens from before anything opens, and compares each report with the last place it heard of. Where it
- * cannot know the place (the mouse was in a frame, or there before this code ran), the browser's own count of the
- * movement decides: it goes on in a frame and is 0 for a mouse that rests.
+ * So the page listens from before anything opens. A move counts unless it is one of 0 at the last place heard of. Where
+ * the page cannot know that place (the mouse was in a frame, or there before this code ran), the browser's own count of
+ * the movement decides alone: it goes on in a frame and is 0 for a mouse that rests.
+ *
+ * A leave has no count of its own. It compares with the last place of any report, also of one that something else came
+ * under the mouse, and in doubt the mouse has left: then the choice goes, and Enter does nothing.
  */
 
-/** Not on the page yet: the first place heard differs from this one, so a mouse that comes in counts as moved. */
-const outside = { x: Number.NaN, y: Number.NaN };
-/** Where the mouse was last heard of. `undefined`: it is on the page, and nobody here heard where. */
+/** No place on the page: whatever is heard next differs from it, so it counts as moved. */
+const nowhere = { x: Number.NaN, y: Number.NaN };
+/** Where the mouse last moved to or was pressed. `undefined`: it is on the page, and nobody here heard where. */
 let place: { x: number; y: number } | undefined;
-/** The reports of a mouse that did not move. */
+/** Where the mouse was as the browser last said what is under it. */
+let seen = nowhere;
+/** The moves (and presses, which nobody asks about) of a mouse that did not move. */
 const reports = new WeakSet<Event>();
 let listening = false;
 
@@ -24,29 +29,25 @@ const at = (event: PointerEvent, spot: { x: number; y: number }) => event.client
 export function followMouse(): void {
   if (listening) return;
   listening = true;
-  place = outside;
-  const options = { capture: true, passive: true };
+  place = nowhere;
   const hear = (event: PointerEvent) => {
     if (!isMouse(event)) return;
-    if (event.type === "pointermove" && (place ? at(event, place) : !event.movementX && !event.movementY)) reports.add(event);
-    place = { x: event.clientX, y: event.clientY };
-  };
-  window.addEventListener("pointermove", hear, options);
-  window.addEventListener("pointerdown", hear, options);
-  window.addEventListener(
-    "pointerover",
-    (event) => {
-      if (!isMouse(event)) return;
+    const spot = { x: event.clientX, y: event.clientY };
+    if (event.type === "pointerover") {
       // a frame keeps the moves in it to itself; and one that comes from something on the page was here all along
-      if (event.target instanceof HTMLIFrameElement || (place === outside && event.relatedTarget)) place = undefined;
-    },
-    options,
-  );
+      if (event.target instanceof HTMLIFrameElement || (place === nowhere && event.relatedTarget)) place = undefined;
+    } else {
+      if (!event.movementX && !event.movementY && (!place || at(event, place))) reports.add(event);
+      place = spot;
+    }
+    seen = spot;
+  };
+  for (const type of ["pointermove", "pointerdown", "pointerover"] as const) window.addEventListener(type, hear, true);
   // zooming the page gives a resting mouse other coordinates
-  window.addEventListener("resize", () => (place = undefined), options);
+  window.addEventListener("resize", () => (place = undefined));
 }
 
 /** Whether this `pointermove` or `pointerleave` came to a mouse that stands still. */
 export const mouseRests = (event: Event): boolean =>
-  // the browser sends a leave before the move that caused it, so it still compares with the place before that move
-  isMouse(event) && (event.type === "pointermove" ? reports.has(event) : !place || at(event, place));
+  // the browser sends a leave before the `pointerover` and the move of the same step, so `seen` is still the place before
+  event.type === "pointermove" ? reports.has(event) : isMouse(event) && at(event, seen);

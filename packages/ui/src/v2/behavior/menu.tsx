@@ -148,7 +148,7 @@ const choiceStays = (element: HTMLElement) =>
     (event) => {
       if (event.target === element && mouseRests(event)) event.stopImmediatePropagation();
     },
-    { capture: true },
+    true,
   );
 
 /**

@@ -31,17 +31,20 @@ afterAll(async () => {
 });
 
 type Point = { x: number; y: number };
-type Options = { width?: number; height?: number; client?: string; before?: (page: Page) => Promise<unknown> };
-const withPage = async (run: (page: Page) => Promise<void>, { width = 1440, height = 900, client = menus, before }: Options = {}) => {
+type Options = { width?: number; height?: number; touch?: boolean; client?: string; before?: (page: Page) => Promise<unknown> };
+/** The page before its code runs. */
+const blank = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div><div style="height: 200vh"></div>`;
+const withPage = async (
+  run: (page: Page) => Promise<void>,
+  { width = 1440, height = 900, touch = width < 1024, client = menus, before }: Options = {},
+) => {
   // a small window on a computer that has a touch screen too: there WebKit reports a mouse at rest most often
-  const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1024 });
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch });
   const page = await context.newPage();
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
-    await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div><div style="height: 200vh"></div></body></html>`,
-    );
+    await page.setContent(blank);
     await before?.(page);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -307,14 +310,17 @@ test("a small move beside the menu, which the menu never hears of, is over once 
   );
 }, 30_000);
 
+const addFrame = (page: Page, box: { x: number; y: number; width: number; height: number }) =>
+  page.evaluate(({ x, y, width, height }) => {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = `position: fixed; border: 0; left: ${x}px; top: ${y}px; width: ${width}px; height: ${height}px;`;
+    document.body.append(frame);
+  }, box);
+
 test("a mouse that went on inside a frame rests where it stopped there", async () => {
   await withPage((page) =>
     besideTheMenu(page, async (beside) => {
-      await page.evaluate(({ x, y }) => {
-        const frame = document.createElement("iframe");
-        frame.style.cssText = `position: fixed; border: 0; left: ${x + 20}px; top: ${y - 60}px; width: 200px; height: 120px;`;
-        document.body.append(frame);
-      }, beside);
+      await addFrame(page, { x: beside.x + 20, y: beside.y - 60, width: 200, height: 120 });
       await page.mouse.move(beside.x + 40, beside.y);
       await page.mouse.move(beside.x + 80, beside.y);
       return { x: beside.x + 80, y: beside.y };
@@ -342,27 +348,197 @@ test("a mouse that stood there before the page's code ran rests, and its first p
   );
 }, 30_000);
 
-test("a menu that moves away under a mouse at rest keeps its choice; a mouse that leaves the menu takes it away", async () => {
-  await withPage(async (page) => {
-    await button("Taten")(page);
-    const spot = await spotInMenu(page);
-    await page.mouse.move(spot.x, spot.y);
-    await page.keyboard.press("Home");
-    const leave = (by: number) =>
-      page.locator('[role="menu"]').evaluate(
-        (menu, { x, y, by }) => {
-          menu.style.translate = "600px";
-          menu.dispatchEvent(
-            new PointerEvent("pointerleave", { pointerType: "mouse", clientX: x + by, clientY: y, relatedTarget: document.body }),
-          );
+// Every way on which the page may not know where the mouse was. Each ends with an open menu over a mouse at rest, with the
+// second entry chosen by the arrow keys. A mouse that then moves counts as on every other way, and one that rests does not.
+type Way = (page: Page, spot: Point) => Promise<void>;
+/** Opens the menu over the mouse; the browser itself says so, WebKit after a scroll. */
+const openOver: Way = async (page) => {
+  await button("Taten")(page);
+  await settled(page);
+  await page.evaluate(() => document.scrollingElement!.scrollBy(0, 1));
+  await page.waitForFunction(() => document.querySelector('[role="menu"]')!.matches(":hover"));
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowDown");
+};
+const narrower: Way = async (page) => {
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: width - 40, height: height - 20 });
+  await settled(page);
+};
+const ways: [name: string, way: Way, options?: Options][] = [
+  ["the place is known", openOver],
+  ["the window changed its size with the menu open", async (page, spot) => (await openOver(page, spot), narrower(page, spot))],
+  ["the window changed its size before the menu opened", async (page, spot) => (await narrower(page, spot), openOver(page, spot))],
+  [
+    "the mouse stood in a frame",
+    async (page, spot) => {
+      await addFrame(page, { x: spot.x - 150, y: spot.y - 60, width: 900, height: 120 });
+      await page.mouse.move(spot.x + 300, spot.y);
+      await page.mouse.move(spot.x + 1, spot.y);
+      await page.mouse.move(spot.x, spot.y);
+      await openOver(page, spot);
+    },
+  ],
+  [
+    "another tab was in front",
+    async (page, spot) => {
+      const other = await page.context().newPage();
+      await other.bringToFront();
+      await other.mouse.move(5, 5);
+      await page.bringToFront();
+      await other.close();
+      await openOver(page, spot);
+    },
+  ],
+];
+let known: Point | undefined;
+/** Where the sixth entry of the menu stands, measured once. */
+const sixth = async () => {
+  if (!known)
+    await withPage(async (page) => {
+      await button("Taten")(page);
+      known = await spotInMenu(page);
+    });
+  return known!;
+};
+const over = async (way: Way, options: Options, run: (page: Page, spot: Point) => Promise<void>) => {
+  const spot = await sixth();
+  await withPage(
+    async (page) => {
+      await page.mouse.move(spot.x, spot.y);
+      await way(page, spot);
+      await settled(page);
+      expect(await entryAt(page, spot)).toBe("Tat 6");
+      expect(await chosen(page)).toBe("Tat 2");
+      await run(page, spot);
+    },
+    { width: 1400, ...options },
+  );
+};
+// here the way itself has nothing to do: the mouse is there first
+const there = async (page: Page) => {
+  const { x, y } = await sixth();
+  await page.mouse.move(x, y);
+};
+ways.push(["the mouse stood there before the page's code ran", openOver, { before: there }]);
+const touch: Way = (page) => page.touchscreen.tap(1000, 700);
+// after a tap WebKit has no mouse on the page until it moves, see below
+if (browserName === "chromium")
+  ways.push(["a finger touched the page", async (page, spot) => (await touch(page, spot), openOver(page, spot)), { touch: true }]);
+for (const [name, way, options = {}] of ways) {
+  for (const [where, by] of [
+    ["beside the menu", { x: 400, y: 0 }],
+    ["below the menu", { x: 0, y: 420 }],
+  ] as const)
+    test(`${name}, and the first movement leads ${where}: the choice goes, and Enter does nothing`, async () => {
+      await over(way, options, async (page, spot) => {
+        await page.mouse.move(spot.x + by.x, spot.y + by.y);
+        expect(await chosen(page)).toBe("none");
+        await page.keyboard.press("Enter");
+        await settled(page);
+        expect(await did(page)).toEqual([]);
+      });
+    }, 30_000);
+
+  test(`${name}, and the first movement leads to another entry: that one is chosen`, async () => {
+    await over(way, options, async (page, spot) => {
+      const goal = (await page.getByRole("menuitem", { name: "Tat 5" }).boundingBox())!;
+      await page.mouse.move(spot.x, goal.y + goal.height / 2);
+      expect(await chosen(page)).toBe("Tat 5");
+    });
+  }, 30_000);
+
+  test(`${name}, and the mouse rests: the choice stays, also as the menu moves away, and Enter does it`, async () => {
+    await over(way, options, async (page, spot) => {
+      await reportAgain(page, spot);
+      expect(await chosen(page)).toBe("Tat 2");
+      await page.evaluate(() => {
+        const state = window as Window & { __left?: boolean };
+        window.addEventListener("pointerleave", (event) => (state.__left ||= (event.target as Element).role === "menu"), true);
+        document.querySelector<HTMLElement>('[role="menu"]')!.style.translate = "600px";
+        // makes WebKit look again at what is under the mouse
+        document.scrollingElement!.scrollBy(0, 1);
+      });
+      await page.waitForFunction(() => (window as Window & { __left?: boolean }).__left);
+      expect(await chosen(page)).toBe("Tat 2");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.__k2Rested.length > 0);
+      expect(await did(page)).toEqual(["Tat 2"]);
+    });
+  }, 30_000);
+}
+
+// Here the browser itself has no mouse on the page as the menu opens.
+const back: Way = async (page) => {
+  await page.route("http://resting.test/**", (route) =>
+    route.request().url().endsWith("client.js")
+      ? route.fulfill({ contentType: "text/javascript", body: menus })
+      : route.fulfill({ contentType: "text/html", body: `${blank}<script src="/client.js"></script>` }),
+  );
+  for (const name of ["one", "two"]) await page.goto(`http://resting.test/${name}`);
+  await page.goBack();
+  await page.waitForFunction(() => window.__k2Mounted === true);
+};
+const arrivals: [name: string, way: Way][] = [
+  ["a mouse that was never on the page", async () => {}],
+  [
+    // it comes back at the very place where the page last heard of it
+    "a mouse that was in the browser's own bars",
+    async (page, spot) => {
+      await page.mouse.move(spot.x, spot.y);
+      await page.mouse.move(spot.x, -20);
+    },
+  ],
+  ["a mouse on a page that came back with Back", async (page, spot) => (await page.mouse.move(spot.x + 9, spot.y), back(page, spot))],
+];
+if (browserName === "webkit")
+  arrivals.push(["a mouse after a finger", async (page, spot) => (await page.mouse.move(spot.x + 9, spot.y), touch(page, spot))]);
+for (const [name, way] of arrivals)
+  test(`${name}: the choice waits for it, and its first movement onto an entry takes it`, async () => {
+    const spot = await sixth();
+    for (const [to, expected] of [
+      [undefined, "Tat 2"],
+      [{ x: spot.x + 400, y: spot.y }, "Tat 2"],
+      [spot, "Tat 6"],
+    ] as const)
+      await withPage(
+        async (page) => {
+          await way(page, spot);
+          await button("Taten")(page);
+          await settled(page);
+          await page.keyboard.press("ArrowDown");
+          await page.evaluate(() => document.scrollingElement!.scrollBy(0, 1));
+          await page.waitForTimeout(200); // settled: WebKit would report a mouse on the page within 100 ms
+          expect(await chosen(page)).toBe("Tat 2");
+          if (to) await page.mouse.move(to.x, to.y);
+          expect(await chosen(page)).toBe(expected);
         },
-        { ...spot, by },
+        { touch: true },
       );
-    await leave(0);
-    expect(await chosen(page)).toBe("Tat 1");
-    await leave(300);
-    expect(await chosen(page)).toBe("none");
-  });
+  }, 30_000);
+
+// Playwright cannot zoom a page. A zoom is a `resize` after which the same mouse has other coordinates, sent here by hand.
+test("the page was zoomed: a mouse at rest leaves the choice, and its first movement counts", async () => {
+  const spot = await sixth();
+  const zoomed = { x: spot.x - 6, y: spot.y - 3 };
+  for (const [to, expected] of [
+    [undefined, "Tat 2"],
+    [{ x: spot.x + 400, y: spot.y }, "none"],
+    [{ x: zoomed.x + 1, y: zoomed.y }, "Tat 6"],
+  ] as const)
+    await withPage(async (page) => {
+      await page.mouse.move(spot.x, spot.y);
+      await openOver(page, spot);
+      await settled(page);
+      await page.evaluate(({ x, y }) => {
+        window.dispatchEvent(new Event("resize"));
+        const report = { pointerType: "mouse", bubbles: true, cancelable: true, clientX: x, clientY: y };
+        document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent("pointermove", report));
+      }, zoomed);
+      expect(await chosen(page)).toBe("Tat 2");
+      if (to) await page.mouse.move(to.x, to.y);
+      expect(await chosen(page)).toBe(expected);
+    });
 }, 30_000);
 
 // the menu makes room for a submenu below its last entry, and goes back down as that closes (#6489)
