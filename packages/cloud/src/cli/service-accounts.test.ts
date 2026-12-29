@@ -198,6 +198,18 @@ describe("cld service-accounts", () => {
       expect(changes((await invoke([...args], { ...flags })).asked).map((next) => next.path)).toEqual([path]);
   });
 
+  test.each([".", ".."])("an object with the ID %s is refused, because an address would drop it", async (id) => {
+    for (const [args, flags] of [
+      [["ls", "shelves.shelf", id], {}],
+      [["add", "shelves.shelf", id], { name: "A", level: "read" }],
+      [["rm", "shelves.shelf", id, ID], { yes: true }],
+    ] as const) {
+      const { refused, asked } = await invoke([...args], { ...flags });
+      expect(refused).toBe(`An object with the ID "${id}" cannot have service accounts.`);
+      expect(asked.filter(({ path }) => !path.startsWith("/api/resources/types/"))).toEqual([]);
+    }
+  });
+
   test.each([
     ["the connection ends", () => new TypeError("fetch failed")],
     ["the gateway gives up", () => new Response("<h1>Gateway timeout</h1>", { status: 504 })],

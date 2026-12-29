@@ -599,6 +599,14 @@ describe("the section", () => {
       expect([...asked]).toEqual([server.offerPath, at]);
     });
   });
+
+  test("an object with the ID .. asks no other route, because an address would drop the ID", async () => {
+    const server = new Server(usual(), "..");
+    await withPage(server, {}, async (tab) => {
+      await tab.getByText("That did not work. Try again.").waitFor();
+      expect(server.requests.map(({ path }) => path)).toEqual([server.offerPath]);
+    });
+  });
 });
 
 describe("a new account", () => {

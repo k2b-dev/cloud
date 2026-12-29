@@ -158,6 +158,8 @@ of the OpenAPI document of your application.
 Write the ID of the object as one part of the path, for example with
 `encodeURIComponent(id)`. An ID can hold `/`, `?`, `#` or `%`, and `hc` from
 `hono/client` does not encode a parameter. The section and `cld` do this themselves.
+An object whose ID is exactly `.` or `..` cannot have service accounts, because an
+address drops these parts even when they are encoded.
 
 A new key is in the answer once, as `key.token`. Cloud cannot show it again. If the
 answer to creating or replacing gets lost, the change may be done all the same. Read the

@@ -8,9 +8,13 @@ export type ObjectServiceAccountLevel = (typeof OBJECT_SERVICE_ACCOUNT_LEVELS)[n
 
 /**
  * The ID of an object as one part of the path of its account routes. The application chooses its IDs, so one can hold
- * `/`, `?`, `#` or `%`, and `hono/client` writes a parameter into the address as it is.
+ * `/`, `?`, `#` or `%`, and `hono/client` writes a parameter into the address as it is. An address drops `.` and `..`
+ * also when they are encoded, so a request for such an object would reach another route.
  */
-export const objectIdInPath = (objectId: string): string => encodeURIComponent(objectId);
+export const objectIdInPath = (objectId: string): string => {
+  if (objectId === "." || objectId === "..") throw new Error(`An object with the ID "${objectId}" cannot have service accounts.`);
+  return encodeURIComponent(objectId);
+};
 
 /** One object as its service accounts name it. `ref` is what `createAccess()` and `updateAccess()` ask for as `object`. */
 export type ServiceAccountObject = { id: string; ref: CloudResourceRef };
