@@ -6,7 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { first, GARDEN, longNames, many, PLANS, PRICES, SPRING, thousands, usual } from "./files-scenes.fixture";
 import type { FakeFiles } from "./files-server.fixture";
-import { axeViolations, openFiles, prepareShell } from "./files-shell.fixture";
+import { axeViolations, openFiles, prepareShell, press } from "./files-shell.fixture";
 
 // How the pages of Files look in the Cloud shell, wide and on the phone, in both languages.
 // `CLOUD_FILES_SHOTS=<dir>` also saves a picture of each.
@@ -47,7 +47,7 @@ const scenes: Scene[] = [
     path: `/app/files/${GARDEN}`,
     async then(tab, files) {
       files.before = ({ path }) => (path.endsWith("/view") ? locked().promise : undefined);
-      await tab.locator(`a[href="/app/files/${PLANS}"]`).first().click();
+      await press(tab.locator(`a[href="/app/files/${PLANS}"]`).first());
       await tab.locator('.k2-icon[data-name="loader-2"]').first().waitFor();
     },
   },
@@ -57,7 +57,7 @@ const scenes: Scene[] = [
     path: `/app/files/${GARDEN}`,
     async then(tab, files) {
       files.before = ({ path }) => (path.endsWith("/view") ? "offline" : undefined);
-      await tab.locator(`a[href="/app/files/${PLANS}"]`).first().click();
+      await press(tab.locator(`a[href="/app/files/${PLANS}"]`).first());
       await tab.locator('[data-k2-part="Notice"]').first().waitFor();
     },
   },
@@ -67,9 +67,9 @@ const scenes: Scene[] = [
     path: `/app/files/${GARDEN}`,
     async then(tab, files) {
       files.before = ({ path }) => (path.endsWith("/files") ? locked().promise : undefined);
-      await tab.getByRole("button", { name: /^(Neu|New)$/ }).click();
+      await press(tab.getByRole("button", { name: /^(Neu|New)$/ }));
       const chooser = tab.waitForEvent("filechooser");
-      await tab.getByRole("menuitem", { name: /^(Hochladen|Upload)$/ }).click();
+      await press(tab.getByRole("menuitem", { name: /^(Hochladen|Upload)$/ }));
       await tab.locator("dialog[open] .k2b-dropzone").waitFor();
       await tab.keyboard.press("Enter");
       await (await chooser).setFiles([{ name: "Saatplan 2027.pdf", mimeType: "application/pdf", buffer: Buffer.from("made up") }]);

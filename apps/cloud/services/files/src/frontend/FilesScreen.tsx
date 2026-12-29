@@ -31,7 +31,7 @@ import { createCalm } from "./calm";
 import { EntryList, type EntryListHandle } from "./EntryList";
 import { FilesNav } from "./FilesNav";
 import { createFolderList, type Shown, type Visit } from "./folder-list";
-import { listPlace } from "./list-place";
+import { focusNowhere, LIST, letGo } from "./list-place";
 import { useFilesMessages } from "./messages";
 import { NameDialog, type NameTask } from "./NameDialog";
 import { blankFiles, newMenu } from "./new-menu";
@@ -87,7 +87,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
   });
 
   // ── The folder ──
-  const calm = createCalm(listPlace);
+  const calm = createCalm();
   const [rows, setRows] = createSignal<EntryListHandle>();
   /** The entry that stands out: a file the address names, or one the person has just made. */
   const [marked, setMarked] = createSignal<string | null>(props.view?.fileId ?? null);
@@ -108,7 +108,12 @@ export const FilesScreen = (props: FilesScreenProps) => {
     home,
     cursor: props.cursor,
     calm,
-    onLeave: remember,
+    onLeave: (before, next) => {
+      remember(before);
+      // Another folder or an earlier place gets its own focus below.
+      const { id, visit, tiles } = next.place;
+      if (id !== before.id || placeMemory.get(visit)) letGo(tiles === before.tiles && next.items.length > 0);
+    },
   });
   const shown = list.shown;
   const folder = () => shown()?.folder ?? null;
@@ -138,7 +143,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
 
   const grant = () => {
     const now = shown();
-    // What is shown may be older than the answer that made the wish, while a click may be on its way.
+    // What is shown may be older than the answer that made the wish, while a pointer is down or a menu is open.
     if (!wish || !now || list.behind()) return;
     const asked = wish;
     const id = asked.ids.find((each) => now.items.some((item) => item.id === each));
@@ -151,7 +156,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
       if (document.querySelector("dialog[open]")) return;
       if (asked.untouched()) return rows()?.focus(id, asked.reveal);
       // The person has gone on. A focus that stands nowhere goes into the list they opened, and the list stays put.
-      if (!asked.late && (!document.activeElement || document.activeElement === document.body)) rows()?.focus(id, false);
+      if (!asked.late && focusNowhere()) rows()?.focus(id, false);
     });
   };
   createEffect(
@@ -212,6 +217,16 @@ export const FilesScreen = (props: FilesScreenProps) => {
     grant();
   };
 
+  /** Leads to a file from wherever the person is now: to its row here, or to the folder it is in. */
+  const leadTo = async (id: string) => {
+    const untouched = calm.since();
+    const found = await readEntry(id);
+    if (!found.ok) return void failedToast(reasonOf(found.problem), isGone(found.problem.status) ? undefined : () => void leadTo(id));
+    const folderId = found.data.folderId ?? found.data.storageId;
+    if (here()?.id === folderId) void showEntry(folderId, id, untouched);
+    else go(id);
+  };
+
   /** Files whose download was asked for and has not begun: a second press adds none. */
   const saving = new Set<string>();
   const download = async (item: Pick<FolderItem, "id" | "name">) => {
@@ -256,8 +271,8 @@ export const FilesScreen = (props: FilesScreenProps) => {
     if (last) {
       const said = stored.length === 1 ? t().uploaded({ name: last.name ?? "" }) : t().uploadedMany({ count: stored.length });
       // The list stays where somebody has gone meanwhile, so the notice leads to the file.
-      const show = { label: t().show, onClick: () => void showEntry(target.id, last.id, calm.since()) };
-      toast(said, { status: "ok", ...(untouched() || here()?.id !== target.id ? {} : { action: show }) });
+      const show = { label: t().show, onClick: () => void leadTo(last.id) };
+      toast(said, { status: "ok", ...(untouched() && here()?.id === target.id ? {} : { action: show }) });
       void showEntry(target.id, last.id, untouched, true);
     }
     for (const { job, problem } of failed) {
@@ -542,7 +557,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
       >
         <Pane
           label={title()}
-          scrollKey="files"
+          scrollKey={LIST}
           head={<Show when={folder()}>{head()}</Show>}
           below={
             <>

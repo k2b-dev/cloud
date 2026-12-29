@@ -120,7 +120,7 @@ export class FakeFiles {
       id: entry.id,
       type: entry.size === null ? "folder" : "file",
       name: entry.name,
-      folderId: entry.parent,
+      folderId: entry.parent === entry.storage ? null : entry.parent,
       storageId: entry.storage,
       createdAt: entry.changedAt,
       version: entry.size === null ? null : { id: entry.id, size: entry.size, fingerprint: "0".repeat(64), createdAt: entry.changedAt },
