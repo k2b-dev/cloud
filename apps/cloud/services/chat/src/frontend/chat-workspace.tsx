@@ -1146,6 +1146,8 @@ export function ChatWorkspaceView(
   });
   // A chat from what this page still knows gets neither a line for new messages nor a reader before the server's answer.
   const held = createMemo(() => openChat()?.held ?? false);
+  /** Another chat is opening and does not show yet, so the one on screen takes nothing. */
+  const opening = () => busy() && !held();
   let readKey: string | null = null;
   createEffect(
     on([openKey, held], ([key, held]) => {
@@ -3004,7 +3006,7 @@ export function ChatWorkspaceView(
               focusText={jumpPassage()?.message === route().messageId ? jumpPassage()?.text : undefined}
               canWrite={
                 composerReady() &&
-                (!busy() || held()) &&
+                !opening() &&
                 current().permission !== "read" &&
                 (system() || current().member) &&
                 !draftStorageFailed() &&
@@ -3052,7 +3054,7 @@ export function ChatWorkspaceView(
               backCount={props.app ? othersUnread(current().id) : undefined}
               allChats={props.embedded}
               held={held()}
-              busy={busy() && !held()}
+              busy={opening()}
               dateConfig={props.dateConfig}
               now={now}
               controller={(controller) => {
