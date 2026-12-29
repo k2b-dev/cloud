@@ -74,7 +74,13 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-const ANSWER = "Three plants grow here: Tomato by the door, Basil in the corner and Old fern.";
+type PlantList = { data: { id: string }[]; refs: { id: string; title: string }[] };
+/**
+ * What a model says after it received the result: each thing with the title that came with its reference. The integration
+ * test shows that the model really receives it. The text comes from the result alone, so a lost one cannot stay unseen.
+ */
+const answerFrom = ({ data, refs }: PlantList) =>
+  `These plants grow here: ${data.map(({ id }) => refs.find((ref) => ref.id === id)?.title ?? "?").join(", ")}.`;
 
 /** The turn in which the model listed the plants and then answered in words. */
 const turn = async (version: ExampleAppVersion): Promise<AiTurnBlock[]> => {
@@ -102,7 +108,7 @@ const turn = async (version: ExampleAppVersion): Promise<AiTurnBlock[]> => {
         ...(tool.display.doneTitle ? { doneTitle: tool.display.doneTitle } : {}),
       },
     },
-    { id: "answer", kind: "text", text: ANSWER },
+    { id: "answer", kind: "text", text: answerFrom(result as PlantList) },
   ];
 };
 
@@ -126,7 +132,7 @@ for (const version of EXAMPLE_APP_VERSIONS)
           blocks: await turn(version),
         };
         await page.evaluate((value) => (window as unknown as { emit: (event: unknown) => void }).emit(value), event);
-        await page.getByText(ANSWER).waitFor();
+        await page.getByText("These plants grow here: Tomato by the door, Basil in the corner, Old fern.").waitFor({ timeout: 10_000 });
         const table = page.getByRole("table");
         if (version === "full") {
           await table.waitFor();

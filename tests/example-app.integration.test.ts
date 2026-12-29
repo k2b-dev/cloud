@@ -9,6 +9,7 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
 await import("../scripts/fixtures/authorization-preload");
 
 import { getApp, sql } from "@k2b/cloud";
+import { z } from "zod";
 import { getCapability, listCapabilities } from "../packages/cloud/src/_internal/registry";
 import { AiTurnExecutor } from "../packages/cloud/src/ai/executor";
 import { aiModelAccess } from "../packages/cloud/src/ai/model-access";
@@ -31,9 +32,12 @@ import {
 const MODEL = "example-model";
 const chunk = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`;
 const usage = { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 };
-/** A model that makes one call and then says that it is done. */
-const calls = (name: string, input: unknown) => [
-  [
+/** One answer of the model. `received` is the result of its last call, as the request to the model holds it. */
+type Answer = (received: string) => string[];
+const PLANTS = exampleApp("bare").garden.plants.map(({ name }) => name);
+/** A model that makes one call and then names the plants that it was told about. */
+const calls = (name: string, input: unknown): Answer[] => [
+  () => [
     chunk({
       choices: [
         {
@@ -47,7 +51,10 @@ const calls = (name: string, input: unknown) => [
     chunk({ choices: [{ delta: {}, finish_reason: "tool_calls" }], usage }),
     "data: [DONE]\n\n",
   ],
-  [chunk({ choices: [{ delta: { role: "assistant", content: "Done" }, finish_reason: "stop" }], usage }), "data: [DONE]\n\n"],
+  (received) => {
+    const content = `Plants: ${PLANTS.filter((plant) => received.includes(plant)).join(", ") || "none"}`;
+    return [chunk({ choices: [{ delta: { role: "assistant", content }, finish_reason: "stop" }], usage }), "data: [DONE]\n\n"];
+  },
 ];
 
 suiteFor(
@@ -56,7 +63,7 @@ suiteFor(
   "nats",
 )("the example app in a running Cloud", () => {
   const running = new Map<ExampleAppVersion, RunningExampleApp>();
-  let answers: string[][] = [];
+  let answers: Answer[] = [];
   let model: ReturnType<typeof Bun.serve>;
   let userId = "";
   let access: ReturnType<typeof spyOn<typeof aiModelAccess, "assertAllowed">>;
@@ -67,7 +74,13 @@ suiteFor(
     model = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
-      fetch: () => new Response((answers.shift() ?? []).join(""), { headers: { "content-type": "text/event-stream" } }),
+      fetch: async (request) => {
+        const { messages } = z
+          .object({ messages: z.array(z.looseObject({ role: z.string(), content: z.unknown() })) })
+          .parse(await request.json());
+        const received = JSON.stringify(messages.findLast(({ role }) => role === "tool")?.content ?? "");
+        return new Response((answers.shift()?.(received) ?? []).join(""), { headers: { "content-type": "text/event-stream" } });
+      },
     });
     const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
       VALUES ('example-person', 'local', 'user', 'Mia Muster') RETURNING id`;
@@ -155,12 +168,14 @@ suiteFor(
       providerRetryDelaysMs: [1],
     }).run({ ...target, claim, signal: new AbortController().signal });
     const messages = await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: turn.id });
-    const block = buildBlocksFromMessages(messages).find((candidate) => candidate.kind === "tool" && candidate.name === name);
+    const blocks = buildBlocksFromMessages(messages);
+    const block = blocks.find((candidate) => candidate.kind === "tool" && candidate.name === name);
     return {
       conversationId: conversation.id,
       status: (await aiConversations.getTurn(target))?.status,
       asks: (await aiConversations.listPendingActionRecords(target)).length,
       block: block?.kind === "tool" ? block : undefined,
+      text: blocks.flatMap((candidate) => (candidate.kind === "text" ? [candidate.text] : [])).join("\n"),
     };
   };
 
@@ -180,9 +195,13 @@ suiteFor(
     });
 
     test("a chat reads its things, and they keep the title that came with the reference", async () => {
-      const { status, block, conversationId } = await turnWith(app(), "plant.list", "query", {});
+      const { status, block, text, conversationId } = await turnWith(app(), "plant.list", "query", {});
       expect(status).toBe("completed");
-      expect(JSON.stringify(block?.result)).toContain("Tomato by the door");
+      // The model received the result as text, and the chat shows what it made of it.
+      expect(text).toBe("Plants: Tomato by the door, Basil in the corner, Old fern");
+      expect(block?.result).toMatchObject({
+        data: [{ name: "Tomato by the door" }, { name: "Basil in the corner" }, { name: "Old fern" }],
+      });
       const { sources } = await aiConversations.listConversationSources({ conversationId, kinds: ["resource"], observed: true });
       const tomato = sources.find(({ ref }) => ref?.id === "plant-tomato");
       expect(tomato).toMatchObject({ title: "Tomato by the door", context: full ? "South bed" : null, status: null });
