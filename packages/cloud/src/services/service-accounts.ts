@@ -298,14 +298,14 @@ export const isActive = async (params: { id: string }, db: SQL = sql): Promise<b
 };
 
 /**
- * Only the routes of Core give a person an account, after the person has confirmed it in the browser. Another application
- * has no such route, so a call there is a mistake in its code, whatever it passes.
+ * Only the routes of Core give a person an account or a key for one, after the person has confirmed it in the browser.
+ * Another application has no such route, so a call there is a mistake in its code, whatever it passes.
  */
-const requireCoreForPerson = (): void => {
+export const requireCoreForPerson = (): void => {
   const appId = getProcessApplicationId();
   if (appId !== undefined && appId !== "core")
     throw new Error(
-      "An application cannot create an account of a person: the person does this in the browser, in Cloud itself. For work of the application, use ensureManagedServiceAccount().",
+      "Creating an account of a person or an API key for one works only in Core: the person does this in the browser. For work of the application, use ensureManagedServiceAccount().",
     );
 };
 

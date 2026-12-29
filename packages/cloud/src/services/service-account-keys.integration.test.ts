@@ -454,14 +454,14 @@ suiteFor(
     ).rejects.toMatchObject({ errno: "23514" });
   });
 
-  test("an application cannot create an account of a person, whatever it passes", async () => {
+  test("the functions create no account of a person outside Core, whatever an application passes", async () => {
     const user = await person(true);
     const owner = await ofPerson(user);
     const before = await written();
     clearProcessApplicationId();
     bindProcessApplicationId(APP);
     try {
-      const refused = "An application cannot create an account of a person";
+      const refused = "works only in Core";
       for (const access of ["own", "owner"] as const)
         await expect(createServiceAccountWithKey({ owner: { ...owner, access }, name: "From an app" })).rejects.toThrow(refused);
       await expect(createUserApiToken({ user, browserSignIn: owner.browserSignIn, name: "From an app" })).rejects.toThrow(refused);
@@ -474,6 +474,54 @@ suiteFor(
       clearProcessApplicationId();
       bindProcessApplicationId("core");
     }
+  });
+
+  test("the functions add no key to an account of a person outside Core, also after the old key has ended or expired", async () => {
+    const user = await person(true);
+    const owner = await ofPerson(user);
+    const created = async (access: "own" | "owner") =>
+      valueOf(await createServiceAccountWithKey({ owner: { ...owner, access }, name: `Key ${++number}` }));
+    const states: Record<string, (id: string) => Promise<unknown>> = {
+      "is valid": async () => {},
+      "has ended": async (id) => valueOf(await serviceAccountCredentials.revoke({ credentialId: id, actor: user })),
+      "has expired": async (id) =>
+        sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 hour' WHERE id = ${id}::uuid`,
+    };
+    const cases = [];
+    for (const access of ["own", "owner"] as const)
+      for (const [state, reach] of Object.entries(states)) {
+        const old = await created(access);
+        await reach(old.credential.id);
+        cases.push({ name: `${access}, ${state}`, state, old, signsIn: (await authenticateApiToken(old.token)) !== null });
+      }
+    const boxId = await box(user);
+    const before = await written();
+    clearProcessApplicationId();
+    bindProcessApplicationId(APP);
+    try {
+      const refused = "works only in Core";
+      for (const { name, state, old, signsIn } of cases) {
+        const { id, serviceAccountId } = old.credential;
+        for (const scopes of [null, ["read"]])
+          await expect(createApiToken({ serviceAccountId, name: "From an app", scopes }), name).rejects.toThrow(refused);
+        const replacing = replaceApiKey({ credentialId: id, owner, expiresAt: null });
+        // A key that has ended is not replaced in Core either.
+        if (state === "has ended") expect((await replacing).ok, name).toBe(false);
+        else await expect(replacing, name).rejects.toThrow(refused);
+        expect((await authenticateApiToken(old.token)) !== null, name).toBe(signsIn);
+        expect(signsIn, name).toBe(state === "is valid");
+      }
+      expect(await written()).toEqual(before);
+      // An account of an object gets its keys as before.
+      const { credential } = valueOf(await createServiceAccountWithKey({ owner: ofObject(user, boxId), name: "At an object" }));
+      valueOf(await replaceApiKey({ credentialId: credential.id, owner: ofObject(user, boxId) }));
+    } finally {
+      clearProcessApplicationId();
+      bindProcessApplicationId("core");
+    }
+    // Core gives the person the key that the application did not get.
+    for (const { state, old } of cases)
+      if (state === "has expired") valueOf(await replaceApiKey({ credentialId: old.credential.id, owner, expiresAt: null }));
   });
 
   test("the emergency account gets no personal key, neither new nor by replacing", async () => {

@@ -37,7 +37,7 @@ says what an administrator does.
   `serviceAccounts.getByResource()` returns only the managed account of an application,
   and leaves out accounts of objects that wait or that the changeover disabled.
 
-## Only Core creates an account of a person
+## Accounts and keys of a person are created in Core
 
 A person can create a service account with rights of its own over
 `POST /api/me/service-accounts`. See
@@ -46,9 +46,11 @@ A person can create a service account with rights of its own over
 - **Your application creates a key or an account for a person.**
   `serviceAccountCredentials.createUserApiToken()`,
   `serviceAccounts.createUserDelegated()` and `serviceAccounts.createOwnOfPerson()` throw
-  an error in every application except Core. There is no replacement. Send the person
-  to the page **API keys** in their settings, or keep an account at an object of your
-  application with
+  an error in every application except Core. So do
+  `serviceAccountCredentials.createApiToken()` and
+  `serviceAccountCredentials.replaceApiKey()` for an account of a person. There is no
+  replacement. Send the person to the page **API keys** in their settings, or keep an
+  account at an object of your application with
   [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application).
 - **Your application stores work for such an account.** An account with rights of its own
   gets no mandate, and its API key has no scopes. Refuse to store the work and say why.

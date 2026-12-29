@@ -16,6 +16,7 @@ import { isLockConflict } from "./resource-end";
 import {
   currentOwnerPerson,
   managedWithoutApiKeysSql,
+  requireCoreForPerson,
   type ServiceAccount,
   type ServiceAccountFacts,
   type ServiceAccountFactsRow,
@@ -298,6 +299,8 @@ const insertApiToken = async (
     WHERE sa.id = ${params.serviceAccountId}::uuid FOR SHARE OF sa
   `;
   if (!account || !mayHoldApiKey({ kind: account.kind, ...serviceAccountFacts(account) })) return fail(err.notFound("Service account"));
+  // Every new key passes here, also one for an account that exists already.
+  if (account.owned_by_user_id !== null) requireCoreForPerson();
   if (account.managed) return fail(err.forbidden("An app manages this account, so it cannot have an API key"));
   if (account.reserved_account) return fail(signInMethodUnavailable);
   const name = normalizeName(params.name);

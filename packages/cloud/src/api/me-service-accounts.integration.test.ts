@@ -227,4 +227,14 @@ suiteFor(
     expect((await list(anna.token)).find(({ id }) => id === account.id)).toEqual({ ...account, key: null });
     expect((await list(anna.token)).find(({ id }) => id === second.account.id)?.key).not.toBeNull();
   });
+
+  test("an expired key is refused and stays in the list with its end", async () => {
+    const anna = await person();
+    const { account, token } = await created(anna.token);
+    const [row] = await sql<{ expires_at: Date }[]>`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 hour'
+      WHERE id = ${account.key!.id}::uuid RETURNING expires_at`;
+    expect(await serviceAccountCredentials.authenticateApiToken(token)).toBeNull();
+    const [listed] = await list(anna.token);
+    expect(listed).toEqual({ ...account, key: { ...account.key!, status: "active", expiresAt: row!.expires_at.toISOString() } });
+  });
 });

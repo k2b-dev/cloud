@@ -98,13 +98,13 @@ the owner is not.
 
 ### Create one
 
-Only the person creates such an account, over these routes of Core. A dialog does
+The person creates such an account over these routes of Core. A dialog does
 not exist yet.
 
 | Request | What it does |
 | --- | --- |
-| `POST /api/me/service-accounts` with `{ "access": "own", "name": "Backup" }` | Creates the account and its API key in one step. `expiresAt` ends the key at a time in the future. The answer has the `account` and the whole key as `token`, which no later answer contains. |
-| `GET /api/me/service-accounts` | Lists these accounts of the person, each with its `key`. |
+| `POST /api/me/service-accounts` with `{ "access": "own", "name": "Backup" }` | Creates the account and its API key in one step. From the optional `expiresAt` on, the key is refused. The answer has the `account` and the whole key as `token`, which no later answer contains. |
+| `GET /api/me/service-accounts` | Lists these accounts of the person, each with its `key`. An expired key is still in the list. |
 | `DELETE /api/me/service-accounts/<id>/keys/<key id>` | Ends the key. |
 
 - Creating one needs a browser sign-in that the person confirmed in the last ten
@@ -117,19 +117,27 @@ not exist yet.
   mandate or account changes.
 - [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
   name it. This does not mean that it may not read the object.
-- When the key ends, its requests are refused and its live connections close. The
-  account stays with its permissions, and `key` is `null`.
+- When the person ends the key, its requests are refused and its live connections
+  close. The account stays with its permissions, and `key` is `null`.
+- A key that reaches its `expiresAt` is refused too, but it stays in the list with
+  `status: "active"`. Compare `expiresAt` with the current time before you show a key
+  as valid.
 - Everyone else gets `404` for the account, administrators too. **API keys** in the
   settings and `cld account` list only the keys that act with all rights of the
   person, so this key is not among them.
 - The audit log has the entry `service_account_credential.create` with
   `access: "own"`. The key of a person with all their rights has `access: "full"`.
 
-An application cannot create an account of a person, neither this kind nor one for a
-personal API key. `createServiceAccountWithKey()` with a person as owner,
-`createUserApiToken()`, `serviceAccounts.createOwnOfPerson()` and
-`serviceAccounts.createUserDelegated()` throw an error in every application except
-Core. The error says what your application does instead: send the person to **API
+The functions that create an account of a person or add a key to one work only in
+Core, both for this kind and for a personal API key. In every other application, they
+throw an error:
+
+- `createServiceAccountWithKey()` with a person as owner and `createUserApiToken()`
+- `serviceAccounts.createOwnOfPerson()` and `serviceAccounts.createUserDelegated()`
+- `createApiToken()` and `replaceApiKey()` for an account that belongs to a person,
+  also when its old key has expired
+
+The error says what your application does instead: send the person to **API
 keys** in their settings, or use
 [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
 for the work of the application itself.
@@ -284,12 +292,13 @@ in an application:
 
 - `createServiceAccountWithKey({ owner, name, expiresAt })` creates the account,
   its key and its first access in one transaction. The owner is an object or the
-  organization. If one step fails, nothing remains. Only Core can pass a person as
-  the owner.
+  organization. If one step fails, nothing remains.
 - `replaceApiKey({ credentialId, owner, expiresAt })` ends the key and returns a
   new one for the same account. The old key is refused from the next request on
   and its live connections end. The account keeps its access everywhere. Without
   `expiresAt`, the new key ends when the old one would have ended.
+
+Outside Core, both refuse an account of a person.
 
 When a person ends one of their keys, Cloud also disables its account, so that
 older history entries still show its name. `serviceAccounts.delete()` refuses such
