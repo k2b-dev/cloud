@@ -292,7 +292,7 @@ grow with the replica count.
 | Chat (`chat`) | Yes | Postgres outbox to a NATS live topic; NATS scheduler for maintenance | None |
 | Contacts (`contacts`) | Yes | Postgres outbox to a NATS live topic; NATS scheduler for retention | None |
 | Dashboard (`dashboard`) | Yes | Postgres rows per person | None |
-| Files (`filesv2`) | Yes | NATS mutexes and Postgres reservations for operations and uploads | 4 uploads |
+| Files (`filesv2`) | Yes | NATS mutexes and Postgres reservations for operations and uploads | 4 uploads; 1,312 MiB for parts of S3 uploads and for office documents |
 | Gateway operations (`gateway-ops`) | Yes | NATS scheduler and slot-keyed jobs; one durable NATS consumer for telemetry | Metrics collected by every replica |
 | Grids (`grids`) | Yes | Per-base change cursors and transfer claims in Postgres, a NATS job queue for transfers and a NATS scheduler for the file sweep | SQL console queries admitted per process (`grids.query_concurrency`, at most `grids.query_pool_size`, default 12) |
 | Hosts (`ipa-hosts`) | Yes | NATS scheduler and slot-keyed sync job | None |
@@ -340,6 +340,9 @@ The other limits in the table deliberately remain per process:
 - Files' four upload places reject overload before reading request bodies and
   bound process memory and query-pool use. They are not a Filegate capacity
   setting; size Filegate for concurrent transfers across all replicas.
+- Files' memory for uploads to S3 storage and for saves from the office editor
+  belongs to each process. See
+  [Limits of uploads and office documents](object-store.md#limits-of-uploads-and-office-documents).
 - Mail's four provider jobs per kind bound local worker occupancy. Distributed
   mailbox leases serialize work on each remote mailbox, while separate
   mailboxes can progress on different replicas.

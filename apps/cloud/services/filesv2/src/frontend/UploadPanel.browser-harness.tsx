@@ -1,9 +1,9 @@
 import { LocaleProvider, toast } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { UploadTransferError, type UploadTransferKind } from "../upload-transfer";
+import { type UploadLimit, UploadTransferError, type UploadTransferKind } from "../upload-transfer";
 import { leavesForDownload, startArchiveDownload, startFileDownload } from "./downloads";
 import { UploadSurface } from "./UploadPanel";
-import { useUploadMessages } from "./upload-messages";
+import { uploadFailureReason, useUploadMessages } from "./upload-messages";
 import { createUploadQueue, type UploadOutcome, type UploadQueue } from "./upload-queue";
 
 /** Drives the real upload panel from a browser test: every transfer waits until the test settles it. */
@@ -27,6 +27,8 @@ declare global {
       taken: (folder?: string) => string;
       /** Fails the current try the way a transfer does, so the queue waits and tries the same file again. */
       interrupt: (kind: UploadTransferKind, retryAfter?: number) => void;
+      /** Fails the current try at a limit of uploads to S3 storage; `final` ends the file with the reason of Files. */
+      limit: (code: UploadLimit, final?: boolean) => void;
       /** The current try heard from Cloud. */
       alive: () => void;
       /** The current try has sent every byte and waits for Cloud to publish the file. */
@@ -72,6 +74,17 @@ render(
           fail: (reason) => current().reject(new Error(reason)),
           taken: (folder) => (folder ? t().fileThere(folder) : t().folderThere),
           interrupt: (kind, retryAfter) => current().reject(new UploadTransferError("failed", kind, null, retryAfter)),
+          limit: (code, final) => {
+            const error = new UploadTransferError(
+              "failed",
+              code === "upload_requests" ? "rate_limited" : "busy",
+              null,
+              60_000,
+              "filegate",
+              code,
+            );
+            current().reject(final ? new Error(uploadFailureReason(error, t())) : error);
+          },
           alive: () => current().alive(),
           finishing: () => current().finishing(),
           notify: (text) => toast(text),

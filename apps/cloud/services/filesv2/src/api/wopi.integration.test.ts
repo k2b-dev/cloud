@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, mock, setSystemTime, test } from "bun:test";
 import { redis } from "@k2b/cloud";
 import { valkeySuite } from "../../../../../../scripts/fixtures/test-infra";
 import { signEditorToken, verifyEditorToken } from "../service/collabora";
@@ -7,6 +7,9 @@ import { FilesError } from "../service/errors";
 /** Documents by id, with the refusal of the real service: the token decides which document it opens. */
 const documents = new Map<string, string>();
 let serviceCalls = 0;
+/** Saves whose document has arrived, and what keeps them from finishing at the store. */
+let arrived = 0;
+let store: Promise<void> | null = null;
 const open = (token: string, id: string) => {
   serviceCalls++;
   const payload = verifyEditorToken(token);
@@ -26,7 +29,10 @@ mock.module("../service", () => ({
     },
     editorSave: async (token: string, id: string, input: { read: () => Promise<Blob> }) => {
       open(token, id);
-      documents.set(id, await (await input.read()).text());
+      const body = await input.read();
+      arrived++;
+      await store;
+      documents.set(id, body.size > 1000 ? `${body.size} bytes` : await body.text());
       return { modified: "2026-12-28T12:00:00.000000Z" };
     },
   },
@@ -54,7 +60,7 @@ suite("requests of the office editor", () => {
     wopiApi.request(`/files/${id}${query(token)}`, { headers: { "x-forwarded-for": ip } });
   const read = (id: string, token: string | null, ip = editorServer) =>
     wopiApi.request(`/files/${id}/contents${query(token)}`, { headers: { "x-forwarded-for": ip } });
-  const store = (id: string, token: string | null, text: string, ip = editorServer) =>
+  const save = (id: string, token: string | null, text: string, ip = editorServer) =>
     wopiApi.request(`/files/${id}/contents${query(token)}`, {
       method: "POST",
       body: text,
@@ -66,6 +72,8 @@ suite("requests of the office editor", () => {
     setSystemTime(new Date(now));
     documents.clear();
     serviceCalls = 0;
+    arrived = 0;
+    store = null;
     await clean();
   });
   afterEach(async () => {
@@ -83,16 +91,16 @@ suite("requests of the office editor", () => {
         const token = editorToken(id, person);
         expect((await info(id, token)).status).toBe(200);
         expect((await read(id, token)).status).toBe(200);
-        expect((await store(id, token, `${id} typed by ${person}`)).status).toBe(200);
+        expect((await save(id, token, `${id} typed by ${person}`)).status).toBe(200);
       }
     for (const id of ids) expect(documents.get(id)).toBe(`${id} typed by ${people[1]}`);
   });
 
   test("stores with a valid token after requests with a token that has run out used up the limit", async () => {
     const expired = editorToken("report", people[0], now - 1);
-    for (let index = 0; index < LIMIT; index++) expect((await store("report", expired, "late")).status).toBe(403);
-    expect((await store("report", expired, "late")).status).toBe(429);
-    const saved = await store("report", editorToken("report"), "typed");
+    for (let index = 0; index < LIMIT; index++) expect((await save("report", expired, "late")).status).toBe(403);
+    expect((await save("report", expired, "late")).status).toBe(429);
+    const saved = await save("report", editorToken("report"), "typed");
     expect(saved.status).toBe(200);
     expect(documents.get("report")).toBe("typed");
   });
@@ -107,7 +115,7 @@ suite("requests of the office editor", () => {
     const token = editorToken("report");
     expect((await info("report", token)).status).toBe(200);
     expect((await read("report", token)).status).toBe(200);
-    expect((await store("report", token, "typed")).status).toBe(200);
+    expect((await save("report", token, "typed")).status).toBe(200);
     expect(documents.get("report")).toBe("typed");
   });
 
@@ -134,7 +142,7 @@ suite("requests of the office editor", () => {
     }
     const reached = serviceCalls;
     for (const token of strangers) {
-      const limited = await store("report", token, "x");
+      const limited = await save("report", token, "x");
       expect(limited.status).toBe(429);
       expect(limited.headers.get("Retry-After")).toBe("60");
     }
@@ -164,4 +172,92 @@ suite("requests of the office editor", () => {
     expect(stored.some((key) => key.includes(`:ip:${editorServer}:`))).toBe(true);
     expect(stored.every((key) => !key.includes(token))).toBe(true);
   });
+
+  const MiB = 1024 ** 2;
+  const saveBody = async (id: string, body: BodyInit, size: number) =>
+    wopiApi.request(`/files/${id}/contents${query(editorToken(id))}`, {
+      method: "POST",
+      body,
+      headers: { "x-forwarded-for": editorServer, "content-length": String(size) },
+    });
+  /** Leaves the clock of a test; the date stands still again, or the tokens would have run out. */
+  const realTimers = () => {
+    jest.useRealTimers();
+    setSystemTime(new Date(now));
+  };
+  /** Lets everything run that waits for no timer. */
+  const settled = async () => {
+    for (let index = 0; index < 200; index++) await Promise.resolve();
+  };
+
+  test("saves of many large documents at once wait for each other, and every one is stored", async () => {
+    let release = () => {};
+    store = new Promise((resolve) => {
+      release = resolve;
+    });
+    const large = new Blob([new Uint8Array(64 * MiB)]);
+    const saves = Array.from({ length: 10 }, (_, index) => saveBody(`large-${index}`, large, large.size));
+    // Each holds 160 MiB of the 672 MiB: the document twice, and four parts of 8 MiB on their way to the store.
+    while (arrived < 4) await Bun.sleep(5);
+    await Bun.sleep(100);
+    expect(arrived).toBe(4);
+    release();
+    expect((await Promise.all(saves)).map(({ status }) => status)).toEqual(Array(10).fill(200));
+    for (let index = 0; index < 10; index++) expect(documents.get(`large-${index}`)).toBe(`${64 * MiB} bytes`);
+  }, 30_000);
+
+  test("a save that finds no room is answered so that the editor tries again, and the next try stores the text", async () => {
+    let release = () => {};
+    store = new Promise((resolve) => {
+      release = resolve;
+    });
+    const largest = new Blob([new Uint8Array(256 * MiB)]);
+    const first = saveBody("largest", largest, largest.size);
+    while (arrived < 1) await Bun.sleep(5);
+    jest.useFakeTimers({ now });
+    try {
+      const second = saveBody("report", "x".repeat(60 * MiB), 60 * MiB);
+      let status = 0;
+      void second.then((response) => {
+        status = response.status;
+      });
+      await settled();
+      jest.advanceTimersByTime(19_999);
+      await settled();
+      expect(status).toBe(0);
+      jest.advanceTimersByTime(1);
+      // 413, 409, and 403 would each end the editing in the editor, and the typed text with it.
+      expect((await second).status).toBe(503);
+    } finally {
+      realTimers();
+    }
+    // A document that still fits does not wait behind them.
+    const small = saveBody("small", "typed", 5);
+    while (arrived < 2) await Bun.sleep(5);
+    release();
+    expect([(await first).status, (await small).status]).toEqual([200, 200]);
+    expect((await saveBody("report", "typed", 5)).status).toBe(200);
+    expect(documents.get("report")).toBe("typed");
+  }, 30_000);
+
+  test("a save whose document stops arriving, or is not as long as announced, stores nothing and gives its place back", async () => {
+    jest.useFakeTimers({ now });
+    try {
+      const silent = Array.from({ length: 3 }, (_, index) =>
+        saveBody(`silent-${index}`, new ReadableStream({ start: (controller) => controller.enqueue(new Uint8Array(1)) }), 256 * MiB),
+      );
+      await settled();
+      for (let index = 0; index < 3; index++) {
+        jest.advanceTimersByTime(10_000);
+        await settled();
+      }
+      expect((await Promise.all(silent)).map(({ status }) => status)).toEqual([503, 503, 503]);
+    } finally {
+      realTimers();
+    }
+    expect((await saveBody("report", "typed", 6)).status).toBe(400);
+    expect((await saveBody("report", "typed", 4)).status).toBe(400);
+    expect(documents.size).toBe(0);
+    expect((await saveBody("report", new Blob([new Uint8Array(256 * MiB)]), 256 * MiB)).status).toBe(200);
+  }, 30_000);
 });

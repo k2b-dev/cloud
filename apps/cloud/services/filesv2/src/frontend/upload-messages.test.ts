@@ -53,3 +53,13 @@ test("network failures use the connection reason and server/final failures retai
     expect(reason(new UploadTransferError("", kind, null))).toBe("Could not be uploaded");
   }
 });
+
+test.each([
+  { locale: "en", requests: "Sent too often. Parts are kept", memory: "Too many uploads. Parts are kept" },
+  { locale: "de", requests: "Zu oft gesendet. Teile bleiben erhalten", memory: "Zu viele Uploads. Teile bleiben erhalten" },
+])("a failed upload names the limit it met ($locale)", ({ locale, requests, memory }) => {
+  const refused = (code: string, kind: "rate_limited" | "busy") =>
+    new UploadTransferError("Upload failed", kind, null, 60_000, "filegate", code);
+  expect(reason(refused("upload_requests", "rate_limited"), locale)).toBe(requests);
+  expect(reason(refused("upload_memory", "busy"), locale)).toBe(memory);
+});

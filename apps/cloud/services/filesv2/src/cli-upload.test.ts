@@ -619,6 +619,53 @@ test.each([200, 500])("put removes its resume key only when the real abort callb
   expect(defaults.size).toBe(abortStatus === 200 ? 0 : 1);
 });
 
+test.each([
+  {
+    code: "upload_requests",
+    kind: "rate_limited",
+    en: "This upload sent too many requests",
+    de: "Dieser Upload hat zu viele Anfragen gesendet",
+  },
+  { code: "upload_memory", kind: "busy", en: "Too many uploads at the same time", de: "Zu viele Uploads zur selben Zeit" },
+] as const)("CLI names the limit $code, says that parts are kept, and keeps its key", async ({ code, kind, en, de }) => {
+  const local = await file("");
+  for (const [locale, limit, wait, next] of [
+    ["en", en, "retrying in 0 s", "The finished parts are kept. Run the command again in a minute to continue."],
+    [
+      "de",
+      de,
+      "neuer Versuch in 0 s",
+      "Die fertigen Teile bleiben erhalten. Führe den Befehl in einer Minute erneut aus, um fortzufahren.",
+    ],
+  ] as const) {
+    errors.length = 0;
+    await expect(
+      uploadFile(
+        { ...ctx, options: { ...ctx.options, locale, output: "text" } },
+        local,
+        {
+          scope: "limit",
+          open: async () => {
+            throw new UploadTransferError("failed", kind, undefined, 0, "filegate", code);
+          },
+          renew: async () => {
+            throw new Error("must not renew");
+          },
+          commit: async () => {
+            throw new Error("must not commit");
+          },
+          abort: async () => {
+            throw new Error("must not abort");
+          },
+        },
+        { retryDelays: [0, 0, 0, 0, 0] },
+      ),
+    ).rejects.toMatchObject({ message: `${limit}. ${next}`, cause: { code } });
+    expect(errors.some((line) => line.startsWith(`${limit}, ${wait}`))).toBe(true);
+    expect(defaults.size).toBe(1);
+  }
+});
+
 test.each(["network", "stalled", "busy", "rate_limited"] as const)(
   "CLI retries %s on the same key with localized wait lines only in text mode",
   async (kind) => {

@@ -59,7 +59,7 @@ suite("Files S3 upload sessions against Postgres and S3", () => {
     await sql`CREATE SCHEMA IF NOT EXISTS filesv2`.simple();
     await migrateS3Store();
     // Maintenance asks the reservations whether a finished session is still needed; these sessions have none.
-    await sql`CREATE TABLE IF NOT EXISTS filesv2.uploads (id text PRIMARY KEY, state text NOT NULL)`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS filesv2.uploads (id text PRIMARY KEY, state text NOT NULL, user_id uuid, share_id uuid)`.simple();
   });
   useTestSettings({
     "storage.endpoint": process.env.CLOUD_TEST_S3_ENDPOINT,
