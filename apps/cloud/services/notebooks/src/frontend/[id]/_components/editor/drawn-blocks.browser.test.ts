@@ -235,6 +235,8 @@ test(
         await caret(page, "The end.");
         await showSource(page).click();
         expect(await at(page)).toEqual({ ...drawn, caret: `|${first}`, drawn: 0 });
+        // Off the button, which would otherwise fade into its color below the pointer at any moment.
+        await page.mouse.move(0, 0);
         await settled(page);
         expect(Math.abs((await line.boundingBox())!.y - box.y), "the source stands where the block stood").toBeLessThanOrEqual(1);
         await page.locator(".cm-block-source-toggle button").click();

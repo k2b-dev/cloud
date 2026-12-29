@@ -105,6 +105,35 @@ test("an edit beside a block that another person changes at that moment", async 
   expect(await differences(jobs, likeMain)).toEqual([]);
 }, 60_000);
 
+test("a word that replaces the end of an open source and closes it", async () => {
+  // Only Chromium lets a test compose a word.
+  const write = EDITS["a composed word"] ?? EDITS.letter!;
+  const { rich, source } = views[0]!;
+  for (const [first, last] of [
+    ["> ```math", "> c\n>] ```\n> More"],
+    ["> ```mermaid", "> graph LR\n>] ```\n> More"],
+    ["- ```math", "  c\n ] ```\n- More"],
+  ]) {
+    const marked = `First $n$\n\n${first}\n[${last}\n\nEnd`;
+    const [from, to] = [marked.indexOf("["), marked.indexOf("]") - 1];
+    const [drawn, plain] = await Promise.all(
+      [rich, source].map(async (page) => {
+        await page.evaluate(
+          async ([note, from, to]) => {
+            window.noteHarness.reset(note);
+            window.noteHarness.caret(from, to);
+            await window.noteHarness.settle();
+          },
+          [marked.replace("[", "").replace("]", ""), from, to] as const,
+        );
+        await write(page);
+        return page.evaluate(() => window.noteHarness.settle().then(() => window.noteHarness.editorText()));
+      }),
+    );
+    expect(drawn, first).toBe(plain!);
+  }
+}, 20_000);
+
 type Step = string | { find: string; insert: string };
 /** What a person does from a place in the text, a key or a step back, and what another person changes in between. */
 const STEPS: Record<string, { note: string; from: [text: string, offset: number]; steps: Step[] }> = {};

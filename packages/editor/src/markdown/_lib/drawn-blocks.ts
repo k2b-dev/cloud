@@ -27,7 +27,7 @@ import {
   Prec,
   type Range,
   type SelectionRange,
-  type StateField,
+  StateField,
 } from "@codemirror/state";
 import {
   type Command,
@@ -71,12 +71,26 @@ export const sourceZone = ({ doc }: EditorState, from: number, to: number): Curs
   };
 };
 
+/** Where the open sources begin that this edit replaced a selection in. A composed word that replaces a selection comes in
+ *  two steps. A block that is drawn after the first one, right beside the place of the word, would take that place from
+ *  the browser. So the source stays until the next step. */
+const replacedIn = StateField.define<readonly number[]>({
+  create: () => [],
+  update(_, { docChanged, startState, changes }) {
+    if (!docChanged || startState.selection.main.empty) return [];
+    return sourcesIn(startState)
+      .filter((zone) => showsSource(startState, zone))
+      .map(({ from }) => changes.mapPos(from));
+  },
+});
+
 /**
  * Whether the source in this zone shows now: a caret stands in it or at its edge, or a selection reaches into it or goes on
  * from its end. A selection that only goes up to it does not count, because three clicks on the line above make one.
  */
 export const showsSource = (state: EditorState, { from, to }: CursorZoneRange): boolean =>
-  !!revealedSelection(state)?.ranges.some((range) => selectionIntersectsRange(range, from, to) || range.from === to);
+  !!revealedSelection(state)?.ranges.some((range) => selectionIntersectsRange(range, from, to) || range.from === to) ||
+  !!state.field(replacedIn, false)?.includes(from);
 
 /** Everywhere that a caret or the end of a selection changes how these blocks are drawn: in the source, at its edges, and
  *  right in front of it and behind it. */
@@ -477,6 +491,7 @@ const pressBeside = (view: EditorView) => (event: MouseEvent) => {
 };
 
 const keys: Extension = [
+  replacedIn,
   Prec.highest(
     keymap.of([
       { key: "ArrowUp", run: vertically(false), shift: vertically(false, true) },
