@@ -217,7 +217,7 @@ test("320 px: the entry that the arrow key chose in the menu of the selection ba
       await page.waitForTimeout(500); // settled: the steps wait for as long as WebKit takes to report the mouse again
       await page.keyboard.press("Enter");
       await page.getByRole("menu").waitFor({ state: "detached" });
-      expect(await page.evaluate("window.__sel.did.join()")).toBe("Als CSV-Datei mit allen Feldern exportieren");
+      expect(await page.evaluate<string>("window.__sel.did.join()")).toBe("Als CSV-Datei mit allen Feldern exportieren");
     }
   };
   await Promise.all(Array.from({ length: 6 }, () => withPage(rounds, { width: 320, client: bar })));
@@ -380,15 +380,18 @@ test("a menu that goes back down from under a mouse at rest keeps the entry whos
       expect(low - high).toBeGreaterThan(12);
       const box = (await page.locator('[role="menu"]:not([data-nested])').boundingBox())!;
       await closeAll(page);
-      // here stands only the menu that made room
-      await page.mouse.move(Math.round(box.x + box.width / 2), Math.round(high + 6));
       await submenu("Darunter", 6)(page);
       await settled(page);
+      // here stands only the menu that made room, above its first entry
+      await page.mouse.move(Math.round(box.x + box.width / 2), Math.round(high + 3));
       await page.evaluate(() => {
         const state = window as Window & { __left?: boolean };
         window.addEventListener("pointerleave", (event) => (state.__left ||= (event.target as Element).role === "menu"), true);
       });
       await page.keyboard.press("ArrowLeft");
+      await page.locator('[role="menu"][data-nested]').waitFor({ state: "detached" });
+      // a scroll of the page makes WebKit look again at what is under the mouse
+      await page.evaluate(() => document.scrollingElement!.scrollBy(0, 1));
       await page.waitForFunction(() => (window as Window & { __left?: boolean }).__left);
       expect(await chosen(page)).toBe("Exportieren");
     },
@@ -403,6 +406,7 @@ test("a sheet that still slides: the first pixel chooses the entry that is under
       const spot = await spotInMenu(page);
       await closeAll(page);
       await page.mouse.move(spot.x, spot.y);
+      // settled: the listener reads at each move, and the sheet that still slides is the subject
       await page.evaluate(() => {
         const state = window as Window & { __slid?: { under?: string; chosen?: string; top: number } };
         window.addEventListener("pointermove", (event) => {
@@ -458,6 +462,8 @@ test("a press without a movement before it does the entry under the mouse", asyn
 test("a mouse goes diagonally over other entries into the submenu, and a pen chooses as before", async () => {
   await withPage(async (page) => {
     await page.getByRole("button", { name: "Seitlich", exact: true }).click();
+    await page.locator('[role="menu"]:focus-within').waitFor();
+    await settled(page);
     const parent = (await page.getByRole("menuitem", { name: "Verschieben nach" }).boundingBox())!;
     await page.mouse.move(parent.x + parent.width - 60, parent.y + parent.height / 2);
     await page.locator('[role="menu"][data-nested]').waitFor();
@@ -469,12 +475,13 @@ test("a mouse goes diagonally over other entries into the submenu, and a pen cho
     for (let step = 1; step <= 12; step++) {
       const at = { x: from.x + ((to.x - from.x) * step) / 12, y: from.y + ((to.y - from.y) * step) / 12 };
       await page.mouse.move(at.x, at.y);
-      crossed.add(await entryAt(page, at));
+      crossed.add(await entryAt(page, at)); // settled: what the mouse crosses on its way is the subject
     }
     expect([...crossed].some((words) => words.startsWith("Rest"))).toBe(true);
     expect(await chosen(page)).toBe("Ziel 4");
     // a pen that has not moved since its last report is core's own matter
     const pen = page.getByRole("menuitem", { name: "Ziel 6" });
+    await settled(page);
     const box = (await pen.boundingBox())!;
     await pen.dispatchEvent("pointermove", { pointerType: "pen", clientX: box.x + 5, clientY: box.y + 5 });
     expect(await chosen(page)).toBe("Ziel 6");
