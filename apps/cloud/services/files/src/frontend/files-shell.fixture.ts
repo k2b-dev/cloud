@@ -2,7 +2,7 @@ import { spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { loadShellAssets, SHELL_ORIGIN, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
@@ -57,14 +57,17 @@ const runtime = {
   ],
 } as unknown as CloudRuntime;
 
-const buildHarness = async (): Promise<string> => {
+/** The scripts by their path, split like the ones Cloud sends: what loads later is no part of what starts the page. */
+const buildHarness = async (): Promise<Map<string, string>> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "Files.browser-harness.tsx")],
     target: "browser",
-    format: "iife",
+    format: "esm",
+    splitting: true,
+    naming: { entry: "start.js", chunk: "[hash].js" },
     conditions: ["browser"],
     plugins: [
       {
@@ -84,7 +87,9 @@ const buildHarness = async (): Promise<string> => {
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, "The screen of Files could not be built for the browser");
-  return build.outputs[0]!.text();
+  return new Map(
+    await Promise.all(build.outputs.map(async (output) => [`/__files/${basename(output.path)}`, await output.text()] as const)),
+  );
 };
 
 const buildAssets = async (): Promise<ShellAssets> => {
@@ -94,7 +99,7 @@ const buildAssets = async (): Promise<ShellAssets> => {
   return loadShellAssets(await cloudShellSheets({ id: "files", css: none }, cloud));
 };
 
-let parts: Promise<{ harness: string; assets: ShellAssets }> | undefined;
+let parts: Promise<{ harness: Map<string, string>; assets: ShellAssets }> | undefined;
 export const prepareShell = () =>
   (parts ??= Promise.all([buildHarness(), buildAssets()]).then(([harness, assets]) => ({ harness, assets })));
 
@@ -134,7 +139,7 @@ const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ s
       now: NOW,
       timeZone: "Europe/Berlin",
     };
-    const extra = `<script type="application/json" id="files-props">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script src="/__files.js"></script>`;
+    const extra = `<script type="application/json" id="files-props">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script type="module" src="/__files/start.js"></script>`;
     return { status: response.status, html: (await response.text()).replace("</body>", () => `${extra}</body>`) };
   } finally {
     for (const spy of spies) spy.mockRestore();
@@ -196,11 +201,14 @@ export const openFiles = async (
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== SHELL_ORIGIN) return route.abort("blockedbyclient");
+    // The page's own scripts: the harness stands in for the island of Files, the others stay as the server drew them.
+    if (url.pathname.startsWith("/app/files/_ssr/")) return route.fulfill({ contentType: "text/javascript", body: "" });
     if (/^\/app\/files(\/|$)/.test(url.pathname)) {
       const { status, html } = await drawPage(files, url, locale);
       return route.fulfill({ status, contentType: "text/html; charset=utf-8", body: html });
     }
-    if (url.pathname === "/__files.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
+    const script = harness.get(url.pathname);
+    if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     const content = url.pathname.match(/^\/api\/files\/entries\/([^/]+)\/content$/)?.[1];
     if (content) {
       downloads.push(content);
@@ -224,10 +232,12 @@ export const openFiles = async (
   tab.setDefaultTimeout(8_000);
   await tab.clock.setFixedTime(new Date(NOW));
   const errors = pageErrors(tab);
+  const traces: string[] = [];
+  tab.on("pageerror", (error) => void traces.push(error.stack ?? error.message));
   await tab.goto(`${SHELL_ORIGIN}${path}`);
   await tab.waitForSelector("body[data-ready]", { state: "attached" }).catch(async (error: unknown) => {
     const shown = (await tab.content()).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, "").slice(0, 2_000);
-    throw new Error(`Files did not start: ${JSON.stringify(errors)}\n${shown}`, { cause: error });
+    throw new Error(`Files did not start: ${traces.join("\n")}\n${shown}`, { cause: error });
   });
   if (wait) {
     await tab.evaluate(() => document.fonts.ready.then(() => undefined));
