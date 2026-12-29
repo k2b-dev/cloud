@@ -18,18 +18,16 @@ setDefaultTimeout(30_000);
 const shots = process.env.CLOUD_SERVICE_ACCOUNT_SHOTS;
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
 const NOW = new Date("2027-03-10T10:00:00Z");
-/** Lets the page start at this moment. Only `Date` changes, so timers and animations run as they do for a person. */
+/** Holds the page at this moment. Only `Date` stands still, so timers and animations run as they do for a person. */
 const pinPageClock = (at: number) => {
   const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned moment
   class PinnedDate extends RealDate {
     constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned moment
+      if (args.length === 0) super(at);
       else super(...(args as ConstructorParameters<DateConstructor>));
     }
     static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned moment
+      return at;
     }
   }
   globalThis.Date = PinnedDate as DateConstructor;

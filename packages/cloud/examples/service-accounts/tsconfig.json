@@ -21,6 +21,7 @@
       "@k2b/cloud/access/v2": ["../../src/access/v2.tsx"],
       "@k2b/cloud/browser": ["../../src/server/api-client.ts"],
       "@k2b/cloud/server": ["../../src/server/index.ts"],
+      "@k2b/cloud/shared": ["../../src/shared/index.ts"],
       "@k2b/cloud/ssr": ["../../src/ssr/index.ts"]
     }
   },
