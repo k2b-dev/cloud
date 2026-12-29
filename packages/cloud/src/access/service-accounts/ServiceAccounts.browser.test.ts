@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeV2Page } from "@k2b/ui/v2/testing";
+import { describeV2Page, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page, Request, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
@@ -1313,7 +1313,8 @@ describe("an account", () => {
           await clean(tab);
           await picture(tab, `clock-${which}-${view.name}`);
           await fresh.click();
-          expect(await tab.getByRole("option", { name: /As before/ }).count()).toBe(0);
+          await tab.getByRole("option", { name: "90 days" }).waitFor();
+          expect(await visibleCount(tab.getByRole("option", { name: /As before/ }))).toBe(0);
         });
       });
 
