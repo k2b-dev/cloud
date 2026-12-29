@@ -72,6 +72,11 @@ export const cardsForm = (weekHeight: number, columnWidth: number): WeekForm => 
 });
 export const anyForm = (cards: boolean): WeekForm => ({ key: `any ${cards}`, kind: "any", cards });
 
+/** How a week is drawn right now: its first `days` days in `form`, and the others still as before. */
+export type WeekLook = { readonly form: WeekForm; readonly days: number; readonly last?: WeekForm };
+export const sameLook = (a: WeekLook, b: WeekLook): boolean =>
+  a.form.key === b.form.key && a.days === b.days && a.last?.key === b.last?.key;
+
 export type WeekPlan = {
   /** The same text means the same picture for the same entries, so nothing is drawn again. */
   readonly key: string;
