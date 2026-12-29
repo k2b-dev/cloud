@@ -597,6 +597,45 @@ suiteFor(
     expect(await health(mailbox)).toEqual({ health: "active", health_reason: null });
   });
 
+  test("looks that run out of time say so once an hour, with counts and times and no names", async () => {
+    const silent = await server.connect("silent-look", { folders: 3 });
+    const healthy = await server.connect("healthy-look", { folders: 2 });
+    const folders = [silent, healthy].flatMap((mailbox) =>
+      [...mailbox.folders.values()].map((id) => ({ id, remote_resource_id: mailbox.resourceId })),
+    );
+    const never = Promise.withResolvers<void>();
+    server.onAnswered = (account) => (account === silent.account ? never.promise : undefined);
+    await redis.del("mail:look-overrun-logged");
+    const output = spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      for (let round = 0; round < 2; round += 1) expect(await lookIntoFolders(folders)).toEqual(new Set(healthy.folders.values()));
+      expect(output.mock.calls.filter(([source]) => source === "[mail:sync]")).toEqual([
+        [
+          "[mail:sync]",
+          "Mail ran out of time while it looked into folders; their own jobs check them",
+          {
+            limitMs: 800,
+            mailboxes: 2,
+            unfinishedMailboxes: 1,
+            unfinishedFolders: 3,
+            duringRead: 0,
+            duringServer: 1,
+            duringConfirm: 0,
+            slowestReadMs: expect.any(Number),
+            slowestServerMs: expect.any(Number),
+            slowestConfirmMs: expect.any(Number),
+          },
+        ],
+      ]);
+      const remaining = await redis.pttl("mail:look-overrun-logged");
+      expect(remaining).toBeGreaterThan(3_500_000);
+      expect(remaining).toBeLessThanOrEqual(3_600_000);
+    } finally {
+      output.mockRestore();
+      never.resolve();
+    }
+  }, 15_000);
+
   test("work that connects during a look goes on where the server allows no connection beside it", async () => {
     server.connectionLimit = 2;
     const mailbox = await server.connect("beside", { folders: 4 });

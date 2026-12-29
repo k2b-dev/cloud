@@ -4750,14 +4750,24 @@ const confirmLookedFolder = async (
   return confirmUnchangedFolder({ folderId, ...look, cursor, status });
 };
 
+/** What a look spends its time on: reading what Mail stores, waiting for the mail server, confirming that nothing changed. */
+type LookPhase = "read" | "server" | "confirm";
+
 /** Looks into the folders of one remote mailbox over one connection and returns the unchanged ones; see `lookIntoFolders`. */
-const lookIntoMailbox = async (remoteResourceId: string, rows: readonly FolderSyncRow[], signal: AbortSignal): Promise<string[]> => {
+const lookIntoMailbox = async (
+  remoteResourceId: string,
+  rows: readonly FolderSyncRow[],
+  signal: AbortSignal,
+  enter: (phase: LookPhase) => void,
+): Promise<string[]> => {
+  enter("read");
   // A starting process runs its own round beside the scheduler's, and only one of them connects.
   const looking = `mail:look:${remoteResourceId}`;
   if ((await redis.send("SET", [looking, "1", "NX", "PX", String(2 * FOLDER_LOOKS_MS)])) == null) return [];
   try {
     const look = await prepareFolderLook(remoteResourceId, rows);
     if (!look || signal.aborted) return [];
+    enter("server");
     const statuses = await imapSmtpConnector.withSession(
       look.runtime,
       (runtime) =>
@@ -4768,6 +4778,7 @@ const lookIntoMailbox = async (remoteResourceId: string, rows: readonly FolderSy
         ),
       { reuseKey: look.reuseKey, look: true },
     );
+    enter("confirm");
     const confirmed = await Promise.all(
       look.folders.map(async (folder) => {
         const status = statuses.get(folder.path);
@@ -4778,6 +4789,37 @@ const lookIntoMailbox = async (remoteResourceId: string, rows: readonly FolderSy
   } finally {
     await redis.del(looking);
   }
+};
+
+const LOOK_OVERRUN_LOG_INTERVAL_MS = 60 * 60_000;
+
+/**
+ * Says at most once an hour that looks ran out of time, because a slow server or database does so in every
+ * run. `phases` holds what each mailbox that was begun did last, and `slowestMs` the longest time any of them
+ * spent on each phase in this run.
+ */
+const logLookOverrun = async (
+  folders: readonly { remote_resource_id: string }[],
+  finished: ReadonlySet<string>,
+  phases: ReadonlyMap<string, LookPhase>,
+  slowestMs: Readonly<Record<LookPhase, number>>,
+): Promise<void> => {
+  const unfinished = new Set(folders.map((folder) => folder.remote_resource_id)).difference(finished);
+  if (unfinished.size === 0) return;
+  if ((await redis.send("SET", ["mail:look-overrun-logged", "1", "NX", "PX", String(LOOK_OVERRUN_LOG_INTERVAL_MS)])) == null) return;
+  const during = (phase: LookPhase): number => [...unfinished].filter((resource) => phases.get(resource) === phase).length;
+  log.info("Mail ran out of time while it looked into folders; their own jobs check them", {
+    limitMs: FOLDER_LOOKS_MS,
+    mailboxes: finished.size + unfinished.size,
+    unfinishedMailboxes: unfinished.size,
+    unfinishedFolders: folders.filter((folder) => unfinished.has(folder.remote_resource_id)).length,
+    duringRead: during("read"),
+    duringServer: during("server"),
+    duringConfirm: during("confirm"),
+    slowestReadMs: Math.round(slowestMs.read),
+    slowestServerMs: Math.round(slowestMs.server),
+    slowestConfirmMs: Math.round(slowestMs.confirm),
+  });
 };
 
 /**
@@ -4805,35 +4847,59 @@ export const lookIntoFolders = async (
     FOLDER_LOOKS_MS,
   );
   const unchanged = new Map<string, string[]>();
+  const finished = new Set<string>();
+  const phases = new Map<string, LookPhase>();
+  const slowestMs: Record<LookPhase, number> = { read: 0, server: 0, confirm: 0 };
   const looks = async (): Promise<void> => {
     const rows = await loadSyncFolders(folders.map((folder) => folder.id));
     const mailboxes = [...Map.groupBy(rows, (row) => row.remote_resource_id)];
     const next = async (): Promise<void> => {
       for (let mailbox = mailboxes.shift(); mailbox && !signal.aborted; mailbox = mailboxes.shift()) {
         const [remoteResourceId, group] = mailbox;
+        let entered = performance.now();
+        const leave = (): void => {
+          const phase = phases.get(remoteResourceId);
+          if (phase) slowestMs[phase] = Math.max(slowestMs[phase], performance.now() - entered);
+          entered = performance.now();
+        };
+        signal.addEventListener("abort", leave, { once: true });
         try {
-          const quiet = await lookIntoMailbox(remoteResourceId, group, signal);
-          if (!signal.aborted) unchanged.set(remoteResourceId, quiet);
+          const quiet = await lookIntoMailbox(remoteResourceId, group, signal, (phase) => {
+            if (signal.aborted) return;
+            leave();
+            phases.set(remoteResourceId, phase);
+          });
+          if (signal.aborted) return;
+          leave();
+          finished.add(remoteResourceId);
+          unchanged.set(remoteResourceId, quiet);
         } catch (error) {
-          if (stop.aborted) return;
+          // `logLookOverrun` tells of the looks that the end of the time cut off.
+          if (signal.aborted) return;
+          finished.add(remoteResourceId);
           log.info("Mail could not look into the folders of a mailbox; their own jobs check them", {
             remoteResourceId,
             folders: group.length,
             code: normalizeSyncErrorCode(error),
             ...databaseFailure(error),
           });
+        } finally {
+          signal.removeEventListener("abort", leave);
         }
       }
     };
     await Promise.all(Array.from({ length: FOLDER_LOOK_CONCURRENCY }, next));
   };
+  let ranOut = false;
   try {
     await Promise.race([looks(), ended.promise]);
+    ranOut = over.signal.aborted;
   } finally {
     clearTimeout(timer);
     over.abort();
   }
   stop.throwIfAborted();
+  if (ranOut) await logLookOverrun(folders, finished, phases, slowestMs).catch(() => undefined);
   await Promise.all(
     [...unchanged].map(async ([remoteResourceId, { length }]) => {
       if (length === 0) return;

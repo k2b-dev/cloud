@@ -83,6 +83,25 @@ A look that fails marks no folder or mailbox as broken. The folder's own job
 finds the failure and shows it. While a server that stopped answering is left
 alone, no look asks it either. The first try afterwards is made by a folder job.
 
+When looks run out of the 0.8 seconds, Mail logs `Mail ran out of time while it
+looked into folders` at most once an hour for the whole installation. The next
+line comes with the first minute after that hour in which looks run out of time
+again. The line names no mailbox, address or folder:
+
+- `mailboxes`, `unfinishedMailboxes` and `unfinishedFolders` count what that minute
+  looked into and what it did not finish.
+- `duringRead`, `duringServer` and `duringConfirm` say what the unfinished mailboxes
+  were doing: reading what Mail has stored, waiting for the login and the answer of
+  the mail server, or comparing the answer with the database. Mail had not begun
+  with the rest.
+- `slowestReadMs`, `slowestServerMs` and `slowestConfirmMs` are the longest times any
+  mailbox took for each of these.
+
+Many mailboxes in `duringServer` point to slow mail servers. Many in `duringRead` or
+`duringConfirm`, or many not begun, point to a busy database or machine. The mail is
+checked all the same, because the folder jobs do it. Only the number of entries in
+NATS rises.
+
 A look closes its connection before the folder jobs of its mailbox start. A mailbox
 therefore needs two connections at most: one for push, and one for the look or the
 work that holds the lease. When a send, a move or a push message starts its work
