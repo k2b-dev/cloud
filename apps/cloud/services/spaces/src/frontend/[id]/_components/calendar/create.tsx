@@ -103,9 +103,10 @@ export const createCalendarCreate = (params: {
           : { startsAt: draft.start.toISOString(), endsAt: draft.end.toISOString(), allDay: draft.allDay }),
       };
       const input = JSON.stringify(data);
-      if (attempt?.input !== input) attempt = { input, key: crypto.randomUUID() };
-      const made = await createSpaceItem(space.id, { ...data, requestKey: attempt.key }, t.createItemFailed);
-      attempt = undefined;
+      const sent = attempt?.input === input ? attempt : { input, key: crypto.randomUUID() };
+      attempt = sent;
+      const made = await createSpaceItem(space.id, { ...data, requestKey: sent.key }, t.createItemFailed);
+      if (attempt === sent) attempt = undefined;
       await params.refresh();
       return { id: made.id };
     },
