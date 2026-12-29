@@ -289,6 +289,12 @@ const focusToggle = (view: EditorView, block: CursorZoneRange) => {
     if (holds(block, view.posAtDOM(button))) return button.focus({ preventScroll: true });
 };
 
+/** Every block that follows the rule, drawn or open. */
+const sourcesIn = (state: EditorState): CursorZoneRange[] =>
+  state
+    .facet(blockKinds)
+    .flatMap((kind) => ("sources" in kind ? kind.sources(state).map(({ from, to }) => sourceZone(state, from, to)) : []));
+
 /** Shows the source of the drawn block and puts the caret at its start. */
 export const revealSource = (element: HTMLElement, view: EditorView): void => {
   const from = view.posAtDOM(element);
@@ -296,7 +302,8 @@ export const revealSource = (element: HTMLElement, view: EditorView): void => {
   view.focus();
   // A read-only note cannot take the focus; the press itself places the caret.
   view.dispatch({ selection: { anchor: from }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
-  if (!view.state.facet(EditorView.editable)) focusToggle(view, sourceZone(view.state, from, from));
+  const block = sourcesIn(view.state).find((block) => holds(block, from));
+  if (block && !view.state.facet(EditorView.editable)) focusToggle(view, block);
 };
 
 /**
@@ -318,12 +325,6 @@ export const connectDrawnBlock = (element: HTMLElement, view: EditorView): void 
   });
   element.querySelector(".cm-drawn-block-toggle > button")?.addEventListener("click", () => revealSource(element, view));
 };
-
-/** Every block that follows the rule, drawn or open. */
-const sourcesIn = (state: EditorState): CursorZoneRange[] =>
-  state
-    .facet(blockKinds)
-    .flatMap((kind) => ("sources" in kind ? kind.sources(state).map(({ from, to }) => sourceZone(state, from, to)) : []));
 
 /** Shows the block at `position` again and puts the caret into the text beside it. */
 const closeSource = (view: EditorView, position: number): boolean => {

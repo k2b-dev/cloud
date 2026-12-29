@@ -57,10 +57,11 @@ const kindsNote = [
   paragraphs(40, "After"),
 ].join("\n\n");
 
-/** Where the blocks between two lines of the note stand, and how far it is scrolled. */
+/** Where the blocks between two lines of the note stand once it holds still, and how far it is scrolled. */
 const measure = (page: Page, kind: string) =>
   page.evaluate(
-    ([first, last]) => {
+    async ([first, last]) => {
+      await window.noteHarness.settle();
       const children = [...document.querySelector(".cm-content")!.children];
       const at = (text: string) => children.findIndex((child) => child.textContent === text);
       const box = (index: number) => children[index]!.getBoundingClientRect();
@@ -70,9 +71,33 @@ const measure = (page: Page, kind: string) =>
         width: Math.max(...children.slice(start, end).map((child) => child.scrollWidth)),
         scroll: document.querySelector(".k2b-scroll-area")!.scrollTop,
         blocks: end - start - 1,
+        dialogs: document.querySelectorAll("dialog[open]").length,
       };
     },
     [begins(kind), ends(kind)] as const,
+  );
+/** Puts the caret above the blocks of a kind and tells where to press on one of them, unless something there takes the press. */
+const spotOn = (page: Page, kind: string, block: number, place: "left" | "middle" | "right") =>
+  page.evaluate(
+    async ([first, last, block, place]) => {
+      window.noteHarness.placeCaret(first, 0);
+      window.noteHarness.showText(first);
+      const line = (text: string) => [...document.querySelectorAll(".cm-content > *")].find((child) => child.textContent === text);
+      do await window.noteHarness.settle();
+      while (!line(first) || !line(last));
+      const children = [...document.querySelector(".cm-content")!.children];
+      const element = children[children.indexOf(line(first)!) + block]!;
+      const box = element.getBoundingClientRect();
+      const x = place === "left" ? box.left + 4 : place === "right" ? box.right - 3 : box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      const target = document.elementFromPoint(x, y);
+      // A link leaves the note, a picture opens its large view and a button does its own work.
+      return target?.closest("a, button, input, [data-tag], .cm-tag-pill, .cm-image-widget, .cm-link-widget, .k2b-reference") ||
+        !element.contains(target)
+        ? null
+        : { x, y };
+    },
+    [begins(kind), ends(kind), block, place] as const,
   );
 
 for (const [index, width] of [1440, 390].entries())
@@ -89,41 +114,16 @@ for (const [index, width] of [1440, 390].entries())
       await page.route("**/app/**", (route) => route.abort());
       for (const kind of mine) {
         moved[kind] = 0;
-        const rest = async () => {
-          await page.evaluate((text) => {
-            window.noteHarness.placeCaret(text, 0);
-            window.noteHarness.showText(text);
-          }, begins(kind));
-          await page.locator(".cm-line", { hasText: ends(kind) }).waitFor();
-          await settled(page);
-        };
-        await rest();
+        await spotOn(page, kind, 1, "left");
         const { blocks } = await measure(page, kind);
         for (let block = 1; block <= blocks; block++)
           for (const place of ["left", "middle", "right"] as const) {
-            await rest();
-            const spot = await page.evaluate(
-              ([first, block, place]) => {
-                const children = [...document.querySelector(".cm-content")!.children];
-                const element = children[children.findIndex((child) => child.textContent === first) + block]!;
-                const box = element.getBoundingClientRect();
-                const x = place === "left" ? box.left + 4 : place === "right" ? box.right - 3 : box.left + box.width / 2;
-                const y = box.top + box.height / 2;
-                const target = document.elementFromPoint(x, y);
-                // A link leaves the note, a picture opens its large view and a button does its own work.
-                return target?.closest("a, button, input, [data-tag], .cm-tag-pill, .cm-image-widget, .cm-link-widget, .k2b-reference") ||
-                  !element.contains(target)
-                  ? null
-                  : { x, y };
-              },
-              [begins(kind), block, place] as const,
-            );
+            const spot = await spotOn(page, kind, block, place);
             if (!spot) continue;
             const before = await measure(page, kind);
             await page.mouse.click(spot.x, spot.y);
-            await settled(page);
-            expect(await page.locator("dialog[open]").count(), `a click into ${kind}, block ${block}, ${place}, opens a dialog`).toBe(0);
             const after = await measure(page, kind);
+            expect(after.dialogs, `a click into ${kind}, block ${block}, ${place}, opens a dialog`).toBe(0);
             const most = Math.max(...(["height", "width", "scroll"] as const).map((side) => Math.abs(after[side] - before[side])));
             moved[kind] = Math.max(moved[kind]!, Math.round(most * 10) / 10);
           }
@@ -386,7 +386,7 @@ test("no key reaches what is hidden beside a block: a table, and a folded sectio
     expect(await page.evaluate(() => document.activeElement?.closest(".k2b-ste-cell")?.textContent)).toBe("a");
     expect((await at(page)).drawn).toBe(1);
 
-    await folded.locator(".note-section-arrow").first().click({ force: true });
+    await folded.locator(".cm-line", { hasText: "One" }).locator(".note-section-arrow").click({ force: true });
     await caret(folded, "## Two", 6);
     await folded.keyboard.press("ArrowUp");
     expect((await at(folded)).caret).toStartWith("## One");

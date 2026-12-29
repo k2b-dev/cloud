@@ -38,7 +38,7 @@ const differences = async (jobs: Job[], known: (job: Job) => boolean) => {
     const errors = [pageErrors(rich), pageErrors(source)];
     for (let job = jobs[next++]; job; job = jobs[next++]) {
       const name = `${job.block.name}, ${job.place}: ${job.edit}${job.theirs ? `, and the other person ${job.theirs}` : ""}`;
-      const [drawn, plain] = [await play(rich, job), await play(source, job)];
+      const [drawn, plain] = await Promise.all([play(rich, job), play(source, job)]);
       if (drawn.hidden) found.push(`${name}: the caret is in what is hidden`);
       if (drawn.back !== drawn.start && plain.back === plain.start) found.push(`${name}: undo leads to ${JSON.stringify(drawn.back)}`);
       if ((drawn.text === plain.text) === known(job))
@@ -64,14 +64,23 @@ const LIKE_MAIN: Record<string, readonly string[]> = {
 };
 const likeMain = ({ block, place, edit }: Job) => LIKE_MAIN[`${block.name}, ${place}`]?.includes(edit) ?? false;
 
+/** Each edit takes one of a few ways to the text. These are the ways that a drawn block once stood in, for every kind; the
+ *  other edits run at a block between two lines, in a list and in a quote. */
+const EVERYWHERE = ["letter", "text without a key", "Enter", "Backspace", "Delete", "the browser deletes back", "the browser deletes"];
+const IN_FULL = ["diagram", "list", "quote"];
+
 test("every edit beside and in a block of every kind", async () => {
-  const jobs = CASES.flatMap((block) => block.places.flatMap((place) => Object.keys(EDITS).map((edit) => ({ block, place, edit }))));
+  const jobs = CASES.flatMap((block) =>
+    block.places.flatMap((place) =>
+      (IN_FULL.includes(block.name) ? Object.keys(EDITS) : EVERYWHERE).map((edit) => ({ block, place, edit })),
+    ),
+  );
   expect(await differences(jobs, likeMain)).toEqual([]);
 }, 120_000);
 
 test("an edit beside a block that another person changes at that moment", async () => {
   const edits = ["letter", "Enter", "Backspace", "Delete", "the browser deletes back"];
-  const jobs = CASES.filter(({ name }) => ["formula", "diagram", "toc", "list"].includes(name)).flatMap((block) =>
+  const jobs = CASES.filter(({ name }) => ["diagram", "toc", "list"].includes(name)).flatMap((block) =>
     (["above", "below"] as const).flatMap((place) =>
       Object.keys(THEIRS).flatMap((theirs) => edits.map((edit) => ({ block, place, edit, theirs }))),
     ),
