@@ -264,9 +264,10 @@ for a yes, also when it resolves to `false`. On the pages of `launchBrowser()`
 a condition has to answer with a plain value: a promise, a function, a class or
 a generator fails the wait at once and names the line of the test, whether the
 condition is `async`, a browser call such as `caches.has()`, a function passed
-by name, or a text. A text has to be one expression that begins with no comment,
-`{`, `function`, `class` or `let`. A function given to `waitForURL` answers with
-a plain value too. A script that starts its own browser, such as the steps of
+by name, or a text. A text has to be one expression, with a semicolon at its
+very end at most, that begins with no comment, `{`, `function`, `async
+function`, `class` or `let`; write anything else as a function. A function given
+to `waitForURL` answers with a plain value too. A script that starts its own browser, such as the steps of
 the `verify-cloud` skill, has no such guard.
 
 Every page from `launchBrowser()` answers Cloud's own capability catalog read

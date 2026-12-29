@@ -7,17 +7,32 @@ import type { Frame, Page } from "playwright";
 /** What the page throws; the test process turns it into the message, with the line of the test. */
 const marker = "k2-wait-answered-with-a-promise";
 
-/** Whether `value` is no plain value. It also runs in the page, as its source. */
-const unfit = (value: unknown): boolean =>
-  typeof value === "function" ||
-  (typeof value === "object" &&
-    value !== null &&
-    (typeof Reflect.get(value, "then") === "function" || String(value).endsWith("Generator]")));
+/**
+ * Whether `value` is no plain value. It also runs in the page, as its source. A generator is known by its prototypes:
+ * asking the value for its kind would run its own code. Reading `then` is what Playwright does too; a value that throws
+ * there is refused, so no error of its own comes out of the guard.
+ */
+const unfit = (value: unknown): boolean => {
+  if (typeof value === "function") return true;
+  if (typeof value !== "object" || value === null) return false;
+  try {
+    return (
+      typeof Reflect.get(value, "then") === "function" ||
+      [function* () {}, async function* () {}].some((make) =>
+        Object.prototype.isPrototypeOf.call(Object.getPrototypeOf(make.prototype), value),
+      )
+    );
+  } catch {
+    return true;
+  }
+};
 
 /** Runs in the page: the answer, if it is plain. A refused promise that rejects must not reach the page's errors. */
 const plain = `(value) => {
   if (!(${unfit})(value)) return value;
-  if (typeof value.then === "function") value.then(() => {}, () => {});
+  try {
+    value.then(() => {}, () => {});
+  } catch {}
   throw new Error("${marker}");
 }`;
 
@@ -44,14 +59,22 @@ const guarded = (source: string, isFunction: boolean): string | undefined => {
     return `(() => { const k2Condition = (${condition}\n), k2Plain = ${plain}; return (...k2Args) => k2Plain(k2Condition(...k2Args)); })()`;
   }
   const expression = text.replace(/;+$/, "");
-  const ambiguous = /^([/<{]|(async\s+)?function\b|(class|let)\b)/.test(expression);
+  const ambiguous = /^(\/[/*]|<!--|\{|(async\s+)?function\b|(class|let)\b)/.test(expression);
   if (ambiguous || !parses(expression) || !parses(`return (${expression}\n);`)) return undefined;
   return `(${plain})((${expression}\n))`;
 };
 
-const refusal = (at: string | undefined) =>
-  `Answer this wait${at ? `, at ${at},` : ""} with a plain value, not a promise, a function or a generator ` +
-  "(a text has to be one expression); for a promise, use waitInPageAsync from packages/ui/test/browser.ts.";
+const here = (at: string | undefined) => (at ? `, at ${at},` : "");
+
+/** The wait answered with something that is a yes although nothing was waited for. */
+const answered = (at: string | undefined) =>
+  `Answer this wait${here(at)} with a plain value, not a promise, a function or a generator; ` +
+  "for a promise, use waitInPageAsync from packages/ui/test/browser.ts.";
+
+/** The guard cannot tell what the text means, so it never reaches the page. */
+const unreadable = (at: string | undefined) =>
+  `Write this wait${here(at)} as a function: a text has to be one expression, with a semicolon at its very end at most, ` +
+  'that begins with no comment, "{", "function", "async function", "class" or "let".';
 
 /** The helpers between a test and Playwright, whose lines say nothing about which wait it is. */
 const helper = /\/test\/(?:browser|wait-guard)\.ts$/;
@@ -78,13 +101,13 @@ const guardConditions = (page: Page) => {
   const guardedSend: Send = async (object, method, params, options) => {
     if (method !== "waitForFunction") return send.call(connection, object, method, params, options);
     const frame = options.frames?.find(({ file }) => !helper.test(file));
-    const message = refusal(frame && `${frame.file}:${frame.line}`);
+    const at = frame && `${frame.file}:${frame.line}`;
     const expression = guarded(String(params.expression), params.isFunction === true);
-    if (expression === undefined) throw new Error(message);
+    if (expression === undefined) throw new Error(unreadable(at));
     try {
       return await send.call(connection, object, method, { ...params, expression }, options);
     } catch (error) {
-      if (error instanceof Error && error.message.includes(marker)) error.message = message;
+      if (error instanceof Error && error.message.includes(marker)) error.message = answered(at);
       throw error;
     }
   };
@@ -111,7 +134,7 @@ const guardAddresses = (page: Page) => {
         if (!unfit(matches)) return Boolean(matches);
         // a rejection of a refused promise must not end the test run
         void Promise.resolve(matches).catch(() => {});
-        throw new Error(refusal(at ? `${at[1]}:${at[2]}` : undefined));
+        throw new Error(answered(at ? `${at[1]}:${at[2]}` : undefined));
       },
       options,
     );

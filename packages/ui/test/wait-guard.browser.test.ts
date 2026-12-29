@@ -57,6 +57,7 @@ const failure = async (waiting: Promise<unknown>): Promise<string> =>
   );
 
 const refused = /Answer this wait, at .*wait-guard\.browser\.test\.ts:\d+, with a plain value.*waitInPageAsync/s;
+const unreadable = /Write this wait, at .*wait-guard\.browser\.test\.ts:\d+, as a function: a text has to be/s;
 
 const stored = async () => false;
 function counted() {
@@ -90,7 +91,6 @@ const asynchronous: Record<string, (page: Page) => Promise<unknown>> = {
   "text that calls the browser": (page) => page.waitForFunction("fetch('/ready')"),
   "text with a condition before the call": (page) => page.waitForFunction('window.ready && fetch("/ready")'),
   "text with a new promise": (page) => waitInPage(page, "stored", "new Promise((resolve) => resolve(false))" as unknown as () => unknown),
-  "text of statements": (page) => page.waitForFunction("const answer = fetch('/x'); answer"),
   "text that is a function": (page) => page.waitForFunction("(() => window.done)"),
   "function that answers with a function": (page) => page.waitForFunction(() => () => false),
   "async generator for waitForURL": (page) => page.waitForURL(async function* () {} as unknown as (url: URL) => boolean),
@@ -135,6 +135,24 @@ const asynchronous: Record<string, (page: Page) => Promise<unknown>> = {
   "function chosen when the test runs": (page) => page.waitForFunction(server ? async () => false : () => true),
   "object with a then of its own": (page) =>
     page.waitForFunction<unknown>(() => ({ then: (resolve: (value: boolean) => void) => resolve(false) })),
+  "object whose then throws": (page) =>
+    page.waitForFunction<unknown>(() => ({
+      get then(): never {
+        throw new Error("own error");
+      },
+    })),
+  "revoked proxy": (page) =>
+    page.waitForFunction<unknown>(() => {
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+      return proxy;
+    }),
+  "object whose then throws, for waitForURL": (page) =>
+    page.waitForURL((() => ({
+      get then(): never {
+        throw new Error("own error");
+      },
+    })) as unknown as (url: URL) => boolean),
   frame: (page) => page.mainFrame().waitForFunction(async () => false),
   locator: (page) => page.locator("main").waitForFunction(async () => false),
   waitForURL: (page) => page.waitForURL((async (url: URL) => url.pathname === "/never") as unknown as (url: URL) => boolean),
@@ -170,6 +188,22 @@ describe("a condition that answers with no plain value fails at once", () => {
   });
 });
 
+// Texts that the guard cannot read: it cannot say what they answer, so it asks for a function.
+const unreadableTexts: Record<string, string> = {
+  statements: "const answer = fetch('/x'); answer",
+  "async generator function": "async function *f() { yield 1 }",
+  "comment in front": "/* wait */ document.title !== ''",
+  "line comment in front": "// wait\ndocument.title !== ''",
+};
+
+describe("a text that is not clearly one expression is refused", () => {
+  test.each(Object.keys(unreadableTexts))("%s", async (name) => {
+    await withPage(async (page) => {
+      expect(await failure(page.waitForFunction(unreadableTexts[name]!))).toMatch(unreadable);
+    });
+  });
+});
+
 // The forms of the review of #7189, each with what Playwright does without the guard and what the wait does with it.
 // `without` was seen with the `guardWaits` call taken out of `browser.ts`. No row passes with the guard.
 const forms: { form: string; condition: string | (() => unknown); without: RegExp; guard: RegExp }[] = [
@@ -189,10 +223,10 @@ const forms: { form: string; condition: string | (() => unknown); without: RegEx
     without: /SyntaxError/,
     guard: refused,
   },
-  { form: "text of a class", condition: "class X {}", without: /Timeout 500ms/, guard: refused },
-  { form: "text of a block behind a comment", condition: "/* a */ {}", without: /Timeout 500ms/, guard: refused },
-  { form: "text of a generator declaration", condition: "async function* f() { yield 1 }", without: /Timeout 500ms/, guard: refused },
-  { form: "text of a declaration with a call", condition: "function f() { return 1; } f()", without: /SyntaxError/, guard: refused },
+  { form: "text of a class", condition: "class X {}", without: /Timeout 500ms/, guard: unreadable },
+  { form: "text of a block behind a comment", condition: "/* a */ {}", without: /Timeout 500ms/, guard: unreadable },
+  { form: "text of a generator declaration", condition: "async function* f() { yield 1 }", without: /Timeout 500ms/, guard: unreadable },
+  { form: "text of a declaration with a call", condition: "function f() { return 1; } f()", without: /SyntaxError/, guard: unreadable },
 ];
 
 describe("a wait that fails without the guard fails with it", () => {
@@ -218,6 +252,27 @@ const correct: Record<string, (page: Page) => Promise<unknown>> = {
     }),
   text: (page) => page.waitForFunction("window.done === true"),
   "text with a semicolon": (page) => page.waitForFunction("window.done === true;"),
+  "text that begins with a regular expression": (page) => page.waitForFunction("/Ready/.test(document.title);"),
+  "answers that cannot be turned into a text": async (page) => {
+    await page.evaluate("import('data:text/javascript,export const a = 1').then((m) => { window.lib = m })");
+    await page.waitForFunction(() => (window as unknown as { lib: object }).lib);
+    await page.waitForFunction(() => Object.create(null));
+    await page.waitForFunction(() => [Object.create(null), Symbol("a")]);
+    await page.waitForFunction(() => /(?<a>Ready)/.exec(document.title)?.groups);
+    await page.waitForFunction(() =>
+      (Object as unknown as { groupBy: (items: number[], key: () => string) => object }).groupBy([1], () => "a"),
+    );
+    await page.waitForFunction(() => ({ toString: () => 1, [Symbol.toPrimitive]: () => ({}) }));
+    await page.waitForFunction(() => ({
+      get [Symbol.toStringTag](): never {
+        throw new Error("own error");
+      },
+    }));
+  },
+  "the window of a frame from another origin": async (page) => {
+    await page.evaluate(() => document.body.append(Object.assign(document.createElement("iframe"), { src: "data:text/html,other" })));
+    await page.waitForFunction(() => document.querySelector("iframe")?.contentWindow);
+  },
   "text that begins with a parenthesis": (page) => page.waitForFunction("(() => window.done)() === true"),
   "selector with async": (page) => page.waitForFunction('document.querySelector("[data-async]") !== null'),
   "selector of a locator": (page) => page.waitForSelector("[data-async]"),
@@ -247,10 +302,11 @@ describe("a condition that answers without a promise is left alone", () => {
     withPage(async (page) => {
       for (const path of ["/docs/async", "/await", "/async-tasks"]) {
         const byGlob = page.waitForURL(`**${path}`);
+        const byBareObject = page.waitForURL((url) => (url.pathname === path ? Object.create(null) : false));
         const byFunction = page.waitForURL((url) => url.pathname === path);
         const byFrame = page.mainFrame().waitForURL((url) => url.pathname === path);
         await page.evaluate((path) => history.pushState(null, "", path), path);
-        await Promise.all([byGlob, byFunction, byFrame, page.waitForURL(new URL(path, server.url).href)]);
+        await Promise.all([byGlob, byBareObject, byFunction, byFrame, page.waitForURL(new URL(path, server.url).href)]);
       }
     }));
 
