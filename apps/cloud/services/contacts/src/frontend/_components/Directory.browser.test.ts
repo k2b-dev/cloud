@@ -1987,10 +1987,12 @@ test("a new pair that comes while the dialog is still busy keeps the focus after
         await reads.waits();
         // the pause of the pair is over, so only the read still holds a press back
         await looked(dialog);
+        await settled(page);
         const target = words === "Beide behalten" ? both : merge;
+        const at = await middle(target);
         if (name === "Enter" || name === "Space") await target.focus();
         if (name === "Tab") await page.keyboard.press("Tab");
-        else if (name !== "nothing") await press[name](page, await middle(target));
+        else if (name !== "nothing") await press[name](page, at);
         const busy = await focused(page);
         await reads.letGo();
         await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
