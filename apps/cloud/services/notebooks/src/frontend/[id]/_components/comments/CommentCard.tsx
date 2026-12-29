@@ -50,22 +50,10 @@ const useMinutesLeft = (createdAt: string) => {
 
 const EditBox = (props: { ui: CommentsUi; item: Annotation }) => {
   const t = () => props.ui.t();
-  const [text, setText] = createSignal(props.item.body);
-  const [saving, setSaving] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
+  const written = () => props.ui.written("edit", props.item);
+  const text = () => written()?.body ?? props.item.body;
   const minutes = useMinutesLeft(props.item.createdAt);
-  const save = async () => {
-    if (saving() || !text().trim()) return;
-    setSaving(true);
-    setFailed(false);
-    try {
-      await props.ui.edit(props.item, text());
-    } catch {
-      setFailed(true);
-    } finally {
-      setSaving(false);
-    }
-  };
+  const save = () => props.ui.edit(props.item);
   let box!: HTMLDivElement;
   onMount(() => box.querySelector("textarea")?.focus());
   return (
@@ -80,12 +68,12 @@ const EditBox = (props: { ui: CommentsUi; item: Annotation }) => {
         }
         if (event.key === "Escape") {
           event.stopPropagation();
-          props.ui.setEditing(null);
+          props.ui.cancelEdit(props.item);
         }
       }}
     >
-      <CommentField label={t().edit} rows={2} value={text()} onInput={setText} />
-      <Show when={failed()}>
+      <CommentField label={t().edit} rows={2} value={text()} onInput={(body) => props.ui.write("edit", props.item, { body })} />
+      <Show when={written()?.failed}>
         <p class="notebook-comment__error" role="alert">
           {t().notSaved}
         </p>
@@ -93,8 +81,14 @@ const EditBox = (props: { ui: CommentsUi; item: Annotation }) => {
       <div class="notebook-comment__row">
         <span class="notebook-comment__hint">{t().editable({ minutes: minutes() })}</span>
         <CommentTools>
-          <CommentAction label={t().cancel} onClick={() => props.ui.setEditing(null)} />
-          <CommentAction primary label={t().save} busy={saving()} disabled={!text().trim() || minutes() <= 0} onClick={() => void save()} />
+          <CommentAction label={t().cancel} onClick={() => props.ui.cancelEdit(props.item)} />
+          <CommentAction
+            primary
+            label={t().save}
+            busy={written()?.sending}
+            disabled={!text().trim() || minutes() <= 0}
+            onClick={() => void save()}
+          />
         </CommentTools>
       </div>
     </div>
@@ -103,45 +97,25 @@ const EditBox = (props: { ui: CommentsUi; item: Annotation }) => {
 
 const ReplyBox = (props: { ui: CommentsUi; item: Annotation }) => {
   const t = () => props.ui.t();
-  const [text, setText] = createSignal("");
-  const [sending, setSending] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
-  let key = crypto.randomUUID();
-  const send = async () => {
-    if (sending() || !text().trim()) return;
-    setSending(true);
-    setFailed(false);
-    try {
-      await props.ui.reply(props.item, text(), key);
-      setText("");
-      key = crypto.randomUUID();
-    } catch {
-      setFailed(true);
-    } finally {
-      setSending(false);
-    }
-  };
+  const written = () => props.ui.written("reply", props.item);
   return (
     <div class="notebook-comment__reply">
       <CommentField
         label={t().replyLabel}
         placeholder={t().reply}
         rows={1}
-        value={text()}
-        disabled={sending()}
-        onInput={(value) => {
-          setText(value);
-          setFailed(false);
-        }}
+        value={written()?.body ?? ""}
+        disabled={written()?.sending}
+        onInput={(body) => props.ui.write("reply", props.item, { body, failed: false })}
         onKeyDown={(event) => {
           // Enter sends, Shift+Enter starts a new line; while an input method composes, Enter is its own. Safari reports
           // the Enter that confirms a composition with `isComposing` false but `keyCode` 229.
           if (event.key !== "Enter" || event.shiftKey || isComposingKey(event)) return;
           event.preventDefault();
-          void send();
+          void props.ui.reply(props.item);
         }}
       />
-      <Show when={failed()}>
+      <Show when={written()?.failed}>
         <p class="notebook-comment__error" role="alert">
           {t().notSaved}
         </p>
