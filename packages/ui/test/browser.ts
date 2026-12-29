@@ -15,6 +15,7 @@ import { settled } from "../src/v2/testing/settled";
 import { launchBudgetMs, launchHookMs } from "./browser-budget";
 import { ownerlessError, ownerlessGuard, ownerlessMarker } from "./ownerless-guard";
 import { ownerlessRatchet } from "./ownerless-known";
+import { guardWaits } from "./wait-guard";
 
 /**
  * The engine that Playwright tests run in, chosen with `TEST_BROWSER`:
@@ -491,6 +492,7 @@ const serverView = (line: string, since: number): string | undefined => {
 const explainNavigations = (page: Page): Page => {
   if (explainedPages.has(page)) return page;
   explainedPages.add(page);
+  guardWaits(page);
   const evidence = { failed: [] as string[], refused: [] as string[], loading: new Map<Request, string>() };
   bootEvidence.set(page, evidence);
   const keep = (list: string[], line: string) => {
@@ -737,6 +739,7 @@ const wrapContext = async (
  * a timed-out test names the step that hung, not its cleanup (#1355).
  * Navigation timeouts and navigations cut off by a closed browser carry document, request, load, and main-thread evidence (#1367).
  * Failed requests carry their error, and WebKit's internal error names a crashed network process as one cause (#1431).
+ * A condition of `waitForFunction` or `waitForURL` that answers with a promise fails the wait (#6799).
  * A request that a change of the machine's network ended fails the running test with a sentence that says so (#6799).
  * Close waits at most 2 s gracefully and 2 s for a killed local process group, both against one deadline; a surviving
  * group fails cleanup. With `/proc`, inspecting the group starts no process, so a slow process start does not add to it.
@@ -1228,7 +1231,7 @@ const missedWait = (page: Page, what: string, cause: unknown, reported: () => re
  * launchBrowser() also names its scripts and documents that failed to load, were answered with 400 and above, or are
  * still loading since it opened: a client module that never loaded is the usual reason a page never boots (#4402,
  * #4393, #1016). `timeout` bounds the wait below the test's own timeout, so the evidence still reaches the report.
- * `condition` must answer at once; use `waitInPageAsync` for one that returns a promise.
+ * `condition` must answer at once; one that returns a promise fails here, use `waitInPageAsync` for it.
  */
 export const waitInPage = async (
   page: Page,
@@ -1246,10 +1249,10 @@ export const waitInPage = async (
 
 /**
  * `waitInPage` for a condition that returns a promise, such as one that reads a service worker, IndexedDB or the
- * server. `waitForFunction` calls its condition once and takes the promise for a yes, also when it resolves to
- * `false`. This asks again until the answer is truthy. `arg` goes to the condition, `polling` is the pause between two
- * answers. The wait ends after Playwright's own 30 s at the latest, earlier when the test's time limit closes the
- * browser. It does not survive a navigation.
+ * server. `waitForFunction` calls its condition once per try and takes a promise for a yes, also when it resolves to
+ * `false`, so the pages of `launchBrowser()` refuse one (`wait-guard.ts`). This asks again until the answer is truthy.
+ * `arg` goes to the condition, `polling` is the pause between two answers. The wait ends after Playwright's own 30 s at
+ * the latest, earlier when the test's time limit closes the browser. It does not survive a navigation.
  */
 export const waitInPageAsync = async <Arg = void>(
   page: Page,
