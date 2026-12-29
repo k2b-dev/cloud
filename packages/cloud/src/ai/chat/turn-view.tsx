@@ -32,7 +32,7 @@ import { CapabilityViewBlock, gustavOrigin, gustavViewBlock, isKeyFigureView, ke
 import { codeStepWords } from "./code-step-words";
 import { CodeStepResult } from "./code-steps";
 import { PresentToolBlock } from "./file-tools";
-import { AiMapToolBlock } from "./map-widget";
+import { AiMapToolBlock } from "./map-block";
 import { useAiChatActions } from "./message-actions";
 import { aiToolIcon, displayToolName, isCardToolName, isChartToolName, isFeatCodeTool, isRecord, isSurveyToolName } from "./message-utils";
 import { aiChatMessages } from "./messages";
