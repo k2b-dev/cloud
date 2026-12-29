@@ -155,7 +155,19 @@ of the OpenAPI document of your application.
 | `POST /<object>/<account>/key/<key>/replace` | Ends the key and returns a new one |
 | `DELETE /<object>/<account>/key/<key>` | Deletes the key; the account and its access stay |
 
-A new key is in the answer once, as `key.token`. Cloud cannot show it again.
+Write the ID of the object as one part of the path, for example with
+`encodeURIComponent(id)`. An ID can hold `/`, `?`, `#` or `%`, and `hc` from
+`hono/client` does not encode a parameter. The section and `cld` do this themselves.
+
+A new key is in the answer once, as `key.token`. Cloud cannot show it again. If the
+answer to creating or replacing gets lost, the change may be done all the same. Read the
+list before you try again, and replace a key that nobody has seen.
+
+`key.lastUsedAt` is the last use of the key. An account of Code has no key, so
+`managedBy.lastRunAt` names the last run of its Code. It is `null` for every other
+account and also while Cloud has no run on record, because it deletes old runs. So `null`
+does not mean "never used". An application with a database role of its own needs
+[read access to `code.runs`](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 
 Only a person who has `admin` at the object right now can use these routes:
 
@@ -209,11 +221,12 @@ loads the list in the browser, page by page, and says so when loading fails.
 People can do all of this in the section:
 
 - See each account with its level, the end of its key and its last use. An account that
-  Cloud or your application manages is in the same list and can only be read.
+  Cloud or your application manages is in the same list and can only be read. An account of
+  Code shows its last run.
 - Create an account with a name, a robot, a level and a key. The key is valid for 90 days
   unless the person chooses another end.
-- Copy a new key. The section shows it once, and asks before somebody closes it without a
-  copy.
+- Copy a new key. The section shows it once, and asks before somebody closes it or goes
+  Back in the browser without a copy.
 - Change the name, the robot and the level, replace or delete the key, and delete the
   account.
 

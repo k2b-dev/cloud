@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { z } from "zod";
 import type { ObjectServiceAccountRoutes } from "../api/object-service-accounts";
 import type { createServiceAccountOfferRoutes } from "../api/service-account-offer";
-import { OBJECT_SERVICE_ACCOUNT_LEVELS } from "../contracts/object-service-accounts";
+import { OBJECT_SERVICE_ACCOUNT_LEVELS, objectIdInPath } from "../contracts/object-service-accounts";
 import { CapabilityQualifiedIdSchema, type CloudResourceRef, CloudResourceRefSchema } from "../contracts/resource-reference";
 import { arg, command, confirmFlag, defineCliCommands, flag, paginationFlags } from "./commands";
 import type { CloudCliContext, CloudCliModule } from "./index";
@@ -23,83 +23,84 @@ const RefusalSchema = z.object({ code: z.string().optional(), message: z.string(
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 100;
 
-/** The answer, or what it refuses in words that say what to do. A gateway without the application answers without JSON. */
+/** The application or the gateway answered no, so nothing changed. */
+class Refused extends Error {}
+
+/** The answer, or what it refuses in words that say what to do. */
 const accepted = async <T extends Answer>(ctx: CloudCliContext, type: string, answer: Promise<T>): Promise<Extract<T, { ok: true }>> => {
   const response = await answer;
   if (isAccepted(response)) return response;
-  const refusal = RefusalSchema.safeParse(await response.json().catch(() => null)).data;
-  const silent = {
-    en: `The application of "${type}" does not answer at the moment. Try again shortly.`,
-    de: `Die Anwendung von „${type}“ antwortet gerade nicht. Versuche es gleich noch einmal.`,
-  };
-  if (!refusal || response.status === 502 || response.status === 503 || response.status === 504) throw new Error(cliText(ctx, silent));
+  const words = refusalWords(ctx, type, response, RefusalSchema.safeParse(await response.json().catch(() => null)).data);
+  throw response.status < 500 ? new Refused(words) : new Error(words);
+};
+/** A gateway without the application answers without JSON. */
+const refusalWords = (
+  ctx: CloudCliContext,
+  type: string,
+  { status, statusText }: Answer,
+  refusal: z.infer<typeof RefusalSchema> | undefined,
+): string => {
+  if (!refusal || status === 502 || status === 503 || status === 504)
+    return cliText(ctx, {
+      en: `The application of "${type}" does not answer at the moment. Try again shortly.`,
+      de: `Die Anwendung von „${type}“ antwortet gerade nicht. Versuche es gleich noch einmal.`,
+    });
   switch (refusal.code) {
     case "RESOURCE_TYPE_UNKNOWN":
-      throw new Error(
-        cliText(ctx, {
-          en: `No running application has the type "${type}", or you may not use it.`,
-          de: `Keine laufende Anwendung hat den Typ „${type}“, oder du darfst sie nicht benutzen.`,
-        }),
-      );
+      return cliText(ctx, {
+        en: `No running application has the type "${type}", or you may not use it.`,
+        de: `Keine laufende Anwendung hat den Typ „${type}“, oder du darfst sie nicht benutzen.`,
+      });
     case "SERVICE_ACCOUNTS_NOT_OFFERED":
-      throw new Error(
-        cliText(ctx, {
-          en: `Objects of the type "${type}" cannot have service accounts.`,
-          de: `Objekte vom Typ „${type}“ können keine Dienstkonten haben.`,
-        }),
-      );
+      return cliText(ctx, {
+        en: `Objects of the type "${type}" cannot have service accounts.`,
+        de: `Objekte vom Typ „${type}“ können keine Dienstkonten haben.`,
+      });
     case "SERVICE_ACCOUNT_MANAGED":
-      throw new Error(
-        cliText(ctx, {
-          en: "Cloud or the application takes care of this service account, so it cannot be changed here.",
-          de: "Um dieses Dienstkonto kümmert sich Cloud oder die Anwendung. Hier lässt es sich nicht ändern.",
-        }),
-      );
+      return cliText(ctx, {
+        en: "Cloud or the application takes care of this service account, so it cannot be changed here.",
+        de: "Um dieses Dienstkonto kümmert sich Cloud oder die Anwendung. Hier lässt es sich nicht ändern.",
+      });
     case "API_KEY_CANNOT_CHANGE_KEYS":
-      throw new Error(
-        cliText(ctx, {
-          en: "An API key cannot create or delete service accounts and keys. Sign in with: cld login",
-          de: "Ein API-Schlüssel kann keine Dienstkonten und Schlüssel erstellen oder löschen. Melde dich an mit: cld login",
-        }),
-      );
+      return cliText(ctx, {
+        en: "An API key cannot create, replace or delete a key, and it cannot delete a service account. Sign in with: cld login. An API key can create an account without a key: add --no-key.",
+        de: "Ein API-Schlüssel kann keinen Schlüssel erzeugen, ersetzen oder löschen und kein Dienstkonto löschen. Melde dich an mit: cld login. Ein Konto ohne Schlüssel kann er erstellen: add --no-key.",
+      });
   }
-  if (response.status === 403)
-    throw new Error(
-      cliText(ctx, {
-        en: "Only people who manage this object can see and change its service accounts.",
-        de: "Nur wer dieses Objekt verwaltet, sieht und ändert seine Dienstkonten.",
-      }),
-    );
-  if (response.status === 404)
-    throw new Error(
-      cliText(ctx, {
-        en: "This object, service account or key does not exist, or you have no access to it.",
-        de: "Dieses Objekt, Dienstkonto oder diesen Schlüssel gibt es nicht, oder du hast keinen Zugriff darauf.",
-      }),
-    );
-  throw new Error(refusal.message ?? `${response.status} ${response.statusText}`.trim());
+  if (status === 403)
+    return cliText(ctx, {
+      en: "Only people who manage this object can see and change its service accounts.",
+      de: "Nur wer dieses Objekt verwaltet, sieht und ändert seine Dienstkonten.",
+    });
+  if (status === 404)
+    return cliText(ctx, {
+      en: "This object, service account or key does not exist, or you have no access to it.",
+      de: "Dieses Objekt, Dienstkonto oder diesen Schlüssel gibt es nicht, oder du hast keinen Zugriff darauf.",
+    });
+  return refusal.message ?? `${status} ${statusText}`.trim();
+};
+/**
+ * Runs the request for a change. Only a refusal says that nothing happened. Without an answer, with a broken one or with
+ * a failure of the server the change may be done, so the person reads `lost`. Nothing is sent a second time.
+ */
+const changed = async <T>(ctx: CloudCliContext, lost: { en: string; de: string }, change: () => Promise<T>): Promise<T> => {
+  try {
+    return await change();
+  } catch (cause) {
+    if (cause instanceof Refused) throw cause;
+    throw new Error(cliText(ctx, lost), { cause });
+  }
+};
+const LOST_CHANGE = {
+  en: "No answer arrived. The change may have been made already. Check it with `cld service-accounts ls` before you run this again.",
+  de: "Es kam keine Antwort. Die Änderung ist vielleicht schon gemacht. Sieh mit `cld service-accounts ls` nach, bevor du es noch einmal ausführst.",
 };
 const isAccepted = <T extends Answer>(response: T): response is Extract<T, { ok: true }> => response.ok;
 
 /** The object at the start of the arguments, as a Cloud link or as a type and an ID, and what follows it. */
-const objectAt = async (ctx: CloudCliContext, words: readonly string[]): Promise<{ object: CloudResourceRef; rest: readonly string[] }> => {
+const splitWords = (ctx: CloudCliContext, words: readonly string[]) => {
   const [first = "", second, ...others] = words;
-  if (/^https?:\/\//i.test(first)) {
-    const response = await ctx.fetch("/api/resources/resolve", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url: first }),
-    });
-    if (!response.ok)
-      throw new Error(
-        cliText(ctx, {
-          en: "Cloud does not know what this link leads to. Use the type and the ID of the object.",
-          de: "Cloud weiß nicht, wohin dieser Link führt. Verwende den Typ und die ID des Objekts.",
-        }),
-      );
-    const { ref } = z.object({ ref: CloudResourceRefSchema }).parse(await response.json());
-    return { object: ref, rest: words.slice(1) };
-  }
+  if (/^https?:\/\//i.test(first)) return { find: () => objectOfLink(ctx, first), rest: words.slice(1) };
   const type = CapabilityQualifiedIdSchema.safeParse(first);
   if (!type.success || !second)
     throw new Error(
@@ -108,11 +109,28 @@ const objectAt = async (ctx: CloudCliContext, words: readonly string[]): Promise
         de: "Nenne das Objekt mit Typ und ID, zum Beispiel inventory.item 42, oder mit seinem Cloud-Link.",
       }),
     );
-  return { object: { type: type.data, id: second }, rest: others };
+  return { find: async (): Promise<CloudResourceRef> => ({ type: type.data, id: second }), rest: others };
 };
 
+const objectOfLink = async (ctx: CloudCliContext, link: string): Promise<CloudResourceRef> => {
+  const response = await ctx.fetch("/api/resources/resolve", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url: link }),
+  });
+  if (!response.ok)
+    throw new Error(
+      cliText(ctx, {
+        en: "Cloud does not know what this link leads to. Use the type and the ID of the object.",
+        de: "Cloud weiß nicht, wohin dieser Link führt. Verwende den Typ und die ID des Objekts.",
+      }),
+    );
+  return z.object({ ref: CloudResourceRefSchema }).parse(await response.json()).ref;
+};
+
+/** Every argument is checked before the first request: a name in place of an ID is no part of an address. */
 const findObject = async (ctx: CloudCliContext, words: readonly string[], counted: 0 | 1) => {
-  const { object, rest } = await objectAt(ctx, words);
+  const { find, rest } = splitWords(ctx, words);
   if (rest.length !== counted)
     throw new Error(
       counted === 1
@@ -122,10 +140,19 @@ const findObject = async (ctx: CloudCliContext, words: readonly string[], counte
           })
         : cliText(ctx, { en: `Unexpected argument: ${rest[0]}`, de: `Unerwartetes Argument: ${rest[0]}` }),
     );
+  const accountId = rest[0] ?? "";
+  if (counted === 1 && !z.uuid().safeParse(accountId).success)
+    throw new Error(
+      cliText(ctx, {
+        en: `"${accountId}" is not the ID of a service account. \`cld service-accounts ls\` shows the IDs.`,
+        de: `„${accountId}“ ist keine ID eines Dienstkontos. \`cld service-accounts ls\` zeigt die IDs.`,
+      }),
+    );
+  const object = await find();
   const { path, levels } = await (
     await accepted(ctx, object.type, offerClient(ctx).types[":type"]["service-accounts"].$get({ param: { type: object.type } }))
   ).json();
-  return { type: object.type, levels, objectId: object.id, accountId: rest[0] ?? "", client: objectClient(ctx, path) };
+  return { type: object.type, levels, objectId: objectIdInPath(object.id), accountId, client: objectClient(ctx, path) };
 };
 type Target = Awaited<ReturnType<typeof findObject>>;
 
@@ -167,9 +194,9 @@ const endOf = (ctx: CloudCliContext, value: string): string | null => {
 
 /**
  * Runs what makes a key. With `--out` the file exists, empty and readable by this person alone, before the key does: a
- * place that cannot be written costs no key.
+ * place that cannot be written costs no key. If writing fails all the same, the key is lost, and the account stays.
  */
-const withKeyFile = async <T extends { key: { token: string } | null }>(
+const withKeyFile = async <T extends { account: { id: string }; key: { token: string } | null }>(
   ctx: CloudCliContext,
   out: string | undefined,
   make: () => Promise<T>,
@@ -185,8 +212,19 @@ const withKeyFile = async <T extends { key: { token: string } | null }>(
   try {
     const made = await make();
     if (made.key) {
-      await handle.writeFile(`${made.key.token}\n`, "utf8");
-      await handle.sync();
+      try {
+        await handle.writeFile(`${made.key.token}\n`, "utf8");
+        await handle.sync();
+      } catch (cause) {
+        const { id } = made.account;
+        throw new Error(
+          cliText(ctx, {
+            en: `The new key could not be written to ${file}, and it cannot be shown again. The service account ${id} has it already. Replace it with \`cld service-accounts replace-key\`.`,
+            de: `Der neue Schlüssel ließ sich nicht in ${file} schreiben und nicht noch einmal anzeigen. Das Dienstkonto ${id} hat ihn schon. Ersetze ihn mit \`cld service-accounts replace-key\`.`,
+          }),
+          { cause },
+        );
+      }
       written = true;
     }
     return { made, file: written ? file : null };
@@ -278,7 +316,11 @@ const build = (locale?: string): CloudCliModule => {
               label: t("KEY ENDS", "SCHLÜSSEL ENDET"),
               value: ({ key }) => (key ? (key.expiresAt ?? t("never", "nie")) : t("no key", "kein Schlüssel")),
             },
-            { key: "lastUsedAt", label: t("LAST USED", "ZULETZT BENUTZT"), value: ({ key }) => key?.lastUsedAt ?? "—" },
+            {
+              key: "lastUsedAt",
+              label: t("LAST USED", "ZULETZT BENUTZT"),
+              value: ({ key, managedBy }) => key?.lastUsedAt ?? managedBy?.lastRunAt ?? "—",
+            },
             { key: "status", label: "STATUS", value: ({ status }) => statusWord(status) },
             {
               key: "managedBy",
@@ -324,10 +366,18 @@ const build = (locale?: string): CloudCliModule => {
           const level = flags.level ?? (levels.length === 1 ? levels[0] : undefined);
           if (!level || !levels.includes(level))
             throw new Error(t(`Choose a level with --level: ${levels.join(", ")}`, `Wähle eine Stufe mit --level: ${levels.join(", ")}`));
-          const { made, file } = await withKeyFile(ctx, flags.out, async () =>
-            (
-              await accepted(ctx, type, client[":objectId"].$post({ param: { objectId }, json: { name: flags.name ?? "", level, key } }))
-            ).json(),
+          const lost = key
+            ? {
+                en: "No answer arrived. The service account may exist already. Look with `cld service-accounts ls` before you run this again. If it is there, get a key that you can see with `cld service-accounts replace-key`.",
+                de: "Es kam keine Antwort. Das Dienstkonto gibt es vielleicht schon. Sieh mit `cld service-accounts ls` nach, bevor du es noch einmal ausführst. Wenn es da ist, bekommst du mit `cld service-accounts replace-key` einen Schlüssel, den du siehst.",
+              }
+            : LOST_CHANGE;
+          const { made, file } = await withKeyFile(ctx, flags.out, () =>
+            changed(ctx, lost, async () =>
+              (
+                await accepted(ctx, type, client[":objectId"].$post({ param: { objectId }, json: { name: flags.name ?? "", level, key } }))
+              ).json(),
+            ),
           );
           printKey(ctx, made, file);
         },
@@ -348,7 +398,9 @@ const build = (locale?: string): CloudCliModule => {
           const json = { ...(level === undefined ? {} : { level }), ...(name === undefined ? {} : { name }) };
           printAccount(
             ctx,
-            await (await accepted(ctx, type, client[":objectId"][":accountId"].$patch({ param: { objectId, accountId }, json }))).json(),
+            await changed(ctx, LOST_CHANGE, async () =>
+              (await accepted(ctx, type, client[":objectId"][":accountId"].$patch({ param: { objectId, accountId }, json }))).json(),
+            ),
           );
         },
       }),
@@ -385,17 +437,31 @@ const build = (locale?: string): CloudCliModule => {
           const ended = old?.expiresAt != null && Date.parse(old.expiresAt) <= Date.now();
           const expiresAt = chosen === undefined && (!old || ended) ? endOf(ctx, "90d") : chosen;
           const route = target.client[":objectId"][":accountId"].key;
-          const { made, file } = await withKeyFile(ctx, flags.out, async () => {
-            const param = { objectId, accountId };
-            const answer = old
-              ? accepted(
-                  ctx,
-                  type,
-                  route[":keyId"].replace.$post({ param: { ...param, keyId: old.id }, json: expiresAt === undefined ? {} : { expiresAt } }),
-                )
-              : accepted(ctx, type, route.$post({ param, json: { expiresAt: expiresAt ?? null } }));
-            return (await answer).json();
-          });
+          const lost = old
+            ? {
+                en: "No answer arrived. The old key may have stopped working already. Run this once more to get a key that you can see.",
+                de: "Es kam keine Antwort. Der alte Schlüssel gilt vielleicht schon nicht mehr. Führe es noch einmal aus, dann bekommst du einen Schlüssel, den du siehst.",
+              }
+            : {
+                en: "No answer arrived. There may be a new key already that nobody has seen. Run this once more with --yes to get one that you can see.",
+                de: "Es kam keine Antwort. Vielleicht gibt es schon einen neuen Schlüssel, den niemand gesehen hat. Führe es noch einmal mit --yes aus, dann bekommst du einen, den du siehst.",
+              };
+          const { made, file } = await withKeyFile(ctx, flags.out, () =>
+            changed(ctx, lost, async () => {
+              const param = { objectId, accountId };
+              const answer = old
+                ? accepted(
+                    ctx,
+                    type,
+                    route[":keyId"].replace.$post({
+                      param: { ...param, keyId: old.id },
+                      json: expiresAt === undefined ? {} : { expiresAt },
+                    }),
+                  )
+                : accepted(ctx, type, route.$post({ param, json: { expiresAt: expiresAt ?? null } }));
+              return (await answer).json();
+            }),
+          );
           printKey(ctx, made, file);
         },
       }),
@@ -413,7 +479,9 @@ const build = (locale?: string): CloudCliModule => {
               ),
             );
           const { type, client, objectId, accountId } = await findObject(ctx, args.account, 1);
-          await accepted(ctx, type, client[":objectId"][":accountId"].$delete({ param: { objectId, accountId } }));
+          await changed(ctx, LOST_CHANGE, () =>
+            accepted(ctx, type, client[":objectId"][":accountId"].$delete({ param: { objectId, accountId } })),
+          );
           if (!printStructured(ctx, { id: accountId, deleted: true })) ctx.print(t("Service account deleted.", "Dienstkonto gelöscht."));
         },
       }),

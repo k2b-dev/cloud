@@ -2,6 +2,7 @@ import type { InferResponseType } from "hono/client";
 import type { ObjectServiceAccountRoutes } from "../../api/object-service-accounts";
 import { coreClient } from "../../clients/core";
 import type { CloudResourceRef } from "../../contracts/capabilities";
+import { objectIdInPath } from "../../contracts/object-service-accounts";
 import { api } from "../../server/api-client";
 import type { ServiceAccountWords } from "./messages";
 
@@ -21,6 +22,22 @@ export class ServiceAccountError extends Error {
     super(reason ?? `Service accounts: ${status}`);
   }
 }
+
+/** Nobody knows whether the change happened. The message says what may be there now, and what to do about it. */
+class LostAnswerError extends Error {}
+
+/**
+ * Runs the request for a change. Only a refusal says that nothing happened. Without an answer, with a broken one or with
+ * a failure of the server the change may be done, so the person reads `lost` and never just "try again".
+ */
+export const changed = async <T>(lost: string, change: () => Promise<T>): Promise<T> => {
+  try {
+    return await change();
+  } catch (cause) {
+    if (cause instanceof ServiceAccountError && cause.status < 500) throw cause;
+    throw new LostAnswerError(lost, { cause });
+  }
+};
 
 type Answer = { ok: boolean; status: number; json: () => Promise<unknown> };
 const text = (body: unknown, field: string): string | undefined => {
@@ -53,10 +70,15 @@ const offerOf = (type: string): Promise<Offer> => {
 /** The routes of the application itself: it answers only the person who asks it directly. */
 export const serviceAccountsOf = async (object: CloudResourceRef) => {
   const { path, levels } = await offerOf(object.type);
-  return { levels, routes: api.create<ObjectServiceAccountRoutes>({ baseUrl: path })[":objectId"], param: { objectId: object.id } };
+  return {
+    levels,
+    routes: api.create<ObjectServiceAccountRoutes>({ baseUrl: path })[":objectId"],
+    param: { objectId: objectIdInPath(object.id) },
+  };
 };
 
 export const refusalText = (error: unknown, t: ServiceAccountWords): string => {
+  if (error instanceof LostAnswerError) return error.message;
   if (!(error instanceof ServiceAccountError)) return error instanceof TypeError && error.message ? error.message : t.failed;
   if (error.code === "SERVICE_ACCOUNTS_NOT_OFFERED") return t.notOffered;
   if (error.code === "SERVICE_ACCOUNT_MANAGED") return t.managedElsewhere;

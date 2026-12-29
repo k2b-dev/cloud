@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdtemp, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hc } from "hono/client";
@@ -22,7 +22,8 @@ const account = {
 };
 const PATH = "/api/shelves/_cloud/service-accounts/shelf";
 type Asked = { method: string; path: string; body: unknown };
-type Respond = (asked: Asked) => Response | undefined;
+/** An `Error` stands for a connection that ends before the answer. */
+type Respond = (asked: Asked) => Response | Error | undefined;
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -49,6 +50,7 @@ const invoke = async (
     const next = { method: request.method, path: url.pathname + url.search, body: body ? JSON.parse(body) : undefined };
     asked.push(next);
     const special = respond?.(next);
+    if (special instanceof Error) throw special;
     if (special) return special;
     if (url.pathname === "/api/resources/types/shelves.shelf/service-accounts")
       return Response.json({ path: PATH, levels: ["read", "write"] });
@@ -162,6 +164,10 @@ describe("cld service-accounts", () => {
       [["set", "shelves.shelf", "s 1"], { level: "read" }, "Name one service account by its ID after the object."],
       [["set", "shelves.shelf", "s 1", ID], {}, "Say what to change with --level or --name."],
       [["rm", "shelves.shelf", "s 1", ID], {}, "Confirm with --yes."],
+      [["rm", "shelves.shelf", "s 1", `${ID}/avatar`], { yes: true }, `"${ID}/avatar" is not the ID of a service account.`],
+      [["rm", "shelves.shelf", "s 1", "Website form"], { yes: true }, '"Website form" is not the ID of a service account.'],
+      [["set", "shelves.shelf", "s 1", `${ID}#x`], { level: "read" }, `"${ID}#x" is not the ID of a service account.`],
+      [["replace-key", `${SERVER}/app/shelves/s1`, "../x"], { yes: true }, '"../x" is not the ID of a service account.'],
       [["replace-key", "shelves.shelf", "s 1", ID], {}, "Confirm with --yes."],
       [["replace-key", "shelves.shelf", "s 1", KEY], { yes: true }, `This object has no service account with the ID "${KEY}".`],
     ] as const) {
@@ -169,6 +175,95 @@ describe("cld service-accounts", () => {
       expect(refused).toContain(message);
       expect(changes(asked)).toEqual([]);
     }
+  });
+
+  test("an account argument that is no ID is refused before the first request", async () => {
+    for (const command of ["set", "rm", "replace-key"])
+      for (const words of [["shelves.shelf", "s 1"], [`${SERVER}/app/shelves/s1`]]) {
+        const { refused, asked } = await invoke([command, ...words, "Website form"], command === "set" ? { level: "read" } : { yes: true });
+        expect(refused).toBe('"Website form" is not the ID of a service account. `cld service-accounts ls` shows the IDs.');
+        expect(asked).toEqual([]);
+      }
+  });
+
+  test.each(["a#b", "a?b", "a/b", "a%b", "../x"])("the ID %s of an object is one part of the address", async (id) => {
+    const at = `${PATH}/${encodeURIComponent(id)}`;
+    expect((await invoke(["ls", "shelves.shelf", id])).asked.at(-1)?.path).toBe(`${at}?page=1&per_page=50`);
+    for (const [args, flags, path] of [
+      [["add", "shelves.shelf", id], { name: "A", level: "read" }, at],
+      [["set", "shelves.shelf", id, ID], { level: "read" }, `${at}/${ID}`],
+      [["replace-key", "shelves.shelf", id, ID], { yes: true }, `${at}/${ID}/key/${KEY}/replace`],
+      [["rm", "shelves.shelf", id, ID], { yes: true }, `${at}/${ID}`],
+    ] as const)
+      expect(changes((await invoke([...args], { ...flags })).asked).map((next) => next.path)).toEqual([path]);
+  });
+
+  test.each([
+    ["the connection ends", () => new TypeError("fetch failed")],
+    ["the gateway gives up", () => new Response("<h1>Gateway timeout</h1>", { status: 504 })],
+    ["the application fails", () => Response.json({ code: "INTERNAL_ERROR", message: "x" }, { status: 500 })],
+    ["the answer breaks off", () => new Response('{"account":', { status: 200 })],
+  ])("a change without a clear answer says what may have happened: %s", async (_, lost) => {
+    const file = join(await directory(), "lost.key");
+    const respond: Respond = ({ method, path }) => (method === "GET" || path.startsWith("/api/resources/") ? undefined : lost());
+    const run = async (args: string[], flags: CloudCliFlags, locale?: string) => {
+      const { refused, asked } = await invoke(args, flags, { respond, locale });
+      // Nothing goes out a second time on its own.
+      expect(changes(asked)).toHaveLength(1);
+      return refused;
+    };
+    const add = ["add", "shelves.shelf", "s 1"];
+    expect(await run(add, { name: "A", level: "read", out: file })).toBe(
+      "No answer arrived. The service account may exist already. Look with `cld service-accounts ls` before you run this again. If it is there, get a key that you can see with `cld service-accounts replace-key`.",
+    );
+    expect(await run(["replace-key", "shelves.shelf", "s 1", ID], { yes: true, out: file })).toBe(
+      "No answer arrived. The old key may have stopped working already. Run this once more to get a key that you can see.",
+    );
+    expect(await stat(file).catch(() => "no file")).toBe("no file");
+    for (const [args, flags] of [
+      [add, { name: "A", level: "read", "no-key": true }],
+      [["set", "shelves.shelf", "s 1", ID], { level: "read" }],
+    ] as const)
+      expect(await run([...args], { ...flags })).toStartWith("No answer arrived. The change may have been made already.");
+    // Deleting reads nothing from the answer, so its status alone decides.
+    const answer = lost();
+    if (answer instanceof Error || !answer.ok)
+      expect(await run(["rm", "shelves.shelf", "s 1", ID], { yes: true })).toStartWith("No answer arrived.");
+    expect(await run(add, { name: "A", level: "read" }, "de")).toStartWith(
+      "Es kam keine Antwort. Das Dienstkonto gibt es vielleicht schon.",
+    );
+  });
+
+  test("a key that cannot be written to its file names the account that has it", async () => {
+    const folder = await directory();
+    const probe = await open(join(folder, "probe"), "w");
+    const full = spyOn(Object.getPrototypeOf(probe), "writeFile").mockRejectedValue(new Error("ENOSPC"));
+    try {
+      const file = join(folder, "full.key");
+      const { refused, text } = await invoke(["add", "shelves.shelf", "s 1"], { name: "A", level: "read", out: file });
+      expect(refused).toBe(
+        `The new key could not be written to ${file}, and it cannot be shown again. The service account ${ID} has it already. Replace it with \`cld service-accounts replace-key\`.`,
+      );
+      expect(text).not.toContain(TOKEN);
+      expect(await readdir(folder)).toEqual(["probe"]);
+    } finally {
+      full.mockRestore();
+      await probe.close();
+    }
+  });
+
+  test("ls names the last run of a Code as its last use", async () => {
+    const code = {
+      ...account,
+      key: null,
+      managedBy: { appId: "core", for: { type: "core.code", id: "c1" }, lastRunAt: "2027-01-02T15:02:00Z" },
+    };
+    const respond: Respond = ({ path }) =>
+      path.startsWith(PATH)
+        ? Response.json({ items: [code], pagination: { page: 1, per_page: 50, total: 1, total_pages: 1, has_next: false } })
+        : undefined;
+    const { printed } = await invoke(["ls", "shelves.shelf", "s 1"], {}, { respond });
+    expect(printed[1]).toEqual(["Website form", "edit", "no key", "2027-01-02T15:02:00Z", "active", "core.code", ID]);
   });
 
   test("set changes only what was named, and rm deletes the account", async () => {
@@ -213,7 +308,12 @@ describe("cld service-accounts", () => {
       "Keine laufende Anwendung hat den Typ „shelves.shelf“",
     ],
     [404, "SERVICE_ACCOUNTS_NOT_OFFERED", "cannot have service accounts", "können keine Dienstkonten haben"],
-    [403, "API_KEY_CANNOT_CHANGE_KEYS", "Sign in with: cld login", "Melde dich an mit: cld login"],
+    [
+      403,
+      "API_KEY_CANNOT_CHANGE_KEYS",
+      "An API key can create an account without a key: add --no-key.",
+      "Ein Konto ohne Schlüssel kann er erstellen: add --no-key.",
+    ],
     [403, "FORBIDDEN", "Only people who manage this object", "Nur wer dieses Objekt verwaltet"],
     [404, "NOT_FOUND", "does not exist, or you have no access to it", "gibt es nicht, oder du hast keinen Zugriff"],
     [403, "SERVICE_ACCOUNT_MANAGED", "takes care of this service account", "kümmert sich Cloud oder die Anwendung"],

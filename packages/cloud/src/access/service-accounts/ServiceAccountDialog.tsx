@@ -25,8 +25,8 @@ import { randomRobotAvatar } from "../../contracts/avatar";
 import type { CloudResourceRef } from "../../contracts/capabilities";
 import { renderAvatarSvg } from "../../shared/avatar-art";
 import { AccountFace, AccountPortrait, nameProblem } from "./AccountFace.port";
-import { accountImage, isCode, levelWords } from "./account-words";
-import { type Account, accepted, type Level, refusalText, serviceAccountsOf } from "./api";
+import { accountImage, codeWords, isCode, levelWords } from "./account-words";
+import { type Account, accepted, changed, type Level, refusalText, serviceAccountsOf } from "./api";
 import { KeyOnce, KeyValidityField, type ValidityChoice } from "./KeyParts";
 import { keyEndLine, keyHasEnded, personDay, usedWhen, validUntil } from "./key-time";
 import type { ServiceAccountWords } from "./messages";
@@ -144,18 +144,15 @@ export function ServiceAccountDialog(props: {
     if (!chosen) return;
     const { kind, photo, built } = picture();
     const { routes, param } = await serviceAccountsOf(props.object);
-    const response = await accepted(
-      routes.$post({
-        param,
-        json: {
-          name: name().trim(),
-          level: chosen,
-          key: withKey() ? { expiresAt: endOf(validity()) } : null,
-          picture: pictureInput(kind === "photo" && photo ? { dataUrl: photo } : { built: built ?? randomRobotAvatar() }),
-        },
-      }),
+    const json = {
+      name: name().trim(),
+      level: chosen,
+      key: withKey() ? { expiresAt: endOf(validity()) } : null,
+      picture: pictureInput(kind === "photo" && photo ? { dataUrl: photo } : { built: built ?? randomRobotAvatar() }),
+    };
+    const made = await changed(json.key ? props.t.lostWithKey : props.t.lostAccount, async () =>
+      (await accepted(routes.$post({ param, json }))).json(),
     );
-    const made = await response.json();
     setAccount(made.account);
     if (made.key) goToKey({ token: made.key.token, from: "created" });
     else goTo("ready");
@@ -166,15 +163,11 @@ export function ServiceAccountDialog(props: {
     const chosen = level();
     if (!known) return;
     const { routes, param } = await serviceAccountsOf(props.object);
-    await accepted(
-      routes[":accountId"].$patch({
-        param: { ...param, accountId: known.id },
-        json: {
-          ...(name().trim() === known.name ? {} : { name: name().trim() }),
-          ...(chosen === null || chosen === known.level ? {} : { level: chosen }),
-        },
-      }),
-    );
+    const json = {
+      ...(name().trim() === known.name ? {} : { name: name().trim() }),
+      ...(chosen === null || chosen === known.level ? {} : { level: chosen }),
+    };
+    await changed(props.t.lostChange, () => accepted(routes[":accountId"].$patch({ param: { ...param, accountId: known.id }, json })));
     void props.refresh(known.id);
     props.close();
   });
@@ -184,30 +177,39 @@ export function ServiceAccountDialog(props: {
     const { routes, param } = await serviceAccountsOf(props.object);
     const at = { ...param, accountId: known.id };
     const chosen = validity();
-    const response = known.key
-      ? await accepted(
-          routes[":accountId"].key[":keyId"].replace.$post({
-            param: { ...at, keyId: known.key.id },
-            json: chosen === "keep" ? {} : { expiresAt: endOf(chosen) },
-          }),
+    const { key } = known;
+    const made = key
+      ? await changed(props.t.lostReplaced, async () =>
+          (
+            await accepted(
+              routes[":accountId"].key[":keyId"].replace.$post({
+                param: { ...at, keyId: key.id },
+                json: chosen === "keep" ? {} : { expiresAt: endOf(chosen) },
+              }),
+            )
+          ).json(),
         )
-      : await accepted(routes[":accountId"].key.$post({ param: at, json: { expiresAt: endOf(chosen) } }));
-    const made = await response.json();
+      : await changed(props.t.lostKey, async () =>
+          (await accepted(routes[":accountId"].key.$post({ param: at, json: { expiresAt: endOf(chosen) } }))).json(),
+        );
     setAccount(made.account);
-    goToKey({ token: made.key.token, from: known.key ? "replaced" : "added" });
+    goToKey({ token: made.key.token, from: key ? "replaced" : "added" });
     void props.refresh(known.id);
   });
   const deleteKey = act(async (key: { accountId: string; keyId: string }) => {
     const { routes, param } = await serviceAccountsOf(props.object);
-    const response = await accepted(routes[":accountId"].key[":keyId"].$delete({ param: { ...param, ...key } }));
-    setAccount(await response.json());
+    setAccount(
+      await changed(props.t.lostChange, async () =>
+        (await accepted(routes[":accountId"].key[":keyId"].$delete({ param: { ...param, ...key } }))).json(),
+      ),
+    );
     toast(props.t.keyDeleted, { status: "ok" });
     void props.refresh(key.accountId);
     goTo("form");
   });
   const remove = act(async (accountId: string) => {
     const { routes, param } = await serviceAccountsOf(props.object);
-    await accepted(routes[":accountId"].$delete({ param: { ...param, accountId } }));
+    await changed(props.t.lostChange, () => accepted(routes[":accountId"].$delete({ param: { ...param, accountId } })));
     toast(props.t.removed, { status: "ok" });
     void props.refresh(undefined);
     props.close();
@@ -312,7 +314,15 @@ export function ServiceAccountDialog(props: {
       asking = false;
     }
   };
-  protectUnsavedInput({ dirty: () => busy() || (step() === "key" ? !copied() : dirty()), confirm: mayLeave });
+  /** The dialog covers the page, so its address does not change until the person goes Back or Forward. */
+  const openedAt = window.location.href;
+  protectUnsavedInput({
+    dirty: () => busy() || (step() === "key" ? !copied() : dirty()),
+    // Another tab or view of the same page takes the section away, and the dialog with it. The section cannot know which
+    // address keeps it. The entry of the picture dialog has the same address and leaves nothing.
+    leaves: (url) => url.href !== openedAt,
+    confirm: mayLeave,
+  });
   const leave = async () => {
     if (await mayLeave()) props.close();
   };
@@ -481,7 +491,7 @@ export function ServiceAccountDialog(props: {
       {accessRow(known.level)}
       <Row
         icon={isCode(known) ? "code" : "apps"}
-        lines={isCode(known) ? [props.t.codeRuns, props.t.codeRunsText] : [props.t.byApp, props.t.byAppText]}
+        lines={isCode(known) ? [codeWords(props.t.codeRuns, known, time()), props.t.codeRunsText] : [props.t.byApp, props.t.byAppText]}
       />
       <Show when={known.status === "disabled"}>
         <Notice tone="warn" title={props.t.blocked}>

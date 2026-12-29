@@ -45,7 +45,12 @@ export type ObjectServiceAccount = {
   status: ServiceAccountStatus;
   key: { id: string; createdAt: string; expiresAt: string | null; lastUsedAt: string | null } | null;
   /** Null for an account created by hand. Cloud or the application looks after the others, so here they are read-only. */
-  managedBy: { appId: string; for: CloudResourceRef | null } | null;
+  managedBy: {
+    appId: string;
+    for: CloudResourceRef | null;
+    /** When the Code behind the account last ran. Null for every other account, and while Cloud has no run on record. */
+    lastRunAt: string | null;
+  } | null;
   createdAt: string;
 };
 
@@ -61,7 +66,7 @@ const managedElsewhere = (): ServiceError => ({
 const keyCannotChangeKeys = (): ServiceError => ({
   code: "API_KEY_CANNOT_CHANGE_KEYS",
   status: 403,
-  message: "An API key cannot create, replace or delete an API key. Sign in as a person.",
+  message: "An API key cannot create, replace or delete an API key, and it cannot delete a service account. Sign in as a person.",
 });
 const levelNotOffered = () => err.badInput("This level is not available for service accounts of this object.");
 
@@ -123,9 +128,13 @@ type AccountRow = {
   key_created_at: Date | null;
   key_expires_at: Date | null;
   key_last_used_at: Date | null;
+  last_run_at: Date | null;
 };
 
-/** The account of a Code shows its title, which is the title of the object that the reader manages. */
+/**
+ * The account of a Code shows its title, which is the title of the object that the reader manages. It has no key, so its
+ * last use is the last run of the Code. Old runs are deleted, so without one nobody can say that it never ran.
+ */
 const readAccounts = async (
   tx: TransactionSQL,
   { declaration }: ObjectServiceAccountType,
@@ -135,13 +144,19 @@ const readAccounts = async (
   const rows = await tx<AccountRow[]>`
     SELECT sa.id, COALESCE(sa.title, sa.name) AS name, sa.avatar_hash, sa.status, sa.managed_by_app, sa.managed_for_type,
       sa.managed_for_id, sa.created_at, key.id AS key_id, key.created_at AS key_created_at, key.expires_at AS key_expires_at,
-      key.last_used_at AS key_last_used_at
+      key.last_used_at AS key_last_used_at, run.started_at AS last_run_at
     FROM auth.service_accounts sa
     LEFT JOIN LATERAL (
       SELECT c.id, c.created_at, c.expires_at, c.last_used_at FROM auth.service_account_credentials c
       WHERE c.service_account_id = sa.id AND c.kind = 'api_token' AND c.status = 'active'
       ORDER BY (c.expires_at <= now()) IS TRUE, c.created_at DESC, c.id LIMIT 1
     ) key ON true
+    LEFT JOIN LATERAL (
+      SELECT r.started_at FROM code.runs r
+      WHERE sa.managed_by_app = 'core' AND sa.managed_for_type = 'core.code' AND r.code_id = sa.managed_for_id
+        AND r.started_at IS NOT NULL
+      ORDER BY r.created_at DESC, r.id DESC LIMIT 1
+    ) run ON true
     WHERE sa.owned_by_type = ${object.ref.type} AND sa.owned_by_id = ${object.ref.id}
       AND ${"id" in only ? tx`sa.id = ${only.id}::uuid` : tx`TRUE`}
     ORDER BY sa.created_at, sa.id
@@ -168,6 +183,7 @@ const readAccounts = async (
       ? {
           appId: row.managed_by_app,
           for: row.managed_for_type && row.managed_for_id ? { type: row.managed_for_type, id: row.managed_for_id } : null,
+          lastRunAt: row.last_run_at?.toISOString() ?? null,
         }
       : null,
     createdAt: row.created_at.toISOString(),

@@ -563,6 +563,8 @@ matter which code deletes it. Three limits apply:
 
 With separate database roles, each application role needs
 [read access to the kept names](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
+An application that offers service accounts for its objects also needs read access to
+`code.runs`, because the list names the last run of a Code. The same section has the grants.
 
 ## Create the account
 

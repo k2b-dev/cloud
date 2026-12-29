@@ -124,6 +124,13 @@ export const serviceAccountMessages = i18n.define({
       appMissing: "The app does not answer at the moment. Try again shortly.",
       notOffered: "There are no service accounts here.",
       failed: "That did not work. Try again.",
+      lostAccount: "No answer arrived. The service account may exist already, so look at the list before you try again.",
+      lostWithKey:
+        "No answer arrived. The service account may exist already, so look at the list before you try again. If it is there, replace its key: nobody has seen this one.",
+      lostKey: "No answer arrived. There may be a new key already that nobody has seen. Replace it to get one that you can copy.",
+      lostReplaced:
+        "No answer arrived. The old key may have stopped working already. Replace the key once more to get one that you can copy.",
+      lostChange: "No answer arrived. Your change may have been made already. Check it before you try again.",
     },
     de: {
       title: "Dienstkonten",
@@ -246,6 +253,15 @@ export const serviceAccountMessages = i18n.define({
       appMissing: "Die App antwortet gerade nicht. Versuche es gleich noch einmal.",
       notOffered: "Hier gibt es keine Dienstkonten.",
       failed: "Das hat nicht geklappt. Versuche es noch einmal.",
+      lostAccount:
+        "Es kam keine Antwort. Das Dienstkonto gibt es vielleicht schon. Sieh in der Liste nach, bevor du es noch einmal versuchst.",
+      lostWithKey:
+        "Es kam keine Antwort. Das Dienstkonto gibt es vielleicht schon. Sieh in der Liste nach, bevor du es noch einmal versuchst. Wenn es da ist, ersetze seinen Schlüssel: Diesen hat niemand gesehen.",
+      lostKey:
+        "Es kam keine Antwort. Vielleicht gibt es schon einen neuen Schlüssel, den niemand gesehen hat. Ersetze ihn, dann bekommst du einen, den du kopieren kannst.",
+      lostReplaced:
+        "Es kam keine Antwort. Der alte Schlüssel gilt vielleicht schon nicht mehr. Ersetze den Schlüssel noch einmal, dann bekommst du einen, den du kopieren kannst.",
+      lostChange: "Es kam keine Antwort. Deine Änderung ist vielleicht schon gemacht. Sieh nach, bevor du es noch einmal versuchst.",
     },
   },
 });

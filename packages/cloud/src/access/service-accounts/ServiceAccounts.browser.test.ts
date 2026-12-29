@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page, Request, Route } from "playwright";
+import type { Browser, Locator, Page, Request, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import type { Account } from "./api";
 
@@ -115,8 +115,14 @@ const usual = (): Account[] => [
   account(3, "Night backup", { level: "read", key: key(3, "2027-02-01T10:00:00Z", "2027-01-31T10:00:00Z") }),
   account(4, "Old import", { status: "disabled", key: key(4, null) }),
   account(5, "Label printer", { key: null }),
-  account(6, "Weekly order", { key: null, managedBy: { appId: "core", for: { type: "core.code", id: "code-1" } } }),
-  account(7, "Restock reminder", { key: null, managedBy: { appId: "shelves", for: { type: "shelves.reminder", id: "r1" } } }),
+  account(6, "Weekly order", {
+    key: null,
+    managedBy: { appId: "core", for: { type: "core.code", id: "code-1" }, lastRunAt: "2027-03-09T15:02:00Z" },
+  }),
+  account(7, "Restock reminder", {
+    key: null,
+    managedBy: { appId: "shelves", for: { type: "shelves.reminder", id: "r1" }, lastRunAt: null },
+  }),
 ];
 
 /** As long as a real key. */
@@ -131,10 +137,13 @@ class Server {
   refuse: ((method: string, path: string) => Refusal | undefined) | undefined;
   /** Holds every answer back until it resolves. */
   hold: Promise<void> | undefined;
-  /** Does what is asked, and then the answer gets lost on its way. */
-  loseAnswer = false;
+  /** Does what is asked, and then the answer gets lost on its way: the connection ends, or the gateway answers for the app. */
+  loseAnswer: "connection" | "gateway" | undefined;
   private keys = 0;
-  constructor(public accounts: Account[]) {}
+  constructor(
+    public accounts: Account[],
+    readonly objectId = "harbour 1",
+  ) {}
 
   readonly offerPath = "/api/resources/types/shelves.shelf/service-accounts";
   readonly path = "/api/shelves/_cloud/service-accounts/shelf";
@@ -151,7 +160,9 @@ class Server {
         ? route.fulfill({ status: refusal.status, contentType: "text/html", body: "<h1>Bad gateway</h1>" })
         : route.fulfill({ status: refusal.status, json: { code: refusal.code, message: "Refused" } });
     const [status, json] = this.handle(method, url, body);
-    if (this.loseAnswer && method !== "GET") return route.abort("connectionreset");
+    if (this.loseAnswer === "connection" && method !== "GET") return route.abort("connectionreset");
+    if (this.loseAnswer && method !== "GET")
+      return route.fulfill({ status: 504, contentType: "text/html", body: "<h1>Gateway timeout</h1>" });
     return route.fulfill({ status, json });
   }
   private newKey(expiresAt: string | null) {
@@ -160,7 +171,7 @@ class Server {
   private handle(method: string, url: URL, body: Record<string, unknown> = {}): [number, unknown] {
     if (url.pathname === this.offerPath) return [200, { path: this.path, levels: this.levels }];
     const [object, id, part, keyId] = url.pathname.slice(this.path.length + 1).split("/");
-    if (object !== "harbour%201") return [404, { message: "Not found" }];
+    if (object !== encodeURIComponent(this.objectId)) return [404, { message: "Not found" }];
     if (!id && method === "GET") {
       const page = Number(url.searchParams.get("page"));
       const size = Number(url.searchParams.get("per_page"));
@@ -207,12 +218,12 @@ class Server {
 type View = { width: number; height: number; name: string };
 const desktop: View = { width: 1440, height: 900, name: "1440" };
 const phone: View = { width: 390, height: 844, name: "390" };
-type Options = { view?: View; locale?: "en" | "de"; dark?: boolean; timeZone?: string; clipboard?: "refuses" };
+type Options = { view?: View; locale?: "en" | "de"; dark?: boolean; timeZone?: string; clipboard?: "refuses"; views?: true };
 
 /** Opens the page, runs `run`, and fails for every error of the page. */
 const withPage = async (
   server: Server,
-  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard }: Options,
+  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views }: Options,
   run: (tab: Page) => Promise<void>,
 ) => {
   const phoneView = view.width < 1024;
@@ -251,9 +262,9 @@ const withPage = async (
         return route.fulfill({
           contentType: "text/html; charset=utf-8",
           body:
-            `<!doctype html><html lang="${locale}" class="${dark ? "dark" : "light"}"><head><meta charset="utf-8"><title>Shelf</title>` +
+            `<!doctype html><html lang="${locale}" data-object="${server.objectId}" class="${dark ? "dark" : "light"}"><head><meta charset="utf-8"><title>Shelf</title>` +
             `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/tabler-icons.css">` +
-            `<style>${css}</style><style>html,body{margin:0;height:100%}body>.k2-ui{position:fixed;inset:0;display:flex}</style></head>` +
+            `<style>${css}</style><style>html,body{margin:0;height:100%}[data-object] .k2-ui:has(>.k2-ws){position:fixed;inset:0;display:flex}</style></head>` +
             `<body class="k2b-ui"><script src="/harness.js"></script></body></html>`,
         });
       if (pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
@@ -265,7 +276,9 @@ const withPage = async (
         return route.fulfill({ contentType: "image/svg+xml", body: robot(pathname.split("/")[4] ?? "") });
       return server.answer(route, request);
     });
-    await tab.goto(`${origin}/shelf`);
+    // With views the section stands behind one of them, so the page has an entry in the history to go back to.
+    await tab.goto(`${origin}/shelf${views ? "?view=boxes" : ""}`);
+    if (views) await tab.getByRole("button", { name: "Show the accounts" }).click();
     await tab.getByRole("heading", { name: locale === "de" ? "Dienstkonten" : "Service accounts" }).waitFor();
     await run(tab);
     expect(errors).toEqual([]);
@@ -287,6 +300,19 @@ const section = (tab: Page) =>
 const row = (tab: Page, name: string) => section(tab).getByRole("button", { name });
 const dialog = (tab: Page, name: string | RegExp) => tab.getByRole("dialog", { name });
 const question = (tab: Page) => tab.getByRole("alertdialog");
+/** Whether the words of the title stand inside the frame, and left of a close button at their height. */
+const titleFits = (frame: Locator) =>
+  frame.evaluate((element) => {
+    const title = element.querySelector("h1, h2, h3");
+    if (!title) throw new Error("The dialog has no title");
+    const words = document.createRange();
+    words.selectNodeContents(title);
+    const [text, own] = [words.getBoundingClientRect(), element.getBoundingClientRect()];
+    const bar = element.querySelector("[data-slot='head'] > .k2-bar");
+    const close = bar?.querySelector("button")?.getBoundingClientRect();
+    const end = bar ? own.right - Number.parseFloat(getComputedStyle(bar).paddingRight) : 0;
+    return text.left >= own.left && text.right <= (close ? close.left : end);
+  });
 const copied = (tab: Page) => tab.evaluate(() => Reflect.get(window, "copied") as string[]);
 const selected = (tab: Page) => tab.evaluate(() => document.getSelection()?.toString());
 /** No fault of the design system, nothing wider than the page, and no violation of WCAG 2.2 AA. */
@@ -405,11 +431,12 @@ describe("the section", () => {
       expect(await line(tab, "Old import")).toContain("Key without an end · never used");
       expect(await line(tab, "Old import")).toContain("Blocked");
       expect(await line(tab, "Label printer")).toContain("Can edit · No API key");
-      expect(await line(tab, "Weekly order")).toContain("Can edit · Code");
-      expect(await line(tab, "Restock reminder")).toContain("Can edit · Kept by the app");
+      expect(await line(tab, "Weekly order")).toContain("Can edit · Code · last used yesterday at 16:02");
+      expect(await line(tab, "Restock reminder")).toEndWith("Can edit · Kept by the app");
     });
     await withPage(new Server(usual()), { locale: "de", timeZone: "Pacific/Auckland" }, async (tab) => {
       await row(tab, "Website form").waitFor();
+      expect(await line(tab, "Weekly order")).toContain("Darf bearbeiten · Code · zuletzt heute um 04:02");
       // 08:40 in London is 21:40 of the same day in Auckland, where it is 23:00 now.
       expect(await line(tab, "Website form")).toContain("Darf bearbeiten · Schlüssel bis 30. Juni 2027 · zuletzt heute um 21:40");
       expect(await line(tab, "Scale")).toContain("Läuft in 19 Tagen ab");
@@ -453,7 +480,7 @@ describe("the section", () => {
       server.refuse = undefined;
       await section(tab).getByRole("button", { name: "Try again" }).click();
       await row(tab, "Big printer").waitFor();
-      expect(await tab.getByText("The list may be out of date").count()).toBe(0);
+      await tab.getByText("The list may be out of date").waitFor({ state: "detached" });
     });
   });
 
@@ -479,7 +506,8 @@ describe("the section", () => {
       server.refuse = () => ({ status: 403, code: "FORBIDDEN" });
       await opened.getByRole("button", { name: "Save" }).click();
       await opened.getByText("Only people who manage this can see and change its service accounts.").waitFor();
-      expect(await tab.getByText("Website form").count()).toBe(0);
+      // The list is read again after the refusal, so its rows go a moment later.
+      await tab.getByText("Website form").waitFor({ state: "detached" });
     });
   });
 
@@ -515,6 +543,7 @@ describe("the section", () => {
 
   test.each([desktop, phone])("$name: long names break nothing", async (view) => {
     const long = "Donaudampfschifffahrtsgesellschaftskapitaensmuetze".repeat(2).slice(0, 100);
+    const longest = "Hafenmeistereiverwaltungsangestellte".repeat(4).slice(0, 120);
     const server = new Server([
       account(1, long, { status: "disabled" }),
       account(2, "Import der Bestellungen aus dem Lager am Hafen für die Buchhaltung und das Qualitätsmanagement", {
@@ -527,9 +556,47 @@ describe("the section", () => {
       await clean(tab);
       await picture(tab, `long-${view.name}`);
       await row(tab, long).click();
-      await dialog(tab, "Dienstkonto").waitFor();
+      const opened = dialog(tab, "Dienstkonto");
+      await opened.waitFor();
       await clean(tab);
       await picture(tab, `long-opened-${view.name}`);
+      // The two titles that name the account: the name wraps, and nothing covers it.
+      await opened
+        .getByRole("button", { name: view === phone ? "Löschen" : "Dienstkonto löschen" })
+        .last()
+        .click();
+      await question(tab).waitFor();
+      expect(await titleFits(question(tab))).toBe(true);
+      await clean(tab);
+      await picture(tab, `long-delete-${view.name}`);
+      await question(tab).getByRole("button", { name: "Abbrechen" }).click();
+      await question(tab).waitFor({ state: "detached" });
+      await opened.getByRole("button", { name: "Abbrechen" }).click();
+      await opened.waitFor({ state: "detached" });
+      await section(tab).getByRole("button", { name: "Neues Dienstkonto" }).click();
+      const create = dialog(tab, "Neues Dienstkonto");
+      await create.getByRole("textbox", { name: "Name" }).fill(longest);
+      await create.getByRole("button", { name: "Erstellen", exact: true }).click();
+      const ready = dialog(tab, `${longest} ist bereit`);
+      await ready.waitFor();
+      expect(await titleFits(ready)).toBe(true);
+      await clean(tab);
+      await picture(tab, `long-ready-${view.name}`);
+    });
+  });
+
+  test.each(["a#b", "a?b", "a/b", "a%b", "../x", "ä 1"])("an object with the ID %s gets its own accounts and nothing else", async (id) => {
+    const server = new Server(usual(), id);
+    await withPage(server, {}, async (tab) => {
+      await row(tab, "Label printer").click();
+      const opened = dialog(tab, "Service account");
+      await opened.getByRole("radio", { name: /View/ }).check();
+      await opened.getByRole("button", { name: "Save" }).click();
+      await opened.waitFor({ state: "detached" });
+      const at = `${server.path}/${encodeURIComponent(id)}`;
+      expect(server.changes()).toEqual([{ method: "PATCH", path: `${at}/${uuid(5)}`, body: { level: "read" } }]);
+      const asked = new Set(server.requests.filter(({ method }) => method === "GET").map(({ path }) => path));
+      expect([...asked]).toEqual([server.offerPath, at]);
     });
   });
 });
@@ -601,6 +668,7 @@ describe("a new account", () => {
       expect(await tab.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
 
       await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Copied" }).waitFor();
       expect(await tab.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
       await tab.keyboard.press("Escape");
       await ready.waitFor({ state: "detached" });
@@ -665,15 +733,108 @@ describe("a new account", () => {
     });
   });
 
-  test("an answer that gets lost shows the account that was created all the same", async () => {
-    const server = new Server(usual());
-    await withPage(server, {}, async (tab) => {
-      const create = await start(tab);
-      await create.getByRole("textbox", { name: "Name" }).fill("Lost answer");
-      server.loseAnswer = true;
-      await create.getByRole("button", { name: "Create", exact: true }).click();
-      await create.getByRole("status").getByText(/./).waitFor();
-      await row(tab, "Lost answer").waitFor();
+  test.each(["connection", "gateway"] as const)(
+    "an answer that gets lost (%s) says that the account may exist, and the list shows it",
+    async (lost) => {
+      const server = new Server(usual());
+      await withPage(server, {}, async (tab) => {
+        const create = await start(tab);
+        await create.getByRole("textbox", { name: "Name" }).fill("Lost answer");
+        server.loseAnswer = lost;
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        await create
+          .getByRole("status")
+          .getByText(
+            "No answer arrived. The service account may exist already, so look at the list before you try again. If it is there, replace its key: nobody has seen this one.",
+          )
+          .waitFor();
+        await row(tab, "Lost answer").waitFor();
+        await clean(tab);
+        await picture(tab, `lost-create-${lost}`);
+        // Nothing goes out a second time on its own.
+        expect(server.changes()).toHaveLength(1);
+        await create.getByRole("checkbox", { name: "Create an API key" }).uncheck();
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        await create
+          .getByText("The service account may exist already, so look at the list before you try again.", { exact: false })
+          .waitFor();
+        await create.getByText("replace its key", { exact: false }).waitFor({ state: "detached" });
+      });
+    },
+  );
+
+  describe("Back to another view of the same page", () => {
+    const back = async (tab: Page) => {
+      await tab.goBack();
+      // A refused step returns to the entry of the section, an allowed one stays at the view before.
+      await settled(tab);
+    };
+    const stays = (tab: Page) => tab.waitForURL(/view=accounts/);
+
+    test("asks before it takes a key that nobody copied", async () => {
+      await withPage(new Server(usual()), { views: true }, async (tab) => {
+        const create = await start(tab);
+        await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        const ready = dialog(tab, "Harbour scale is ready");
+        await ready.waitFor();
+        await back(tab);
+        await question(tab).getByText("You have not copied the key yet").waitFor();
+        await question(tab).getByRole("button", { name: "Back to the key" }).click();
+        await question(tab).waitFor({ state: "detached" });
+        await stays(tab);
+        expect(await ready.getByText("a1b2c3d4", { exact: false }).count()).toBe(1);
+
+        await back(tab);
+        await question(tab).getByRole("button", { name: "Close without the key" }).click();
+        await tab.waitForURL(/view=boxes/);
+        await ready.waitFor({ state: "detached" });
+      });
+    });
+
+    test("goes nowhere while the answer with the key is on its way", async () => {
+      const server = new Server(usual());
+      await withPage(server, { views: true }, async (tab) => {
+        const create = await start(tab);
+        await create.getByRole("textbox", { name: "Name" }).fill("Slow");
+        let release = () => {};
+        server.hold = new Promise((done) => {
+          release = done;
+        });
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        await back(tab);
+        await stays(tab);
+        expect(await question(tab).count()).toBe(0);
+        release();
+        await dialog(tab, "Slow is ready").getByText("a1b2c3d4", { exact: false }).waitFor();
+      });
+    });
+
+    test("asks before it takes what somebody typed, and the picture dialog has its own way back", async () => {
+      await withPage(new Server(usual()), { views: true }, async (tab) => {
+        const create = await start(tab);
+        const name = create.getByRole("textbox", { name: "Name" });
+        await name.fill("Harbour scale");
+        const robots = tab.getByRole("dialog", { name: /robot|picture/i }).last();
+        await create.getByRole("button", { name: "Change robot" }).click();
+        await robots.getByRole("button", { name: "Random" }).click();
+        await robots.getByRole("button", { name: "Save", exact: true }).click();
+        await robots.waitFor({ state: "detached" });
+        // Back closes the picture dialog alone.
+        await create.getByRole("button", { name: "Change robot" }).click();
+        await robots.getByRole("button", { name: "Random" }).waitFor();
+        await back(tab);
+        await robots.waitFor({ state: "detached" });
+        await stays(tab);
+        expect(await question(tab).count()).toBe(0);
+        expect(await name.inputValue()).toBe("Harbour scale");
+
+        await back(tab);
+        await question(tab).getByText("Discard your changes?").waitFor();
+        await question(tab).getByRole("button", { name: "Back" }).click();
+        await stays(tab);
+        expect(await name.inputValue()).toBe("Harbour scale");
+      });
     });
   });
 
@@ -688,6 +849,7 @@ describe("a new account", () => {
       });
       await create.getByRole("button", { name: "Create", exact: true }).dblclick();
       await tab.keyboard.press("Escape");
+      await settled(tab);
       expect(await create.count()).toBe(1);
       release();
       await dialog(tab, "Slow is ready").waitFor();
@@ -736,6 +898,50 @@ describe("an account", () => {
       await shown.getByRole("button", { name: "Done" }).click();
       await opened.getByText("Never used").waitFor();
       expect(await tab.getByText("a1b2c3d4", { exact: false }).count()).toBe(0);
+    });
+  });
+
+  test("an answer that gets lost says that the old key may have stopped, and one more replacement gives a key", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await opened.getByRole("button", { name: "Replace" }).click();
+      const ask = dialog(tab, "Replace the API key?");
+      server.loseAnswer = "connection";
+      await ask.getByRole("button", { name: "Replace key" }).click();
+      await ask
+        .getByRole("status")
+        .getByText(
+          "No answer arrived. The old key may have stopped working already. Replace the key once more to get one that you can copy.",
+        )
+        .waitFor();
+      await clean(tab);
+      await picture(tab, "lost-replace");
+      expect(server.changes()).toHaveLength(1);
+      // The dialog has read the account again and replaces the key that nobody saw.
+      const unseen = server.accounts[0]?.key?.id;
+      server.loseAnswer = undefined;
+      await section(tab).getByText("Can edit · Key until Jun 30, 2027 · never used").waitFor();
+      await ask.getByRole("button", { name: "Replace key" }).click();
+      await dialog(tab, "New API key").waitFor();
+      expect(server.changes().at(-1)?.path).toEndWith(`/key/${unseen}/replace`);
+    });
+  });
+
+  test("an answer that gets lost with a first key or with a change says what may be there now", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const opened = await openAccount(tab, "Label printer");
+      server.loseAnswer = "gateway";
+      await opened.getByRole("radio", { name: /View/ }).check();
+      await opened.getByRole("button", { name: "Save" }).click();
+      await opened.getByText("No answer arrived. Your change may have been made already. Check it before you try again.").waitFor();
+      await opened.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog(tab, "Create an API key").getByRole("button", { name: "Create an API key" }).click();
+      await tab
+        .getByText("No answer arrived. There may be a new key already that nobody has seen. Replace it to get one that you can copy.")
+        .waitFor();
+      await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace key" }).waitFor();
     });
   });
 
@@ -802,7 +1008,7 @@ describe("an account", () => {
   test("of Code or of the app opens to read, and a blocked one offers no new key", async () => {
     await withPage(new Server(usual()), {}, async (tab) => {
       const code = await openAccount(tab, "Weekly order");
-      await code.getByText("Runs as code").waitFor();
+      await code.getByText("Runs as code · last used yesterday at 16:02").waitFor();
       expect(await code.getByRole("button").allInnerTexts()).toEqual(["", "Close"]);
       await clean(tab);
       await picture(tab, "code-1440");

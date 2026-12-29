@@ -44,7 +44,14 @@ export const ObjectServiceAccountSchema = z.object({
     .nullable()
     .describe("The API key, never its secret. Null means that nobody can sign in with this account."),
   managedBy: z
-    .object({ appId: z.string(), for: RefSchema.nullable() })
+    .object({
+      appId: z.string(),
+      for: RefSchema.nullable(),
+      lastRunAt: z
+        .string()
+        .nullable()
+        .describe("When the Code behind this account last ran. Null for every other account, and while Cloud has no run on record."),
+    })
     .nullable()
     .describe("Null for an account created by hand. Cloud or the application looks after the others, so they are read-only here."),
   createdAt: z.string(),

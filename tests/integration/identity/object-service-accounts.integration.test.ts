@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import { Hono } from "hono";
+import { hc } from "hono/client";
 import { z } from "zod";
 import { createCodeServiceAccount } from "../../../apps/cloud/services/core/src/code/service-account";
 import { CHANGEOVER_STEPS, migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
@@ -12,9 +13,11 @@ import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
 import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
 import * as refreshTokens from "../../../apps/cloud/services/oauth/src/service/refresh-tokens";
 import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "../../../packages/cloud/src/api/object-service-accounts";
+import type { CloudCliFlags } from "../../../packages/cloud/src/cli";
+import serviceAccountCommands from "../../../packages/cloud/src/cli/service-accounts";
 import { type AppAccessRule, appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { CAPABILITY_PROTOCOL_VERSION, type CapabilityDefinitions } from "../../../packages/cloud/src/contracts/capabilities";
-import type { ObjectServiceAccountsDeclaration } from "../../../packages/cloud/src/contracts/object-service-accounts";
+import { type ObjectServiceAccountsDeclaration, objectIdInPath } from "../../../packages/cloud/src/contracts/object-service-accounts";
 import { AvatarStateSchema } from "../../../packages/cloud/src/contracts/profile";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
@@ -367,6 +370,89 @@ suiteFor(
     const broken = `data:image/png;base64,${Buffer.from("not a picture").toString("base64")}`;
     expect((await send(managerSession, "POST", path, { ...input, picture: { dataUrl: broken } })).status).toBe(400);
     expect(await listOf(path)).toHaveLength(1);
+  });
+
+  test("the account of a Code says when its Code last ran, and nothing while no run is on record", async () => {
+    const id = await shelf();
+    const path = `${SHELF_ROUTES}/${id}`;
+    const byHand = await create(path, "read", managerSession, null);
+    const owner = { kind: "resource" as const, ref: shelfRef(id) };
+    const codeId = `c_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    const version = crypto.randomUUID();
+    const account = await sql.begin(async (tx) => {
+      const made = await createCodeServiceAccount(tx, { codeId, owner, title: "Weekly order", createdBy: manager });
+      await tx`INSERT INTO code.codes (id, owner_kind, owner_type, owner_id, title, service_account_id)
+        VALUES (${codeId}, 'resource', ${owner.ref.type}, ${id}, 'Weekly order', ${made.id}::uuid)`;
+      return made;
+    });
+    await sql`INSERT INTO code.versions (id, code_id, number, source_files, bundle, source_hash, bundle_hash, source_bytes, bundle_bytes)
+      VALUES (${version}::uuid, ${codeId}, 1, '{}', 'fixture', ${"a".repeat(64)}, ${"b".repeat(64)}, 0, 7)`;
+    const run = (createdAt: string, startedAt: string | null) =>
+      sql`INSERT INTO code.runs (code_id, version_id, trigger, entrypoint, state, payload_bytes, calls_limit, created_at, started_at)
+        VALUES (${codeId}, ${version}::uuid, 'schedule', 'fixture', ${startedAt ? "running" : "queued"}, 32768, 10,
+          ${createdAt}::timestamptz, ${startedAt}::timestamptz)`;
+    const shown = async () => (await listOf(path)).map(({ id, managedBy }) => [id, managedBy?.lastRunAt ?? null]);
+
+    expect(await shown()).toEqual([
+      [byHand.account.id, null],
+      [account.id, null],
+    ]);
+    await run("2027-01-01T08:00:00Z", "2027-01-01T08:00:05Z");
+    await run("2027-01-02T08:00:00Z", "2027-01-02T08:00:05Z");
+    // It waits for its turn, so it has not used the account yet.
+    await run("2027-01-03T08:00:00Z", null);
+    expect(await shown()).toEqual([
+      [byHand.account.id, null],
+      [account.id, "2027-01-02T08:00:05.000Z"],
+    ]);
+  });
+
+  test("an ID with signs of an address reaches exactly its own object, from the command and from the section", async () => {
+    // `../x` and `a/b` would name another route, `a?b` and `a#b` would end the path, `a%b` is no escape.
+    for (const id of ["a#b", "a?b", "a/b", "a%b", "../x", "a%2Fb"]) {
+      await sql`INSERT INTO shelves (id) VALUES (${id})`;
+      await share(id, manager, "admin");
+      const path = `${SHELF_ROUTES}/${objectIdInPath(id)}`;
+      const answer = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const url = new URL(String(input), "http://cloud.test");
+        if (url.pathname.startsWith("/api/resources/types/"))
+          return Response.json({ path: SHELF_ROUTES, levels: ["read", "write", "admin"] });
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        return send(managerSession, init?.method ?? "GET", url.pathname + url.search, body);
+      };
+      const printed: unknown[] = [];
+      const print = (value: unknown) => void printed.push(value);
+      const cld = (args: string[], flags: CloudCliFlags) =>
+        serviceAccountCommands.run({
+          args,
+          flags,
+          options: { profile: "test", server: "http://cloud.test", token: "", output: "json", locale: "en" },
+          getDefault: async () => undefined,
+          setDefault: async () => undefined,
+          createApiClient: (base) =>
+            hc(new URL(base, "http://cloud.test").href, { fetch: Object.assign(answer, { preconnect: () => {} }) }),
+          fetch: (input, init) => answer(input, init),
+          readJson: async (response) => response.json(),
+          print,
+          write: async (value) => print(value),
+          error: () => {},
+          json: print,
+          jsonLine: print,
+          table: print,
+        });
+      await cld(["add", "shelves.shelf", id], { name: "Website form", level: "write" });
+      const { account, key } = CreatedSchema.parse(printed[0]);
+      expect(await listOf(path)).toMatchObject([{ id: account.id, level: "write", key: { id: key?.id } }]);
+      const [owned] = await sql<{ id: string }[]>`SELECT owned_by_id AS id FROM auth.service_accounts WHERE id = ${account.id}::uuid`;
+      expect(owned?.id).toBe(id);
+      await cld(["set", "shelves.shelf", id, account.id], { level: "read" });
+      await cld(["replace-key", "shelves.shelf", id, account.id], { yes: true });
+      const [changed] = await listOf(path);
+      expect(changed?.level).toBe("read");
+      expect(changed?.key?.id).not.toBe(key?.id);
+      await cld(["rm", "shelves.shelf", id, account.id], { yes: true });
+      expect(await listOf(path)).toEqual([]);
+    }
   });
 
   test("without grants, belonging to the object is the whole right", async () => {
@@ -1385,7 +1471,7 @@ suiteFor(
       const account = ids[0]!;
       expect((await serviceAccounts.get({ id: account }))?.access).toBe("own");
       expect(await listOf(`${SHELF_ROUTES}/${id}`)).toMatchObject([
-        { id: account, key: null, managedBy: { appId: SHELVES, for: rule(id).for } },
+        { id: account, key: null, managedBy: { appId: SHELVES, for: rule(id).for, lastRunAt: null } },
       ]);
       const path = `${SHELF_ROUTES}/${id}/${account}`;
       for (const [method, route, body] of [
@@ -1462,7 +1548,10 @@ suiteFor(
         )
         .simple();
     await sql
-      .unsafe(`REVOKE ALL ON auth.ended_resources, auth.deleted_service_accounts, auth.changeover_disabled_accounts FROM ${role}`)
+      .unsafe(
+        `REVOKE ALL ON auth.ended_resources, auth.deleted_service_accounts, auth.changeover_disabled_accounts, code.runs FROM ${role};
+        REVOKE USAGE ON SCHEMA code FROM ${role}`,
+      )
       .simple();
     const application = createSql({ max: 4, connection: { role } });
     const asApplication = async <T>(run: () => Promise<T>): Promise<T> => {
@@ -1476,8 +1565,9 @@ suiteFor(
     try {
       const id = await shelf();
       const path = `${SHELF_ROUTES}/${id}`;
-      // Creating needs nothing new, only the end of an object does.
-      const first = await asApplication(() => createWithKey(path, "admin"));
+      const first = await createWithKey(path, "admin");
+      // The list names the last run of a Code, and the end of an object is on record.
+      expect((await asApplication(() => send(managerSession, "GET", path))).status).toBe(500);
       expect(await asApplication(() => deleteShelf(id)).catch((error) => error.errno)).toBe("42501");
       expect(await signsIn(first.key.token)).toBe(true);
 
