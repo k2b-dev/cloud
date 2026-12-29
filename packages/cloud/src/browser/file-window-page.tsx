@@ -1,4 +1,4 @@
-import { type JSX, untrack } from "solid-js";
+import { createSignal, type JSX, Show, untrack } from "solid-js";
 import { readRailContext } from "../ssr/rail-context";
 import { projectRailNavigation } from "../ssr/rail-navigation";
 import { readShellData } from "../ssr/shell-data";
@@ -13,10 +13,24 @@ const barOrder = (locale: string): string[] => {
   return [...new Set([...shortcuts.flatMap((shortcut) => shortcut.appId ?? []), ...apps.map((app) => app.id)])];
 };
 
-/** The window on a Cloud page: with the order of the person's app bar and what this browser keeps for them. */
-export function FileWindowPage(props: Omit<FileWindowProps, "memory" | "order"> & { generation: string | null }): JSX.Element {
+/**
+ * The window on a Cloud page: with the order of the person's app bar and what this browser keeps for them. Once the
+ * session belongs to someone else, a new window takes the place of the open one, so nothing of the first person stays.
+ */
+export function FileWindowPage(
+  props: Omit<FileWindowProps, "memory" | "order" | "startedOver"> & { generation: string | null },
+): JSX.Element {
   const memory = untrack(() =>
     createFileWindowMemory({ userId: readShellData()?.profile?.userId, generation: props.generation }, () => props.caller()),
   );
-  return <FileWindow {...props} memory={memory} order={untrack(() => barOrder(props.caller().locale))} />;
+  const [startedOver, setStartedOver] = createSignal(false);
+  memory.onOther(() => setStartedOver(true));
+  const Window = (window: { startedOver: boolean }) => (
+    <FileWindow {...props} memory={memory} order={untrack(() => barOrder(props.caller().locale))} startedOver={window.startedOver} />
+  );
+  return (
+    <Show when={startedOver()} fallback={<Window startedOver={false} />}>
+      <Window startedOver />
+    </Show>
+  );
 }

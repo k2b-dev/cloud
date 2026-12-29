@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  AIM_MS,
   addPicks,
   choiceProblem,
-  createPlacement,
   fitPlaces,
   groupRows,
   HELD_ROWS,
@@ -30,7 +28,7 @@ const orders = <T>(values: readonly T[]): T[][] =>
   values.length < 2 ? [[...values]] : values.flatMap((value, index) => orders(values.toSpliced(index, 1)).map((rest) => [value, ...rest]));
 
 describe("places of an application", () => {
-  test("top-level folders are places, and files beside them lie behind one more", () => {
+  test("top-level folders are places, and files beside them lie behind one more in front of them", () => {
     const places = placesOf([
       { kind: "folder", id: "a", name: "A", icon: "ti ti-home" },
       file("loose"),
@@ -43,12 +41,18 @@ describe("places of an application", () => {
       ],
       files: true,
     });
-    expect(placeList("one", places).map((place) => place.steps.map((step) => step.name))).toEqual([["A"], ["B"], []]);
+    expect(placeList("one", places).map((place) => place.steps.map((step) => step.name))).toEqual([[], ["A"], ["B"]]);
   });
   test("an application without folders has its top level as its only place, also when that is empty", () => {
     expect(placeList("one", placesOf([file("a")]))).toEqual([{ appId: "one", steps: [] }]);
     expect(placeList("one", placesOf([]))).toEqual([{ appId: "one", steps: [] }]);
     expect(placeList("one", placesOf([{ kind: "folder", id: "a", name: "A" }]))).toHaveLength(1);
+  });
+  test("where a context decides about the files, their place is there and first, whatever has been answered", () => {
+    const folders = ["a", "b", "c", "d", "e"].map((id) => ({ kind: "folder" as const, id, name: id }));
+    const places = placeList("one", placesOf(folders), true);
+    expect(places).toHaveLength(6);
+    expect(places.slice(0, placesIn(places.length, HELD_ROWS))[0]).toEqual({ appId: "one", steps: [] });
   });
 });
 
@@ -115,28 +119,6 @@ describe("sidebar", () => {
     expect(placesIn(1, HELD_ROWS)).toBe(1);
     expect(placesIn(4, HELD_ROWS)).toBe(4);
     expect(placesIn(31, HELD_ROWS)).toBe(3);
-  });
-});
-
-describe("aim", () => {
-  test("only an entry that stood at its place long enough takes a press", () => {
-    let time = 0;
-    const placement = createPlacement(() => time);
-    placement.set("5", ["a", "b", "c"]);
-    expect(placement.steady("a")).toBe(false);
-    time = AIM_MS;
-    expect(placement.steady("a")).toBe(true);
-    // One entry more at the end moves no other.
-    placement.set("5", ["a", "b", "c", "d"]);
-    expect(["a", "b", "c", "d"].map(placement.steady)).toEqual([true, true, true, false]);
-    // A new entry in front moves all behind it.
-    placement.set("5", ["a", "x", "b", "c", "d"]);
-    expect(["a", "x", "b", "c", "d"].map(placement.steady)).toEqual([true, false, false, false, false]);
-    time += AIM_MS;
-    expect(placement.steady("b")).toBe(true);
-    // Another number of columns moves everything.
-    placement.set("4", ["a", "x", "b", "c", "d"]);
-    expect(placement.steady("a")).toBe(false);
   });
 });
 

@@ -712,13 +712,13 @@
 [data-port="file-window"] .fw-note button:hover {
   background: var(--k2-n100);
 }
-[data-port="file-window"] .fw-last {
+[data-port="file-window"] .fw-last > ul {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   padding: 0 var(--fw-edge) 14px;
 }
-[data-port="file-window"] .fw-last > [data-gone] {
+[data-port="file-window"] :is(.fw-last, .fw-last li)[data-gone] {
   visibility: hidden;
 }
 [data-port="file-window"] .fw-last button {
@@ -1072,6 +1072,60 @@
 [data-port="file-window"][data-narrow] .fw-place:not([data-waits]) > :first-child {
   font-size: 20px;
 }
+/* the last folders are the same list as in a wide window, drawn like the places below them */
+[data-port="file-window"][data-narrow] .fw-last {
+  padding-inline: 8px;
+}
+[data-port="file-window"][data-narrow] .fw-last > h3 {
+  display: flex;
+  align-items: flex-end;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 8px 6px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-size: 13px;
+  font-weight: 500;
+}
+[data-port="file-window"][data-narrow] .fw-last > ul {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 0 0 6px;
+}
+[data-port="file-window"][data-narrow] .fw-last button {
+  gap: 14px;
+  height: 48px;
+  padding-inline: 8px;
+  border-radius: var(--k2-r-control);
+  background: none;
+  font-size: 15px;
+}
+[data-port="file-window"][data-narrow] .fw-last button:hover {
+  background: var(--k2-n100);
+}
+[data-port="file-window"][data-narrow] .fw-last .fw-small {
+  width: 20px;
+  height: 20px;
+  background: none;
+  box-shadow: none;
+  font-size: 20px;
+}
+[data-port="file-window"][data-narrow] .fw-last .fw-words {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 10px;
+}
+[data-port="file-window"][data-narrow] .fw-last .fw-name {
+  flex: 1 1 0;
+  font-weight: 400;
+}
+[data-port="file-window"][data-narrow] .fw-last .fw-line {
+  flex: none;
+}
+[data-port="file-window"][data-narrow] .fw-last .fw-line > .k2-icon {
+  display: none;
+}
 [data-port="file-window"][data-narrow] .fw-place[aria-current] {
   background: none;
   color: inherit;
@@ -1150,10 +1204,45 @@
     height: 40px;
   }
 }
-/* a low window, such as a phone with its keyboard open: the files keep the room */
+/* a low window, such as a phone on its side, with its keyboard open or zoomed in: the ways to this device move into the
+   row of the tabs, so the files keep the room */
 @media (max-height: 460px) {
+  [data-port="file-window"][data-narrow] .fw-main {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  [data-port="file-window"][data-narrow] .fw-bar {
+    grid-area: 1 / 1;
+  }
+  [data-port="file-window"][data-narrow] .fw-scroll {
+    grid-area: 2 / 1 / 3 / 3;
+  }
   [data-port="file-window"] .fw-device {
-    display: none;
+    grid-area: 1 / 2;
+    align-items: center;
+    padding: 0 12px 0 0;
+  }
+}
+@media (max-height: 460px) and (max-width: 599px) {
+  [data-port="file-window"] .fw-device {
+    gap: 4px;
+    padding-inline-end: 8px;
+  }
+  [data-port="file-window"] .fw-device button {
+    width: 44px;
+    min-width: 0;
+    padding: 0;
+  }
+  [data-port="file-window"] .fw-device button > span {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  [data-port="file-window"] .fw-tabs {
+    gap: 14px;
   }
 }
 

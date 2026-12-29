@@ -17,7 +17,7 @@ import {
   listProviderFolder,
   readProviderFile,
 } from "./file-providers";
-import { type FileWindowMemoryStore, rememberFolder } from "./file-window-memory";
+import { type FileWindowMemory, type FileWindowMemoryStore, type RememberedApp, rememberFolder } from "./file-window-memory";
 import type { FileWindowMessages } from "./file-window-messages";
 import {
   type AppPlaces,
@@ -53,6 +53,8 @@ const SETTLE_MS = 400;
 /** A folder that answers faster replaces the shown one directly; a slower one shows placeholders meanwhile. */
 const PLACEHOLDER_MS = 300;
 const SEARCH_DELAY_MS = 200;
+/** What this browser keeps is shown only if it comes this fast; then the window goes on without it. */
+const RECALL_MS = 1_000;
 const RECENT_SHOWN = 48;
 /** Empty pages may still continue; one step follows at most this many of them. */
 const PAGES_FOLLOWED = 5;
@@ -209,34 +211,45 @@ export const createFileWindow = (props: {
     return { refs: [...refs.values()] };
   };
   /** Read once, as the first application that understands it is asked, and again after it failed. */
+  const takesContext = (source: FileProviderSource) => source.context && options.context !== undefined;
   const contextFor = (source: FileProviderSource) => {
-    if (!source.context || options.context === undefined) return undefined;
+    if (!takesContext(source)) return undefined;
     context ??= readContext().catch((cause: unknown) => {
       context = undefined;
       throw cause;
     });
     return context;
   };
-  const contextual = (appId: string) => app(appId)?.source().context === true && options.context !== undefined;
+  const contextual = (appId: string) => {
+    const source = app(appId)?.source();
+    return source !== undefined && takesContext(source);
+  };
 
-  const list = async (source: FileProviderSource, input: Parameters<typeof listProviderFolder>[1], signal: AbortSignal) =>
-    listProviderFolder(source, { ...input, context: await contextFor(source) }, props.caller(), signal);
-  /** Pages from `cursor` on until entries arrive, or up to `most` pages when all are wanted. */
+  /**
+   * Every question to an application goes through here: pages from `cursor` on until entries arrive, or up to a limit
+   * when all are wanted. `keep` says what the next window may show of the answer. It is kept only here and only when the
+   * question went out without the caller's context: an answer to a context is no picture of the application, and the
+   * next window may have another one.
+   */
   const readPages = async (
     source: FileProviderSource,
-    input: Parameters<typeof listProviderFolder>[1],
+    input: Omit<Parameters<typeof listProviderFolder>[1], "context">,
     signal: AbortSignal,
-    all = false,
+    { all = false, keep }: { all?: boolean; keep?: (entries: readonly WindowEntry[]) => Partial<RememberedApp> } = {},
   ): Promise<Omit<FileProviderPage, "writable">> => {
+    const given = await contextFor(source);
     const items: WindowEntry[] = [];
     let cursor = input.cursor;
     let incomplete = false;
     for (let page = 1; ; page++) {
-      const answer = await list(source, { ...input, cursor }, signal);
+      const answer = await listProviderFolder(source, { ...input, cursor, context: given }, props.caller(), signal);
       items.push(...answer.items);
       incomplete ||= answer.incomplete;
       const enough = all ? page >= PLACE_PAGES : items.length > 0 || page >= PAGES_FOLLOWED;
-      if (!answer.next || enough) return { items, next: answer.next, incomplete };
+      if (!answer.next || enough) {
+        if (keep && given === undefined && !signal.aborted) memory.rememberApp(source.appId, keep(items));
+        return { items, next: answer.next, incomplete };
+      }
       cursor = answer.next;
     }
   };
@@ -255,14 +268,13 @@ export const createFileWindow = (props: {
   const [apps, setApps] = createSignal<readonly App[]>([]);
   /** Once the sidebar has stood for a moment, an answer moves none of its rows: every application keeps its rows. */
   const [held, setHeld] = createSignal<ReadonlyMap<string, number>>();
-  const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set(memory.read().open));
+  const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set());
 
   const createApp = (source: FileProviderSource): App => {
-    const kept = memory.read().apps[source.appId];
     const [current, setSource] = createSignal(source);
-    const [places, setPlaces] = createSignal<AppPlaces | undefined>(kept && { folders: kept.folders, files: kept.files });
+    const [places, setPlaces] = createSignal<AppPlaces>();
     const [root, setRoot] = createSignal<Asked>("asking");
-    const [recent, setRecent] = createSignal<Item[]>(source.recent && kept ? itemsOf(source.appId, kept.recent) : []);
+    const [recent, setRecent] = createSignal<Item[]>([]);
     const [latest, setLatest] = createSignal<Asked>(source.recent ? "asking" : "ready");
     return {
       appId: source.appId,
@@ -281,16 +293,15 @@ export const createFileWindow = (props: {
   const askPlaces = async (entry: App) => {
     entry.setRoot("asking");
     try {
-      const page = await ask((signal) => readPages(entry.source(), {}, signal, true), life.signal);
+      const page = await ask((signal) => readPages(entry.source(), {}, signal, { all: true, keep: placesOf }), life.signal);
       const items = itemsOf(entry.appId, page.items);
       const places = placesOf(items.map((item) => item.entry));
       pages.set(placeKey({ appId: entry.appId, steps: [] }), { place: { appId: entry.appId, steps: [] }, items, next: page.next });
       batch(() => {
         entry.setPlaces(places);
         entry.setRoot("ready");
+        if (searching()) arrangeSearch();
       });
-      // What a caller's context left over is no picture of the application; the next window may have another context.
-      if (!contextual(entry.appId)) memory.rememberApp(entry.appId, places);
     } catch (cause) {
       if (life.signal.aborted) return;
       entry.setRoot(refused(asFailure(cause)) ? "refused" : "failed");
@@ -300,14 +311,15 @@ export const createFileWindow = (props: {
     if (!entry.source().recent) return;
     entry.setLatest("asking");
     try {
-      const page = await ask((signal) => readPages(entry.source(), { recent: true }, signal), life.signal);
-      const files = page.items.filter((item): item is WindowFile => item.kind === "file");
+      const filesOf = (entries: readonly WindowEntry[]) => entries.filter((item): item is WindowFile => item.kind === "file");
+      const keep = (entries: readonly WindowEntry[]) => ({ recent: filesOf(entries) });
+      const page = await ask((signal) => readPages(entry.source(), { recent: true }, signal, { keep }), life.signal);
+      const files = filesOf(page.items);
       batch(() => {
         entry.setRecent(itemsOf(entry.appId, files));
         entry.setLatest("ready");
         arrangeRecent();
       });
-      memory.rememberApp(entry.appId, { recent: files });
     } catch (cause) {
       if (life.signal.aborted) return;
       entry.setLatest(refused(asFailure(cause)) ? "refused" : "failed");
@@ -320,6 +332,44 @@ export const createFileWindow = (props: {
     if (entry.latest() === "failed") void askRecent(entry);
     if (searching() && searchStates().get(appId) === "failed") void searchApp(entry, query().trim());
   };
+
+  // ── What this browser keeps for the person ──
+  /** The window has what this browser keeps, or goes on without it. Until then it shows placeholders. */
+  const [remembered, setRemembered] = createSignal(false);
+  const [recalling, setRecalling] = createSignal(true);
+  const [tiles, setTiles] = createSignal(true);
+  /** Folders the person took a file from last; one that goes while it is shown keeps its place empty. */
+  const [folders, setFolders] = createSignal<readonly Place[]>([]);
+  /** What the person already decided in this window; what was kept changes none of it. */
+  const decided = { view: false, open: false };
+  let recalled: Promise<FileWindowMemory | undefined> | undefined;
+  /** Shows what is kept in the applications that have not answered; it is asked for each time, because the person may have changed. */
+  const recall = async (fresh: readonly App[]) => {
+    setRecalling(true);
+    recalled ??= Promise.race([memory.recall(), new Promise<undefined>((done) => later(() => done(undefined), RECALL_MS))]).finally(() => {
+      recalled = undefined;
+    });
+    const kept = await recalled;
+    if (life.signal.aborted) return;
+    batch(() => {
+      if (kept && !remembered()) {
+        if (!decided.view) setTiles(kept.view === "tiles");
+        if (!decided.open) setOpen(new Set(kept.open));
+        setFolders(kept.folders);
+      }
+      for (const entry of fresh) {
+        const answer = kept?.apps[entry.appId];
+        // An application that is asked with a context answers something else than what was kept without one.
+        if (!answer || takesContext(entry.source())) continue;
+        if (!entry.places()) entry.setPlaces({ folders: answer.folders, files: answer.files });
+        if (entry.latest() === "asking") entry.setRecent(itemsOf(entry.appId, answer.recent));
+      }
+      setRemembered(true);
+      setRecalling(false);
+      arrangeRecent();
+    });
+  };
+  void recall([]);
 
   const rank = new Map(props.order.map((appId, index) => [appId, index]));
   const rankOf = (entry: App) => rank.get(entry.appId) ?? rank.size;
@@ -350,10 +400,12 @@ export const createFileWindow = (props: {
       } else setApps(sorted.map(({ entry }) => entry));
       for (const entry of before) if (!listed.includes(entry)) entry.setRoot("refused");
       untrack(arrangeRecent);
+      if (fresh.length) void recall(fresh);
       for (const entry of fresh) {
         void askPlaces(entry);
         void askRecent(entry);
       }
+      if (untrack(searching)) untrack(() => searchIn(fresh));
     }),
   );
 
@@ -361,7 +413,7 @@ export const createFileWindow = (props: {
   const samePlace = keepSame<Place>();
   const placesFor = (entry: App) => {
     const places = entry.places();
-    return places && placeList(entry.appId, places).map((place) => samePlace(placeKey(place), place));
+    return places && placeList(entry.appId, places, takesContext(entry.source())).map((place) => samePlace(placeKey(place), place));
   };
   const shownApps = createMemo(() => apps().filter((entry) => held() !== undefined || entry.root() !== "refused"));
   const most = createMemo(() =>
@@ -378,8 +430,8 @@ export const createFileWindow = (props: {
   const holdRows = () => setHeld(new Map(shownApps().map((entry) => [entry.appId, freeRows(entry)])));
   const anyApp = createMemo(() => shownApps().length > 0);
   createEffect(
-    on([props.placesShown, anyApp], ([shown, any]) => {
-      if (shown && any && !untrack(held)) onCleanup(later(() => untrack(holdRows), SETTLE_MS));
+    on([props.placesShown, anyApp, recalling], ([shown, any, waits]) => {
+      if (shown && any && !waits && !untrack(held)) onCleanup(later(() => untrack(holdRows), SETTLE_MS));
     }),
   );
   // Another window size lays the places out anew.
@@ -418,7 +470,9 @@ export const createFileWindow = (props: {
       const rows = held();
       if (rows) setHeld(new Map([...rows, [appId, all ? count : groupRows(count, most())]]));
     });
-    memory.change(() => ({ open: [...open()] }));
+    decided.open = true;
+    const opened = [...open()];
+    memory.change(() => ({ open: opened }));
   };
 
   // ── Recent ──
@@ -440,7 +494,7 @@ export const createFileWindow = (props: {
     }
     setRecents(next);
     setWaiting(0);
-    if (next.length > 0 && !stopHolding)
+    if (next.length > 0 && remembered() && !stopHolding)
       stopHolding = later(() => {
         recentHeld = true;
       }, SETTLE_MS);
@@ -454,8 +508,6 @@ export const createFileWindow = (props: {
   const recentApps = () => apps().filter((entry) => entry.source().recent);
   const offersRecent = createMemo(() => recentApps().length > 0);
   const recentAsking = createMemo(() => recentApps().some((entry) => entry.latest() === "asking"));
-  /** Folders the person took a file from last; one that is gone keeps its place empty until the window closes. */
-  const [folders] = createSignal(memory.read().folders);
   const [goneFolders, setGoneFolders] = createSignal<ReadonlySet<string>>(new Set());
   const sameFolder = keepSame<{ place: Place; app: { name: string; icon: string }; gone: boolean }>();
   const lastFolders = createMemo(() =>
@@ -467,6 +519,11 @@ export const createFileWindow = (props: {
       return [sameFolder(placeKey(place), { place, app: { name, icon }, gone })];
     }),
   );
+  /** Leaves out the folders that are gone, as the list comes into view anew. */
+  const tidyFolders = () => {
+    const gone = new Set(lastFolders().flatMap((folder) => (folder.gone ? [placeKey(folder.place)] : [])));
+    if (gone.size) setFolders(folders().filter((place) => !gone.has(placeKey(place))));
+  };
   const forget = (place: Place) => {
     setGoneFolders(new Set([...goneFolders(), placeKey(place)]));
     memory.forgetFolder(place);
@@ -485,16 +542,19 @@ export const createFileWindow = (props: {
   let request: AbortController | undefined;
   onCleanup(() => request?.abort());
 
+  /** The top level shows only its files, because its folders are the places. */
+  const entriesOf = (open: Page | undefined) =>
+    (open?.items ?? []).filter((item) => fits(item) && (open?.place.steps.length !== 0 || item.entry.kind === "file"));
   const show = (next: Page, target: View, back?: string) => {
     batch(() => {
       setPage(next);
       setShown(target);
       setState("ready");
       setMore("idle");
-      setMark(back);
+      if (!searching()) setMark(back);
     });
     const place = next.place;
-    announce(t().folderAnnounced({ folder: placeName(place), count: next.items.filter(fits).length, more: next.next !== null }));
+    announce(t().folderAnnounced({ folder: placeName(place), count: entriesOf(next).length, more: next.next !== null }));
     if (next.items.length === 0 && next.next) void loadMore();
   };
   const loadPlace = async (place: Place, target: View, back?: string) => {
@@ -542,10 +602,11 @@ export const createFileWindow = (props: {
     clearSearch();
     const again = shown()?.kind !== "recent";
     batch(() => {
+      if (again) tidyFolders();
       setView({ kind: "recent" });
       setShown({ kind: "recent" });
       setState("ready");
-      setMark(undefined);
+      if (!searching()) setMark(undefined);
       if (again) sortRecent();
     });
   };
@@ -588,18 +649,26 @@ export const createFileWindow = (props: {
     }
   };
 
+  /** The window opens its first view by itself; words the person typed before the applications were known stay. */
+  let opening = false;
+  const openFirst = (way: () => void) => {
+    opening = true;
+    way();
+    opening = false;
+  };
   // The window opens with the recent files, or, when no application lists any, with the first place there is.
   createEffect(() => {
     const answer = props.providers();
     if (view() || answer.state === "loading") return;
     if (answer.state === "error" || apps().length === 0) return;
-    if (offersRecent()) return untrack(openRecent);
+    if (offersRecent()) return untrack(() => openFirst(openRecent));
     const answered = apps().filter((entry) => entry.root() !== "asking" || entry.places());
     const first = answered.find((entry) => entry.root() !== "refused" && entry.root() !== "failed");
     const start = () => {
       if (view()) return;
       const places = first && placesFor(first);
-      if (places?.[0]) return openPlace(places[0]);
+      const [place] = places ?? [];
+      if (place) return openFirst(() => openPlace(place));
       // No application answers: the first one says so, with the way to ask it again.
       const target: View = { kind: "folder", place: { appId: apps()[0]!.appId, steps: [] } };
       batch(() => {
@@ -613,7 +682,7 @@ export const createFileWindow = (props: {
     else if (first) onCleanup(later(start, SETTLE_MS));
   });
   // Once the first tiles stand, nothing is left to wait for: an application that never answers shows no placeholders.
-  const recentLoading = createMemo(() => recents().length === 0 && recentAsking());
+  const recentLoading = createMemo(() => !remembered() || (recents().length === 0 && recentAsking()));
 
   const placeName = (place: Place) => place.steps.at(-1)?.name ?? t().allFiles;
   const stepInto = (item: Item, from?: Place): Place => ({
@@ -629,7 +698,7 @@ export const createFileWindow = (props: {
   const words = createMemo(() => searchWords(query()));
   const searching = () => words().length > 0;
   const [answers, setAnswers] = createSignal<ReadonlyMap<string, Answer>>(new Map());
-  const [searchStates, setSearchStates] = createSignal<ReadonlyMap<string, "asking" | "failed">>(new Map());
+  const [searchStates, setSearchStates] = createSignal<ReadonlyMap<string, "asking" | "failed" | "refused">>(new Map());
   const [blocks, setBlocks] = createSignal<readonly Block[]>([]);
   const [openBlocks, setOpenBlocks] = createSignal<ReadonlySet<string>>(new Set());
   /** The person moved the mark; until then it stands on the first hit. */
@@ -637,6 +706,8 @@ export const createFileWindow = (props: {
   let search: AbortController | undefined;
   let stopSearchDelay: (() => void) | undefined;
   let searchHeld = false;
+  /** The words went out to the applications; until then the person may still be typing. */
+  let searchSent = false;
   let stopSearchHolding: (() => void) | undefined;
   onCleanup(() => search?.abort());
 
@@ -730,13 +801,14 @@ export const createFileWindow = (props: {
       });
     } catch (cause) {
       if (pending.signal.aborted) return;
-      // A folder that is gone is simply not searched; the application itself is not silent then.
-      const gone = refused(asFailure(cause));
-      const states = new Map(searchStates());
-      if (gone) states.delete(entry.appId);
-      else states.set(entry.appId, "failed");
-      setSearchStates(states);
+      setSearchStates(new Map([...searchStates(), [entry.appId, refused(asFailure(cause)) ? "refused" : "failed"]]));
     }
+  };
+  /** Asks applications for the words, also one that came after they were typed. */
+  const searchIn = (entries: readonly App[]) => {
+    const able = entries.filter((entry) => entry.root() !== "refused");
+    setSearchStates(new Map([...searchStates(), ...able.map((entry) => [entry.appId, "asking"] as const)]));
+    if (searchSent) for (const entry of able) void searchApp(entry, query().trim());
   };
   const setQuery = (value: string) => {
     search?.abort();
@@ -744,6 +816,7 @@ export const createFileWindow = (props: {
     stopSearchHolding?.();
     stopSearchHolding = undefined;
     searchHeld = false;
+    searchSent = false;
     batch(() => {
       setNotice(undefined);
       setQueryText(value);
@@ -756,18 +829,18 @@ export const createFileWindow = (props: {
         setMark(undefined);
         return;
       }
-      setSearchStates(new Map(apps().flatMap((entry) => (entry.root() === "refused" ? [] : [[entry.appId, "asking"] as const]))));
+      searchIn(apps());
       arrangeSearch();
     });
     if (!searching()) return;
     search = new AbortController();
-    const wanted = value.trim();
     stopSearchDelay = later(() => {
-      for (const entry of apps()) if (entry.root() !== "refused") void searchApp(entry, wanted);
+      searchSent = true;
+      searchIn(apps());
     }, SEARCH_DELAY_MS);
   };
   const clearSearch = () => {
-    if (query()) setQuery("");
+    if (query() && !opening) setQuery("");
   };
   /** What the search could not do, one sentence each. */
   const searchNotes = createMemo(() => {
@@ -776,23 +849,29 @@ export const createFileWindow = (props: {
       const name = entry.source().name;
       const answer = answers().get(entry.appId);
       if (searchStates().get(entry.appId) === "failed") return [{ text: t().searchSilent({ app: name }), retry: entry.appId }];
+      if (searchStates().get(entry.appId) === "refused") return [{ text: t().searchRefused({ app: name }) }];
       if (!answer) return [];
       if (answer.only) return [{ text: t().searchesOnly({ app: name, folder: placeName(answer.only) }) }];
       return answer.incomplete ? [{ text: t().searchSkipped({ app: name }) }] : [];
     });
   });
+  /** The further page of an application's answer; the one of earlier words continues nothing. */
+  const nextOf = (appId: string | undefined) => {
+    const answer = appId === undefined ? undefined : answers().get(appId);
+    return answer?.query === query().trim() ? (answer.next ?? undefined) : undefined;
+  };
   const searchAsking = createMemo(() => [...searchStates().values()].includes("asking"));
   const hits = createMemo(() => blocks().reduce((sum, block) => sum + block.items.length, 0));
-  const moreHits = createMemo(() => [...answers().values()].some((answer) => answer.next !== null));
+  const moreHits = createMemo(() => [...answers().keys()].some((appId) => nextOf(appId) !== undefined));
   /** "Show all" of a group: the rest of what is known, then page by page what the application still has. */
   const openBlock = (key: string) => {
     const block = blocks().find((entry) => entry.key === key);
     if (!block) return;
-    const answer = block.appId ? answers().get(block.appId) : undefined;
+    const next = nextOf(block.appId);
     const entry = block.appId ? app(block.appId) : undefined;
-    if (openBlocks().has(key) && answer?.next && entry && searchStates().get(entry.appId) !== "asking") {
+    if (openBlocks().has(key) && next && entry && searchStates().get(entry.appId) !== "asking") {
       const known = new Set(blocks().flatMap((other) => other.items.map((item) => item.key)));
-      void searchApp(entry, query().trim(), answer.next).then(() => {
+      void searchApp(entry, query().trim(), next).then(() => {
         // The person asked for more in this group, so its new hits stay in it.
         const late = (answers().get(entry.appId)?.items ?? []).filter((item) => !known.has(item.key) && fits(item));
         setBlocks(
@@ -808,8 +887,7 @@ export const createFileWindow = (props: {
   };
   const moreLabel = (key: string) => {
     const block = blocks().find((entry) => entry.key === key);
-    const next = block?.appId ? answers().get(block.appId)?.next : undefined;
-    return next || !block ? t().showMore : t().showAll({ count: block.items.length });
+    return nextOf(block?.appId) || !block ? t().showMore : t().showAll({ count: block.items.length });
   };
 
   // ── What the main area shows ──
@@ -819,7 +897,7 @@ export const createFileWindow = (props: {
     if (searching())
       return blocks().map((block) => {
         const all = openBlocks().has(block.key);
-        const next = block.appId !== undefined && Boolean(answers().get(block.appId)?.next);
+        const next = nextOf(block.appId) !== undefined;
         const short = !all && block.items.length > HITS_SHOWN + 1;
         const items = short ? block.items.slice(0, HITS_SHOWN) : block.items;
         const from = (item: Item) => (block.places.has(item.key) ? undefined : block.from);
@@ -834,8 +912,8 @@ export const createFileWindow = (props: {
       });
     const current = shown();
     if (current?.kind === "folder") {
-      const items = page()?.place === current.place ? (page()?.items ?? []) : [];
-      return [{ key: "folder", rows: items.filter(fits).map((item) => rowOf(item, current.place)) }];
+      const items = page()?.place === current.place ? entriesOf(page()) : [];
+      return [{ key: "folder", rows: items.map((item) => rowOf(item, current.place)) }];
     }
     return [{ key: "recent", rows: recents().map((item) => rowOf(item)) }];
   });
@@ -912,7 +990,8 @@ export const createFileWindow = (props: {
   });
   const setOne = (key: string, next: Progress) => setProgress(new Map([...progress(), [key, next]]));
   const finish = (files: readonly Pick[], ready: ReadonlyMap<string, File>) => {
-    const from = files.flatMap((pick) => (pick.from ? [pick.from] : []));
+    // The matching files of a context are no folder to come back to.
+    const from = files.flatMap(({ from }) => (from && (from.steps.length > 0 || !contextual(from.appId)) ? [from] : []));
     if (from.length) memory.change(({ folders: before }) => ({ folders: from.reduce(rememberFolder, before) }));
     props.close(files.map((pick) => pick.file ?? ready.get(pick.key)!));
   };
@@ -1060,7 +1139,15 @@ export const createFileWindow = (props: {
     recentSilent: () => recentApps().filter((entry) => entry.latest() === "failed"),
     waiting,
     showNewer: sortRecent,
+    remembered,
+    tiles,
+    setTiles: (next: boolean) => {
+      decided.view = true;
+      setTiles(next);
+      memory.change(() => ({ view: next ? "tiles" : "list" }));
+    },
     lastFolders,
+    tidyFolders,
     view,
     shown,
     state,

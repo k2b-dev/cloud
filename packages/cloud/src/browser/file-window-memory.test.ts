@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createFileWindowMemory, rememberFolder } from "./file-window-memory";
+import { createFileWindowMemory, type FileWindowMemory, rememberFolder } from "./file-window-memory";
 import type { Place, WindowFile } from "./file-window-model";
 import { endUserStorage, signOutGeneration } from "./user-storage";
 
@@ -27,13 +27,25 @@ afterEach(() => {
   Object.defineProperty(globalThis, "sessionStorage", { value: before.session, configurable: true });
 });
 
-/** The server says which person the session belongs to. */
-const signedIn = (id: string) => () => ({ locale: "en", fetch: (async () => Response.json({ id })) as unknown as typeof fetch });
+/** The server's answers to whose session it is, one after the other; the last one stays. */
+const sessions = (...answers: (string | null | number | Promise<string>)[]) => {
+  const asked: string[] = [];
+  const fetch = async (url: string | URL | Request) => {
+    asked.push(String(url));
+    const next = answers.length > 1 ? answers.shift() : answers[0];
+    const id = await next;
+    if (typeof id === "number") return Response.json({}, { status: id });
+    return id === null || id === undefined ? Response.json({}, { status: 401 }) : Response.json({ id });
+  };
+  return { asked, caller: () => ({ locale: "en", fetch }) };
+};
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const place = (id: string): Place => ({ appId: "drive", steps: [{ id, name: id }] });
 const file = (id: string, extra: Partial<WindowFile> = {}): WindowFile => ({ kind: "file", id, name: `${id}.txt`, size: 1, ...extra });
-const open = (userId: string | undefined, session = userId ?? "") =>
-  createFileWindowMemory({ userId, generation: signOutGeneration() }, signedIn(session));
+const open = (userId: string | undefined, session = sessions(userId ?? null)) =>
+  createFileWindowMemory({ userId, generation: signOutGeneration() }, session.caller);
+const nothing: FileWindowMemory = { view: "tiles", open: [], folders: [], apps: {} };
+const stored = () => localStorage.getItem("cloud:user:ada:file-window");
 
 describe("what the window remembers", () => {
   test("view, open groups, folders and the last answers come back for the same person", async () => {
@@ -42,7 +54,7 @@ describe("what the window remembers", () => {
     first.rememberApp("drive", { folders: [{ id: "plans", name: "Plans" }], files: true });
     first.rememberApp("drive", { recent: [file("a", { detail: "From Ben", thumbnailHref: "/api/drive/a.png" })] });
     await settle();
-    expect(open("ada").read()).toEqual({
+    expect(await open("ada").recall()).toEqual({
       view: "list",
       open: ["drive"],
       folders: [place("plans")],
@@ -56,38 +68,13 @@ describe("what the window remembers", () => {
     });
   });
 
-  test("another person, a visitor and the same person after a sign-out start with nothing", async () => {
-    open("ada").change(() => ({ view: "list" }));
+  test("two windows of one person keep what each of them adds", async () => {
+    const [one, two] = [open("ada"), open("ada")];
+    await Promise.all([one.recall(), two.recall()]);
+    one.rememberApp("drive", { recent: [file("a")] });
+    two.rememberApp("letters", { recent: [file("b")] });
     await settle();
-    expect(open("ben").read().view).toBe("tiles");
-    expect(open(undefined).read().view).toBe("tiles");
-    endUserStorage("ada");
-    expect(open("ada").read().view).toBe("tiles");
-    expect(
-      Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!).filter((key) => key.includes("file-window")),
-    ).toEqual([]);
-  });
-
-  test("a page that stayed open over a sign-out neither reads nor writes", async () => {
-    const generation = signOutGeneration();
-    const window = open("ada");
-    window.change(() => ({ view: "list" }));
-    await settle();
-    endUserStorage("ada");
-    // An answer that arrives in the window that was open meanwhile.
-    window.rememberApp("drive", { recent: [file("late")] });
-    // A new window on the page that was made before the sign-out.
-    const stale = createFileWindowMemory({ userId: "ada", generation }, signedIn("ada"));
-    stale.change(() => ({ view: "list" }));
-    await settle();
-    expect(open("ada").read()).toEqual({ view: "tiles", open: [], folders: [], apps: {} });
-  });
-
-  test("a page of one person keeps nothing once the session belongs to another", async () => {
-    const window = open("ada", "ben");
-    window.rememberApp("drive", { recent: [file("of-ben")] });
-    await settle();
-    expect(open("ada").read().apps).toEqual({});
+    expect(Object.keys((await open("ada").recall()).apps)).toEqual(["drive", "letters"]);
   });
 
   test("three folders, the last one first, each once; a gone one is forgotten", async () => {
@@ -97,17 +84,131 @@ describe("what the window remembers", () => {
     const window = open("ada");
     window.change(() => ({ folders }));
     window.forgetFolder(place("a"));
-    expect(window.read().folders.map((folder) => folder.steps[0]!.id)).toEqual(["d", "c"]);
+    await settle();
+    expect((await window.recall()).folders.map((folder) => folder.steps[0]!.id)).toEqual(["d", "c"]);
   });
 
   test("broken entries and a picture of another application are left out", async () => {
     localStorage.setItem("cloud:user:ada:file-window", "{not json");
-    expect(open("ada").read().view).toBe("tiles");
+    expect((await open("ada").recall()).view).toBe("tiles");
     localStorage.setItem("cloud:user:ada:file-window", JSON.stringify({ view: "wall" }));
-    expect(open("ada").read().view).toBe("tiles");
+    expect((await open("ada").recall()).view).toBe("tiles");
     const window = open("ada");
     window.rememberApp("drive", { recent: [file("a", { thumbnailHref: "https://example.com/x.png", icon: "evil" })] });
     await settle();
-    expect(open("ada").read().apps.drive!.recent).toEqual([file("a")]);
+    expect((await open("ada").recall()).apps.drive!.recent).toEqual([file("a")]);
+  });
+});
+
+describe("whose data it is", () => {
+  /** Ada's window has kept something, and tells when it has to forget. */
+  const kept = async (...then: Parameters<typeof sessions>) => {
+    const session = sessions("ada", "ada", ...then);
+    const window = open("ada", session);
+    let forgotten = 0;
+    window.onOther(() => forgotten++);
+    await window.recall();
+    window.rememberApp("drive", { recent: [file("of-ada")] });
+    await settle();
+    expect(stored()).toContain("of-ada");
+    return { window, session, forgotten: () => forgotten };
+  };
+
+  test("another person, a visitor and the same person after a sign-out start with nothing", async () => {
+    open("ada").change(() => ({ view: "list" }));
+    await settle();
+    expect((await open("ben").recall()).view).toBe("tiles");
+    expect((await open(undefined).recall()).view).toBe("tiles");
+    endUserStorage("ada");
+    expect((await open("ada").recall()).view).toBe("tiles");
+    expect(
+      Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!).filter((key) => key.includes("file-window")),
+    ).toEqual([]);
+  });
+
+  test("before the first answer: nothing that is kept is shown, and nothing is written", async () => {
+    await kept();
+    const before = stored();
+    const window = open("ada", sessions("ben"));
+    window.rememberApp("drive", { recent: [file("of-ben")] });
+    expect(await window.recall()).toEqual(nothing);
+    await settle();
+    expect(stored()).toBe(before);
+  });
+
+  test("between two answers: the second person's answer is not kept, and the window forgets the first one's", async () => {
+    const { window, session, forgotten } = await kept("ben");
+    const before = stored();
+    window.rememberApp("letters", { recent: [file("of-ben")] });
+    await settle();
+    expect(stored()).toBe(before);
+    expect(forgotten()).toBe(1);
+    // Nothing more, also when the first person comes back meanwhile, and the server is not asked again.
+    const asked = session.asked.length;
+    window.rememberApp("letters", { recent: [file("later")] });
+    expect(await window.recall()).toEqual(nothing);
+    await settle();
+    expect(session.asked.length).toBe(asked);
+    expect(stored()).toBe(before);
+    expect(forgotten()).toBe(1);
+  });
+
+  test("during a write: an answer that comes while the server is asked waits for a question of its own", async () => {
+    const asking = Promise.withResolvers<string>();
+    const { window, forgotten } = await kept(asking.promise, "ben");
+    window.rememberApp("letters", { recent: [file("still-ada")] });
+    window.rememberApp("boards", { recent: [file("of-ben")] });
+    await settle();
+    // The session changes now; the running question is still answered for the first person.
+    window.rememberApp("rooms", { recent: [file("of-ben-too")] });
+    asking.resolve("ada");
+    await settle();
+    expect(stored()).toContain("still-ada");
+    expect(stored()).not.toContain("of-ben");
+    expect(forgotten()).toBe(1);
+  });
+
+  test("before what is kept is shown once more, such as after Try again", async () => {
+    const { window, forgotten } = await kept("ada", "ben");
+    expect((await window.recall()).apps.drive!.recent).toEqual([file("of-ada")]);
+    expect(await window.recall()).toEqual(nothing);
+    expect(forgotten()).toBe(1);
+  });
+
+  test("in a second tab: a sign-out ends the window without a question, also one that is running", async () => {
+    const { window, session, forgotten } = await kept();
+    endUserStorage("ada");
+    const asked = session.asked.length;
+    window.rememberApp("drive", { recent: [file("late")] });
+    await settle();
+    expect(session.asked.length).toBe(asked);
+    expect(stored()).toBeNull();
+    expect(forgotten()).toBe(1);
+    const asking = Promise.withResolvers<string>();
+    const running = open("ada", sessions(asking.promise));
+    running.change(() => ({ view: "list" }));
+    endUserStorage("ada");
+    asking.resolve("ada");
+    await settle();
+    expect(stored()).toBeNull();
+    // A new window on the page that was made before the sign-out.
+    const stale = createFileWindowMemory({ userId: "ada", generation: "before" }, sessions("ada").caller);
+    stale.change(() => ({ view: "list" }));
+    await settle();
+    expect(stored()).toBeNull();
+  });
+
+  test("nobody signed in counts as someone else; without an answer nothing is written and nothing forgotten", async () => {
+    const gone = await kept(null);
+    gone.window.change(() => ({ view: "list" }));
+    await settle();
+    expect(gone.forgotten()).toBe(1);
+    const silent = await kept(503, "ada");
+    silent.window.change(() => ({ view: "list" }));
+    await settle();
+    expect(silent.forgotten()).toBe(0);
+    const later = await silent.window.recall();
+    expect(later.view).toBe("tiles");
+    expect(later.apps.drive!.recent).toEqual([file("of-ada")]);
   });
 });

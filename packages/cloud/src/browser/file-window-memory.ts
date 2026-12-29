@@ -77,56 +77,91 @@ const epochOf = (userId: string) => {
   }
 };
 
-/** Whether the session still belongs to the person the page was made for. */
-const sessionBelongsTo = async (userId: string, caller: FileProviderCaller): Promise<boolean> => {
+/** Longer than this nobody waits for the answer whose session it is; it then counts as unknown. */
+const SESSION_LIMIT_MS = 10_000;
+
+/** Whose session it is now: still of the person the page was made for, of someone else or nobody, or not to be found out. */
+const sessionOf = async (userId: string, caller: FileProviderCaller): Promise<"same" | "other" | "unknown"> => {
   try {
     const url = `${(caller.baseUrl ?? "/api").replace(/\/$/, "")}/me`;
-    const response = await (caller.fetch ?? fetch)(url, { headers: { accept: "application/json" } });
-    if (!response.ok) return false;
+    const init = { headers: { accept: "application/json" }, signal: AbortSignal.timeout(SESSION_LIMIT_MS) };
+    const response = await (caller.fetch ?? fetch)(url, init);
+    if (response.status === 401 || response.status === 403) return "other";
+    if (!response.ok) return "unknown";
     const body: unknown = await response.json();
-    return typeof body === "object" && body !== null && "id" in body && body.id === userId;
+    return typeof body === "object" && body !== null && "id" in body && body.id === userId ? "same" : "other";
   } catch {
-    return false;
+    return "unknown";
   }
 };
 
+type Update = (memory: FileWindowMemory) => Partial<FileWindowMemory>;
+
 /**
  * What the window keeps for the person in this browser, among the entries that `endUserStorage` removes as they sign
- * out. A page that stayed open over a sign-out reads and writes nothing. Another person can sign in without a sign-out,
- * after a session ended, so the first change waits until the server names the same person; nothing of one person is
- * ever kept for another.
+ * out. Nothing of one person is ever kept for or shown to another, who can sign in without a sign-out, after a session
+ * ended, also in another tab. So every reading and every writing goes through one question here: does the session still
+ * belong to the person of this page? What is written is fixed before the question, because an answer that arrives after
+ * it may be someone else's. Without a clear yes nothing is read or written. Once it is someone else, this window reads and
+ * writes nothing more, and `onOther` hears of it.
  */
 export const createFileWindowMemory = (person: Person, caller: () => FileProviderCaller) => {
   const { userId } = person;
   const key = userId ? `${userStoragePrefix(userId)}file-window` : undefined;
   const epoch = userId ? epochOf(userId) : null;
-  const current = () => userId !== undefined && signOutGeneration() === person.generation && epochOf(userId) === epoch;
-  let memory = nothing();
-  if (key && current())
+  const signedOut = () => signOutGeneration() !== person.generation || (userId !== undefined && epochOf(userId) !== epoch);
+  let ended = key === undefined;
+  let tell: (() => void) | undefined;
+  let updates: Update[] = [];
+  const samePerson = async (): Promise<boolean> => {
+    if (ended || !userId) return false;
+    const session = signedOut() ? "other" : await sessionOf(userId, caller());
+    if (ended) return false;
+    const now = signedOut() ? "other" : session;
+    if (now === "same") return true;
+    if (now === "unknown") return false;
+    ended = true;
+    updates = [];
+    if (now === "other") tell?.();
+    return false;
+  };
+  const kept = (): FileWindowMemory => {
     try {
-      memory = parse(localStorage.getItem(key));
+      return key ? parse(localStorage.getItem(key)) : nothing();
     } catch {
       // A browser that keeps nothing starts as if the window opened for the first time.
-    }
-  let same: Promise<boolean> | undefined;
-  const store = async () => {
-    if (!key || !userId || !current()) return;
-    same ??= sessionBelongsTo(userId, caller());
-    if (!(await same) || !current()) return;
-    try {
-      localStorage.setItem(key, JSON.stringify(memory));
-    } catch {
-      // Storage may be full or switched off; the window works without it.
+      return nothing();
     }
   };
+  let writing = false;
+  const write = async () => {
+    if (writing) return;
+    writing = true;
+    while (updates.length > 0) {
+      const ready = updates;
+      updates = [];
+      if (!(await samePerson()) || !key) continue;
+      const next = ready.reduce((memory, update) => ({ ...memory, ...update(memory) }), kept());
+      try {
+        localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        // Storage may be full or switched off; the window works without it.
+      }
+    }
+    writing = false;
+  };
+  const change = (update: Update) => {
+    if (ended) return;
+    updates.push(update);
+    void write();
+  };
   return {
-    read: () => memory,
-    change(update: (memory: FileWindowMemory) => Partial<FileWindowMemory>) {
-      memory = { ...memory, ...update(memory) };
-      void store();
-    },
-    rememberApp(appId: string, answer: Partial<RememberedApp>) {
-      this.change(({ apps }) => {
+    /** What is kept, asked for anew each time it is about to be shown. */
+    recall: async (): Promise<FileWindowMemory> => ((await samePerson()) ? kept() : nothing()),
+    /** Changes what is kept. The update may hold only values, because it runs later. */
+    change,
+    rememberApp: (appId: string, answer: Partial<RememberedApp>) =>
+      change(({ apps }) => {
         const before = apps[appId] ?? { folders: [], files: false, recent: [] };
         const app = { ...before, ...answer };
         return {
@@ -135,11 +170,13 @@ export const createFileWindowMemory = (person: Person, caller: () => FileProvide
             [appId]: { ...app, folders: app.folders.slice(0, REMEMBERED_PLACES), recent: app.recent.slice(0, REMEMBERED_FILES) },
           },
         };
-      });
-    },
+      }),
     /** A folder that is gone, or that the person may no longer open, is forgotten without a word. */
-    forgetFolder(place: Place) {
-      this.change(({ folders }) => ({ folders: folders.filter((folder) => placeKey(folder) !== placeKey(place)) }));
+    forgetFolder: (place: Place) =>
+      change(({ folders }) => ({ folders: folders.filter((folder) => placeKey(folder) !== placeKey(place)) })),
+    /** Runs once, when the session turns out to belong to someone else: the window forgets what it holds. */
+    onOther: (forget: () => void) => {
+      tell = forget;
     },
   };
 };

@@ -26,10 +26,14 @@ export const placesOf = (entries: readonly WindowEntry[]): AppPlaces => ({
   files: entries.some((entry) => entry.kind === "file"),
 });
 
-/** The places in their order. Files of the top level lie behind one more, which also stands for an application without any. */
-export const placeList = (appId: string, places: AppPlaces): Place[] => [
+/**
+ * The places in their order. Files of the top level lie behind one more, which stands first and so is never behind
+ * "Show all". It also stands for an application without folders, and always where the caller's `context` decides which
+ * files lie there, because these are the ones the person came for.
+ */
+export const placeList = (appId: string, places: AppPlaces, matching = false): Place[] => [
+  ...(matching || places.files || places.folders.length === 0 ? [{ appId, steps: [] }] : []),
   ...places.folders.map((step) => ({ appId, steps: [step] })),
-  ...(places.files || places.folders.length === 0 ? [{ appId, steps: [] }] : []),
 ];
 
 // ── Recent files ──
@@ -91,35 +95,6 @@ export const fitPlaces = (counts: readonly (number | undefined)[], size: { row: 
 
 /** How many of `count` places stand in `rows` rows; the last row says "Show all" when not every one fits. */
 export const placesIn = (count: number, rows: number) => (count <= rows ? count : Math.max(0, rows - 1));
-
-// ── Aim ──
-
-/** A press counts only for something that stood at its place at least this long, so it cannot be meant for what was there. */
-export const AIM_MS = 300;
-
-/**
- * Remembers since when each entry stands at its place. `frame` names what moves all of them, such as the number of
- * columns; `keys` are the entries in their order. Entries that keep their place keep their time.
- */
-export const createPlacement = (now: () => number) => {
-  let frame = "";
-  let places = new Map<string, { at: number; since: number }>();
-  return {
-    set(nextFrame: string, keys: readonly string[]) {
-      const moved = nextFrame !== frame;
-      frame = nextFrame;
-      const time = now();
-      places = new Map(
-        keys.map((key, at) => {
-          const before = moved ? undefined : places.get(key);
-          return [key, before?.at === at ? before : { at, since: time }];
-        }),
-      );
-    },
-    /** Whether the entry stood at its place long enough for a person to aim at it. */
-    steady: (key: string) => now() - (places.get(key)?.since ?? Number.NEGATIVE_INFINITY) >= AIM_MS,
-  };
-};
 
 // ── Selection ──
 

@@ -36,9 +36,11 @@ import {
 } from "solid-js";
 import type { ChooseFilesOptions, FileProviderList } from "./choose-files-options";
 import { type FileProviderCaller, providerIcon } from "./file-providers";
+import { AIM_MS, guardAim } from "./file-window-aim";
+import { keepFocus } from "./file-window-focus";
 import type { FileWindowMemoryStore } from "./file-window-memory";
 import { fileWindowMessages } from "./file-window-messages";
-import { createPlacement, type Item, type Pick, type Place, placeKey, type WindowEntry } from "./file-window-model";
+import { type Item, type Pick, type Place, placeKey, type WindowEntry } from "./file-window-model";
 import { devicePreviewItem, previewItem } from "./file-window-preview";
 import { createFileWindow, type FileWindowState, type Row } from "./file-window-state";
 
@@ -116,6 +118,8 @@ export type FileWindowProps = {
   caller: () => FileProviderCaller;
   memory: FileWindowMemoryStore;
   order: readonly string[];
+  /** This window took the place of one whose person is no longer signed in. */
+  startedOver: boolean;
   /** The window is there and may take the focus. */
   ready?: (target: HTMLElement | null) => void;
   close: (files: File[]) => void;
@@ -142,6 +146,12 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
   const [sideHeight, setSideHeight] = createSignal(520);
   const [scrolled, setScrolled] = createSignal(0);
   const [placesTab, setPlacesTab] = createSignal(false);
+  /** Everything that closes the window goes through here, so nothing moves the focus while it closes. */
+  let closed = false;
+  const close = (files: File[]) => {
+    closed = true;
+    props.close(files);
+  };
 
   const state: FileWindowState = createFileWindow({
     options: props.options,
@@ -154,16 +164,17 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     placesShown: () => !narrow() || placesTab(),
     t,
     locale,
-    close: (files) => props.close(files),
+    close,
   });
-  const [tiles, setTiles] = createSignal(props.memory.read().view === "tiles");
-  const setLayout = (next: boolean) => {
-    setTiles(next);
-    props.memory.change(() => ({ view: next ? "tiles" : "list" }));
-  };
+  const { tiles } = state;
   // Hits stand in rows, which leave room for where each one lies; pictures are told apart by the picture.
   const asTiles = () => tiles() && !(state.searching() && !state.pictures);
   const showsPlaces = () => narrow() && placesTab() && !state.searching();
+  const openPlacesTab = () => {
+    if (!placesTab()) state.tidyFolders();
+    setPlacesTab(true);
+  };
+  const showsFolders = () => !narrow() && !state.searching() && state.shown()?.kind === "recent" && state.lastFolders().length > 0;
   const columns = () => {
     if (!asTiles()) return 1;
     const edge = narrow() ? 8 : 14;
@@ -187,50 +198,26 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     observer.observe(scroller);
     onCleanup(() => observer.disconnect());
     // On a phone the first look is at the files; its keyboard opens once the person taps the field.
-    props.ready?.(phone() ? scroller : (field ?? null));
+    const first = home();
+    if (props.startedOver) first?.focus({ preventScroll: true });
+    else props.ready?.(first ?? null);
+    keepFocus(root, { home, free: () => !closed && !large(), pressed: () => !phone() });
+    look = guardAim(root, () => large() !== undefined);
   });
-  const refocus = () => {
-    if (!phone()) field?.focus({ preventScroll: true });
-  };
-
-  // ── Aim: a press counts for what stood there when the person aimed ──
-  const mainPlaces = createPlacement(() => performance.now());
-  const sidePlaces = createPlacement(() => performance.now());
-  const showsFolders = () => !narrow() && !state.searching() && state.shown()?.kind === "recent" && state.lastFolders().length > 0;
-  createEffect(() => {
-    const keys = state
-      .sections()
-      .flatMap((section) => [...(section.title ? [`title ${section.key}`] : []), ...section.rows.map((row) => row.key)]);
-    mainPlaces.set(`${asTiles()} ${columns()} ${showsFolders()} ${state.state()}`, [
-      ...(showsFolders() ? state.lastFolders().map((folder) => `last ${placeKey(folder.place)}`) : []),
-      ...keys,
-    ]);
-  });
-  createEffect(() => {
-    sidePlaces.set(
-      `${showsPlaces()}`,
-      state
-        .groups()
-        .flatMap((group) => [
-          `head ${group.appId}`,
-          ...Array.from({ length: group.rows }, (_, at) =>
-            group.places?.[at] ? `place ${placeKey(group.places[at])}` : `rest ${group.appId} ${at}`,
-          ),
-        ]),
-    );
-  });
-  let pressed: { key: string; steady: boolean } | undefined;
-  let last: string | undefined;
-  /** Whether a click means the entry it hit: it stood there long enough, and a second click hit the same one. */
-  const meant = (event: MouseEvent, key: string) => {
-    if (event.detail === 0) return true;
-    const same = event.detail < 2 || last === key;
-    last = key;
-    return same && pressed?.key === key && pressed.steady;
-  };
+  const home = () => (phone() ? scroller : field);
+  /** Reads anew where everything stands, after the window itself scrolled or covered it. */
+  let look = () => {};
+  if (props.startedOver) state.say({ text: t().startedOver });
 
   // ── Marks and keys: the focus stays in the search field, the arrows move the mark ──
   const indexOf = createMemo(() => new Map(state.rows().map((row, index) => [row.key, index])));
+  /** Since when the mark stands where it is. */
+  let markedAt = 0;
+  createEffect(
+    on(state.mark, () => {
+      markedAt = performance.now();
+    }),
+  );
   const markIndex = () => {
     const key = state.mark();
     return key === undefined || showsPlaces() ? -1 : (indexOf().get(key) ?? -1);
@@ -241,6 +228,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     const element = document.getElementById(optionId(index));
     if (element) element.scrollIntoView({ block: "nearest" });
     else scroller.scrollTop = (grid?.offsetTop ?? 0) + Math.floor(index / columns()) * rowHeight() - area().height / 2;
+    look();
   };
   const moveMark = (step: number) => {
     const rows = state.rows();
@@ -261,6 +249,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
   const arrive = (top = 0) => {
     queueMicrotask(() => {
       scroller.scrollTop = top;
+      look();
       setScrolled(scroller.scrollTop);
     });
   };
@@ -280,13 +269,12 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
   const up = () => {
     if (showsPlaces()) return;
     if (state.canGoUp()) go(() => state.up(), true);
-    else if (narrow() && state.view()?.kind === "folder") setPlacesTab(true);
+    else if (narrow() && state.view()?.kind === "folder") openPlacesTab();
   };
 
   let anchor: string | undefined;
   const clickRow = (row: Row, index: number, event: MouseEvent) => {
-    const before = last;
-    if (!meant(event, row.key) || state.busy()) return;
+    if (state.busy()) return;
     if (row.more !== undefined || row.item.entry.kind === "folder") return openRow(row);
     state.moveMark(row.key);
     const { item } = row;
@@ -297,7 +285,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     if (event.shiftKey && from !== undefined) return state.selectMany(state.rows().slice(Math.min(from, index), Math.max(from, index) + 1));
     anchor = row.key;
     // The first click of a double click selected the file or took it back; either way it is part of what is added.
-    if (event.detail === 2 && before === row.key && !phone()) {
+    if (event.detail === 2 && !phone()) {
       const pick = state.pickOf(item, row.from);
       return void state.add(!pick || state.chosen().has(pick.key) ? state.picks() : [...state.picks(), pick]);
     }
@@ -307,7 +295,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     const row = state.rows()[markIndex()];
     if (!row) return state.searching() ? undefined : void state.add(state.picks());
     // The first hit is marked by itself; one that has just come cannot be the one the person means.
-    if (!state.moved() && !mainPlaces.steady(row.key)) return;
+    if (!state.moved() && performance.now() - markedAt < AIM_MS) return;
     if (row.more !== undefined || row.item.entry.kind === "folder") return openRow(row);
     if (multiple && state.chosen().has(row.key)) return void state.add(state.picks());
     const why = state.reason(row.item);
@@ -398,10 +386,11 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
         }),
     ),
   );
+  createEffect(on(large, () => look(), { defer: true }));
   const closeLarge = () => {
     const seen = large()?.files[large()!.index];
     setLarge(undefined);
-    refocus();
+    if (!phone()) field?.focus({ preventScroll: true });
     const index = seen && indexOf().get(seen.key);
     if (seen && index !== undefined) {
       state.moveMark(seen.key);
@@ -608,7 +597,6 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
             aria-label={t().viewNamed({ name: data.name })}
             onClick={(event) => {
               event.stopPropagation();
-              if (!meant(event, item.key)) return;
               openLarge(item.key);
             }}
           >
@@ -704,24 +692,17 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     const open = current();
     return open?.appId === place.appId && open.steps[0]?.id === place.steps[0]?.id;
   };
-  const PlaceRow = (row: { aim: string; label: string; icon: string; current?: boolean; note?: string; onOpen: () => void }) => (
+  const PlaceRow = (row: { aim: string; label: string; icon: string; current?: boolean; onOpen: () => void }) => (
     <button
       type="button"
       class="fw-place"
       data-aim={row.aim}
       title={row.label}
       aria-current={row.current ? "page" : undefined}
-      onClick={(event) => {
-        if (!meant(event, row.aim)) return;
-        row.onOpen();
-        if (event.detail) refocus();
-      }}
+      onClick={row.onOpen}
     >
       <Icon name={row.icon} />
       <span class="fw-place-name">{row.label}</span>
-      <Show when={row.note}>
-        <small>{row.note}</small>
-      </Show>
     </button>
   );
   const Groups = () => (
@@ -732,8 +713,9 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
         const toggle = (event: MouseEvent) => {
           const shown = group().places?.length ?? 0;
           state.toggleGroup(appId);
-          if (event.detail) refocus();
-          else section.querySelectorAll<HTMLElement>(".fw-place")[Math.max(0, group().hidden === undefined ? shown : 0)]?.focus();
+          // The pressed button may go; the keyboard goes on at the place that follows.
+          if (event.detail === 0)
+            section.querySelectorAll<HTMLElement>(".fw-place")[Math.max(0, group().hidden === undefined ? shown : 0)]?.focus();
         };
         return (
           <section class="fw-app" aria-label={group().name} ref={section}>
@@ -783,12 +765,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                       </For>
                       <Show when={group().hidden}>
                         {(count) => (
-                          <button
-                            type="button"
-                            class="fw-place fw-all"
-                            data-aim={`rest ${appId} ${group().rows - 1}`}
-                            onClick={(event) => meant(event, `rest ${appId} ${group().rows - 1}`) && toggle(event)}
-                          >
+                          <button type="button" class="fw-place fw-all" data-aim={`rest ${appId} ${group().rows - 1}`} onClick={toggle}>
                             <Icon name="dots" />
                             <span class="fw-place-name">{t().showAll({ count: count() })}</span>
                           </button>
@@ -880,7 +857,6 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                         const next = place().steps[index() + 1]!;
                         const target = { appId: place().appId, steps: place().steps.slice(0, index() + 1) };
                         go(() => state.openPlace(target, `${place().appId}\u0000${next.id}`), true);
-                        refocus();
                       }}
                     >
                       {step?.name}
@@ -901,7 +877,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
           {t().recent}
         </button>
       </Show>
-      <button type="button" role="tab" aria-selected={placesTab()} onClick={() => setPlacesTab(true)}>
+      <button type="button" role="tab" aria-selected={placesTab()} onClick={openPlacesTab}>
         {t().places}
       </button>
     </div>
@@ -911,7 +887,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     on(
       () => props.providers().state === "ready" && state.apps().length > 0 && !state.offersRecent(),
       (only) => {
-        if (only && narrow()) setPlacesTab(true);
+        if (only && narrow()) openPlacesTab();
       },
     ),
   );
@@ -942,7 +918,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
           text={state.failure() === "access" ? t().noAccess({ folder: folder() }) : t().notFound({ folder: folder() })}
           inlineAction={{
             label: t().backTo({ place: state.offersRecent() ? t().recent : t().places }),
-            onClick: () => (state.offersRecent() ? go(state.openRecent) : setPlacesTab(true)),
+            onClick: () => (state.offersRecent() ? go(state.openRecent) : openPlacesTab()),
           }}
         />
       </Show>
@@ -976,37 +952,39 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
       </Show>
     );
   };
+  /** The same list at every width. One that goes while it is shown keeps its room, so nothing below it moves. */
   const LastFolders = () => (
-    <ul class="fw-last" aria-label={t().lastFolders}>
-      <For each={state.lastFolders()}>
-        {(folder) => (
-          <li data-gone={folder.gone ? "" : undefined}>
-            <button
-              type="button"
-              data-aim={`last ${placeKey(folder.place)}`}
-              title={state.placeName(folder.place)}
-              disabled={folder.gone}
-              onClick={(event) => {
-                if (!meant(event, `last ${placeKey(folder.place)}`)) return;
-                go(() => state.openPlace(folder.place));
-                refocus();
-              }}
-            >
-              <span class="fw-small" style={{ "--fw-kind": "var(--k2-subtle)" }}>
-                <Icon name={iconName(providerIcon(folder.place.steps.at(-1)?.icon, "ti ti-folder"))} />
-              </span>
-              <span class="fw-words">
-                <span class="fw-name">{state.placeName(folder.place)}</span>
-                <span class="fw-line">
-                  <Icon name={iconName(folder.app.icon)} />
-                  <span>{folder.app.name}</span>
+    <div class="fw-last" data-gone={state.lastFolders().every((folder) => folder.gone) ? "" : undefined}>
+      <Show when={narrow()}>
+        <h3>{t().lastFolders}</h3>
+      </Show>
+      <ul aria-label={t().lastFolders}>
+        <For each={state.lastFolders()}>
+          {(folder) => (
+            <li data-gone={folder.gone ? "" : undefined}>
+              <button
+                type="button"
+                data-aim={`last ${placeKey(folder.place)}`}
+                title={state.placeName(folder.place)}
+                disabled={folder.gone}
+                onClick={() => go(() => state.openPlace(folder.place))}
+              >
+                <span class="fw-small" style={{ "--fw-kind": "var(--k2-subtle)" }}>
+                  <Icon name={iconName(providerIcon(folder.place.steps.at(-1)?.icon, "ti ti-folder"))} />
                 </span>
-              </span>
-            </button>
-          </li>
-        )}
-      </For>
-    </ul>
+                <span class="fw-words">
+                  <span class="fw-name">{state.placeName(folder.place)}</span>
+                  <span class="fw-line">
+                    <Icon name={iconName(folder.app.icon)} />
+                    <span>{folder.app.name}</span>
+                  </span>
+                </span>
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+    </div>
   );
 
   // ── Foot ──
@@ -1035,7 +1013,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
         <p class="fw-hint">{[...(phone() ? [] : [t().hint({ multiple })]), ...limits()].join(" · ")}</p>
       </Show>
       <Show when={state.picks().length > 0}>
-        <ul class="fw-strip" ref={strip} aria-label={t().selected}>
+        <ul class="fw-strip" data-scrolls ref={strip} aria-label={t().selected}>
           <For each={state.picks()}>
             {(chosen) => {
               const progress = () => state.progress().get(chosen.key);
@@ -1060,7 +1038,6 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                     disabled={state.busy()}
                     onClick={() => {
                       state.setChoice(state.picks().filter((other) => other.key !== chosen.key));
-                      refocus();
                     }}
                   >
                     <Icon name="x" />
@@ -1102,15 +1079,6 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
         ref={(element) => {
           root = element;
           element.addEventListener("keydown", keys);
-          element.addEventListener(
-            "pointerdown",
-            (event) => {
-              const key = event.target instanceof Element ? event.target.closest("[data-aim]")?.getAttribute("data-aim") : undefined;
-              const places = key && /^(?:place|rest) /.test(key) ? sidePlaces : mainPlaces;
-              pressed = key ? { key, steady: places.steady(key) } : undefined;
-            },
-            true,
-          );
         }}
       >
         <SearchHead
@@ -1119,7 +1087,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
           value={state.query()}
           maxLength={200}
           onInput={(value) => state.setQuery(value)}
-          onCancel={() => props.close([])}
+          onCancel={() => close([])}
           results={{
             controls: `${id}-list`,
             expanded: state.rows().length > 0 && !showsPlaces(),
@@ -1135,10 +1103,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                 class="fw-clear"
                 aria-label={t().clearSearch}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  state.setQuery("");
-                  field?.focus({ preventScroll: true });
-                }}
+                onClick={() => state.setQuery("")}
               >
                 <Icon name="x" />
               </button>
@@ -1158,10 +1123,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                     type="button"
                     class="fw-place"
                     aria-current={!state.searching() && state.view()?.kind === "recent" ? "page" : undefined}
-                    onClick={(event) => {
-                      go(state.openRecent);
-                      if (event.detail) refocus();
-                    }}
+                    onClick={() => go(state.openRecent)}
                   >
                     <Icon name="clock" />
                     <span class="fw-place-name">{t().recent}</span>
@@ -1170,6 +1132,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
               </div>
               <div
                 class="fw-side-places"
+                data-scrolls
                 ref={(element) => {
                   side = element;
                   element.addEventListener("keydown", sideKeys);
@@ -1191,17 +1154,17 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                 <Show when={pictureTypes() && phone()}>
                   <button type="button" onClick={() => pick(photoPicker)}>
                     <Icon name="photo" />
-                    {t().photos}
+                    <span>{t().photos}</span>
                   </button>
                   <button type="button" onClick={() => pick(cameraPicker)}>
                     <Icon name="camera" />
-                    {t().camera}
+                    <span>{t().camera}</span>
                   </button>
                 </Show>
                 <Show when={!state.pictures || !phone()}>
                   <button type="button" onClick={() => pick(devicePicker)}>
                     <Icon name={phone() ? "file" : "device-laptop"} />
-                    {phone() ? t().deviceShort : t().device}
+                    <span>{phone() ? t().deviceShort : t().device}</span>
                   </button>
                 </Show>
               </div>
@@ -1239,7 +1202,6 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                   onClick={() => {
                     state.showNewer();
                     arrive();
-                    refocus();
                   }}
                 >
                   {t().newer({ count: state.waiting() })}
@@ -1250,16 +1212,14 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                   variant="ghost"
                   icon={tiles() ? "list" : "layout-grid"}
                   label={tiles() ? t().asList : t().asTiles}
-                  onClick={() => {
-                    setLayout(!tiles());
-                    refocus();
-                  }}
+                  onClick={() => state.setTiles(!tiles())}
                 />
               </Show>
             </div>
             {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: a list box or a group, which both take a name */}
             <div
               class="fw-scroll"
+              data-scrolls
               id={`${id}-list`}
               role={showsPlaces() ? "group" : "listbox"}
               aria-label={showsPlaces() ? t().places : state.searching() ? t().results : title()}
@@ -1337,25 +1297,12 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                   </For>
                 </Match>
                 <Match when={showsPlaces()}>
-                  <Show when={state.lastFolders().some((folder) => !folder.gone)}>
-                    <section class="fw-app" aria-label={t().lastFolders}>
-                      <h3>
-                        <span>{t().lastFolders}</span>
-                      </h3>
-                      <For each={state.lastFolders()}>
-                        {(folder) => (
-                          <PlaceRow
-                            aim={`last ${placeKey(folder.place)}`}
-                            label={state.placeName(folder.place)}
-                            icon={iconName(providerIcon(folder.place.steps.at(-1)?.icon, "ti ti-folder"))}
-                            note={folder.app.name}
-                            onOpen={() => go(() => state.openPlace(folder.place))}
-                          />
-                        )}
-                      </For>
-                    </section>
+                  <Show when={state.remembered()} fallback={<WaitingGroups />}>
+                    <Show when={state.lastFolders().length > 0}>
+                      <LastFolders />
+                    </Show>
+                    <Places />
                   </Show>
-                  <Places />
                 </Match>
                 <Match when={state.state() === "loading" || (state.shown()?.kind === "recent" && state.recentLoading())}>
                   <Skeleton />
@@ -1408,7 +1355,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
             </div>
             <Show when={state.notice()}>
               {(notice) => (
-                <div class="fw-notice" role="status">
+                <div class="fw-notice" role="status" data-floats>
                   <span>{notice().text}</span>
                   <For each={notice().actions ?? []}>
                     {(action) => (
@@ -1434,7 +1381,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
             </div>
             <div class="fw-acts">
               <Show when={!phone()}>
-                <Button variant="ghost" onClick={() => (state.busy() ? state.stop() : props.close([]))}>
+                <Button variant="ghost" onClick={() => (state.busy() ? state.stop() : close([]))}>
                   {t().cancel}
                 </Button>
               </Show>
