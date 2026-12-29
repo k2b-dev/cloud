@@ -70,6 +70,7 @@ const rowOf = async (page: Page, id: string) => {
 };
 /** The place of a day where something can be put down, in every picture. */
 const spotOf = async (page: Page, { step, size }: Case, key: string) => {
+  await settled(page);
   if (step === "week" && size === WIDE) return atTime(page, key, 13);
   const box = (await page.locator(`.k2-tcal-area [data-day="${key}"]`).first().boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -77,6 +78,7 @@ const spotOf = async (page: Page, { step, size }: Case, key: string) => {
 /** The days on which someone finds the event, each as often as it stands there. A phone shows the day that is chosen. */
 const daysOf = async (page: Page, { size }: Case, id = "rest"): Promise<string[]> => {
   if (size !== PHONE) {
+    // settled: it has to stand there at once, and only the day it belongs to is read, which no movement changes
     return page.evaluate(
       (id) =>
         [...document.querySelectorAll<HTMLElement>(`.k2-tcal-area [data-entry="${id}"]`)]
@@ -211,6 +213,8 @@ test("it can be moved again, taken back and refused after that, and always stand
       // On to the next day, now by the event in the picture itself.
       const grab = async () => {
         if (phone) await page.locator(`.k2-tcal-area [data-day="${NEW}"]`).click();
+        // It may still glide, and is taken where it stands afterwards.
+        await settled(page);
         const box = (await page.locator(`${phone ? ".k2-tcal-chosen" : `[data-day="${NEW}"]`} [data-entry="rest"]`).boundingBox())!;
         return { x: box.x + Math.min(40, box.width / 2), y: box.y + box.height / 2 };
       };
@@ -223,8 +227,6 @@ test("it can be moved again, taken back and refused after that, and always stand
       expect({ name, days: await daysOf(page, where) }).toEqual({ name, days: ["2027-03-12"] });
       await answer(page, 1, false);
       expect({ name, refused: await soon(() => daysOf(page, where), [NEW]) }).toEqual({ name, refused: [NEW] });
-      // It has glided back, and is taken where it stands now.
-      await settled(page);
       await next();
       await answer(page, 2);
       expect({ name, days: await daysOf(page, where) }).toEqual({ name, days: ["2027-03-12"] });

@@ -45,6 +45,7 @@ const scene = (rest: CalendarScene): CalendarScene => ({
   ...rest,
 });
 const goal = async (page: Page, { step, size }: Picture) => {
+  await settled(page);
   if (step === "week") return atTime(page, "2027-03-12", 14.3);
   if (size === WIDE) return inDay(page, "2027-03-25");
   const box = (await page.locator('.k2-tcal-area [data-day="2027-03-25"]').boundingBox())!;

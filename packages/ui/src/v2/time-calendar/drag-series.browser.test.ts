@@ -216,6 +216,7 @@ const play = async (seed: number, drops: number, { step, width, height, finger =
     const places = (): Promise<
       { day: string; box: { x: number; y: number; width: number; height: number }; from?: number; to?: number }[]
     > =>
+      // settled: a hand goes to what it sees at this moment, also while the picture still moves
       page.evaluate(() => {
         const area = document.querySelector(".k2-tcal-area")!.getBoundingClientRect();
         const columns = [...document.querySelectorAll<HTMLElement>("[data-front] > .k2-tcal-hour-day")];
@@ -252,6 +253,7 @@ const play = async (seed: number, drops: number, { step, width, height, finger =
     };
     /** Goes to the edge of the calendar, or beside it, stays there for a while and comes back. */
     const detour = async () => {
+      // settled: only what is in the calendar moves, and never its own box
       const area = (await page.locator(".k2-tcal-area").boundingBox())!;
       const [x, y] = [area.x + 10 + next(Math.floor(area.width) - 20), area.y + area.height - 4];
       const [middle, upper] = [area.y + area.height / 2, phone ? area.y + 60 : area.y + 6];
@@ -290,6 +292,7 @@ const play = async (seed: number, drops: number, { step, width, height, finger =
       if (far) {
         await detour();
         // Back in the middle the picture comes to rest, and then the hand finds its place.
+        // settled: only what is in the calendar moves, and never its own box
         const band = (await page.locator(phone ? ".k2-tcal-band" : ".k2-tcal-area").boundingBox())!;
         await page.mouse.move(band.x + band.width / 2, band.y + band.height / 2, { steps: 3 });
         await atRest(page);
@@ -478,7 +481,6 @@ const play = async (seed: number, drops: number, { step, width, height, finger =
       }
       await pause();
     }
-    console.log(JSON.stringify({ seed, step, width, finger, drops: done, ...tally }));
     expect(tally.picture).toBeGreaterThan(drops / 5);
     expect(tally.list).toBeGreaterThan(finger ? 0 : 3);
     expect(tally.outside).toBeGreaterThan(finger ? 0 : 3);
