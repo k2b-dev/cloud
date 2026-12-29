@@ -3,6 +3,7 @@
    application's pictures and the row of chosen files are drawn here, because no shared part has this shape. The state
    and every rule are in `file-window-state.ts`. */
 import { dates, fileIcons } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { lightboxRenderers } from "@k2b/ui";
 import {
   Button,
@@ -15,6 +16,7 @@ import {
   Lightbox,
   type LightboxItem,
   SearchHead,
+  tipText,
   usePhone,
 } from "@k2b/ui/v2";
 import {
@@ -313,7 +315,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     state.toggle(row.item, row.from);
   };
   const keys = (event: KeyboardEvent) => {
-    if (large() || event.isComposing || event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+    if (large() || isComposingKey(event) || event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
     const { target, key } = event;
     const inField = target === field;
     const onButton = !inField && target.closest("button") !== null;
@@ -552,7 +554,6 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     const long = () => asTiles() && data.name.length > (narrow() ? 24 : 30);
     return (
       // biome-ignore lint/a11y/useKeyWithClickEvents: the search field keeps the focus and takes the keys for the marked entry
-      // biome-ignore lint/a11y/useFocusableInteractive: `aria-activedescendant` of the search field points here
       <div
         id={optionId(entry.index)}
         role="option"
@@ -603,7 +604,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
             type="button"
             class="fw-look"
             tabindex={-1}
-            title={t().view}
+            data-k2-tip={tipText(t().view)}
             aria-label={t().viewNamed({ name: data.name })}
             onClick={(event) => {
               event.stopPropagation();
@@ -624,7 +625,6 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
   };
   const MoreRow = (more: { row: Row & { more: string }; index: number }) => (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the search field keeps the focus and takes the keys for the marked entry
-    // biome-ignore lint/a11y/useFocusableInteractive: `aria-activedescendant` of the search field points here
     <div
       id={optionId(more.index)}
       role="option"
@@ -1310,7 +1310,6 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                           return before;
                         };
                         return (
-                          // biome-ignore lint/a11y/useSemanticElements: a group of options inside a listbox; a fieldset is no part of one
                           <div role="group" aria-label={section()?.title}>
                             <h3 class="fw-group">{section()?.title}</h3>
                             <Rows rows={section()?.rows ?? []} from={from()} />

@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
+import { launchBrowser } from "../../../ui/test/browser";
 import { answered, createStage, moved, person, poll, type Scene, type Stage, spots, until } from "./choose-files.browser-fixture";
 import { archive, boards, drive, letters, rooms } from "./choose-files.scenes";
 
 // Search, keys, small windows and slow applications: how a person reaches a file without the usual way of clicking.
 let s: Stage;
 beforeAll(async () => {
-  s = await createStage();
+  s = await createStage(launchBrowser);
 }, 60_000);
 afterAll(async () => s?.close());
 const contexts: { close: () => Promise<void> }[] = [];

@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { z } from "zod";
-import { launchBrowser } from "../../../ui/test/browser";
+import type { launchBrowser } from "../../../ui/test/browser";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import { type CapabilityInvocationResult, type CapabilityQueryDefinition, defineCapabilities } from "../contracts/capabilities";
 import {
@@ -163,7 +163,7 @@ export type Scene = {
 type Chosen = { name: string; type: string; size: number; text: string }[];
 
 /** One server and one browser for the scenes of a test file. */
-export const createStage = async () => {
+export const createStage = async (launch: typeof launchBrowser) => {
   const [build, styles, icons] = await Promise.all([
     buildHarness(),
     Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] }),
@@ -355,7 +355,7 @@ export const createStage = async () => {
       );
     },
   });
-  const browser: Browser = await launchBrowser({ serveShellCatalog: true });
+  const browser: Browser = await launch({ serveShellCatalog: true });
 
   /** A fresh page for the scene. */
   const open = async (next: Scene) => {

@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import type { Page } from "playwright";
 import { z } from "zod";
-import { settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../ui/test/browser";
 import {
   answered,
   createStage,
@@ -23,7 +22,7 @@ import { archive, boards, drive, letters, rooms } from "./choose-files.scenes";
 // tests use the real window, with made-up applications behind a real server.
 let s: Stage;
 beforeAll(async () => {
-  s = await createStage();
+  s = await createStage(launchBrowser);
 }, 60_000);
 afterAll(async () => s?.close());
 const contexts: { close: () => Promise<void> }[] = [];

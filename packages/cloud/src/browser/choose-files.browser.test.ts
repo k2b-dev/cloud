@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
+import { launchBrowser } from "../../../ui/test/browser";
 import { answered, chosen, createStage, type FakeApp, file, folder, poll, type Scene, type Stage } from "./choose-files.browser-fixture";
 import { archive, boards, drive, letters } from "./choose-files.scenes";
 
@@ -7,7 +8,7 @@ import { archive, boards, drive, letters } from "./choose-files.scenes";
 // the dialogs around it depend on a real engine.
 let s: Stage;
 beforeAll(async () => {
-  s = await createStage();
+  s = await createStage(launchBrowser);
 }, 60_000);
 afterAll(async () => s?.close());
 const contexts: { close: () => Promise<void> }[] = [];
