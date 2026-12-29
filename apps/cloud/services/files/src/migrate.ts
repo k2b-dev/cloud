@@ -147,6 +147,9 @@ export const migrate = async (): Promise<void> => {
     "CREATE TRIGGER drop_access_entry AFTER DELETE ON files.storage_access FOR EACH ROW EXECUTE FUNCTION files.drop_access_entry()",
   );
   await addColumns(sql, "files.activity", { entry_id: "uuid" });
+  // The default is a constant, so PostgreSQL notes it once and touches no row, however many storages there are.
+  // creation_key is the key that a request to create the storage brought: a second one with it finds this storage.
+  await addColumns(sql, "files.storages", { icon: "text NOT NULL DEFAULT 'folders'", creator_id: "uuid", creation_key: "uuid" });
   // The two tables name each other, so one of the two references comes after both. The current version is one of this file.
   if (
     (await sql`SELECT 1 FROM pg_constraint WHERE conname = 'entries_current_version' AND conrelid = 'files.entries'::regclass`).length === 0
@@ -195,6 +198,7 @@ export const migrate = async (): Promise<void> => {
   ]);
   await createIndexes(sql, "files.storages", [
     { name: "storages_deleted_idx", definition: "(deleted_at, id) WHERE deleted_at IS NOT NULL" },
+    { name: "storages_creation_idx", definition: "(creator_id, creation_key) WHERE creation_key IS NOT NULL", unique: true },
   ]);
   await createIndexes(sql, "files.activity", [
     { name: "activity_storage_idx", definition: "(storage_id, id DESC)" },

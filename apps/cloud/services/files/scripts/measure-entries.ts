@@ -84,7 +84,7 @@ try {
   };
   // Nobody signs in here, so the last question to the platform, two short statements for each change, is not in the times.
   const caller: StorageCaller = { authority, locale: "en", stillAdmitted: async () => ok() };
-  const newStorage = async (name: string) => (await must(storagesService.create(caller, { name }))).id;
+  const newStorage = async (name: string) => (await must(storagesService.create(caller, { name, icon: "folders", access: [] }))).id;
   const newFolder = async (parent: string, name: string) => (await must(createFolder(caller, parent, { name }))).id;
   const analyze = () => sql`ANALYZE files.entries, files.versions, files.storages, files.activity`;
 

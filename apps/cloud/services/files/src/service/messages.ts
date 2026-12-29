@@ -17,6 +17,13 @@ export const refusalMessages = i18n.define({
       NAME_CONTROL: "This name is not possible, because it contains characters that cannot be shown, such as a line break. Remove them.",
       NAME_LONG: ({ bytes, limit }: { bytes: number; limit: number }) =>
         `This name is not possible, because it has ${bytes} bytes and at most ${limit} are allowed. Letters with accents and emojis count more than once. Use a shorter name.`,
+      STORAGE_NAME_LONG: ({ limit }: { limit: number }) =>
+        `This name is not possible, because a storage name can have at most ${limit} characters. Use a shorter name.`,
+      PERSONAL_STORAGE: "My files cannot be shared, renamed, or deleted.",
+      STORAGE_DELETED: "This is not possible, because the storage is deleted. Restore it first.",
+      ONLY_MANAGERS_SHARE: "Sharing is not possible, because this credential may not manage storages. Create the storage without sharing it.",
+      ACCESS_TWICE: "Every person, group and service account can be in the list once, and you are in it already. Remove what is there twice.",
+      ACCESS_GONE: "Somebody in the list has no account any more, or the group is gone. Remove the entry and try again.",
       NAME_TAKEN: "A file or folder with this name already exists in this folder. Use another name.",
       NOT_A_FOLDER: "This is not possible, because the target is a file. Choose a folder.",
       NOT_A_FILE: "This is not possible, because a folder has no content of its own. Choose a file.",
@@ -50,6 +57,14 @@ export const refusalMessages = i18n.define({
         "Dieser Name ist nicht möglich, weil er Zeichen enthält, die sich nicht anzeigen lassen, zum Beispiel einen Zeilenumbruch. Entferne sie.",
       NAME_LONG: ({ bytes, limit }) =>
         `Dieser Name ist nicht möglich, weil er ${bytes} Bytes hat und höchstens ${limit} erlaubt sind. Umlaute und Emojis zählen mehrfach. Verwende einen kürzeren Namen.`,
+      STORAGE_NAME_LONG: ({ limit }) =>
+        `Dieser Name ist nicht möglich, weil der Name einer Ablage höchstens ${limit} Zeichen haben kann. Verwende einen kürzeren Namen.`,
+      PERSONAL_STORAGE: "„Meine Dateien“ lassen sich nicht teilen, umbenennen oder löschen.",
+      STORAGE_DELETED: "Das ist nicht möglich, weil die Ablage gelöscht ist. Hole sie zuerst zurück.",
+      ONLY_MANAGERS_SHARE:
+        "Teilen ist nicht möglich, weil dieser Zugangsschlüssel keine Ablagen verwalten darf. Lege die Ablage an, ohne sie zu teilen.",
+      ACCESS_TWICE: "Jede Person, jede Gruppe und jedes Dienstkonto steht nur einmal in der Liste, und du stehst schon darin. Entferne, was doppelt ist.",
+      ACCESS_GONE: "Jemand aus der Liste hat kein Konto mehr, oder die Gruppe gibt es nicht mehr. Entferne den Eintrag und versuche es noch einmal.",
       NAME_TAKEN: "In diesem Ordner gibt es schon eine Datei oder einen Ordner mit diesem Namen. Verwende einen anderen Namen.",
       NOT_A_FOLDER: "Das ist nicht möglich, weil das Ziel eine Datei ist. Wähle einen Ordner.",
       NOT_A_FILE: "Das ist nicht möglich, weil ein Ordner keinen eigenen Inhalt hat. Wähle eine Datei.",
@@ -88,6 +103,12 @@ const statuses: Record<Code, ServiceError["status"]> = {
   NAME_DOTS: 400,
   NAME_CONTROL: 400,
   NAME_LONG: 400,
+  STORAGE_NAME_LONG: 400,
+  PERSONAL_STORAGE: 409,
+  STORAGE_DELETED: 409,
+  ONLY_MANAGERS_SHARE: 403,
+  ACCESS_TWICE: 400,
+  ACCESS_GONE: 404,
   NAME_TAKEN: 409,
   NOT_A_FOLDER: 409,
   NOT_A_FILE: 409,

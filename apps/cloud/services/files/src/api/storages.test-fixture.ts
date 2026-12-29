@@ -149,7 +149,27 @@ export const deadEntries: Record<string, () => Promise<{ principal: Principal; e
     const { id, principal } = await createAccount();
     return { principal, end: () => sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${id}::uuid` };
   },
+  "a service account whose key has run out": async () => {
+    const account = await createAccount();
+    return { principal: account.principal, end: () => expireKeys(account) };
+  },
+  "a service account whose key was withdrawn": async () => {
+    const { id, principal } = await createAccount();
+    return {
+      principal,
+      end: () => sql`
+        UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now() WHERE service_account_id = ${id}::uuid`,
+    };
+  },
+  "a group whose only member is a service account without a valid key": async () => {
+    const account = await createAccount();
+    const { id, principal } = await createGroup([]);
+    await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${account.id}::uuid, ${id}::uuid)`;
+    return { principal, end: () => expireKeys(account) };
+  },
 };
+export const expireKeys = (account: Caller) =>
+  sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 day' WHERE service_account_id = ${account.id}::uuid`;
 export const lockPerson = (person: Caller) => sql`UPDATE auth.users SET status = 'locked' WHERE id = ${person.id}::uuid`;
 export const expirePerson = (person: Caller) =>
   sql`UPDATE auth.users SET account_expires = now() - interval '1 day' WHERE id = ${person.id}::uuid`;

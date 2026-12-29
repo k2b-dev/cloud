@@ -18,6 +18,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { app } from "./config";
+import { KEPT_DAYS } from "./contracts";
 import { refuse } from "./service/messages";
 
 export const FILES_APP_ID = "files";
@@ -44,9 +45,13 @@ const NO_STORAGE = "00000000-0000-0000-0000-000000000000";
 /** An ID that is none asks the database like every other, so that neither the answer nor the time tells them apart. */
 export const canonicalId = (id: string) => (z.uuid().safeParse(id).success ? id.toLowerCase() : NO_STORAGE);
 
+/** Whether a deleted `files.storages storage` can still be brought back. */
+export const stillKept = () => sql`storage.deleted_at > now() - make_interval(days => ${KEPT_DAYS}::int)`;
+
 /**
  * The access list of a storage decides, and nothing else does: not the role of an administrator, and not who created the
- * storage. A deleted storage exists only for its managers. Keys bound to one resource are refused, because no storage
+ * storage. A deleted storage exists only for its managers, and for nobody once its time is over, also when the daily run
+ * that removes it is late. Keys bound to one resource are refused, because no storage
  * has such keys.
  */
 const storageGrant = grantRule({
@@ -56,7 +61,7 @@ const storageGrant = grantRule({
     SELECT link.access_id FROM files.storage_access link
     JOIN files.storages storage ON storage.id = link.storage_id
     JOIN auth.access entry ON entry.id = link.access_id
-    WHERE link.storage_id = ${id}::uuid AND (storage.deleted_at IS NULL OR entry.permission = 'admin')`,
+    WHERE link.storage_id = ${id}::uuid AND (storage.deleted_at IS NULL OR (entry.permission = 'admin' AND ${stillKept()}))`,
 });
 
 /**

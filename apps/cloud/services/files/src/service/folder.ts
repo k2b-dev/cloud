@@ -1,8 +1,9 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
-import { ENTRY_NAME_BYTES, type FolderView, type FolderViewQuery, MAX_LEVELS } from "../contracts";
+import { ENTRY_NAME_BYTES, type FolderView, type FolderViewQuery, MAX_LEVELS, type StorageIcon } from "../contracts";
 import { requireEntries, requireStorage, type StorageCaller, type TreeEntry } from "../permissions";
+import { presentAccess } from "./access";
 import { refuse } from "./messages";
 import { entryName } from "./names";
 
@@ -85,7 +86,7 @@ export const readFolder = async (caller: StorageCaller, id: string, query: Folde
   const folder = { id: entry.version_id && entry.parent_id ? entry.parent_id : entry.id, storage_id: entry.storage_id };
   const [storage, places, rows] = await Promise.all([
     requireStorage(caller, folder.storage_id, "read"),
-    sql<{ id: string; name: string | null; storage_name: string | null; personal: boolean; count: number }[]>`
+    sql<{ id: string; name: string | null; storage_name: string | null; icon: StorageIcon; personal: boolean; count: number }[]>`
       WITH RECURSIVE above AS (
         SELECT id, parent_id, name, 0 AS steps FROM files.entries WHERE id = ${folder.id}::uuid AND storage_id = ${folder.storage_id}::uuid
         UNION ALL
@@ -93,7 +94,7 @@ export const readFolder = async (caller: StorageCaller, id: string, query: Folde
         CROSS JOIN LATERAL (SELECT id, parent_id, name FROM files.entries WHERE id = above.parent_id OFFSET 0) up
         WHERE above.steps <= ${MAX_LEVELS}::int
       )
-      SELECT above.id, above.name, storage.name AS storage_name, storage.personal,
+      SELECT above.id, above.name, storage.name AS storage_name, storage.icon, storage.personal,
         (SELECT COUNT(*)::int FROM files.entries WHERE parent_id = ${folder.id}::uuid AND storage_id = ${folder.storage_id}::uuid) AS count
       FROM above JOIN files.storages storage ON storage.id = ${folder.storage_id}::uuid
       ORDER BY above.steps DESC`,
@@ -104,8 +105,17 @@ export const readFolder = async (caller: StorageCaller, id: string, query: Folde
   if (!storage.ok || !top) return refuse(caller.locale, "NOT_FOUND");
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
+  // Nothing about the others is even read for somebody who does not manage the storage, so not even the time tells.
+  const managed = storage.data.permission === "admin" && !top.personal && !after;
   return ok({
-    storage: { id: storage.data.id, name: top.storage_name, personal: top.personal, permission: storage.data.permission },
+    storage: {
+      id: storage.data.id,
+      name: top.storage_name,
+      icon: top.icon,
+      personal: top.personal,
+      permission: storage.data.permission,
+      access: managed ? await presentAccess(caller, storage.data.id) : null,
+    },
     path: places.map(({ id, name }) => ({ id, name })),
     fileId: entry.version_id ? entry.id : null,
     count: top.count,

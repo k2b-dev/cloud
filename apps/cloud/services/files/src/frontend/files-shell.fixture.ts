@@ -13,7 +13,7 @@ import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-te
 import { cloudShellSheets } from "../../../../../../scripts/fixtures/cloud-shell-sheets";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import type { FilesScreenProps } from "./FilesScreen";
-import { type FakeFiles, NOW } from "./files-server.fixture";
+import { type FakeFiles, ME, NOW } from "./files-server.fixture";
 import { readPlace } from "./place";
 
 // The pages of Files in the real Cloud shell, for browser tests: every address is drawn by the real page for the server
@@ -29,7 +29,7 @@ const liveModule = await import("../service/live");
 const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
 const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 const user = {
-  id: "11111111-1111-4111-8111-111111111111",
+  id: ME,
   uid: "mara.weiss",
   roles: ["user"],
   provider: "local",
@@ -111,7 +111,7 @@ const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ s
     spyOn(liveModule, "liveCursor").mockResolvedValue("1"),
     spyOn(storagesService, "all").mockImplementation(async () => {
       if (unread) throw new Error("unavailable");
-      return { ok: true, data: files.storages };
+      return { ok: true, data: files.listed() };
     }),
     spyOn(entriesService, "view").mockImplementation(async (_caller, id, query) => {
       if (down) throw new Error("unavailable");
@@ -119,6 +119,13 @@ const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ s
       return view ? { ok: true, data: view } : { ok: false, error: { code: "NOT_FOUND", message: "", status: 404 } };
     }),
   ];
+  const gone = (id: string) => files.storages.find((storage) => storage.id === id && storage.deletedAt && storage.permission === "admin") ?? null;
+  spies.push(
+    spyOn(storagesService, "get").mockImplementation(async (_caller, id) => {
+      const data = gone(id);
+      return data ? { ok: true, data } : { ok: false, error: { code: "NOT_FOUND", message: "", status: 404 } };
+    }),
+  );
   try {
     const server = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
     server.use("*", async (c, next) => {
@@ -132,16 +139,18 @@ const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ s
     server.get("/app/files", ...frontend);
     server.get("/app/files/:id", ...frontend);
     const response = await server.request(`${url.pathname}${url.search}`, { headers: { "Accept-Language": locale } });
-    const home = unread ? undefined : files.storages.find((storage) => storage.personal)?.id;
+    const home = unread ? undefined : files.listed().find((storage) => storage.personal)?.id;
     const place = readPlace(url, home ?? null);
     const props: FilesScreenProps = {
       place,
       view: place && !down ? files.view(place.id, { ...place, limit: 200 }) : null,
+      deleted: place && !down ? gone(place.id) : null,
       failed: down || (unread && !place),
-      storages: unread ? null : files.storages,
+      storages: unread ? null : files.listed(),
       cursor: "1",
       now: NOW,
       timeZone: "Europe/Berlin",
+      viewer: { id: user.id, name: user.displayName, avatarHash: user.avatarHash },
     };
     const extra = `<script type="application/json" id="files-props">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script type="module" src="/__files/start.js"></script>`;
     return { status: response.status, html: (await response.text()).replace("</body>", () => `${extra}</body>`) };
@@ -244,6 +253,11 @@ export const openFiles = async (
       if (reply === "offline") return route.abort("connectionrefused").catch(() => {});
       return route.fulfill({ status: reply.status, contentType: "application/json", body: JSON.stringify(reply.body) }).catch(() => {});
     }
+    if (url.pathname === "/api/accounts/entities")
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(files.find(url.searchParams.get("search") ?? "", url.search)),
+      });
     // No other application offers files, so an upload comes from the device.
     if (url.pathname === "/api/capabilities/v1/catalog")
       return route.fulfill({

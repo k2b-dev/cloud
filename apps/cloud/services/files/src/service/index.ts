@@ -11,8 +11,9 @@ import {
   getStorage,
   listEveryStorage,
   listStorages,
-  renameStorage,
+  previewDeletion,
   restoreStorage,
+  updateStorage,
 } from "./storages";
 
 export const storagesService = {
@@ -21,7 +22,8 @@ export const storagesService = {
   create: createStorage,
   personal: getPersonalStorage,
   get: getStorage,
-  rename: renameStorage,
+  update: updateStorage,
+  previewDeletion,
   delete: deleteStorage,
   restore: restoreStorage,
   access: { list: listStorageAccess, grant: grantStorageAccess, change: changeStorageAccess },

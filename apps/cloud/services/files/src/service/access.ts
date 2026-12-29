@@ -17,7 +17,7 @@ import {
 } from "@k2b/cloud/server";
 import { isUniqueViolation } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { StoragePrincipal } from "../contracts";
+import type { StorageIcon, StoragePrincipal } from "../contracts";
 import {
   canonicalId,
   isAdministrator,
@@ -40,6 +40,7 @@ export type LockedStorage = {
   id: string;
   personal: boolean;
   name: string | null;
+  icon: StorageIcon;
   owner_id: string | null;
   owner_name: string | null;
   owner_uid: string | null;
@@ -59,10 +60,8 @@ export type StorageEntry = {
   canManage: boolean;
 };
 
-export const personalStorageRefused = () =>
-  fail({ code: "PERSONAL_STORAGE", message: "My files cannot be shared, renamed, or deleted.", status: 409 as const });
-export const deletedStorageRefused = () =>
-  fail({ code: "STORAGE_DELETED", message: "This storage is deleted. Restore it first.", status: 409 as const });
+export const personalStorageRefused = (locale: string) => refuse(locale, "PERSONAL_STORAGE");
+export const deletedStorageRefused = (locale: string) => refuse(locale, "STORAGE_DELETED");
 
 /**
  * The entries of `auth.access entry` that count for the caller: their own, those of their groups, and nested groups.
@@ -84,9 +83,18 @@ export const callerEntries = (subject: AccessSubject) => {
 };
 
 /**
- * Whether someone can act through `auth.access entry` now: a person who is neither locked nor expired, an active service
- * account, or a group with such a member, also through nested groups. The rule for access to applications counts the
- * same, and so does Mail.
+ * Whether `auth.service_accounts machine` can still sign in: it is active and has a key that is neither revoked nor
+ * expired. An account whose last key has run out manages nothing, though it still stands in the list.
+ */
+const machineCanAct = () => sql`(machine.status = 'active' AND EXISTS (
+  SELECT 1 FROM auth.service_account_credentials credential
+  WHERE credential.service_account_id = machine.id AND credential.status = 'active'
+    AND (credential.expires_at IS NULL OR credential.expires_at > statement_timestamp())
+))`;
+
+/**
+ * Whether someone can act through `auth.access entry` now: a person who is neither locked nor expired, a service account
+ * with a key that works, or a group with such a member, also through nested groups.
  */
 const entryCanAct = () => sql`(
   EXISTS (
@@ -94,7 +102,7 @@ const entryCanAct = () => sql`(
     WHERE person.id = entry.user_id AND person.status = 'active'
       AND (person.account_expires IS NULL OR person.account_expires > statement_timestamp())
   )
-  OR EXISTS (SELECT 1 FROM auth.service_accounts machine WHERE machine.id = entry.service_account_id AND machine.status = 'active')
+  OR EXISTS (SELECT 1 FROM auth.service_accounts machine WHERE machine.id = entry.service_account_id AND ${machineCanAct()})
   OR EXISTS (
     WITH RECURSIVE granted_groups AS (
       SELECT root.id, root.provider FROM auth.groups root WHERE root.id = entry.group_id
@@ -112,7 +120,7 @@ const entryCanAct = () => sql`(
     SELECT 1 FROM granted_groups
     JOIN auth.service_account_groups membership ON membership.group_id = granted_groups.id
     JOIN auth.service_accounts machine ON machine.id = membership.service_account_id
-    WHERE granted_groups.provider = 'local' AND machine.status = 'active' AND machine.kind IN ('standalone', 'agent')
+    WHERE granted_groups.provider = 'local' AND ${machineCanAct()} AND machine.kind IN ('standalone', 'agent')
   )
 )`;
 
@@ -180,6 +188,13 @@ const managersOf = (entries: readonly StorageEntry[]) => entries.filter((entry) 
 
 const samePrincipal = (left: Principal, right: Principal) => Bun.deepEquals(left, right);
 
+const link = async (tx: Db, storageId: string, principal: Principal, permission: StorageLevel): Promise<Result<string>> => {
+  const created = await createAccess({ principal, permission }, tx);
+  if (!created.ok) return created;
+  await tx`INSERT INTO files.storage_access (storage_id, access_id) VALUES (${storageId}::uuid, ${created.data.id}::uuid)`;
+  return ok(created.data.id);
+};
+
 /** Adds an entry to a storage that this transaction created or locked. */
 export const addEntry = async (
   tx: Db,
@@ -187,18 +202,42 @@ export const addEntry = async (
   principal: Principal,
   permission: StorageLevel,
 ): Promise<Result<{ entries: StorageEntry[]; added: StorageEntry }>> => {
-  const created = await createAccess({ principal, permission }, tx);
-  if (!created.ok) return created;
-  await tx`INSERT INTO files.storage_access (storage_id, access_id) VALUES (${storageId}::uuid, ${created.data.id}::uuid)`;
+  const linked = await link(tx, storageId, principal, permission);
+  if (!linked.ok) return linked;
   const entries = await entriesOf(storageId, tx);
-  const added = entries.find((entry) => entry.id === created.data.id);
+  const added = entries.find((entry) => entry.id === linked.data);
   return added ? ok({ entries, added }) : fail(err.internal("The access entry was not stored"));
+};
+
+export type StorageGrant = { principal: Principal; permission: StorageLevel };
+
+/** Holds the caller and everyone they share with until the transaction ends. It comes before every lock of a storage. */
+export const holdAccounts = async (tx: Db, caller: StorageCaller, grants: readonly StorageGrant[]): Promise<boolean> => {
+  const subject = caller.authority.accessSubject;
+  if (!(await lockAccessMutationAuthority({ subject }, tx))) return false;
+  for (const { principal } of grants) if (!(await lockAccessMutationAuthority({ subject, principal }, tx))) return false;
+  return true;
+};
+
+/** The whole access list of a storage that this transaction has just created. */
+export const addFirstEntries = async (
+  tx: Db,
+  caller: StorageCaller,
+  storageId: string,
+  grants: readonly StorageGrant[],
+): Promise<Result<StorageEntry[]>> => {
+  for (const [index, { principal, permission }] of grants.entries()) {
+    if (grants.slice(0, index).some((other) => samePrincipal(other.principal, principal))) return refuse(caller.locale, "ACCESS_TWICE");
+    const linked = await link(tx, storageId, principal, permission);
+    if (!linked.ok) return linked.error.status === 404 ? refuse(caller.locale, "ACCESS_GONE") : linked;
+  }
+  return ok(await entriesOf(storageId, tx));
 };
 
 /** Locks a storage for everything that changes it. Nothing about it changes until the transaction ends. */
 export const lockStorage = async (tx: Db, id: string): Promise<LockedStorage | null> => {
   const [storage] = await tx<LockedStorage[]>`
-    SELECT id, personal, name, owner_id, owner_name, owner_uid, created_at, deleted_at
+    SELECT id, personal, name, icon, owner_id, owner_name, owner_uid, created_at, deleted_at
     FROM files.storages WHERE id = ${id}::uuid FOR UPDATE`;
   return storage ?? null;
 };
@@ -226,7 +265,7 @@ export const changeStorage = async <T>(
     if (!current.ok) return current;
     const still = await caller.stillAdmitted(tx);
     if (!still.ok) return still;
-    if (storage.personal) return personalStorageRefused();
+    if (storage.personal) return personalStorageRefused(caller.locale);
     const changed = await change(tx, storage);
     if (changed.ok) await publishStorageChange(tx, storage.id);
     return changed;
@@ -239,11 +278,15 @@ const present = async (caller: StorageCaller, entries: readonly StorageEntry[]):
     { canManageTarget: true, locale: caller.locale },
   );
 
+/** The access list as people read it, for a caller whose Manage was read just now. */
+export const presentAccess = async (caller: StorageCaller, storageId: string): Promise<AccessEntry[]> =>
+  present(caller, await entriesOf(storageId, sql));
+
 /** Everyone the storage is shared with. Only its managers read it. */
 export const listStorageAccess = async (caller: StorageCaller, id: string): Promise<Result<AccessEntry[]>> => {
   const admitted = await requireStorage(caller, id, "admin");
   if (!admitted.ok) return admitted;
-  return ok(await present(caller, await entriesOf(admitted.data.id, sql)));
+  return ok(await presentAccess(caller, admitted.data.id));
 };
 
 export const grantStorageAccess = async (
@@ -255,7 +298,7 @@ export const grantStorageAccess = async (
     caller,
     id,
     async (tx, storage) => {
-      if (storage.deleted_at) return deletedStorageRefused();
+      if (storage.deleted_at) return deletedStorageRefused(caller.locale);
       const before = await entriesOf(storage.id, tx);
       if (before.some((entry) => samePrincipal(entry.principal, input.principal)))
         return fail(err.conflict("This account or group already has access to the storage. Change its permission instead."));
@@ -285,7 +328,7 @@ export const changeStorageAccess = async (
     caller,
     id,
     async (tx, storage) => {
-      if (storage.deleted_at) return deletedStorageRefused();
+      if (storage.deleted_at) return deletedStorageRefused(caller.locale);
       const before = await entriesOf(storage.id, tx);
       const entry = before.find((candidate) => candidate.id === accessId);
       // Only entries of this storage: the ID of any other entry is as unknown as one that does not exist.

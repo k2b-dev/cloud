@@ -1,3 +1,4 @@
+import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import type { FolderItem, FolderView, FolderViewQuery, Storage } from "../contracts";
 import type { FilesLiveEvent } from "../live-events";
 
@@ -17,6 +18,17 @@ export type FakeEntry = {
 type Reply = { status: number; body: unknown };
 
 export const NOW = "2027-03-18T10:00:00.000Z";
+/** The person at the screen. */
+export const ME = "11111111-1111-4111-8111-111111111111";
+/** Whom a search for people finds, by the name it shows. */
+export const DIRECTORY = {
+  jonas: { type: "user", userId: "0195a6c0-0000-7000-8000-0000000000a1", name: "Jonas Brandt" },
+  ilse: { type: "user", userId: "0195a6c0-0000-7000-8000-0000000000a2", name: "Ilse Okafor" },
+  deniz: { type: "user", userId: "0195a6c0-0000-7000-8000-0000000000a3", name: "Deniz Aydın" },
+  beds: { type: "group", groupId: "0195a6c0-0000-7000-8000-0000000000b1", name: "Beetgruppe" },
+  watering: { type: "service_account", serviceAccountId: "0195a6c0-0000-7000-8000-0000000000c1", name: "Beetwächter" },
+} as const satisfies Record<string, Principal & { name: string }>;
+type Known = keyof typeof DIRECTORY;
 let made = 0;
 /** IDs that look like real ones and are the same in every run. */
 export const idOf = (number: number) => `0195a6c0-0000-7000-8000-${number.toString(16).padStart(12, "0")}`;
@@ -30,18 +42,56 @@ export class FakeFiles {
   storages: Storage[] = [];
   entries = new Map<string, FakeEntry>();
   me = "Mara Weiss";
+  access = new Map<string, AccessEntry[]>();
+  /** What was created with which key, as the real server remembers it. */
+  private keys = new Map<string, string>();
   /** Every request that wants to change something, as it arrived. */
   writes: { method: string; path: string; body?: unknown }[] = [];
   /** Every read of a folder. */
   reads: string[] = [];
   /** Runs before an answer: a test waits in it, or returns `"offline"` so that nothing answers. */
   before: (request: { method: string; path: string }) => Promise<"offline" | void> | "offline" | void = () => {};
+  /** Runs when the deed is done: a test loses the answer in it, or puts another one in its place. */
+  after: (request: { method: string; path: string }) => Reply | "offline" | void = () => {};
+  /** Every request, as "GET /storages". */
+  asked: string[] = [];
   send: (event: FilesLiveEvent) => void = () => {};
   revoke: (storage: string) => void = () => {};
 
-  storage(id: string, name: string | null, permission: Storage["permission"] = "admin", createdAt = "2027-01-04T08:00:00.000Z"): string {
-    this.storages.push({ id, name, personal: name === null, permission, createdAt, deletedAt: null, removedAt: null });
+  /** The storages in the navigation. A deleted one is known to those who manage it and to nobody else. */
+  listed(): Storage[] {
+    return this.storages.filter(({ deletedAt }) => !deletedAt);
+  }
+  storage(
+    id: string,
+    name: string | null,
+    permission: Storage["permission"] = "admin",
+    createdAt = "2027-01-04T08:00:00.000Z",
+    icon: Storage["icon"] = "folders",
+  ): string {
+    this.storages.push({ id, name, icon, personal: name === null, permission, createdAt, deletedAt: null, removedAt: null });
+    this.access.set(id, [this.entryOf({ type: "user", userId: ME }, permission)]);
     return id;
+  }
+  private entryOf(principal: Principal, permission: Storage["permission"]): AccessEntry {
+    const name = Object.values(DIRECTORY).find((known) => JSON.stringify(principal).includes(JSON.stringify(Object.values(known)[1])))?.name;
+    return {
+      id: nextId(),
+      principal,
+      permission,
+      createdAt: NOW,
+      displayName: name ?? this.me,
+      ...(principal.type === "service_account" ? { serviceAccountKind: "standalone" as const } : {}),
+    };
+  }
+  share(storage: string, who: Known, permission: Storage["permission"]) {
+    const { name: _name, ...principal } = DIRECTORY[who];
+    this.access.get(storage)?.push(this.entryOf(principal, permission));
+  }
+  /** Somebody else changes what the person at the screen may do. */
+  become(storage: string, permission: Storage["permission"]) {
+    for (const each of this.storages) if (each.id === storage) each.permission = permission;
+    this.send({ type: "storage.changed", storageId: storage });
   }
   add(
     parent: string,
@@ -67,7 +117,7 @@ export class FakeFiles {
   }
   storageOf(id: string): Storage | undefined {
     const found = this.entries.get(id)?.storage ?? id;
-    return this.storages.find((storage) => storage.id === found);
+    return this.listed().find((storage) => storage.id === found);
   }
   items(folder: string, { sort, direction }: Pick<FolderViewQuery, "sort" | "direction">): FolderItem[] {
     const names = new Intl.Collator("und", { numeric: true });
@@ -107,7 +157,14 @@ export class FakeFiles {
     const from = Number(query.cursor ?? 0);
     const end = from + query.limit;
     return {
-      storage: { id: storage.id, name: storage.name, personal: storage.personal, permission: storage.permission },
+      storage: {
+        id: storage.id,
+        name: storage.name,
+        icon: storage.icon,
+        personal: storage.personal,
+        permission: storage.permission,
+        access: storage.permission === "admin" && !storage.personal && !query.cursor ? (this.access.get(storage.id) ?? []) : null,
+      },
       path,
       fileId: folder === id ? null : id,
       count: all.length,
@@ -140,10 +197,19 @@ export class FakeFiles {
 
   async answer(method: string, url: URL, body: Buffer | null): Promise<Reply | "offline"> {
     const path = url.pathname.slice("/api/files".length);
+    this.asked.push(`${method} ${path}`);
+    const reply = await this.reply(method, path, url, body);
+    return reply === "offline" ? reply : (this.after({ method, path }) ?? reply);
+  }
+  private async reply(method: string, path: string, url: URL, body: Buffer | null): Promise<Reply | "offline"> {
     if (method !== "GET")
       this.writes.push({ method, path, ...(body && !path.endsWith("/files") ? { body: JSON.parse(body.toString()) } : {}) });
     if ((await this.before({ method, path })) === "offline") return "offline";
-    if (path === "/storages") return { status: 200, body: { items: this.storages, nextCursor: null } };
+    const input = method === "GET" || path.endsWith("/files") || !body ? {} : JSON.parse(body.toString());
+    if (path === "/storages" && method === "GET") return { status: 200, body: { items: this.listed(), nextCursor: null } };
+    if (path === "/storages") return this.createStorage(input);
+    const [, storage, about, accessId] = path.match(/^\/storages\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/) ?? [];
+    if (storage) return this.manage(method, storage, about, accessId, input);
     const [, id = "", deed] = path.match(/^\/entries\/([^/]+)(?:\/(.+))?$/) ?? [];
     const query = Object.fromEntries(url.searchParams);
     if (method === "GET" && deed === "view") {
@@ -163,7 +229,7 @@ export class FakeFiles {
       for (let number = 2; this.taken(id, name); number++) name = `${stem} ${number}${end}`;
       return { status: 200, body: { name } };
     }
-    const json = method === "GET" || deed === "files" || !body ? {} : JSON.parse(body.toString());
+    const json = input;
     if (method === "POST" && deed === "folders") return this.create(id, json.name, null);
     if (method === "POST" && deed === "files") return this.create(id, query.name ?? "", body?.byteLength ?? 0);
     if (method === "POST" && deed === "blank-files") {
@@ -180,6 +246,60 @@ export class FakeFiles {
       return { status: 200, body: this.present(entry) };
     }
     return refusal(405, "METHOD");
+  }
+  private createStorage(input: { name: string; icon: Storage["icon"]; key: string; access: { principal: Principal; permission: Storage["permission"] }[] }): Reply {
+    const id = this.keys.get(input.key) ?? nextId();
+    if (!this.keys.has(input.key)) {
+      this.keys.set(input.key, id);
+      this.storage(id, input.name, "admin", NOW, input.icon);
+      for (const { principal, permission } of input.access) this.access.get(id)?.push(this.entryOf(principal, permission));
+    }
+    return { status: 201, body: this.storages.find((storage) => storage.id === id) };
+  }
+  private manage(
+    method: string,
+    id: string,
+    about: string | undefined,
+    accessId: string | undefined,
+    input: { name?: string; icon?: Storage["icon"]; principal?: Principal; permission?: Storage["permission"] },
+  ): Reply {
+    const storage = this.storages.find((each) => each.id === id);
+    if (!storage || (storage.deletedAt && storage.permission !== "admin")) return GONE;
+    const done = { status: 200, body: { message: "Done" } };
+    if (method === "GET" && !about) return { status: 200, body: storage };
+    if (storage.permission !== "admin") return refusal(403, "FORBIDDEN", "Dafür musst du die Ablage verwalten.");
+    if (about === "deletion-preview")
+      return { status: 200, body: { files: [...this.entries.values()].filter((entry) => entry.storage === id && entry.size !== null).length } };
+    if (about === "restore") {
+      Object.assign(storage, { deletedAt: null, removedAt: null });
+      return done;
+    }
+    const entries = this.access.get(id) ?? [];
+    if (about === "access" && method === "GET") return { status: 200, body: entries };
+    if (about === "access" && input.principal && input.permission) {
+      const entry = this.entryOf(input.principal, input.permission);
+      this.access.set(id, [...entries, entry]);
+      return { status: 201, body: entry };
+    }
+    if (about === "access" && method === "DELETE") this.access.set(id, entries.filter((entry) => entry.id !== accessId));
+    else if (about === "access")
+      this.access.set(id, entries.map((entry) => (entry.id === accessId ? { ...entry, permission: input.permission ?? entry.permission } : entry)));
+    else if (method === "DELETE") Object.assign(storage, { deletedAt: NOW, removedAt: "2027-04-17T10:00:00.000Z" });
+    else Object.assign(storage, input);
+    return done;
+  }
+  /** What the search of the directory answers, for the fields that pick people and groups. */
+  find(search: string, excluded: string) {
+    const items = Object.values(DIRECTORY)
+      .filter((known) => known.name.toLowerCase().includes(search.toLowerCase()) && !excluded.includes(Object.values(known)[1]))
+      .map((known) =>
+        known.type === "user"
+          ? { kind: "user", user: { id: known.userId, uid: known.name.toLowerCase(), displayName: known.name, avatarHash: null, mail: null } }
+          : known.type === "group"
+            ? { kind: "group", group: { id: known.groupId, name: known.name, description: "" } }
+            : { kind: "service_account", serviceAccount: { id: known.serviceAccountId, name: known.name, kind: "standalone" } },
+      );
+    return { items };
   }
   /** What somebody else did to a folder arrives as a live update. */
   tell(folder: string) {

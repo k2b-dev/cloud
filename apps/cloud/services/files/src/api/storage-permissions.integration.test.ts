@@ -57,6 +57,7 @@ const routes: Record<string, Route> = {
   "GET /storages/personal": { needs: "person", path: () => "/storages/personal" },
   "GET /storages/:id": { needs: "read", path: ({ storage }) => `/storages/${storage}` },
   "PATCH /storages/:id": { needs: "admin", path: ({ storage }) => `/storages/${storage}`, body: () => ({ name: "New name" }) },
+  "GET /storages/:id/deletion-preview": { needs: "admin", path: ({ storage }) => `/storages/${storage}/deletion-preview` },
   "DELETE /storages/:id": { needs: "admin", path: ({ storage }) => `/storages/${storage}` },
   "POST /storages/:id/restore": { needs: "admin", path: ({ storage }) => `/storages/${storage}/restore`, deleted: true },
   "GET /storages/:id/access": { needs: "admin", path: ({ storage }) => `/storages/${storage}/access` },

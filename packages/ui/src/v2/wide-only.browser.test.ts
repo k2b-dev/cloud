@@ -69,6 +69,19 @@ test("390: the pane says one sentence under its head in place of its content, an
   });
 });
 
+test("a bar for the phone only (`Bar phoneOnly`) stands under the head there, and takes no room on a wide screen", async () => {
+  for (const [width, height] of [
+    [1440, 0],
+    [390, 40],
+  ] as const)
+    await withPage(width, async (page) => {
+      const words = page.getByText("zuletzt heute, am Telefon");
+      await words.waitFor({ state: height ? "visible" : "hidden" });
+      const slot = page.locator('[data-slot="status"]', { has: words });
+      expect(await slot.evaluate((element) => Math.round(element.getBoundingClientRect().height))).toBe(height);
+    });
+});
+
 test("390: loose words in the pane (as while it loads) give way with its content, also for assistive technology", async () => {
   await withPage(
     390,

@@ -1,4 +1,4 @@
-import { err, fail, ok, type Result } from "@k2b/stdlib";
+import { ok, type Result } from "@k2b/stdlib";
 import { ENTRY_NAME_BYTES, STORAGE_NAME_LIMIT } from "../contracts";
 import { refuse } from "./messages";
 
@@ -7,11 +7,11 @@ const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 
 /** The name as it is stored: composed characters, no spaces around it. Names need not be unique. */
-export const storageName = (input: string): Result<string> => {
+export const storageName = (input: string, locale: string): Result<string> => {
   const name = input.normalize("NFC").trim();
-  if (!name.isWellFormed() || CONTROL.test(name)) return fail(err.badInput("The name contains characters that cannot be shown."));
-  if (!VISIBLE.test(name)) return fail(err.badInput("Enter a name for the storage."));
-  if ([...name].length > STORAGE_NAME_LIMIT) return fail(err.badInput(`The name can have at most ${STORAGE_NAME_LIMIT} characters.`));
+  if (!name.isWellFormed() || CONTROL.test(name)) return refuse(locale, "NAME_CONTROL");
+  if (!VISIBLE.test(name)) return refuse(locale, "NAME_EMPTY");
+  if ([...name].length > STORAGE_NAME_LIMIT) return refuse(locale, "STORAGE_NAME_LONG", { limit: STORAGE_NAME_LIMIT });
   return ok(name);
 };
 

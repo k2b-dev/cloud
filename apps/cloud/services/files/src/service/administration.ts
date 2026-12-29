@@ -94,7 +94,7 @@ const recordAdministration = async (
 /** Gives a storage a manager again when nobody can manage it: the last one was deleted, is locked, or is an empty group. */
 export const nameManager = async (caller: StorageCaller, id: string, principal: StoragePrincipal): Promise<Result<void>> =>
   administerStorage(caller, id, principal, async (tx, storage) => {
-    if (storage.personal) return personalStorageRefused();
+    if (storage.personal) return personalStorageRefused(caller.locale);
     const appointed = await appointManager(tx, storage.id, principal);
     if (!appointed.ok) return appointed;
     const { manager, before } = appointed.data;
@@ -125,7 +125,7 @@ export const handOverStorage = async (
 ): Promise<Result<void>> => {
   const principal: StoragePrincipal = { type: "user", userId: input.userId };
   return administerStorage(caller, id, principal, async (tx, storage) => {
-    const name = storageName(input.name);
+    const name = storageName(input.name, caller.locale);
     if (!name.ok) return name;
     const [owner] = await tx`SELECT 1 FROM auth.users WHERE id = ${storage.owner_id}::uuid`;
     if (!storage.personal || owner)

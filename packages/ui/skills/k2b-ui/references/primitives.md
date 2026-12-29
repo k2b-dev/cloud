@@ -428,6 +428,11 @@ column narrower than 480 px, a bar inside a pane whose `start` is an
 40 px, and only a second line makes the bar higher; a bar in `status` too.
 A head and a status row keep their height.
 
+`phoneOnly` is a bar that only the phone has, below 1024 px, such as a
+pane's `status` that says who has access where a wide screen says it in the
+head. Server and phone draw the same, and on a wide screen its slot takes no
+room.
+
 The `start` keeps a least: its name at `--k2-start-least` (16ch, or all
 of it, where it is narrower), or its open tab. Where the `end` does not fit beside the whole
 `start` (six kept actions beside tabs on the phone), the end folds first:

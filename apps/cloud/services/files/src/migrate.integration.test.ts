@@ -40,6 +40,26 @@ suiteFor("database")("The database schema of Files", () => {
     await sql`DELETE FROM files.entries`;
   });
 
+  test("gives storages from before there were icons the usual one, and writes no row for it", async () => {
+    const id = crypto.randomUUID();
+    await sql`ALTER TABLE files.storages DROP COLUMN icon, DROP COLUMN creator_id, DROP COLUMN creation_key`;
+    await sql`INSERT INTO files.storages (id, name) VALUES (${id}::uuid, 'From before')`;
+    const state = async () =>
+      (
+        await sql<{ file: string; row: string; name: string }[]>`
+          SELECT pg_relation_filenode('files.storages')::text AS file, xmin::text || ' ' || ctid::text AS row, name
+          FROM files.storages WHERE id = ${id}::uuid`
+      )[0];
+    const before = await state();
+    await migrate();
+    expect(await state()).toEqual(before!);
+    expect([...(await sql`SELECT icon, creator_id, creation_key FROM files.storages WHERE id = ${id}::uuid`)]).toEqual([
+      { icon: "folders", creator_id: null, creation_key: null },
+    ]);
+    await sql`DELETE FROM files.storages`;
+    await sql`DELETE FROM files.entries`;
+  });
+
   for (const [kind, table] of [
     ["a table of the same name", "storages"],
     ["the table that carries the sign of the new Files", "storage_access"],

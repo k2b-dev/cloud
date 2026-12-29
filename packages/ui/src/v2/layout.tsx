@@ -1567,6 +1567,11 @@ export type BarProps = {
   start?: JSX.Element;
   /** The end place: buttons, a search, a person. */
   end?: JSX.Element;
+  /**
+   * A bar that only the phone has, such as a pane's `status` that says who has access where a wide screen says it in the
+   * head. Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive.
+   */
+  phoneOnly?: boolean;
 };
 
 /**
@@ -1680,7 +1685,7 @@ export const Bar = (props: BarProps) => {
     });
   });
   return (
-    <div ref={bar} class="k2-bar" data-k2-part="Bar">
+    <div ref={bar} class="k2-bar" data-k2-part="Bar" data-phone-only={props.phoneOnly ? "" : undefined}>
       <Show when={start() !== undefined}>
         <div class="k2-bar-start">{start()}</div>
       </Show>

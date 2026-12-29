@@ -49,7 +49,7 @@ suite("A folder as a page shows it", () => {
     await replaceFile(writer, plan, "three");
 
     const shown = await view(writer, stairs.id);
-    expect(shown.storage).toEqual({ id: storage, name: "Workshop", personal: false, permission: "write" });
+    expect(shown.storage).toEqual({ id: storage, name: "Workshop", icon: "folders", personal: false, permission: "write", access: null });
     expect(shown.path).toEqual([
       { id: storage, name: null },
       { id: projects.id, name: "Projects" },

@@ -5,6 +5,7 @@ import { userFromActor } from "@k2b/cloud/server";
 export type ActivityAction =
   | "storage.created"
   | "storage.renamed"
+  | "storage.icon_changed"
   | "storage.deleted"
   | "storage.restored"
   | "storage.removed"

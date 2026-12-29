@@ -19,11 +19,37 @@ export const MAX_MOVED_ENTRIES = 50_000;
 export const MAX_REQUEST_BYTES = 128 * 1024 ** 2;
 
 const StoragePermissionSchema = z.enum(["read", "write", "admin"]);
+/** The icons a storage can have, by their Tabler names. The first one is what a storage has when nobody chose. */
+export const STORAGE_ICONS = [
+  "folders",
+  "hammer",
+  "tool",
+  "building",
+  "briefcase",
+  "truck",
+  "clipboard-list",
+  "archive",
+  "book",
+  "school",
+  "calendar",
+  "receipt-2",
+  "tag",
+  "camera",
+  "photo",
+  "palette",
+  "ruler-2",
+  "shield",
+  "plant-2",
+  "coffee",
+] as const;
+export const StorageIconSchema = z.enum(STORAGE_ICONS);
+export type StorageIcon = z.infer<typeof StorageIconSchema>;
 const when = z.iso.datetime();
 
 export const StorageSchema = z.object({
   id: z.uuid(),
   name: z.string().nullable().describe("The name people gave the storage; null for My files, which nobody names."),
+  icon: StorageIconSchema.describe("The icon people chose for the storage."),
   personal: z.boolean().describe("Whether this is My files of the person who asks."),
   permission: StoragePermissionSchema.describe("The most the caller may do here: read, write, or admin, which is Manage."),
   createdAt: when,
@@ -63,6 +89,11 @@ export const StorageAccessParamSchema = z.object({ id, accessId: z.string().desc
 export const StorageNameSchema = z.object({
   name: z.string().describe(`1 to ${STORAGE_NAME_LIMIT} characters after spaces around it are removed. Two storages may share a name.`),
 });
+
+export const ChangeStorageSchema = z
+  .object({ name: StorageNameSchema.shape.name.optional(), icon: StorageIconSchema.optional() })
+  .refine((change) => change.name !== undefined || change.icon !== undefined, "Give a name, an icon, or both.");
+export type ChangeStorage = z.infer<typeof ChangeStorageSchema>;
 
 /** The version of a file that holds its content. It never changes; new content is a new version. */
 export const VersionSchema = z.object({
@@ -166,7 +197,12 @@ export const FolderItemSchema = z.object({
 });
 export type FolderItem = z.infer<typeof FolderItemSchema>;
 export const FolderViewSchema = z.object({
-  storage: StorageSchema.pick({ id: true, name: true, personal: true, permission: true }),
+  storage: StorageSchema.pick({ id: true, name: true, icon: true, personal: true, permission: true }).extend({
+    access: z
+      .array(AccessEntrySchema)
+      .nullable()
+      .describe("Everyone the storage is shared with. Only for those who manage it, on the first page; null for everyone else and for My files."),
+  }),
   path: z
     .array(z.object({ id: z.uuid(), name: z.string().nullable() }))
     .min(1)
@@ -188,6 +224,8 @@ export const StorageUsageSchema = z.object({
     .describe("Bytes of all earlier versions. Copies share their content in object storage, but each copy counts here and in size."),
 });
 export type StorageUsage = z.infer<typeof StorageUsageSchema>;
+export const DeletionPreviewSchema = z.object({ files: z.number().int().describe("How many files are in the storage now, in all its folders.") });
+export type DeletionPreview = z.infer<typeof DeletionPreviewSchema>;
 
 /** Whom a storage can be shared with. Everyone signed in, or everyone with a link, is no choice here. */
 export const StoragePrincipalSchema = z.discriminatedUnion("type", [
@@ -198,6 +236,22 @@ export const StoragePrincipalSchema = z.discriminatedUnion("type", [
 export type StoragePrincipal = z.infer<typeof StoragePrincipalSchema>;
 
 export const GrantStorageAccessSchema = z.object({ principal: StoragePrincipalSchema, permission: StoragePermissionSchema });
+/** How many accounts and groups a storage can be shared with in the request that creates it. More can follow one by one. */
+export const FIRST_ACCESS_LIMIT = 100;
+export const CreateStorageSchema = StorageNameSchema.extend({
+  icon: StorageIconSchema.default(STORAGE_ICONS[0]),
+  access: z
+    .array(GrantStorageAccessSchema)
+    .max(FIRST_ACCESS_LIMIT)
+    .default([])
+    .describe("Whom the storage is shared with from the start, each account and group once. The caller manages it and is not named here."),
+  key: requestedId
+    .optional()
+    .describe(
+      "A random ID for this creation. A further request of the same account with the same key creates nothing and answers with the storage of the first one, also when it says something else. Send it again when no answer arrived.",
+    ),
+});
+export type CreateStorage = z.infer<typeof CreateStorageSchema>;
 export const ChangeStorageAccessSchema = z.object({ permission: StoragePermissionSchema });
 export const NameManagerSchema = z.object({ principal: StoragePrincipalSchema });
 export const HandoverSchema = StorageNameSchema.extend({ userId: requestedId.describe("The person who manages the storage from now on.") });
@@ -221,7 +275,7 @@ export const StorageOverviewSchema = z.object({
         name: z.string(),
         canAct: z
           .boolean()
-          .describe("False for an account that is locked, expired, or disabled, and for a group without a member who can act."),
+          .describe("False for a person who is locked or expired, a service account that is disabled or has no valid key, and a group without a member who can act."),
       }),
     )
     .describe("Everyone who manages the storage. When none of them can act, an administrator can name a manager, except for My files."),

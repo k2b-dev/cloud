@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
-import { first, GARDEN, longNames, many, PLANS, PRICES, SPRING, thousands, usual } from "./files-scenes.fixture";
-import type { FakeFiles } from "./files-server.fixture";
+import { ARCHIVE, first, GARDEN, longNames, many, PLANS, PRICES, SPRING, thousands, usual } from "./files-scenes.fixture";
+import { type FakeFiles, NOW } from "./files-server.fixture";
+import { accessButton, openNew, rowMenu, share } from "./storages.steps.fixture";
 import { axeViolations, openFiles, prepareShell } from "./files-shell.fixture";
 
 // How the pages of Files look in the Cloud shell, wide and on the phone, in both languages.
@@ -35,12 +36,76 @@ const scenes: Scene[] = [
   { name: "folder", files: usual, path: `/app/files/${PLANS}` },
   { name: "tiles", files: usual, path: `/app/files/${GARDEN}?view=tiles` },
   { name: "empty-folder", files: usual, path: `/app/files/${SPRING}` },
-  { name: "empty-storage", files: usual, path: "/app/files/0195a6c0-0000-7000-8000-000000000006" },
+  { name: "empty-storage", files: usual, path: `/app/files/${ARCHIVE}` },
   { name: "view-only", files: usual, path: `/app/files/${PRICES}` },
   { name: "many-storages", files: many, path: "/app/files/0195a6c0-0000-7000-8000-0000000000cb" },
   { name: "long-names", files: longNames, path: `/app/files/${GARDEN}` },
   { name: "thousands", files: thousands, path: `/app/files/${GARDEN}` },
   { name: "not-found", files: usual, path: "/app/files/0195a6c0-0000-7000-8000-00000000ffff" },
+  {
+    name: "new-storage",
+    files: first,
+    path: "/app/files",
+    async then(tab) {
+      await openNew(tab);
+      await tab.getByRole("textbox", { name: "Name" }).fill("Atelier");
+      await share(tab, "Jonas");
+      await share(tab, "Beetgruppe");
+      await share(tab, "Beetwächter");
+      await tab.keyboard.press("Escape");
+    },
+  },
+  {
+    name: "new-storage-level",
+    files: first,
+    path: "/app/files",
+    async then(tab) {
+      await openNew(tab);
+      await share(tab, "Jonas");
+      await tab.keyboard.press("Escape");
+      await tab.locator("dialog[open]").getByRole("button", { name: /Jonas Brandt/ }).click();
+      await tab.getByRole("menuitemradio").first().waitFor();
+    },
+  },
+  {
+    name: "access",
+    files: usual,
+    path: `/app/files/${GARDEN}`,
+    async then(tab) {
+      await accessButton(tab).click();
+      await tab.locator("dialog[open]").getByText("Ilse Okafor").waitFor();
+    },
+  },
+  {
+    name: "name-and-icon",
+    files: usual,
+    path: `/app/files/${GARDEN}`,
+    async then(tab) {
+      await tab.getByRole("button", { name: /^(Mehr|More)$/ }).click();
+      await tab.getByRole("menuitem", { name: /^(Name und Zeichen|Name and icon)$/ }).click();
+      await tab.locator("dialog[open]").waitFor();
+    },
+  },
+  {
+    name: "delete-storage",
+    files: usual,
+    path: `/app/files/${GARDEN}`,
+    async then(tab, _files, width) {
+      if (width < 1024) return;
+      await rowMenu(tab, GARDEN);
+      await tab.getByRole("menuitem", { name: /^(Löschen|Delete)$/ }).click();
+      await tab.locator("dialog[open]").waitFor();
+    },
+  },
+  {
+    name: "deleted-storage",
+    files(locale) {
+      const files = usual(locale);
+      Object.assign(files.storages.find(({ id }) => id === GARDEN)!, { deletedAt: NOW, removedAt: "2027-04-17T10:00:00.000Z" });
+      return files;
+    },
+    path: `/app/files/${GARDEN}`,
+  },
   {
     name: "slow",
     files: usual,

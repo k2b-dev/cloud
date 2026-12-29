@@ -1,5 +1,6 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { live } from "@k2b/cloud/browser/live";
+import { AccessSummary } from "@k2b/cloud/access/v2";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
 import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
@@ -38,7 +39,9 @@ import { blankFiles, newMenu } from "./new-menu";
 import { chooseSort, contentHref, NOWHERE, type Place, placeHref } from "./place";
 import { placeMemory } from "./place-memory";
 import { createBlankFile, createFolder, freeName, isGone, loadStorages, type Problem, readEntry, renameEntry } from "./requests";
+import { NewStorageDialog, StorageLooksDialog, type Viewer } from "./StorageDialog";
 import { fileSize } from "./sizes";
+import { createStorageTasks } from "./storage-tasks";
 import { createUploads } from "./uploads";
 
 export type FilesScreenProps = {
@@ -46,6 +49,8 @@ export type FilesScreenProps = {
   place: Place | null;
   /** The first page of its folder; null when there is nothing here for this person. */
   view: FolderView | null;
+  /** The storage the address names, when it is deleted and this person can bring it back. */
+  deleted: Storage | null;
   /** The first page could not be read. */
   failed: boolean;
   /** Every storage the person can read; null when they could not be read. */
@@ -55,6 +60,7 @@ export type FilesScreenProps = {
   /** The server's moment, so the server and the first browser render write the same words. */
   now: string;
   timeZone: string;
+  viewer: Viewer;
 };
 
 /** Storages, folders and files: the navigation, one folder with its path, and what can be done with what it holds. */
@@ -117,7 +123,22 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const writable = () => (folder()?.storage.permission ?? "read") !== "read";
   const nameOf = (level: { id: string; name: string | null } | undefined) =>
     level === undefined ? t().app : (level.name ?? (folder()?.storage.personal ? t().myFiles : (folder()?.storage.name ?? t().app)));
-  const title = () => (folder() ? nameOf(here()) : shown() ? t().gone : t().app);
+  const tasks = createStorageTasks({
+    storages: storages.data,
+    current: () => folder()?.storage ?? null,
+    missing: () => {
+      const now = shown();
+      return now && !now.folder ? now.place.id : null;
+    },
+    deleted: props.deleted,
+    timeZone: props.timeZone,
+    reread: async () => {
+      await Promise.all([list.refresh(), storages.refresh().catch(() => {})]);
+    },
+    open: (id) => go(id),
+    openHome: () => go(home() ?? NOWHERE),
+  });
+  const title = () => (folder() ? nameOf(here()) : shown() ? (tasks.deleted()?.name ?? t().gone) : t().app);
   const at = (id: string): Place => ({ ...list.place(), id });
   const href = (id: string) => placeHref(at(id), home());
   const go = (id: string) => list.go(at(id));
@@ -386,6 +407,18 @@ export const FilesScreen = (props: FilesScreenProps) => {
     }),
   );
 
+  /** What a manager can do with the storage on the screen, from every folder and, for its name, from the top one. */
+  const storageMenu = () => {
+    const storage = folder()?.storage;
+    return storage ? tasks.menu(storage, above() ? "folder" : "page") : [];
+  };
+  /** Everyone who has access, as the answer that brought this folder says it: only managers get it. */
+  const access = () => folder()?.storage.access ?? null;
+  const openAccess = () => {
+    const storage = folder()?.storage;
+    if (storage) void tasks.access(storage);
+  };
+
   const sortMenu = () => [
     {
       title: t().sortBy,
@@ -459,17 +492,34 @@ export const FilesScreen = (props: FilesScreenProps) => {
               {t().onlyYou}
             </Text>
           </Show>
+          <Show
+            when={access()}
+            fallback={
+              <Show when={writable() && !folder()?.storage.personal}>
+                <Text wideOnly muted type="row" icon="pencil" title={t().canEditHint}>
+                  {t().canEdit}
+                </Text>
+              </Show>
+            }
+          >
+            {(entries) => (
+              <Button wideOnly variant="ghost" tip={`${t().access}. ${t().accessScope}`} onClick={openAccess}>
+                <AccessSummary entries={entries()} allowAuthenticated={false} />
+              </Button>
+            )}
+          </Show>
           <Button
             variant="ghost"
             icon={list.place().tiles ? "list" : "layout-grid"}
             label={list.place().tiles ? t().asList : t().asTiles}
             onClick={() => switchView()}
           />
-          <Menu variant="ghost" icon="dots" label={t().more} items={sortMenu()} />
+          <Menu variant="ghost" icon="dots" label={t().more} items={[...storageMenu(), ...sortMenu()]} />
           <Show
             when={writable()}
             fallback={
-              <Text muted type="row" icon="eye" title={t().viewOnlyHint}>
+              // In the top folder the phone says it in the row under the head.
+              <Text wideOnly={!above()} muted type="row" icon="eye" title={t().viewOnlyHint}>
                 {t().viewOnly}
               </Text>
             }
@@ -479,6 +529,29 @@ export const FilesScreen = (props: FilesScreenProps) => {
             </Menu>
           </Show>
         </>
+      }
+    />
+  );
+
+  /** On the phone, under the head of a shared storage: who has access, or what this person may do here. */
+  const phoneRow = () => (
+    <Bar
+      phoneOnly
+      start={
+        <Show
+          when={access()}
+          fallback={
+            <Text muted type="row" icon={writable() ? "pencil" : "eye"} title={writable() ? t().canEditHint : t().viewOnlyHint}>
+              {writable() ? t().canEdit : t().viewOnly}
+            </Text>
+          }
+        >
+          {(entries) => (
+            <Button variant="ghost" forward onClick={openAccess}>
+              <AccessSummary entries={entries()} allowAuthenticated={false} />
+            </Button>
+          )}
+        </Show>
       }
     />
   );
@@ -497,6 +570,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
           illustration={<Illustration name="folder" />}
           text={mine() ? t().emptyMine : above() ? t().emptyFolder : t().emptyStorage}
           action={{ label: t().upload, icon: "upload", onClick: () => void upload() }}
+          secondary={mine() ? { label: t().newStorage, icon: "plus", onClick: tasks.create } : undefined}
         />
       </Show>
     );
@@ -537,6 +611,8 @@ export const FilesScreen = (props: FilesScreenProps) => {
             opening={opening()}
             href={href}
             go={go}
+            onNew={tasks.create}
+            menu={(storage) => tasks.menu(storage, "navigation")}
           />
         }
       >
@@ -544,6 +620,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
           label={title()}
           scrollKey="files"
           head={<Show when={folder()}>{head()}</Show>}
+          status={<Show when={folder() && !folder()?.storage.personal && !above()}>{phoneRow()}</Show>}
           below={
             <>
               <Show when={notice()}>
@@ -584,12 +661,27 @@ export const FilesScreen = (props: FilesScreenProps) => {
               <Show
                 when={now().folder}
                 fallback={
-                  <Empty
-                    fill
-                    illustration={<Illustration name="search" />}
-                    text={now().place.id === NOWHERE ? t().noHome : t().goneText}
-                    action={toHome()}
-                  />
+                  <Show
+                    when={tasks.deleted()}
+                    fallback={
+                      <Empty
+                        fill
+                        illustration={<Illustration name="search" />}
+                        text={now().place.id === NOWHERE ? t().noHome : t().goneText}
+                        action={toHome()}
+                      />
+                    }
+                  >
+                    {(storage) => (
+                      <Empty
+                        fill
+                        illustration={<Illustration name="folder" />}
+                        text={tasks.deletedText(storage())}
+                        action={{ label: t().restore, icon: "restore", onClick: () => void tasks.restore(storage()) }}
+                        secondary={toHome()}
+                      />
+                    )}
+                  </Show>
                 }
               >
                 <Show when={now().items.length > 0} fallback={empty()}>
@@ -638,6 +730,24 @@ export const FilesScreen = (props: FilesScreenProps) => {
           </Show>
         </Pane>
       </Workspace>
+      <Show when={tasks.dialog() === "new"}>
+        <NewStorageDialog
+          viewer={props.viewer}
+          isTaken={tasks.isTaken}
+          onClose={tasks.close}
+          onCreated={(storage, shared) => void tasks.created(storage, shared)}
+        />
+      </Show>
+      <Show when={tasks.looks()} keyed>
+        {(storage) => (
+          <StorageLooksDialog
+            storage={storage}
+            isTaken={tasks.isTaken}
+            save={(change) => tasks.change(storage, change)}
+            onClose={tasks.close}
+          />
+        )}
+      </Show>
       <For each={task1() ? [task1()!] : []}>{(open) => <NameDialog task={open} onClose={closeTask} />}</For>
     </>
   );

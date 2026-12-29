@@ -72,6 +72,7 @@ render(
                 }
               />
             }
+            status={<Bar phoneOnly start={<Text muted>zuletzt heute, am Telefon</Text>} />}
           >
             <Text>12 Kunden</Text>
           </Pane>

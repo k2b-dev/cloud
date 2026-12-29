@@ -21,7 +21,10 @@ import {
   BlankFileSchema,
   ChangeEntrySchema,
   ChangeStorageAccessSchema,
+  ChangeStorageSchema,
   CopyEntrySchema,
+  CreateStorageSchema,
+  DeletionPreviewSchema,
   EntryListQuerySchema,
   EntryListSchema,
   EntryNameSchema,
@@ -44,7 +47,6 @@ import {
   StorageAccessParamSchema,
   StorageListQuerySchema,
   StorageListSchema,
-  StorageNameSchema,
   StorageOverviewListSchema,
   StorageParamSchema,
   StorageSchema,
@@ -114,11 +116,18 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Storages"],
       summary: "Create a storage",
-      description: "The caller manages the new storage.",
+      description:
+        "The caller manages the new storage. It is stored together with everyone in access, or not at all. Sharing needs a credential with Manage.",
       ...requiresAuth,
-      responses: { 201: jsonResponse(StorageSchema, "The new storage"), ...invalid, ...signedIn },
+      responses: {
+        201: jsonResponse(StorageSchema, "The new storage, or the one an earlier request with the same key created"),
+        ...invalid,
+        ...signedIn,
+        404: refused("An account or group in access does not exist"),
+        409: refused("Permissions are being changed at this moment; try again"),
+      },
     }),
-    v("json", StorageNameSchema),
+    v("json", CreateStorageSchema),
     async (c) => respond(c, storagesService.create(callerOf(c), c.req.valid("json")), 201),
   )
   .get(
@@ -149,14 +158,26 @@ const app = new Hono<AuthContext>()
     "/storages/:id",
     describeRoute({
       tags: ["Storages"],
-      summary: "Rename a storage",
+      summary: "Change the name or the icon of a storage",
       description: "Needs Manage.",
       ...requiresAuth,
-      responses: { 200: jsonResponse(MessageResponseSchema, "Storage renamed"), ...invalid, ...changed },
+      responses: { 200: jsonResponse(MessageResponseSchema, "Storage changed"), ...invalid, ...changed },
     }),
     v("param", StorageParamSchema),
-    v("json", StorageNameSchema),
-    async (c) => respondMessage(c, storagesService.rename(callerOf(c), c.req.valid("param").id, c.req.valid("json")), "Storage renamed"),
+    v("json", ChangeStorageSchema),
+    async (c) => respondMessage(c, storagesService.update(callerOf(c), c.req.valid("param").id, c.req.valid("json")), "Storage changed"),
+  )
+  .get(
+    "/storages/:id/deletion-preview",
+    describeRoute({
+      tags: ["Storages"],
+      summary: "See what deleting a storage takes away",
+      description: "Needs Manage. Counts the files at this moment and changes nothing.",
+      ...requiresAuth,
+      responses: { 200: jsonResponse(DeletionPreviewSchema, "What is in the storage"), ...changed },
+    }),
+    v("param", StorageParamSchema),
+    async (c) => respond(c, storagesService.previewDeletion(callerOf(c), c.req.valid("param").id)),
   )
   .delete(
     "/storages/:id",
@@ -175,7 +196,7 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Storages"],
       summary: "Restore a deleted storage",
-      description: "Needs Manage. Everyone has the permission back that they had, unless their account or group is gone.",
+      description: "Needs Manage, and works for 30 days. Everyone has the permission back that they had, unless their account or group is gone.",
       ...requiresAuth,
       responses: { 200: jsonResponse(MessageResponseSchema, "Storage restored"), ...changed },
     }),
@@ -276,7 +297,7 @@ const app = new Hono<AuthContext>()
       tags: ["Files and folders"],
       summary: "Read a folder with its path",
       description:
-        "Needs Read. What a page of a folder shows, in one answer: the storage with the caller's permission, the path, how many entries there are, and one page of them in the wanted order. Names are ordered the way people read them, so 2 comes before 10. For a file, the folder it is in.",
+        "Needs Read. What a page of a folder shows, in one answer: the storage with the caller's permission, everyone else who has access if the caller manages it, the path, how many entries there are, and one page of them in the wanted order. Names are ordered the way people read them, so 2 comes before 10. For a file, the folder it is in.",
       ...requiresAuth,
       responses: { 200: jsonResponse(FolderViewSchema, "The folder"), ...invalid, ...oneEntry },
     }),

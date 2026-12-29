@@ -1,6 +1,16 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import { KEPT_DAYS, type Storage, type StorageList, type StorageListQuery } from "../contracts";
+import {
+  type ChangeStorage,
+  type CreateStorage,
+  type DeletionPreview,
+  KEPT_DAYS,
+  type Storage,
+  type StorageIcon,
+  type StorageList,
+  type StorageListQuery,
+  type StoragePrincipal,
+} from "../contracts";
 import {
   credentialLevel,
   personOf,
@@ -8,15 +18,26 @@ import {
   requireStorage,
   type StorageCaller,
   type StorageLevel,
+  stillKept,
   storageNotFound,
 } from "../permissions";
-import { addEntry, callerEntries, changeStorage, deletedStorageRefused, described } from "./access";
+import {
+  addEntry,
+  addFirstEntries,
+  callerEntries,
+  changeStorage,
+  deletedStorageRefused,
+  described,
+  holdAccounts,
+  personalStorageRefused,
+} from "./access";
 import { recordActivity } from "./activity";
 import { filesLive, publishStorageChange } from "./live";
+import { refuse } from "./messages";
 import { storageName } from "./names";
 import { transaction } from "./transaction";
 
-type StorageRow = { id: string; personal: boolean; name: string | null; created_at: Date; deleted_at: Date | null };
+type StorageRow = { id: string; personal: boolean; name: string | null; icon: StorageIcon; created_at: Date; deleted_at: Date | null };
 
 /** From when on a deleted storage is removed for good. */
 export const removalTime = (deletedAt: Date | null): string | null =>
@@ -28,6 +49,7 @@ export const FIRST = "00000000-0000-0000-0000-000000000000";
 const presented = (row: StorageRow, permission: StorageLevel): Storage => ({
   id: row.id,
   name: row.name,
+  icon: row.icon,
   personal: row.personal,
   permission,
   createdAt: row.created_at.toISOString(),
@@ -35,36 +57,45 @@ const presented = (row: StorageRow, permission: StorageLevel): Storage => ({
   removedAt: removalTime(row.deleted_at),
 });
 
-/** Everyone who can use Files creates storages, and manages what they created. */
-export const createStorage = async (caller: StorageCaller, input: { name: string }): Promise<Result<Storage>> => {
-  const name = storageName(input.name);
+/**
+ * Everyone who can use Files creates storages, and manages what they created. The storage and its whole access list are
+ * stored together or not at all. The entries decide, not that somebody created the storage: a credential with less than
+ * Manage keeps its limit, and shares nothing.
+ */
+export const createStorage = async (caller: StorageCaller, input: CreateStorage): Promise<Result<Storage>> => {
+  const name = storageName(input.name, caller.locale);
   if (!name.ok) return name;
-  return transaction(async (tx) => {
+  if (input.access.length > 0 && credentialLevel(caller.authority) !== "admin") return refuse(caller.locale, "ONLY_MANAGERS_SHARE");
+  const subject = caller.authority.accessSubject;
+  const [creator, principal]: [string, StoragePrincipal] =
+    subject.type === "user"
+      ? [subject.userId, { type: "user", userId: subject.userId }]
+      : [subject.serviceAccountId, { type: "service_account", serviceAccountId: subject.serviceAccountId }];
+  const created = await transaction<string>(async (tx) => {
+    if (!(await holdAccounts(tx, caller, input.access))) return fail(err.forbidden());
+    const still = await caller.stillAdmitted(tx);
+    if (!still.ok) return still;
     const id = Bun.randomUUIDv7();
-    const [storage] = await tx<StorageRow[]>`
-      INSERT INTO files.storages (id, name) VALUES (${id}::uuid, ${name.data})
-      RETURNING id, personal, name, created_at, deleted_at`;
-    if (!storage) return fail(err.internal());
-    const subject = caller.authority.accessSubject;
-    const manager = await addEntry(
-      tx,
-      id,
-      subject.type === "user"
-        ? { type: "user", userId: subject.userId }
-        : { type: "service_account", serviceAccountId: subject.serviceAccountId },
-      "admin",
-    );
-    if (!manager.ok) return manager;
-    // The entry decides, not that somebody created the storage. A credential with less than Manage keeps its limit.
-    const created = await requireStorage(caller, id, "read", tx);
-    if (!created.ok) return created;
+    // A second request with the same key waits here until the first one has ended, and then finds its storage.
+    const [stored] = await tx`
+      INSERT INTO files.storages (id, name, icon, creator_id, creation_key)
+      VALUES (${id}::uuid, ${name.data}, ${input.icon}, ${creator}::uuid, ${input.key ?? null}::uuid)
+      ON CONFLICT (creator_id, creation_key) WHERE creation_key IS NOT NULL DO NOTHING RETURNING id`;
+    if (!stored) {
+      const [first] = await tx<{ id: string }[]>`
+        SELECT id FROM files.storages WHERE creator_id = ${creator}::uuid AND creation_key = ${input.key ?? null}::uuid`;
+      return first ? ok(first.id) : storageNotFound();
+    }
+    const entries = await addFirstEntries(tx, caller, id, [{ principal, permission: "admin" }, ...input.access]);
+    if (!entries.ok) return entries;
     await recordActivity(tx, caller.authority, [
-      { storageId: id, action: "storage.created", after: { name: name.data } },
-      { storageId: id, action: "access.granted", after: described(manager.data.added) },
+      { storageId: id, action: "storage.created", after: { name: name.data, icon: input.icon } },
+      ...entries.data.map((entry) => ({ storageId: id, action: "access.granted" as const, after: described(entry) })),
     ]);
     await publishStorageChange(tx, id);
-    return ok(presented(storage, created.data.permission));
+    return ok(id);
   }).finally(filesLive.wake);
+  return created.ok ? getStorage(caller, created.data) : created;
 };
 
 /**
@@ -113,7 +144,7 @@ export const getStorage = async (caller: StorageCaller, id: string): Promise<Res
   const admitted = await requireStorage(caller, id, "read");
   if (!admitted.ok) return admitted;
   const [storage] = await sql<StorageRow[]>`
-    SELECT id, personal, name, created_at, deleted_at FROM files.storages WHERE id = ${admitted.data.id}::uuid`;
+    SELECT id, personal, name, icon, created_at, deleted_at FROM files.storages WHERE id = ${admitted.data.id}::uuid`;
   return storage ? ok(presented(storage, admitted.data.permission)) : storageNotFound();
 };
 
@@ -123,13 +154,13 @@ export const getStorage = async (caller: StorageCaller, id: string): Promise<Res
  * renames, shares, or deletes between two pages moves no other one.
  */
 export const pageStatement = (caller: StorageCaller, query: StorageListQuery) => sql<(StorageRow & { permission: StorageLevel })[]>`
-    SELECT storage.id, storage.personal, storage.name, storage.created_at, storage.deleted_at,
+    SELECT storage.id, storage.personal, storage.name, storage.icon, storage.created_at, storage.deleted_at,
       LEAST(MAX(entry.permission), ${credentialLevel(caller.authority)}::auth.permission_level) AS permission
     FROM auth.access entry
     JOIN files.storage_access link ON link.access_id = entry.id
     JOIN files.storages storage ON storage.id = link.storage_id
     WHERE ${callerEntries(caller.authority.accessSubject)}
-      AND ${query.state === "deleted" ? sql`storage.deleted_at IS NOT NULL AND entry.permission = 'admin'` : sql`storage.deleted_at IS NULL`}
+      AND ${query.state === "deleted" ? sql`${stillKept()} AND entry.permission = 'admin'` : sql`storage.deleted_at IS NULL`}
       AND ${query.cursor ? sql`NOT storage.personal AND storage.id > ${query.cursor}::uuid` : sql`true`}
     GROUP BY storage.id
     ORDER BY storage.personal DESC, storage.id
@@ -166,29 +197,50 @@ export const listEveryStorage = async (caller: StorageCaller): Promise<Result<St
   }
 };
 
-export const renameStorage = async (caller: StorageCaller, id: string, input: { name: string }): Promise<Result<void>> =>
+/** Gives a storage another name, another icon, or both. */
+export const updateStorage = async (caller: StorageCaller, id: string, input: ChangeStorage): Promise<Result<void>> =>
   changeStorage(caller, id, async (tx, storage) => {
-    if (storage.deleted_at) return deletedStorageRefused();
-    const name = storageName(input.name);
+    if (storage.deleted_at) return deletedStorageRefused(caller.locale);
+    const name = input.name === undefined ? ok(storage.name) : storageName(input.name, caller.locale);
     if (!name.ok) return name;
-    if (name.data === storage.name) return ok();
-    await tx`UPDATE files.storages SET name = ${name.data} WHERE id = ${storage.id}::uuid`;
+    const [renamed, marked] = [name.data !== storage.name, input.icon !== undefined && input.icon !== storage.icon];
+    if (!renamed && !marked) return ok();
+    await tx`UPDATE files.storages SET name = ${name.data}, icon = ${input.icon ?? storage.icon} WHERE id = ${storage.id}::uuid`;
     await recordActivity(tx, caller.authority, [
-      { storageId: storage.id, action: "storage.renamed", before: { name: storage.name }, after: { name: name.data } },
+      ...(renamed
+        ? [{ storageId: storage.id, action: "storage.renamed" as const, before: { name: storage.name }, after: { name: name.data } }]
+        : []),
+      ...(marked
+        ? [{ storageId: storage.id, action: "storage.icon_changed" as const, before: { icon: storage.icon }, after: { icon: input.icon } }]
+        : []),
     ]);
     return ok();
   });
 
+/** What deleting would take away now, for the question before it. Only those who may delete the storage ask. */
+export const previewDeletion = async (caller: StorageCaller, id: string): Promise<Result<DeletionPreview>> => {
+  const admitted = await requireStorage(caller, id, "admin");
+  if (!admitted.ok) return admitted;
+  const [storage] = await sql<{ personal: boolean; deleted: boolean; files: number }[]>`
+    SELECT storage.personal, storage.deleted_at IS NOT NULL AS deleted,
+      (SELECT COUNT(*)::int FROM files.entries entry WHERE entry.storage_id = storage.id AND entry.version_id IS NOT NULL) AS files
+    FROM files.storages storage WHERE storage.id = ${admitted.data.id}::uuid`;
+  if (!storage) return storageNotFound();
+  if (storage.personal) return personalStorageRefused(caller.locale);
+  if (storage.deleted) return deletedStorageRefused(caller.locale);
+  return ok({ files: storage.files });
+};
+
 /** Deleting keeps the storage with its access list for 30 days. Only its managers still find it. */
 export const deleteStorage = async (caller: StorageCaller, id: string): Promise<Result<void>> =>
   changeStorage(caller, id, async (tx, storage) => {
-    if (storage.deleted_at) return deletedStorageRefused();
+    if (storage.deleted_at) return deletedStorageRefused(caller.locale);
     await tx`UPDATE files.storages SET deleted_at = now() WHERE id = ${storage.id}::uuid`;
     await recordActivity(tx, caller.authority, [{ storageId: storage.id, action: "storage.deleted", before: { name: storage.name } }]);
     return ok();
   });
 
-/** Works until the storage is really removed. Everyone whose entry still exists has their permission back. */
+/** Works for 30 days: after them nobody finds the storage any more. Everyone whose entry still exists has their permission back. */
 export const restoreStorage = async (caller: StorageCaller, id: string): Promise<Result<void>> =>
   changeStorage(caller, id, async (tx, storage) => {
     if (!storage.deleted_at) return fail(err.conflict("This storage is not deleted."));

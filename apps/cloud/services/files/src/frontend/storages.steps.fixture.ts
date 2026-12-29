@@ -1,0 +1,33 @@
+import type { Page } from "playwright";
+
+// The steps a person takes with a whole storage, for the tests and the pictures. They work in both languages.
+
+/** Opens the dialog for a new storage with whatever button for it is in sight. */
+export const openNew = async (tab: Page) => {
+  await tab
+    .getByRole("button", { name: /^(Neue Ablage|New storage)$/ })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await tab.locator("dialog[open]").getByRole("textbox", { name: "Name" }).waitFor();
+};
+
+/** Looks for somebody in "Share with" and takes the first one found. */
+export const share = async (tab: Page, search: string) => {
+  const dialog = tab.locator("dialog[open]").first();
+  const field = dialog.locator('[data-k2-part="Lookup"] input');
+  if ((await field.count()) === 0) await dialog.getByRole("button", { name: /^(Hinzufügen|Add)/ }).click();
+  await field.fill(search);
+  await dialog.locator('[data-k2-part="Lookup"] [role="option"]', { hasText: search }).first().click();
+};
+
+/** The faces in the head, and on the phone the row under it. */
+export const accessButton = (tab: Page) =>
+  tab.locator('[data-k2-part="Pane"] .k2-btn:has([data-k2-part="Avatar.Stack"])').filter({ visible: true });
+
+/** The menu of a storage in the sidebar. */
+export const rowMenu = async (tab: Page, storage: string) => {
+  const link = tab.locator(`nav a[href="/app/files/${storage}"]`).first();
+  await link.hover();
+  await link.locator("xpath=..").getByRole("button").last().click();
+};

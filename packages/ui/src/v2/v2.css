@@ -15359,6 +15359,12 @@
 .k2-ui .k2-btn[data-phone-only] {
   display: none;
 }
+/* and a bar of the phone, such as who has access under the head; its slot has no height of its own */
+@media (min-width: 1024px) {
+  .k2-ui .k2-bar[data-phone-only] {
+    display: none;
+  }
+}
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-btn[data-phone-only] {
     display: inline-flex;

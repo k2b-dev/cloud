@@ -1,6 +1,12 @@
+import type { AccessEntry } from "@k2b/cloud/contracts";
+import { z } from "zod";
 import { apiClient } from "../api/client";
 import {
+  AccessEntrySchema,
   type BlankFile,
+  type ChangeStorage,
+  type CreateStorage,
+  DeletionPreviewSchema,
   type Entry,
   EntrySchema,
   FOLDER_VIEW_LIMIT,
@@ -9,6 +15,8 @@ import {
   FreeNameSchema,
   type Storage,
   StorageListSchema,
+  type StoragePrincipal,
+  StorageSchema,
 } from "../contracts";
 import type { Place } from "./place";
 
@@ -71,6 +79,30 @@ export const loadStorages = async (signal: AbortSignal): Promise<Storage[]> => {
     cursor = page.nextCursor;
   }
 };
+
+const storage = (body: unknown): Storage => StorageSchema.parse(body);
+const done = () => null;
+const list: (body: unknown) => AccessEntry[] = (body) => z.array(AccessEntrySchema).parse(body);
+
+/** Whether nobody knows if the request was carried out: no answer came, or the server broke off. */
+export const isUnsure = (status: number) => status === 0 || status >= 500;
+
+export const createStorage = (input: CreateStorage) => answer(apiClient.storages.$post({ json: input }), storage);
+/** Also a deleted one, for those who manage it. */
+export const readStorage = (id: string) => answer(apiClient.storages[":id"].$get({ param: { id } }), storage);
+export const changeStorage = (id: string, change: ChangeStorage) =>
+  answer(apiClient.storages[":id"].$patch({ param: { id }, json: change }), done);
+export const previewDeletion = (id: string) =>
+  answer(apiClient.storages[":id"]["deletion-preview"].$get({ param: { id } }), (body) => DeletionPreviewSchema.parse(body).files);
+export const deleteStorage = (id: string) => answer(apiClient.storages[":id"].$delete({ param: { id } }), done);
+export const restoreStorage = (id: string) => answer(apiClient.storages[":id"].restore.$post({ param: { id } }), done);
+export const readAccess = (id: string) => answer(apiClient.storages[":id"].access.$get({ param: { id } }), list);
+export const grantAccess = (id: string, principal: StoragePrincipal, permission: Storage["permission"]) =>
+  answer(apiClient.storages[":id"].access.$post({ param: { id }, json: { principal, permission } }), (body) => AccessEntrySchema.parse(body));
+export const changeAccess = (id: string, accessId: string, permission: Storage["permission"]) =>
+  answer(apiClient.storages[":id"].access[":accessId"].$patch({ param: { id, accessId }, json: { permission } }), done);
+export const removeAccess = (id: string, accessId: string) =>
+  answer(apiClient.storages[":id"].access[":accessId"].$delete({ param: { id, accessId } }), done);
 
 const entry = (body: unknown): Entry => EntrySchema.parse(body);
 

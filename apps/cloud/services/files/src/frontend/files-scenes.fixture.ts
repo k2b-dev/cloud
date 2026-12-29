@@ -7,6 +7,7 @@ export const GARDEN = idOf(2);
 export const PRICES = idOf(3);
 export const PLANS = idOf(4);
 export const SPRING = idOf(5);
+export const ARCHIVE = idOf(6);
 
 const words = {
   de: {
@@ -62,9 +63,12 @@ export const usual = (locale: SceneLocale = "de"): FakeFiles => {
   const t = words[locale];
   const files = new FakeFiles();
   files.storage(MINE, null);
-  files.storage(GARDEN, t.garden, "admin");
-  files.storage(PRICES, t.prices, "read");
-  files.storage(idOf(6), t.archive, "write");
+  files.storage(GARDEN, t.garden, "admin", undefined, "plant-2");
+  files.share(GARDEN, "jonas", "admin");
+  files.share(GARDEN, "beds", "write");
+  files.share(GARDEN, "ilse", "read");
+  files.storage(PRICES, t.prices, "read", undefined, "tag");
+  files.storage(ARCHIVE, t.archive, "write", undefined, "archive");
   t.others.forEach((name, index) => files.storage(idOf(7 + index), name, "write"));
   files.add(GARDEN, t.plans, null, { ...change(3), id: PLANS });
   files.add(GARDEN, t.photos, null, change(0));
