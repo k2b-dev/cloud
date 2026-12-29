@@ -6,7 +6,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import api from "../api/v2-retention";
@@ -1452,7 +1452,7 @@ describe("Grids durable destruction jobs", () => {
 
   jobTest("credential ceilings, delegated actors and current service-account standing survive queueing", async () => {
     const f = await fixture(1);
-    const account = await serviceAccounts.createUserDelegated({ name: "Fixture delegate", delegatedUserId: anna.id });
+    const account = await asCore(() => serviceAccounts.createUserDelegated({ name: "Fixture delegate", delegatedUserId: anna.id }));
     if (!account.ok) throw new Error(account.error.message);
     const delegated: BaseCaller = testCaller({
       actor: { kind: "service_account", serviceAccount: account.data, delegatedUser: anna, scopes: ["admin"] },

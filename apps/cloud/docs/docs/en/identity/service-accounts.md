@@ -98,11 +98,41 @@ the owner is not.
 
 ### Create one
 
-`serviceAccounts.createOwnOfPerson({ name, userId })` from `@k2b/cloud/services`
-creates the account. It has no permission at first. Give it a key with
-`serviceAccountCredentials.createApiToken()` and pass `scopes: null`, so that only
-the access of the account limits the key. A key with an empty list opens nothing.
-There is no OAuth client for it.
+Only the person creates such an account, over these routes of Core. A dialog does
+not exist yet.
+
+| Request | What it does |
+| --- | --- |
+| `POST /api/me/service-accounts` with `{ "access": "own", "name": "Backup" }` | Creates the account and its API key in one step. `expiresAt` ends the key at a time in the future. The answer has the `account` and the whole key as `token`, which no later answer contains. |
+| `GET /api/me/service-accounts` | Lists these accounts of the person, each with its `key`. |
+| `DELETE /api/me/service-accounts/<id>/keys/<key id>` | Ends the key. |
+
+- Creating one needs a browser sign-in that the person confirmed in the last ten
+  minutes, as for a personal API key. An API key, an OAuth sign-in, the Cloud app on a
+  phone and the emergency account are refused.
+- The account has no permission at first, and only its access limits it.
+- It has only API keys without scopes, no OAuth client and no
+  [mandate](/en/docs/identity/background-mandates). The functions of Cloud refuse
+  anything else with an error, and so does the database, also when an existing key,
+  mandate or account changes.
+- [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
+  name it. This does not mean that it may not read the object.
+- When the key ends, its requests are refused and its live connections close. The
+  account stays with its permissions, and `key` is `null`.
+- Everyone else gets `404` for the account, administrators too. **API keys** in the
+  settings and `cld account` list only the keys that act with all rights of the
+  person, so this key is not among them.
+- The audit log has the entry `service_account_credential.create` with
+  `access: "own"`. The key of a person with all their rights has `access: "full"`.
+
+An application cannot create an account of a person, neither this kind nor one for a
+personal API key. `createServiceAccountWithKey()` with a person as owner,
+`createUserApiToken()`, `serviceAccounts.createOwnOfPerson()` and
+`serviceAccounts.createUserDelegated()` throw an error in every application except
+Core. The error says what your application does instead: send the person to **API
+keys** in their settings, or use
+[`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
+for the work of the application itself.
 
 ### Add it to an object
 
@@ -238,7 +268,10 @@ allows nothing, whoever owns the key.
 These rules hold for every new API key:
 
 - An account that a person created for themselves or for an object has one valid
-  key. To change the key, replace it. An agent can have several keys.
+  key. To change the key, replace it. An agent can have several keys. If you add a key
+  to an account with one valid key in your own transaction, the transaction must have
+  the isolation level `READ COMMITTED`, the default of PostgreSQL. A stricter one gets
+  an error, because it does not see a key that was added meanwhile.
 - An account that an application manages gets no API key. The one exception is
   the account with which an application itself signs in, `cloud.app/<appId>`. Its
   keys keep their scopes, and a new one can overlap with the old one. The
@@ -250,9 +283,9 @@ replace keys. [Resource API keys](/en/docs/identity/resource-api-keys) shows the
 in an application:
 
 - `createServiceAccountWithKey({ owner, name, expiresAt })` creates the account,
-  its key and its first access in one transaction. The owner is a person, an
-  object or the organization. If one step fails, nothing remains. For now, the
-  function refuses an account of a person with rights of its own.
+  its key and its first access in one transaction. The owner is an object or the
+  organization. If one step fails, nothing remains. Only Core can pass a person as
+  the owner.
 - `replaceApiKey({ credentialId, owner, expiresAt })` ends the key and returns a
   new one for the same account. The old key is refused from the next request on
   and its live connections end. The account keeps its access everywhere. Without
@@ -443,7 +476,8 @@ kind predicates:
 - `serviceAccountUsesOwnGrants(kind)` accepts `standalone`, `agent`, and `code`.
 - `serviceAccountMayHoldCredentials(kind)` accepts `user_delegated`,
   `resource_bound`, `standalone`, and `agent`; it refuses `code`, `null`, and unknown
-  kinds. An account of a person with rights of its own holds API keys only.
+  kinds. An account of a person with rights of its own holds only API keys without
+  scopes.
 
 Use the first to distinguish account grants from user delegation or resource
 binding. Use the second before credential work, then check that credential's

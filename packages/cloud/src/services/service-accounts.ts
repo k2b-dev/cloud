@@ -1,5 +1,6 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { getProcessApplicationId } from "../_internal/process-identity";
 import { withTransaction } from "../_internal/sql-transaction";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
@@ -296,6 +297,18 @@ export const isActive = async (params: { id: string }, db: SQL = sql): Promise<b
   return row !== undefined && (!row.of_person || (await currentOwnerPerson(row)) !== null);
 };
 
+/**
+ * Only the routes of Core give a person an account, after the person has confirmed it in the browser. Another application
+ * has no such route, so a call there is a mistake in its code, whatever it passes.
+ */
+const requireCoreForPerson = (): void => {
+  const appId = getProcessApplicationId();
+  if (appId !== undefined && appId !== "core")
+    throw new Error(
+      "An application cannot create an account of a person: the person does this in the browser, in Cloud itself. For work of the application, use ensureManagedServiceAccount().",
+    );
+};
+
 /** An account that acts with all rights of its person. A person can have any number of them, one for each API key. */
 export const createUserDelegated = async (
   params: {
@@ -305,6 +318,7 @@ export const createUserDelegated = async (
   },
   db: SQL = sql,
 ): Promise<Result<ServiceAccount>> => {
+  requireCoreForPerson();
   const name = trimRequired(params.name);
   if (!name) return fail(err.badInput("Service account name is required"));
 
@@ -330,6 +344,7 @@ export const createOwnOfPerson = async (
   params: { name: string; userId: string; createdBy?: string | null },
   options: { db?: SQL } = {},
 ): Promise<Result<ServiceAccount>> => {
+  requireCoreForPerson();
   const name = trimRequired(params.name);
   if (!name) return fail(err.badInput("Service account name is required"));
   if (name.length > MAX_NAME_LENGTH) return fail(err.badInput(`Service account name must be ${MAX_NAME_LENGTH} characters or fewer`));

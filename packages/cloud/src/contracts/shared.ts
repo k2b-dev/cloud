@@ -521,6 +521,34 @@ export const CreateUserApiKeyResponseSchema = z.object({
 });
 export type CreateUserApiKeyResponse = z.infer<typeof CreateUserApiKeyResponseSchema>;
 
+/** A service account of a person with rights of its own, as this person sees it. */
+export const PersonServiceAccountSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  access: ServiceAccountAccessSchema,
+  status: ServiceAccountStatusSchema,
+  createdAt: z.string(),
+  /** The newest key that nobody has ended. It may have expired. `null`: nobody can sign in with this account. */
+  key: ServiceAccountCredentialSchema.nullable(),
+});
+export type PersonServiceAccount = z.infer<typeof PersonServiceAccountSchema>;
+
+export const ListPersonServiceAccountsResponseSchema = z.object({ items: z.array(PersonServiceAccountSchema) });
+
+export const CreatePersonServiceAccountSchema = z.object({
+  /** An account with all rights of the person is still created as a personal API key. */
+  access: ServiceAccountAccessSchema.extract(["own"]),
+  name: z.string().trim().min(1).max(120),
+  expiresAt: z.string().datetime().nullable().optional(),
+});
+export type CreatePersonServiceAccount = z.infer<typeof CreatePersonServiceAccountSchema>;
+
+export const CreatePersonServiceAccountResponseSchema = z.object({
+  account: PersonServiceAccountSchema,
+  /** The whole key. No later answer contains it. */
+  token: z.string(),
+});
+
 export const WebAuthnPasskeySchema = z.object({
   id: z.uuid(),
   userId: z.uuid(),

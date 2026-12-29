@@ -8,7 +8,9 @@ import { websocket } from "hono/bun";
 import { z } from "zod";
 import { bindResourceAppAccess } from "../../../packages/cloud/src/_internal/app-access-resources";
 import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
+import me from "../../../packages/cloud/src/api/me";
 import { appAccess, compileAppAccess } from "../../../packages/cloud/src/contracts/app-access";
+import { CreatePersonServiceAccountResponseSchema } from "../../../packages/cloud/src/contracts/shared";
 import { wakeIdentityAccessChanged } from "../../../packages/cloud/src/events/app-access";
 import { defineLive, stopLiveEngines } from "../../../packages/cloud/src/events/live";
 import { startLiveDelivery } from "../../../packages/cloud/src/events/live-delivery";
@@ -83,6 +85,7 @@ const app = new Hono<AuthContext>()
     return level === "none" ? c.json({ message: "Not found" }, 404) : c.json({ level });
   })
   .route("/accounts", createAccountsEntitiesRoutes())
+  .route("/api/me", me)
   .route("/live", live.routes(channels))
   .route("/ruled/live", ruledLive.routes(channels));
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -147,10 +150,9 @@ const addGroup = async () => {
   const name = `own-account-group-${++count}`;
   return idOf(await sql`INSERT INTO auth.groups (cn, name, provider) VALUES (${name}, ${name}, 'local') RETURNING id`);
 };
-const addAccount = async (userId: string, name = `Backup ${++count}`, scopes: string[] | null = ["read", "write"]) => {
-  const account = await serviceAccounts.createOwnOfPerson({ name, userId, createdBy: userId });
+const withKey = async (account: Awaited<ReturnType<typeof serviceAccounts.createOwnOfPerson>>, scopes: string[] | null) => {
   if (!account.ok) throw new Error(account.error.message);
-  const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name, scopes });
+  const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name: account.data.name, scopes });
   if (!key.ok) throw new Error(key.error.message);
   return {
     id: account.data.id,
@@ -158,10 +160,14 @@ const addAccount = async (userId: string, name = `Backup ${++count}`, scopes: st
     headers: { authorization: `Bearer ${key.data.token}`, "x-forwarded-for": uniqueCallerAddress() },
   };
 };
-const addPersonalKey = async (userId: string) => {
+const addAccount = async (userId: string, name = `Backup ${++count}`) =>
+  withKey(await serviceAccounts.createOwnOfPerson({ name, userId, createdBy: userId }), null);
+const addAgent = async (scopes: string[] | null) =>
+  withKey(await serviceAccounts.createStandalone({ name: `Agent ${++count}`, kind: "agent" }), scopes);
+const addPersonalKey = async (userId: string, scopes: string[] | null = ["read", "write"]) => {
   const account = await serviceAccounts.createUserDelegated({ name: `Personal ${++count}`, delegatedUserId: userId, createdBy: userId });
   if (!account.ok) throw new Error(account.error.message);
-  const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name: "Key", scopes: ["read", "write"] });
+  const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name: "Key", scopes });
   if (!key.ok) throw new Error(key.error.message);
   return { authorization: `Bearer ${key.data.token}`, "x-forwarded-for": uniqueCallerAddress() };
 };
@@ -229,7 +235,7 @@ suiteFor(
     expect(JSON.parse(answer.text)).toMatchObject({
       account: { kind: "service_account", id: account.id, name: "Backup", ownerName: "Mia Muster" },
       person: null,
-      credential: { kind: "api_key", scopes: ["read", "write"] },
+      credential: { kind: "api_key", scopes: null },
     });
     expect(answer.text).not.toContain(person);
     const { actor, accessSubject } = await authorityOf(account.headers);
@@ -245,7 +251,7 @@ suiteFor(
     const other = await serviceAccountCredentials.createApiToken({
       serviceAccountId: organization,
       name: "Key",
-      scopes: ["read", "write"],
+      scopes: null,
     });
     if (!other.ok) throw new Error(other.error.message);
     const headers = { authorization: `Bearer ${other.data.token}`, "x-forwarded-for": uniqueCallerAddress() };
@@ -262,6 +268,67 @@ suiteFor(
       await meter.close();
       await startLive();
     }
+  });
+
+  test("a person creates one, gives it access and ends its key: the next request and the open connection end", async () => {
+    const [anna, jonas] = [await addPerson("user", true), await addPerson()];
+    const [annas, jonass] = [await createTestSession(anna), await createTestSession(jonas)];
+    const send = (token: string, method: string, path: string, body?: unknown) =>
+      app.request(`/api/me/service-accounts${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    const answer = await send(annas, "POST", "", { access: "own", name: "Backup" });
+    expect(answer.status).toBe(201);
+    const { account, token } = CreatePersonServiceAccountResponseSchema.parse(await answer.json());
+    const headers = { authorization: `Bearer ${token}`, "x-forwarded-for": uniqueCallerAddress() };
+
+    const signedIn = await get(headers, "/me");
+    expect(JSON.parse(signedIn.text)).toMatchObject({
+      account: { kind: "service_account", id: account.id, name: "Backup", ownerName: "Mia Muster" },
+      person: null,
+      credential: { kind: "api_key", scopes: null },
+    });
+    expect(signedIn.text).not.toContain(anna);
+
+    const personal = await addPersonalKey(anna, null);
+    await get(personal, "/me");
+    await stopLive();
+    const meter = await meterSql();
+    try {
+      const own = await meter.during(() => get(headers, "/me"));
+      const usual = await meter.during(() => get(personal, "/me"));
+      expect(own.length).toBeGreaterThan(0);
+      expect(own.length).toBeLessThanOrEqual(usual.length);
+    } finally {
+      await meter.close();
+      await startLive();
+    }
+
+    const key = `thing-${++count}`;
+    await share(key, { userId: anna });
+    expect((await get(headers, `/things/${key}`)).status).toBe(404);
+    await addTo(key, account.id);
+    expect((await get(headers, `/things/${key}`)).status).toBe(200);
+    const { socket, state } = await open(headers, key);
+    try {
+      await until(() => isReady(state), "the subscription is ready");
+      const path = `/${account.id}/keys/${account.key?.id}`;
+      expect((await send(jonass, "DELETE", path)).status).toBe(404);
+      expect((await get(headers, `/things/${key}`)).status).toBe(200);
+      expect((await send(annas, "DELETE", path)).status).toBe(200);
+      expect((await get(headers, `/things/${key}`)).status).toBe(401);
+      await until(() => state.closed !== null, "the key has ended");
+      expect(state.closed?.code).toBe(1008);
+    } finally {
+      socket.close();
+    }
+    // The account keeps what it was given, so another key would open the same.
+    const again = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.id, name: "Backup", scopes: null });
+    if (!again.ok) throw new Error(again.error.message);
+    const next = { authorization: `Bearer ${again.data.token}`, "x-forwarded-for": uniqueCallerAddress() };
+    expect(await get(next, `/things/${key}`)).toEqual({ status: 200, text: JSON.stringify({ level: "write" }) });
   });
 
   type At = { person: string; group: string; child: string; row: string };
@@ -490,7 +557,7 @@ suiteFor(
     const manages = await share(shared, { userId: person });
     await share(foreign, { userId: person });
     await share(everyone, {});
-    const account = await addAccount(person, "Without scopes", null);
+    const account = await addAccount(person, "Without scopes");
     await addTo(shared, account.id);
 
     const authority = await authorityOf(account.headers);
@@ -503,7 +570,7 @@ suiteFor(
     };
     expect(await levels()).toEqual(["write", "none", "read"]);
     // An empty list is not the same as no scopes: the key opens nothing, although the account has its permission.
-    const limited = await addAccount(person, "With an empty list", []);
+    const limited = await addAgent([]);
     await addTo(shared, limited.id);
     const empty = await authorityOf(limited.headers);
     expect(seen?.caller).toMatchObject({ person: null, credential: { kind: "api_key", scopes: [] } });
@@ -514,7 +581,7 @@ suiteFor(
 
     const noGuests = { id: "own-no-guests", access: compileAppAccess(appAccess.noGuests()) };
     const administrators = { id: "own-admins", access: compileAppAccess(appAccess.roles(["admin"])) };
-    const ofGuest = await authorityOf((await addAccount(guest, "Without scopes of a guest", null)).headers);
+    const ofGuest = await authorityOf((await addAccount(guest, "Without scopes of a guest")).headers);
     expect(await Promise.all([noGuests, administrators].map((entry) => canUseApp(authority, entry)))).toEqual([true, false]);
     expect(await canUseApp(ofGuest, noGuests)).toBe(false);
 
@@ -558,7 +625,7 @@ suiteFor(
     const person = await addPerson();
     const key = `thing-${++count}`;
     await share(key, { userId: person });
-    const account = await addAccount(person, "Limited later", null);
+    const account = await addAgent(null);
     await addTo(key, account.id);
     const { socket, state } = await open(account.headers, key, "/ruled/live");
     try {

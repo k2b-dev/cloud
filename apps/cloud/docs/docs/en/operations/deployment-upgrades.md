@@ -46,7 +46,10 @@ The output contains names of people, so only administrators may see it.
 ### Update
 
 1. Stop all applications of Cloud, also Core.
-2. Back up the database. This backup is the only way back.
+2. Back up the database. This backup is the only way back, together with the old
+   versions of Core and of all applications. Never take a single application back to an
+   older version of Cloud, because it does not know that
+   [access can be at rest](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 3. Start the new Core and wait until it is ready.
 4. If your applications have separate database roles,
    [grant them access](#grant-access-to-separate-database-roles).

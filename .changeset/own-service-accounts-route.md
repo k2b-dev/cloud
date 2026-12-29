@@ -1,0 +1,14 @@
+---
+"@k2b/cloud": minor
+"@k2b/cloud-product": minor
+---
+
+**Breaking:** An application can no longer create an account or an API key for a person. `serviceAccountCredentials.createUserApiToken()`, `serviceAccounts.createUserDelegated()` and `serviceAccounts.createOwnOfPerson()` now throw an error in every application except Core. If your application did this, send the person to the page **API keys** in their settings. For work of your application itself, keep an account at one of its objects with `ensureManagedServiceAccount()`.
+
+A person can create a service account with rights of its own, together with its API key, over `POST /api/me/service-accounts`. The account starts without any access. `GET /api/me/service-accounts` lists these accounts, and `DELETE /api/me/service-accounts/<id>/keys/<key id>` ends a key. Creating one needs a browser sign-in confirmed in the last ten minutes. Nobody else sees the account, and the audit log says that it has rights of its own. There is no page for it yet.
+
+Such an account gets only API keys without scopes, and no mandate. The functions of Cloud and the database refuse both, because an application with an older version of Cloud does not know that access can be at rest. `readResourcePrincipals()` never names such an account, which does not mean that it may not read the object. All other accounts work as before.
+
+After this update, no single application can go back to an older version of Cloud. The only way back is the backup from before the update, together with the old versions of Core and of all applications.
+
+If you add an API key to the account of a person or an object in your own transaction, the transaction must have the isolation level `READ COMMITTED`, the default of PostgreSQL. A stricter level gets an error, because two keys could otherwise be valid at the same time.

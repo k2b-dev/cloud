@@ -18,14 +18,18 @@ import {
   BrowserPushSubscriptionSchema,
   ChangePasswordSchema,
   CreateAccountRequestSchema,
+  CreatePersonServiceAccountResponseSchema,
+  CreatePersonServiceAccountSchema,
   CreateUserApiKeyResponseSchema,
   CreateUserApiKeySchema,
   CreateWebAuthnPasskeySchema,
   ErrorResponseSchema,
+  ListPersonServiceAccountsResponseSchema,
   ListWebAuthnPasskeysResponseSchema,
   MessageResponseSchema,
   NotificationDeliveryStatusSchema,
   NotificationQuietSettingsSchema,
+  type PersonServiceAccount,
   RegisterBrowserNotificationEndpointSchema,
   SaveAvatarResponseSchema,
   SaveAvatarSchema,
@@ -59,6 +63,7 @@ import {
 } from "../services";
 import { hasReservedEmergencyUid } from "../services/accounts/identity";
 import { MandatePolicyV1Schema } from "../services/mandates";
+import { listOwnAccounts, type OwnAccountWithKey, revokeKeyOfOwnAccount } from "../services/service-account-credentials";
 import { ConfirmedBrowserSignInError, requireConfirmedBrowserSignIn } from "../services/session/recent";
 import { coreSettings } from "../services/settings/api";
 import { historyActorLabel } from "../shared/history-actor";
@@ -192,6 +197,12 @@ const AccountRequestResponseSchema = z.object({
 
 const ListApiKeysResponseSchema = z.object({
   items: z.array(ServiceAccountCredentialSchema),
+});
+
+const personServiceAccount = ({ account, credential }: OwnAccountWithKey): PersonServiceAccount => ({
+  ...account,
+  access: "own",
+  key: credential && apiKeyAnswer(credential, "own"),
 });
 
 const AccountActivityQuerySchema = z.object({
@@ -851,6 +862,101 @@ const app = new Hono<AuthContext>()
       respond(c, async () => {
         const result = await serviceAccountCredentials.revokeForDelegatedUser({
           credentialId: c.req.param("id"),
+          user: c.get("user"),
+        });
+        if (!result.ok) return result;
+        return ok({ message: "API key revoked." });
+      }),
+  )
+
+  .post(
+    "/service-accounts",
+    requireBrowserSignIn,
+    describeRoute({
+      tags: ["Me"],
+      summary: "Create current user service account",
+      description:
+        "Create a service account with rights of its own, together with its API key. The account belongs to the authenticated person and starts without any access; the person then shares single objects with it. The raw token is returned once.",
+      ...requiresAuth,
+      responses: {
+        201: jsonResponse(CreatePersonServiceAccountResponseSchema, "Service account and API key created"),
+        400: jsonResponse(ErrorResponseSchema, "Failed to create the service account"),
+        401: jsonResponse(ErrorResponseSchema, "Authentication required"),
+        403: jsonResponse(
+          ErrorResponseSchema,
+          "Confirmed browser sign-in required (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE) or sign-in method unavailable (SIGN_IN_METHOD_UNAVAILABLE)",
+        ),
+      },
+    }),
+    v("json", CreatePersonServiceAccountSchema),
+    async (c) =>
+      respond(
+        c,
+        async () => {
+          const { access, name, expiresAt } = c.req.valid("json");
+          const browserSignIn = await auth.browserSignIn(c);
+          if (!browserSignIn) throw new Error("Browser sign-in gate was not applied");
+          const created = await serviceAccountCredentials.createServiceAccountWithKey({
+            owner: { type: "person", user: c.get("user"), browserSignIn, access },
+            name,
+            expiresAt: expiresAt ?? null,
+          });
+          if (!created.ok) return localizeLastingAccessResult(c, created);
+          const { credential, token } = created.data;
+          // One transaction wrote both, so they share the name and the time.
+          const account = {
+            id: credential.serviceAccountId,
+            name: credential.name,
+            status: "active",
+            createdAt: credential.createdAt,
+          } as const;
+          return ok({ account: personServiceAccount({ account, credential }), token });
+        },
+        201,
+      ),
+  )
+
+  .get(
+    "/service-accounts",
+    describeRoute({
+      tags: ["Me"],
+      summary: "List current user service accounts",
+      description:
+        "List the service accounts with rights of their own that belong to the authenticated person, each with its API key. Personal API keys are not part of this list.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(ListPersonServiceAccountsResponseSchema, "Service accounts"),
+        401: jsonResponse(ErrorResponseSchema, "Authentication required"),
+      },
+    }),
+    async (c) =>
+      respond(c, async () => {
+        const accounts = await listOwnAccounts({ userId: c.get("user").id });
+        return ok({ items: accounts.map(personServiceAccount) });
+      }),
+  )
+
+  .delete(
+    "/service-accounts/:id/keys/:keyId",
+    requireDirectUserActor,
+    describeRoute({
+      tags: ["Me"],
+      summary: "Revoke current user service account key",
+      description:
+        "Revoke the API key of a service account that belongs to the authenticated person. The account and its access stay, and nobody can sign in with it.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(MessageResponseSchema, "API key revoked"),
+        401: jsonResponse(ErrorResponseSchema, "Authentication required"),
+        403: jsonResponse(ErrorResponseSchema, "Not permitted for API keys or other credentials"),
+        404: jsonResponse(ErrorResponseSchema, "API key not found"),
+      },
+    }),
+    async (c) =>
+      respond(c, async () => {
+        const result = await revokeKeyOfOwnAccount({
+          serviceAccountId: c.req.param("id"),
+          credentialId: c.req.param("keyId"),
           user: c.get("user"),
         });
         if (!result.ok) return result;

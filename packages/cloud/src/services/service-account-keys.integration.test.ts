@@ -3,6 +3,7 @@ import { fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../_internal/process-identity";
 import { createAccountsEntitiesRoutes } from "../api/accounts-entities";
 import { AI_INFERENCE_SCOPE, EntityListItemSchema, type User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
@@ -157,6 +158,7 @@ suiteFor(
     const boxId = await box(admin);
     const object = ofObject(admin, boxId);
     const personal = await ofPerson(admin);
+    const ownRights = { ...personal, access: "own" } as const;
     valueOf(await createServiceAccountWithKey({ owner: ofOrganization(admin), name: "Taken" }));
     const thrown = async () => {
       throw new Error("The app failed");
@@ -175,13 +177,13 @@ suiteFor(
         "REAUTHENTICATE",
       ],
       ["the sign-in of somebody else", { ...personal, browserSignIn: await createTestBrowserSignIn(stranger.id) }, "FORBIDDEN"],
-      ["an account of a person with rights of its own", { ...personal, access: "own" }, "BAD_INPUT"],
       ["an object that the caller does not manage", ofObject(stranger, boxId), "FORBIDDEN"],
       ["the grant", { ...object, grant: async () => forbidden() }, "FORBIDDEN"],
       ["the app itself as object", { ...object, resourceType: "cloud.app", resourceId: APP }, "BAD_INPUT"],
       ["somebody who is no administrator", ofOrganization(stranger), "FORBIDDEN"],
       ["a name that is taken", ofOrganization(admin), "CONFLICT", "Taken"],
       ["the key, after the account was written", personal, "BAD_INPUT", "Past", "2020-01-01T00:00:00Z"],
+      ["the key of an account with rights of its own", ownRights, "BAD_INPUT", "Past", "2020-01-01T00:00:00Z"],
       ["the key of an object", object, "BAD_INPUT", "Past", "2020-01-01T00:00:00Z"],
       ["the key of the organization", ofOrganization(admin), "BAD_INPUT", "Past", "2020-01-01T00:00:00Z"],
     ];
@@ -197,7 +199,7 @@ suiteFor(
     expect(await written()).toEqual(before);
 
     // The last step is the entry in the audit log.
-    for (const owner of [personal, object, ofOrganization(admin)]) {
+    for (const owner of [personal, ownRights, object, ofOrganization(admin)]) {
       const failing = spyOn(audit, "recordResult").mockImplementationOnce(async (params) => {
         await params.db!`SELECT 1 / 0`;
         return params.result;
@@ -358,6 +360,63 @@ suiteFor(
     expect(await activeKeys(credential.serviceAccountId)).toHaveLength(2);
   });
 
+  test("a transaction that keeps an older view of the data gets no key where an account has at most one", async () => {
+    const admin = await person(true);
+    const account = async (owner: NewServiceAccountOwner) => {
+      const { credential } = valueOf(await createServiceAccountWithKey({ owner, name: `Isolation ${++number}` }));
+      await sql`UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now() WHERE id = ${credential.id}::uuid`;
+      return credential.serviceAccountId;
+    };
+    const boxId = await box(admin);
+    const ofApp = valueOf(
+      await serviceAccounts.createResourceBound({ name: "App", appId: "isolated", resourceType: "cloud.app", resourceId: "isolated" }),
+    );
+    const several = [
+      { serviceAccountId: await account(ofOrganization(admin)), scopes: null },
+      { serviceAccountId: ofApp.id, scopes: ["read"] },
+    ];
+    for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) {
+      for (const owner of [await ofPerson(admin), ofObject(admin, boxId)]) {
+        const serviceAccountId = await account(owner);
+        const before = await written();
+        let first: Result<unknown> | undefined;
+        const late = sql.begin(`ISOLATION LEVEL ${level}`, async (db) => {
+          // The view of this transaction begins here, before the other key exists.
+          await db`SELECT count(*) FROM auth.service_account_credentials`;
+          first = await createApiToken({ serviceAccountId, name: "First", scopes: null });
+          return createApiToken({ serviceAccountId, name: "Second", scopes: null }, { db });
+        });
+        await expect(late, level).rejects.toThrow("needs a READ COMMITTED transaction");
+        expect(first).toMatchObject({ ok: true });
+        expect(await activeKeys(serviceAccountId)).toHaveLength(1);
+        expect(await written()).toEqual({ ...before, keys: before!.keys! + 1, active: before!.active! + 1 });
+      }
+      for (const { serviceAccountId, scopes } of several)
+        valueOf(
+          await sql.begin(`ISOLATION LEVEL ${level}`, (db) => createApiToken({ serviceAccountId, name: `Key ${level}`, scopes }, { db })),
+        );
+    }
+  });
+
+  test("the key of a person's account with rights of its own has no scopes; other accounts keep the choice", async () => {
+    const admin = await person(true);
+    const own = valueOf(await serviceAccounts.createOwnOfPerson({ name: "Own", userId: admin.id })).id;
+    for (const scopes of [[], ["read"], ["read", "write"]])
+      expect(await createApiToken({ serviceAccountId: own, name: "Limited", scopes })).toMatchObject({
+        ok: false,
+        error: { code: "BAD_INPUT", message: "The key of a person's account with rights of its own has no scopes" },
+      });
+    expect(await activeKeys(own)).toEqual([]);
+    valueOf(await createApiToken({ serviceAccountId: own, name: "Key", scopes: null }));
+
+    const others = [
+      valueOf(await serviceAccounts.createUserDelegated({ name: "Personal", delegatedUserId: admin.id })),
+      valueOf(await serviceAccounts.createStandalone({ name: "Agent with scopes", kind: "agent" })),
+      valueOf(await serviceAccounts.createResourceBound({ name: "Box", appId: APP, resourceType: "box", resourceId: "scopes" })),
+    ];
+    for (const { id } of others) valueOf(await createApiToken({ serviceAccountId: id, name: "Limited", scopes: ["read"] }));
+  });
+
   test("an account that an app manages gets no key, by function and by SQL; only the account of an app itself does", async () => {
     const admin = await person(true);
     const insertKey = (serviceAccountId: string) =>
@@ -393,6 +452,28 @@ suiteFor(
     await expect(
       sql`UPDATE auth.service_accounts SET managed_by_app = ${APP} WHERE id = ${credential.serviceAccountId}::uuid`.execute(),
     ).rejects.toMatchObject({ errno: "23514" });
+  });
+
+  test("an application cannot create an account of a person, whatever it passes", async () => {
+    const user = await person(true);
+    const owner = await ofPerson(user);
+    const before = await written();
+    clearProcessApplicationId();
+    bindProcessApplicationId(APP);
+    try {
+      const refused = "An application cannot create an account of a person";
+      for (const access of ["own", "owner"] as const)
+        await expect(createServiceAccountWithKey({ owner: { ...owner, access }, name: "From an app" })).rejects.toThrow(refused);
+      await expect(createUserApiToken({ user, browserSignIn: owner.browserSignIn, name: "From an app" })).rejects.toThrow(refused);
+      await expect(serviceAccounts.createOwnOfPerson({ name: "From an app", userId: user.id })).rejects.toThrow(refused);
+      await expect(serviceAccounts.createUserDelegated({ name: "From an app", delegatedUserId: user.id })).rejects.toThrow(refused);
+      expect(await written()).toEqual(before);
+      // What applications do create stays as it was.
+      valueOf(await createServiceAccountWithKey({ owner: ofObject(user, await box(user)), name: "At an object" }));
+    } finally {
+      clearProcessApplicationId();
+      bindProcessApplicationId("core");
+    }
   });
 
   test("the emergency account gets no personal key, neither new nor by replacing", async () => {

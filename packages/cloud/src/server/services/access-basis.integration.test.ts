@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Result } from "@k2b/stdlib";
 import type { SQL, SQLQuery } from "bun";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
@@ -561,9 +562,10 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
         return row?.blocked === true;
       };
       let done = false;
-      void adding.finally(() => {
+      const settled = () => {
         done = true;
-      });
+      };
+      adding.then(settled, settled);
       while (!done && !(await waiting())) await Bun.sleep(5);
       commit.resolve();
       await losing;
@@ -580,6 +582,124 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
         const own = await share(thing, { userId: person }, "admin");
         expect(await race(change(own), thing, account)).toMatchObject({ ok: false, error: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" } });
         expect(await levelOf(thing, account)).toBe("none");
+      }
+    });
+
+    // Each write at an object of its own, with an account that is new there or has a grant at rest.
+    type Write = (db: SQL) => Promise<Result<unknown>>;
+    const writes: Record<
+      "createAccess" | "renewAccess",
+      (person: string, account: string, thing: Thing) => Promise<{ own: string; write: Write }>
+    > = {
+      createAccess: async (person, account, thing) => {
+        const own = await share(thing, { userId: person }, "admin");
+        return {
+          own,
+          write: (db) =>
+            createAccess(
+              { principal: { type: "service_account", serviceAccountId: account }, permission: "write", resourceAccess: resourceOf(thing) },
+              db,
+            ),
+        };
+      },
+      renewAccess: async (person, account, thing) => {
+        const old = await share(thing, { userId: person }, "admin");
+        const id = await added(thing, account, "read");
+        await setLevel(old, "read");
+        const own = await share(thing, { userId: person }, "admin");
+        return { own, write: (db) => renewAccess({ id, permission: "write", resourceAccess: resourceOf(thing) }, db) };
+      },
+    };
+    const losses = {
+      deleted: (id: string) => (tx: SQL) => tx`DELETE FROM auth.access WHERE id = ${id}::uuid`,
+      lowered: (id: string) => (tx: SQL) => tx`UPDATE auth.access SET permission = 'write' WHERE id = ${id}::uuid`,
+    };
+    const grantsOf = (account: string) =>
+      sql<{ id: string; permission: string; basis_id: string | null }[]>`SELECT id, permission, basis_id FROM auth.access
+        WHERE service_account_id = ${account}::uuid ORDER BY id`;
+
+    test.each(Object.keys(writes) as (keyof typeof writes)[])("%s: the loss comes first, so nothing is written", async (name) => {
+      for (const loss of Object.values(losses)) {
+        const { person, account, thing } = await setup();
+        const { own, write } = await writes[name](person, account, thing);
+        const before = await grantsOf(account);
+        expect(await raceWith(loss(own), () => write(sql))).toMatchObject({
+          ok: false,
+          error: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE", status: 403 },
+        });
+        expect(await grantsOf(account)).toEqual(before);
+        expect(await levelOf(thing, account)).toBe("none");
+      }
+    });
+
+    test.each(Object.keys(writes) as (keyof typeof writes)[])("%s: the loss waits for the grant and ends it", async (name) => {
+      for (const [kind, loss] of Object.entries(losses)) {
+        const { person, account, thing } = await setup();
+        const { own, write } = await writes[name](person, account, thing);
+        let granted: Result<unknown> | undefined;
+        // The grant is written and not committed yet when the person loses the object.
+        await raceWith(
+          async (tx) => {
+            granted = await write(tx);
+          },
+          () => sql.begin((tx) => loss(own)(tx)),
+        );
+        expect(granted).toMatchObject({ ok: true });
+        const [grant, ...others] = await grantsOf(account);
+        expect(others).toEqual([]);
+        // A basis that is gone takes its grant with it; one that is only lower leaves it at rest.
+        if (kind === "deleted") expect(grant).toBeUndefined();
+        else {
+          expect(grant).toMatchObject({ permission: "write", basis_id: own });
+          thing.ids.push(grant!.id);
+          expect(await getAccess({ id: grant!.id })).toMatchObject({ atRest: true });
+        }
+        thing.ids = thing.ids.filter((id) => id !== own || kind !== "deleted");
+        expect(await levelOf(thing, account)).toBe("none");
+      }
+    });
+
+    test.each(Object.keys(writes) as (keyof typeof writes)[])("%s: another failure of the database keeps its own error", async (name) => {
+      await sql`CREATE OR REPLACE FUNCTION fail_grants_in_test() RETURNS trigger AS $$ BEGIN
+        IF current_setting('test.fail_grants', true) = 'on' THEN
+          RAISE EXCEPTION 'another rule' USING ERRCODE = '23514', CONSTRAINT = 'another_rule';
+        END IF;
+        RETURN NEW; END $$ LANGUAGE plpgsql`;
+      await sql`CREATE OR REPLACE TRIGGER zz_fail_grants_in_test BEFORE INSERT OR UPDATE ON auth.access
+        FOR EACH ROW EXECUTE FUNCTION fail_grants_in_test()`;
+      try {
+        const { person, account, thing } = await setup();
+        const { own, write } = await writes[name](person, account, thing);
+        const before = await grantsOf(account);
+        await expect(
+          sql.begin(async (tx) => {
+            await tx`SET LOCAL test.fail_grants = 'on'`;
+            return write(tx);
+          }),
+        ).rejects.toMatchObject({ errno: "23514", constraint: "another_rule" });
+        // Somebody else holds the entry of the person for too long.
+        await expect(
+          raceWith(
+            (tx) => tx`UPDATE auth.access SET permission = permission WHERE id = ${own}::uuid`,
+            () =>
+              sql.begin(async (tx) => {
+                await tx`SET LOCAL lock_timeout = '1ms'`;
+                return write(tx);
+              }),
+          ),
+        ).rejects.toMatchObject({ errno: "55P03" });
+        // A transaction with an older view cannot lock the entry that has changed since.
+        await expect(
+          sql.begin("ISOLATION LEVEL REPEATABLE READ", async (tx) => {
+            await tx`SELECT 1 FROM auth.access LIMIT 1`;
+            await sql`UPDATE auth.access SET permission = permission WHERE id = ${own}::uuid`;
+            return write(tx);
+          }),
+        ).rejects.toMatchObject({ errno: "40001" });
+        expect(await grantsOf(account)).toEqual(before);
+      } finally {
+        await sql`DROP TRIGGER zz_fail_grants_in_test ON auth.access`;
+        await sql`DROP FUNCTION fail_grants_in_test()`;
       }
     });
 

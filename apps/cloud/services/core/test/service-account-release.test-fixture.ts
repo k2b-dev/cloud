@@ -24,6 +24,7 @@ export const withoutFacts = async () => {
   await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS service_account_object_ended ON auth.service_accounts;
     DROP TRIGGER IF EXISTS managed_account_transition ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS own_account_transition ON auth.service_accounts;
     DROP TRIGGER IF EXISTS managed_account_permission ON auth.access;
     DROP TRIGGER IF EXISTS valid_account_tied ON code.codes`.simple();
   await sql`DROP TRIGGER IF EXISTS room_own_account_deadline ON auth.service_accounts`.simple();
@@ -87,6 +88,10 @@ export const toReleaseSchema = async () => {
   await sql`DROP TRIGGER service_account_credential_without_kind ON auth.service_account_credentials;
     DROP TRIGGER service_account_without_kind_transition ON auth.service_accounts;
     DROP FUNCTION auth.refuse_app_key_without_kind(), auth.refuse_no_kind_with_app_key();
+    DROP TRIGGER own_account_key_without_scopes ON auth.service_account_credentials;
+    DROP TRIGGER own_account_without_mandate ON auth.mandates;
+    DROP FUNCTION auth.refuse_scopes_of_own_account(), auth.refuse_mandate_of_own_account(),
+      auth.refuse_own_account_with_scopes_or_mandate(), auth.own_account_of_person_locked(uuid);
     ALTER TABLE auth.access DROP COLUMN basis_id, DROP COLUMN basis_inherited;
     DROP FUNCTION auth.check_access_basis(), auth.check_access_basis_transition(), auth.access_basis_counts(uuid, uuid);
     DO $$ DECLARE own record; BEGIN

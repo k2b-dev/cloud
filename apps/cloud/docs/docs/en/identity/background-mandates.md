@@ -140,6 +140,10 @@ Active standalone and agent accounts can also be mandate subjects. Only an
 administrator can create authority for a machine; the editing person's grants
 are never substituted for the machine's own grants.
 
+An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
+cannot be the subject. `mandates.create()` answers with an error, and the database
+refuses such a mandate too.
+
 ## Bind operations to targets
 
 `CapabilityGrant`, exported from `@k2b/cloud/services`, is the durable grant
