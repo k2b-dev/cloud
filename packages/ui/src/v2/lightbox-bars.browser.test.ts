@@ -562,7 +562,7 @@ describe("the floating bars of the viewer (#6893)", () => {
   test("the sheets of a workbook stand in the bar of the tools", async () => {
     const page = await load({ search: at("files=costs,single") });
     await shown(page);
-    expect(await page.locator(".k2-lightbox-tabs").isVisible()).toBe(false);
+    await page.locator(".k2-lightbox-tabs").waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Sheets" }).click();
     await choose(page, "Pine");
     expect(await page.locator(".k2-lightbox-row button").first().textContent()).toBe("A1 of 2");
@@ -881,6 +881,8 @@ describe("the floating bars of the viewer (#6893)", () => {
       await page.keyboard.press("Control+f");
       await page.locator(".k2-lightbox-search input").fill("Line");
       await page.locator(".k2-lightbox-search [role=status]", { hasText: "1 / " }).waitFor();
+      for (const selector of Object.values(BARS).filter((bar) => bar !== BARS.panel))
+        expect(await page.locator(`${selector}:not(.k2b-overlay-surface)`).count()).toBe(0);
       const found = await contrasts(page);
       expect(found.length).toBeGreaterThan(40);
       expect(found.filter(({ ratio, least }) => ratio < least)).toEqual([]);
@@ -917,7 +919,7 @@ describe("the viewer on a phone (#6893)", () => {
         const stage = (await boxes(page, [".k2-lightbox-stage"]))[".k2-lightbox-stage"]!;
         expect({ file, bottom: stage.bottom }).toEqual({ file, bottom: strip!.top });
         expect(await page.locator(".k2-lightbox-arrow, .k2-lightbox-tools").count()).toBe(0);
-        expect(await page.locator(".k2-lightbox-tabs[data-sheets]").isVisible()).toBe(false);
+        await page.locator(".k2-lightbox-tabs[data-sheets]").waitFor({ state: "hidden" });
         expect(await page.evaluate(() => document.querySelector(".k2-lightbox-head")!.scrollWidth)).toBeLessThanOrEqual(width);
       }
       await close(page);

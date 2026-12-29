@@ -21,7 +21,7 @@ export const LightboxArrow = (props: {
   return (
     <button
       type="button"
-      class="k2-lightbox-arrow"
+      class="k2-lightbox-arrow k2b-overlay-surface"
       data-direction={props.direction}
       aria-label={t()[props.direction]}
       aria-disabled={props.disabled ? "true" : undefined}

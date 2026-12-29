@@ -37,6 +37,8 @@ export const LightboxTools = (props: {
   pages?: { count: number; current: number; label: string; onJump: (page: number) => void };
   /** The fit with a button of its own; the other one stands in the menu of the scale. */
   fit: "width" | "page";
+  /** A bar over the file, not a part of the head. */
+  floating: boolean;
   /** The focus goes there from the field of the page. */
   onLeave: () => void;
 }): JSX.Element => {
@@ -46,6 +48,7 @@ export const LightboxTools = (props: {
     <div
       ref={props.ref}
       class="k2-lightbox-tools"
+      classList={{ "k2b-overlay-surface": props.floating }}
       data-k2-part="Lightbox.Tools"
       data-ready={props.ready ? "" : undefined}
       role="group"
@@ -123,7 +126,7 @@ export const LightboxTools = (props: {
 export const LightboxSheetTools = (props: { name: string; entries: readonly MenuEntry[] }): JSX.Element => {
   const t = useLightboxMessages();
   return (
-    <div class="k2-lightbox-tools" data-k2-part="Lightbox.Tools" data-ready="" role="group" aria-label={t().view}>
+    <div class="k2-lightbox-tools k2b-overlay-surface" data-k2-part="Lightbox.Tools" data-ready="" role="group" aria-label={t().view}>
       <div class="k2-lightbox-sheet-name">
         <Show when={props.entries.length > 0} fallback={<span data-k2-tip={tipText(props.name)}>{props.name}</span>}>
           <ActionMenu variant="ghost" name={t().sheets} title={`${t().sheets}: ${props.name}`} items={props.entries}>

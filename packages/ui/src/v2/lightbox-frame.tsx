@@ -374,6 +374,8 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const whole = createMemo(() => expanded() && !props.compact && !gallery());
   /** Its bars float around the file. */
   const floating = createMemo(() => whole() && width() > NARROW);
+  /** The shared glass of a layer over a file. */
+  const glass = () => ({ "k2b-overlay-surface": floating() });
   /** As on a phone: flat, with one strip, and the tools stand in "…". */
   const single = createMemo(() => whole() && width() > 0 && width() <= NARROW);
   // the bars of the other look are other elements; the keys stay with the viewer when the focused one leaves
@@ -853,6 +855,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         ready={zooms()}
         pages={paged(kind()) ? { count: pages(), current: page(), label: pageLabel(), onJump: (n) => pdf()?.jump(n) } : undefined}
         fit={floating() ? "page" : "width"}
+        floating={floating()}
         onLeave={() => stage.focus({ preventScroll: true })}
       />
     </Show>
@@ -869,7 +872,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       data-tools={scaled() && !whole() ? "" : undefined}
       data-whole={whole() ? "" : undefined}
       data-floating={floating() ? "" : undefined}
-      data-search={floating() ? (searchBelow() ? "below" : "beside") : undefined}
+      data-search={floating() && pdf()?.searching() ? (searchBelow() ? "below" : "beside") : undefined}
       data-strip={props.items.length >= NUMBERED ? "numbered" : props.items.length > 1 ? "" : undefined}
       data-touch-gallery={gallery() ? "" : undefined}
       data-inline={!expanded() ? "" : undefined}
@@ -902,19 +905,19 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         <Show when={!props.compact}>
           <div class="k2-lightbox-start">
             <Show when={floating()}>
-              <span class="k2-lightbox-leave" classList={{ "k2-lightbox-size": props.embedded }}>
+              <span class="k2-lightbox-leave k2b-overlay-surface" classList={{ "k2-lightbox-size": props.embedded }}>
                 {leaveButton()}
               </span>
             </Show>
             <Show
               when={props.items.length > 1}
               fallback={
-                <p class="k2-lightbox-name" title={hint()}>
+                <p class="k2-lightbox-name" classList={glass()} title={hint()}>
                   {nameParts()}
                 </p>
               }
             >
-              <div class="k2-lightbox-name">
+              <div class="k2-lightbox-name" classList={glass()}>
                 <ActionMenu variant="ghost" name={t().switch} title={`${t().switch}: ${hint()}`} items={fileList()}>
                   {nameParts()}
                 </ActionMenu>
@@ -930,6 +933,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
               commandsBar = element;
             }}
             class="k2-lightbox-actions"
+            classList={glass()}
             data-k2-part="Lightbox.Actions"
             role="group"
             aria-label={t().actions}
@@ -976,7 +980,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       </div>
       <div class="k2-lightbox-body">
         <div class="k2-lightbox-main">
-          <Show when={pdf()}>{(shown) => <Dynamic component={shown().Search} />}</Show>
+          <Show when={pdf()}>{(shown) => <Dynamic component={shown().Search} floating={floating()} />}</Show>
           {arrow("previous")}
           <div ref={stage} class="k2-lightbox-stage" tabIndex={-1} onFocusIn={clearOfBars}>
             {/* Each file mounts its own stage and starts its own loading; its newer states stay on it. */}

@@ -107,6 +107,9 @@ Glass (`k2b-overlay-surface`) stays the one exception, for a floating layer
 over a picture, video, or map. It uses `--k2b-overlay-lift`. A toolbar over a
 document is solid, so text that scrolls beneath it never shows through.
 
+The floating bars of the `Lightbox` are glass over every file, also over pages.
+Their own ground is dense enough to read the controls without the blur.
+
 ## Floating pills
 
 A floating pill of small controls carries the class `k2b-pill`: fully rounded,

@@ -66,7 +66,14 @@ export const LightboxStrip = (props: {
     </Show>
   );
   return (
-    <nav ref={strip} class="k2-lightbox-strip" data-k2-part="Lightbox.Strip" aria-label={t().files} on:keydown={keys}>
+    <nav
+      ref={strip}
+      class="k2-lightbox-strip"
+      classList={{ "k2b-overlay-surface": props.floating }}
+      data-k2-part="Lightbox.Strip"
+      aria-label={t().files}
+      on:keydown={keys}
+    >
       {edge("previous")}
       <div class="k2-lightbox-film">
         <For each={shown()}>

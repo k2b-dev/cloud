@@ -18335,8 +18335,9 @@
   background-image: radial-gradient(circle, color-mix(in srgb, var(--k2-text) 10%, transparent) 1px, transparent 1.5px);
   background-size: 22px 22px;
 }
-/* The look of a bar. The bars of the photo editor (`.luma-glass` in packages/luma/src/editor/editor.css) have the same
-   corners, ground, line, shadow and blur: change both. */
+/* The look of a bar. Its blur comes from the shared glass, `k2b-overlay-surface`, which a page without the styles of the
+   Cloud shell does not have; the words are readable on this ground alone. The bars of the photo editor
+   (packages/luma/src/editor/editor.css) have the same corners, ground, line and shadow: change both. */
 .k2-ui .k2-lightbox[data-floating] :is(.k2-lightbox-leave, .k2-lightbox-name, .k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-strip, .k2-lightbox-search, .k2-lightbox-arrow) {
   box-sizing: border-box;
   height: 44px;
@@ -18347,8 +18348,6 @@
   box-shadow:
     0 0 0 1px var(--k2-line),
     var(--k2-float);
-  -webkit-backdrop-filter: blur(22px) saturate(1.6);
-  backdrop-filter: blur(22px) saturate(1.6);
   pointer-events: auto;
 }
 .k2-ui .k2-lightbox[data-floating] :is(.k2-lightbox-head, .k2-lightbox-tools, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn {
@@ -18403,10 +18402,10 @@
   width: var(--k2-lightbox-find);
   gap: 0;
 }
-.k2-ui .k2-lightbox[data-floating][data-search="beside"]:has(.k2-lightbox-search) .k2-lightbox-start {
+.k2-ui .k2-lightbox[data-floating][data-search="beside"] .k2-lightbox-start {
   margin-right: calc(8px + min(320px, 100% - 208px - var(--k2-lightbox-commands)));
 }
-.k2-ui .k2-lightbox[data-floating][data-search="beside"]:has(.k2-lightbox-search) .k2-lightbox-name small {
+.k2-ui .k2-lightbox[data-floating][data-search="beside"] .k2-lightbox-name small {
   display: none;
 }
 .k2-ui .k2-lightbox[data-floating][data-search="below"] .k2-lightbox-search {
@@ -18601,8 +18600,6 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .k2-ui .k2-lightbox[data-floating] :is(.k2-lightbox-leave, .k2-lightbox-name, .k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-strip, .k2-lightbox-search, .k2-lightbox-arrow) {
     background: var(--k2-surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 }
 /* shadows and dots are gone there, so each bar gets a line of its own */
@@ -18613,8 +18610,6 @@
   .k2-ui .k2-lightbox[data-floating] :is(.k2-lightbox-leave, .k2-lightbox-name, .k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-strip, .k2-lightbox-search, .k2-lightbox-arrow, .k2-lightbox-panel, .k2-lightbox-table) {
     outline: 1px solid CanvasText;
     background: Canvas;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
   .k2-ui .k2-lightbox-arrow[aria-disabled] > .k2-icon {
     color: GrayText;

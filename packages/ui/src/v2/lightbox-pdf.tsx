@@ -40,7 +40,8 @@ export type PdfControls = {
   /** The small pages, for the panel of the Lightbox; `onChosen` runs once a person has chosen one. */
   Pages: (props: { onChosen?: () => void }) => JSX.Element;
   /** The bar of the search while a person searches; it stays the same one when the viewer changes its look. */
-  Search: () => JSX.Element;
+  Search: (props: { floating: boolean }) => JSX.Element;
+  searching: () => boolean;
   fit: (mode: "width" | "page") => void;
   jump: (page: number) => void;
   find: () => void;
@@ -514,7 +515,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       shown.tab = true;
       window.open(shown.address, "_blank", "noopener");
     };
-    props.onPdf({ Pages, Search, fit, jump, find, key, print: printNow, open: tab });
+    props.onPdf({ Pages, Search, searching, fit, jump, find, key, print: printNow, open: tab });
     if (props.place.zoom === undefined || followsStart(props.place, props.place.zoom)) fit("start");
     if (props.place.at) show(scroller, viewAt(sizes(pages(), props.scale), view(scroller), props.place.at));
     else if (props.initialPage) jump(props.initialPage - 1);
@@ -726,9 +727,9 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     </Show>
   );
 
-  const Search: PdfControls["Search"] = () => (
+  const Search: PdfControls["Search"] = (own) => (
     <Show when={searching()}>
-      <div class="k2-lightbox-search">
+      <div class="k2-lightbox-search" classList={{ "k2b-overlay-surface": own.floating }}>
         <input
           type="search"
           aria-label={t().search}
