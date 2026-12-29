@@ -7,7 +7,7 @@ const query = defineListQuery({
   search: { label: "Suche" },
   sort: { options: { name: { label: "Name" } }, default: { field: "name", direction: "asc" } },
   group: { month: { label: "Monat" } },
-  fields: { failed: field.bool({ label: "Fehlgeschlagen" }) },
+  fields: { failed: field.bool({ label: "Fehlgeschlagen", labels: { yes: "Ja", no: "Nein" } }) },
 });
 
 export const long = "1.284 fehlgeschlagene Übertragungen ansehen";
