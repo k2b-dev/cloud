@@ -108,12 +108,12 @@ databaseSuite()("an account of a person with rights of its own has only keys wit
     "a mandate": (account: string, db: SQL) => addMandate({ account }, db),
   };
   /** Starts `second` while the transaction of `first` is open, and lets `first` end only when `second` waits for it. */
-  const race = async (first: (db: SQL) => Promise<unknown>, second: (db: SQL) => Promise<unknown>) => {
+  const race = async (first: (db: SQL) => Promise<unknown>, second: (db: SQL) => Promise<unknown>, level = "READ COMMITTED") => {
     const waiting = Promise.withResolvers<number>();
     let later: Promise<unknown> = Promise.resolve();
     await sql.begin(async (tx) => {
       await first(tx);
-      later = sql.begin(async (db) => {
+      later = sql.begin(`ISOLATION LEVEL ${level}`, async (db) => {
         const [me] = await db<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
         waiting.resolve(me!.pid);
         await second(db);
@@ -308,40 +308,181 @@ databaseSuite()("an account of a person with rights of its own has only keys wit
     expect(await sql`SELECT 1 FROM auth.mandates WHERE subject_service_account_id = ${id}::uuid`).toHaveLength(0);
   });
 
-  test.each(Object.entries(adding))("%s does not stay when an account takes over the id of its account", async (_name, add) => {
-    const account = await own();
-    const used = await others["of the organization"]!();
-    await add(used, sql);
-    const swap = `WITH away AS (UPDATE auth.service_accounts SET id = '${crypto.randomUUID()}' WHERE id = '${used}' RETURNING 1)
-      UPDATE auth.service_accounts SET id = '${used}' FROM away WHERE service_accounts.id = '${account}'`;
-    await expect(at("READ COMMITTED", swap)).rejects.toMatchObject(refused);
-    for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) await expect(at(level, swap)).rejects.toMatchObject(olderView);
-    expect(await isOwn(account)).toBe(true);
-  });
+  const idKept = { errno: "23514", message: "The ID of a service account never changes. Create a new account instead." };
+  /** A personal account whose key gets scopes later. */
+  const withKey = async () => {
+    const id = await personal();
+    const key = idOf(await addKey(id, "NULL"));
+    const limit = (db: SQL) => db`UPDATE auth.service_account_credentials SET scopes = '{read}' WHERE id = ${key}::uuid`.execute();
+    const scopes = async () => (await sql`SELECT scopes FROM auth.service_account_credentials WHERE id = ${key}::uuid`)[0]?.scopes;
+    return { id, limit, scopes };
+  };
+  const withAnotherId = (id: string) =>
+    `UPDATE auth.service_accounts SET id = '${crypto.randomUUID()}' WHERE id = '${id}' RETURNING '${id}'::uuid AS id`;
+  /** The ways in which one statement could bring an account with rights of its own to the id of another account. */
+  const takingOver: Record<string, (id: string) => Promise<string>> = {
+    "a new account": async (id) => `WITH away AS (${withAnotherId(id)}) ${newAccount("away")}`,
+    "ON CONFLICT": async (id) => `WITH away AS (${withAnotherId(id)}) ${upserted("away")}`,
+    "an existing account": async (id) => `WITH away AS (${withAnotherId(id)})
+      UPDATE auth.service_accounts SET id = away.id FROM away WHERE service_accounts.id = '${await own()}'`,
+  };
 
-  /** One statement in which a new account gets the id that another account had until then. */
-  const takingOver = (id: string, adds: Step) =>
-    `WITH away AS (UPDATE auth.service_accounts SET id = '${crypto.randomUUID()}' WHERE id = '${id}' RETURNING '${id}'::uuid AS id) ${adds("away")}`;
-  test.each(Object.entries(adding))("%s does not stay when a new account takes over the id of its account", async (_name, add) => {
-    for (const adds of [newAccount, upserted]) {
-      const used = await personal();
-      await add(used, sql);
-      await expect(at("READ COMMITTED", takingOver(used, adds))).rejects.toMatchObject(refused);
-      for (const level of ["REPEATABLE READ", "SERIALIZABLE"])
-        await expect(at(level, takingOver(used, adds))).rejects.toMatchObject(olderView);
-      expect(await isOwn(used)).toBe(false);
+  test.each(LEVELS)("the id of an account never changes, whatever account it is (%s)", async (level) => {
+    for (const create of [own, ...Object.values(others)]) {
+      const id = await create();
+      await expect(at(level, withAnotherId(id))).rejects.toMatchObject(idKept);
+      await expect(
+        at(
+          level,
+          `INSERT INTO auth.service_accounts (id, name, kind) VALUES ('${id}', 'Example ${++count}', 'agent')
+            ON CONFLICT (id) DO UPDATE SET id = '${crypto.randomUUID()}'`,
+        ),
+      ).rejects.toMatchObject(idKept);
+      await at(level, `UPDATE auth.service_accounts SET id = '${id}', name = 'Renamed ${++count}' WHERE id = '${id}'`);
+    }
+    for (const statement of Object.values(takingOver)) {
+      const { id } = await withKey();
+      await expect(at(level, await statement(id))).rejects.toMatchObject(idKept);
+      expect(await isOwn(id)).toBe(false);
     }
   });
 
-  test("an id can change and be taken over when nothing stands against it", async () => {
-    const used = await personal();
-    await addKey(used, "NULL");
-    await at("READ COMMITTED", takingOver(used, newAccount));
-    expect(await isOwn(used)).toBe(true);
+  test.each(LEVELS)("no account takes over an id while a key there gets scopes, in both orders (%s)", async (level) => {
+    for (const statement of Object.values(takingOver)) {
+      const later = await withKey();
+      const change = await statement(later.id);
+      await expect(race(later.limit, (db) => db.unsafe(change).execute(), level)).rejects.toMatchObject(idKept);
+      const before = await withKey();
+      const tried = await statement(before.id);
+      await sql.begin(`ISOLATION LEVEL ${level}`, async (db) => {
+        await expect(db.savepoint((part) => part.unsafe(tried).execute())).rejects.toMatchObject(idKept);
+        await before.limit(sql);
+      });
+      for (const { id, scopes } of [later, before]) expect([await isOwn(id), await scopes()]).toEqual([false, ["read"]]);
+    }
+  });
+
+  /** One transaction deletes the account `id` and adds one of a person with rights of its own with the same id. */
+  const replacing: Record<string, (id: string, db: SQL) => Promise<unknown>> = {
+    "in one statement": (id, db) =>
+      db.unsafe(`WITH gone AS (DELETE FROM auth.service_accounts WHERE id = '${id}' RETURNING id) ${newAccount("gone")}`).execute(),
+    "in two statements": async (id, db) => {
+      await db`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+      await db.unsafe(newAccount(the(id)));
+    },
+  };
+  /** What refers to the account already, and changes. */
+  const changing: Record<string, (id: string) => Promise<(db: SQL) => Promise<unknown>>> = {
+    "a key that gets scopes": async (id) => {
+      const key = idOf(await addKey(id, "NULL"));
+      return (db) => db`UPDATE auth.service_account_credentials SET scopes = '{read}' WHERE id = ${key}::uuid`.execute();
+    },
+    "a mandate that changes": async (id) => {
+      const mandate = idOf(await addMandate({ account: id }));
+      return (db) => db`UPDATE auth.mandates SET subject_service_account_id = ${id}::uuid WHERE id = ${mandate}::uuid`.execute();
+    },
+  };
+  const writing = { ...changing };
+  for (const way of ways)
+    writing[way] = async (id) => {
+      const bring = await bringing[way]!();
+      return (db) => db.unsafe(bring(the(id))).execute();
+    };
+  const nothingRefersTo = async (id: string) => {
+    expect(await sql`SELECT 1 FROM auth.service_account_credentials WHERE service_account_id = ${id}::uuid`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM auth.mandates WHERE subject_service_account_id = ${id}::uuid`).toHaveLength(0);
+  };
+  const replacements = Object.keys(writing).flatMap((what) => Object.keys(replacing).map((how) => [what, how] as const));
+
+  test.each(replacements)("%s does not come to an account that replaces a deleted one with the same id %s", async (what, how) => {
     for (const level of LEVELS) {
-      const account = await others["of the organization"]!();
-      await at(level, `UPDATE auth.service_accounts SET id = '${crypto.randomUUID()}' WHERE id = '${account}'`);
+      for (const start of [personal, own]) {
+        // An account with rights of its own never had a mandate.
+        if (start === own && what === "a mandate that changes") continue;
+        const id = await start();
+        const write = await writing[what]!(id);
+        const outcome = await race((db) => replacing[how]!(id, db), write, level).then(
+          () => "nothing left to change",
+          (error) => error.errno,
+        );
+        const expected =
+          level !== "READ COMMITTED" ? "40001" : what in changing ? "nothing left to change" : what.includes("key") ? "23514" : "23503";
+        expect(outcome, level).toBe(expected);
+        expect(await isOwn(id)).toBe(true);
+        await nothingRefersTo(id);
+      }
     }
+  });
+
+  test.each(replacements)("%s goes with its account when the account is deleted and replaced afterwards %s", async (what, how) => {
+    // The key of an app is refused at this account anyway.
+    if (what === "a new key of an app") return;
+    for (const level of LEVELS) {
+      const id = await personal();
+      const write = await writing[what]!(id);
+      const outcome = await race(write, (db) => replacing[how]!(id, db), level).then(
+        () => "replaced",
+        (error) => error.errno,
+      );
+      expect(outcome, level).toBe(level === "READ COMMITTED" ? "replaced" : "40001");
+      expect(await isOwn(id)).toBe(outcome === "replaced");
+      if (outcome === "replaced") await nothingRefersTo(id);
+    }
+  });
+
+  test("a key that gets scopes while its account is being replaced: only one of both stays", async () => {
+    const { id, limit, scopes } = await withKey();
+    const lock = ++count;
+    const waits = async (pid: number) => {
+      const deadline = Date.now() + 5_000;
+      while (!(await sql`SELECT 1 FROM pg_locks WHERE pid = ${pid} AND NOT granted`).length) {
+        if (Date.now() > deadline) throw new Error("The transaction does not wait");
+        await Bun.sleep(10);
+      }
+    };
+    const run = (work: (db: SQL) => Promise<unknown>) => {
+      const started = Promise.withResolvers<number>();
+      const done = sql
+        .begin(async (db) => {
+          started.resolve((await db<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
+          await work(db);
+        })
+        .then(
+          () => "done",
+          (error) => error.errno,
+        );
+      return { pid: started.promise, done };
+    };
+    let parts: Promise<string>[] = [];
+    await sql.begin(async (holder) => {
+      await holder`SELECT pg_advisory_xact_lock(${lock})`;
+      // The account is deleted and added, but the foreign key has not deleted its key yet.
+      const replaced = run((db) =>
+        db
+          .unsafe(`WITH gone AS (DELETE FROM auth.service_accounts WHERE id = '${id}' RETURNING id), added AS (${newAccount("gone")})
+            SELECT pg_advisory_xact_lock(${lock}) FROM added`)
+          .execute(),
+      );
+      await waits(await replaced.pid);
+      const limited = run(limit);
+      await waits(await limited.pid);
+      parts = [replaced.done, limited.done];
+    });
+    const outcomes = await Promise.all(parts);
+    expect(outcomes.toSorted()).toEqual(["40P01", "done"]);
+    if (await isOwn(id)) await nothingRefersTo(id);
+    else expect(await scopes()).toEqual(["read"]);
+  });
+
+  test("a key cannot get scopes in the statement that deletes its account", async () => {
+    const { id, scopes } = await withKey();
+    const statement = `WITH gone AS (DELETE FROM auth.service_accounts WHERE id = '${id}' RETURNING id)
+      UPDATE auth.service_account_credentials SET scopes = '{read}' FROM gone WHERE service_account_id = gone.id`;
+    await expect(sql.unsafe(statement).execute()).rejects.toMatchObject({
+      errno: "23503",
+      message: "The service account no longer exists",
+    });
+    expect(await scopes()).toBeNull();
   });
 
   test.each(Object.entries(others))("an account %s keeps its keys with and without scopes and its mandates", async (_name, create) => {
@@ -361,9 +502,10 @@ databaseSuite()("an account of a person with rights of its own has only keys wit
     const before = idOf(await addMandate({ account }));
     await sql`ALTER TABLE auth.mandates ENABLE TRIGGER own_account_without_mandate`.simple();
     const triggers = () =>
-      sql`SELECT oid::text, tgname, pg_get_triggerdef(oid) AS definition FROM pg_trigger WHERE starts_with(tgname, 'own_account_') ORDER BY tgname`;
+      sql`SELECT oid::text, tgname, pg_get_triggerdef(oid) AS definition FROM pg_trigger
+        WHERE starts_with(tgname, 'own_account_') OR tgname = 'service_account_id_kept' ORDER BY tgname`;
     const installed = await triggers();
-    expect(installed).toHaveLength(3);
+    expect(installed).toHaveLength(4);
     await migrate();
     expect(await triggers()).toEqual(installed);
     expect(await sql`SELECT id FROM auth.mandates WHERE id = ${before}::uuid`).toHaveLength(1);

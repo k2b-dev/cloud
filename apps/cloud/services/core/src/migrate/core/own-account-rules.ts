@@ -6,6 +6,8 @@ import type { SQL } from "bun";
 const ofPersonWithOwnRights = (alias: string) => `(${alias}.owned_by_user_id IS NOT NULL AND ${alias}.account_access = 'own')`;
 
 /**
+ * The ID of a service account never changes. So whatever refers to an account was written for this account.
+ *
  * An account of a person with rights of its own signs in only with an API key without scopes, and no mandate acts as it. The
  * database keeps this rule for every writer, also for an app that brings an older `@k2b/cloud`.
  *
@@ -21,6 +23,10 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     DECLARE own boolean;
     BEGIN
       SELECT ${ofPersonWithOwnRights("account")} INTO own FROM auth.service_accounts account WHERE account.id = account_id FOR SHARE;
+      -- The foreign key has found the account before, so somebody has deleted it meanwhile.
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'The service account no longer exists' USING ERRCODE = '23503';
+      END IF;
       RETURN COALESCE(own, false);
     END $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
     REVOKE EXECUTE ON FUNCTION auth.own_account_of_person_locked(uuid) FROM PUBLIC;
@@ -42,24 +48,28 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     REVOKE EXECUTE ON FUNCTION auth.refuse_mandate_of_own_account() FROM PUBLIC;
     CREATE OR REPLACE FUNCTION auth.refuse_own_account_with_scopes_or_mandate() RETURNS trigger AS $$
     BEGIN
-      -- With another id, an account leaves what refers to its old id to the account that takes over this id.
-      IF NOT EXISTS (SELECT 1 FROM auth.service_accounts account WHERE account.id IN (NEW.id, OLD.id) AND ${ofPersonWithOwnRights("account")}) THEN
-        RETURN NEW;
-      END IF;
       -- An older view of the data does not show a key or a mandate that came after it.
       IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION 'Giving an account of a person rights of its own needs a READ COMMITTED transaction' USING ERRCODE = '25000';
       END IF;
-      IF EXISTS (SELECT 1 FROM auth.service_accounts account WHERE account.id IN (NEW.id, OLD.id) AND ${ofPersonWithOwnRights("account")}
-        AND (EXISTS (SELECT 1 FROM auth.service_account_credentials credential
-            WHERE credential.service_account_id = account.id AND (credential.kind <> 'api_token' OR credential.scopes IS NOT NULL))
-          OR EXISTS (SELECT 1 FROM auth.mandates mandate WHERE mandate.subject_service_account_id = account.id))) THEN
+      IF EXISTS (SELECT 1 FROM auth.service_account_credentials WHERE service_account_id = NEW.id AND (kind <> 'api_token' OR scopes IS NOT NULL))
+        OR EXISTS (SELECT 1 FROM auth.mandates WHERE subject_service_account_id = NEW.id) THEN
         RAISE EXCEPTION 'An account of a person with rights of its own has only API keys without scopes and no mandate' USING ERRCODE = '23514';
       END IF;
       RETURN NEW;
     END $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
-    REVOKE EXECUTE ON FUNCTION auth.refuse_own_account_with_scopes_or_mandate() FROM PUBLIC`)
+    REVOKE EXECUTE ON FUNCTION auth.refuse_own_account_with_scopes_or_mandate() FROM PUBLIC;
+    CREATE OR REPLACE FUNCTION auth.refuse_changed_service_account_id() RETURNS trigger AS $$
+    BEGIN
+      RAISE EXCEPTION 'The ID of a service account never changes. Create a new account instead.' USING ERRCODE = '23514';
+    END $$ LANGUAGE plpgsql`)
     .simple();
+  await replaceTrigger(
+    db,
+    "auth.service_accounts",
+    "service_account_id_kept",
+    "CREATE TRIGGER service_account_id_kept BEFORE UPDATE OF id ON auth.service_accounts FOR EACH ROW WHEN ((new.id IS DISTINCT FROM old.id)) EXECUTE FUNCTION auth.refuse_changed_service_account_id()",
+  );
   // Postgres runs triggers in the order of their names, and those of a foreign key start with "RI_". So the account is found.
   await replaceTrigger(
     db,
@@ -74,12 +84,11 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     "CREATE TRIGGER own_account_without_mandate AFTER INSERT OR UPDATE OF subject_service_account_id ON auth.mandates FOR EACH ROW WHEN ((new.subject_service_account_id IS NOT NULL)) EXECUTE FUNCTION auth.refuse_mandate_of_own_account()",
   );
   // After the update, because another trigger of the table may fill the owner before it. A new account needs no trigger: what
-  // refers to it is written or checked after it, or it takes over the id of an account that got another one in the same
-  // statement. The change of that id is checked here, whoever has the old id then.
+  // refers to it is written after it or checked after it.
   await replaceTrigger(
     db,
     "auth.service_accounts",
     "own_account_transition",
-    "CREATE TRIGGER own_account_transition AFTER UPDATE ON auth.service_accounts FOR EACH ROW WHEN (((new.id IS DISTINCT FROM old.id) OR ((new.owned_by_user_id IS NOT NULL) AND (new.account_access = 'own'::text) AND ((new.owned_by_user_id IS DISTINCT FROM old.owned_by_user_id) OR (new.account_access IS DISTINCT FROM old.account_access))))) EXECUTE FUNCTION auth.refuse_own_account_with_scopes_or_mandate()",
+    "CREATE TRIGGER own_account_transition AFTER UPDATE ON auth.service_accounts FOR EACH ROW WHEN (((new.owned_by_user_id IS NOT NULL) AND (new.account_access = 'own'::text) AND ((new.owned_by_user_id IS DISTINCT FROM old.owned_by_user_id) OR (new.account_access IS DISTINCT FROM old.account_access)))) EXECUTE FUNCTION auth.refuse_own_account_with_scopes_or_mandate()",
   );
 };

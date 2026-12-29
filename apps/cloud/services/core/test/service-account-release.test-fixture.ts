@@ -90,7 +90,8 @@ export const toReleaseSchema = async () => {
     DROP FUNCTION auth.refuse_app_key_without_kind(), auth.refuse_no_kind_with_app_key();
     DROP TRIGGER own_account_key_without_scopes ON auth.service_account_credentials;
     DROP TRIGGER own_account_without_mandate ON auth.mandates;
-    DROP FUNCTION auth.refuse_scopes_of_own_account(), auth.refuse_mandate_of_own_account(),
+    DROP TRIGGER service_account_id_kept ON auth.service_accounts;
+    DROP FUNCTION auth.refuse_changed_service_account_id(), auth.refuse_scopes_of_own_account(), auth.refuse_mandate_of_own_account(),
       auth.refuse_own_account_with_scopes_or_mandate(), auth.own_account_of_person_locked(uuid);
     ALTER TABLE auth.access DROP COLUMN basis_id, DROP COLUMN basis_inherited;
     DROP FUNCTION auth.check_access_basis(), auth.check_access_basis_transition(), auth.access_basis_counts(uuid, uuid);
