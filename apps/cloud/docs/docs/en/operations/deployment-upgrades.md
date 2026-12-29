@@ -43,6 +43,51 @@ to create a new key after the update. Part 5 says how many OAuth clients use the
 account of an object. Part 6 says how many accounts Core disables.
 The output contains names of people, so only administrators may see it.
 
+### Find what is shared publicly with Edit or Manage
+
+After the update, an API key of an object only reads what is public, also when the public
+share allows **Edit** or **Manage**. Until now such a key could change its object if only
+the public share allowed it. After the update it can only read the object, until it has
+a permission of its own.
+
+This query lists the public shares above **View**. It only reads. Leave out the lines of
+applications that never ran in your installation:
+
+```sql
+SELECT share.permission, object.app, object.name, share.id AS share_id
+FROM auth.access share
+LEFT JOIN (
+  SELECT 'Contacts' AS app, book.name, link.access_id FROM contacts.book_access link JOIN contacts.books book ON book.id = link.book_id
+  UNION ALL SELECT 'Notebooks', notebook.name, link.access_id FROM notebooks.notebook_access link JOIN notebooks.notebooks notebook ON notebook.id = link.notebook_id
+  UNION ALL SELECT 'Pulse', base.name, link.access_id FROM pulse.base_access link JOIN pulse.bases base ON base.id = link.base_id
+  UNION ALL SELECT 'Spaces', space.name, link.access_id FROM spaces.space_access link JOIN spaces.spaces space ON space.id = link.space_id
+  UNION ALL SELECT 'Venue', venue.name, link.access_id FROM venue.venue_access link JOIN venue.venues venue ON venue.id = link.venue_id
+) object ON object.access_id = share.id
+WHERE share.user_id IS NULL AND share.group_id IS NULL AND share.service_account_id IS NULL
+  AND NOT share.authenticated_only AND share.permission > 'read'
+ORDER BY object.app, object.name;
+```
+
+A row without a name belongs to another application. If the list is empty, no key loses
+anything here. Otherwise ask the people who manage these objects whether a program writes
+there with a key. If it does, give the account of this key **Edit** at the object after the
+application has [taken over its accounts](#when-an-application-takes-over-its-accounts), or
+create a new key with **Edit**.
+
+Every old key can also read what is public, even if its scopes opened nothing until now.
+Revoke a key that must not do this.
+
+### Restore deleted objects whose keys you still need
+
+When an application takes over its accounts, it deletes those whose object no longer
+exists, with all their keys. An object in the trash counts as gone, too. This also ends a
+key that still had access to another object. Restoring the object later does not bring the
+keys back. The only way back is the backup.
+
+So before you update, restore the objects in the trash whose keys you still need. If a
+program uses the key of a deleted object for another object, create a new key there after
+the update.
+
 ### Find the scheduled mails that may not go out
 
 After the update, Mail refuses scheduled mails that somebody planned with an API key:
@@ -211,14 +256,25 @@ or a notebook can. A source of Pulse accepts only accounts of its own.
 
 A version of an application that can do this takes over all its accounts when it starts.
 You do nothing. Its release notes say so. Afterwards every old key has an account of its
-own and opens the same object with the same access as before, or less. The audit log says
-which keys ended.
+own. The access of this account at the object is the same as before, or less. The audit log
+says which keys ended.
+
+Two things are different from before:
+
+- An old key only reads what is public. A key that could write only through a public share
+  needs a [permission of its own](#find-what-is-shared-publicly-with-edit-or-manage).
+- Every old key can read what is public, also one whose scopes opened nothing.
+
+An account whose object is gone is deleted with its keys. See
+[deleted objects whose keys you still need](#restore-deleted-objects-whose-keys-you-still-need).
 
 The application is not ready until it has taken over all its accounts. In our measurements
 with made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred
 keys, and up to eight and a half minutes for 20,000. Your installation can be faster or
 slower. The log says at the start how many accounts there are, then twice a minute how far
-it is, and at the end how long it took.
+it is. Its last line says how long it took and how many accounts were deleted because their
+object is missing (`deletedBecauseObjectIsMissing`), counted since this start. The audit log
+names each of them.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and

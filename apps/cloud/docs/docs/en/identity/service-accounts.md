@@ -43,8 +43,8 @@ tells the cases apart:
   key.
 - `resource_bound` carries an API key at one resource, such as a Space or a
   Pulse source, and reaches that resource. The key can also sign in to other
-  applications that are open to all signed-in people. There it gets only what is
-  public or shared with this account; see [Which shares count](#which-shares-count).
+  applications that are open to all signed-in people. There it can read what is
+  public, and gets what is shared with this account; see [Which shares count](#which-shares-count).
   An account that an application keeps for an automation has this kind too, but no key.
   Applications [offer these accounts](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
   for their objects. Such an account can have `admin` only at
@@ -75,11 +75,13 @@ manages it (`managedBy`). Every resolver of the platform applies this table:
 | Uses the rights of its owner (`access: "owner"`), such as a personal API key | Shares of the person count instead | Yes, as the person | Yes, as the person | Yes |
 | Owned by a person, with rights of its own (`access: "own"`) | Yes, View or Edit, while its [basis](#an-account-of-a-person-with-rights-of-its-own) counts | No | No | Yes, but only for reading |
 | Owned by the organization, such as an agent | Yes | Yes | No | Yes |
-| Owned by an object or an app, such as an API key at a Space | Yes | No | No | Yes |
+| Owned by an object, such as an API key at a Space | Yes | No | No | Yes, but only for reading |
+| Kept by an app for itself | Yes | No | No | Yes |
 | Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
 
-Code reads what is public and never changes it, also when the public share
-allows Edit or Manage. To let Code write, share the target with its account.
+An API key of an object and Code read what is public and never change it, also
+when the public share allows Edit or Manage. To let them write, share the target
+with their account.
 
 Only an account of the organization that was created by hand keeps a resource
 manageable. The platform and the database refuse `admin` for every account that
@@ -375,9 +377,21 @@ as it is. Until a version of the application takes it over, a new key at the obj
 because it gets an account of its own.
 
 Afterwards the old keys work again. Every valid key has an account of its own at the
-object and opens at most what it opened before. A key whose scopes did not open the object
-gets no access or ends, and an account without a valid key or an OAuth client is
-disabled. Application authors find the
+object. The access of this account is at most what the key opened before. A key whose
+scopes did not open the object gets an account without access or ends, and an account
+without a valid key or an OAuth client is disabled.
+
+Like every account of an object, it only reads what is public. So an old key that could
+write only through a public share can only read afterwards and needs a permission of its
+own. And every old key can read what is public, also one whose scopes opened nothing.
+Administrators can
+[find the public shares that allow more](/en/docs/operations/deployment-upgrades#find-what-is-shared-publicly-with-edit-or-manage)
+before the update.
+
+An account whose object is gone or in the trash is deleted with its keys, also if a key
+still had access to another object.
+
+Application authors find the
 [complete rules](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
 Administrators can still show, disable and enable these accounts with the commands below.
 An account whose keys have all ended opens nothing, also after somebody enables it. Create

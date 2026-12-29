@@ -11,6 +11,6 @@ An application can now offer service accounts for its objects without routes of 
 
 An application can add an account to an object, move one there, or enable one only in a transaction with the isolation level `READ COMMITTED`, the default of PostgreSQL. Every stricter level is refused with an error. An account that stays or becomes disabled can change in every level.
 
-A new API key of an object now enters every application that is open to all signed-in people. There it finds only what is public or shared with its account. This also holds for a key that a guest created, because its account belongs to the object. Until now a key without scopes entered only the application of its object.
+A new API key of an object now enters every application that is open to all signed-in people. There it finds only what is shared with its account, and it can read what is public. This also holds for a key that a guest created, because its account belongs to the object. Until now a key without scopes entered only the application of its object.
 
 If a person loses the right to manage an object while they add their own service account to it, the answer is now `ACCOUNT_OWNER_DOES_NOT_MANAGE` and no longer an internal error.

@@ -25,7 +25,7 @@ The API stores every account without a person under the technical name
 | Kind | What it is | Grants |
 | --- | --- | --- |
 | `user_delegated` | A person's API key | The person's live grants |
-| `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and public grants |
+| `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and reading what is public |
 | `agent`, `standalone` | An agent; `standalone` for accounts created before agents existed | Explicit grants to the agent |
 | `code` | A service account, the account that Code runs as | Explicit grants to that account, and reading what is public |
 
@@ -177,8 +177,9 @@ writes one entry to the audit log, with the person who made it.
 ### What a new key can enter
 
 The key enters every application that is open to all signed-in people, also one with
-`noGuests()` when a guest created the key. There it gets only what is public or shared
-with its account. It never enters an
+`noGuests()` when a guest created the key. There it can read what is public, and gets
+what is shared with its account. A public share never lets it change anything, also not
+with `write` or `admin`. The key never enters an
 application for administrators, and it enters an application with a list only if
 its account is on that list. See [app access](/en/docs/identity/app-access).
 
@@ -347,15 +348,20 @@ await app.start({
 | Field | Required | What it says |
 | --- | --- | --- |
 | `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type end |
-| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone. Return an entry for every ID |
+| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Return an entry for every ID |
 | `scopes` | Without `grants` | The level that a scope of your own gave |
 
 `grants` and `levels` come from the declaration. Pass the definitions of all your types.
 The function throws before it changes anything if `type` names another one of them,
 because it cannot tell whose the accounts are.
 
-Answer `null` only if the object is gone for good. Its old accounts then end with their
-keys and their access, and nothing brings them back. A missing answer stops the takeover.
+Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
+does in the example. This is the same rule as with
+[`resourceEnded()`](#end-the-accounts-with-the-object): an object in the trash has ended.
+Its old accounts are deleted with their keys and their access, also with the access to other
+objects. If somebody restores the object, they stay gone, and people create new keys. Never
+answer `null` for an object that you only cannot find at the moment: throw instead, and the
+next start tries again. A missing answer also stops the takeover.
 The old ID of a deleted object can be the ID of another object today: the accounts,
 the Code and new keys of that object are not affected.
 
@@ -378,10 +384,16 @@ keys end.
 - **An OAuth client** keeps the old account with its grants, and every key gets a new one.
 - **An account that an administrator disabled** stays disabled. An account without a
   valid key and without an OAuth client becomes disabled.
-- **An account of an object that is gone** ends with its keys.
+- **An account of an object that is gone or in the trash** is deleted with its keys. The last
+  line in the log says how many there were (`deletedBecauseObjectIsMissing`).
 
-A key without scopes also gets what is [public](#what-a-new-key-can-enter), like every new
-key of an object.
+Like every key of an object, an old key [only reads what is public](#what-a-new-key-can-enter).
+Two things can change, so say them in your release notes if your objects can have a public
+share:
+
+- A key that could write only through a public share can only read afterwards. It needs a
+  grant of its own.
+- Every old key can read what is public, also one whose scopes opened nothing.
 
 New names never contain the title of an object. Every new account, every key that ended
 and every account that became disabled has an entry in the audit log.

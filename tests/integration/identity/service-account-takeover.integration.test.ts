@@ -882,6 +882,9 @@ suiteFor(
   test("the log says how much there is to do and when it is done, without a name or an id", async () => {
     const id = await addShelf();
     const { id: accountId } = await addShelfAccount(id, { grant: "write", keys: { Import: { scopes: ["write"] } } });
+    const gone = await addShelf();
+    for (const key of ["Export", "Backup"]) await addShelfAccount(gone, { keys: { [key]: { scopes: ["read"] } } });
+    await sql`DELETE FROM library_shelves WHERE id = ${gone}`;
     const lines: unknown[][] = [];
     const log = spyOn(console, "log").mockImplementation((...line: unknown[]) => void lines.push(line));
     const now = performance.now.bind(performance);
@@ -903,11 +906,115 @@ suiteFor(
     }
     const own = lines.filter(([prefix]) => String(prefix).includes("service-account-takeover"));
     expect(own.map((line) => line.slice(1))).toEqual([
-      [expect.stringMatching(/can take minutes\. A restart does no harm/), { type: "library.shelf", accounts: 1 }],
-      ["Still taking over service accounts from before", { type: "library.shelf", done: 1, accounts: 1 }],
-      ["Took over service accounts from before", { type: "library.shelf", accounts: 1, seconds: 40 }],
+      [expect.stringMatching(/can take minutes\. A restart does no harm/), { type: "library.shelf", accounts: 3 }],
+      ["Still taking over service accounts from before", { type: "library.shelf", done: 3, accounts: 3 }],
+      ["Took over service accounts from before", { type: "library.shelf", accounts: 3, deletedBecauseObjectIsMissing: 2, seconds: 40 }],
     ]);
-    for (const word of [TITLE, "Import", accountId, id, shelf.old[id]!]) expect(JSON.stringify(own)).not.toContain(word);
+    for (const word of [TITLE, "Import", "Export", accountId, id, shelf.old[id]!, gone, shelf.old[gone]!])
+      expect(JSON.stringify(own)).not.toContain(word);
+  });
+
+  describe("a public share", () => {
+    const share = async (level: PermissionLevel) => {
+      const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (permission) VALUES (${level}) RETURNING id`;
+      return access!.id;
+    };
+
+    test.each(["read", "write", "admin"] as const)("of %s lets a key of the object read, and never more", async (level) => {
+      const id = await addShelf();
+      const publicShare = await share(level);
+      await sql`INSERT INTO library_access (shelf_id, access_id) VALUES (${id}, ${publicShare}::uuid)`;
+      const reads = await addShelfAccount(id, {
+        grant: "read",
+        keys: { Kept: { scopes: ["read"], used: day(3) }, Split: { scopes: ["read"] }, Unusable: { scopes: ["export"] } },
+      });
+      const withoutGrant = await addShelfAccount(id, {
+        keys: { Reader: { scopes: ["read"] }, Writer: { scopes: ["write"], used: day(2) } },
+      });
+      const writes = await addShelfAccount(id, { grant: "write", keys: { Import: { scopes: ["write"] } } });
+      await startLibrary();
+
+      const manage = await letPersonManage(id);
+      const create = async (own: "read" | "write") => {
+        const { key } = z
+          .object({ key: z.object({ token: z.string() }) })
+          .parse(await (await manage("POST", "", { name: `Today ${own}`, level: own, key: {} })).json());
+        return key;
+      };
+      const keys = {
+        kept: reads.keys.Kept!,
+        split: reads.keys.Split!,
+        unusable: reads.keys.Unusable!,
+        "reader without a grant": withoutGrant.keys.Reader!,
+        "writer without a grant": withoutGrant.keys.Writer!,
+        "writer with a grant": writes.keys.Import!,
+        "new reader": await create("read"),
+        "new writer": await create("write"),
+      };
+      const levels = async () => {
+        const found: Record<string, unknown> = {};
+        for (const [name, { token }] of Object.entries(keys)) found[name] = await levelAtShelf(token, id);
+        return found;
+      };
+      const own = { kept: "read", split: "read", "writer with a grant": "write", "new reader": "read", "new writer": "write" };
+      expect(await levels()).toEqual({
+        ...own,
+        unusable: "read",
+        "reader without a grant": "read",
+        "writer without a grant": "read",
+      });
+
+      const managed = await as(LIBRARY, () =>
+        ensureManagedServiceAccount({ owner: { type: "library.shelf", id }, for: { type: "library.shelf", id }, name: "Automation" }),
+      );
+      if (!managed.ok) throw new Error(managed.error.message);
+      const accessIds = await shelfAccess(sql, id);
+      expect(await getEffectivePermission({ accessIds, subject: { type: "service_account", serviceAccountId: managed.data.id } })).toBe(
+        "read",
+      );
+      // The account that an application keeps for itself and an agent still get the level of the share.
+      for (const [kind, app, type, resource] of [
+        ["resource_bound", LIBRARY, "cloud.app", LIBRARY],
+        ["agent", null, null, null],
+      ]) {
+        const [other] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+          VALUES (${`Reader ${++count}`}, ${kind}, ${app}, ${type}, ${resource}) RETURNING id`;
+        expect(await getEffectivePermission({ accessIds, subject: { type: "service_account", serviceAccountId: other!.id } })).toBe(level);
+        await sql`DELETE FROM auth.service_accounts WHERE id = ${other!.id}::uuid`;
+      }
+
+      // A key that wrote only through the public share writes again with a grant of its own.
+      const { account } = (await signIn(keys["writer without a grant"].token))!;
+      await addGrant(id, account.id, "write");
+      expect((await levels())["writer without a grant"]).toBe("write");
+      // The takeover gave no account more than its key had, so nothing of the public share stays when it goes.
+      await sql`DELETE FROM auth.access WHERE id = ${publicShare}::uuid`;
+      expect(await levels()).toEqual({
+        ...own,
+        unusable: "none",
+        "reader without a grant": "none",
+        "writer without a grant": "write",
+      });
+    });
+
+    test("above View is in the list that the update notes offer, with the name of its object", async () => {
+      const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
+      const query = /```sql\n(SELECT share\.permission[^`]*)```/.exec(await Bun.file(notes).text())?.[1];
+      if (!query) throw new Error("The update notes have no query for public shares");
+      const [book] = await sql<{ id: string }[]>`INSERT INTO contacts.books (name, short_id) VALUES ('Suppliers', 'Public') RETURNING id`;
+      const [edit, view, elsewhere] = [await share("write"), await share("read"), await share("admin")];
+      for (const id of [edit, view])
+        await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${book!.id}::uuid, ${id}::uuid)`;
+      const [signedIn] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.access (authenticated_only, permission) VALUES (true, 'write') RETURNING id`;
+      const here = [edit, view, elsewhere, signedIn!.id];
+      const listed = (await sql.unsafe<{ share_id: string }[]>(query)).filter((row) => here.includes(row.share_id));
+      expect(listed.map((row: object) => ({ ...row }))).toEqual([
+        { permission: "write", app: "Contacts", name: "Suppliers", share_id: edit },
+        { permission: "admin", app: null, name: null, share_id: elsewhere },
+      ]);
+    });
   });
 
   describe("an object that is gone", () => {

@@ -32,8 +32,9 @@ export type ServiceAccountsBefore = {
    */
   type: string;
   /**
-   * The public id of each object today, or `null` for one that is gone: its accounts then end for good. Answer every id
-   * that it receives, because a missing answer stops the takeover. An id can be any text. Read with `tx` only.
+   * The public id of each object today, or `null` for one that is gone or in the trash: its accounts then end for good, as
+   * with `resourceEnded()`. Answer every id that it receives, because a missing answer stops the takeover. An id can be any
+   * text. Read with `tx` only.
    */
   objects: (tx: TransactionSQL, ids: readonly string[]) => Promise<readonly { before: string; id: string | null }[]>;
   /**
@@ -370,32 +371,40 @@ const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: str
     );
 };
 
-/** Takes over the accounts of the next objects and returns how many. Everything in one transaction. */
-const takeOverPackage = async (tx: TransactionSQL, source: Source): Promise<number> => {
+/** How many accounts are done, and how many of them were deleted because their object is gone. */
+type Done = { accounts: number; objectMissing: number };
+const NOTHING: Done = { accounts: 0, objectMissing: 0 };
+
+/** Takes over the accounts of the next objects. Everything in one transaction. */
+const takeOverPackage = async (tx: TransactionSQL, source: Source): Promise<Done> => {
   await requireReadCommitted(tx, "The takeover of service accounts");
   const [converted] = await tx`SELECT 1 FROM auth.service_account_changeover`;
   if (!converted) throw new Error("Core has not converted the service accounts yet. Start the new Core before the applications.");
   // Almost every start finds nothing, and then takes no lock.
   const [waiting] = await tx`SELECT 1 FROM auth.service_accounts a WHERE ${waitingAccounts(source)} LIMIT 1`;
-  if (!waiting) return 0;
+  if (!waiting) return NOTHING;
   // A second container of the application waits here, and then finds the accounts of the next package.
   await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`auth.service_accounts.takeover:${source.appId}.${source.before.type}`}, 0))`;
   await tx`SELECT set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true)`;
   // The order of every change of access: the directory, the accounts, and the objects last.
   await lockAccessMutationAuthority({ subject: null }, tx);
   const accounts = await nextAccounts(tx, source);
-  if (!accounts.length) return 0;
+  if (!accounts.length) return NOTHING;
   const atObject = Map.groupBy(accounts, (account) => account.object_before);
   const objects = await objectsToday(tx, source, [...atObject.keys()]);
+  let objectMissing = 0;
   for (const [objectBefore, atThisObject] of atObject) {
     const objectId = objects.get(objectBefore) ?? null;
-    if (objectId === null) await naming(failedAt(source, atThisObject[0]!), () => endAccounts(tx, source, atThisObject));
-    else for (const account of atThisObject) await naming(failedAt(source, account), () => takeOverAccount(tx, source, objectId, account));
+    if (objectId === null) {
+      await naming(failedAt(source, atThisObject[0]!), () => endAccounts(tx, source, atThisObject));
+      objectMissing += atThisObject.length;
+    } else
+      for (const account of atThisObject) await naming(failedAt(source, account), () => takeOverAccount(tx, source, objectId, account));
   }
-  return accounts.length;
+  return { accounts: accounts.length, objectMissing };
 };
 
-const runPackage = async (db: SQL, source: Source): Promise<number> => {
+const runPackage = async (db: SQL, source: Source): Promise<Done> => {
   for (let attempt = 1; ; attempt++) {
     try {
       return await db.begin((tx) => takeOverPackage(tx, source));
@@ -411,10 +420,11 @@ const runPackage = async (db: SQL, source: Source): Promise<number> => {
  * each key. Until then they wait and nobody can sign in with them. Call it in the setup of the application for each type,
  * after its own migrations, with the capabilities that declare `serviceAccounts` at the type.
  *
- * Every valid key gets an account of its own at the object as Cloud knows it today, with the lower of the old grant and
- * the old scopes, and never more. What was taken over once stays as it is, so call it at every start: it then finds only
- * what the application created the old way since. It takes over a limited number of objects in each transaction. If one
- * fails, it throws, and the next start goes on there.
+ * Every valid key gets an account of its own at the object as Cloud knows it today. The access of this account is the lower
+ * of the old grant and the old scopes, and never more. Like every account of an object it also reads what is public, and
+ * only reads it. What was taken over once stays as it is, so call it at every start: it then finds only what the application
+ * created the old way since. It takes over a limited number of objects in each transaction. If one fails, it throws, and the
+ * next start goes on there.
  */
 export const takeOverServiceAccounts = async <const Definitions extends Pick<CapabilityDefinitions, "types">>(
   capabilities: Definitions,
@@ -451,14 +461,21 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
       },
     );
   let accounts = 0;
+  let deletedBecauseObjectIsMissing = 0;
   let reported = started;
-  for (let taken = await runPackage(sql, source); taken > 0; taken = await runPackage(sql, source)) {
-    accounts += taken;
+  for (let done = await runPackage(sql, source); done.accounts > 0; done = await runPackage(sql, source)) {
+    accounts += done.accounts;
+    deletedBecauseObjectIsMissing += done.objectMissing;
     if (performance.now() - reported < PROGRESS_EVERY_MS) continue;
     reported = performance.now();
     log.info("Still taking over service accounts from before", { ...about, done: accounts, accounts: waiting });
   }
   // A second container may have taken over some of them meanwhile.
   if (waiting || accounts)
-    log.info("Took over service accounts from before", { ...about, accounts, seconds: Math.round((performance.now() - started) / 1000) });
+    log.info("Took over service accounts from before", {
+      ...about,
+      accounts,
+      deletedBecauseObjectIsMissing,
+      seconds: Math.round((performance.now() - started) / 1000),
+    });
 };
