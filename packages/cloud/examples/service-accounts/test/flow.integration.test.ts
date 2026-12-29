@@ -4,15 +4,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, BrowserContext, Page } from "playwright";
+import type { Browser, BrowserContext, Locator, Page } from "playwright";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { buildIslands } from "../../../../ssr/src/build";
 import { launchBrowser, launchHookMs, pageErrors } from "../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
-import { robotAvatarFromSeed } from "../../../src/contracts/avatar";
-import { renderAvatarSvg } from "../../../src/shared/avatar-art";
 
 // The example in a real browser with its real pages, routes and database: a manager lets a program write on a board,
 // replaces its key and deletes the board; an editor sees nothing of it. With a folder in CLOUD_SERVICE_ACCOUNT_SHOTS
@@ -27,6 +25,7 @@ const cloud = resolve(example, "../..");
 registerSsrTestPlugin({ dev: true, rootDir: example, componentRoots: [] });
 const runtime = await import("../../../src/_internal/runtime-watcher");
 const { mountExample, person, share, useExampleApp } = await import("./cloud");
+const { getAvatar } = await import("../../../src/services/accounts/avatar");
 const { app } = await import("../src/config");
 const { router } = await import("../src/routes");
 type Person = Awaited<ReturnType<typeof person>>;
@@ -87,7 +86,9 @@ suiteFor(
         if (pathname.includes("/_ssr/")) return new Response(Bun.file(join(islands, pathname.split("/").at(-1) ?? "")));
         if (pathname === "/branding/logo") return new Response(logo, { headers: { "content-type": "image/svg+xml" } });
         const face = /^\/api\/accounts\/users\/([^/]+)\/avatar$/.exec(pathname)?.[1];
-        if (face) return new Response(renderAvatarSvg(robotAvatarFromSeed(face)), { headers: { "content-type": "image/svg+xml" } });
+        // The application Accounts serves the pictures in a real Cloud, from this same function.
+        const picture = face ? await getAvatar({ id: face }) : null;
+        if (picture) return new Response(new Uint8Array(picture.bytes), { headers: { "content-type": picture.contentType } });
         const response = await answer(request);
         if (!response.headers.get("content-type")?.includes("text/html")) return response;
         // The page as the app renders it, with the files of this test in place of those of a build.
@@ -144,6 +145,12 @@ suiteFor(
     // fixed wait: a reader of the video needs the time; without a video this line does not run
     await new Promise((done) => setTimeout(done, 2_000));
   };
+  /** The drawing of the first robot in a dialog: in the page itself before the account exists, then as a file. */
+  const robotIn = async (dialog: Locator) => {
+    const source = (await dialog.locator("img").first().getAttribute("src")) ?? "";
+    if (source.startsWith("data:")) return decodeURIComponent(source.slice(source.indexOf(",") + 1));
+    return (await fetch(new URL(source, server.url))).text();
+  };
   const program = async (key: string, boardId: string, notice: string) =>
     (await send({ bearer: key }, "PUT", `/api/notice-boards/boards/${boardId}/notice`, { notice })).status;
 
@@ -165,6 +172,7 @@ suiteFor(
     await create.getByRole("textbox", { name: "Name" }).fill("Website form");
     await create.getByRole("radio", { name: /Edit/ }).check();
     await say(tab, "A new account for a program, with an API key for 90 days");
+    const chosen = await robotIn(create);
     await create.getByRole("button", { name: "Create", exact: true }).click();
     const ready = tab.getByRole("dialog", { name: "Website form is ready" });
     const keyIn = async (dialog: typeof ready) => {
@@ -173,6 +181,8 @@ suiteFor(
       return key;
     };
     await ready.waitFor();
+    // The robot that the dialog showed before the account existed is the one that the account has.
+    expect(await robotIn(ready)).toBe(chosen);
     const first = await keyIn(ready);
     await say(tab, "The key is there this one time");
     await tab.keyboard.press("Escape");
