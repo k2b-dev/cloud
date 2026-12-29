@@ -718,7 +718,7 @@ export const listOverview = async (config?: {
     owner?: AdminServiceAccountOwnerKind;
     /**
      * Also the accounts of people with rights of their own. Only for the administration: everybody else, an application
-     * included, leaves them out.
+     * included, leaves them out. No other filter brings them in, also not the ID of such an account.
      */
     ownAccountsOfPeople?: "include";
     /** One stored kind, or several, for an app that lists the keys of its own objects. */
@@ -744,13 +744,12 @@ export const listOverview = async (config?: {
       : { person: sql`sa.owned_by_user_id IS NOT NULL`, object: sql`sa.owned_by_type IS NOT NULL`, organization: organizationAccountSql() }[
           ownerFilter
         ];
-  // The accounts of people with rights of their own stay out of a list that does not ask for them. Whoever names one account
-  // gets its keys.
+  // The accounts of people with rights of their own stay out of a list that does not ask for them, also when it names one.
   const kindMatches =
     kindFilter === undefined
       ? config?.filter?.ownAccountsOfPeople === "include"
         ? sql`TRUE`
-        : sql`(${serviceAccountId}::uuid IS NOT NULL OR NOT ${ownAccountOfPersonSql()})`
+        : sql`NOT ${ownAccountOfPersonSql()}`
       : sql`sa.kind = ANY(${toPgTextArray(typeof kindFilter === "string" ? [kindFilter] : [...kindFilter])}::text[])`;
   const credentialStatus = config?.filter?.credentialStatus ?? null;
   const userId = config?.filter?.userId ?? null;

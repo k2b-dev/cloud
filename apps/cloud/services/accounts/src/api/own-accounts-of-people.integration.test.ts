@@ -54,9 +54,19 @@ suite("the accounts of people with rights of their own", () => {
       expect(record).toMatchObject({ total: 1, keys: [{ id: keyId }], open: { id: keyId, account: { id: accountId } } });
       expect(await firstKeyPage({ kind: "person", userId: stranger }, context, keyId)).toMatchObject({ total: 0, open: null });
 
-      // Whoever does not ask for them gets a list without them, also with the name or the person.
-      for (const filter of [{ search: suffix }, { userId: mia }, { owner: "person" as const, userId: mia }])
-        expect((await serviceAccountCredentials.listOverview({ filter })).total).toBe(0);
+      // Whoever does not ask for them gets a list without them, whichever filter names the account, its person or its key.
+      for (const filter of [
+        { search: suffix },
+        { search: key.data.credential.tokenPrefix },
+        { userId: mia },
+        { owner: "person" as const, userId: mia },
+        { serviceAccountId: accountId },
+        { serviceAccountId: accountId, owner: "person" as const, userId: mia, credentialStatus: "active" as const },
+      ]) {
+        expect(await serviceAccountCredentials.listOverview({ filter }), JSON.stringify(filter)).toMatchObject({ items: [], total: 0 });
+        const asked = await serviceAccountCredentials.listOverview({ filter: { ...filter, ownAccountsOfPeople: "include" } });
+        expect(asked, JSON.stringify(filter)).toMatchObject({ items: [{ id: keyId }], total: 1 });
+      }
 
       // No search, no picker and no list of accounts finds it, not even for an administrator.
       for (const userId of [administrator, stranger]) {

@@ -441,7 +441,7 @@ export const createAdminIdentityRoutes = (
           if (!account) return fail(err.notFound("Service account"));
           const page = await service.credentials.listOverview({
             pagination: c.req.valid("query"),
-            filter: { serviceAccountId: account.id },
+            filter: { serviceAccountId: account.id, ownAccountsOfPeople: "include" },
           });
           return ok({ ...page, items: page.items.map(adminApiKey) });
         }),

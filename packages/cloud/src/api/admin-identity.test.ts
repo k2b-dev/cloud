@@ -275,7 +275,7 @@ describe("identity key administration", () => {
     });
     expect(page.items[0]).not.toHaveProperty("scopes");
     expect(page.items[0].serviceAccount).not.toHaveProperty("kind");
-    expect(filters).toEqual([{ serviceAccountId: STANDALONE_ID }]);
+    expect(filters).toEqual([{ serviceAccountId: STANDALONE_ID, ownAccountsOfPeople: "include" }]);
     expect((await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}/api-keys`)).status).toBe(404);
     const other = await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}/api-keys/${CREDENTIAL_ID}`, { method: "DELETE" });
     expect(other.status).toBe(404);
@@ -306,7 +306,10 @@ describe("identity key administration", () => {
     );
     expect((await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}/api-keys?page=2&perPage=50`)).status).toBe(200);
     expect((await routes.request(`/service-accounts/${CREDENTIAL_ID}/api-keys`)).status).toBe(200);
-    expect(filters).toEqual([{ serviceAccountId: SERVICE_ACCOUNT_ID }, { serviceAccountId: CREDENTIAL_ID }]);
+    expect(filters).toEqual([
+      { serviceAccountId: SERVICE_ACCOUNT_ID, ownAccountsOfPeople: "include" },
+      { serviceAccountId: CREDENTIAL_ID, ownAccountsOfPeople: "include" },
+    ]);
     expect((await routes.request(`/service-accounts/${STANDALONE_ID}/api-keys`)).status).toBe(404);
   });
   test("requires an administrator by default", async () => {
