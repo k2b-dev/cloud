@@ -149,11 +149,11 @@ const buildKatexDecorations = (state: EditorState, locale: string): CursorZoneSt
       from: state.doc.lineAt(Math.max(from - 1, 0)).from,
       to: state.doc.lineAt(Math.min(to + 1, state.doc.length)).to,
     });
-    if (showsSource(state, zone)) {
+    if (showsSource(state, zone, "lines")) {
       decorations.push(...openSourceToggle(state, from, markdownMessages.resolve([locale]).t.showSource));
       return;
     }
-    const { block, edges } = drawInPlace(state, new BlockMathWidget(latex, locale), from, to);
+    const { block, edges } = drawInPlace(state, new BlockMathWidget(latex, locale), from, to, "lines");
     decorations.push(block, ...edges);
   };
 

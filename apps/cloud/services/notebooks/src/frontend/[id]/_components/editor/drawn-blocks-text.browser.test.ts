@@ -91,15 +91,80 @@ test("every edit beside and in a block of every kind", async () => {
 }, 120_000);
 
 test("an edit that replaces selected lines and the break between them and a block of any kind", async () => {
-  const jobs = CASES.filter(({ name }) => name in DRAWN_BLOCKS || name === "quote").flatMap((block) => [
-    ...(["line above", "line below", "lines above", "lines above, backward", "lines below"] as const).map((place) => ({
-      block,
-      place,
-      edit: "letter",
-    })),
-    ...(["line above", "line below", "lines above"] as const).map((place) => ({ block, place, edit: "the browser deletes back" })),
-  ]);
+  const kinds = CASES.filter(({ name }) => name in DRAWN_BLOCKS || name === "quote");
+  const jobs = kinds.flatMap((block) => {
+    // A selection from the end of a block shows the source of a formula and a data block only, as on `main`.
+    const opens = ["formula", "data", "quote"].includes(block.name);
+    return [
+      ...(["line above", "lines above", "lines above, backward", ...(opens ? (["line below", "lines below"] as const) : [])] as const).map(
+        (place) => ({ block, place, edit: "letter" }),
+      ),
+      ...(["line above", "lines above", ...(opens ? (["line below"] as const) : [])] as const).map((place) => ({
+        block,
+        place,
+        edit: "the browser deletes back",
+      })),
+    ];
+  });
   expect(await differences(jobs, () => false)).toEqual([]);
+}, 30_000);
+
+const TABLE = "| a | b |\n| - | - |\n| 1 | 2 |";
+const IN_ITEM = DRAWN_BLOCKS.diagram.replace(/^/gm, "  ");
+/** A selection at the edge of a block, between `[` and `]`, and what has to stay in the note when an edit replaces it. */
+const EDGES: Record<string, { before: string; selected: string; after: string; stays: string[] }> = {
+  "a diagram and the next item of the list": {
+    before: `Costs $n$\n\n- One\n- An item\n${IN_ITEM}`,
+    selected: "\n",
+    after: "- Next item\n- Last",
+    stays: [IN_ITEM, "- Next item\n- Last"],
+  },
+  "a diagram and a table": {
+    before: `Costs $n$\n\nAbove\n${DRAWN_BLOCKS.diagram}`,
+    selected: "\n",
+    after: `${TABLE}\n\nLast`,
+    stays: [DRAWN_BLOCKS.diagram, TABLE],
+  },
+  "a table and a diagram": {
+    before: `Costs $n$\n\nAbove\n\n${TABLE}`,
+    selected: "\n",
+    after: `${DRAWN_BLOCKS.diagram}\nLast`,
+    stays: ["Above", TABLE, DRAWN_BLOCKS.diagram],
+  },
+  "contents and a diagram": {
+    before: `Costs $n$\n\nAbove\n${DRAWN_BLOCKS.toc}`,
+    selected: "\n",
+    after: `${DRAWN_BLOCKS.diagram}\nLast`,
+    stays: ["Above", DRAWN_BLOCKS.toc, DRAWN_BLOCKS.diagram],
+  },
+  "a chart and the lines below it": {
+    before: `Costs $n$\n\nAbove\n${DRAWN_BLOCKS.chart}`,
+    selected: "\nBelow\nLast",
+    after: "\nEnd",
+    stays: [DRAWN_BLOCKS.chart, "End"],
+  },
+};
+
+test("an edit over the edge of a block takes nothing with it that is not selected", async () => {
+  const { rich } = views[0]!;
+  const lost: string[] = [];
+  for (const [name, { before, selected, after, stays }] of Object.entries(EDGES))
+    for (const edit of ["letter", "text without a key", ...(name.includes("list") ? ["the browser deletes"] : [])])
+      for (const backward of [false, true]) {
+        const [from, to] = [before.length, before.length + selected.length];
+        await rich.evaluate(
+          async ([note, anchor, head]) => {
+            window.noteHarness.reset(note);
+            window.noteHarness.caret(anchor, head);
+            await window.noteHarness.settle();
+          },
+          [before + selected + after, backward ? to : from, backward ? from : to] as const,
+        );
+        await EDITS[edit]!(rich);
+        const text = await rich.evaluate(() => window.noteHarness.settle().then(() => window.noteHarness.editorText()));
+        for (const part of stays) if (!text.includes(part)) lost.push(`${name}, ${edit}: ${JSON.stringify(text)}`);
+      }
+  expect(lost).toEqual([]);
 }, 30_000);
 
 test("an edit beside a block that another person changes at that moment", async () => {

@@ -195,14 +195,14 @@ export const mermaidExtension = (options: MermaidOptions): Extension => {
 
           if (language === "mermaid") {
             sources.push({ from, to });
-            if (showsSource(state, sourceZone(state, from, to))) {
+            if (showsSource(state, sourceZone(state, from, to), "whole")) {
               const { t } = markdownMessages.resolve([options.locale ?? pageLocale()]);
               decorations.push(...openSourceToggle(state, from, t.showSource));
               return false;
             }
             const code = lines.slice(1, -1).join("\n");
             const widget = new MermaidWidget({ code, id: `${from}-${widgetId++}` }, options, cache);
-            const { block, edges } = drawInPlace(state, widget, from, to);
+            const { block, edges } = drawInPlace(state, widget, from, to, "whole");
             decorations.push(block, ...edges);
             atomicDecorations.push(block);
           }

@@ -23,8 +23,6 @@ import {
   selectCharRight,
   selectGroupLeft,
   selectGroupRight,
-  selectSyntaxLeft,
-  selectSyntaxRight,
 } from "@codemirror/commands";
 import { foldedRanges } from "@codemirror/language";
 import {
@@ -63,7 +61,7 @@ import { HtmlWidget } from "./html-widget";
  * What the arrow keys select with Shift: a block as a whole, or from the lines right beside it on the lines of its source.
  * In a note with a kind that selects every line, they go by lines of the note, also in a text that is wrapped.
  */
-type Selects = "whole" | "lines" | "every line";
+export type Selects = "whole" | "lines" | "every line";
 
 type BlockKind =
   /** Every block of a kind that follows the rule above, drawn or open. */
@@ -93,21 +91,32 @@ const replacedIn = StateField.define<readonly number[]>({
   update(_, { docChanged, startState, changes }) {
     if (!docChanged || startState.selection.main.empty) return [];
     return sourcesIn(startState)
-      .filter((zone) => showsSource(startState, zone))
+      .filter((zone) => showsSource(startState, zone, zone.selects))
       .map(({ from }) => changes.mapPos(from));
   },
 });
 
+/** Whether a selection comes from the text above and ends right in front of the block at `from`. The line break alone can
+ *  stand between two drawn blocks, and a table hides the text that a selection begins in. */
+const comesFromText = (state: EditorState, range: SelectionRange, from: number): boolean => {
+  if (range.empty || range.to !== from || tableAt(state, range.from)) return false;
+  return range.from < from - 1 || state.doc.lineAt(range.from).length === 0;
+};
+
 /**
- * Whether the source in this zone shows now: a caret stands in it or at its edge, or a selection reaches it. What a letter
- * makes of a selection up to a drawn block is up to the browser, and it can take the block along or break its first line.
- * Only a selection in the one line right above does not count, because three clicks on that line make one.
+ * Whether the source in this zone shows now: a caret stands in it or at its edge, or a selection reaches into it. A
+ * selection that only touches an edge shows the source of a kind that selects by lines, and of no other.
+ *
+ * A selection that comes from the text above is the exception, because a letter that replaces it could take the block along.
+ * From further up than the line right above it shows every source. In that line alone it shows none, because three clicks
+ * on it make one.
  */
-export const showsSource = (state: EditorState, { from, to }: CursorZoneRange): boolean =>
-  !!revealedSelection(state)?.ranges.some(
-    (range) =>
-      (range.from <= to && range.to > from) || (range.to === from && (range.empty || range.from < state.doc.lineAt(from - 1).from)),
-  ) || !!state.field(replacedIn, false)?.includes(from);
+export const showsSource = (state: EditorState, { from, to }: CursorZoneRange, selects: Selects): boolean =>
+  !!revealedSelection(state)?.ranges.some((range) => {
+    if (range.empty) return from <= range.head && range.head <= to;
+    if (comesFromText(state, range, from)) return range.from < state.doc.lineAt(from - 1).from;
+    return selects === "whole" ? range.from < to && range.to > from : range.from <= to && range.to >= from;
+  }) || !!state.field(replacedIn, false)?.includes(from);
 
 /** Everywhere that a caret or the end of a selection changes how these blocks are drawn: in the source, at its edges, and
  *  right in front of it and behind it. */
@@ -134,6 +143,8 @@ const breakAbove = Decoration.widget({ widget: new BreakWidget(), block: true, s
  *  because such a line can begin in the middle of a line of the note. */
 const restOfSource = Decoration.mark({ class: "cm-drawn-block-rest", attributes: { "aria-hidden": "true" } });
 
+const LIST_ITEM = /^[\s>]*([-*+]|\d+[.)])\s/;
+
 /**
  * Draws a block in place of its source. A browser that deletes on its own, without telling the editor of a key, takes the
  * whole element next to its caret out of the page, and with it the source. The same happens to a block at the end of a
@@ -145,20 +156,22 @@ export const drawInPlace = (
   widget: WidgetType,
   from: number,
   to: number,
+  selects: Selects,
 ): { block: Range<Decoration>; edges: Range<Decoration>[] } => {
   const zone = sourceZone(state, from, to);
   const ranges = revealedSelection(state)?.ranges ?? [];
   const caretStandsAt = (position: number) => ranges.some((range) => range.empty && range.head === position);
   const edges: Range<Decoration>[] = [];
   // Above the block an element that stands for the line break, and a line that begins with the source, for the browser
-  // to join. An indentation is such a line already.
-  const reached = caretStandsAt(zone.from - 1) || ranges.some((range) => range.to === zone.from);
-  const above = reached && state.doc.lineAt(zone.from).from === zone.from;
+  // to join. An indentation is such a line already, unless the source begins with it: a browser drops a space there.
+  const reached = caretStandsAt(zone.from - 1) || ranges.some((range) => comesFromText(state, range, zone.from));
+  const above = reached && state.doc.lineAt(zone.from).from === zone.from && !/\s/.test(state.sliceDoc(from, from + 1));
   const cut = above && zone.from === from && state.doc.lineAt(from).from === from;
   if (above) edges.push(breakAbove.range(zone.from - 1));
   if (cut) edges.push(restOfSource.range(from, from + 1));
-  // Below it a line that ends with the source.
-  const below = caretStandsAt(zone.to + 1);
+  // Below it a line that ends with the source. The mark of a list item and a table are drawn too, and would get lost.
+  const hidesText = () => LIST_ITEM.test(state.doc.lineAt(zone.to + 1).text) || !!tableAt(state, zone.to + 1);
+  const below = caretStandsAt(zone.to + 1) && !(selects === "whole" && hidesText());
   if (below) edges.push(restOfSource.range(to - 1, to));
   return {
     block: Decoration.replace({ widget, block: true, inclusiveStart: !cut, inclusiveEnd: !below }).range(
@@ -179,7 +192,7 @@ const drawnBlocks = (state: EditorState): DrawnBlock[] => {
     if ("sources" in kind)
       for (const { from, to } of kind.sources(state)) {
         const zone = sourceZone(state, from, to);
-        if (!showsSource(state, zone)) found.push({ ...zone, follows: true });
+        if (!showsSource(state, zone, kind.selects)) found.push({ ...zone, follows: true });
       }
     else
       for (let cursor = kind.drawn(state).iter(); cursor.value; cursor.next())
@@ -419,9 +432,12 @@ const focusToggle = (view: EditorView, block: CursorZoneRange, options: FocusOpt
 };
 
 /** Every block that follows the rule, drawn or open. */
-const followers = (state: EditorState): CursorZoneRange[] =>
-  state.facet(blockKinds).flatMap((kind) => ("sources" in kind ? kind.sources(state) : []));
-const sourcesIn = (state: EditorState): CursorZoneRange[] => followers(state).map(({ from, to }) => sourceZone(state, from, to));
+const followers = (state: EditorState): (CursorZoneRange & { selects: Selects })[] =>
+  state
+    .facet(blockKinds)
+    .flatMap((kind) => ("sources" in kind ? kind.sources(state).map(({ from, to }) => ({ from, to, selects: kind.selects })) : []));
+const sourcesIn = (state: EditorState): (CursorZoneRange & { selects: Selects })[] =>
+  followers(state).map(({ from, to, selects }) => ({ ...sourceZone(state, from, to), selects }));
 
 /** Where the source of a drawn block begins. Its element alone does not tell: beside a caret it stands for less (`drawInPlace`). */
 export const drawnFrom = (element: HTMLElement, view: EditorView): number => {
@@ -618,17 +634,16 @@ const keys: Extension = [
         run: sideways(cursorGroupRight),
         shift: sidewaysSelecting(selectGroupRight),
       },
+      // With Shift these two go through the source step by step, as in any text.
       {
         key: "Alt-ArrowLeft",
         mac: "Ctrl-ArrowLeft",
         run: sideways(cursorSyntaxLeft),
-        shift: sidewaysSelecting(selectSyntaxLeft),
       },
       {
         key: "Alt-ArrowRight",
         mac: "Ctrl-ArrowRight",
         run: sideways(cursorSyntaxRight),
-        shift: sidewaysSelecting(selectSyntaxRight),
       },
       // What the arrow keys do on a Mac, these do as well.
       { mac: "Ctrl-p", run: vertically(false), shift: verticallySelecting(false) },

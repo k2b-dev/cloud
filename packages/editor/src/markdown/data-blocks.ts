@@ -82,11 +82,11 @@ const scanDataBlocks = (state: EditorState, locale: string): CursorZoneState => 
   const sources = extractDataBlocks(text).map((block) => ({ block, from: block.handleStart, to: block.blockEnd }));
 
   for (const { block, from, to } of sources) {
-    if (showsSource(state, sourceZone(state, from, to))) {
+    if (showsSource(state, sourceZone(state, from, to), "every line")) {
       decorations.push(...openSourceToggle(state, from, markdownMessages.resolve([locale]).t.showSource));
       continue;
     }
-    const drawn = drawInPlace(state, new DataBlockWidget(block, namedBlockBody(text, block), locale), from, to);
+    const drawn = drawInPlace(state, new DataBlockWidget(block, namedBlockBody(text, block), locale), from, to, "every line");
     decorations.push(drawn.block, ...drawn.edges);
   }
 

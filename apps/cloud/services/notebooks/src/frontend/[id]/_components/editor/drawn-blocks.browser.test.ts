@@ -399,6 +399,28 @@ test("with Shift the arrow keys select a block whole, or a formula and a data bl
         expect(seen, `${kind}: Shift+${key}`).toEqual(selected);
       }
     }
+    // With Alt they go by the parts of the source, which are the same when nothing is drawn.
+    const walks: Record<string, number[]>[] = [];
+    for (const rich of [true, false]) {
+      await page.evaluate((rich) => window.noteHarness.setRich(rich), rich);
+      const walk: Record<string, number[]> = {};
+      for (const [kind, source] of Object.entries(DRAWN_BLOCKS))
+        for (const [text, offset, key] of [
+          ["Above", 5, "ArrowRight"],
+          ["Below", 0, "ArrowLeft"],
+        ] as const) {
+          await page.evaluate((note) => window.noteHarness.reset(note), `# Title\n\nAbove\n${source}\nBelow`);
+          await caret(page, text, offset);
+          const heads: number[] = [];
+          for (let press = 0; press < 3; press++) {
+            await page.keyboard.press(`Alt+Shift+${key}`);
+            heads.push(await page.evaluate(() => window.noteHarness.blocks().head));
+          }
+          walk[`${kind}: ${key}`] = heads;
+        }
+      walks.push(walk);
+    }
+    expect(walks[0]).toEqual(walks[1]!);
   } finally {
     await page.close();
   }

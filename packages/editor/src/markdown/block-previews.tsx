@@ -353,7 +353,7 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
   // What stands in the text around the blocks: the way back from an open source, and the edge at the caret.
   const besides: Range<Decoration>[] = [];
   for (const [index, block] of blocks.entries()) {
-    if (showsSource(state, sourceZone(state, block.from, block.to))) {
+    if (showsSource(state, sourceZone(state, block.from, block.to), "whole")) {
       besides.push(...openSourceToggle(state, block.from, options.messages(next.locale).showSource));
       continue;
     }
@@ -382,7 +382,7 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
       chart,
       placeholder,
     );
-    const drawn = drawInPlace(state, widget, block.from, block.to);
+    const drawn = drawInPlace(state, widget, block.from, block.to, "whole");
     ranges.push(drawn.block);
     besides.push(...drawn.edges);
   }
