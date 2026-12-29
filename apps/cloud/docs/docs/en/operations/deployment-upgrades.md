@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Coordinate deployment upgrades
@@ -43,6 +43,29 @@ to create a new key after the update. Part 5 says how many OAuth clients use the
 account of an object. Part 6 says how many accounts Core disables.
 The output contains names of people, so only administrators may see it.
 
+### Find the scheduled mails that will not go out
+
+After the update, Mail refuses a scheduled mail that somebody planned with an API key of
+the organization, also if the key itself goes on. The mail goes back to the drafts, and
+nobody gets a message about it. So look up these mails before you stop Cloud. Run this in
+`psql` against the database. It only reads:
+
+```sql
+SELECT mailbox.name AS mailbox, submission.requested_at AS send_at, draft.subject, account.name AS account, key.name AS key
+FROM mail.outbox_submissions submission
+JOIN mail.commands command ON command.id = submission.command_id
+JOIN auth.service_account_credentials key ON key.id = command.credential_id
+JOIN auth.service_accounts account ON account.id = key.service_account_id
+JOIN mail.mailboxes mailbox ON mailbox.id = submission.mailbox_id
+JOIN mail.drafts draft ON draft.id = submission.draft_id
+WHERE submission.state IN ('scheduled', 'undo_window') AND account.kind IN ('standalone', 'agent')
+ORDER BY submission.requested_at;
+```
+
+Write down the result, because it is empty after the update. Then plan each mail again:
+open the draft in the mailbox, or send it with the key that planned it. The result
+contains subjects of mails, so only administrators may see it.
+
 ### Update
 
 1. Stop all applications of Cloud, also Core.
@@ -53,6 +76,8 @@ The output contains names of people, so only administrators may see it.
 5. Start the other applications of the same release.
 6. [Replace the keys that monitoring and data collection use](#replace-metrics-tokens-and-source-keys).
 7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
+8. Plan the [mails that you wrote down](#find-the-scheduled-mails-that-will-not-go-out)
+   again.
 
 Core converts everything in one transaction and records that it did. If something
 fails, the database is as before and Core does not start; the next start tries again.
@@ -78,7 +103,12 @@ GRANT SELECT ON auth.service_accounts TO application_role;
 GRANT SELECT ON auth.deleted_service_accounts TO application_role;
 GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
 GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
+GRANT SELECT ON auth.service_account_changeover TO application_role;
+GRANT USAGE ON SCHEMA oauth TO application_role;
+GRANT SELECT (service_account_id) ON oauth.clients TO application_role;
 ```
+
+Leave out the last two lines if the application OAuth has never run in your installation.
 
 Each table is needed for something else:
 
@@ -104,6 +134,11 @@ Each table is needed for something else:
   object. Deleting an object also changes `auth.service_accounts` and `auth.access` and
   adds an entry to `events.outbox`. If you grant rights table by table, grant `SELECT`,
   `UPDATE` and `DELETE` on the first two.
+- **`auth.service_account_changeover`** is new and records that Core has converted the
+  accounts, and **`oauth.clients`** says which accounts an OAuth client uses. An
+  application reads both when it
+  [takes over the accounts of its objects](#when-an-application-takes-over-its-accounts).
+  Without the grants, such an application does not start.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
@@ -124,7 +159,8 @@ source keys. Create new ones:
 Keys of other objects work the same way: create a new key at the Space, the notebook or
 the other object, and enter it where the old one was used.
 
-An old key works again when its application takes over its account. If you do not want
+An old key works again when its application
+[takes over its account](#when-an-application-takes-over-its-accounts). If you do not want
 that, revoke it in **Accounts**, where its account shows **Waiting for its app**.
 
 ### Link OAuth clients of objects to another account
@@ -156,6 +192,20 @@ the wait by hand. Link the client to the account of a new key at the same object
 
 The account of an agent works too if the object can be shared with an agent, as a Space
 or a notebook can. A source of Pulse accepts only accounts of its own.
+
+### When an application takes over its accounts
+
+A version of an application that can do this takes over all its accounts when it starts.
+You do nothing. Its release notes say so. Afterwards every old key has an account of its
+own and opens the same object with the same access as before, or less. The audit log says
+which keys ended.
+
+If this fails, the application does not start, and its log names the account and the
+object. The accounts that it had already taken over work, all others still wait, and
+other applications are not affected. Fix the cause and start the application again. It
+goes on where it stopped.
+
+The only way back is the backup, as for the whole changeover.
 
 ### Check the result
 

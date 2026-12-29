@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Resource API keys
@@ -299,6 +299,109 @@ throw `AccessMutationBusyError` if another transaction gets in the way. Let it e
 transaction, and run the whole transaction again or answer with `409`. Never put
 the title of an object into the name, because the name
 [stays after the account is deleted](/en/docs/identity/service-accounts#after-an-account-is-deleted).
+
+## Take over the accounts from before
+
+Skip this section if your application never created API keys for its objects before it
+declared `serviceAccounts`.
+
+At its first start, the new Core lets every account that belongs to an object wait for
+its application. Nobody can sign in with such an account, neither with a key nor with an
+OAuth client. Only your application knows its objects today, so only it can end the wait.
+[Declare the type](#offer-service-accounts-for-your-objects) and call
+`takeOverServiceAccounts()` for it:
+
+```ts
+import { takeOverServiceAccounts } from "@k2b/cloud";
+
+export const takeOverItemAccounts = () =>
+  takeOverServiceAccounts(inventoryAccountCapabilities, "item", {
+    // The `resourceType` that your application used for these accounts until now.
+    type: "inventory_item",
+    objects: async (tx, ids) => {
+      const items = await tx<{ id: string; old_id: string }[]>`
+        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL`;
+      const today = new Map(items.map((item) => [item.old_id, item.id]));
+      return ids.map((before) => ({ before, id: today.get(before) ?? null }));
+    },
+    // Only for scopes that Cloud does not know.
+    scopes: { "inventory:import": "write" },
+  });
+```
+
+Call it in [`lifecycle.setup`](/en/docs/build/lifecycle), after your own
+migrations and before your application answers requests:
+
+```ts
+await app.start({
+  fetch: router.fetch,
+  lifecycle: {
+    setup: async () => {
+      await migrate();
+      await takeOverItemAccounts();
+    },
+  },
+});
+```
+
+| Field | Required | What it says |
+| --- | --- | --- |
+| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type |
+| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone. Return an entry for every ID |
+| `scopes` | Without `grants` | The level that a scope of your own gave |
+
+`grants` and `levels` come from the declaration. Answer `null` only if the object is
+gone for good, because its accounts then end like after `resourceEnded()`. A missing
+answer stops the takeover, so a mistake in your query ends nothing.
+
+Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
+`<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
+scope that opened the object, and give each one the level of the declaration. All other
+keys end.
+
+### What happens to each account
+
+- **Every valid key** gets an account of its own at the object, with the name of the
+  key. The key that was used last keeps the old account with its ID.
+- **The access of a key** is the lower of the old grant and the old scopes. The key
+  then has no scopes, so people see and change its access at the object. A key whose
+  scopes gave nothing keeps an account without a grant. Without `grants` such a key ends.
+  A key that only opens AI models always ends.
+- **Grants at other objects** stay with the old account, at most at the level of the key
+  that keeps it. Only `read`, `write` and `admin` count there, because Cloud cannot tell
+  to which application another object belongs. The other keys lose this access.
+- **An OAuth client** keeps the old account with its grants, and every key gets a new one.
+- **An account that an administrator disabled** stays disabled. An account without a
+  valid key and without an OAuth client becomes disabled.
+- **An account of an object that is gone** ends with its keys.
+
+A key without scopes also gets what is [public](#what-a-new-key-can-enter), like every new
+key of an object.
+
+New names never contain the title of an object. Every new account, every key that ended
+and every account that became disabled has an entry in the audit log.
+
+### Run it at every start
+
+An account that is taken over once stays as it is, also when a person changes its access
+later. At the next start, the function finds only accounts to which your application added
+keys the old way since. Stop using `createResourceApiToken()` in the same release.
+Otherwise a new key can end up at an account that already belongs to another key, and both
+then share its access.
+
+The function works through 100 objects at a time, each time in one transaction. If one
+fails, this package changes nothing, the function throws, and your application does not
+start. The packages before stay. The next start goes on there. The error names the account
+and the object. Two containers can start at the same time.
+
+It throws before it changes anything if Core has not converted the accounts yet, or if the
+database uses another isolation level than `READ COMMITTED`.
+
+### If you never call it
+
+The accounts wait forever. Their keys and OAuth clients are refused, and Accounts shows
+them as **Waiting for its app**. No administrator can end the wait. People can create new
+keys at the same object, and an administrator can revoke the old ones.
 
 ## Create a key with your own routes
 

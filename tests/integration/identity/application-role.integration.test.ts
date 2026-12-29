@@ -1,7 +1,7 @@
 // An application with a database role of its own, after an update. The role has every right on what the release before
 // left, and on new tables only what the update notes grant. With that it does what each application does.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { SQL } from "bun";
 import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
@@ -9,18 +9,21 @@ import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/
 import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
 import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
+import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
+import { takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { historyActorLabel } from "../../../packages/cloud/src/shared";
 import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { createTables, LIBRARY, library, shelvesBefore } from "./service-account-takeover.test-fixture";
 
 const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
 /**
  * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
  * toReleaseSchema() fails as long as a new table counts as one of the release.
  */
-const ONLY_CORE = ["auth.service_account_changeover"];
+const ONLY_CORE: string[] = [];
 
 databaseSuite()("an application with a database role of its own", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -35,6 +38,8 @@ databaseSuite()("an application with a database role of its own", () => {
   let unused: string;
   /** An object whose key monitoring or a source used until the update. */
   const watched = { ...object, resourceId: "item-2" };
+  /** Accounts that the library gave its shelves: with a program and a key, and at a shelf that is gone. */
+  const libraryAccounts = { shelf: "", gone: "" };
   const oldKey = { prefix: "a".repeat(24), secret: "0123456789abcdef" };
 
   const tables = async () =>
@@ -79,6 +84,22 @@ databaseSuite()("an application with a database role of its own", () => {
       INSERT INTO auth.service_account_credentials(service_account_id, name, kind, token_prefix, secret_hash, scopes)
       SELECT id, 'Monitoring', 'api_token', ${oldKey.prefix}, ${`sha256:${createHash("sha256").update(oldKey.secret).digest("hex")}`}, '{read}'
       FROM account`;
+
+    await createTables();
+    await sql`INSERT INTO library_shelves (id, old_id) VALUES ('shelf-1', 'old-1')`;
+    for (const [name, oldId] of [
+      ["shelf", "old-1"],
+      ["gone", "old-2"],
+    ] as const) {
+      const [row] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name, kind, app_id, resource_type, resource_id)
+        VALUES ('Shelf keys', 'resource_bound', ${LIBRARY}, 'bookcase', ${oldId}) RETURNING id`;
+      libraryAccounts[name] = row!.id;
+      await sql`INSERT INTO auth.service_account_credentials(service_account_id, name, kind, token_prefix, secret_hash, scopes)
+        VALUES (${row!.id}::uuid, 'Import', 'api_token', ${createHash("md5").update(oldId).digest("hex").slice(0, 24)}, 'sha256:x', '{read}')`;
+    }
+    await sql`WITH granted AS (INSERT INTO auth.access(service_account_id, permission) VALUES (${libraryAccounts.shelf}::uuid, 'write') RETURNING id)
+      INSERT INTO library_access(shelf_id, access_id) SELECT 'shelf-1', id FROM granted`;
+    await sql`INSERT INTO oauth.clients(name, redirect_uris, service_account_id) VALUES ('Program', '{}', ${libraryAccounts.shelf}::uuid)`;
 
     await sql.unsafe(`CREATE ROLE ${role} NOLOGIN`).simple();
     for (const { name } of await sql<{ name: string }[]>`
@@ -175,6 +196,37 @@ databaseSuite()("an application with a database role of its own", () => {
       expect(await serviceAccountCredentials.authenticateApiToken(key.token)).toMatchObject({ serviceAccount: { id } });
       expect(await serviceAccountCredentials.authenticateApiToken(old)).toBeNull();
     });
+  });
+
+  test("it takes over the accounts of its objects with exactly the grants that the notes name for this", async () => {
+    const own = connectionState.connections();
+    const spy = spyOn(connectionState, "connections").mockReturnValue({ ...own, appId: LIBRARY });
+    try {
+      const takeOver = () => takeOverServiceAccounts(library, "shelf", shelvesBefore);
+      // No other work of an application reads the table of OAuth.
+      await sql
+        .unsafe(`REVOKE ALL ON ALL TABLES IN SCHEMA oauth FROM ${role}; REVOKE ALL ON SCHEMA oauth FROM ${role};
+        REVOKE ALL ON auth.service_account_changeover FROM ${role}`)
+        .simple();
+      const needed = grants.filter((grant) => /oauth|service_account_changeover/.test(grant));
+      expect(needed).toHaveLength(3);
+      for (const grant of needed) {
+        expect(await refused(takeOver)).toBe("42501");
+        await sql.unsafe(grant).simple();
+      }
+      expect(await refused(takeOver)).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+    const accounts = await sql<{ name: string; permission: string; program: boolean }[]>`
+      SELECT a.name, x.permission, EXISTS (SELECT 1 FROM oauth.clients o WHERE o.service_account_id = a.id) AS program
+      FROM auth.service_accounts a JOIN auth.access x ON x.service_account_id = a.id
+      WHERE a.owned_by_type = 'library.shelf' AND a.owned_by_id = 'shelf-1' AND a.status = 'active' ORDER BY a.name`;
+    expect([...accounts]).toEqual([
+      { name: "API key", permission: "write", program: true },
+      { name: "Import", permission: "read", program: false },
+    ]);
+    expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toBeNull();
   });
 
   test("it adds an account of a person with rights of its own to an object, reads its level and removes it again", async () => {

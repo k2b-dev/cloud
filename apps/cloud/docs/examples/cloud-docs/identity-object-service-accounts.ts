@@ -7,6 +7,7 @@ import {
   resourceEnded,
   resourceRestored,
   sql,
+  takeOverServiceAccounts,
 } from "@k2b/cloud";
 import { createAccess, deleteAccess, getEffectivePermission, ok, updateAccess } from "@k2b/cloud/server";
 import type { TransactionSQL } from "bun";
@@ -83,3 +84,17 @@ export const startReminder = (itemId: string, reminderId: string) =>
   ensureManagedServiceAccount({ ...reminder(itemId, reminderId), name: "Inventory reminder" });
 
 export const stopReminder = (itemId: string, reminderId: string) => removeManagedServiceAccount(reminder(itemId, reminderId));
+
+export const takeOverItemAccounts = () =>
+  takeOverServiceAccounts(inventoryAccountCapabilities, "item", {
+    // The `resourceType` that your application used for these accounts until now.
+    type: "inventory_item",
+    objects: async (tx, ids) => {
+      const items = await tx<{ id: string; old_id: string }[]>`
+        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL`;
+      const today = new Map(items.map((item) => [item.old_id, item.id]));
+      return ids.map((before) => ({ before, id: today.get(before) ?? null }));
+    },
+    // Only for scopes that Cloud does not know.
+    scopes: { "inventory:import": "write" },
+  });

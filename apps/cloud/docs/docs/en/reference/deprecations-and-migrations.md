@@ -5,7 +5,7 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Deprecations and migrations
@@ -36,6 +36,10 @@ says what an administrator does.
 - **You look up the account of an application or an object.**
   `serviceAccounts.getByResource()` returns only the managed account of an application,
   and leaves out accounts of objects that wait or that the changeover disabled.
+- **You created keys for objects with `createResourceApiToken()`.** Their accounts wait
+  until your application calls `takeOverServiceAccounts()` from `@k2b/cloud` in its setup.
+  Without this call the keys never work again. See
+  [Take over the accounts from before](/en/docs/identity/resource-api-keys#take-over-the-accounts-from-before).
 
 ## The end of an object is one call
 

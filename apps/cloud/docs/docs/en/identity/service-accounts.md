@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give an integration or a coding agent its own account with an OAuth client or API keys, and grant it access like a person.
 tags: [identity, service-accounts, agents, oauth, client-credentials]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Agents
@@ -371,8 +371,14 @@ administrator shared with exactly this account.
 An account of an object from before the changeover has the status **Waiting for its
 app**, `waiting` in the API. No key, no OAuth client, no call that another
 application passes on and no order in the background works with it. Its access stays
-as it is. It works again when a version of the application has taken it over. Until
-then, a new key at the object works, because it gets an account of its own.
+as it is. Until a version of the application takes it over, a new key at the object works,
+because it gets an account of its own.
+
+Afterwards the old keys work again. Every valid key has an account of its own at the
+object and opens at most what it opened before. A key whose scopes did not open the object
+gets no access or ends, and an account without a valid key or an OAuth client is
+disabled. Application authors find the
+[complete rules](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
 
 Nobody can end the wait by hand, neither in Accounts nor with `cld` or the API,
 which answers `409`. A waiting account can be disabled. When it is enabled later, it

@@ -1,0 +1,905 @@
+// An application takes over the service accounts that it gave its objects before Cloud kept one account for each key. The
+// database is one of cloud-v0.102.0 that the new Core has converted.
+
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { ok } from "@k2b/stdlib";
+import type { SQL } from "bun";
+import { Hono } from "hono";
+import { z } from "zod";
+import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
+import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
+import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
+import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "../../../packages/cloud/src/api/object-service-accounts";
+import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
+import * as connectionState from "../../../packages/cloud/src/runtime/connections";
+import { withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
+import { type AuthContext, getEffectivePermission, hasPermission, type PermissionLevel } from "../../../packages/cloud/src/server";
+import { credentialScopeCeiling } from "../../../packages/cloud/src/server/credential-scope";
+import { ensureManagedServiceAccount } from "../../../packages/cloud/src/services/object-service-accounts";
+import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
+import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
+import { type ServiceAccountsBefore, takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
+import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
+import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
+import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
+import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
+import { requireInfraUrl, suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import {
+  createTables,
+  hooks,
+  LIBRARY,
+  library,
+  METERS,
+  meters,
+  sensorsBefore,
+  shelfAccess,
+  shelvesBefore,
+} from "./service-account-takeover.test-fixture";
+
+let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+if (testInfra.database && testInfra.valkey && testInfra.nats) {
+  database = await useMigratedDatabase("account_takeover");
+  afterAll(() => database!.drop());
+}
+await import("../../../scripts/fixtures/authorization-preload");
+
+/** Stands in the name of every account from before, as the applications wrote it. */
+const TITLE = "Salaries";
+const PAST = "2001-02-03T04:05:00Z";
+const day = (n: number) => `2026-05-${String(n).padStart(2, "0")}T08:00:00Z`;
+const fixture = new URL("./service-account-takeover.test-fixture.ts", import.meta.url).pathname;
+
+/** Only what stands in the database, for an account whose keys a test measures itself. */
+type StoredKey = Pick<KeyBefore, "scopes" | "used" | "expires" | "revoked">;
+type StoredAccount = Pick<AccountBefore, "grant" | "grantElsewhere" | "disabled" | "client"> & { keys: Record<string, StoredKey> };
+type Opens = { here: PermissionLevel | "no sign-in"; elsewhere?: PermissionLevel };
+type KeyBefore = {
+  scopes: (string | null)[];
+  used?: string;
+  expires?: string;
+  revoked?: true;
+  /** What the key opens at the object of its account, and at another object where the account has a grant as well. */
+  before: Opens;
+  after: Opens;
+  /** Whether the key keeps the account from before. */
+  keeps?: true;
+};
+type AccountBefore = {
+  at: string;
+  grant?: PermissionLevel;
+  grantElsewhere?: PermissionLevel;
+  disabled?: true;
+  client?: true;
+  keys: Record<string, KeyBefore>;
+  after: { name: string; status: string; grant?: PermissionLevel; elsewhere?: PermissionLevel };
+};
+const NO: Opens = { here: "no sign-in" };
+const nothing: Opens = { here: "none" };
+const here = (level: PermissionLevel, elsewhere: PermissionLevel = "none"): Opens => ({ here: level, elsewhere });
+
+const shelfAccounts = {
+  // One account with several keys, as an application gave each of its objects. Its grant lies in between.
+  shared: {
+    at: "main",
+    grant: "write",
+    grantElsewhere: "admin",
+    keys: {
+      Writer: { scopes: ["write"], used: day(20), before: here("write", "write"), after: here("write", "write"), keeps: true },
+      Reader: { scopes: ["read"], used: day(19), before: here("read", "read"), after: here("read") },
+      Everything: { scopes: ["admin"], used: day(18), before: here("write", "admin"), after: here("write") },
+      "Of this app": { scopes: ["library:read"], before: here("read", "read"), after: here("read") },
+      "All of this app": { scopes: ["library:*"], before: here("write", "admin"), after: here("write") },
+      "Of another app": { scopes: ["meters:admin"], before: nothing, after: nothing },
+      Nothing: { scopes: [], before: nothing, after: nothing },
+      "Unknown scope": { scopes: ["export"], before: nothing, after: nothing },
+      "Models and more": { scopes: ["ai:inference", "write"], before: nothing, after: NO },
+      "Empty element": { scopes: [null, "read"], before: here("read", "read"), after: here("read") },
+      Expired: { scopes: ["admin"], used: day(28), expires: PAST, before: NO, after: NO },
+      Revoked: { scopes: ["admin"], used: day(27), revoked: true, before: NO, after: NO },
+    },
+    after: { name: "Writer", status: "active", grant: "write", elsewhere: "write" },
+  },
+  withClient: {
+    at: "main",
+    grant: "admin",
+    grantElsewhere: "write",
+    client: true,
+    keys: {
+      "Beside a program": { scopes: ["write"], used: day(20), before: here("write", "write"), after: here("write") },
+      "Second beside it": { scopes: ["admin"], before: here("admin", "write"), after: here("admin") },
+    },
+    after: { name: "API key", status: "active", grant: "admin", elsewhere: "write" },
+  },
+  grantRemoved: {
+    at: "main",
+    keys: { "Without a grant": { scopes: ["admin"], before: nothing, after: nothing, keeps: true } },
+    after: { name: "Without a grant", status: "active" },
+  },
+  // The key used last reads only, so the account loses what the other key still has.
+  lowered: {
+    at: "main",
+    grant: "admin",
+    grantElsewhere: "admin",
+    keys: {
+      "Reads only": { scopes: ["library:read"], used: day(20), before: here("read", "read"), after: here("read"), keeps: true },
+      Manages: { scopes: ["admin"], used: day(2), before: here("admin", "admin"), after: here("admin") },
+    },
+    after: { name: "Reads only", status: "active", grant: "read" },
+  },
+  withoutLevel: {
+    at: "main",
+    grant: "admin",
+    grantElsewhere: "admin",
+    keys: { "No usable scope": { scopes: ["export"], before: nothing, after: nothing, keeps: true } },
+    after: { name: "No usable scope", status: "active" },
+  },
+  blocked: {
+    at: "main",
+    grant: "write",
+    disabled: true,
+    keys: {
+      "Blocked one": { scopes: ["admin"], used: day(3), before: NO, after: NO, keeps: true },
+      "Blocked two": { scopes: ["read"], before: NO, after: NO },
+    },
+    after: { name: "Blocked one", status: "disabled", grant: "write" },
+  },
+  onlyExpired: {
+    at: "main",
+    grant: "write",
+    keys: { "Expired one": { scopes: ["write"], expires: PAST, before: NO, after: NO } },
+    after: { name: "Expired one", status: "disabled", grant: "write" },
+  },
+  sameObject: {
+    at: "second",
+    grant: "read",
+    keys: { Import: { scopes: ["write"], before: here("read"), after: here("read"), keeps: true } },
+    after: { name: "Import", status: "active", grant: "read" },
+  },
+} satisfies Record<string, AccountBefore>;
+
+const sensorAccounts = {
+  shared: {
+    at: "main",
+    keys: {
+      Station: { scopes: ["meters:send", "write"], used: day(20), before: here("write"), after: here("write"), keeps: true },
+      "Second station": { scopes: ["meters:send"], used: day(2), before: here("write"), after: here("write") },
+      "Reads only": { scopes: ["read"], used: day(28), before: nothing, after: NO },
+      "Without a scope": { scopes: [], before: nothing, after: NO },
+      "Models and more": { scopes: ["ai:inference", "write"], before: nothing, after: NO },
+      Expired: { scopes: ["write"], expires: PAST, before: NO, after: NO },
+    },
+    after: { name: "Station", status: "active" },
+  },
+  withClient: {
+    at: "main",
+    client: true,
+    keys: { "Beside a program": { scopes: ["write"], before: here("write"), after: here("write") } },
+    after: { name: "API key", status: "active" },
+  },
+  // `library:*` and a scope that only looks like one of its own opened nothing here.
+  allEnd: {
+    at: "main",
+    keys: {
+      "Other name": { scopes: ["meters:write"], before: nothing, after: NO },
+      Foreign: { scopes: ["library:*"], before: nothing, after: NO },
+    },
+    after: { name: "API key", status: "disabled" },
+  },
+} satisfies Record<string, AccountBefore>;
+
+type Made = { id: string; keys: Record<string, { id: string; token: string }> };
+
+suiteFor(
+  "database",
+  "valkey",
+  "nats",
+)("an application takes over the service accounts of its objects", () => {
+  let count = 0;
+  let person: string;
+  const made = { shelves: {} as Record<string, Made>, sensors: {} as Record<string, Made> };
+  const shelf = { main: "", second: "", elsewhere: "", old: {} as Record<string, string> };
+  const sensor = { main: "", other: "", old: {} as Record<string, string> };
+
+  /** What this application's process would do. */
+  const as = async <T>(appId: string, run: () => Promise<T>): Promise<T> => {
+    const own = connectionState.connections();
+    const spy = spyOn(connectionState, "connections").mockReturnValue({ ...own, appId });
+    try {
+      return await run();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  const startLibrary = (before: ServiceAccountsBefore = shelvesBefore) =>
+    as(LIBRARY, () => takeOverServiceAccounts(library, "shelf", before));
+  const startMeters = (before: ServiceAccountsBefore = sensorsBefore) =>
+    as(METERS, () => takeOverServiceAccounts(meters, "sensor", before));
+
+  const addShelf = async () => {
+    const [id, oldId] = [`shelf-${++count}`, crypto.randomUUID()];
+    await sql`INSERT INTO library_shelves (id, old_id) VALUES (${id}, ${oldId})`;
+    shelf.old[id] = oldId;
+    return id;
+  };
+  const addSensor = async () => {
+    const [id, oldId] = [`sensor-${++count}`, crypto.randomUUID()];
+    await sql`INSERT INTO meters_sensors (id, old_id) VALUES (${id}, ${oldId})`;
+    sensor.old[id] = oldId;
+    return id;
+  };
+  const addGrant = async (shelfId: string, accountId: string, level: PermissionLevel) => {
+    const [access] = await sql<{ id: string }[]>`
+      INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, ${level}) RETURNING id`;
+    await sql`INSERT INTO library_access (shelf_id, access_id) VALUES (${shelfId}, ${access!.id}::uuid)`;
+  };
+  /** Writes like a release that knows only the columns from before. */
+  const addAccount = async ([app, type, objectId]: readonly [string, string, string], account: StoredAccount): Promise<Made> => {
+    const [row] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.service_accounts (name, kind, status, app_id, resource_type, resource_id, created_by)
+      VALUES (${`${TITLE} API keys`}, 'resource_bound', ${account.disabled ? "disabled" : "active"}, ${app}, ${type}, ${objectId}, ${person}::uuid) RETURNING id`;
+    const keys: Made["keys"] = {};
+    for (const [name, key] of Object.entries(account.keys)) {
+      const [prefix, secret] = [
+        createHash("md5").update(`${row!.id}${name}`).digest("hex").slice(0, 24),
+        createHash("sha256").update(`secret ${++count}`).digest("hex"),
+      ];
+      const [stored] = await sql<{ id: string }[]>`
+        INSERT INTO auth.service_account_credentials (service_account_id, name, kind, token_prefix, secret_hash, scopes, last_used_at, expires_at,
+          status, revoked_at, created_by)
+        VALUES (${row!.id}::uuid, ${name}, 'api_token', ${prefix}, ${`sha256:${createHash("sha256")
+          .update(key.scopes.includes("ai:inference") ? `ai:inference:${secret}` : secret)
+          .digest("hex")}`},
+          (SELECT COALESCE(array_agg(value #>> '{}' ORDER BY at), '{}') FROM jsonb_array_elements(${JSON.stringify(key.scopes)}::text::jsonb) WITH ORDINALITY s(value, at)),
+          ${key.used ?? null}::timestamptz, ${key.expires ?? null}::timestamptz, ${key.revoked ? "revoked" : "active"},
+          ${key.revoked ? PAST : null}::timestamptz, ${person}::uuid) RETURNING id`;
+      keys[name] = { id: stored!.id, token: `cld_${prefix}_${secret}` };
+    }
+    if (account.client)
+      await sql`INSERT INTO oauth.clients (name, redirect_uris, service_account_id) VALUES (${`Program ${++count}`}, '{}', ${row!.id}::uuid)`;
+    return { id: row!.id, keys };
+  };
+  const addShelfAccount = async (shelfId: string, account: StoredAccount) => {
+    const added = await addAccount([LIBRARY, "bookcase", shelf.old[shelfId]!], account);
+    if (account.grant) await addGrant(shelfId, added.id, account.grant);
+    if (account.grantElsewhere) await addGrant(shelf.elsewhere, added.id, account.grantElsewhere);
+    return added;
+  };
+
+  /** How both applications decide: the grant of the account, lowered by the scopes of the key. */
+  const signIn = async (token: string) => {
+    const signedIn = await serviceAccountCredentials.authenticateApiToken(token);
+    return signedIn && { account: signedIn.serviceAccount, scopes: signedIn.credential.scopes };
+  };
+  const levelAtShelf = async (token: string, shelfId: string): Promise<PermissionLevel | "no sign-in"> => {
+    const signedIn = await signIn(token);
+    if (!signedIn) return "no sign-in";
+    const { account, scopes } = signedIn;
+    // A key for AI models is refused before the application sees the request.
+    if (scopes?.includes("ai:inference")) return "none";
+    const grant = await getEffectivePermission({
+      accessIds: await shelfAccess(sql, shelfId),
+      subject: { type: "service_account", serviceAccountId: account.id },
+    });
+    const ceiling = credentialScopeCeiling({ credentialKind: "api_key", scopes }, LIBRARY);
+    return hasPermission(grant, ceiling) ? ceiling : grant;
+  };
+  /** The meters compared the account from before by its old id, and compare the owner now. */
+  const levelAtSensor = async (token: string, sensorId: string): Promise<PermissionLevel | "no sign-in"> => {
+    const signedIn = await signIn(token);
+    if (!signedIn) return "no sign-in";
+    const { account, scopes } = signedIn;
+    const opened =
+      scopes === null || (!scopes.includes("ai:inference") && scopes.some((scope) => ["meters:send", "write", "admin"].includes(scope)));
+    const { owner } = account;
+    const belongs =
+      owner?.kind === "resource" &&
+      ((owner.ref.type === `${METERS}.sensor` && owner.ref.id === sensorId) ||
+        (owner.ref.type === `${METERS}.meters_probe` && owner.ref.id === sensor.old[sensorId]));
+    return opened && belongs ? "write" : "none";
+  };
+  /** As the release before let them sign in. Core has them wait. A sign-in here does not count as the last use of a key. */
+  const beforeTheUpdate = async <T>(run: () => Promise<T>): Promise<T> => {
+    const used = await sql<{ id: string; at: string | null }[]>`SELECT id, last_used_at::text AS at FROM auth.service_account_credentials`;
+    const waiting = await sql<
+      { id: string }[]
+    >`UPDATE auth.service_accounts SET status = 'active', awaits_app = false WHERE status = 'waiting' RETURNING id`;
+    try {
+      return await run();
+    } finally {
+      for (const { id } of waiting)
+        await sql`UPDATE auth.service_accounts SET status = 'waiting', awaits_app = true WHERE id = ${id}::uuid`;
+      for (const { id, at } of used)
+        await sql`UPDATE auth.service_account_credentials SET last_used_at = ${at}::timestamptz WHERE id = ${id}::uuid`;
+    }
+  };
+
+  const accountRow = async (id: string) => {
+    const [row] = await sql<
+      { name: string; status: string; awaits: boolean; owner: string; old: string; managed: string | null; access: string }[]
+    >`SELECT name, status, awaits_app AS awaits, owned_by_type || '/' || owned_by_id AS owner, app_id || '.' || resource_type || '/' || resource_id AS old,
+        managed_by_app AS managed, account_access AS access FROM auth.service_accounts WHERE id = ${id}::uuid`;
+    return row && { ...row };
+  };
+  const keyRow = async (id: string) => {
+    const [row] = await sql<{ account: string; status: string; scopes: string[] | null; hash: string }[]>`
+      SELECT service_account_id AS account, status, scopes, secret_hash AS hash FROM auth.service_account_credentials WHERE id = ${id}::uuid`;
+    return row && { ...row };
+  };
+  const grantAt = async (shelfId: string, accountId: string) => {
+    const rows = await sql<
+      { permission: PermissionLevel }[]
+    >`SELECT a.permission FROM library_access s JOIN auth.access a ON a.id = s.access_id
+      WHERE s.shelf_id = ${shelfId} AND a.service_account_id = ${accountId}::uuid`;
+    expect(rows.length).toBeLessThan(2);
+    return rows[0]?.permission;
+  };
+  /** Every row that the takeover could write, with the transaction that wrote it. */
+  const snapshot = async (db: SQL = sql) => {
+    const [row] = await db<{ all: unknown }[]>`SELECT jsonb_build_object(
+      'accounts', (SELECT jsonb_agg(to_jsonb(a) || jsonb_build_object('written', a.xmin::text) ORDER BY a.id) FROM auth.service_accounts a),
+      'keys', (SELECT jsonb_agg(to_jsonb(c) - 'last_used_at' ORDER BY c.id) FROM auth.service_account_credentials c),
+      'access', (SELECT jsonb_agg(to_jsonb(x) || jsonb_build_object('written', x.xmin::text) ORDER BY x.id) FROM auth.access x),
+      'grants', (SELECT jsonb_agg(to_jsonb(g) ORDER BY g.access_id) FROM library_access g),
+      'ended', (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.type, e.id) FROM auth.ended_resources e),
+      'deleted', (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id) FROM auth.deleted_service_accounts d),
+      'audit', (SELECT count(*) FROM audit.events WHERE metadata->>'changeover' = 'true')) AS all`;
+    return row!.all;
+  };
+  const entriesAbout = async (id: string) =>
+    (
+      await sql<{ action: string; why: string | null; service: string; actor: string | null }[]>`
+        SELECT action, metadata->>'why' AS why, metadata->>'service' AS service, actor_user_id::text AS actor FROM audit.events
+        WHERE target_id = ${id} AND metadata->>'changeover' = 'true' AND metadata->>'service' <> 'core' ORDER BY created_at, id`
+    ).map((row) => ({ ...row }));
+  const failure = async (run: () => Promise<unknown>): Promise<Error> => {
+    try {
+      await run();
+    } catch (error) {
+      if (error instanceof Error) return error;
+    }
+    throw new Error("It did not fail");
+  };
+
+  beforeAll(async () => {
+    await toReleaseSchema();
+    await createTables();
+    const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+      VALUES ('takeover', 'local', 'user', 'Mia Muster') RETURNING id`;
+    person = row!.id;
+    [shelf.main, shelf.second, shelf.elsewhere] = [await addShelf(), await addShelf(), await addShelf()];
+    [sensor.main, sensor.other] = [await addSensor(), await addSensor()];
+    for (const [name, account] of Object.entries<AccountBefore>(shelfAccounts))
+      made.shelves[name] = await addShelfAccount(account.at === "main" ? shelf.main : shelf.second, account);
+    for (const [name, account] of Object.entries<AccountBefore>(sensorAccounts))
+      made.sensors[name] = await addAccount([METERS, "meters_probe", sensor.old[sensor.main]!], account);
+    await migrateAuth();
+    await migrateRoomAccess();
+    await changeOver();
+  }, 120_000);
+  afterEach(() => {
+    hooks.before = undefined;
+  });
+
+  const totals = async (appId: string) => {
+    const [row] = await sql<
+      Record<string, number>[]
+    >`SELECT count(*)::int AS accounts, count(*) FILTER (WHERE status = 'waiting')::int AS waiting,
+        count(*) FILTER (WHERE status = 'active')::int AS active, count(*) FILTER (WHERE status = 'disabled')::int AS disabled,
+        sum((SELECT count(*) FROM auth.service_account_credentials c WHERE c.service_account_id = a.id AND c.status = 'active'
+          AND (c.expires_at IS NULL OR c.expires_at > now())))::int AS "validKeys",
+        sum((SELECT count(*) FROM auth.access x WHERE x.service_account_id = a.id))::int AS grants
+      FROM auth.service_accounts a WHERE app_id = ${appId} AND managed_by_app IS NULL`;
+    return { ...row! };
+  };
+  const levels = async (which: "before" | "after") => {
+    const found: Record<string, Opens> = {};
+    const said: Record<string, Opens> = {};
+    for (const [name, account] of Object.entries<AccountBefore>(shelfAccounts))
+      for (const [key, entry] of Object.entries(account.keys)) {
+        const { token } = made.shelves[name]!.keys[key]!;
+        const [level, elsewhere] = [
+          await levelAtShelf(token, account.at === "main" ? shelf.main : shelf.second),
+          await levelAtShelf(token, shelf.elsewhere),
+        ];
+        found[`${name}: ${key}`] = level === "no sign-in" ? NO : { here: level, elsewhere: elsewhere as PermissionLevel };
+        said[`${name}: ${key}`] = entry[which].here === "no sign-in" ? NO : { elsewhere: "none", ...entry[which] };
+      }
+    for (const [name, account] of Object.entries<AccountBefore>(sensorAccounts))
+      for (const [key, entry] of Object.entries(account.keys)) {
+        const { token } = made.sensors[name]!.keys[key]!;
+        const [level, elsewhere] = [await levelAtSensor(token, sensor.main), await levelAtSensor(token, sensor.other)];
+        found[`sensor ${name}: ${key}`] = level === "no sign-in" ? NO : { here: level, elsewhere: elsewhere as PermissionLevel };
+        said[`sensor ${name}: ${key}`] = entry[which].here === "no sign-in" ? NO : { elsewhere: "none", ...entry[which] };
+      }
+    return { found, said };
+  };
+
+  test("a stricter transaction, another application and a wrong name change nothing", async () => {
+    const before = await snapshot();
+    for (const isolation of ["repeatable read", "serializable"]) {
+      const strict = createSql({ max: 1, connection: { default_transaction_isolation: isolation } });
+      const restore = bindPlatformClients({ sql: strict, redis });
+      try {
+        await expect(startLibrary()).rejects.toThrow("The takeover of service accounts needs a READ COMMITTED transaction");
+      } finally {
+        restore();
+        await strict.close();
+      }
+    }
+    // The application comes from the process, so the type of another one finds nothing. Neither does its own account.
+    const everything = async (_tx: unknown, ids: readonly string[]) => ids.map((id) => ({ before: id, id: null }));
+    for (const type of ["meters_probe", `${METERS}.meters_probe`, "cloud.app", "book%", ""])
+      await startLibrary({ type, objects: everything });
+    await startMeters({ ...sensorsBefore, type: "bookcase", objects: everything });
+    expect(await snapshot()).toEqual(before);
+
+    const elsewhere = () => as(LIBRARY, () => takeOverServiceAccounts(meters, "sensor", { ...sensorsBefore, scopes: undefined }));
+    await expect(elsewhere()).rejects.toThrow("Without grants name the scopes that opened library.sensor");
+    const higher = () => startMeters({ ...sensorsBefore, scopes: { "meters:send": "admin" } });
+    await expect(higher()).rejects.toThrow("Without grants every scope of meters.sensor has to give write");
+    const undeclared = { types: { shelf: { title: "Shelf", description: "A shelf" } } };
+    await expect(as(LIBRARY, () => takeOverServiceAccounts(undeclared, "shelf", shelvesBefore))).rejects.toThrow(
+      "declares no serviceAccounts",
+    );
+    expect(await snapshot()).toEqual(before);
+  });
+
+  test("a failure anywhere in a package changes nothing, and names the account and the object without a secret", async () => {
+    const before = await snapshot();
+    const [{ secret_hash: hash }] = await sql<[{ secret_hash: string }]>`SELECT secret_hash FROM auth.service_account_credentials LIMIT 1`;
+
+    hooks.before = (what) => {
+      if (what === "objects") throw new Error("The table of the shelves is locked");
+    };
+    expect((await failure(startLibrary)).message).toBe(
+      "The objects of library.bookcase could not be looked up: The table of the shelves is locked",
+    );
+    expect(await snapshot()).toEqual(before);
+
+    hooks.before = undefined;
+    const objects: ServiceAccountsBefore["objects"] = async (tx, ids) => (await shelvesBefore.objects(tx, ids)).slice(1);
+    expect((await failure(() => startLibrary({ ...shelvesBefore, objects }))).message).toMatch(
+      /^The application did not say what became of library\.bookcase\/[0-9a-f-]{36}$/,
+    );
+    const invalid: ServiceAccountsBefore["objects"] = async (_tx, ids) => ids.map((id) => ({ before: id, id: "" }));
+    expect((await failure(() => startLibrary({ ...shelvesBefore, objects: invalid }))).message).toContain("is no reference to an object");
+    expect(await snapshot()).toEqual(before);
+
+    // The first grant that the application writes, and the last one, when every other account has its new state.
+    for (const failing of [1, 11]) {
+      let writes = 0;
+      hooks.before = async (what) => {
+        if (what === "write" && ++writes === failing) {
+          await sql`SELECT ${hash}::int`;
+        }
+      };
+      const error = await failure(startLibrary);
+      expect(error.message).toMatch(/^Service account [0-9a-f-]{36} at library\.bookcase\/[0-9a-f-]{36} could not be taken over: /);
+      expect(`${Bun.inspect(error)} ${Bun.inspect(error.cause)}`).not.toContain(hash);
+      expect(await snapshot()).toEqual(before);
+    }
+  }, 30_000);
+
+  test("every key opens what the lower one of its grant and its scopes allowed, and never more", async () => {
+    const before = await beforeTheUpdate(() => levels("before"));
+    expect(before.found).toEqual(before.said);
+    expect(await totals(LIBRARY)).toEqual({ accounts: 8, waiting: 6, active: 0, disabled: 2, validKeys: 19, grants: 11 });
+    expect(await totals(METERS)).toEqual({ accounts: 3, waiting: 3, active: 0, disabled: 0, validKeys: 8, grants: 0 });
+    for (const token of [made.shelves.shared!.keys.Writer!.token, made.sensors.shared!.keys.Station!.token])
+      expect(await signIn(token)).toBeNull();
+    // A shelf of its own and an account of the application itself stand beside them.
+    const beside = { type: "library.shelf", id: shelf.main };
+    const managed = await as(LIBRARY, () => ensureManagedServiceAccount({ owner: beside, for: beside, name: "Index" }));
+    if (!managed.ok) throw new Error(managed.error.message);
+    const managedBefore = await accountRow(managed.data.id);
+
+    await startLibrary();
+    // The meters still wait: each application answers for its own accounts only.
+    expect(await accountRow(made.sensors.shared!.id)).toMatchObject({ status: "waiting", awaits: true });
+    await startMeters();
+
+    const after = await levels("after");
+    expect(after.found).toEqual(after.said);
+    expect(await totals(LIBRARY)).toEqual({ accounts: 20, waiting: 0, active: 17, disabled: 3, validKeys: 18, grants: 17 });
+    expect(await totals(METERS)).toEqual({ accounts: 5, waiting: 0, active: 4, disabled: 1, validKeys: 3, grants: 0 });
+    expect(await accountRow(managed.data.id)).toEqual(managedBefore);
+  }, 30_000);
+
+  test("every key has an account of its own, and the one used last keeps the account from before", async () => {
+    const [{ secrets }] = await sql<
+      [{ secrets: number }]
+    >`SELECT count(DISTINCT secret_hash)::int AS secrets FROM auth.service_account_credentials`;
+    expect(secrets).toBeGreaterThan(20);
+    for (const [group, accounts, ref] of [
+      [
+        "shelves",
+        shelfAccounts as Record<string, AccountBefore>,
+        (at: string) => `library.shelf/${at === "main" ? shelf.main : shelf.second}`,
+      ],
+      ["sensors", sensorAccounts as Record<string, AccountBefore>, () => `meters.sensor/${sensor.main}`],
+    ] as const) {
+      for (const [name, account] of Object.entries(accounts)) {
+        const { id, keys } = made[group][name]!;
+        const row = (await accountRow(id))!;
+        expect({ of: name, ...row }).toMatchObject({
+          of: name,
+          name: account.after.name,
+          status: account.after.status,
+          awaits: false,
+          owner: ref(account.at),
+          managed: null,
+          access: "own",
+        });
+        if (group === "shelves") {
+          expect({ of: name, level: await grantAt(account.at === "main" ? shelf.main : shelf.second, id) }).toEqual({
+            of: name,
+            level: account.after.grant,
+          });
+          expect({ of: name, level: await grantAt(shelf.elsewhere, id) }).toEqual({ of: name, level: account.after.elsewhere });
+        }
+        const accountsOfLiveKeys: string[] = [];
+        for (const [keyName, key] of Object.entries(account.keys)) {
+          const stored = (await keyRow(keys[keyName]!.id))!;
+          expect({ of: keyName, scopes: stored.scopes }).toEqual({ of: keyName, scopes: null });
+          const live = !key.revoked && !key.expires;
+          const ends = key.after.here === "no sign-in" && !account.disabled;
+          expect({ of: keyName, status: stored.status }).toEqual({
+            of: keyName,
+            status: key.revoked || (live && ends) ? "revoked" : "active",
+          });
+          if (!live || ends) {
+            expect({ of: keyName, account: stored.account }).toEqual({ of: keyName, account: id });
+            expect(await entriesAbout(keys[keyName]!.id)).toEqual(
+              live
+                ? [
+                    {
+                      action: "service_account_credential.revoke",
+                      why: key.scopes.includes("ai:inference") ? "It only opened AI models" : "Its scopes did not open the object",
+                      service: group === "shelves" ? LIBRARY : METERS,
+                      actor: null,
+                    },
+                  ]
+                : [],
+            );
+            continue;
+          }
+          accountsOfLiveKeys.push(stored.account);
+          expect({ of: keyName, keeps: stored.account === id }).toEqual({ of: keyName, keeps: key.keeps === true });
+          if (key.keeps) continue;
+          const own = (await accountRow(stored.account))!;
+          expect(own).toEqual({ ...row, name: keyName });
+          expect(await entriesAbout(stored.account)).toEqual([
+            { action: "service_account.create", why: null, service: group === "shelves" ? LIBRARY : METERS, actor: null },
+          ]);
+        }
+        expect(new Set(accountsOfLiveKeys).size).toBe(accountsOfLiveKeys.length);
+        const entries = (await entriesAbout(id)).map((entry) => entry.action);
+        // An account without a valid key was disabled by Core already.
+        const waited = !account.disabled && Object.values(account.keys).some((key) => !key.revoked && !key.expires);
+        const disabledNow = waited && account.after.status === "disabled";
+        const limited = account.grantElsewhere !== account.after.elsewhere;
+        expect({ of: name, entries }).toEqual({
+          of: name,
+          entries: [...(limited ? ["service_account.update"] : []), ...(disabledNow ? ["service_account.disable"] : [])],
+        });
+      }
+    }
+    const [clients] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM oauth.clients
+      WHERE service_account_id IN (${made.shelves.withClient!.id}::uuid, ${made.sensors.withClient!.id}::uuid)`;
+    expect(clients!.n).toBe(2);
+  });
+
+  test("no name holds the title of the object any more, and no entry holds a secret", async () => {
+    expect(await sql`SELECT name FROM auth.service_accounts WHERE strpos(name, ${TITLE}) > 0`).toHaveLength(0);
+    const entries = JSON.stringify(
+      await sql`SELECT * FROM audit.events WHERE metadata->>'changeover' = 'true' AND metadata->>'service' <> 'core'`,
+    );
+    expect(entries).not.toContain(TITLE);
+    expect(entries).not.toContain("sha256:");
+    for (const { keys } of [...Object.values(made.shelves), ...Object.values(made.sensors)])
+      for (const { token } of Object.values(keys)) for (const part of token.split("_").slice(1)) expect(entries).not.toContain(part);
+  });
+
+  test("a second start writes nothing, also after a manager changed the grant", async () => {
+    const { id } = made.shelves.shared!;
+    await sql`UPDATE auth.access SET permission = 'admin' WHERE service_account_id = ${id}::uuid
+      AND id IN (SELECT access_id FROM library_access WHERE shelf_id = ${shelf.main})`;
+    const before = await snapshot();
+    await startLibrary();
+    await startMeters();
+    expect(await snapshot()).toEqual(before);
+    expect(await levelAtShelf(made.shelves.shared!.keys.Writer!.token, shelf.main)).toBe("admin");
+  });
+
+  test("an account that an administrator blocked opens the same as before once it is enabled", async () => {
+    const { id, keys } = made.shelves.blocked!;
+    const second = (await keyRow(keys["Blocked two"]!.id))!.account;
+    for (const account of [id, second]) expect(await serviceAccounts.setStatus({ id: account, status: "active" })).toEqual(ok("active"));
+    expect(await levelAtShelf(keys["Blocked one"]!.token, shelf.main)).toBe("write");
+    expect(await levelAtShelf(keys["Blocked two"]!.token, shelf.main)).toBe("read");
+  });
+
+  test("the declared routes list the accounts with their level, and replace a key", async () => {
+    const routes = new Hono<AuthContext>().route(
+      "/api/library/_cloud/service-accounts",
+      createObjectServiceAccountRoutes(LIBRARY, library)!,
+    );
+    const [access] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access (user_id, permission) VALUES (${person}::uuid, 'admin') RETURNING id`;
+    await sql`INSERT INTO library_access (shelf_id, access_id) VALUES (${shelf.second}, ${access!.id}::uuid)`;
+    const cookie = `session_token=${await createTestSession(person)}`;
+    const path = `/api/library/_cloud/service-accounts/shelf/${shelf.second}`;
+    const send = (method: string, suffix = "", body?: unknown) => {
+      const request = new Request(`http://cloud.test${path}${suffix}`, {
+        method,
+        headers: {
+          cookie,
+          "sec-fetch-mode": "cors",
+          "sec-fetch-site": "same-origin",
+          origin: "http://cloud.test",
+          "x-forwarded-for": uniqueCallerAddress(),
+          "content-type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return withRequestSql(request, () => as(LIBRARY, async () => routes.fetch(request)));
+    };
+    const { id, keys } = made.shelves.sameObject!;
+    const listed = z.object({ items: z.array(ObjectServiceAccountSchema) }).parse(await (await send("GET")).json());
+    expect(listed.items).toMatchObject([
+      { id, name: "Import", level: "read", status: "active", managedBy: null, key: { id: keys.Import!.id } },
+    ]);
+
+    const replaced = await send("POST", `/${id}/key/${keys.Import!.id}/replace`, {});
+    const { key } = z.object({ key: z.object({ token: z.string() }) }).parse(await replaced.json());
+    expect(replaced.status).toBe(201);
+    expect(await levelAtShelf(key.token, shelf.second)).toBe("read");
+    expect(await signIn(keys.Import!.token)).toBeNull();
+    expect((await send("DELETE", `/${id}`)).status).toBe(200);
+    expect(await signIn(key.token)).toBeNull();
+  });
+
+  test("the database lets only the application of the object move the owner, and a new name moves nothing back", async () => {
+    const { id } = made.shelves.shared!;
+    const refused = async (run: () => Promise<unknown>) => (await failure(run)).message;
+    const owner =
+      (type: string, object = "x") =>
+      () =>
+        sql`UPDATE auth.service_accounts SET owned_by_type = ${type}, owned_by_id = ${object} WHERE id = ${id}::uuid`.execute();
+    for (const type of ["meters.sensor", "cloud.app", "libraryx.shelf", "library"])
+      expect(await refused(owner(type))).toContain("service_accounts_facts_check");
+    // Without the mark that the application took it over, both descriptions have to agree.
+    const unmark = () => sql`UPDATE auth.service_accounts SET taken_over_at = NULL WHERE id = ${id}::uuid`.execute();
+    expect(await refused(unmark)).toContain("service_accounts_facts_check");
+
+    await sql`UPDATE auth.service_accounts SET name = 'New name' WHERE id = ${id}::uuid`;
+    expect(await accountRow(id)).toMatchObject({ name: "New name", owner: `library.shelf/${shelf.main}` });
+    // Core runs its migration again at every start.
+    await migrateAuth();
+    await changeOver();
+    expect(await accountRow(id)).toMatchObject({ status: "active", owner: `library.shelf/${shelf.main}` });
+  });
+
+  describe("accounts that the application created the old way since", () => {
+    const createOldWay = async (
+      binding: { appId: string; resourceType: string; resourceId: string },
+      ...keys: [name: string, scopes: string[]][]
+    ) => {
+      const account = await serviceAccounts.getOrCreateResourceBound({ ...binding, name: `${TITLE} API keys`, createdBy: person });
+      if (!account.ok) throw new Error(account.error.message);
+      const actor = (await loadCurrentUser({ userId: person }))!;
+      const tokens: string[] = [];
+      for (const [name, scopes] of keys) {
+        const key = await serviceAccountCredentials.createResourceApiToken({ serviceAccountId: account.data.id, actor, name, scopes });
+        if (!key.ok) throw new Error(key.error.message);
+        tokens.push(key.data.token);
+      }
+      return { id: account.data.id, tokens };
+    };
+
+    test("are taken over at the next start, and only they", async () => {
+      const id = await addShelf();
+      const { id: accountId, tokens } = await createOldWay(
+        { appId: LIBRARY, resourceType: "bookcase", resourceId: shelf.old[id]! },
+        ["Import", ["read"]],
+        ["Export", ["admin"]],
+      );
+      await addGrant(id, accountId, "write");
+      expect([await levelAtShelf(tokens[0]!, id), await levelAtShelf(tokens[1]!, id)]).toEqual(["read", "write"]);
+      const untouched = await accountRow(made.shelves.shared!.id);
+      await startLibrary();
+      expect([await levelAtShelf(tokens[0]!, id), await levelAtShelf(tokens[1]!, id)]).toEqual(["read", "write"]);
+      expect(await accountRow(accountId)).toMatchObject({ name: "Export", status: "active", owner: `library.shelf/${id}` });
+      expect(await accountRow(made.shelves.shared!.id)).toEqual(untouched);
+    });
+
+    test("also under a name of the type that stayed, beside accounts that people created in the new way", async () => {
+      const id = await addShelf();
+      const before: ServiceAccountsBefore = {
+        type: "shelf",
+        objects: async (_tx, ids) => ids.map((known) => ({ before: known, id: known })),
+      };
+      const { id: old, tokens } = await createOldWay({ appId: LIBRARY, resourceType: "shelf", resourceId: id }, ["Import", ["read"]]);
+      await addGrant(id, old, "admin");
+      const [created] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+        VALUES ('Two\nlines', 'resource_bound', ${LIBRARY}, 'shelf', ${id}) RETURNING id`;
+      await sql`INSERT INTO auth.service_account_credentials (service_account_id, name, kind, token_prefix, secret_hash, scopes)
+        VALUES (${created!.id}::uuid, 'Its key', 'api_token', ${"b".repeat(24)}, 'sha256:x', NULL)`;
+      await addGrant(id, created!.id, "admin");
+      const newWay = await accountRow(created!.id);
+      await startLibrary(before);
+      expect(await levelAtShelf(tokens[0]!, id)).toBe("read");
+      expect(await accountRow(old)).toMatchObject({ name: "Import", owner: `library.shelf/${id}` });
+      expect(await accountRow(created!.id)).toEqual(newWay);
+      expect(await grantAt(id, created!.id)).toBe("admin");
+      const after = await snapshot();
+      await startLibrary(before);
+      expect(await snapshot()).toEqual(after);
+    });
+
+    test("two containers that start at the same time take every account over once", async () => {
+      const waiting = [];
+      for (let n = 0; n < 12; n++) {
+        const id = await addShelf();
+        waiting.push({
+          shelf: id,
+          ...(await addShelfAccount(id, {
+            grant: "write",
+            keys: { One: { scopes: ["write"] }, Two: { scopes: ["read"] }, Three: { scopes: ["admin"] } },
+          })),
+        });
+      }
+      const [{ accounts }] = await sql<[{ accounts: number }]>`SELECT count(*)::int AS accounts FROM auth.service_accounts`;
+      await Promise.all([startLibrary(), startLibrary(), startLibrary()]);
+      const [now] = await sql<{ accounts: number }[]>`SELECT count(*)::int AS accounts FROM auth.service_accounts`;
+      expect(now!.accounts).toBe(accounts + 24);
+      for (const { shelf: id, keys } of waiting) {
+        expect(await Promise.all(["One", "Two", "Three"].map((name) => levelAtShelf(keys[name]!.token, id)))).toEqual([
+          "write",
+          "read",
+          "write",
+        ]);
+        const [{ entries }] = await sql<
+          [{ entries: number }]
+        >`SELECT count(*)::int AS entries FROM auth.service_accounts WHERE owned_by_id = ${id}`;
+        expect(entries).toBe(3);
+      }
+    }, 30_000);
+  });
+
+  describe("an object that is gone", () => {
+    test("ends its accounts for good, as if it had just been deleted", async () => {
+      const id = await addShelf();
+      const { id: accountId, keys } = await addShelfAccount(id, {
+        grant: "admin",
+        client: true,
+        keys: { Import: { scopes: ["admin"] }, Old: { scopes: [], expires: PAST } },
+      });
+      const oldId = shelf.old[id]!;
+      await sql`DELETE FROM library_shelves WHERE id = ${id}`;
+      await startLibrary();
+      expect(await accountRow(accountId)).toBeUndefined();
+      expect(await keyRow(keys.Import!.id)).toBeUndefined();
+      expect(await signIn(keys.Import!.token)).toBeNull();
+      expect(await sql`SELECT 1 FROM auth.access WHERE service_account_id = ${accountId}::uuid`).toHaveLength(0);
+      expect(await entriesAbout(keys.Import!.id)).toMatchObject([
+        { action: "service_account_credential.revoke", why: "The object no longer exists", service: LIBRARY },
+      ]);
+      expect(await entriesAbout(accountId)).toMatchObject([{ action: "service_account.delete", why: "The object no longer exists" }]);
+      const [kept] = await sql<{ name: string }[]>`SELECT name FROM auth.deleted_service_accounts WHERE id = ${accountId}::uuid`;
+      expect(kept?.name).not.toContain(TITLE);
+      // Nobody can add one again under the old name either.
+      const again = addAccount([LIBRARY, "bookcase", oldId], { keys: {} });
+      await expect(again).rejects.toThrow("The object of this account no longer exists");
+    });
+
+    test("also when only its end is known, or happens while the application starts", async () => {
+      const [ended, ending] = [await addShelf(), await addShelf()];
+      const first = await addShelfAccount(ended, { grant: "write", keys: { Import: { scopes: ["write"] } } });
+      const second = await addShelfAccount(ending, {
+        grant: "write",
+        keys: { Import: { scopes: ["write"] }, Export: { scopes: ["write"] } },
+      });
+      const end = (id: string) => as(LIBRARY, () => sql.begin((tx) => resourceEnded(tx, { type: "library.shelf", id })));
+      await end(ended);
+      let deletion: Promise<unknown> | undefined;
+      hooks.before = async (what, id) => {
+        if (what !== "write" || id !== ending || deletion) return;
+        deletion = end(ending);
+        for (let waiting = 0; !waiting; await Bun.sleep(5)) {
+          const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'`;
+          waiting = row!.n;
+        }
+      };
+      await startLibrary();
+      expect(deletion).toBeDefined();
+      await deletion;
+      for (const { id, keys } of [first, second]) {
+        expect(await accountRow(id)).toBeUndefined();
+        for (const { token } of Object.values(keys)) expect(await signIn(token)).toBeNull();
+      }
+      expect(await sql`SELECT 1 FROM auth.service_accounts WHERE owned_by_id IN (${ended}, ${ending})`).toHaveLength(0);
+    });
+  });
+
+  test("a killed process leaves whole packages, and the next start goes on", async () => {
+    await sql`INSERT INTO library_shelves (id, old_id) SELECT 'many-' || n, 'old-' || lpad(n::text, 4, '0') FROM generate_series(1, 150) n`;
+    await sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id, status, awaits_app)
+      SELECT ${`${TITLE} API keys`}, 'resource_bound', ${LIBRARY}, 'bookcase', 'old-' || lpad(n::text, 4, '0'), 'waiting', true FROM generate_series(1, 150) n`;
+    await sql`WITH granted AS (
+        INSERT INTO auth.access (service_account_id, permission) SELECT id, 'write' FROM auth.service_accounts WHERE resource_id LIKE 'old-%' RETURNING id, service_account_id)
+      INSERT INTO library_access (shelf_id, access_id) SELECT s.id, g.id FROM granted g JOIN auth.service_accounts a ON a.id = g.service_account_id
+        JOIN library_shelves s ON s.old_id = a.resource_id`;
+    await sql`INSERT INTO auth.service_account_credentials (service_account_id, name, kind, token_prefix, secret_hash, scopes)
+      SELECT a.id, 'Key ' || n, 'api_token', md5(a.id::text || n), 'sha256:x', CASE n WHEN 1 THEN '{read}'::text[] ELSE '{admin}' END
+      FROM auth.service_accounts a CROSS JOIN generate_series(1, 2) n WHERE a.resource_id LIKE 'old-%'`;
+    const state = async () => {
+      const [row] = await sql<
+        Record<string, number>[]
+      >`SELECT count(*)::int AS accounts, count(*) FILTER (WHERE taken_over_at IS NOT NULL)::int AS taken,
+          count(*) FILTER (WHERE status = 'waiting')::int AS waiting,
+          count(*) FILTER (WHERE taken_over_at IS NOT NULL AND (status <> 'active' OR awaits_app OR owned_by_type <> 'library.shelf'
+            OR (SELECT count(*) FROM auth.service_account_credentials c WHERE c.service_account_id = a.id AND c.scopes IS NULL) <> 1
+            OR (SELECT count(*) FROM library_access s JOIN auth.access x ON x.id = s.access_id WHERE x.service_account_id = a.id AND s.shelf_id = a.owned_by_id) <> 1))::int AS half
+        FROM auth.service_accounts a WHERE a.resource_id LIKE 'old-%'`;
+      return { ...row! };
+    };
+    /** One start of the library in a process of its own, ended without a chance to clean up. */
+    const killedAt = async (...stop: [what: string, nth: string]) => {
+      const child = Bun.spawn({
+        cmd: [process.execPath, "--no-env-file", fixture, ...stop],
+        env: {
+          ...process.env,
+          BUN_OPTIONS: "",
+          DATABASE_URL: database!.url,
+          NATS_SERVERS: requireInfraUrl("nats"),
+          REDIS_URL: requireInfraUrl("valkey"),
+        },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "inherit",
+      });
+      try {
+        let output = "";
+        for await (const chunk of child.stdout) {
+          output += new TextDecoder().decode(chunk);
+          if (output.includes("stopped here")) break;
+        }
+        expect(output).toContain("stopped here");
+      } finally {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+      // PostgreSQL ends the transaction when it notices.
+      for (let open = 1; open; await Bun.sleep(20)) {
+        const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%'`;
+        open = row!.n;
+      }
+    };
+    const untouched = { accounts: 150, taken: 0, waiting: 150, half: 0 };
+    expect(await state()).toEqual(untouched);
+    await killedAt("objects", "1");
+    await killedAt("write", "100");
+    expect(await state()).toEqual(untouched);
+    await killedAt("objects", "2");
+    expect(await state()).toEqual({ accounts: 250, taken: 200, waiting: 50, half: 0 });
+    await startLibrary();
+    expect(await state()).toEqual({ accounts: 300, taken: 300, waiting: 0, half: 0 });
+  }, 60_000);
+
+  test("before Core has converted its accounts, an application changes nothing", async () => {
+    const id = await addShelf();
+    await addShelfAccount(id, { grant: "write", keys: { Import: { scopes: ["write"] } } });
+    const [row] = await sql`DELETE FROM auth.service_account_changeover RETURNING *`;
+    const before = await snapshot();
+    await expect(startLibrary()).rejects.toThrow("Core has not converted the service accounts yet");
+    expect(await snapshot()).toEqual(before);
+    await sql`INSERT INTO auth.service_account_changeover ${sql(row)}`;
+  });
+});

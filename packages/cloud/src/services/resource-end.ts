@@ -11,7 +11,7 @@ export const OBJECT_ENDED_CONSTRAINT = "service_account_object_ended";
 /** One key for both sides: the end of the object and every new account at it. Arguments are SQL expressions of the code. */
 export const objectLockKeySql = (type: string, id: string) => `hashtextextended('auth.ended_resources:' || ${type} || ':' || ${id}, 0)`;
 
-const LOCK_WAIT_MS = 3_000;
+export const LOCK_WAIT_MS = 3_000;
 const sqlState = (error: unknown) => {
   const { errno, code } = (error ?? {}) as PgError;
   return typeof errno === "string" ? errno : code;
@@ -40,10 +40,14 @@ const ownObject = (ref: CloudResourceRef): CloudResourceRef => {
   return object;
 };
 
-const lockObject = async (tx: SQL, { type, id }: CloudResourceRef): Promise<void> => {
-  // Without it a statement would not see an account that was added while this one waited for the lock.
+/** An older view of the data does not show what somebody else added while this transaction waited for a lock. */
+export const requireReadCommitted = async (tx: SQL, what: string): Promise<void> => {
   const [transaction] = await tx<{ isolation: string }[]>`SELECT current_setting('transaction_isolation') AS isolation`;
-  if (transaction?.isolation !== "read committed") throw new Error("The end of an object needs a READ COMMITTED transaction");
+  if (transaction?.isolation !== "read committed") throw new Error(`${what} needs a READ COMMITTED transaction`);
+};
+
+const lockObject = async (tx: SQL, { type, id }: CloudResourceRef): Promise<void> => {
+  await requireReadCommitted(tx, "The end of an object");
   await busyOnLockConflict(() => tx.unsafe(`SELECT pg_advisory_xact_lock(${objectLockKeySql("$1::text", "$2::text")})`, [type, id]));
 };
 
@@ -58,7 +62,11 @@ const lockObject = async (tx: SQL, { type, id }: CloudResourceRef): Promise<void
  * Do not call it when the application only goes offline. If the object can come back, call `resourceRestored()` then.
  */
 export const resourceEnded = async (tx: TransactionSQL, ref: CloudResourceRef): Promise<void> => {
-  const object = ownObject(ref);
+  await endObject(tx, ownObject(ref));
+};
+
+/** The whole end of an object. An account from before can stand at a type that no reference allows today. */
+export const endObject = async (tx: TransactionSQL, object: CloudResourceRef): Promise<void> => {
   await lockObject(tx, object);
   await tx`INSERT INTO auth.ended_resources (type, id) VALUES (${object.type}, ${object.id}) ON CONFLICT DO NOTHING`;
   const [settings] = await tx<{ lock_timeout: string }[]>`SELECT current_setting('lock_timeout') AS lock_timeout`;
@@ -75,6 +83,8 @@ export const resourceEnded = async (tx: TransactionSQL, ref: CloudResourceRef): 
       WHERE owned_by_type = ${object.type} AND owned_by_id = ${object.id} AND kind IS DISTINCT FROM 'code'`;
   });
   await tx`SELECT set_config('lock_timeout', ${settings!.lock_timeout}, true)`;
+  // Code belongs only to types that a reference allows.
+  if (!CloudResourceRefSchema.safeParse(object).success) return;
   // Core finds the Code of the object itself, so this report does not depend on what the application declares.
   const reportId = crypto.randomUUID();
   await tx`SELECT events.enqueue(${reportId}::uuid, ${connections().appId},
