@@ -201,7 +201,12 @@ class Server {
       return [200, { kind: "built", built: body.built ?? robotAvatarFromSeed(known.id), hasPhoto: false, photo: null, avatarHash }];
     }
     if (part === "key" && method === "POST") {
-      const expiresAt = keyId && !("expiresAt" in body) ? (known.key?.expiresAt ?? null) : (body.expiresAt as string | null);
+      // As in the service: a new key takes the place of the one that is there now, or of none.
+      if (known.key?.id !== keyId) return [409, { message: "The key changed" }];
+      const keeps = keyId && !("expiresAt" in body);
+      if (keeps && known.key?.expiresAt && known.key.expiresAt < NOW.toISOString())
+        return [400, { message: "Expiry must be in the future" }];
+      const expiresAt = keeps ? (known.key?.expiresAt ?? null) : (body.expiresAt as string | null);
       const { token, ...made } = this.newKey(expiresAt);
       return [201, { account: change({ key: made }), key: { id: made.id, expiresAt, token } }];
     }
@@ -1254,6 +1259,115 @@ describe("an account", () => {
     });
   });
 
+  describe("somebody else changes the key while the step to a new one is open", () => {
+    const [end, otherEnd] = ["2027-06-30T10:00:00Z", "2027-12-24T10:00:00Z"];
+    const ended = "2027-02-01T10:00:00Z";
+    const [days90, year1] = [{ expiresAt: "2027-06-08T10:00:00.000Z" }, { expiresAt: "2028-03-09T10:00:00.000Z" }];
+    const field = (tab: Page) => tab.getByRole("dialog").last().getByRole("combobox", { name: "Valid for" });
+    // The key when the step opens and what the person chooses, the key that is there then, what the field says, what is sent.
+    const cases: [string, Account["key"], string | null, Account["key"], string, object][] = [
+      ["a key with an end is deleted", key(8, end), null, null, "90 days", days90],
+      ["a key with an end becomes one without", key(8, end), null, key(9, null), "90 days", days90],
+      ["a key with an end becomes one with another", key(8, end), null, key(9, otherEnd), "As before, until Dec 24, 2027", {}],
+      ["a key ends", key(8, end), null, key(8, ended), "90 days", days90],
+      ["a key without an end is deleted", key(8, null), null, null, "90 days", days90],
+      ["a key without an end becomes one with an end", key(8, null), null, key(9, end), "As before, until Jun 30, 2027", {}],
+      ["a key without an end becomes another one", key(8, null), null, key(9, null), "No end", { expiresAt: null }],
+      ["an account without a key gets one without an end", null, null, key(9, null), "90 days", days90],
+      ["the person chose an end, and the key is deleted", key(8, end), "1 year", null, "1 year", year1],
+      ["the person chose no end, and the key becomes another one", key(8, end), "No end", key(9, otherEnd), "No end", { expiresAt: null }],
+    ];
+    for (const view of [desktop, phone])
+      test.each(cases)(`${view.name}: %s`, async (_, before, choice, now, shows, sent) => {
+        const server = new Server([account(1, "Harbour gate", { key: before })]);
+        await withPage(server, { view }, async (tab) => {
+          const opened = await openAccount(tab, "Harbour gate");
+          await opened.getByRole("button", { name: before ? "Replace" : "Create", exact: true }).click();
+          if (choice) {
+            await field(tab).click();
+            await tab.getByRole("option", { name: choice }).click();
+          }
+          const step = dialog(tab, before ? "Replace the API key?" : "Create an API key");
+          server.accounts = [account(1, "Harbour gate", { key: now })];
+          await step.getByRole("button", { name: before ? "Replace key" : "Create an API key" }).click();
+          await tab
+            .getByRole("dialog")
+            .last()
+            .getByRole("status")
+            .getByText(/Somebody changed this|did not work/)
+            .waitFor();
+
+          const again = dialog(tab, now ? "Replace the API key?" : "Create an API key");
+          await again.waitFor();
+          expect((await field(tab).innerText()).trim()).toBe(shows);
+          await again.getByRole("button", { name: now ? "Replace key" : "Create an API key" }).click();
+          await dialog(tab, "New API key").waitFor();
+          const path = `${server.path}/harbour%201/${uuid(1)}/key${now ? `/${now.id}/replace` : ""}`;
+          expect(server.changes().slice(1)).toEqual([{ method: "POST", path, body: sent }]);
+        });
+      });
+
+    test.each([desktop, phone])("$name: an account that is gone gets no key, and the field still says what was asked for", async (view) => {
+      const server = new Server([account(1, "Harbour gate")]);
+      await withPage(server, { view }, async (tab) => {
+        const opened = await openAccount(tab, "Harbour gate");
+        await opened.getByRole("button", { name: "Replace" }).click();
+        server.accounts = [];
+        const step = dialog(tab, "Replace the API key?");
+        await step.getByRole("button", { name: "Replace key" }).click();
+        await step.getByText("This no longer exists, or you no longer have access.").waitFor();
+        expect((await field(tab).innerText()).trim()).toBe("As before, until Jun 30, 2027");
+        await tab.keyboard.press("Escape");
+        await step.waitFor({ state: "detached" });
+        await section(tab).getByRole("button", { name: "New service account" }).waitFor();
+      });
+    });
+  });
+
+  describe("a name typed before the key was replaced", () => {
+    /** The new key is copied, so only the name can be lost. */
+    const typedAndReplaced = async (tab: Page) => {
+      const opened = await openAccount(tab, "Website form");
+      await opened.getByRole("textbox", { name: "Name" }).fill("Order form of the harbour");
+      await opened.getByRole("button", { name: "Replace" }).click();
+      await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace key" }).click();
+      const shown = dialog(tab, "New API key");
+      await shown.getByRole("button", { name: "Copy" }).click();
+      await shown.getByRole("button", { name: "Copied" }).waitFor();
+      return shown;
+    };
+    for (const view of [desktop, phone])
+      test(`${view.name}: every way out asks the same before it is lost`, async () => {
+        await withPage(new Server(usual()), { view, views: true }, async (tab) => {
+          const shown = await typedAndReplaced(tab);
+          const ways: (() => Promise<unknown>)[] = [
+            () => tab.goBack(),
+            () => tab.keyboard.press("Escape"),
+            () => shown.getByRole("button", { name: "Close" }).click(),
+          ];
+          for (const leave of ways) {
+            await leave();
+            await question(tab).getByText("Discard your changes?").waitFor();
+            await question(tab).getByRole("button", { name: "Back" }).click();
+            await question(tab).waitFor({ state: "detached" });
+            await tab.waitForURL(/view=accounts/);
+            expect(await shown.count()).toBe(1);
+          }
+          // A reload and closing the tab: the browser asks.
+          expect(await tab.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
+
+          await shown.getByRole("button", { name: "Done" }).click();
+          const opened = dialog(tab, "Service account");
+          await opened.waitFor();
+          expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Order form of the harbour");
+          await tab.goBack();
+          await question(tab).getByRole("button", { name: "Discard" }).click();
+          await tab.waitForURL(/view=boxes/);
+          await opened.waitFor({ state: "detached" });
+        });
+      });
+  });
+
   test("deletes its key and itself only after a question", async () => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {
@@ -1316,6 +1430,29 @@ describe("an account", () => {
       await opened.getByRole("button", { name: "Save" }).click();
       await opened.waitFor({ state: "detached" });
       expect(server.changes().at(-1)?.body).toEqual({ name: "Order form" });
+    });
+  });
+
+  test("a refusal brings the name that somebody else gave, and saving the level leaves it alone", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await opened.getByRole("radio", { name: /View/ }).check();
+      server.accounts = server.accounts.map((entry) =>
+        entry.id === uuid(1) ? { ...entry, name: "Order form", status: "disabled", key: null } : entry,
+      );
+      server.refuse = (method) => (method === "PATCH" ? { status: 409 } : undefined);
+      await opened.getByRole("button", { name: "Save" }).click();
+      await opened.getByText("Somebody changed this at the same time.", { exact: false }).waitFor();
+      // Disabled and without its key meanwhile: the form says both, and keeps the level that the person chose.
+      await opened.getByText(DISABLED).waitFor();
+      await opened.getByText("No API key").waitFor();
+      expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Order form");
+      expect(await opened.getByRole("radio", { name: /View/ }).isChecked()).toBe(true);
+      server.refuse = undefined;
+      await opened.getByRole("button", { name: "Save" }).click();
+      await opened.waitFor({ state: "detached" });
+      expect(server.changes().at(-1)?.body).toEqual({ level: "read" });
     });
   });
 

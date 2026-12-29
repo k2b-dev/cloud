@@ -19,7 +19,7 @@ import {
   usePhone,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, Match, onCleanup, Show, Switch } from "solid-js";
+import { createMemo, createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 import type { ProfilePictureChange, ProfilePictureState } from "../../account/ProfilePictureDialog";
 import { insideMobileApp } from "../../browser/app-session";
 import { randomRobotAvatar } from "../../contracts/avatar";
@@ -29,7 +29,7 @@ import { AccountFace, AccountPortrait, nameProblem } from "./AccountFace.port";
 import { accountImage, codeWords, isCode, levelWords } from "./account-words";
 import { type Account, accepted, changed, type Level, refusalText, ServiceAccountError, serviceAccountsOf } from "./api";
 import { KeyOnce, KeyValidityField, type ValidityChoice } from "./KeyParts";
-import { keyEndLine, keyHasEnded, personDay, usedWhen, validUntil } from "./key-time";
+import { type KeyValidity, keyEndLine, keyHasEnded, personDay, usedWhen, validUntil } from "./key-time";
 import type { ServiceAccountWords } from "./messages";
 
 const LEVEL_ICONS: Record<Level, string> = { read: "eye", write: "pencil", admin: "settings" };
@@ -60,6 +60,12 @@ const pictureSource = ({ kind, photo, built }: ProfilePictureState) => {
 /** What a new key was made for: with its account, for an account without one, or in place of an old one. */
 type NewKey = { token: string; from: "created" | "added" | "replaced" };
 type Step = "form" | "validity" | "key" | "ready";
+type Key = NonNullable<Account["key"]>;
+/** "As before" exists only with a key to replace and with the end that it has. */
+type KeyPlan =
+  | { replaces: null; validity: KeyValidity }
+  | { replaces: Key; keeps: string | null; validity: KeyValidity }
+  | { replaces: Key; keeps: string; validity: "keep" };
 
 /**
  * One dialog for the whole life of an account: create it, see its key once, change it, replace its key and delete it.
@@ -85,7 +91,28 @@ export function ServiceAccountDialog(props: {
   const [name, setName] = createSignal(props.account?.name ?? "");
   const [level, setLevel] = createSignal<Level | null>(props.account ? props.account.level : (props.levels[0] ?? null));
   const [withKey, setWithKey] = createSignal(true);
-  const [validity, setValidity] = createSignal<ValidityChoice>("90");
+  /** What the person chose for the end of a new key, or null, and whether the step opened for a key without an end. */
+  const [wanted, setWanted] = createSignal<{ validity: ValidityChoice | null; endless: boolean }>({ validity: null, endless: false });
+  const choose = (validity: ValidityChoice) => setWanted((now) => ({ ...now, validity }));
+  /** The end of a key that has no old one to follow: 90 days, or what the person chose. */
+  const newValidity = (): KeyValidity => {
+    const { validity } = wanted();
+    return validity === null || validity === "keep" ? "90" : validity;
+  };
+  /**
+   * The key that a new one takes the place of, and the end of the new one. Read from the account as it is now, because
+   * somebody else can replace or delete the key while the step is open: what the field shows is what the request sends.
+   */
+  const plan = createMemo((): KeyPlan => {
+    const { validity, endless } = wanted();
+    const key = account()?.key;
+    if (!key) return { replaces: null, validity: newValidity() };
+    // The end of a key that is over is no end for a new one.
+    const keeps = keyHasEnded(key) ? null : key.expiresAt;
+    if (keeps && (validity === null || validity === "keep")) return { replaces: key, keeps, validity: "keep" };
+    // Without an end only if the person chose that, or saw a key without one from the start.
+    return { replaces: key, keeps, validity: validity === null && endless && !key.expiresAt ? "never" : newValidity() };
+  });
   const [picture, setPicture] = createSignal(newPicture());
   const [pictureChanged, setPictureChanged] = createSignal(false);
   const [newKey, setNewKey] = createSignal<NewKey | null>(null);
@@ -165,7 +192,7 @@ export function ServiceAccountDialog(props: {
     const json = {
       name: name().trim(),
       level: chosen,
-      key: withKey() ? { expiresAt: endOf(validity()) } : null,
+      key: withKey() ? { expiresAt: validUntil(newValidity()) } : null,
       picture: pictureInput(kind === "photo" && photo ? { dataUrl: photo } : { built: built ?? randomRobotAvatar() }),
     };
     const made = await changed(json.key ? props.t.lostWithKey : props.t.lostAccount, async () =>
@@ -191,27 +218,26 @@ export function ServiceAccountDialog(props: {
   });
   const makeKey = act<void>(async () => {
     const known = account();
+    const next = plan();
     if (!known) return;
     const { routes, param } = await serviceAccountsOf(props.object);
     const at = { ...param, accountId: known.id };
-    const chosen = validity();
-    const { key } = known;
-    const made = key
+    const made = next.replaces
       ? await changed(props.t.lostReplaced, async () =>
           (
             await accepted(
               routes[":accountId"].key[":keyId"].replace.$post({
-                param: { ...at, keyId: key.id },
-                json: chosen === "keep" ? {} : { expiresAt: endOf(chosen) },
+                param: { ...at, keyId: next.replaces.id },
+                json: next.validity === "keep" ? {} : { expiresAt: validUntil(next.validity) },
               }),
             )
           ).json(),
         )
       : await changed(props.t.lostKey, async () =>
-          (await accepted(routes[":accountId"].key.$post({ param: at, json: { expiresAt: endOf(chosen) } }))).json(),
+          (await accepted(routes[":accountId"].key.$post({ param: at, json: { expiresAt: validUntil(next.validity) } }))).json(),
         );
     follow(made.account);
-    goToKey({ token: made.key.token, from: key ? "replaced" : "added" });
+    goToKey({ token: made.key.token, from: next.replaces ? "replaced" : "added" });
     void props.refresh(known.id);
   });
   const deleteKey = act(async (key: { accountId: string; keyId: string }) => {
@@ -240,10 +266,13 @@ export function ServiceAccountDialog(props: {
     if (account()) void save.mutate();
     else void create.mutate();
   };
+  /** The offer to keep the end of a key that still works. */
+  const keptEnd = () => {
+    const next = plan();
+    return next.replaces && next.keeps ? props.t.asBefore({ date: personDay(next.keeps, time()) }) : undefined;
+  };
   const askForKey = () => {
-    const key = account()?.key;
-    // The end of a key that is over is no end for a new one.
-    setValidity(!key || keyHasEnded(key) ? "90" : key.expiresAt ? "keep" : "never");
+    setWanted({ validity: null, endless: account()?.key?.expiresAt === null });
     goTo("validity");
   };
   const askToDeleteKey = async () => {
@@ -326,20 +355,21 @@ export function ServiceAccountDialog(props: {
       asking = false;
     }
   };
+  const losesKey = () => step() === "key" && !copied();
+  /** The one rule for every way out. What was typed in the form is still there behind a new key. */
+  const losing = () => busy() || losesKey() || dirty();
   const mayLeave = async (): Promise<boolean> => {
     // The answer on its way may hold a new key.
     if (busy()) return false;
-    const losesKey = step() === "key" && !copied();
-    if (!losesKey && !dirty()) return true;
+    if (!losing()) return true;
     return ask(
-      losesKey
+      losesKey()
         ? { title: props.t.loseTitle, description: props.t.loseText, confirm: props.t.lose, cancel: props.t.stay, danger: true }
         : { title: props.t.discardTitle, confirm: props.t.discard, cancel: props.t.back, danger: true },
     );
   };
   /** The dialog covers the page, so its address does not change until the person goes Back or Forward. */
   const openedAt = window.location.href;
-  const losing = () => busy() || (step() === "key" ? !copied() : dirty());
   let agreed = false;
   protectUnsavedInput({
     dirty: losing,
@@ -364,7 +394,7 @@ export function ServiceAccountDialog(props: {
   /** After a new key of a known account its dialog comes back; a new account is done. */
   const done = async () => {
     const back = newKey()?.from !== "created";
-    if (step() === "key" && !copied() && !(await mayLeave())) return;
+    if (losesKey() && !(await mayLeave())) return;
     setNewKey(null);
     if (back) goTo("form");
     else props.close();
@@ -515,7 +545,7 @@ export function ServiceAccountDialog(props: {
               onChange={setWithKey}
             />
           </Field>
-          <KeyValidityField t={props.t} value={validity()} disabled={!withKey() || busy()} onChange={setValidity} />
+          <KeyValidityField t={props.t} value={plan().validity} disabled={!withKey() || busy()} onChange={choose} />
         </Field.Row>
       </Group>
       <Band tone="note" label={props.t.inHistory}>
@@ -616,13 +646,7 @@ export function ServiceAccountDialog(props: {
         <Match when={step() === "form"}>{form()}</Match>
         <Match when={step() === "validity"}>
           <Text>{account()?.key ? props.t.replaceText : props.t.newKeyText({ name: account()?.name ?? "" })}</Text>
-          <KeyValidityField
-            t={props.t}
-            value={validity()}
-            disabled={busy()}
-            onChange={setValidity}
-            keep={keptEnd(account()?.key ?? null, time())}
-          />
+          <KeyValidityField t={props.t} value={plan().validity} disabled={busy()} onChange={choose} keep={keptEnd()} />
         </Match>
         <Match when={true}>
           <Canvas label={account()?.name ?? props.t.one}>
@@ -649,10 +673,3 @@ export function ServiceAccountDialog(props: {
     </Dialog>
   );
 }
-
-const endOf = (validity: ValidityChoice) => (validity === "keep" ? null : validUntil(validity));
-/** The offer to keep the end of a key that still works. */
-const keptEnd = (key: Account["key"], context: { t: ServiceAccountWords; locale: string }) => {
-  if (!key?.expiresAt || keyHasEnded(key)) return undefined;
-  return context.t.asBefore({ date: personDay(key.expiresAt, context) });
-};
