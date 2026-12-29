@@ -6,7 +6,8 @@ import { initializeTestPlatform } from "../../../../../../scripts/fixtures/platf
 //
 // - `checks`: checks all due folders, on mail servers that answer nothing while it runs.
 // - `holds`: other work that holds the mailbox for three seconds.
-// - `action`: on the message "go", a person's action that takes the whole mailbox.
+// - `action`: on the message "go", a person's action that takes the whole mailbox. The process ends while the
+//   action waits, without a word to the queue: an action that finds the queue stopped leaves the line itself.
 
 const [role, namespace, resourceId = ""] = process.argv.slice(2);
 const say = (event: string): void => {
@@ -43,6 +44,7 @@ if (role === "checks") {
   if (!lock) throw new Error("The mailbox was not free");
   stop = () => leases.releaseProviderLease(lock);
 } else if (role === "action") {
+  stop = async () => process.exit(0);
   process.on("message", () => void leases.withProviderOperationBarrier([resourceId], async () => undefined));
 }
 say("ready");

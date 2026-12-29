@@ -140,17 +140,23 @@ suiteFor(
     test(`a check goes on after an action that it let go first and whose process ended with ${signal}`, async () => {
       const mailbox = await server.connect(`gone-action-${signal}`, { folders: 6 });
       const other = await otherProcess("action", mailbox);
-      server.onStatus = async (_account, path) => {
-        if (path !== "Folder-1") return;
+      // The action comes and ends during the second folder: the scheduler puts the Inbox first and the others in the
+      // order of their random ids, so a folder with a certain name may be the last one. Only this mailbox counts: a
+      // check that an earlier test left behind goes on as well once the scheduler runs.
+      let checkedAtEnd: string[] = [];
+      server.onStatus = async (account, path) => {
+        if (account !== mailbox.account || path === "INBOX") return;
         server.onStatus = null;
         other.child.send("go");
         await waitFor(async () => (await providerLeaseWaiterCount(mailbox.resourceId, "barrier:")) === 1, "the action in line");
         await other.end(signal);
+        checkedAtEnd = server.checked(mailbox);
       };
       await startFolderSyncRuntime();
       await submitDueFolderSyncs(100_000);
       await waitFor(() => allChecked([mailbox]), "the folders left");
       expect(server.checked(mailbox).toSorted()).toEqual([...mailbox.folders.keys()].toSorted());
+      expect(checkedAtEnd, "folders before the end of the action; the other four could get lost").toHaveLength(2);
     });
 
     test(`a check goes on after other work that held its mailbox and whose process ended with ${signal}`, async () => {
