@@ -17,6 +17,7 @@ import { PDF_POINT, PDF_TOO_LARGE, type PdfDocumentHandle, type PdfPageSize, pag
 import { usePdfMessages } from "../content/pdf-messages";
 import { Button } from "./button";
 import { useLightboxMessages } from "./lightbox-frame-messages";
+import { useKeyTips } from "./lightbox-keys";
 import { type Drawn, type Opened, openPages, release, sheetOf } from "./lightbox-pdf-document";
 import { PdfPages, SMALL_WIDTH } from "./lightbox-pdf-pages";
 import { heightOf, type PagePlace, type PagesView, partAt, placeAt, viewAt } from "./lightbox-pdf-place";
@@ -38,6 +39,9 @@ export type PdfFailure = "too-large" | "protected" | "failed";
 export type PdfControls = {
   /** The small pages, for the panel of the Lightbox; `onChosen` runs once a person has chosen one. */
   Pages: (props: { onChosen?: () => void }) => JSX.Element;
+  /** The bar of the search while a person searches; it stays the same one when the viewer changes its look. */
+  Search: (props: { floating: boolean }) => JSX.Element;
+  searching: () => boolean;
   fit: (mode: "width" | "page") => void;
   jump: (page: number) => void;
   find: () => void;
@@ -111,6 +115,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   const [images, setImages] = createSignal<ReadonlyMap<number, Drawn>>(new Map());
   const [near, setNear] = createSignal<ReadonlySet<number>>(new Set());
   const t = useLightboxMessages();
+  const { tip, shift } = useKeyTips();
   const [searching, setSearching] = createSignal(false);
   const [query, setQuery] = createSignal("");
   /** The words the shown matches belong to; while a new search runs, the count waits instead of saying "none". */
@@ -173,6 +178,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     if (!area || !Number.isInteger(n) || n < 0 || n >= pages().length) return;
     const row = area.querySelector<HTMLElement>(`[data-pdf-page="${n}"]`);
     if (!row) return;
+    ground?.reset();
     area.scrollTop += row.getBoundingClientRect().top - area.getBoundingClientRect().top - inset();
     went = { page: n, top: area.scrollTop };
     setCurrent(n);
@@ -226,6 +232,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     setHit(n);
     const range = matches()[n];
     if (!range || !area) return;
+    ground?.reset();
     const rect = range.getBoundingClientRect(),
       box = area.getBoundingClientRect();
     area.scrollBy(rect.left - box.left - area.clientWidth / 2, rect.top - box.top - area.clientHeight / 2);
@@ -456,9 +463,11 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     inset: inset(),
     gap: stack ? Number.parseFloat(getComputedStyle(stack).rowGap) || 0 : 0,
   });
-  /** Keeps the page and the point of it at the upper edge, for a newer state and for coming back to the file. */
+  /** Keeps the page and the point of it at the upper edge of the free room, for a newer state and for coming back to the file. */
   const mark = () => {
-    if (area?.clientHeight && ground && doc()) props.place.at = placeAt(sizes(pages(), props.scale), view(area), ground.plain());
+    if (!area?.clientHeight || !ground || !doc()) return;
+    const { left, top } = ground.plain();
+    props.place.at = placeAt(sizes(pages(), props.scale), view(area), { left: left + inset(), top: top + inset() });
   };
   /** Takes the pages at one of their parts. The answer puts it at a place on the screen, also where no scrolling reaches. */
   const hold = (part: PagePlace) => {
@@ -506,7 +515,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       shown.tab = true;
       window.open(shown.address, "_blank", "noopener");
     };
-    props.onPdf({ Pages, fit, jump, find, key, print: printNow, open: tab });
+    props.onPdf({ Pages, Search, searching, fit, jump, find, key, print: printNow, open: tab });
     if (props.place.zoom === undefined || followsStart(props.place, props.place.zoom)) fit("start");
     if (props.place.at) show(scroller, viewAt(sizes(pages(), props.scale), view(scroller), props.place.at));
     else if (props.initialPage) jump(props.initialPage - 1);
@@ -593,7 +602,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       props.onReady(factsOf(opened.handle.pages));
     });
     // the newer pages stand with their own scroll bars now
-    if (ground?.moved() && made.at.page < count) hold(made.at)(scroller.getBoundingClientRect());
+    const edge = scroller.getBoundingClientRect();
+    if (ground?.moved() && made.at.page < count) hold(made.at)({ x: edge.left + inset(), y: edge.top + inset() });
     else show(scroller, viewAt(sizes(pages(), props.scale), view(scroller), made.at));
     locate();
     if (query().trim() && searched() === query()) {
@@ -717,33 +727,36 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     </Show>
   );
 
+  const Search: PdfControls["Search"] = (own) => (
+    <Show when={searching()}>
+      <div class="k2-lightbox-search" classList={{ "k2-overlay-surface": own.floating }}>
+        <input
+          type="search"
+          aria-label={t().search}
+          placeholder={t().search}
+          ref={field}
+          onInput={(e) => {
+            setHit(0);
+            setMatches([]);
+            setQuery(e.currentTarget.value);
+          }}
+          onKeyDown={(e) => {
+            if (isComposingKey(e)) return;
+            if (e.key === "Enter") move(e.shiftKey ? -1 : 1);
+          }}
+        />
+        <span role="status">
+          {matches().length ? `${hit() + 1} / ${matches().length}` : query().trim() && searched() === query() ? t().noHits : ""}
+        </span>
+        <Button variant="ghost" icon="chevron-up" label={t().back} tip={tip(t().back, shift("Enter"))} onClick={() => move(-1)} />
+        <Button variant="ghost" icon="chevron-down" label={t().forward} tip={tip(t().forward, "Enter")} onClick={() => move(1)} />
+        <Button variant="ghost" icon="x" label={t().searchClose} tip={tip(t().searchClose, "Esc")} onClick={closeSearch} />
+      </div>
+    </Show>
+  );
+
   return (
     <div class="k2-lightbox-document">
-      <Show when={searching()}>
-        <div class="k2-lightbox-search">
-          <input
-            type="search"
-            aria-label={t().search}
-            placeholder={t().search}
-            ref={field}
-            onInput={(e) => {
-              setHit(0);
-              setMatches([]);
-              setQuery(e.currentTarget.value);
-            }}
-            onKeyDown={(e) => {
-              if (isComposingKey(e)) return;
-              if (e.key === "Enter") move(e.shiftKey ? -1 : 1);
-            }}
-          />
-          <span role="status">
-            {matches().length ? `${hit() + 1} / ${matches().length}` : query().trim() && searched() === query() ? t().noHits : ""}
-          </span>
-          <Button variant="ghost" icon="chevron-up" label={t().back} onClick={() => move(-1)} />
-          <Button variant="ghost" icon="chevron-down" label={t().forward} onClick={() => move(1)} />
-          <Button variant="ghost" icon="x" label={t().searchClose} onClick={closeSearch} />
-        </div>
-      </Show>
       <Show when={notice()}>
         <span class="k2-lightbox-status" role="status">
           {notice()}

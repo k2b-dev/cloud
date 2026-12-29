@@ -284,6 +284,8 @@ const viewRequests: Array<{ href: string; from: string | null; to: string | null
 const writes: Array<{ method: string; path: string; body: unknown }> = [];
 /** Paths of writes the server refuses. */
 const refused = new Set<string>();
+/** Paths of events whose repetition someone changed meanwhile. */
+const repeatsDifferently = new Set<string>();
 /** Tasks someone has claimed since the page was read; a fresh read of one names the claim. */
 const claimedNow = new Set<string>();
 /** A work claim as the API carries it on a task. */
@@ -336,7 +338,7 @@ beforeAll(async () => {
       const item = /^\/api\/spaces\/Space1\/items\/(\w+)$/.exec(url.pathname);
       if (item && request.method === "GET") {
         // An entry the calendar shows reads back with its own fields, as a copy of it needs them.
-        const shown = data?.items.find((entry) => entry.id === item[1]);
+        const shown = data?.items.find((entry) => entry.id === item[1] || entry.recurringEventId === item[1]);
         return Response.json({
           ...trayTask(item[1]!, shown?.title ?? item[1]!),
           ...(shown
@@ -346,6 +348,7 @@ beforeAll(async () => {
                 allDay: shown.allDay,
                 deadline: shown.deadline,
                 location: shown.location,
+                recurrence: shown.recurrence,
                 tags: shown.tags,
               }
             : {}),
@@ -355,6 +358,8 @@ beforeAll(async () => {
       if (request.method !== "GET" && url.pathname.startsWith("/api/spaces/Space1/items")) {
         const body = request.headers.get("content-type")?.includes("json") ? await request.json() : null;
         writes.push({ method: request.method, path: url.pathname, body });
+        if (repeatsDifferently.has(url.pathname))
+          return Response.json({ code: "RECURRENCE_CONFLICT", message: "Repetition changed" }, { status: 409 });
         if (refused.has(url.pathname))
           return Response.json(
             // A task claimed meanwhile refuses its time slot with the service's own words.
@@ -1500,7 +1505,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       const call = `${band("Call09")} .k2b-calendar-event`;
       const before = await box(page, call);
       const hour = await hourHeight(page);
-      const back = { startsAt: at("10-09", "10:30"), endsAt: at("10-09", "11:15"), allDay: false };
+      const back = { startsAt: at("10-09", "10:30"), endsAt: at("10-09", "11:15"), allDay: false, expectedRecurrence: null };
       const patches = () => writes.filter((write) => write.method === "PATCH" && write.path === "/api/spaces/Space1/items/Call09");
       const toast = page.locator(".k2-toast", { hasText: "Lieferantencall Spedition Nord verschoben" });
 
@@ -1509,6 +1514,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         startsAt: at("10-09", "11:30"),
         endsAt: at("10-09", "12:15"),
         allDay: false,
+        expectedRecurrence: null,
       });
       await withRefreshedCalendar(page, () => toast.getByRole("button", { name: "Rückgängig" }).click());
       expect(patches().map((write) => write.body)).toHaveLength(2);
@@ -1546,6 +1552,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         startsAt: at("10-09", "10:45"),
         endsAt: at("10-09", "11:30"),
         allDay: false,
+        expectedRecurrence: null,
       });
       await page.waitForFunction(() =>
         [...document.querySelectorAll("[aria-live]")].some((region) =>
@@ -1556,7 +1563,12 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       expect(await focused()).toBe("Call09");
 
       await withRefreshedCalendar(page, () => page.keyboard.press("Control+z"));
-      expect(patches()[1]!.body).toEqual({ startsAt: at("10-09", "10:30"), endsAt: at("10-09", "11:15"), allDay: false });
+      expect(patches()[1]!.body).toEqual({
+        startsAt: at("10-09", "10:30"),
+        endsAt: at("10-09", "11:15"),
+        allDay: false,
+        expectedRecurrence: null,
+      });
       expect(await box(page, call)).toEqual(before);
     } finally {
       await page.context().close();
@@ -1588,12 +1600,85 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         startsAt: at("10-09", "10:30"),
         endsAt: at("10-09", "11:15"),
         allDay: false,
+        expectedRecurrence: null,
       });
     } finally {
       refused.clear();
       await page.context().close();
     }
   }, 60_000);
+
+  for (const view of [desktop, { ...phone, touch: false }])
+    test(`[${calendarDaysGroups.repetition}] at ${view.width} an entry goes back to its place when someone changed the repetition meanwhile, and one sentence says why`, async () => {
+      const start = at("10-09", "13:30");
+      const series = event("Jour09", "Jour fixe Lager", "10-09", "13:30", "10-09", "14:15", lager, {
+        recurrence: { rrule: "FREQ=WEEKLY;COUNT=5", dtstart: start, exdate: [] },
+        recurringEventId: "JourFx",
+        recurrenceId: start,
+      });
+      const items = [...sample().filter((entry) => !["Lunch9", "Tour09"].includes(entry.id)), series];
+      const page = await open(view, { items });
+      try {
+        writes.splice(0);
+        const hour = await hourHeight(page);
+        const patches = (id: string) => writes.filter((write) => write.method === "PATCH" && write.path.endsWith(`/${id}`));
+        const says = page.locator(".k2-toast", {
+          hasText: "Nicht gespeichert: Jemand hat die Wiederholung geändert.",
+        });
+        const dismiss = async () => {
+          await says.getByRole("button").click();
+          await says.waitFor({ state: "detached" });
+        };
+        const back = async (selector: string, move: () => Promise<void>) => {
+          const before = await box(page, selector);
+          await withRefreshedCalendar(page, move);
+          await says.waitFor();
+          expect(await box(page, selector)).toEqual(before);
+        };
+
+        // The whole series, whose repetition this page shows.
+        const entry = `${band("Jour09")} .k2b-calendar-event`;
+        repeatsDifferently.add("/api/spaces/Space1/items/JourFx");
+        await page.locator(entry).scrollIntoViewIfNeeded();
+        await back(entry, async () => {
+          await dragBy(page, entry, hour);
+          await page.getByRole("button", { name: "Gesamte Serie" }).click();
+        });
+        expect(patches("JourFx").map((write) => write.body)).toEqual([
+          { startsAt: at("10-09", "14:30"), endsAt: at("10-09", "15:15"), allDay: false, expectedRecurrence: series.recurrence },
+        ]);
+        await page.screenshot({ path: join(shots, `series-not-moved-light-${view.width}.png`) });
+        // The sentence is read out, and nothing offers to try the same again.
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll("[aria-live]")].some((region) =>
+            region.textContent?.includes("Nicht gespeichert: Jemand hat die Wiederholung geändert."),
+          ),
+        );
+        expect(await says.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+        await dismiss();
+
+        // A single event that someone made a series of.
+        const call = `${band("Call09")} .k2b-calendar-event`;
+        repeatsDifferently.add("/api/spaces/Space1/items/Call09");
+        await back(call, () => dragBy(page, call, hour));
+        expect(patches("Call09").at(-1)!.body).toMatchObject({ expectedRecurrence: null });
+        await dismiss();
+
+        // The same between moving it and Undo: it is a series by now, which Undo leaves where it is.
+        repeatsDifferently.clear();
+        await withRefreshedCalendar(page, () => dragBy(page, call, hour));
+        const moved = await box(page, call);
+        repeatsDifferently.add("/api/spaces/Space1/items/Call09");
+        const undo = page.locator(".k2-toast", { hasText: "verschoben" }).getByRole("button", { name: "Rückgängig" });
+        await withRefreshedCalendar(page, () => undo.click());
+        await says.waitFor();
+        expect(await says.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+        expect(await box(page, call)).toEqual(moved);
+      } finally {
+        repeatsDifferently.clear();
+        await page.context().close();
+      }
+    }, 60_000);
 
   test(`[${calendarDaysGroups.undoMore}] Alt+Shift+Down makes the focused entry a slot longer with the same change and Undo`, async () => {
     const page = await open(desktop);
@@ -1609,6 +1694,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         startsAt: at("10-09", "10:30"),
         endsAt: at("10-09", "11:30"),
         allDay: false,
+        expectedRecurrence: null,
       });
       await page.waitForFunction(() =>
         [...document.querySelectorAll("[aria-live]")].some((region) =>
@@ -1619,7 +1705,12 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.moveEntry)).toBe("Call09");
 
       await withRefreshedCalendar(page, () => page.keyboard.press("Control+z"));
-      expect(patches()[1]!.body).toEqual({ startsAt: at("10-09", "10:30"), endsAt: at("10-09", "11:15"), allDay: false });
+      expect(patches()[1]!.body).toEqual({
+        startsAt: at("10-09", "10:30"),
+        endsAt: at("10-09", "11:15"),
+        allDay: false,
+        expectedRecurrence: null,
+      });
       expect(await box(page, call)).toEqual(before);
     } finally {
       await page.context().close();

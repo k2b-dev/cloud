@@ -9,7 +9,7 @@ import type { ReadingColumnHarness } from "./reading-column.browser-harness";
 // Only a real browser measures the shipped cascade, line wrapping and CodeMirror's block widgets.
 const prose =
   "Unser Team sammelt hier die Gedanken für die nächste gemeinsame Woche. Wir besprechen die Erfahrungen aus dem letzten Projekt und halten fest, welche Fragen noch offen sind. Everyone can read the same notes and add an explanation for everyone who joins the project. Gute Dokumentation gibt uns Zeit, sorgfältig zu arbeiten und unsere Entscheidungen später nachzuvollziehen. Am Freitag schauen wir gemeinsam auf die Ergebnisse und planen die nächsten Schritte. The shared notebook keeps the details close to the people who need them.";
-// Shift word positions across the 704px column edge, including words whose trailing space would not fit.
+// Shift word positions across the 820px column edge, including words whose trailing space would not fit.
 // One lucky paragraph can have identical breaks even with CodeMirror's default break-spaces.
 const paragraphPrefixes = ["Unser Team", ...Array.from({ length: 40 }, (_, index) => `${"w".repeat(index + 1)} Bei Regen`)];
 const lineBreakDocument = [
@@ -205,13 +205,13 @@ const measure = (page: Page) => page.evaluate(() => (window as unknown as { harn
 const closeTo = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1);
 
 for (const width of [2560, 1280, 900]) {
-  test(`Write and Book center a text column of at most 704px at ${width}px`, async () => {
+  test(`Write and Book center a text column of at most 820px at ${width}px`, async () => {
     for (const mode of ["write", "book"] as const) {
       const page = await open(mode, width);
       try {
         const result = await measure(page);
-        expect(result.width).toBeLessThanOrEqual(704);
-        if (width !== 900) closeTo(result.width, 704);
+        expect(result.width).toBeLessThanOrEqual(820);
+        if (width !== 900) closeTo(result.width, 820);
         closeTo(result.gaps[0]!, result.gaps[1]!);
       } finally {
         await page.close();
@@ -247,8 +247,8 @@ for (const width of [2560, 1280]) {
       written.forEach((a, index) => {
         const b = read[index]!;
         const context = `Paragraph ${index}: ${paragraphPrefixes[index]}`;
-        expect(a.width).toBe(704);
-        expect(b.width).toBe(704);
+        expect(a.width).toBe(820);
+        expect(b.width).toBe(820);
         expect(a.lines.length).toBeGreaterThan(1);
         expect(a.lines, context).toHaveLength(b.lines.length);
         expect(a.breaks, context).toEqual(b.breaks);
@@ -497,8 +497,8 @@ test("source mode keeps 14px mono and centers the text column together with its 
         lineHeight: style.lineHeight,
       };
     });
-    expect(result.width).toBeLessThanOrEqual(704);
-    closeTo(result.width, 704);
+    expect(result.width).toBeLessThanOrEqual(820);
+    closeTo(result.width, 820);
     closeTo(result.gaps[0]!, result.gaps[1]!);
     expect(result.size).toBe("14px");
     expect(result.lineHeight).toBe("19.6px");
@@ -692,7 +692,8 @@ for (const width of [390, 1280])
         expect(entry).not.toBeNull();
         const read = b[index]!;
         expect(read).not.toBeNull();
-        closeTo(read.x, entry!.x);
+        // Book's page starts at the note's inset; this editor has no page around it and is centered
+        closeTo(read.x - b[0]!.x, entry!.x - a[0]!.x);
         closeTo(read.y - b[0]!.y, entry!.y - a[0]!.y);
         closeTo(read.width, entry!.width);
         closeTo(read.height, entry!.height);

@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { headState, noteHeadHtml } from "../head/note-head";
+import { noteHeadOf } from "../head/note-head.fixture";
+import { atRest, READ_NOTE, readRowPlaces, watchReadRow } from "../head/read-row.fixture";
 import { EARLY_VIEW_BUDGET } from "./early-view";
 import { NOTE_PREVIEW_ID } from "./note-preview";
 import {
@@ -50,6 +53,8 @@ const measure = (page: Page, selector: string, count: number) =>
         }),
     { selector, count },
   );
+/** What stands under the title: the whole of it, each part of the line and each row of the contents. */
+const HEAD_PARTS = ".nb-head, .nb-part, .nb-contents, .nb-contents li";
 const closeTo = (actual: number, expected: number, context: string) => expect(Math.abs(actual - expected), context).toBeLessThanOrEqual(1);
 /** The note in the Cloud shell, between an entry for another note and one for a heading of this note. */
 const openBetweenEntries = async (page: Page) => {
@@ -203,12 +208,14 @@ for (const fixture of [
   { mode: "rich", width: 1280, height: 800, readOnly: true, dark: false, historyIncomplete: false, headings: false },
   { mode: "rich", width: 1280, height: 800, readOnly: false, dark: true, historyIncomplete: true, headings: false },
   { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: true },
-  { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: false, fullWidth: true },
-  { mode: "source", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: false, fullWidth: true },
-  { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: false, lastChange: true },
-  { mode: "rich", width: 390, height: 844, readOnly: false, dark: false, historyIncomplete: false, headings: false, lastChange: true },
+  { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: false, head: true },
+  { mode: "rich", width: 390, height: 844, readOnly: false, dark: false, historyIncomplete: false, headings: false, head: true },
+  { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: true, head: true },
+  { mode: "rich", width: 390, height: 844, readOnly: false, dark: false, historyIncomplete: false, headings: true, head: true },
+  { mode: "source", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: true, head: true },
+  { mode: "rich", width: 1280, height: 800, readOnly: true, dark: false, historyIncomplete: false, headings: true, head: true },
 ] as const) {
-  test(`preview hands off without moving lines or glyphs: ${fixture.mode}, ${fixture.width}px, ${fixture.readOnly ? "read-only" : "write"}, ${fixture.dark ? "dark" : "light"}${fixture.headings ? ", heading code" : ""}${"fullWidth" in fixture ? ", full width" : ""}${"lastChange" in fixture ? ", last change under the title" : ""}`, async () => {
+  test(`preview hands off without moving lines or glyphs: ${fixture.mode}, ${fixture.width}px, ${fixture.readOnly ? "read-only" : "write"}, ${fixture.dark ? "dark" : "light"}${fixture.headings ? ", heading code" : ""}${"head" in fixture ? ", line and contents under the title" : ""}`, async () => {
     const page = await browser.newPage({
       viewport: { width: fixture.width, height: fixture.height },
       isMobile: fixture.width === 390,
@@ -225,7 +232,7 @@ for (const fixture of [
     });
     try {
       await page.goto(
-        `${server.url}?mode=${fixture.mode}${fixture.readOnly ? "&readonly" : ""}${fixture.dark ? "&dark" : ""}${fixture.historyIncomplete ? "&historyIncomplete" : ""}${fixture.headings ? "&headings" : ""}${"fullWidth" in fixture ? "&fullWidth" : ""}${"lastChange" in fixture ? "&lastChange" : ""}`,
+        `${server.url}?mode=${fixture.mode}${fixture.readOnly ? "&readonly" : ""}${fixture.dark ? "&dark" : ""}${fixture.historyIncomplete ? "&historyIncomplete" : ""}${fixture.headings ? "&headings" : ""}${"head" in fixture ? "&head" : ""}`,
         { waitUntil: "commit" },
       );
       const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
@@ -241,12 +248,10 @@ for (const fixture of [
       expect(await rows.nth(count - 1).textContent()).toContain("a list item");
       await settle(page);
       const before = await measure(page, ".notebook-note-preview__line", count);
-      // The paragraph fills the note beside the 288px navigation instead of the 44rem (704px) column.
-      if ("fullWidth" in fixture) expect(before[2]!.box.width).toBeGreaterThan(900);
-      const metaBefore = await measure(page, ".nb-title-meta", 1);
-      if ("lastChange" in fixture) {
-        closeTo(before[0]!.box.height, fixture.width === 390 ? 32 : 40, "Title: height");
-        expect(metaBefore).toHaveLength(1);
+      const metaBefore = await measure(page, HEAD_PARTS, 40);
+      if ("head" in fixture) {
+        if (fixture.mode === "rich") closeTo(before[0]!.box.height, fixture.width === 390 ? 32 : 40, "Title: height");
+        expect(metaBefore.length).toBeGreaterThan(1);
       }
       release?.();
       await page.waitForSelector(".cm-content");
@@ -254,11 +259,11 @@ for (const fixture of [
       if (!fixture.readOnly) await page.locator('.cm-content[contenteditable="true"]').waitFor();
       await settle(page);
       const after = await measure(page, ".cm-line", count);
-      const metaAfter = await measure(page, ".nb-title-meta", 1);
+      const metaAfter = await measure(page, HEAD_PARTS, 40);
       expect(metaAfter).toHaveLength(metaBefore.length);
       metaBefore.forEach(({ box }, index) => {
         for (const property of ["top", "left", "width", "height"] as const)
-          closeTo(metaAfter[index]!.box[property], box[property], `Last change: ${property}`);
+          closeTo(metaAfter[index]!.box[property], box[property], `Under the title, ${index}: ${property}`);
       });
       expect(errors).toEqual([]);
       expect(after).toHaveLength(before.length);
@@ -396,7 +401,7 @@ for (const [width, theme] of [
     const pages = await Promise.all(
       ["", "&book"].map(async (view) => {
         const page = await browser.newPage({ viewport: { width, height: 1600 }, isMobile: width === 390, hasTouch: width === 390 });
-        await page.goto(`${server.url}?parity&lastChange${view}${theme === "dark" ? "&dark" : ""}`);
+        await page.goto(`${server.url}?parity&head${view}${theme === "dark" ? "&dark" : ""}`);
         return page;
       }),
     );
@@ -443,6 +448,122 @@ for (const [width, theme] of [
     } finally {
       await write.close();
       await book.close();
+    }
+  }, 30_000);
+
+/** The ways a note can begin, each with the words to look for. */
+const beginnings = {
+  "a sentence": ["Erst ein Satz.\n\n# Danach\n\nMehr davon.\n", ["Erst ein Satz.", "Danach", "Mehr davon."]],
+  "a sentence, then headings": [
+    "Erst ein Satz.\n\n# Danach\n\nMehr davon.\n\n## Weiter\n\nNoch mehr.\n\n## Schluss\n\nDas Ende.\n",
+    ["Erst ein Satz.", "Danach", "Mehr davon.", "Weiter", "Noch mehr."],
+  ],
+  "a smaller heading": ["## Klein\n\nMehr davon.\n", ["Klein", "Mehr davon."]],
+  "only a title": ["# Allein", ["Allein"]],
+  "a title and text right below": ["# Titel\nMehr davon.\n", ["Titel", "Mehr davon."]],
+  "an indented title": ["  # Titel\n\nMehr davon.\n", ["Titel", "Mehr davon."]],
+  "a title with === below": ["Titel\n===\n\nMehr davon.\n", ["Titel", "Mehr davon."]],
+  nothing: ["", []],
+} satisfies Record<string, [note: string, words: string[]]>;
+
+/**
+ * What stands under the title and each of the words, from the first of them down. The row of "===" is Markdown that only
+ * Edit shows, so what stands below it moves up by its height.
+ */
+const beginning = (page: Page, words: string[]) =>
+  page.evaluate((words) => {
+    const root = document.querySelector(".cm-content, #notebook-book-content")!;
+    const found: Record<string, { left: number; top: number; look: string }> = {};
+    const head = root.querySelector(".nb-head");
+    if (head) {
+      const box = head.getBoundingClientRect();
+      found["the line below the title"] = { left: box.x, top: box.y, look: `${Math.round(box.width)}` };
+    }
+    for (const text of words) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (node) =>
+        node.textContent!.includes(text) && !node.parentElement!.closest(".nb-head") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+      );
+      const node = walker.nextNode();
+      if (!node) continue;
+      const range = new Range();
+      const at = node.textContent!.indexOf(text);
+      range.setStart(node, at);
+      range.setEnd(node, at + text.length);
+      const box = range.getClientRects()[0]!;
+      const style = getComputedStyle(node.parentElement!);
+      const look = [Math.round(Number.parseFloat(style.fontSize) * 10) / 10, style.fontWeight, style.color, Math.round(box.width)];
+      found[text] = { left: box.x, top: box.y, look: look.join(" ") };
+    }
+    const first = Math.min(...Object.values(found).map(({ top }) => top));
+    const underline = [...root.querySelectorAll(".cm-line")].find((line) => line.textContent === "===")?.getBoundingClientRect();
+    const above = (top: number) => first + (underline && top > underline.top ? underline.height : 0);
+    return Object.fromEntries(Object.entries(found).map(([name, place]) => [name, { ...place, top: place.top - above(place.top) }]));
+  }, words);
+
+for (const width of [1440, 390])
+  for (const [name, [note, words]] of Object.entries(beginnings))
+    test(`${width}: a note that begins with ${name} looks in Book as in Edit`, async () => {
+      serverState.given = note;
+      const open = async (view: string) => {
+        const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width === 390, hasTouch: width === 390 });
+        await page.goto(`${server.url}?given&parity&head${view}`);
+        return page;
+      };
+      const write = await open("");
+      const book = await open("&book");
+      try {
+        await write.locator('.cm-content[contenteditable="true"]').waitFor();
+        await settle(write);
+        await settle(book);
+        const [edit, read] = [await beginning(write, words), await beginning(book, words)];
+        // an empty note has nothing under a title yet
+        expect(Object.keys(edit)).toEqual(note ? ["the line below the title", ...words] : []);
+        expect(Object.keys(read)).toEqual(Object.keys(edit));
+        for (const [part, there] of Object.entries(edit)) {
+          closeTo(read[part]!.left, there.left, `${part}: left`);
+          closeTo(read[part]!.top, there.top, `${part}: top`);
+          expect([part, read[part]!.look]).toEqual([part, there.look]);
+        }
+      } finally {
+        await write.close();
+        await book.close();
+      }
+    }, 30_000);
+
+for (const width of [1440, 390])
+  test(`${width}: the row being read stays while the early view gets a longer list of headings, and the one below the title grows downwards`, async () => {
+    serverState.given = READ_NOTE;
+    const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width === 390, hasTouch: width === 390 });
+    const scrollBy = (top: number) =>
+      page.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port, top) => port.scrollBy(0, top), top);
+    const show = async (headings: string[]) => {
+      const text = `# Plan\n\n${headings.map((heading) => `## ${heading}`).join("\n\n")}`;
+      const head = noteHeadHtml(headState(noteHeadOf(text)), { now: "2026-11-20T12:00:00.000Z", timeZone: "UTC", locale: "en" });
+      await page.evaluate((head) => window.dispatchEvent(new CustomEvent("new-head", { detail: head })), head);
+      await settle(page);
+      return page.locator(`#${NOTE_PREVIEW_ID} .nb-contents li`).count();
+    };
+    try {
+      await page.goto(`${server.url}?given&head&mode=rich&anew=alone`);
+      await page.locator(`#${NOTE_PREVIEW_ID} .nb-contents`).waitFor({ state: "attached" });
+      await settle(page);
+      await watchReadRow(page, `#${NOTE_PREVIEW_ID} [data-line]`);
+      await settle(page);
+      await scrollBy((await readRowPlaces(page)).at(-1)! - 450);
+      await atRest(page);
+      const place = (await readRowPlaces(page)).at(-1)!;
+      expect(place).toBeWithin(0, 900);
+      expect(await show(["One", "Two", "Three", "Four", "Five"])).toBe(5);
+      expect(await show(["One", "Two"])).toBe(0);
+      expect((await readRowPlaces(page)).filter((top) => !(Math.abs(top - place) <= 1))).toEqual([]);
+
+      // the line under the title is in view: it stays where it is
+      await scrollBy(-10_000);
+      await atRest(page);
+      expect(await show(["One", "Two", "Three"])).toBe(3);
+      expect(await page.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port) => port.scrollTop)).toBe(0);
+    } finally {
+      await page.close();
     }
   }, 30_000);
 

@@ -406,12 +406,14 @@ export const createCarry = (options: CarryOptions) => {
     const inList = listed?.kind === "day" && link.closest(".k2-tcal-window") !== null;
     const by = inHours() && !first.bar && !first.allDay && !inList ? "minutes" : "days";
     const rect = link.getBoundingClientRect();
-    const aim = inList ? { day: listed.day } : aimAt(at);
+    // A row of a list stands for the day of that list, wherever it is on the screen.
+    const day = inList ? listed.day : link.closest(".k2-tcal-chosen") ? calendar.day() : undefined;
+    const aim = day === undefined ? aimAt(at) : { day };
     if (!aim) return undefined;
     // Its row, so that a bar that gets longer keeps its lane.
     const cell = link.closest<HTMLElement>("[data-day]");
-    const day = cell && calendar.handle()?.rectOf({ day: dayOfKey(cell.dataset.day!) });
-    const row = day ? rect.top - day.top : 0;
+    const place = cell && calendar.handle()?.rectOf({ day: dayOfKey(cell.dataset.day!) });
+    const row = place ? rect.top - place.top : 0;
     return (start, how) => {
       const entry = options.entryOf(id);
       if (!entry || !may(entry)) return undefined;
