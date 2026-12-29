@@ -33,7 +33,9 @@ import {
   titleColumns,
   writeAddress,
 } from "./formula-syntax";
-import { decimalMarkFor, isRowLabel, PLAIN_NUMBER, POINT_OR_THOUSANDS, readNumber } from "./table-number";
+import { type DecimalMark, decimalMarkFor, isRowLabel, PLAIN_NUMBER, POINT_OR_THOUSANDS, readNumber } from "./table-number";
+
+export { textOfHtml } from "./html-text";
 
 // =============================================================================
 // Public types
@@ -50,6 +52,12 @@ export type EvalContext = {
   currentRow: number;
   /** Index of the column the formula is currently being evaluated for. */
   currentCol: number;
+  /** The language in which the page shows calculated numbers: `&` and JOIN write them the same way. Without one the page
+   *  shows a decimal point. */
+  locale?: string;
+  /** What the page shows for a typed text: `**Oak**` as "Oak", a link as its words. `&` and JOIN write that. A title is
+   *  drawn differently from a cell. Pass one function per table; without it a cell shows what is typed. */
+  showCell?: (typed: string, isTitle: boolean) => string;
 };
 
 export type EvalValue = number | string | boolean;
@@ -72,6 +80,13 @@ export type ErrorCode =
   | "REF_GONE"
   /** Two ranges that are read side by side have different sizes. */
   | "SIZE_MISMATCH"
+  | "NOT_FOUND"
+  /** LOOKUP has no value to look for. */
+  | "EMPTY_SEARCH"
+  /** Nothing stands behind the comparison sign of a condition. */
+  | "EMPTY_LIMIT"
+  /** A condition starts with a sign that does not exist, such as `=>`. */
+  | "UNKNOWN_SIGN"
   | "NOT_A_DATE"
   | "EMPTY_DATE"
   | "TOO_LONG"
@@ -177,17 +192,31 @@ const findClosest = (target: string, options: string[], maxDistance = 2): string
 // Evaluator
 // =============================================================================
 
-/** A value on its way through a formula. `cell` says that a text is what a
- *  table cell or a title holds, so its number is read as its column writes
- *  numbers; the header has row -1. `exact` marks a number that somebody typed. */
+/** How the numbers in a text are written. `both`: with a comma and with a point, so `1.234` can mean two numbers. */
+type Mark = DecimalMark | "both";
+
+/** A value on its way through a formula: what it is, what its cell shows, and how a number in it is written. */
 type Value = {
   kind: "ok";
   value: EvalValue;
+  /** The text is what a table cell or a title holds, so its number is read as its column writes numbers. The header has
+   *  row -1. */
   cell?: Cell & { rows: string[][] };
+  /** A number that somebody typed. */
   exact?: true;
+  /** What stands in the typed cell that this value was just read from. The result of a formula is no typed cell. */
+  typed?: string;
+  /** What the page shows for `typed`, once it is known. */
+  shown?: string;
+  /** How a formula wrote the numbers in this text. A text that is `quoted` in the formula was typed to be compared with
+   *  cells, so a condition reads it as those cells write; everywhere else it follows the rule for text without a cell. */
+  written?: Mark | "quoted";
+  /** The parts of a condition such as `">" & C2`: the limit is the value of C2, not the text that stands for it. */
+  condition?: Condition;
   reading?: Resolved;
-  instant?: null;
+  instant?: number | null;
 };
+type Condition = { sign?: string; limit: Value };
 type Evaluated = Value | EvalError;
 
 /** The public result carries no position. */
@@ -221,7 +250,8 @@ const readValue = (v: Value): Resolved => {
   if (typeof v.value === "boolean") return { kind: "number", value: v.value ? 1 : 0, whole: true };
   const reading = readNumber(v.value);
   if (reading.kind !== "either") return reading;
-  const mark = v.cell ? decimalMarkFor(v.cell.rows, v.cell.col) : undefined;
+  const written = v.written === "quoted" ? undefined : v.written;
+  const mark = written ?? (v.cell ? decimalMarkFor(v.cell.rows, v.cell.col) : undefined);
   if (mark === "both" || (mark === undefined && v.value.includes(","))) return reading;
   return { kind: "number", value: mark === "comma" ? reading.comma : reading.point, whole: reading.whole };
 };
@@ -317,7 +347,7 @@ const toDateTime = (v: EvalValue): number | null => {
 
 /** The instant of a value. Of a cell that many formulas read only "no date" is kept: an instant follows the time zone. */
 const instantOf = (v: Value): number | null => {
-  if (v.instant === null) return null;
+  if (v.instant !== undefined) return v.instant;
   const instant = toDateTime(v.value);
   if (instant === null) v.instant = null;
   return instant;
@@ -407,6 +437,8 @@ class TableResults {
   constructor(
     readonly headers: string[],
     readonly rows: string[][],
+    readonly locale: EvalContext["locale"],
+    readonly showCell: EvalContext["showCell"],
   ) {
     this.titles = titleColumns(headers);
     this.width = rows.reduce((width, row) => Math.max(width, row.length), Math.max(1, headers.length));
@@ -482,7 +514,7 @@ class TableResults {
   private typed(cell: string, row: number, col: number): Value {
     const text = cell.trim();
     const rows = row < 0 ? this.gridWithHeader() : this.rows;
-    const value: Value = { kind: "ok", value: cell, cell: { row, col, rows } };
+    const value: Value = { kind: "ok", value: cell, cell: { row, col, rows }, typed: cell };
     if (!PLAIN_NUMBER.test(text)) return value;
     // `1.234` stays text where the table writes thousands with a point.
     if (
@@ -491,7 +523,7 @@ class TableResults {
       numberOf(value, this.contextOf(row, col)) !== Number(text)
     )
       return value;
-    return { kind: "ok", value: Number(text), exact: true };
+    return { kind: "ok", value: Number(text), exact: true, typed: cell };
   }
 
   private gridWithHeader(): string[][] {
@@ -499,14 +531,19 @@ class TableResults {
     return this.withHeader;
   }
 
+  /** How a column writes decimals, for a list that begins with the header also as the header writes them. */
+  markIn(column: number, header: boolean): Mark | undefined {
+    return decimalMarkFor(header ? this.gridWithHeader() : this.rows, column);
+  }
+
   private contextOf(row: number, col: number): EvalContext {
-    return { headers: this.headers, rows: this.rows, currentRow: row, currentCol: col };
+    return { headers: this.headers, rows: this.rows, currentRow: row, currentCol: col, locale: this.locale, showCell: this.showCell };
   }
 
   private run(parsed: ParsedFormula, row: number, col: number): Evaluated {
     if (this.overLimit().has(this.key(row, col))) return tooComplex({ row, col });
     const state: EvalState = { ctx: this.contextOf(row, col), table: this, evaluate: (node) => evaluateAst(node, state) };
-    return state.evaluate(parsed.ast);
+    return asResult(state.evaluate(parsed.ast));
   }
 
   /** A text that a formula built, or an error when it or the texts of the whole table become too long. */
@@ -766,8 +803,8 @@ const readsRow = (parsed: ParsedFormula): boolean =>
 const tables = new WeakMap<string[][], TableResults>();
 const resultsOf = (ctx: EvalContext): TableResults => {
   let table = tables.get(ctx.rows);
-  if (!table || table.headers !== ctx.headers) {
-    table = new TableResults(ctx.headers, ctx.rows);
+  if (!table || table.headers !== ctx.headers || table.locale !== ctx.locale || table.showCell !== ctx.showCell) {
+    table = new TableResults(ctx.headers, ctx.rows, ctx.locale, ctx.showCell);
     tables.set(ctx.rows, table);
   }
   return table;
@@ -792,6 +829,131 @@ const argCountError = (name: string, expected: string, got: number): EvalError =
 const numberArg = (v: Value, state: EvalState, missing: string): number | EvalError =>
   numberOf(v, state.ctx) ?? err("NON_NUMERIC", missing);
 
+// -- Text that a formula writes -------------------------------------------------
+
+/** What the cell of a value shows: a typed cell as the page draws it, a calculated number rounded and with the decimal
+ *  sign of the language, a progress bar as its label. */
+const shownText = (v: Value, ctx: EvalContext): string => {
+  if (v.shown !== undefined) return v.shown;
+  if (v.typed === undefined) return formatValue(v.value, ctx.locale);
+  v.shown = typeof v.value === "string" && ctx.showCell ? ctx.showCell(v.typed, !!v.cell && v.cell.row < 0) : v.typed;
+  return v.shown;
+};
+
+const WITH_DECIMALS = /[.,]\d/;
+
+/** How the numbers in the text of one part are written; undefined when it has none that could be misread. */
+const markOf = (v: Value, text: string): Value["written"] => {
+  if (!WITH_DECIMALS.test(text)) return undefined;
+  if (v.written) return v.written;
+  const column = v.cell && decimalMarkFor(v.cell.rows, v.cell.col);
+  if (column) return column;
+  // A calculated number is written in the language of the page, which shows in its text. Any other text without a mark
+  // has a decimal point, and a comma that stays open.
+  if (!text.includes(",")) return "point";
+  return typeof v.value === "string" && !parseProgressValue(v.value) ? "both" : "comma";
+};
+
+const commonMark = (a: Value["written"], b: Value["written"]): Value["written"] => {
+  if (a === undefined || a === "quoted") return b ?? a;
+  return b === undefined || b === "quoted" || a === b ? a : "both";
+};
+
+/** Every spelling of the signs in a condition. A page draws `>=` as ≥, `<=` as ≤ and `!=` as ≠, and `&` writes them so. */
+const SIGNS: Record<string, "=" | "<>" | "<" | "<=" | ">" | ">="> = {
+  "=": "=",
+  "==": "=",
+  "<>": "<>",
+  "!=": "<>",
+  "≠": "<>",
+  "<": "<",
+  "<=": "<=",
+  "≤": "<=",
+  ">": ">",
+  ">=": ">=",
+  "≥": ">=",
+};
+const SIGN_PART = "(?:!=|[=<>≠≤≥])";
+/** All signs in a row, so that `=>` is an unknown sign and not a search for the text `>`. */
+const SIGN = `\\s*(${SIGN_PART}(?:\\s*${SIGN_PART})*)\\s*`;
+/** `">=100"` or `"<>paid"`: a condition of SUMIFS and COUNTIFS that compares instead of looking for the text. */
+const CONDITION = new RegExp(`^${SIGN}([^]*)$`);
+const SIGN_ALONE = new RegExp(`^${SIGN}$`);
+const STARTS_WITH_SIGN = new RegExp(`^${SIGN_PART}`);
+const PART_OF_SIGN = /^[\s!=<>≠≤≥]*$/;
+
+/** A page draws `<-5` as ←5, which would hide the sign. */
+const ARROWS: Record<string, string> = { "←": "<-", "↔": "<->", "⇔": "<=>", "⇒": "=>" };
+const DRAWN_ARROW = /^[←↔⇔⇒](?=[\p{Sc}.,]?\d)/u;
+
+const typedCondition = (wanted: Value): Condition => {
+  if (typeof wanted.value !== "string") return { limit: wanted };
+  const isDrawn = wanted.typed === undefined && wanted.written !== "quoted";
+  const compared = CONDITION.exec(isDrawn ? wanted.value.replace(DRAWN_ARROW, (arrow) => ARROWS[arrow]!) : wanted.value);
+  if (!compared) return { limit: wanted };
+  return { sign: compared[1], limit: { kind: "ok", value: compared[2]!, written: wanted.written, cell: wanted.cell } };
+};
+
+/** The condition that a text holds from its start, or undefined when it does not start with a sign. */
+const signedCondition = (v: Value): Condition | undefined => {
+  const condition = typedCondition(v);
+  return condition.sign === undefined ? undefined : condition;
+};
+
+/** Finds the condition in a text while the text is put together. A sign and a value stay apart, so that `">" & C2`
+ *  compares as in `B2 > C2`. */
+const conditionInParts = () => {
+  // The start of the text while it can still be a sign. The text itself is not read again for every part.
+  let head: string | undefined = "";
+  let condition: Condition | undefined;
+  return {
+    add: (part: Value, text: string): void => {
+      const sign = head && SIGN_ALONE.exec(head)?.[1];
+      // `"<" & "=5"` is one sign in two parts.
+      if (sign && !(part.written === "quoted" && STARTS_WITH_SIGN.test(text))) condition = { sign, limit: part };
+      else if (text !== "")
+        condition = head === "" ? (part.condition ?? (part.typed === undefined ? undefined : signedCondition(part))) : undefined;
+      if (head === undefined) return;
+      head = PART_OF_SIGN.test(text) ? (head + text).replace(/\s+/g, " ") : undefined;
+      if (head && head.length > 8) head = undefined;
+    },
+    found: () => condition,
+  };
+};
+
+/** The texts that several cells show, one after the other. */
+const joinedText = (parts: Iterable<Value>, state: EvalState): Evaluated => {
+  let text = "";
+  let written: Value["written"];
+  const condition = conditionInParts();
+  for (const part of parts) {
+    const shown = shownText(part, state.ctx);
+    written = commonMark(written, markOf(part, shown));
+    condition.add(part, shown);
+    text += shown;
+    if (text.length > MAX_RESULT_LENGTH) break;
+  }
+  const result = state.table.built(text, state);
+  return result.kind === "ok" ? { ...result, written, condition: condition.found() } : result;
+};
+
+/** The mark of a text in which characters were replaced. Without the sign of its decimals, or with a new comma or point,
+ *  it follows the rule for text that a formula builds. */
+const markAfterReplacing = (written: Value["written"], search: string, replacement: string): Value["written"] => {
+  const decimals = written === "comma" ? /,/ : written === "point" ? /\./ : /[.,]/;
+  return decimals.test(search) || /[.,]/.test(replacement) ? undefined : written;
+};
+
+/** What a formula hands on to the cell it stands in. The cell shows the result, no longer the typed cell that the value
+ *  came from. */
+const asResult = (result: Evaluated): Evaluated => {
+  if (result.kind === "error" || (result.typed === undefined && result.written !== "quoted")) return result;
+  const { typed: _typed, shown: _shown, written, condition, ...value } = result;
+  if (written !== "quoted") return { ...value, written, condition };
+  const compared = condition ?? signedCondition(result);
+  return compared ? { ...value, condition: compared } : value;
+};
+
 const isReference = (node: AST): node is ReferenceNode =>
   node.kind === "col" || node.kind === "cell" || node.kind === "range" || node.kind === "gone";
 
@@ -800,6 +962,8 @@ type List = {
   size: number;
   at: (index: number) => Evaluated | null;
   isOwn: (index: number) => boolean;
+  /** How the numbers of its columns are written. */
+  mark: () => Mark | undefined;
   /** Written as an address: a circle is an error then, where a title skips it as it always did. */
   addressed: boolean;
 };
@@ -843,6 +1007,15 @@ const listOf = (arg: AST, state: EvalState): List | EvalError => {
     size: areaSize(area),
     addressed: !(meaning?.kind === "column" && meaning.title),
     isOwn,
+    mark: () => {
+      let mark: Mark | undefined;
+      for (let column = area.left; column <= area.right; column++) {
+        const own = table.markIn(column, area.top === 0);
+        if (mark && own && mark !== own) return "both";
+        mark ??= own;
+      }
+      return mark;
+    },
     at: (index) => (isOwn(index) ? null : table.at(rowOf(index), colOf(index))),
   };
 };
@@ -912,6 +1085,75 @@ const summand = (sums: List, index: number, state: EvalState): number | EvalErro
   if (!result) return 0;
   if (result.kind !== "ok") return isShown(result, sums) ? result : 0;
   return numberOf(result, state.ctx) ?? 0;
+};
+
+/** A value that cells are compared with. A number that is quoted in the formula is written as those cells write theirs. */
+const comparedWith = (v: Value, cells: List): Value => {
+  const { reading: _reading, ...limit } = v;
+  if (v.written === "quoted") limit.written = cells.mark();
+  // Read once, before it meets the cells of a column.
+  limit.instant = instantOf(limit);
+  return limit;
+};
+
+const conditionOf = (name: string, wanted: Value, cells: List, state: EvalState): ((cell: Value) => boolean | EvalError) | EvalError => {
+  const { ctx } = state;
+  const { sign: spelled, limit: value } = wanted.condition ?? typedCondition(wanted);
+  const sign = spelled === undefined ? "=" : SIGNS[spelled];
+  if (!sign) return err("UNKNOWN_SIGN", `${name}: "${shortened(spelled!)}" is not a comparison sign`);
+  const limit = comparedWith(value, cells);
+  if (sign === "=" || sign === "<>")
+    return (cell) => {
+      const equal = isEqual(cell, limit, ctx);
+      return typeof equal === "boolean" ? equal === (sign !== "<>") : equal;
+    };
+  if (toString(limit.value).trim() === "") return err("EMPTY_LIMIT", `${name}: the value after "${sign}" is empty`);
+  if (limit.instant === null) {
+    const n = numberArg(limit, state, `${name}: the value after ${sign} is neither a number nor a date`);
+    if (typeof n !== "number") return n;
+  }
+  return (cell) => {
+    const pair = orderedPair(cell, limit, ctx);
+    if (pair === null) return false;
+    if (!Array.isArray(pair)) return pair;
+    const [a, b] = pair;
+    return sign === ">" ? a > b : sign === ">=" ? a >= b : sign === "<" ? a < b : a <= b;
+  };
+};
+
+/** Which rows meet every pair of column and condition. */
+const matchingRows = (name: string, args: AST[], sums: List | undefined, state: EvalState): boolean[] | EvalError => {
+  let rows: boolean[] | undefined = sums && Array.from({ length: sums.size }, (_, index) => !sums.isOwn(index));
+  for (let pair = 0; pair < args.length; pair += 2) {
+    const cells = listOf(args[pair]!, state);
+    if ("kind" in cells) return cells;
+    rows ??= new Array<boolean>(cells.size).fill(true);
+    if (cells.size !== rows.length) return sizeMismatch(name);
+    const wanted = state.evaluate(args[pair + 1]!);
+    if (wanted.kind === "error") return wanted;
+    const meets = conditionOf(name, wanted, cells, state);
+    if (typeof meets !== "function") return meets;
+    for (let index = 0; index < cells.size; index++) {
+      if (!rows[index]) continue;
+      const cell = cells.at(index);
+      if (cell?.kind === "error" && isShown(cell, cells)) return cell;
+      const met = cell?.kind === "ok" && meets(cell);
+      if (typeof met !== "boolean") return met;
+      rows[index] = met;
+    }
+  }
+  return rows ?? [];
+};
+
+/** Decimals of the amounts that RANK tells apart: a price and a quantity with four decimals each have eight. */
+const RANKED_DECIMALS = 8;
+
+/** Whether two amounts are one: 1.1 * 3 and a typed 3.3, or 100.2 - 100 and 0.2. */
+const isSameAmount = (a: number, av: Value, b: number, bv: Value): boolean => {
+  // Most numbers of a long column are far apart, and writing them out takes time.
+  if (Math.abs(a - b) > 1e-7 + Math.abs(a) * 1e-13) return false;
+  if (withoutRest(a, av, RANKED_DECIMALS) === withoutRest(b, bv, RANKED_DECIMALS)) return true;
+  return !(Number.isInteger(a) && Number.isInteger(b)) && a.toPrecision(15) === b.toPrecision(15);
 };
 
 /** ROUNDUP goes away from zero and ROUNDDOWN towards it, as in other spreadsheets. */
@@ -1151,6 +1393,67 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     return ok(total);
   },
 
+  COUNTIFS: (args, state) => {
+    if (args.length < 2 || args.length % 2 === 1)
+      return argCountError("COUNTIFS", "pairs of arguments (column, condition, ...)", args.length);
+    const rows = matchingRows("COUNTIFS", args, undefined, state);
+    return Array.isArray(rows) ? ok(rows.filter(Boolean).length) : rows;
+  },
+  SUMIFS: (args, state) => {
+    if (args.length < 3 || args.length % 2 === 0)
+      return argCountError("SUMIFS", "a column and pairs of arguments (sumCol, column, condition, ...)", args.length);
+    const sums = listOf(args[0]!, state);
+    if ("kind" in sums) return sums;
+    const rows = matchingRows("SUMIFS", args.slice(1), sums, state);
+    if (!Array.isArray(rows)) return rows;
+    let total = 0;
+    for (const [index, met] of rows.entries()) {
+      const n = met ? summand(sums, index, state) : 0;
+      if (typeof n !== "number") return n;
+      total += n;
+    }
+    return ok(total);
+  },
+  LOOKUP: (args, state) => {
+    if (args.length !== 3) return argCountError("LOOKUP", "3 arguments (value, searchCol, resultCol)", args.length);
+    const value = state.evaluate(args[0]!);
+    if (value.kind === "error") return value;
+    if (toString(value.value).trim() === "") return err("EMPTY_SEARCH", "LOOKUP: the value to search for is empty");
+    const searched = listOf(args[1]!, state);
+    if ("kind" in searched) return searched;
+    const results = listOf(args[2]!, state);
+    if ("kind" in results) return results;
+    if (searched.size !== results.size) return sizeMismatch("LOOKUP");
+    const wanted = comparedWith(value, searched);
+    for (let index = 0; index < searched.size; index++) {
+      const cell = searched.at(index);
+      if (cell?.kind === "error" && isShown(cell, searched)) return cell;
+      if (cell?.kind !== "ok") continue;
+      const equal = isEqual(cell, wanted, state.ctx);
+      if (typeof equal !== "boolean") return equal;
+      const result = equal ? results.at(index) : null;
+      if (result) return result;
+    }
+    return err("NOT_FOUND", `LOOKUP: "${shortened(shownText(value, state.ctx))}" was not found`);
+  },
+  RANK: (args, state) => {
+    if (args.length !== 2) return argCountError("RANK", "2 arguments (number, column)", args.length);
+    const v = state.evaluate(args[0]!);
+    if (v.kind === "error") return v;
+    const n = numberArg(v, state, `RANK: first argument is not a number`);
+    if (typeof n !== "number") return n;
+    const col = collectColumnValues(args[1]!, state);
+    if ("kind" in col) return col;
+    let place = 1;
+    for (const value of col.values) {
+      const other = numberOf(value, state.ctx);
+      if (other === null) continue;
+      if (typeof other !== "number") return other;
+      if (other > n && !isSameAmount(other, value, n, v)) place++;
+    }
+    return ok(place);
+  },
+
   PRODUCT: (args, state) => aggregateColumn("PRODUCT", args, state, (nums) => (nums.length === 0 ? 0 : nums.reduce((a, b) => a * b, 1))),
 
   // --- PERCENT helper — sugar for ROUND(part / total * 100, 2) ---
@@ -1283,25 +1586,36 @@ const FUNCTIONS: Record<string, FuncImpl> = {
   // --- String ---
   CONCAT: (args, state) => {
     let out = "";
+    let written: Value["written"];
+    const condition = conditionInParts();
+    let known = false;
     for (const a of args) {
       const v = state.evaluate(a);
       if (v.kind === "error") return v;
-      out += toString(v.value);
+      const text = toString(v.value);
+      const mark = markOf({ kind: "ok", value: text, written: v.written }, text);
+      known ||= mark !== undefined && mark === v.written && mark !== "quoted";
+      written = commonMark(written, mark);
+      condition.add(v, text);
+      out += text;
       if (out.length > MAX_RESULT_LENGTH) break;
     }
-    return state.table.built(out, state);
+    const result = state.table.built(out, state);
+    if (result.kind === "error") return result;
+    // Unless `&` or JOIN wrote one of the parts, the text follows the rule for text that a formula builds.
+    return { ...result, written: known || written === "quoted" ? written : undefined, condition: condition.found() };
   },
   UPPER: (args, state) => {
     if (args.length !== 1) return argCountError("UPPER", "1 argument (text)", args.length);
     const v = state.evaluate(args[0]!);
     if (v.kind === "error") return v;
-    return ok(toString(v.value).toUpperCase());
+    return { kind: "ok", value: toString(v.value).toUpperCase(), written: v.written };
   },
   LOWER: (args, state) => {
     if (args.length !== 1) return argCountError("LOWER", "1 argument (text)", args.length);
     const v = state.evaluate(args[0]!);
     if (v.kind === "error") return v;
-    return ok(toString(v.value).toLowerCase());
+    return { kind: "ok", value: toString(v.value).toLowerCase(), written: v.written };
   },
   LEN: (args, state) => {
     if (args.length !== 1) return argCountError("LEN", "1 argument (text)", args.length);
@@ -1324,13 +1638,13 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (typeof lenN !== "number") return lenN;
     const startI = Math.max(0, Math.floor(startN));
     const endI = Math.max(startI, startI + Math.floor(lenN));
-    return ok(s.slice(startI, endI));
+    return { kind: "ok", value: s.slice(startI, endI), written: text.written };
   },
   TRIM: (args, state) => {
     if (args.length !== 1) return argCountError("TRIM", "1 argument (text)", args.length);
     const v = state.evaluate(args[0]!);
     if (v.kind === "error") return v;
-    return { ...v, value: toString(v.value).trim() };
+    return { ...v, value: toString(v.value).trim(), typed: undefined, shown: undefined };
   },
   LEFT: (args, state) => {
     if (args.length !== 2) return argCountError("LEFT", "2 arguments (text, n)", args.length);
@@ -1340,7 +1654,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (nArg.kind === "error") return nArg;
     const n = numberArg(nArg, state, `LEFT: n is not a number`);
     if (typeof n !== "number") return n;
-    return ok(toString(text.value).slice(0, Math.max(0, Math.floor(n))));
+    return { kind: "ok", value: toString(text.value).slice(0, Math.max(0, Math.floor(n))), written: text.written };
   },
   RIGHT: (args, state) => {
     if (args.length !== 2) return argCountError("RIGHT", "2 arguments (text, n)", args.length);
@@ -1352,7 +1666,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (typeof n !== "number") return n;
     const s = toString(text.value);
     const take = Math.max(0, Math.floor(n));
-    return ok(take === 0 ? "" : s.slice(-take));
+    return { kind: "ok", value: take === 0 ? "" : s.slice(-take), written: text.written };
   },
   REPLACE: (args, state) => {
     if (args.length !== 3) return argCountError("REPLACE", "3 arguments (text, search, replacement)", args.length);
@@ -1374,7 +1688,27 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     // The length is known before the text is built: a stranger's formula must not fill the memory first.
     if ((parts.length - 1) * inserted.length > MAX_RESULT_LENGTH)
       return state.table.built(inserted.repeat(Math.ceil(MAX_RESULT_LENGTH / inserted.length) + 1), state);
-    return state.table.built(parts.join(inserted), state);
+    const result = state.table.built(parts.join(inserted), state);
+    if (result.kind === "error") return result;
+    return { ...result, written: parts.length > 1 ? markAfterReplacing(text.written, searchStr, inserted) : text.written };
+  },
+  JOIN: (args, state) => {
+    if (args.length !== 1 && args.length !== 2) return argCountError("JOIN", "1 or 2 arguments (column, separator?)", args.length);
+    const col = collectColumnValues(args[0]!, state);
+    if ("kind" in col) return col;
+    const separator: Evaluated = args[1] ? state.evaluate(args[1]) : ok(", ");
+    if (separator.kind === "error") return separator;
+    const parts = function* (): Generator<Value> {
+      let first = true;
+      for (const v of col.values) {
+        const shown = shownText(v, state.ctx).trim();
+        if (shown === "") continue;
+        if (!first) yield separator;
+        first = false;
+        yield { ...v, shown };
+      }
+    };
+    return joinedText(parts(), state);
   },
 
   // --- Date / time helpers ---
@@ -1497,7 +1831,7 @@ const numberPair = (l: Value, r: Value, ctx: EvalContext): [number, number] | nu
   return ln !== null && rn !== null ? [ln, rn] : null;
 };
 
-const applyBinop = (op: BinOp, l: Value, r: Value, ctx: EvalContext): Evaluated => {
+const applyBinop = (op: Exclude<BinOp, "&">, l: Value, r: Value, ctx: EvalContext): Evaluated => {
   if (op === "==" || op === "!=") {
     const equal = isEqual(l, r, ctx);
     if (typeof equal !== "boolean") return equal;
@@ -1545,7 +1879,7 @@ const evaluateAst = (ast: AST, state: EvalState): Evaluated => {
     case "num":
       return { kind: "ok", value: ast.value, exact: true };
     case "str":
-      return ok(ast.value);
+      return { kind: "ok", value: ast.value, written: "quoted" };
     case "range":
     case "gone": {
       const area = state.table.area(ast, state.ctx.currentRow);
@@ -1578,7 +1912,18 @@ const evaluateAst = (ast: AST, state: EvalState): Evaluated => {
         const { op, right: operand } = steps.pop()!;
         const right = state.evaluate(operand);
         if (right.kind === "error") return right;
-        left = applyBinop(op, left, right, state.ctx);
+        if (op !== "&") {
+          left = applyBinop(op, left, right, state.ctx);
+          continue;
+        }
+        // `a & b & c` is one text, so that it is not read again for every part.
+        const parts = [left, right];
+        while (steps.at(-1)?.op === "&") {
+          const next = state.evaluate(steps.pop()!.right);
+          if (next.kind === "error") return next;
+          parts.push(next);
+        }
+        left = joinedText(parts, state);
       }
       return left;
     }
@@ -1606,14 +1951,30 @@ const evaluateAst = (ast: AST, state: EvalState): Evaluated => {
 export const evaluateFormula = (source: string, ctx: EvalContext): EvalResult =>
   publicResult(resultsOf(ctx).formula(source, ctx.currentRow, ctx.currentCol));
 
-/** Format an `EvalResult` value for display in a cell. */
-export const formatValue = (value: EvalValue): string => {
+const numberFormats = new Map<string, Intl.NumberFormat>();
+const numberFormat = (locale: string): Intl.NumberFormat => {
+  let format = numberFormats.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { maximumFractionDigits: SHOWN_DECIMALS, useGrouping: false });
+    numberFormats.set(locale, format);
+  }
+  return format;
+};
+
+const DONE_OF_TOTAL = /^(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)$/;
+
+/** Format an `EvalResult` value for display in a cell, without a language with a decimal point. */
+export const formatValue = (value: EvalValue, locale?: string): string => {
   const progress = parseProgressValue(value);
-  if (progress) return progress.label;
+  if (progress) {
+    const amounts = locale ? DONE_OF_TOTAL.exec(progress.label) : null;
+    return amounts ? `${formatValue(Number(amounts[1]), locale)}/${formatValue(Number(amounts[2]), locale)}` : progress.label;
+  }
   if (typeof value === "boolean") return value ? "1" : "0";
   if (typeof value === "string") return value;
   if (Number.isNaN(value)) return "NaN";
   if (!Number.isFinite(value)) return value > 0 ? "∞" : "-∞";
+  if (locale) return numberFormat(locale).format(value);
   // Strip trailing zeros from decimal display but keep up to 6 places.
   if (Number.isInteger(value)) return String(value);
   return value.toFixed(SHOWN_DECIMALS).replace(/0+$/, "").replace(/\.$/, "");

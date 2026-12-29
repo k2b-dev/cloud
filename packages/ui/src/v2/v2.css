@@ -16775,6 +16775,8 @@
   container: k2-lightbox / inline-size;
   overflow: hidden;
   outline: none;
+  /* two fingers zoom the file (lightbox-gestures.ts), never the page of the browser */
+  touch-action: pan-x pan-y;
 }
 @media screen {
   .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-lightbox,
@@ -17121,7 +17123,6 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  touch-action: pan-x pan-y;
 }
 .k2-ui .k2-lightbox-picture-stack {
   --k2-lightbox-inset: 24px;
@@ -17139,6 +17140,10 @@
 /* a picture smaller than its view stands a little above the middle; the lift goes where the picture needs the room */
 .k2-ui .k2-lightbox-picture-stack > .k2-lightbox-sheet {
   margin-bottom: clamp(0px, 100cqh - 2 * var(--k2-lightbox-inset) - var(--k2-lightbox-height), var(--k2-lightbox-lift));
+}
+/* two fingers put it where they want it; its ground is then inline (lightbox-zoom.ts) */
+.k2-ui .k2-lightbox-picture-stack[data-ground] > .k2-lightbox-sheet {
+  margin-bottom: 0;
 }
 .k2-ui .k2-lightbox-sheet[data-larger] {
   cursor: grab;
@@ -17210,19 +17215,19 @@
   overflow: auto;
   overflow-anchor: none;
   outline: none;
-  touch-action: pan-x pan-y;
 }
 .k2-ui .k2-lightbox-pdf:not([data-drawn]) {
   opacity: 0;
 }
 .k2-ui .k2-lightbox-pdf-stack {
+  --k2-lightbox-inset: 24px;
   display: flex;
   box-sizing: border-box;
   width: max-content;
   min-width: 100%;
   flex-direction: column;
   gap: 16px;
-  padding: 24px;
+  padding: var(--k2-lightbox-inset);
 }
 .k2-ui .k2-lightbox-pdf-page {
   margin-inline: auto;
@@ -17400,9 +17405,40 @@
   color: var(--k2-subtle);
   font-weight: 400;
 }
-.k2-ui .k2-lightbox-facts > [data-file] > dt {
+.k2-ui .k2-lightbox-facts > [data-file] > dt,
+.k2-ui .k2-lightbox-facts[data-foot] > div > dt {
   position: absolute;
+  /* one point inside the fact: as a line below the value it would give the panel something to scroll */
+  grid-area: auto;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
   clip-path: inset(50%);
+}
+/* the fact an application puts first: its value large, its label below, no icon */
+.k2-ui .k2-lightbox-facts > [data-heading] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.k2-ui .k2-lightbox-facts > [data-heading] > dd {
+  grid-area: 1 / 1;
+  font: 600 24px/30px var(--k2-font);
+}
+.k2-ui .k2-lightbox-facts > [data-heading] > dt {
+  grid-area: 2 / 1;
+}
+.k2-ui .k2-lightbox-facts > [data-awaited] {
+  visibility: hidden;
+}
+/* at the lower edge of the panel, below what scrolls */
+.k2-ui .k2-lightbox-facts[data-foot] {
+  flex: none;
+  /* a very long value scrolls here, so the details keep their room */
+  max-height: 40%;
+  overflow: auto;
+  padding-block: 12px;
+  border-top: var(--k2-hairline);
 }
 .k2-ui .k2-lightbox-sheets {
   display: grid;
@@ -18158,8 +18194,8 @@
     bottom: calc(58px + max(7px, env(safe-area-inset-bottom)));
   }
   .k2-ui .k2-lightbox-pdf-stack {
+    --k2-lightbox-inset: 10px;
     gap: 10px;
-    padding: 10px;
   }
   .k2-ui .k2-lightbox-picture-stack {
     --k2-lightbox-inset: 10px;
@@ -20137,12 +20173,17 @@
 }
 
 /* SelectionBar: what is chosen in a list: the number, its deeds, "…" and the × that clears, at the bottom of its pane in
-   the middle, 22 px above it, 16 px and the safe area to touch. Only the main action shows words beside its sign, and
-   in a narrow pane only its sign too; every other control is its sign, named by its tip. */
+   the middle, 22 px above it, 16 px and the safe area to touch. Only the main action shows words beside its sign, at
+   every width; every other control is its sign, named by its tip. */
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
   position: relative;
 }
 .k2-ui .k2-selbar {
+  /* where a pinned bar stands (below), set by selection-pin.ts */
+  --k2-pin-left: 0px;
+  --k2-pin-width: 100%;
+  --k2-pin-under: 0px;
+  --k2-pin-right: calc(100% - var(--k2-pin-left) - var(--k2-pin-width));
   position: absolute;
   z-index: 3;
   bottom: 22px;
@@ -20204,11 +20245,23 @@
   display: flex;
   flex: none;
 }
-.k2-ui .k2-selbar-item[data-folded] {
+.k2-ui .k2-selbar-all {
+  display: flex;
+  flex: none;
+}
+.k2-ui :is(.k2-selbar-item, .k2-selbar-all)[data-folded] {
   display: none;
 }
-.k2-ui .k2-selbar[data-k2-measuring] .k2-selbar-item[data-folded] {
+.k2-ui .k2-selbar[data-k2-measuring] :is(.k2-selbar-item, .k2-selbar-all)[data-folded] {
   display: flex;
+}
+/* what has no room takes it from the main action's words, never from its sign or from another control */
+.k2-ui .k2-selbar:not([data-k2-measuring]) .k2-selbar-item[data-primary] {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.k2-ui .k2-selbar > :is(.k2-selbar-count, .k2-selbar-more, :last-child) {
+  flex: none;
 }
 .k2-ui .k2-selbar .k2-btn {
   flex: none;
@@ -20228,6 +20281,17 @@
 }
 .k2-ui .k2-selbar-acts .k2-btn[data-danger] {
   color: var(--k2-button-danger);
+}
+.k2-ui .k2-selbar-item[data-primary] > .k2-btn {
+  flex: 0 1 auto;
+  min-width: var(--k2-bars-control);
+  max-width: 100%;
+  overflow: hidden;
+}
+.k2-ui .k2-selbar-item[data-primary] .k2-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* the shortcut of a floating bar's action: the quiet chip of `Kbd` (one meta line high, its edge drawn inside, in the
    row's font at 400) */
@@ -20293,6 +20357,46 @@
   align-self: center;
   margin: auto 0 22px;
 }
+/* Where the list does not scroll by itself, its end can be far outside the window: the bar is fixed to the bottom of
+   what is visible, over the list's width (selection-pin.ts). The `:not(#…)` lets this one rule win over every place
+   above. The column that scrolls keeps the bar's room at its end, so what follows the list can be scrolled above it. */
+.k2-ui .k2-selbar[data-k2-pinned]:not(#k2-unpinned) {
+  position: fixed;
+  left: var(--k2-pin-left);
+  right: var(--k2-pin-right);
+  bottom: calc(var(--k2-pin-under) + 22px);
+  /* above the list's own floating layers: where the list's end comes by, its ProgressTray passes under the bar */
+  z-index: 4;
+  align-self: auto;
+  margin: 0 auto;
+}
+.k2-ui .k2-selbar[data-k2-pinned]:not(#k2-unpinned, [data-k2-measuring]) {
+  max-width: calc(100% - var(--k2-pin-left) - var(--k2-pin-right) - 24px);
+}
+.k2-ui .k2-selbar-origin {
+  display: none;
+}
+/* the frame the pinned bar is fixed in: the window, or in an older browser the size container around the bar */
+.k2-ui .k2-selbar[data-k2-pinned] > .k2-selbar-origin {
+  display: block;
+  position: fixed;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* a pane that holds its bar neither clips it nor paints it under the column that follows (selection-pin.ts) */
+.k2-ui .k2-pane[data-k2-pin-over][data-k2-pin-over] {
+  position: relative;
+  z-index: 3;
+  overflow: visible;
+}
+/* with the room of a fixed foot, where the same column keeps that too */
+.k2-ui [data-k2-selbar-end]:not(#k2-unpinned)::after {
+  content: "";
+  flex: none;
+  width: 100%;
+  height: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px + var(--k2-foot-room, 0px));
+}
 /* while entries are chosen the views and filters of the list rest: in place, at their height, quiet and out of reach */
 .k2-ui [data-k2-resting] :is(.k2-tab, .k2-btn, .k2-chip, .k2-fbar-item) {
   color: var(--k2-subtle);
@@ -20300,15 +20404,15 @@
 .k2-ui [data-k2-resting] .k2-tab[aria-current] {
   border-bottom-color: var(--k2-n200);
 }
-/* the bar measures its pane: below 600 px the main action keeps its sign alone too; the words stay its name */
+/* the bar measures its pane: below 600 px "Try again" of a failure is its sign, so the reason keeps its room */
 @container k2-pane (max-width: 599px) {
-  .k2-ui .k2-selbar-acts .k2-btn-label {
-    display: none;
-  }
-  .k2-ui .k2-selbar-acts .k2-btn {
+  .k2-ui .k2-selbar-item:not([data-primary]) > .k2-btn[data-variant="primary"] {
     width: var(--k2-bars-control);
     padding: 0;
     justify-content: center;
+  }
+  .k2-ui .k2-selbar-item:not([data-primary]) > .k2-btn[data-variant="primary"] > .k2-btn-label {
+    display: none;
   }
 }
 @media not all and (min-width: 1024px) {
@@ -20336,6 +20440,16 @@
   }
   .k2-ui .k2-selbar-reason {
     font: var(--k2-t-meta);
+  }
+  .k2-ui .k2-selbar[data-k2-pinned]:not(#k2-unpinned) {
+    bottom: calc(var(--k2-pin-under) + 16px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui [data-k2-selbar-end]:not(#k2-unpinned)::after {
+    height: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + 12px + env(safe-area-inset-bottom, 0px) + var(--k2-foot-room, 0px));
+  }
+  /* a bar that keeps its place in the list's pane stands on the fixed foot, 8 px above it (a pinned one measures it) */
+  .k2-ui .k2-selbar:not([data-k2-pinned]) {
+    translate: 0 calc(-1 * var(--k2-foot-up, 0px));
   }
   /* the floating main action gives way while entries are chosen */
   .k2-ui .k2-ws:has(.k2-selbar[data-on]) > .k2-fab {
@@ -20872,8 +20986,11 @@
      cover the pane above it. */
   .k2-ui .k2-tray {
     --k2-tray-bottom: calc(
-      16px +
-        max(var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px))
+      max(
+        16px +
+          max(var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px)),
+        var(--k2-stack-selbar, 0px)
+      )
     );
     left: 12px;
     right: 12px;
@@ -21793,6 +21910,9 @@
     --k2-stack-bar: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 8px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
   }
+  /* A SelectionBar that is fixed to the window (selection-pin.ts) may stand higher than one bar: above the bars it would
+     cover. It says itself what it takes at the lower edge (`--k2-stack-selbar`, from the window's bottom, the safe area
+     in it); the toasts and the tray stand on that where it is more than the stack below. */
   /* A pane's foot (`Pane foot`) on the phone: the foot the app marks (`Pane footFixed`, `data-foot-fixed`, at most one
      a page shows) stands fixed at the bottom of the window; every other foot stays a bar at the end of its pane. The
      mark is in the server's markup, so the first picture is the live one. A marked foot counts only while its pane
@@ -21808,6 +21928,11 @@
     --k2-stack-bar: calc(64px + 1px + 8px - 16px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
     --k2-foot-room: calc(24px + 64px + 1px + env(safe-area-inset-bottom, 0px));
+    --k2-foot-up: calc(64px + 1px + 8px - 16px);
+  }
+  /* a SelectionBar that keeps its place in the pane stands on the fixed foot too: what floats stands on both */
+  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)):has(.k2-selbar[data-on]:not([data-k2-pinned])) {
+    --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
   }
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed="unsaved"]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
     --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
@@ -21917,7 +22042,13 @@
       max(
         72px,
         var(--k2-stack-menu, 0px),
-        calc(16px + max(0px, var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) - var(--keyboard-inset, 0px)) + var(--k2-stack-tray, 0px))
+        calc(
+          max(
+              16px + max(0px, var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) - var(--keyboard-inset, 0px)),
+              var(--k2-stack-selbar, 0px) - var(--keyboard-inset, 0px) - env(safe-area-inset-bottom, 0px)
+            ) +
+            var(--k2-stack-tray, 0px)
+        )
       ),
       calc(
         var(--visual-viewport-height, calc(100dvh - var(--keyboard-inset, 0px))) - env(safe-area-inset-bottom, 0px) -
@@ -25774,6 +25905,13 @@
   bottom: var(--k2-touch-bottom);
   max-width: calc(100% - 24px - var(--k2-nav-room));
 }
+.k2-ui .k2-ws[data-k2-touch] .k2-selbar[data-k2-pinned]:not(#k2-unpinned, [data-k2-measuring]) {
+  left: auto;
+  right: calc(var(--k2-pin-right) + 12px);
+  bottom: calc(var(--k2-pin-under) + var(--k2-touch-bottom));
+  margin: 0;
+  max-width: calc(100% - 24px - var(--k2-nav-room));
+}
 /* A trackpad can hover. The workspace still presents the same touch controls. */
 .k2-ui .k2-ws[data-k2-touch] :is(.k2-actionbar-keys, .k2-mi-meta[data-keys], .k2-kbd, .k2-status-keys, .k2-es-invite-keys) {
   display: none;
@@ -25789,6 +25927,14 @@
     bottom: calc(var(--k2-touch-bottom) + 60px);
     left: 12px;
     right: 12px;
+  }
+  .k2-ui .k2-ws[data-k2-touch] .k2-selbar[data-k2-pinned]:not(#k2-unpinned, [data-k2-measuring]) {
+    left: calc(var(--k2-pin-left) + 12px);
+    bottom: calc(var(--k2-pin-under) + var(--k2-touch-bottom) + 60px);
+    margin: 0 auto;
+  }
+  .k2-ui .k2-ws[data-dock] [data-k2-selbar-end]:not(#k2-unpinned)::after {
+    height: calc(140px + var(--k2-touch-bottom));
   }
   .k2-ui .k2-ws[data-dock] .k2-pane > .k2-scroll:has(> .k2-selbar, > .k2-unsaved) {
     --k2-touch-room: calc(140px + var(--k2-touch-bottom));

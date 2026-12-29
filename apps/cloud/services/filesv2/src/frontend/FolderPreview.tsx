@@ -3,9 +3,7 @@ import { Lightbox } from "@k2b/ui/v2";
 import { createMemo } from "solid-js";
 import type { BaseSummary, FileEntry } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
-import { type FileLightboxActions, fileFacts, fileLightboxItem } from "./file-lightbox";
-import { useFilesMessages } from "./messages";
-import { rowDates } from "./row-dates";
+import { changeDates, type FileLightboxActions, fileFacts, fileLightboxItem } from "./file-lightbox";
 
 function useFileItem() {
   const b = useBrowserMessages();
@@ -43,14 +41,13 @@ export default function FolderPreview(props: {
 }) {
   const fileItem = useFileItem();
   const b = useBrowserMessages();
-  const t = useFilesMessages();
   const locale = useLocale();
   const items = createMemo(() => {
-    const dates = rowDates(locale(), props.dates, b());
-    const words = { modified: t().modified, modifiedBy: b().modifiedBy, location: b().location, personal: b().personal };
+    const changed = changeDates(locale(), props.dates?.timeZone, b().changedOn);
+    const words = { modifiedBy: b().modifiedBy, location: b().location, personal: b().personal };
     return props.files.map((file) => ({
       ...fileItem(props.base.id, file, props.actions(file)),
-      facts: fileFacts(props.base, file, (iso) => dates(iso).exact, words, locale()),
+      facts: fileFacts(props.base, file, changed, words, locale()),
       page: props.start?.path === file.path ? props.start.page : undefined,
     }));
   });

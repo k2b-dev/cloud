@@ -4,6 +4,7 @@ import type { LightboxAction, LightboxFact, LightboxItem } from "@k2b/ui/v2";
 import type { BaseSummary, FileEntry } from "../contracts";
 import { baseLabel } from "./base-label";
 import { contentLease, inlinePdfHref, previewFile, previewKind, readContent } from "./file-preview";
+import { folderPath } from "./folder-path";
 import { loadPreview, previewSource, previewUrl } from "./preview-client";
 
 /** What a file in the Lightbox can do in Files; each command keeps the place it had in the preview dialog. */
@@ -26,22 +27,43 @@ export type FileLightboxMessages = {
   failed: string;
 };
 
+/** The day of a change and the words that stand below it. */
+export type FileChange = { day: string; label: string };
+
 /**
- * What Files says about a file in the details of the Lightbox: when and by whom it was changed, and its folder. The name
- * stands only where the listing gave it, which is where this reader may see it. `changed` writes a date in the
- * person's language and time zone.
+ * Writes when a file changed in the person's language and time zone, without `timeZone` in the browser's. One writer
+ * serves a whole folder; an unreadable date writes nothing.
+ */
+export const changeDates = (locale: string, timeZone: string | undefined, changedOn: (at: { weekday: string; time: string }) => string) => {
+  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...options, timeZone });
+  const [day, weekday, time] = [format({ dateStyle: "long" }), format({ weekday: "long" }), format({ hour: "2-digit", minute: "2-digit" })];
+  return (iso: string): FileChange => {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return { day: "", label: "" };
+    return { day: day.format(date), label: changedOn({ weekday: weekday.format(date), time: time.format(date) }) };
+  };
+};
+
+/**
+ * What Files says about a file in the details of the Lightbox: the day of its last change as the heading, who changed
+ * it, and its folder at the lower edge. The name stands only where the listing gave it, which is where this reader may
+ * see it.
  */
 export const fileFacts = (
   base: BaseSummary,
   entry: FileEntry,
-  changed: (iso: string) => string,
-  t: { modified: string; modifiedBy: string; location: string; personal: string },
+  changed: (iso: string) => FileChange,
+  t: { modifiedBy: string; location: string; personal: string },
   locale: string,
-): LightboxFact[] => [
-  { label: t.modified, value: changed(entry.modified), icon: "ti ti-calendar" },
-  { label: t.modifiedBy, value: entry.facts?.author?.name, icon: "ti ti-pencil" },
-  { label: t.location, value: [baseLabel(base, t, locale), ...entry.path.split("/").slice(0, -1)].join(" / "), icon: "ti ti-folder" },
-];
+): LightboxFact[] => {
+  const { day, label } = changed(entry.modified);
+  const folder = [baseLabel(base, t, locale), ...entry.path.split("/").slice(0, -1)];
+  return [
+    { label, value: day, place: "heading" },
+    { label: t.modifiedBy, value: entry.facts?.author?.name, icon: "ti ti-pencil" },
+    { label: t.location, value: () => folderPath(folder), icon: "ti ti-folder", place: "foot" },
+  ];
+};
 
 const TEXT_KINDS = new Set(["markdown", "json", "delimited-text", "text"]);
 
