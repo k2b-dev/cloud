@@ -1,0 +1,26 @@
+diff --git a/src/plugins/assistant-provider.ts b/src/plugins/assistant-provider.ts
+index 0e7b9581aef1bceb58bf273e2e223515a9e62ce7..955f2da2198c9718b05eed78973f01a4b55a3d0a 100644
+--- a/src/plugins/assistant-provider.ts
++++ b/src/plugins/assistant-provider.ts
+@@ -3,7 +3,7 @@ import { openAICompatible, type Provider } from "@k2b/nessi/ai";
+ export type AssistantProviderName = "anthropic" | "gemini" | "mistral" | "ollama" | "openai" | "openrouter";
+ export type AssistantProviderEnv = Record<string, string | undefined>;
+ 
+-const providerTimeouts = { firstByteMs: 15_000, idleMs: 30_000 };
++const providerTimeouts = { firstByteMs: 60_000, idleMs: 60_000 };
+ 
+ export function providerFromEnv(env: AssistantProviderEnv = process.env): Provider {
+   const name = (env.FIBEL_AI_PROVIDER?.trim().toLowerCase() || "openrouter") as AssistantProviderName;
+diff --git a/src/plugins/assistant-ui.ts b/src/plugins/assistant-ui.ts
+index 6905f9322d2e8bad81c800ab18e1a0c9ed4521fd..33bfcd7eb21556e32199b447bdcab33aafddb852 100644
+--- a/src/plugins/assistant-ui.ts
++++ b/src/plugins/assistant-ui.ts
+@@ -240,7 +240,7 @@ export const assistantStyles = String.raw`
+   color: #27272a;
+ }
+ .fibel-assistant__message[data-pending="true"] .fibel-assistant__bubble:empty::after {
+-  content: "•••";
++  content: "\2022\2022\2022";
+   letter-spacing: .12rem;
+   color: #a1a1aa;
+ }

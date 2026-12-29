@@ -9,7 +9,7 @@ import { type AppSkillDefinition, parseStoredAppSkill } from "./app-skills";
 import { withAiShortIdForDb } from "./short-id";
 import { AI_SKILL_CATALOG_MAX_CHARS, aiSkillCatalogChars } from "./skill-catalog";
 import { appSkillStatus, contentHash } from "./skill-content";
-import { serializeAiSkillMarkdown } from "./skill-format";
+import { serializeAiSkillMarkdown } from "./skill-markdown";
 import {
   AiSkillInputError,
   AiSkillRevisionConflictError,

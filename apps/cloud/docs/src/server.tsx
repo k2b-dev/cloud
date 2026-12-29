@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { extname, join, normalize, resolve } from "path";
 import fibelConfig from "../fibel.config";
+import { serverIdleSeconds } from "./assistant";
 import { renderHome } from "./home/render-home";
 import { siteTheme } from "./site-config";
 import { html, config as ssrConfig } from "./ssr";
@@ -178,5 +179,6 @@ app.notFound((c) => c.text("Not found", 404));
 
 export default {
   port: Number(process.env.PORT ?? 4187),
+  idleTimeout: serverIdleSeconds,
   fetch: app.fetch,
 };

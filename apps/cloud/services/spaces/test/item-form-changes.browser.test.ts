@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../../../packages/ui/test/browser";
 import type { SpaceItem, UpdateItem } from "../src/contracts";
-import { FORM_NOW, findPeople, people, scenes, tags } from "./item-form-data";
-import { createScreenBrowser, wide } from "./v2-screen-browser";
+import { sameRecurrence } from "../src/presentation/recurrence";
+import { FORM_NOW, findPeople, people, scenes, TIME_ZONE, tags } from "./item-form-data";
+import { createScreenBrowser, phone, wide } from "./v2-screen-browser";
 
 /**
  * Two people change one item: this one in the form, the other one behind it. Saving the form changes on the server what
@@ -23,11 +24,15 @@ const elsewhere = async (tab: Page, server: { item: SpaceItem }, item: SpaceItem
   }, item);
 };
 /** Opens the form over a stand-in server that keeps the item and applies a save as the real one does. */
-const withItem = async (state: string, run: (tab: Page, server: { item: SpaceItem; writes: UpdateItem[] }) => Promise<void>) => {
+const withItem = async (
+  state: string,
+  run: (tab: Page, server: { item: SpaceItem; writes: UpdateItem[] }) => Promise<void>,
+  { view = wide, locale = "de" } = {},
+) => {
   const server = { item: scenes[state]!.item!, writes: [] as UpdateItem[] };
-  const { context, tab, errors } = await screen.open(wide, "/app/spaces/Space1", {
+  const { context, tab, errors } = await screen.open(view, "/app/spaces/Space1", {
     pages: ["/app/spaces/Space1"],
-    locale: "de",
+    locale,
     state,
     now: FORM_NOW,
     api: (url, route) => {
@@ -38,6 +43,7 @@ const withItem = async (state: string, run: (tab: Page, server: { item: SpaceIte
       const {
         expectedTitle,
         expectedDescription,
+        expectedRecurrence,
         addAssigneeIds = [],
         removeAssigneeIds = [],
         tagIds,
@@ -47,6 +53,8 @@ const withItem = async (state: string, run: (tab: Page, server: { item: SpaceIte
       } = body;
       if (expectedTitle !== undefined && expectedTitle !== server.item.title) return conflict("TITLE_CONFLICT");
       if (expectedDescription !== undefined && expectedDescription !== server.item.description) return conflict("DESCRIPTION_CONFLICT");
+      if (expectedRecurrence !== undefined && !sameRecurrence(expectedRecurrence, server.item.recurrence, { timeZone: TIME_ZONE }))
+        return conflict("RECURRENCE_CONFLICT");
       const ids = assigneeIds ?? (server.item.assignees ?? []).map(({ id }) => id);
       const kept = new Set([...ids, ...addAssigneeIds].filter((id) => !removeAssigneeIds.includes(id)));
       server.item = {
@@ -156,12 +164,15 @@ const placeChanges: Change[] = [
     body: { url: "https://meet.example.com/neu" },
   },
 ];
-/** Start, end, whole days and repetition are one entry, so each of them brings all four. */
-const timeChanges = (rule: UpdateItem["recurrence"]): Change[] => [
+/**
+ * Start, end and whole days are one entry, and a new repetition brings them along. The repetition is only sent when the
+ * person changed it; the one the form opened with always says which series the change means.
+ */
+const timeChanges = (known: UpdateItem["expectedRecurrence"]): Change[] => [
   {
     name: "end",
     act: (tab) => write(tab, "Ende", "time", "12:00"),
-    body: { startsAt, endsAt: "2027-01-14T11:00:00.000Z", allDay, recurrence: rule },
+    body: { startsAt, endsAt: "2027-01-14T11:00:00.000Z", allDay, expectedRecurrence: known },
   },
   {
     name: "whole days",
@@ -170,7 +181,7 @@ const timeChanges = (rule: UpdateItem["recurrence"]): Change[] => [
       startsAt: "2027-01-13T23:00:00.000Z",
       endsAt: "2027-01-14T23:00:00.000Z",
       allDay: true,
-      recurrence: rule && { ...rule, dtstart: "2027-01-13T23:00:00.000Z" },
+      expectedRecurrence: known,
     },
   },
   {
@@ -181,14 +192,15 @@ const timeChanges = (rule: UpdateItem["recurrence"]): Change[] => [
       endsAt,
       allDay,
       recurrence: {
-        rrule: rule ? "FREQ=DAILY;UNTIL=20270325T225959Z" : "FREQ=DAILY",
+        rrule: known ? "FREQ=DAILY;UNTIL=20270325T225959Z" : "FREQ=DAILY",
         dtstart: startsAt,
       },
+      expectedRecurrence: known,
     },
   },
 ];
-/** The rule as the form writes it: a series without weekdays repeats on the one of its start. */
-const seriesRule = { rrule: "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270325T225959Z", dtstart: recurrence!.dtstart };
+/** The repetition as the form read it. */
+const seriesRule = { rrule: recurrence!.rrule, dtstart: recurrence!.dtstart };
 
 /** The other person changes everything, also what the form of this kind does not show. */
 const others: Partial<SpaceItem> = {
@@ -230,8 +242,9 @@ describe("the form saves what the person changed in it", () => {
     test(`${kind}: whatever one field changes, everything else stays as someone else left it`, async () => {
       for (const { name, act, body } of changes)
         await withItem(state, async (tab, server) => {
-          const { expectedTitle, expectedDescription, addAssigneeIds, removeAssigneeIds, tagIds, ...fields } = body;
-          const mine = [...Object.keys(fields), ...(tagIds ? ["tags"] : [])];
+          const { expectedTitle, expectedDescription, expectedRecurrence, addAssigneeIds, removeAssigneeIds, tagIds, ...fields } = body;
+          // A new time or repetition is only saved while the event repeats as this person saw it.
+          const mine = [...Object.keys(fields), ...(tagIds ? ["tags"] : []), ...(expectedRecurrence === undefined ? [] : ["recurrence"])];
           const theirs: SpaceItem = {
             ...server.item,
             ...without(meanwhile, mine),
@@ -317,7 +330,7 @@ describe("the form saves what the person changed in it", () => {
         state: "edit-event",
         name: "repetition",
         act: (tab: Page) => pick(tab, "Wiederholen", "Nie"),
-        body: { startsAt, endsAt, allDay, recurrence: null },
+        body: { startsAt, endsAt, allDay, recurrence: null, expectedRecurrence: seriesRule },
       },
     ])
       await withItem(state, async (tab, server) => {
@@ -390,4 +403,89 @@ describe("the form saves what the person changed in it", () => {
       expect(server.item).toMatchObject({ title: "Neuer Titel", description: "Text von jemand anderem" });
     });
   }, 30_000);
+
+  const WORDS = {
+    de: {
+      repeat: "Wiederholen",
+      daily: "Jeden Tag",
+      place: "Ort",
+      save: "Speichern",
+      retry: "Erneut versuchen",
+      removed: "Jemand hat die Wiederholung entfernt. Erneut versuchen wiederholt den Termin so, wie du es eingestellt hast.",
+      theirs: /Jemand hat die Wiederholung in „[^“]*Monat[^“]*“ geändert\. Erneut versuchen ersetzt sie durch deine\./,
+      kept: "Jemand hat die Wiederholung entfernt. Erneut versuchen lässt das so und speichert deine anderen Änderungen.",
+      wholeDays: "Ganztägig",
+    },
+    en: {
+      repeat: "Repeat",
+      daily: "Every day",
+      place: "Location",
+      save: "Save",
+      retry: "Retry",
+      removed: "Someone removed the repetition. Retry makes the event repeat as you set it.",
+      theirs: /Someone changed how this event repeats to “[^”]*month[^”]*”\. Retry replaces it with yours\./,
+      kept: "Someone removed the repetition. Retry keeps that and saves your other changes.",
+      wholeDays: "All day",
+    },
+  };
+  for (const [view, locale] of [
+    [wide, "de"],
+    [phone, "en"],
+  ] as const)
+    test(`a repetition someone else changed is named at ${view.name}, and only then replaced`, async () => {
+      const t = WORDS[locale];
+      const monthly = { rrule: "FREQ=MONTHLY", dtstart: startsAt!, exdate: [] };
+      const words = (tab: Page) => tab.getByRole("dialog").locator(".k2-dialog-status");
+      const press = (tab: Page, name: string) => tab.getByRole("button", { name, exact: true }).click();
+      await withItem(
+        "edit-event",
+        async (tab, server) => {
+          await elsewhere(tab, server, { ...server.item, recurrence: null });
+          await title(tab).fill("My title");
+          await field(tab, t.place).locator("input").fill("Hall 1");
+          await pick(tab, t.repeat, t.daily);
+          await press(tab, t.save);
+          await words(tab).getByText(t.removed).waitFor();
+          // Read out like a changed title, with everything typed still there and nothing saved.
+          expect(await words(tab).evaluate((status) => status.closest('[role="status"], [aria-live]') !== null)).toBe(true);
+          const typed = async () => {
+            expect(await title(tab).inputValue()).toBe("My title");
+            expect(await field(tab, t.place).locator("input").inputValue()).toBe("Hall 1");
+            expect(await field(tab, t.repeat).getByRole("combobox").textContent()).toContain(t.daily);
+          };
+          await typed();
+          expect(server.item).toMatchObject({ title: event.title, recurrence: null });
+
+          // Another change before the retry is a new one to read.
+          await elsewhere(tab, server, { ...server.item, recurrence: monthly });
+          await press(tab, t.retry);
+          await words(tab).getByText(t.theirs).waitFor();
+          await typed();
+          expect(server.item.recurrence).toEqual(monthly);
+
+          await press(tab, t.retry);
+          await tab.getByRole("dialog").waitFor({ state: "detached" });
+          expect(server.item).toMatchObject({
+            title: "My title",
+            location: "Hall 1",
+            recurrence: { rrule: expect.stringMatching(/^FREQ=DAILY/) },
+          });
+        },
+        { view, locale },
+      );
+      // Someone who only changed the time keeps the removal.
+      await withItem(
+        "edit-event",
+        async (tab, server) => {
+          await elsewhere(tab, server, { ...server.item, recurrence: null });
+          await tab.getByRole("switch", { name: t.wholeDays }).press("Space");
+          await press(tab, t.save);
+          await words(tab).getByText(t.kept).waitFor();
+          await press(tab, t.retry);
+          await tab.getByRole("dialog").waitFor({ state: "detached" });
+          expect(server.item).toMatchObject({ allDay: true, recurrence: null });
+        },
+        { view, locale },
+      );
+    }, 60_000);
 });
