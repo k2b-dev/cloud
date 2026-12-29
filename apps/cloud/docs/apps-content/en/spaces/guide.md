@@ -5,7 +5,7 @@ section: Work
 order: 131
 description: Create your first board, share work, plan dates, and recover from common Spaces problems.
 tags: [spaces, tasks, calendar, guide]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 
 # Plan work in Spaces
@@ -237,6 +237,13 @@ nothing by itself. If their title cannot be loaded yet, **Retry** loads it first
 and replaces nothing you have not seen. The form that edits an item does the
 same. In the mobile app, **Save** takes the place of **Retry**.
 
+The form also notices when another person changed how an event repeats while
+you had it open. If you then save a new repetition or a new time, nothing is
+saved at first, and the notice names the current repetition. **Retry** replaces
+it with yours. If you only changed the time, **Retry** keeps their repetition.
+In the calendar, an event of such a series goes back to its place when you drag
+it, and a notice says why.
+
 Select the description or the **Add description** placeholder and type
 Markdown. Leaving the field saves your text. **Escape**, **Ctrl+Enter** and
 **Cmd+Enter** also finish and save. Use undo to reverse an edit. If another
@@ -337,6 +344,7 @@ offer **Retry**. Comment drafts remain on the device.
 | A task cannot be completed | Read its blockers and current claim. Complete blockers first. Confirm takeover only when you intend to end another worker's claim. |
 | New task is unavailable | Check Edit access and whether the Space has an open status. An editor can add one under Workflow → Statuses. |
 | A title changed while you edited | Compare your draft with the current title and choose which to save. |
+| The repetition changed while you edited | Read the current repetition in the notice and choose **Retry**, or cancel to keep it. In the calendar, move the event again. |
 | A load or save failed | Use the offered Retry/Try again. Loaded rows and unfinished form values stay available. |
 | A save succeeded but refresh failed | Reload before repeating the change. The saved change may already be present. |
 | Settings changed elsewhere | Reload to see them. Copy unfinished edits before you reload. |
