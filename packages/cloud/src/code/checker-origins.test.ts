@@ -1,9 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
+import { CHECKER_TEST_TIMEOUT } from "../../../../scripts/fixtures/checker-isolate";
 import { CodeInternetOriginSchema, CodeInternetOriginsSchema } from "../contracts/code-internet";
 import { analyzeCode } from "./checker-analysis";
 import { generateCodeSdk } from "./generator";
 import { sdkFixture } from "./sdk.test-fixture";
 import type { CodeSdkMode } from "./types";
+
+setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 
 function analyze(body: string, mode: CodeSdkMode = "personal", other: Record<string, string> = {}) {
   const sdk = generateCodeSdk([sdkFixture()], mode === "resource" ? { mode, owner: { kind: "app", appId: "work-shop" } } : { mode });

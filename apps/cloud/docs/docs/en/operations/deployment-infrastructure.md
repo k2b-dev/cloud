@@ -5,7 +5,7 @@ section: Operations
 order: 1126
 description: Prepare shared services, proxy headers, and service configuration before starting Cloud.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 
 # Prepare deployment infrastructure
@@ -34,16 +34,14 @@ Filegate, Gotenberg, or Geo. Operators must supply the selected dependencies and
 connect them to the application network. The provided production ingress assumes
 an existing Traefik network and TLS configuration.
 
-Back up Postgres together with the independent encryption secrets. Also back up
-Filegate's home/group storage when used. Application attachments in Mail,
-Notebooks and Spaces use Postgres; Grids keeps record files inside each base's
-RSQL database; deploying those apps does not itself
-require Filegate or S3. Notebook S3 snapshots are an optional export, not a
-replacement for a Cloud database backup. See
-[Secrets and persistent state](/en/docs/data/secrets-and-persistent-state).
-If the database uses optional BM25 ranking, the server you restore into must
-preload `pg_textsearch`; see
-[Restore a backup without the library](/en/docs/operations/deployment-requirements#restore-a-backup-without-the-library).
+Set up the backup before people start to work. [Back up and restore Cloud](/en/docs/operations/back-up-and-restore)
+names every store that belongs to it.
+
+Attachments in Notebooks and Spaces use Postgres. Mail uses Postgres until you
+[move its files](/en/docs/operations/mail-object-storage) to the object store.
+Attachments in Grids always need the
+[object store](/en/docs/operations/object-store). None of these apps needs
+Filegate.
 
 Releases up to 0.8.0 held session advisory locks, which a transaction pooler
 leaves behind on its pooled backends and which then reject writes as

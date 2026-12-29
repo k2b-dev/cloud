@@ -5,7 +5,7 @@ section: Platform services
 order: 536
 description: Store application documents and public images in the installation's S3 buckets.
 tags: [storage, s3, files, services]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Object store
@@ -76,8 +76,8 @@ with the domain change, so it survives a process failure.
 
 ## Survive a restore
 
-Operators back up Postgres and buckets separately and may restore an older
-database against a newer bucket. Keep your records restorable with two rules:
+After a loss, an operator may restore an older database against a newer
+bucket. Keep your records restorable with two rules:
 
 - Write the object before you commit the record that names it, under a new key
   for every version.
