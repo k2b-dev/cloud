@@ -156,6 +156,39 @@ databaseSuite()("agents in the database", () => {
     }
   });
 
+  test("no grant with Edit takes the place of a grant at an agent", async () => {
+    const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+    const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: anna }, level: "read" }] });
+    const [grant] = await sql<{ id: string }[]>`SELECT access_id AS id FROM ai.agent_access WHERE agent_id = ${team.id}::uuid`;
+    const elsewhere = await addAccess(ben, "write");
+    const moved = sql`UPDATE auth.access SET id = gen_random_uuid() WHERE id = ${grant!.id}::uuid RETURNING 1`;
+    expect(
+      await answer(sql`WITH away AS (${moved}) UPDATE auth.access SET id = ${grant!.id}::uuid
+        WHERE id = ${elsewhere}::uuid AND (SELECT count(*) FROM away) = 1`),
+    ).toBe(LEVELS);
+    expect(
+      await answer(sql`WITH away AS (${moved}) INSERT INTO auth.access (id, user_id, permission)
+        SELECT ${grant!.id}::uuid, ${ben}::uuid, 'write' FROM away`),
+    ).toBe(LEVELS);
+    // With a deleted grant its place at the agent goes too, so what stands under the id then belongs to no agent.
+    await sql`WITH away AS (DELETE FROM auth.access WHERE id = ${grant!.id}::uuid RETURNING 1)
+      INSERT INTO auth.access (id, user_id, permission) SELECT ${grant!.id}::uuid, ${ben}::uuid, 'write' FROM away`;
+    expect(await sql`SELECT 1 FROM ai.agent_access WHERE agent_id = ${team.id}::uuid`).toHaveLength(0);
+  });
+
+  test("a personal agent that takes the id of a shared one gets none of its grants and places", async () => {
+    const anna = await agents.addPerson();
+    const place = { type: "mail.mailbox", id: "invoices", title: "Invoices", level: "read" } as const;
+    const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: anna }, level: "read" }], places: [place] });
+    const accountId = await addAccount("replaces", anna);
+    await sql`WITH away AS (DELETE FROM ai.agents WHERE id = ${team.id}::uuid RETURNING id)
+      INSERT INTO ai.agents (id, short_id, owner_user_id, account_id, name)
+      SELECT id, 'replaces', ${anna}::uuid, ${accountId}::uuid, 'Example agent' FROM away`;
+    expect(await sql`SELECT short_id FROM ai.agents WHERE id = ${team.id}::uuid`.values()).toEqual([["replaces"]]);
+    for (const table of ["agent_access", "agent_places"])
+      expect(await sql.unsafe(`SELECT 1 FROM ai.${table} WHERE agent_id = '${team.id}'`), table).toHaveLength(0);
+  });
+
   test("attaching a grant and changing its level at the same moment never ends with Edit", async () => {
     const team = await agents.addTeam();
     const anna = await agents.addPerson();
@@ -275,6 +308,81 @@ databaseSuite()("agents in the database", () => {
 
     await sql`DELETE FROM auth.service_accounts WHERE managed_for_type = 'core.agent' AND id NOT IN (SELECT account_id FROM ai.agents)`;
     await sql`DELETE FROM auth.service_accounts WHERE kind = 'standalone'`;
+  });
+
+  test("no other row takes the place of the account of an agent, whatever moves away first", async () => {
+    const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+    const foreign = async (thing: string) => {
+      const [row] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
+        (name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
+        VALUES ('Example', ${ben}::uuid, 'owner', 'core', 'example.thing', ${thing}) RETURNING id`;
+      return row!.id;
+    };
+    const taken = await foreign("1");
+    for (const { accountId } of [await agents.addPersonal(anna), await agents.addTeam()]) {
+      const away = {
+        moved: sql`UPDATE auth.service_accounts SET id = gen_random_uuid() WHERE id = ${accountId}::uuid RETURNING 1`,
+        deleted: sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid RETURNING 1`,
+      };
+      for (const [how, first] of Object.entries(away)) {
+        expect(
+          await answer(sql`WITH away AS (${first}) UPDATE auth.service_accounts SET id = ${accountId}::uuid
+            WHERE id = ${taken}::uuid AND (SELECT count(*) FROM away) = 1`),
+          `${how}, then another account`,
+        ).toBe(ACCOUNT_KEPT);
+        expect(
+          await answer(sql`WITH away AS (${first}) INSERT INTO auth.service_accounts
+              (id, name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
+            SELECT ${accountId}::uuid, 'Example', ${ben}::uuid, 'owner', 'core', 'example.thing', '2' FROM away`),
+          `${how}, then a new account`,
+        ).toBe(ACCOUNT_KEPT);
+      }
+      expect(await answer(sql`UPDATE auth.service_accounts SET id = gen_random_uuid() WHERE id = ${accountId}::uuid`)).toBe(
+        "23503 agents_account_id_fkey",
+      );
+    }
+    // An account that no agent has can change as before.
+    expect(await answer(sql`UPDATE auth.service_accounts SET id = gen_random_uuid() WHERE id = ${taken}::uuid`)).toBe("accepted");
+  });
+
+  test("creating an agent and changing its account at the same moment never ends with a foreign account", async () => {
+    for (const isolation of ["READ COMMITTED", "REPEATABLE READ"]) {
+      for (const agentFirst of [true, false]) {
+        const shortId = `race-${isolation === "READ COMMITTED" ? 1 : 2}-${agentFirst}`;
+        const accountId = await addAccount(shortId, null);
+        const one = await sql.reserve();
+        const other = await sql.reserve();
+        try {
+          const [waiting] = await other<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          for (const db of [one, other]) {
+            await db.unsafe(`BEGIN ISOLATION LEVEL ${isolation}`);
+            await db`SELECT 1 FROM ai.agents LIMIT 1`;
+          }
+          const steps = [
+            (db: SQL) => db`INSERT INTO ai.agents (short_id, account_id, name) VALUES (${shortId}, ${accountId}::uuid, 'Example agent')`,
+            (db: SQL) => db`UPDATE auth.service_accounts SET managed_for_id = 'other' WHERE id = ${accountId}::uuid`,
+          ];
+          if (!agentFirst) steps.reverse();
+          await steps[0]!(one);
+          const late = answer(steps[1]!(other));
+          while (!(await sql`SELECT 1 FROM pg_locks WHERE pid = ${waiting!.pid} AND NOT granted`).length);
+          await one`COMMIT`;
+          expect(await late, `${isolation}, agent ${agentFirst ? "first" : "second"}`).toMatch(
+            isolation === "REPEATABLE READ"
+              ? /^40001 /
+              : agentFirst
+                ? /^23514 The account of an agent keeps/
+                : /^23514 The account of an agent must/,
+          );
+          await other`ROLLBACK`;
+        } finally {
+          one.release();
+          other.release();
+        }
+        await sql`DELETE FROM ai.agents WHERE short_id = ${shortId}`;
+        await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
+      }
+    }
   });
 
   test("the table of kinds in the code says what the database accepts", async () => {

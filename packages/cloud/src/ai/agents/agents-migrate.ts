@@ -74,6 +74,9 @@ const createTables = async (tx: SQL) => {
  * grant or an account needs no right on the tables of agents.
  *
  * All of them run after the write, so that a missing row or a taken name keeps the words of its own constraint.
+ *
+ * One statement can move or delete a row and put another one under its id, and no foreign key refuses that. So a rule about
+ * the account or the grant of an agent looks at every row that comes to stand under such an id, not at what changed in it.
  */
 const createFunctions = (db: SQL) => {
   const define = (name: string, declare: string, body: string) => `
@@ -84,6 +87,12 @@ const createFunctions = (db: SQL) => {
       RETURN NULL;
     END $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
     REVOKE EXECUTE ON FUNCTION ai.${name}() FROM PUBLIC;`;
+  /** `account` was made for exactly `agent`. */
+  const madeFor = (account: string, agent: string) => `(${account}.managed_by_app = 'core'
+    AND ${account}.managed_for_type = '${AGENT_RESOURCE_TYPE}' AND ${account}.managed_for_id = ${agent}.short_id
+    AND CASE WHEN ${agent}.owner_user_id IS NULL
+      THEN ${account}.owned_by_type = '${AGENT_RESOURCE_TYPE}' AND ${account}.owned_by_id = ${agent}.short_id AND ${account}.account_access = 'own'
+      ELSE ${account}.owned_by_user_id = ${agent}.owner_user_id AND ${account}.account_access = 'owner' END)`;
   const refuse = (message: string) => `RAISE EXCEPTION '${message}' USING ERRCODE = '23514';`;
   return db
     .unsafe(
@@ -99,23 +108,18 @@ const createFunctions = (db: SQL) => {
         define(
           "refuse_foreign_agent_account",
           "",
-          `IF NOT EXISTS (SELECT 1 FROM auth.service_accounts account WHERE account.id = NEW.account_id
-            AND account.managed_by_app = 'core' AND account.managed_for_type = '${AGENT_RESOURCE_TYPE}'
-            AND account.managed_for_id = NEW.short_id
-            AND CASE WHEN NEW.owner_user_id IS NULL
-              THEN account.owned_by_type = '${AGENT_RESOURCE_TYPE}' AND account.owned_by_id = NEW.short_id AND account.account_access = 'own'
-              ELSE account.owned_by_user_id = NEW.owner_user_id AND account.account_access = 'owner' END) THEN
+          // Writes the row instead of only reading it, for the same reason as at a grant below.
+          `UPDATE auth.service_accounts account SET managed_for_id = managed_for_id
+            WHERE account.id = NEW.account_id AND ${madeFor("account", "NEW")};
+          IF NOT FOUND THEN
             ${refuse("The account of an agent must be made for exactly this agent")}
           END IF;`,
         ),
         define("delete_agent_account", "", "DELETE FROM auth.service_accounts WHERE id = OLD.account_id;"),
-        // An account that was made for an agent keeps every fact that the check above compares. So the check needs no lock.
         define(
           "refuse_agent_account_change",
           "",
-          `IF (NEW.owned_by_user_id, NEW.owned_by_type, NEW.owned_by_id, NEW.account_access, NEW.managed_by_app, NEW.managed_for_type,
-              NEW.managed_for_id) IS DISTINCT FROM (OLD.owned_by_user_id, OLD.owned_by_type, OLD.owned_by_id, OLD.account_access,
-              OLD.managed_by_app, OLD.managed_for_type, OLD.managed_for_id) THEN
+          `IF EXISTS (SELECT 1 FROM ai.agents agent WHERE agent.account_id = NEW.id AND ${madeFor("NEW", "agent")} IS NOT TRUE) THEN
             ${refuse("The account of an agent keeps its owner, its access and its agent")}
           END IF;`,
         ),
@@ -171,12 +175,12 @@ const TRIGGERS: [table: string, name: string, definition: string][] = [
   [
     "auth.access",
     "agent_access_level",
-    "AFTER UPDATE ON auth.access FOR EACH ROW WHEN ((new.permission IS DISTINCT FROM old.permission)) EXECUTE FUNCTION ai.refuse_level_of_agent_access()",
+    "AFTER INSERT OR UPDATE ON auth.access FOR EACH ROW EXECUTE FUNCTION ai.refuse_level_of_agent_access()",
   ],
   [
     "auth.service_accounts",
     "agent_account_kept",
-    `AFTER UPDATE ON auth.service_accounts FOR EACH ROW WHEN (((old.managed_by_app = 'core'::text) AND (old.managed_for_type = '${AGENT_RESOURCE_TYPE}'::text))) EXECUTE FUNCTION ai.refuse_agent_account_change()`,
+    "AFTER INSERT OR UPDATE ON auth.service_accounts FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_account_change()",
   ],
 ];
 

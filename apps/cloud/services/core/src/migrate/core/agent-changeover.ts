@@ -12,6 +12,8 @@ import type { SQL } from "bun";
  *    reads. The order of the list is the order in which the steps run.
  * 2. The step gets the transaction and nothing else. Read and write only with it: what goes through `sql` stays when a later
  *    step fails. It can run again from the beginning after a lock conflict, so it sends and starts nothing.
+ *    A step never swallows an error, also not one that it caught in a savepoint: the frame would then write the mark, and what
+ *    the step left undone would never be converted.
  * 3. Do not lock or create tables for later. Tables and columns belong to the migration of their own part, which has run
  *    before. A step may return numbers, such as how many agents it created, and they stand in the log after the conversion.
  *    Return no names and no ids.
