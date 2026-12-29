@@ -226,8 +226,10 @@ or shows what applications offer. Test both versions:
 - `bare` declares only what the contract of `@k2b/cloud` requires. Its actions
   always ask, its things have the title that came with the reference, and its
   results are text.
-- `full` also gives every voluntary detail, such as readers, German titles, a
-  policy, a place for events, and a view.
+- `full` also gives voluntary details: readers, icons, a policy, a review, a
+  place for events, links, a view, and German titles. Others are missing, because
+  no test needs them yet, for example search, commands, widgets, Skills, and
+  pages.
 
 Without a running Cloud, take the app as the directory would show it, or run one
 of its queries and actions in the process of the test:
@@ -274,12 +276,12 @@ of its own, so tests can run at the same time. In
 `tests/example-app.integration.test.ts` a model calls the app in a turn of a
 chat.
 
-If you add a voluntary field to the contract, give it to the example app in
-`tests/fixtures/example-app/definition.ts`. Write it into the `voluntary({ … })`
-of the type, query, action, or event that it belongs to. Only the full version
-then has it. The last test in `tests/example-app.test.ts` lists these fields, so
-add the new one there too. If the field needs a value without which the app
-would not start, it is not voluntary.
+If your test needs a voluntary field that the full version does not have, add it
+in `tests/fixtures/example-app/definition.ts`. Write it into the
+`voluntary({ … })` of the type, query, action, or event that it belongs to. Only
+the full version then has it. The last test in `tests/example-app.test.ts` lists
+these fields, so add the new one there too. If the app does not start without
+the field, it is not voluntary.
 
 ### Keep code for agents free of app names
 
@@ -301,6 +303,20 @@ each with its file, their number, the reason, and the part of the work that
 removes them. The check fails when a file has more places than the list says,
 and also when it has fewer. If you remove a place, lower its number, or delete
 the entry when nothing is left. Do not add an entry for new code.
+
+A built-in Skill may need an example with a real application:
+
+- In a Skill with an `examples.test.ts` in its folder, such as `code-authoring`,
+  write the example as a code block with its `<!-- check: … -->` line. The test
+  checks it against the SDK, and the check does not count it. The row that the
+  test demands for each action in `references/capabilities.md` does not count
+  either.
+- A sentence or any other table row that sends the model to one application
+  counts everywhere. Describe how the model finds the application instead, or
+  write it into the Skill that the application brings.
+- In a Skill without such a test, code blocks count too. Use an invented
+  application or `core` there. If the example needs a real one, raise the number
+  in the entry of the file and say why in the pull request.
 
 ## Pin the clock
 

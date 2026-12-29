@@ -11,8 +11,16 @@ import { z } from "zod";
  * An app that Cloud does not know: a small greenhouse with beds and plants. It exists in tests only.
  *
  * It is written once and comes in two versions. `bare` gives only what the contract of `@k2b/cloud` requires. `full` also
- * gives every voluntary detail. Whatever stands in `...voluntary({ … })` is such a detail; everything else is required.
- * A new voluntary field of the contract therefore goes into the `voluntary()` of the thing it belongs to, and nowhere else.
+ * gives voluntary details: a type has a reader, an icon, a color, words for a number, a container and what service accounts
+ * may do; an answer has a context, a status, links and a view; an action has a policy and a review; an event has a place;
+ * the app has German titles, an SDK name, an access rule and its look.
+ *
+ * Other voluntary details are missing on purpose, because no test here needs them: Universal Search, widgets, commands,
+ * Skills, pages of a type, its lists of readable things and of managers, its Skills for the Assistant, titles for Code,
+ * and catch-up for events. Add one as soon as a test needs it.
+ *
+ * Whatever stands in `...voluntary({ … })` is voluntary; everything else is required. A new detail therefore goes into the
+ * `voluntary()` of the thing it belongs to, and nowhere else.
  */
 export const EXAMPLE_APP_VERSIONS = ["full", "bare"] as const;
 export type ExampleAppVersion = (typeof EXAMPLE_APP_VERSIONS)[number];
