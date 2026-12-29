@@ -180,6 +180,8 @@ export { type DescribeV2Options, describeV2 } from "./describe";
 // A settings form's values against what is stored, and the floating bar of its unsaved changes (look rule 12).
 export { createDraft, type Draft, sameValue } from "./draft";
 export { EmojiPicker, type EmojiPickerProps } from "./emoji-picker";
+// The name of a file in one line, cut in its middle so that its extension stays.
+export { FileName } from "./ends";
 // A page that could not open: the code large, title, sentence and the ways out.
 export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from "./error-screen";
 // the error fallback of every island: a module of its own, which loads no other part

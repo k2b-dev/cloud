@@ -43,11 +43,12 @@ import {
 } from "./columns-context";
 import { type RowAction, RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { FileName } from "./ends";
 import { Failed } from "./failed";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
-import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
+import { entryForKey, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
@@ -1849,7 +1850,12 @@ export type Tile = {
    * what it copies).
    */
   copy?: { label: string; value: string };
-  /** Plain tiles only: the thing's further deeds behind a "…" at the end. */
+  /** Media only: the title is the name of a file, so without room it gives way in its middle and keeps its extension (`FileName`). */
+  fileName?: boolean;
+  /**
+   * Plain and media tiles: the thing's further deeds behind a "…", at the end of a plain tile and beside the name of a
+   * media tile. On a media tile an entry's `key`, such as "F2", runs it while the focus is on the tile.
+   */
   menu?: readonly MenuEntry[];
   /** Cards only: figures and states under the name, such as tables, forms and "8 low in stock". */
   stats?: readonly TileStat[];
@@ -2147,12 +2153,22 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
   const title = createUniqueId();
   const selected = () => props.select?.selected.includes(keyOf(props.tile)) ?? false;
   const owner = () => props.tile.people?.[0];
+  const t = useOverlayMessages();
+  const runKey = (event: KeyboardEvent) => {
+    const menu = props.tile.menu;
+    if (!menu || event.defaultPrevented || !(event.target instanceof Element) || !event.target.closest(".k2-row-open")) return;
+    const entry = entryForKey(event, menu);
+    if (!entry) return;
+    event.preventDefault();
+    entry.onClick?.();
+  };
   return (
     <div
       class="k2-tile"
       role="listitem"
       data-open={props.tile.href !== undefined || props.tile.onOpen ? "" : undefined}
       data-selected={selected() ? "" : undefined}
+      onKeyDown={runKey}
     >
       <span class="k2-tile-media">
         <Mark icon={props.tile.icon} color={props.tile.color} image={props.tile.image} video={props.tile.video} kind={props.tile.kind} />
@@ -2172,17 +2188,20 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
       </span>
       <span class="k2-tile-title" id={title} title={props.tile.title}>
         <RowOpen href={props.tile.href} onNavigate={props.tile.onNavigate} onOpen={props.tile.onOpen}>
-          {props.tile.title}
+          <Show when={props.tile.fileName} fallback={props.tile.title}>
+            <FileName name={props.tile.title} />
+          </Show>
         </RowOpen>
       </span>
       {/* the quiet line only with something in it: a tile of a name alone ends under its name */}
-      <Show when={owner() || props.tile.meta || props.tile.sign}>
+      <Show when={owner() || props.tile.meta || props.tile.sign || props.tile.menu}>
         <span class="k2-tile-line">
           <Show when={owner()}>{(person) => <Avatar {...person()} />}</Show>
           <Show when={props.tile.meta}>
             <span class="k2-tile-meta">{props.tile.meta}</span>
           </Show>
           <Show when={props.tile.sign}>{(sign) => <Icon name={sign().icon} label={sign().label} />}</Show>
+          <Show when={props.tile.menu}>{(items) => <Menu label={`${t().moreActions}: ${props.tile.title}`} items={items()} />}</Show>
         </span>
       </Show>
     </div>

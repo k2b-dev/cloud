@@ -508,7 +508,9 @@ on the screen ([content links](look.md#content-links)).
 ### Tiles
 
 For long titles in a media grid use `variant="media" titleLines={2}`.
-File names default to one line.
+File names default to one line. Set `fileName` on a media tile and use
+`<FileName name={…} />` in a cell or a phone line: without room such a name
+gives way in its middle and keeps its extension.
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
 href?, onNavigate?, color?, copy?, menu? }[]`, `more` (an action after them), `label`.
@@ -530,7 +532,8 @@ selected; a selected tile is blue with a line inside its edge. `flat`: pictures
 72 px high instead of 4:3, for media among other sections (a task's attachments).
 For a separate quick view, set a media tile's `action` to a `RowAction` with
 an icon, an accessible label and an `href` or `onClick`. The shortcut sits
-opposite the checkbox. Pressing the picture still opens the main link.
+opposite the checkbox. Its `menu` puts the further deeds behind a "…" in the
+quiet line; an entry's `key`, such as `F2`, runs it while the tile has the focus. Pressing the picture still opens the main link.
 `perRow={n}`: at most n tiles share a row and grow with its width; a tile
 never gets narrower than 240 px for it. Where n do not fit, a row holds
 half of them (four as 2 × 2, never 3 + 1), and below that one under the
@@ -1620,7 +1623,7 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   it leaves the head on the phone, where the floating button stands for it), `wideOnly` (a deed for a wide screen
   only, such as opening a table's settings, or a head's deed that the app keeps elsewhere there, such as in its "…" or
   its foot: on the phone the button is not there, by the stylesheet alone; `Menu wideOnly` and `Popover wideOnly` as
-  well), `tip` (what its tip says). Without children
+  well; `Menu phoneOnly` is the counterpart, such as the order of a list whose column heads sort it on a wide screen), `tip` (what its tip says). Without children
   it needs `label`, which is its name and its tip: on hover after a moment,
   on a neighbour at once, on the keyboard's focus at once, never on a touch,
   and gone with a press, Escape or an open menu. Give `tip` where the name

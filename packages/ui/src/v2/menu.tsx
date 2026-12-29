@@ -203,8 +203,8 @@ const movingKeys = new Set([
   "Escape",
 ]);
 
-/** The entry whose `key` was pressed (see `MenuItem key`), or none. */
-const entryForKey = (event: KeyboardEvent, entries: readonly MenuEntry[]) => {
+/** The entry whose `key` was pressed (see `MenuItem key`), or none (internal: a table's rows and media tiles). */
+export const entryForKey = (event: KeyboardEvent, entries: readonly MenuEntry[]) => {
   if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
   if (event.key.length === 1 || movingKeys.has(event.key)) return;
   return entries
@@ -229,6 +229,8 @@ export type TriggerProps = {
   floats?: boolean;
   /** A deed for a wide screen only: on the phone it is not there (the app keeps it elsewhere, such as in its foot). As `Button wideOnly`. */
   wideOnly?: boolean;
+  /** The counterpart of `wideOnly`: a menu for the phone only, such as the order of a list whose column heads sort it on a wide screen. */
+  phoneOnly?: boolean;
   /** A `ghost` or `text` button with words that starts a value: its words stand on the text edge. As `Button flush`. */
   flush?: boolean;
 } & (
@@ -944,16 +946,16 @@ const MenuRoot = (incoming: MenuRootProps) => {
       if (props.items.some((entry) => entry !== "separator" && !isSection(entry) && !!(entry.items || entry.panel)))
         console.warn("Menu keepFocus holds flat menus and choices only: a submenu or a panel takes the focus.");
     });
-  // A menu for a wide screen only (`wideOnly`) keeps its open state here: when the window turns there it closes the usual
+  // A menu for a wide screen or the phone only (`wideOnly`, `phoneOnly`) keeps its open state here: when the window turns there it closes the usual
   // way, instead of staying beside a button that has gone; in a head, the pane's watcher hands the focus on
   // (pane-head-scroll.ts).
   const [opened, setOpened] = createSignal(false);
-  createEffect(() => props.wideOnly && phone() && setOpened(false));
+  createEffect(() => ((props.wideOnly && phone()) || (props.phoneOnly && !phone())) && setOpened(false));
   const level = useMenuLevels(() => ({
     // keepFocus: beside its button also on the phone (a sheet traps the focus), and a press beside it reaches the page
     presentation: phone() && !props.keepFocus ? "sheet" : "popover",
     ...(props.keepFocus ? { modal: false } : {}),
-    ...(props.wideOnly ? { open: opened() } : {}),
+    ...(props.wideOnly || props.phoneOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
       setOpened(open);
       // a menu at a field's end (a search's filter) keeps that field open while it is: its sheet or popup takes the
@@ -1013,6 +1015,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-menu={iconOnly() || props.fab ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
         data-wide-only={props.wideOnly ? "" : undefined}
+        data-phone-only={props.phoneOnly ? "" : undefined}
         data-flush={props.flush ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
         // written by the server as well, so the fold's measuring before the first paint knows them (fold-measure.ts):

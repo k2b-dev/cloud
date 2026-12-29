@@ -334,8 +334,8 @@ export const loadAuthenticatedActor = (
  * all wait for the same. The token itself, with its audience, was verified when
  * the request was admitted, so `oauthAudience` cannot be passed along.
  */
-export const isRequestCredentialCurrent = async (
-  c: Context<AuthContext>,
+export const isRequestCredentialCurrent = async <E extends AuthContext>(
+  c: Context<E>,
   options: (Pick<RoleOptions, "oauthAudience"> & { db?: undefined }) | { db: SQL; oauthAudience?: undefined } = {},
 ): Promise<boolean> => {
   const actor = c.get("actor");
