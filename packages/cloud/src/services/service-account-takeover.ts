@@ -22,11 +22,14 @@ import { audit } from "./audit";
 import { logger } from "./logging";
 import { errorText, withoutDatabaseValues } from "./logging/database-error";
 import { toPgTextArray, toPgUuidArray } from "./postgres";
-import { endObject, isLockConflict, LOCK_WAIT_MS, objectLockKeySql, requireReadCommitted } from "./resource-end";
+import { isLockConflict, LOCK_WAIT_MS, objectLockKeySql, requireReadCommitted } from "./resource-end";
 
 /** What an application says about its accounts from before. Everything else comes from `serviceAccounts` at the type. */
 export type ServiceAccountsBefore = {
-  /** The `resourceType` with which the application created the accounts, also if it is still the name of the type. */
+  /**
+   * The `resourceType` with which the application created the accounts, also if it is still the name of the type. Never the
+   * name of another type: the lookup does not know the objects of that one, so their accounts would end.
+   */
   type: string;
   /**
    * The public id of each object today, or `null` for one that is gone: its accounts then end for good. Answer every id
@@ -192,16 +195,16 @@ const objectsToday = async (tx: TransactionSQL, source: Source, ids: string[]): 
       throw new Error(`${type}/${found} is no reference to an object`);
   }
   const present = [...new Set(ids.flatMap((id) => objects.get(id) ?? []))].sort();
+  // Only today's reference counts. The old one can belong to another object today, whose end says nothing about this one.
   // The end of an object holds the same lock, so it either is over and stands in the table, or it waits for this package.
   for (const id of present) await tx.unsafe(`SELECT pg_advisory_xact_lock_shared(${objectLockKeySql("$1::text", "$2::text")})`, [type, id]);
-  const ended = await tx<{ type: string; id: string }[]>`SELECT type, id FROM auth.ended_resources
-    WHERE (type = ${type} AND id = ANY(${toPgTextArray(present)}::text[])) OR (type = ${typeBefore} AND id = ANY(${toPgTextArray(ids)}::text[]))`;
-  const isEnded = new Set(ended.map((ref) => JSON.stringify([ref.type, ref.id])));
+  const ended = await tx<{ id: string }[]>`SELECT id FROM auth.ended_resources
+    WHERE type = ${type} AND id = ANY(${toPgTextArray(present)}::text[])`;
+  const isEnded = new Set(ended.map((object) => object.id));
   return new Map(
     ids.map((id) => {
       const today = objects.get(id) ?? null;
-      const gone = today === null || isEnded.has(JSON.stringify([type, today])) || isEnded.has(JSON.stringify([typeBefore, id]));
-      return [id, gone ? null : today];
+      return [id, today !== null && isEnded.has(today) ? null : today];
     }),
   );
 };
@@ -213,11 +216,16 @@ const objectsToday = async (tx: TransactionSQL, source: Source, ids: string[]): 
 const nameOf = (account: Taken, keeper?: KeyRow) =>
   (keeper ?? (account.keys.length === 1 && !account.hasClient ? account.keys[0] : undefined))?.name.trim() || NEUTRAL_NAME;
 
-const endAccounts = async (tx: TransactionSQL, source: Source, objectBefore: string, accounts: Taken[]): Promise<void> => {
+/**
+ * Ends exactly these accounts. Not with `resourceEnded()`, which ends whatever stands at a reference: another object can have
+ * the old reference today, with accounts, a Code and new accounts to come.
+ */
+const endAccounts = async (tx: TransactionSQL, source: Source, accounts: Taken[]): Promise<void> => {
   for (const account of accounts) {
-    // The name of a deleted account stays, so the title has to leave it before.
+    // The name of a deleted account stays, so the title has to leave it before. Disabled, because the database refuses a
+    // change of any other account at the reference of an object that has ended, and that can be another one of today.
     const name = nameOf(account);
-    await tx`UPDATE auth.service_accounts SET name = ${name} WHERE id = ${account.id}::uuid AND name <> ${name}`;
+    await tx`UPDATE auth.service_accounts SET name = ${name}, status = 'disabled' WHERE id = ${account.id}::uuid`;
     await audit.recordMany(
       [
         ...account.keys.filter((key) => key.live).map((key) => keyEnded(source, account, key, "The object no longer exists")),
@@ -234,7 +242,9 @@ const endAccounts = async (tx: TransactionSQL, source: Source, objectBefore: str
       tx,
     );
   }
-  await endObject(tx, { type: `${source.appId}.${source.before.type}`, id: objectBefore });
+  const ids = toPgUuidArray(accounts.map((account) => account.id));
+  // Their keys and their access go with them.
+  await tx`DELETE FROM auth.service_accounts WHERE id = ANY(${ids}::uuid[])`;
 };
 
 /**
@@ -379,7 +389,7 @@ const takeOverPackage = async (tx: TransactionSQL, source: Source): Promise<numb
   const objects = await objectsToday(tx, source, [...atObject.keys()]);
   for (const [objectBefore, atThisObject] of atObject) {
     const objectId = objects.get(objectBefore) ?? null;
-    if (objectId === null) await naming(failedAt(source, atThisObject[0]!), () => endAccounts(tx, source, objectBefore, atThisObject));
+    if (objectId === null) await naming(failedAt(source, atThisObject[0]!), () => endAccounts(tx, source, atThisObject));
     else for (const account of atThisObject) await naming(failedAt(source, account), () => takeOverAccount(tx, source, objectId, account));
   }
   return accounts.length;
@@ -414,6 +424,11 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
   const { appId } = connections();
   const declaration = capabilities.types?.[type]?.serviceAccounts;
   if (!declaration) throw new Error(`The type ${appId}.${type} declares no serviceAccounts`);
+  // The accounts from before at this name could belong to either type, and people have created others there since.
+  if (before.type !== type && Object.hasOwn(capabilities.types ?? {}, before.type))
+    throw new Error(
+      `The accounts of ${appId}.${type} cannot come from "${before.type}", because that is another type of ${appId} today. Check \`type\`: it is the resourceType with which ${appId} created the accounts of ${appId}.${type}`,
+    );
   if (!declaration.grants && Object.values(before.scopes ?? {}).some((level) => level !== declaration.levels[0]))
     throw new Error(
       `Without grants every scope of ${appId}.${type} has to give ${declaration.levels[0]}, the level that the type declares`,

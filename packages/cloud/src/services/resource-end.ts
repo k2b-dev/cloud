@@ -62,11 +62,7 @@ const lockObject = async (tx: SQL, { type, id }: CloudResourceRef): Promise<void
  * Do not call it when the application only goes offline. If the object can come back, call `resourceRestored()` then.
  */
 export const resourceEnded = async (tx: TransactionSQL, ref: CloudResourceRef): Promise<void> => {
-  await endObject(tx, ownObject(ref));
-};
-
-/** The whole end of an object. An account from before can stand at a type that no reference allows today. */
-export const endObject = async (tx: TransactionSQL, object: CloudResourceRef): Promise<void> => {
+  const object = ownObject(ref);
   await lockObject(tx, object);
   await tx`INSERT INTO auth.ended_resources (type, id) VALUES (${object.type}, ${object.id}) ON CONFLICT DO NOTHING`;
   const [settings] = await tx<{ lock_timeout: string }[]>`SELECT current_setting('lock_timeout') AS lock_timeout`;
@@ -83,8 +79,6 @@ export const endObject = async (tx: TransactionSQL, object: CloudResourceRef): P
       WHERE owned_by_type = ${object.type} AND owned_by_id = ${object.id} AND kind IS DISTINCT FROM 'code'`;
   });
   await tx`SELECT set_config('lock_timeout', ${settings!.lock_timeout}, true)`;
-  // Code belongs only to types that a reference allows.
-  if (!CloudResourceRefSchema.safeParse(object).success) return;
   // Core finds the Code of the object itself, so this report does not depend on what the application declares.
   const reportId = crypto.randomUUID();
   await tx`SELECT events.enqueue(${reportId}::uuid, ${connections().appId},

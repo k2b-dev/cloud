@@ -3,6 +3,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { ok } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -53,7 +54,10 @@ const fixture = new URL("./service-account-takeover.test-fixture.ts", import.met
 
 /** Only what stands in the database, for an account whose keys a test measures itself. */
 type StoredKey = Pick<KeyBefore, "scopes" | "used" | "expires" | "revoked">;
-type StoredAccount = Pick<AccountBefore, "grant" | "grantElsewhere" | "disabled" | "client"> & { keys: Record<string, StoredKey> };
+type StoredAccount = Pick<AccountBefore, "grant" | "grantElsewhere" | "disabled" | "client"> & {
+  id?: string;
+  keys: Record<string, StoredKey>;
+};
 type Opens = { here: PermissionLevel | "no sign-in"; elsewhere?: PermissionLevel };
 type KeyBefore = {
   scopes: (string | null)[];
@@ -239,8 +243,9 @@ suiteFor(
   const addAccount = async ([app, type, objectId]: readonly [string, string, string], account: StoredAccount): Promise<Made> => {
     const [row] = await sql<
       { id: string }[]
-    >`INSERT INTO auth.service_accounts (name, kind, status, app_id, resource_type, resource_id, created_by)
-      VALUES (${`${TITLE} API keys`}, 'resource_bound', ${account.disabled ? "disabled" : "active"}, ${app}, ${type}, ${objectId}, ${person}::uuid) RETURNING id`;
+    >`INSERT INTO auth.service_accounts (id, name, kind, status, app_id, resource_type, resource_id, created_by)
+      VALUES (${account.id ?? crypto.randomUUID()}::uuid, ${`${TITLE} API keys`}, 'resource_bound', ${account.disabled ? "disabled" : "active"},
+        ${app}, ${type}, ${objectId}, ${person}::uuid) RETURNING id`;
     const keys: Made["keys"] = {};
     for (const [name, key] of Object.entries(account.keys)) {
       const [prefix, secret] = [
@@ -926,9 +931,8 @@ suiteFor(
       expect(await entriesAbout(accountId)).toMatchObject([{ action: "service_account.delete", why: "The object no longer exists" }]);
       const [kept] = await sql<{ name: string }[]>`SELECT name FROM auth.deleted_service_accounts WHERE id = ${accountId}::uuid`;
       expect(kept?.name).not.toContain(TITLE);
-      // Nobody can add one again under the old name either.
-      const again = addAccount([LIBRARY, "bookcase", oldId], { keys: {} });
-      await expect(again).rejects.toThrow("The object of this account no longer exists");
+      // The old reference can belong to another object today, so nothing says that it has ended.
+      expect(await sql`SELECT 1 FROM auth.ended_resources WHERE id = ${oldId}`).toHaveLength(0);
     });
 
     test("also when only its end is known, or happens while the application starts", async () => {
@@ -959,6 +963,170 @@ suiteFor(
       }
       expect(await sql`SELECT 1 FROM auth.service_accounts WHERE owned_by_id IN (${ended}, ${ending})`).toHaveLength(0);
     });
+  });
+
+  describe("a reference from before that means something else today", () => {
+    const wait = (ids: string[]) =>
+      sql`UPDATE auth.service_accounts SET status = 'waiting', awaits_app = true WHERE id IN ${sql(ids)}`.execute();
+    /** An account with a key as people create it today. */
+    const createToday = async (resourceType: string, resourceId: string) => {
+      const user = (await loadCurrentUser({ userId: person }))!;
+      const created = await as(LIBRARY, () =>
+        serviceAccountCredentials.createServiceAccountWithKey({
+          owner: {
+            type: "resource",
+            appId: LIBRARY,
+            resourceType,
+            resourceId,
+            actor: user,
+            accessSubject: { type: "user", userId: person },
+            authorize: async () => ok(),
+          },
+          name: "Today",
+        }),
+      );
+      if (!created.ok) throw new Error(created.error.message);
+      return { id: created.data.credential.serviceAccountId, token: created.data.token };
+    };
+
+    test("the name of another type of today is refused before anything changes", async () => {
+      const crate = { title: "Crate", description: "A crate", serviceAccounts: { ...meters.types.sensor.serviceAccounts } };
+      const both = { types: { ...library.types, crate } };
+      const old = await addAccount([LIBRARY, "crate", "crate-1"], { keys: { Import: { scopes: ["write"] } } });
+      await wait([old.id]);
+      const today = await createToday("crate", "crate-1");
+      const everything = async () => {
+        const [entries] = await sql`SELECT count(*)::int AS audit FROM audit.events`;
+        return { ...entries, all: await snapshot() };
+      };
+      const before = await everything();
+      for (let start = 1; start <= 2; start++)
+        await expect(as(LIBRARY, () => takeOverServiceAccounts(both, "shelf", { ...shelvesBefore, type: "crate" }))).rejects.toThrow(
+          'The accounts of library.shelf cannot come from "crate", because that is another type of library today',
+        );
+      expect(await everything()).toEqual(before);
+      expect((await signIn(today.token))?.account.id).toBe(today.id);
+      expect((await createToday("crate", "crate-1")).id).not.toBe(today.id);
+
+      // Under its own name the type takes over what waits, and leaves alone what people created.
+      const same = { type: "crate", scopes: { write: "write" as const } };
+      await as(LIBRARY, () =>
+        takeOverServiceAccounts(both, "crate", { ...same, objects: async (_tx, ids) => ids.map((id) => ({ before: id, id })) }),
+      );
+      expect(await accountRow(old.id)).toMatchObject({ name: "Import", status: "active", owner: "library.crate/crate-1" });
+      expect((await signIn(today.token))?.account.id).toBe(today.id);
+    });
+
+    type Case = {
+      /** The number of each object before, and today. */
+      objects: Record<string, string | null>;
+      /** Objects of today that have ended without this takeover. */
+      ended?: string[];
+      after: Record<string, PermissionLevel | "no sign-in">;
+    };
+    const cases: Record<string, Case> = {
+      "a living object has the number of a deleted one": {
+        objects: { 1: "2", 2: null },
+        after: { 1: "write", 2: "no sign-in" },
+      },
+      "every object has the number of the next one": {
+        objects: { 1: "2", 2: "3", 3: "4" },
+        after: { 1: "write", 2: "write", 3: "write" },
+      },
+      "two objects swapped their numbers": { objects: { 1: "2", 2: "1" }, after: { 1: "write", 2: "write" } },
+      "the object that has the number today has ended": {
+        objects: { 1: "2", 2: "3" },
+        ended: ["2"],
+        after: { 1: "no sign-in", 2: "write" },
+      },
+      "both objects that had the number are gone": {
+        objects: { 1: "2", 2: null },
+        ended: ["2"],
+        after: { 1: "no sign-in", 2: "no sign-in" },
+      },
+    };
+    let round = 0;
+    for (const [name, { objects, ended = [], after }] of Object.entries(cases))
+      for (const order of ["in the order of the numbers", "in the opposite order"])
+        test(`the type keeps its name, and ${name}, ${order}`, async () => {
+          const own = ++round;
+          const at = (number: string) => `round${own}-${number}`;
+          const numbers = Object.keys(objects);
+          const inOrder = order === "in the order of the numbers" ? numbers : numbers.toReversed();
+          const start = crypto.randomUUID().slice(0, -1);
+          const made: Record<string, Made> = {};
+          for (const number of new Set(Object.values(objects)))
+            if (number !== null) await sql`INSERT INTO library_shelves (id, old_id) VALUES (${at(number)}, ${at(number)})`;
+          for (const number of numbers) {
+            // The accounts are read in the order of their ids.
+            const id = `${start}${inOrder.indexOf(number)}`;
+            made[number] = await addAccount([LIBRARY, "shelf", at(number)], { id, keys: { Import: { scopes: ["write"] } } });
+            const today = objects[number];
+            if (today) await addGrant(at(today), id, "admin");
+          }
+          await wait(Object.values(made).map((account) => account.id));
+          // Somebody already has another account at an object of today, and the application has one there.
+          const living = Object.values(objects).find((number) => number !== null && !ended.includes(number));
+          const beside: string[] = [];
+          if (living) {
+            const ref = { type: "library.shelf", id: at(living) };
+            const managed = await as(LIBRARY, () => ensureManagedServiceAccount({ owner: ref, for: ref, name: "Index" }));
+            if (!managed.ok) throw new Error(managed.error.message);
+            beside.push(managed.data.id, (await createToday("shelf", at(living))).id);
+          }
+          for (const number of ended) await sql`INSERT INTO auth.ended_resources (type, id) VALUES ('library.shelf', ${at(number)})`;
+          const endedBefore = await sql`SELECT type, id FROM auth.ended_resources ORDER BY type, id`;
+
+          const accountsOf = async () =>
+            (await sql<{ id: string }[]>`SELECT id FROM auth.service_accounts ORDER BY id`).map((account) => account.id);
+          const accountsBefore = await accountsOf();
+          const answers = new Map<string, string | null>();
+          const before: ServiceAccountsBefore = {
+            type: "shelf",
+            objects: async (_tx, ids) =>
+              ids.map((id) => {
+                // Shelves of other tests, which have the same id as before.
+                if (!id.startsWith(at(""))) return { before: id, id };
+                const today = objects[id.slice(at("").length)];
+                const answer = { before: id, id: today ? at(today) : null };
+                answers.set(id, answer.id);
+                return answer;
+              }),
+          };
+          const check = async () => {
+            for (const number of numbers) {
+              const opened = await levelAtShelf(made[number]!.keys.Import!.token, at(objects[number] ?? number));
+              expect([number, opened]).toEqual([number, after[number]!]);
+            }
+            // Whatever is gone was read here, and stood at an object that is gone.
+            const left = new Set(await accountsOf());
+            const gone = accountsBefore.filter((id) => !left.has(id));
+            const goneObjects = numbers.filter((number) => {
+              const today = answers.get(at(number));
+              return today === null || ended.some((other) => at(other) === today);
+            });
+            expect(gone).toEqual(goneObjects.map((number) => made[number]!.id).sort());
+            for (const id of beside) expect(left.has(id)).toBe(true);
+          };
+          await startLibrary(before);
+          expect([...answers.keys()].sort()).toEqual(numbers.map(at));
+          await check();
+          expect(await sql`SELECT type, id FROM auth.ended_resources ORDER BY type, id`).toEqual(endedBefore);
+          const first = await snapshot();
+          await startLibrary(before);
+          expect(await snapshot()).toEqual(first);
+          if (!living) return;
+
+          // A new account at an object of today still works. The end of this object then ends its own accounts only.
+          expect(await signIn((await createToday("shelf", at(living))).token)).not.toBeNull();
+          await as(LIBRARY, () => sql.begin((tx) => resourceEnded(tx, { type: "library.shelf", id: at(living) })));
+          await startLibrary(before);
+          for (const number of numbers) {
+            const today = objects[number];
+            const opened = await levelAtShelf(made[number]!.keys.Import!.token, at(today ?? number));
+            expect([number, opened]).toEqual([number, today === living ? "no sign-in" : after[number]!]);
+          }
+        }, 30_000);
   });
 
   test("a killed process leaves whole packages, and the next start goes on", async () => {

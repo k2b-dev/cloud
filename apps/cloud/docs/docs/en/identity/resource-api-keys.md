@@ -346,13 +346,18 @@ await app.start({
 
 | Field | Required | What it says |
 | --- | --- | --- |
-| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type |
+| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type end |
 | `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone. Return an entry for every ID |
 | `scopes` | Without `grants` | The level that a scope of your own gave |
 
-`grants` and `levels` come from the declaration. Answer `null` only if the object is
-gone for good, because its accounts then end like after `resourceEnded()`. A missing
-answer stops the takeover, so a mistake in your query ends nothing.
+`grants` and `levels` come from the declaration. Pass the definitions of all your types.
+The function throws before it changes anything if `type` names another one of them,
+because it cannot tell whose the accounts are.
+
+Answer `null` only if the object is gone for good. Its old accounts then end with their
+keys and their access, and nothing brings them back. A missing answer stops the takeover.
+The old ID of a deleted object can be the ID of another object today: the accounts,
+the Code and new keys of that object are not affected.
 
 Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
 `<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
@@ -394,7 +399,8 @@ later. Stop using `createResourceApiToken()` in the same release.
 If your application still creates a key the old way, for example in an older container that
 runs beside the new one, no key that is there gets more access. `getByResource()` and
 `getOrCreateResourceBound()` no longer find an account that was taken over. The new key gets
-an account of its own, and the next start takes it over.
+an account of its own, and the next start takes it over. It must have the old type and the
+old ID, because your query gets this ID.
 
 There is one exception. A container with a version of `@k2b/cloud` from before this function
 still finds the account if neither the type nor the ID has changed. If it raises the access
