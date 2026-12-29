@@ -57,12 +57,14 @@ type Options = {
   guest?: boolean;
   still?: boolean;
   contact?: { id: string; name: string };
+  /** The test moves the page's clock itself. */
+  clock?: boolean;
 };
 /** The field with this label, its hint and its error. */
 const fieldOf = (dialog: Locator, label: string) =>
   dialog.locator(".k2-field").filter({ has: dialog.page().locator(".k2-field-name").getByText(label, { exact: true }) });
 /** Chat with the "New chat" dialog open. */
-const open = async (view: View, { lang = "de", dark, guest, still, contact }: Options = {}) => {
+const open = async (view: View, { lang = "de", dark, guest, still, contact, clock }: Options = {}) => {
   const touch = view.width < 600;
   const scheme = dark ? "dark" : "light";
   const context = await browser.newContext({
@@ -72,7 +74,9 @@ const open = async (view: View, { lang = "de", dark, guest, still, contact }: Op
     colorScheme: scheme,
     reducedMotion: still ? "reduce" : "no-preference",
   });
-  await context.addInitScript(pinPageClock, harness.now().getTime() + 60_000);
+  // playwright clock: the time between two presses is what such a test is about
+  if (clock) await context.clock.install({ time: harness.now().getTime() + 60_000 });
+  else await context.addInitScript(pinPageClock, harness.now().getTime() + 60_000);
   await context.addCookies([{ url: harness.url, name: "theme", value: scheme }]);
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
@@ -678,7 +682,7 @@ for (const view of [desktop, phone]) {
         expect(await saidBy(status)).toBe(t.forbidden({ kind: "chat" }));
         expect((await dialogPlaces(dialog)).parts.slice(0, 2)).toEqual(before.parts.slice(0, 2));
         await shoot(page, `existing-refused-${count}-${view.width}`);
-        await dialog.getByRole("button", { name: t.openExisting }).click();
+        await dialog.getByRole("button", { name: t.openExisting }).press("Enter");
         await dialog.waitFor({ state: "hidden" });
         await page.waitForURL(new RegExp(`/app/chat/c/(${chats.join("|")})$`));
         expect(errors).toEqual([]);
@@ -722,6 +726,114 @@ for (const view of [desktop, phone]) {
         await close();
       }
     }, 60_000);
+
+  test(`${at}: a double press stays where it is, and a single press counts however soon`, async () => {
+    const person = directory[view === desktop ? 40 : 41]!;
+    const old = harness.addChat({ members: [person], count: 1, end: harness.now() });
+    const { page, dialog, people, name, startChat, cancel, t, errors, close } = await open(view, { clock: true });
+    try {
+      await pick(page, people, [person.name]);
+      await name.fill("Noch einer");
+      const back = dialog.getByRole("button", { name: t.back });
+      const openExisting = dialog.getByRole("button", { name: t.openExisting });
+      const list = dialog.locator("form").getByText(t.existingChat);
+      const centre = async (button: Locator) => {
+        const box = (await button.boundingBox())!;
+        return [box.x + box.width / 2, box.y + box.height / 2] as const;
+      };
+      /** A click of the mouse, or a tap on the phone. `count` as the browser gives it in a double click. */
+      const press = async ([x, y]: readonly [number, number], count = 1) => {
+        if (view === phone) return page.touchscreen.tap(x, y);
+        await page.mouse.move(x, y);
+        await page.mouse.down({ clickCount: count });
+        await page.mouse.up({ clickCount: count });
+      };
+      // from here on time passes only where the test says so
+      await page.clock.pauseAt(harness.now().getTime() + 3_600_000);
+      const stillThere = async () => {
+        expect(new URL(page.url()).pathname).toBe("/app/chat");
+        expect(await openExisting.isVisible()).toBe(true);
+      };
+      const at = await centre(startChat);
+      for (const gap of [100, 260]) {
+        // two and three quick presses
+        for (const presses of [2, 3]) {
+          await press(at);
+          await list.waitFor();
+          for (let each = 2; each <= presses; each++) {
+            await page.clock.fastForward(gap);
+            await press(at, each);
+            await stillThere();
+          }
+          await page.clock.fastForward(1_000);
+          await back.press("Enter");
+          expect(await name.inputValue()).toBe("Noch einer");
+          await page.clock.fastForward(1_000);
+        }
+      }
+      // a double press on "Back" leaves the form, although "Cancel" now stands where "Back" stood
+      await press(at);
+      await list.waitFor();
+      await page.clock.fastForward(1_000);
+      const backAt = await centre(back);
+      await press(backAt);
+      await cancel.waitFor();
+      await page.clock.fastForward(200);
+      await press(backAt, 2);
+      expect(await name.inputValue()).toBe("Noch einer");
+      expect(await held(people)).toEqual([person.name]);
+      expect(await dialog.getByRole("radio", { name: t.chatChoice, exact: true }).isChecked()).toBe(true);
+      // Enter and then a click are one press twice as well
+      await page.clock.fastForward(1_000);
+      await name.press("Enter");
+      await list.waitFor();
+      await press(at);
+      await stillThere();
+      // Enter held down on the button presses it once
+      await page.clock.fastForward(1_000);
+      await back.press("Enter");
+      await startChat.focus();
+      for (let each = 0; each < 5; each++) await page.keyboard.down("Enter");
+      await list.waitFor();
+      for (let each = 0; each < 5; each++) await page.keyboard.down("Enter");
+      await page.keyboard.up("Enter");
+      await stillThere();
+      // a pause, and the next press is a new one: "Cancel" closes as before
+      await page.clock.fastForward(1_000);
+      await back.press("Enter");
+      expect(await name.inputValue()).toBe("Noch einer");
+      await press(at);
+      await list.waitFor();
+      // a click without a pointer, as voice control and a screen reader send it, counts at once
+      await openExisting.dispatchEvent("click");
+      await page.clock.resume();
+      await page.waitForURL(`**/app/chat/c/${old}`);
+      await dialog.waitFor({ state: "hidden" });
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 90_000);
+
+  test(`${at}: a press of the pointer on "Open existing" counts after a moment`, async () => {
+    const person = directory[view === desktop ? 42 : 43]!;
+    const old = harness.addChat({ members: [person], count: 1, end: harness.now() });
+    const { page, dialog, people, startChat, t, errors, close } = await open(view, { clock: true });
+    try {
+      await pick(page, people, [person.name]);
+      await page.clock.pauseAt(harness.now().getTime() + 3_600_000);
+      await startChat.click();
+      await dialog.locator("form").getByText(t.existingChat).waitFor();
+      await page.clock.fastForward(600);
+      await dialog.getByRole("button", { name: t.openExisting }).click({ force: true });
+      await page.clock.resume();
+      await page.waitForURL(`**/app/chat/c/${old}`);
+      await dialog.waitFor({ state: "hidden" });
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
 
   test(`${at}: a second or a held Enter after an attempt without an answer sends nothing again`, async () => {
     const { page, dialog, start, name, retry, cancel, status, t, errors, close } = await open(view);
