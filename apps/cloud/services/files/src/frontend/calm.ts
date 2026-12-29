@@ -8,6 +8,8 @@ const KEPT_MS = 1_000;
 /** How long after a first press its place still belongs to it: a second one there is the rest of a double click. */
 const DOUBLE_CLICK_MS = 500;
 const DOUBLE_CLICK_PX = 8;
+/** The click of a finger comes after the finger is up. After this long there is none, as when it was held for a menu. */
+const CLICK_MS = 500;
 
 /** What a press can do something to: an entry by its ID, a link by its address, anything else by its element. */
 type Thing = { is: string | Element; box: { left: number; top: number; right: number; bottom: number } };
@@ -35,7 +37,8 @@ export type Calm = {
 /**
  * One rule for a mouse, a finger and a key, in the list and in the tiles: a press counts only for something that has
  * stood at this place, or had the focus, for `STOOD_MS`. Otherwise it does nothing, because the person aimed at what was
- * there before. What stayed where it was counts at once, whatever changed around it.
+ * there before. What stayed where it was counts at once, whatever changed around it. The click, the double click and the
+ * menu of a press count only for the same thing that lay under the pointer when it went down.
  */
 export const createCalm = (): Calm => {
   const [pressed, setPressed] = createSignal(false);
@@ -44,8 +47,8 @@ export const createCalm = (): Calm => {
   let aims = 0;
   /** What stood where, one layout after the other. */
   let layouts: { at: number; things: Thing[] }[] = [];
-  /** Whether the press that is going on counts. */
-  let counts = true;
+  /** What lay under the pointer when it last went down, and whether that press counts. Only the next one changes it. */
+  let press: { is: Thing["is"] | null; counts: boolean } = { is: null, counts: true };
   /** The first of the presses at one place, whether it counted or not. Those after it never make its time longer. */
   let first: { is: Thing["is"] | null; at: number; x: number; y: number } | undefined;
   let focus: { is: string | null; element: Element; since: number } | undefined;
@@ -96,9 +99,15 @@ export const createCalm = (): Calm => {
       event.preventDefault();
       event.stopImmediatePropagation();
     };
+    let release: ReturnType<typeof setTimeout> | undefined;
+    const letGo = (wait = 0) => {
+      clearTimeout(release);
+      release = setTimeout(() => setPressed(false), wait);
+    };
     const down = (event: PointerEvent) => {
       deeds++;
       given = undefined;
+      clearTimeout(release);
       setPressed(true);
       look();
       const is = thingOf(event.target);
@@ -106,21 +115,20 @@ export const createCalm = (): Calm => {
       const again = first && at - first.at < DOUBLE_CLICK_MS && Math.hypot(x - first.x, y - first.y) <= DOUBLE_CLICK_PX;
       // The second press of a double click does nothing more. Only the same button may be pressed again.
       const twice = again && !(is === first?.is && event.target instanceof Element && event.target.closest("button"));
-      counts = is === null || (!twice && stood(is, event));
+      press = { is, counts: is === null || (!twice && stood(is, event)) };
       if (!again) first = { is, at, x, y };
-      if (!counts) drop(event);
+      if (!press.counts) drop(event);
     };
-    // The click comes after the pointer is up: what it hits must still be there.
-    const up = () => void setTimeout(() => setPressed(false));
+    // Until the click has come the list stays as it is, so that the click still finds what was pressed.
+    const up = (event: PointerEvent) => letGo(event.pointerType === "mouse" ? 0 : CLICK_MS);
     const click = (event: MouseEvent) => {
-      // A key or a screen reader makes a click too, without a place on the screen.
-      if (event.type === "click" && event.detail === 0) return;
-      if (!counts) drop(event);
+      // A key or a screen reader makes a click or opens a menu too, without a press.
+      if (event.type === "click" ? event.detail === 0 : event.type === "contextmenu" && !pressed()) return;
+      if (event.type === "click") letGo();
+      if (!press.counts || thingOf(event.target) !== press.is) drop(event);
     };
     const key = (event: KeyboardEvent) => {
       deeds++;
-      counts = true;
-      first = undefined;
       const presses = ["Enter", " ", "F2", "ContextMenu", "F10"].includes(event.key);
       // Any other key may move the focus, and then the person has set it.
       if (!presses) given = undefined;
@@ -168,8 +176,9 @@ export const createCalm = (): Calm => {
       for (const name of names) window.addEventListener(name, listener, { capture: true, passive, signal: ends.signal });
     };
     on(["pointerdown"], down);
-    // A drag that leaves the window ends without a pointerup.
-    on(["pointerup", "pointercancel", "blur"], (event) => (event.type !== "blur" || event.target === window) && up());
+    on(["pointerup"], up);
+    // A finger that scrolls ends so, and a drag that leaves the window: no click comes.
+    on(["pointercancel", "blur"], (event) => (event.type !== "blur" || event.target === window) && letGo());
     on(["mousedown", "click", "auxclick", "dblclick", "contextmenu"], click);
     on(["keydown"], key);
     on(["input"], deed);
@@ -181,6 +190,7 @@ export const createCalm = (): Calm => {
     on(["focusout", "click", "keyup"], menu);
     onCleanup(() => {
       ends.abort();
+      clearTimeout(release);
       changes.disconnect();
       cancelAnimationFrame(frame);
     });
