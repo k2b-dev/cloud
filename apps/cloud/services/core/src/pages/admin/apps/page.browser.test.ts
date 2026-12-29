@@ -227,6 +227,20 @@ test("every hint has exactly one way out to its view", async () => {
   expect(await page.locator("main").getByRole("button", { name: "Erneut zustellen" }).count()).toBe(2);
 }, 20_000);
 
+test("the events of an app name a group only where it declares one", async () => {
+  for (const width of [1440, 390]) {
+    await open("?app=grids&view=events", width);
+    const groups = page.locator("main").getByText(/^Gruppe: /);
+    expect(await groups.allInnerTexts()).toEqual(["Gruppe: grids.document-collection", "Gruppe: grids.document-collection"]);
+    await groups.first().scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect({ width, problems: (await measureV2Layout(page, { root: "main.k2-ui", skip: ".k2b-field" })).problems }).toEqual({
+      width,
+      problems: [],
+    });
+  }
+}, 20_000);
+
 test("an old link lands with a note that says where the page is now", async () => {
   await open("?moved=gateway");
   expect(await notice("ist jetzt hier").innerText()).toContain("„Systembeobachtung › Gateway › Apps“ ist jetzt hier.");

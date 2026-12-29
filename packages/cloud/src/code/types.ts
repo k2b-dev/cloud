@@ -56,6 +56,8 @@ export type CodeSdkEvent = {
   version: number;
   subject: string;
   place: string | null;
+  /** Type of the group; absent when the app declares none, so its SDK and hash stay the same. */
+  group?: string;
   dataSchema: Record<string, unknown>;
   schemaHash: string;
 };

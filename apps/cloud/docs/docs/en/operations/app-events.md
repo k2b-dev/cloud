@@ -5,7 +5,7 @@ section: Operations
 order: 585
 description: Inspect event subscriptions and deliveries, diagnose blocked handlers, and redeliver retained work.
 tags: [events, operations, retries, retention]
-updated: 2026-12-08
+updated: 2026-12-29
 ---
 
 # Operate app events
@@ -45,6 +45,32 @@ access no longer permits delivery; redelivery never bypasses those checks.
 Workload pause or revision replacement cancels pending deliveries with
 `workload_changed`. Resuming starts a fresh subscription cutoff.
 
+### Events that name a group
+
+An application can say which larger thing an event belongs to, its
+[group](/en/docs/platform/app-events#say-what-belongs-together). Releases from
+before this field do not know it. Update Core first, as always. No event is lost
+if an application is ahead or behind:
+
+- **The application is newer than Core.** An older Core would drop the group. The
+  application therefore keeps its events with a group in its outbox and sends
+  them after Core is updated. The log says "App events wait to be published",
+  and `last_error` of the row in `events.outbox` names the reason. Later events
+  about the same subject wait too, so their order stays. Other events
+  leave at once.
+- **A subscriber is older than Core.** It refuses a field that it does not know
+  before its handler runs. Core then sends the event once more without the group,
+  in the same attempt.
+- **The application adds or removes a group while events wait.** Each event keeps
+  what it was published with. Core accepts it with or without a group, whatever
+  the declaration says by now. Core refuses only a group of another application, with
+  `reference_mismatch`, and `cld events status` lists that.
+
+While Core restarts in several copies, an old copy can still accept an event
+after the new one has prepared the database. That event arrives, but without its
+group. The same happens after you roll Core back, so stop the event producers
+first, as described above.
+
 ## Inspect readiness and failures
 
 Open **Administration → Apps** (`/admin/apps`), select an app and open **Events**
@@ -53,7 +79,8 @@ notification definitions; the app page itself shows the requested platform permi
 subscriptions; the detail view makes them visible rather than asking for a
 second approval. Subscriptions first observed in the last seven days are marked
 **New**. Blocked subscriptions show their reason and failed deliveries offer
-**Deliver again** after the underlying problem is fixed.
+**Deliver again** after the underlying problem is fixed. A sent event names its
+group in a line of its own if the application declares one.
 
 The same administrator read is available from the CLI:
 
@@ -91,7 +118,7 @@ cld events deliveries --app filesv2 --state failed --limit 50 --offset 0
 ```
 
 `ls` returns `{ events: [...] }`. Each event includes its full `type`, version,
-title, description, full subject Type ID, place Type ID or `null`, automation
+title, description, full subject Type ID, place Type ID or `null`, group Type ID or `null`, automation
 metadata, `dataSchema`, and subscribers, including their persisted state and
 `firstSeenAt`. Offline applications remain in this administrative catalog. `--app` selects the publisher.
 

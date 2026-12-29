@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createSync } from "@k2b/sync";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { migrate as migrateAppEvents } from "../../../../apps/cloud/services/core/src/migrate/core/app-events";
 import { migrate } from "../../../../apps/cloud/services/core/src/migrate/core/events";
 import {
   connectTestNats,
@@ -13,7 +14,7 @@ import {
 } from "../../../../scripts/fixtures/test-infra";
 import { appEventJsonbBytes } from "../_internal/app-event-schemas";
 import type { AppEventEnvelope } from "../contracts/app-events";
-import { defineCapabilities } from "../contracts/capabilities";
+import { type CapabilityDefinitions, defineCapabilities } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
 import { appEventFromOutbox, appEventOutbox, appEventTopicConfig } from "./app-event-delivery";
 import { appEvents, bindAppEvents, scopedAppEventId } from "./app-events";
@@ -105,6 +106,121 @@ suiteFor("database")("transactional app event publisher", () => {
       { id: b.id, app_id: "named-b" },
     ]);
     await db`DELETE FROM events.outbox WHERE app_id IN ('named-a', 'named-b')`;
+  });
+
+  const conversations = <const Declared extends { group?: "conversation" }>(declared: Declared) =>
+    defineCapabilities({
+      protocolVersion: 2,
+      types: {
+        message: { title: "Message", description: "A message." },
+        conversation: { title: "Conversation", description: "Messages that answer each other." },
+      },
+      events: {
+        received: {
+          version: 1,
+          title: "Message received",
+          description: "A message arrived.",
+          subject: "message",
+          ...declared,
+          schema: z.strictObject({ text: z.string().max(4000) }),
+        },
+      },
+    });
+
+  test("a missing or wrong group rolls the application's own change back", async () => {
+    const [grouped, plain] = [conversations({ group: "conversation" }), conversations({})];
+    bindAppEvents("group-a", grouped);
+    bindAppEvents("group-b", plain);
+    await db`CREATE TABLE group_messages(id TEXT PRIMARY KEY)`;
+    const receive = (definitions: CapabilityDefinitions, id: string, group: unknown) =>
+      db.begin(async (tx) => {
+        await tx`INSERT INTO group_messages(id) VALUES(${id})`;
+        // Untyped, as an application without type checks would call it.
+        await Reflect.apply(appEvents(definitions).publish, undefined, [
+          tx,
+          "received",
+          { subject: id, data: { text: "hello" }, ...(group === undefined ? {} : { group }) },
+        ]);
+      });
+    await receive(grouped, "with", "conversation-1");
+    await receive(plain, "without", undefined);
+    for (const [definitions, group, message] of [
+      [grouped, undefined, "Event received needs the ID of its group conversation"],
+      [grouped, "", "Event received was given a group that is not an ID of conversation"],
+      [grouped, { type: "other.conversation", id: "1" }, "Event received was given a group that is not an ID of conversation"],
+      [plain, "conversation-1", "Event received was given a group, but declares none"],
+    ] as const)
+      await expect(receive(definitions, "refused", group)).rejects.toThrow(message);
+    expect(Array.from(await db`SELECT id FROM group_messages ORDER BY id`)).toEqual([{ id: "with" }, { id: "without" }]);
+    const rows = await db<{ app_id: string; group: unknown }[]>`
+      SELECT app_id, payload->'group' AS "group" FROM events.outbox WHERE app_id IN ('group-a', 'group-b') ORDER BY app_id`;
+    expect(Array.from(rows)).toEqual([
+      { app_id: "group-a", group: { type: "group-a.conversation", id: "conversation-1" } },
+      { app_id: "group-b", group: null },
+    ]);
+    await db`DELETE FROM events.outbox WHERE app_id IN ('group-a', 'group-b')`;
+  });
+
+  test("an event of exactly 4,096 bytes with its group is stored, one byte more is refused", async () => {
+    const definitions = conversations({ group: "conversation" });
+    bindAppEvents("group-size", definitions);
+    const publish = (length: number) =>
+      db.begin((tx) =>
+        appEvents(definitions).publish(tx, "received", { subject: "m", group: "c".repeat(100), data: { text: "x".repeat(length) } }),
+      );
+    const free = 4096 - appEventJsonbBytes(z.json().parse(await publish(0)));
+    const exact = await publish(free);
+    const [row] = await db<
+      { bytes: number }[]
+    >`SELECT octet_length(payload::text) AS bytes FROM events.outbox WHERE id = ${exact.id}::uuid`;
+    expect(row?.bytes).toBe(4096);
+    await expect(publish(free + 1)).rejects.toThrow("4096");
+    expect(await db`SELECT FROM events.outbox WHERE app_id = 'group-size'`).toHaveLength(2);
+    await db`DELETE FROM events.outbox WHERE app_id = 'group-size'`;
+  });
+
+  test("an event with a group waits in the outbox until Core knows groups; one without passes", async () => {
+    const [grouped, plain] = [conversations({ group: "conversation" }), conversations({})];
+    bindAppEvents("group-new", grouped);
+    bindAppEvents("group-none", plain);
+    const waiting = await db.begin((tx) =>
+      appEvents(grouped).publish(tx, "received", { subject: "m", group: "c", data: { text: "waits" } }),
+    );
+    const passing = await db.begin((tx) => appEvents(plain).publish(tx, "received", { subject: "m", data: { text: "passes" } }));
+    const sent: Pick<AppEventEnvelope, "id" | "group">[] = [];
+    const outboxes = ["group-new", "group-none"].map((appId) =>
+      appEventOutbox(appId, async (row) => {
+        const { id, group } = appEventFromOutbox(row);
+        sent.push({ id, group });
+      }),
+    );
+    const reconcile = async () => {
+      for (const outbox of outboxes) await outbox.reconcile();
+    };
+    try {
+      // The newest release has the table without the column.
+      await migrateAppEvents(db);
+      await db`ALTER TABLE events.app_declarations DROP COLUMN event_group`;
+      await db`INSERT INTO events.app_declarations(app_id,type,version,subject,automation,title,description,data_schema,schema_hash)
+        VALUES('group-new','group-new.received',1,'message',true,'Message received','A message arrived.','{}','fixture')`;
+      await reconcile();
+      expect(sent).toEqual([{ id: passing.id, group: undefined }]);
+      const [held] = await db<{ attempts: number; last_error: string }[]>`
+        SELECT attempts, last_error FROM events.outbox WHERE id = ${waiting.id}::uuid`;
+      expect(held).toEqual({ attempts: 0, last_error: "The event has a group: it waits until Cloud Core is updated" });
+
+      await migrateAppEvents(db);
+      expect(Array.from(await db`SELECT app_id, event_group FROM events.app_declarations`)).toEqual([
+        { app_id: "group-new", event_group: null },
+      ]);
+      await db`UPDATE events.outbox SET next_attempt_at = '2000-01-01T00:00:00Z', claimed_until = NULL`;
+      await reconcile();
+      expect(sent.slice(1)).toEqual([{ id: waiting.id, group: { type: "group-new.conversation", id: "c" } }]);
+      expect(await db`SELECT FROM events.outbox`).toHaveLength(0);
+    } finally {
+      for (const outbox of outboxes) await outbox.stop();
+      await db`TRUNCATE events.outbox, events.app_declarations CASCADE`;
+    }
   });
 
   test("byte accounting agrees with PostgreSQL jsonb text, including exponent expansion", async () => {

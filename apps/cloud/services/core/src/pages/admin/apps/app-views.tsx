@@ -351,17 +351,20 @@ export function EventsView(props: Ctx & { app: AppPageData; redeliver: (id: stri
       </Section>
       <Section icon="send" title={d.sends} count={details().totals.sends} summary={d.sendsHint}>
         <For each={details().sends} fallback={<Empty quiet text={t.none} />}>
-          {(event) => (
-            <Row
-              lines={[event.title, `${event.type} v${event.version} · ${d.subscribers({ count: event.subscriberCount })}`]}
-              icon="send"
-              end={
-                <Show when={event.place}>
-                  <Chip>{d.resourceEvent}</Chip>
-                </Show>
-              }
-            />
-          )}
+          {(event) => {
+            const line = `${event.type} v${event.version} · ${d.subscribers({ count: event.subscriberCount })}`;
+            return (
+              <Row
+                lines={event.group ? [event.title, line, d.group({ type: event.group })] : [event.title, line]}
+                icon="send"
+                end={
+                  <Show when={event.place}>
+                    <Chip>{d.resourceEvent}</Chip>
+                  </Show>
+                }
+              />
+            );
+          }}
         </For>
       </Section>
       <Section icon="bell" title={t.notifications} count={details().totals.notifications} summary={d.notificationsHint}>
