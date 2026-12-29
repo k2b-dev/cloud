@@ -28,6 +28,7 @@ The API stores every account without a person under the technical name
 | `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and public grants |
 | `agent`, `standalone` | An agent; `standalone` for accounts created before agents existed | Explicit grants to the agent |
 | `code` | A service account, the account that Code runs as | Explicit grants to that account, and reading what is public |
+| `null` | An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Explicit grants to that account while the person manages the object, and reading what is public |
 
 Personal API keys use the `user_delegated` kind and resource API keys the
 `resource_bound` kind. Agents are created by an administrator; see

@@ -199,10 +199,11 @@ const ListApiKeysResponseSchema = z.object({
   items: z.array(ServiceAccountCredentialSchema),
 });
 
+const withoutScopes = ({ scopes: _, ...key }: NonNullable<OwnAccountWithKey["credential"]>): PersonServiceAccount["key"] => key;
 const personServiceAccount = ({ account, credential }: OwnAccountWithKey): PersonServiceAccount => ({
   ...account,
   access: "own",
-  key: credential && apiKeyAnswer(credential, "own"),
+  key: credential && withoutScopes(credential),
 });
 
 const AccountActivityQuerySchema = z.object({
@@ -829,7 +830,8 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Me"],
       summary: "List current user API keys",
-      description: "List active user-bound API keys owned by the authenticated account.",
+      description:
+        "List the active personal API keys of the authenticated person. The keys of service accounts with rights of their own are not part of this list.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(ListApiKeysResponseSchema, "API keys"),
@@ -849,7 +851,7 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Me"],
       summary: "Revoke current user API key",
-      description: "Revoke an API key owned by the authenticated account.",
+      description: "Revoke a personal API key of the authenticated person.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(MessageResponseSchema, "API key revoked"),
@@ -922,7 +924,7 @@ const app = new Hono<AuthContext>()
       tags: ["Me"],
       summary: "List current user service accounts",
       description:
-        "List the service accounts with rights of their own that belong to the authenticated person, each with its API key. Personal API keys are not part of this list.",
+        "List the service accounts with rights of their own that belong to the authenticated person, each with its API key, also when that key has expired. `key` is null when the key was revoked. Personal API keys are not part of this list.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(ListPersonServiceAccountsResponseSchema, "Service accounts"),

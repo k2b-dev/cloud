@@ -49,7 +49,9 @@ A person receives `kind: "user"`, `id`, and `name`, without
 and `serviceAccountKind: "user_delegated"`; it still acts with its person's
 grants. Use `isAgentServiceAccountKind` from `@k2b/cloud/contracts` to recognize
 `agent` and the older `standalone`. Resource-bound credentials report
-`resource_bound`. The response
+`resource_bound`. An
+[account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
+reports `null`. The response
 contains no token, credential metadata, roles, or group memberships, and
 grants no access. Models-only keys cannot use this endpoint.
 
@@ -75,6 +77,7 @@ invalid explicit bearer does not silently fall back to the cookie.
 | Session cookie | Browser | User |
 | App session cookie (preview) | The installed [Cloud app](#app-sessions-preview) | User |
 | Personal API key | CLI or personal automation | Service account with delegated user |
+| API key of an [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Program that may do less than its person | Service account of the kind `null`, without a delegated user |
 | Resource API key | Integration of one resource; the key can enter every application that is open to all signed-in people, and gets there only what is public or shared with its account | Resource-bound service account |
 | Standalone API key | Integration or agent with its own identity | Standalone service account |
 | OAuth authorization-code token | App acting for a user | User |
@@ -167,6 +170,7 @@ type AccessSubject =
 | --- | --- | --- |
 | Session or authorization-code token | User | User |
 | Personal API key | Service account with delegated user | User |
+| API key of an account of a person with rights of its own | Service account of the kind `null`, without a delegated user | Service account |
 | Resource API key or client credentials | Resource-bound service account | Service account |
 | Standalone API key or client credentials | Standalone service account (`standalone` or `agent`) | Service account |
 | Verified Code run invocation | Code service account (`code`), without a delegated user | The exact Code service account |
@@ -452,9 +456,11 @@ they must not persist or replay a browser cookie.
 
 ## Confirm new access in a browser
 
-New passkeys and personal API keys require a browser sign-in from the last ten
-minutes. Cloud checks the session again in the transaction that stores the key
-or passkey, so starting registration before the window ends is not enough.
+New passkeys, personal API keys, and
+[accounts of a person with rights of their own](/en/docs/identity/service-accounts#create-one)
+require a browser sign-in from the last ten minutes. Cloud checks the session again in
+the transaction that stores the key or passkey, so starting registration before the
+window ends is not enough.
 
 OAuth access tokens, personal API keys, background mandates, and Cloud app
 sessions cannot create these credentials. The account API answers `403` with
@@ -510,7 +516,7 @@ treat the request actor's roles as the upper bound and never add `admin` back.
 The Cloud app cannot create access that would keep working after the device
 is removed:
 
-- passkeys and personal API keys follow the
+- passkeys, personal API keys, and accounts of a person with rights of their own follow the
   [browser confirmation rule](#confirm-new-access-in-a-browser) above and return
   `403` with `BROWSER_SIGN_IN_REQUIRED`;
 - Core's account API answers `403` with

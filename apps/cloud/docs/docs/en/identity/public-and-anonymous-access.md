@@ -102,10 +102,10 @@ an anonymous request.
 | A person, also through a personal API key | The level of the grant, unless another grant gives more |
 | An account of the organization, such as an agent | The level of the grant, unless another grant gives more |
 | An API key at an object, also at an object of another application | The level of the grant, where the application accepts the key |
-| Code | `read`, also when the grant allows `write` or `admin` |
+| Code, and an account of a person with rights of its own | `read`, also when the grant allows `write` or `admin` |
 
 The scopes of a credential still limit the result. `getEffectivePermission()`,
-`getEffectivePermissions()` and permission contexts apply the limit for Code. A
+`getEffectivePermissions()` and permission contexts apply the limit to `read`. A
 query that reads the level from the access entry has to apply it with
 `buildAccessPrincipalPermission()`; see
 [Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql).

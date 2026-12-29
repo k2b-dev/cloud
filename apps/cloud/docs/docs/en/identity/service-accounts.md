@@ -300,14 +300,17 @@ in an application:
 
 Outside Core, both refuse an account of a person.
 
-When a person ends one of their keys, Cloud also disables its account, so that
-older history entries still show its name. `serviceAccounts.delete()` refuses such
-an account; it goes together with the person.
+When a person ends a personal API key, which acts with all their rights, Cloud also
+disables its account, so that older history entries still show its name.
+`serviceAccounts.delete()` refuses such an account; it goes together with the person.
+An account [with rights of its own](#an-account-of-a-person-with-rights-of-its-own)
+stays active when its key ends, and `serviceAccounts.delete()` deletes it.
 
 Nobody finds the keys of another person. The
 [directory search](/en/docs/identity/authorization#discover-principals-safely)
 leaves out every account that acts with all rights of a person, also after its
-key has ended. Only administrators can ask for them. A history still names the
+key has ended. Only administrators can ask for these accounts. An account with rights
+of its own is [found only by its owner](#who-finds-it). A history still names the
 key that acted.
 
 ### What a person and their keys share

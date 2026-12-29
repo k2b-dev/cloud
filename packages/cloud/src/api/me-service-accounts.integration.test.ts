@@ -42,15 +42,21 @@ const send = (method: string, path: string, token: string | null, body?: unknown
   });
 const create = (token: string | null, body: Record<string, unknown> = {}, language?: string) =>
   send("POST", PATH, token, { access: "own", name: "Backup", ...body }, language);
+/** The whole answer: a field that the contract does not name fails here, too. */
+const exactly = <T>(schema: { parse: (body: unknown) => T }, body: unknown): T => {
+  const answer = schema.parse(body);
+  expect(body).toEqual(answer);
+  return answer;
+};
 const created = async (token: string, body?: Record<string, unknown>) => {
   const answer = await create(token, body);
   expect(answer.status).toBe(201);
-  return CreatePersonServiceAccountResponseSchema.parse(await answer.json());
+  return exactly(CreatePersonServiceAccountResponseSchema, await answer.json());
 };
 const list = async (token: string) => {
   const answer = await send("GET", PATH, token);
   expect(answer.status).toBe(200);
-  return ListPersonServiceAccountsResponseSchema.parse(await answer.json()).items;
+  return exactly(ListPersonServiceAccountsResponseSchema, await answer.json()).items;
 };
 /** Everything that a creation writes for this person, and what the audit log claims about it. */
 const written = async (userId: string) => {
@@ -151,11 +157,27 @@ suiteFor(
   test("account and key come together, without any access, and the log says that the account has rights of its own", async () => {
     const anna = await person();
     const { account, token } = await created(anna.token, { name: "  Backup  ", expiresAt: "2999-01-01T00:00:00.000Z" });
-    expect(account).toMatchObject({
+    // The key has no scopes, and the answer does not claim any.
+    expect(account).toEqual({
+      id: expect.any(String),
       name: "Backup",
       access: "own",
       status: "active",
-      key: { serviceAccountId: account.id, name: "Backup", status: "active", expiresAt: "2999-01-01T00:00:00.000Z" },
+      createdAt: expect.any(String),
+      key: {
+        id: expect.any(String),
+        serviceAccountId: account.id,
+        name: "Backup",
+        kind: "api_token",
+        status: "active",
+        tokenPrefix: expect.any(String),
+        expiresAt: "2999-01-01T00:00:00.000Z",
+        lastUsedAt: null,
+        createdBy: anna.user.id,
+        createdAt: account.createdAt,
+        revokedAt: null,
+        revokedBy: null,
+      },
     });
     expect(await list(anna.token)).toEqual([account]);
     expect(JSON.stringify(await list(anna.token))).not.toContain(token);

@@ -501,7 +501,7 @@ export const isLegacyLimitedApiKey = ({ scopes }: { scopes: readonly string[] | 
 /**
  * A key as an API answers it. Installed versions of `cld` expect a list of scopes, so a key without scopes answers the
  * list that a key with the same rights had before: empty for the key of a person, otherwise all three levels. Only for
- * people to read; whoever decides about access uses the key itself.
+ * people to read; whoever decides about access uses the key itself. A new route leaves the scopes out instead.
  */
 export const apiKeyAnswer = <T extends { scopes: string[] | null }>(
   key: T,
@@ -528,8 +528,11 @@ export const PersonServiceAccountSchema = z.object({
   access: ServiceAccountAccessSchema,
   status: ServiceAccountStatusSchema,
   createdAt: z.string(),
-  /** The newest key that nobody has ended. It may have expired. `null`: nobody can sign in with this account. */
-  key: ServiceAccountCredentialSchema.nullable(),
+  /**
+   * The newest key that nobody has ended. It may have expired. `null`: nobody can sign in with this account. It names no
+   * scopes, because the key of such an account has none.
+   */
+  key: ServiceAccountCredentialSchema.omit({ scopes: true }).nullable(),
 });
 export type PersonServiceAccount = z.infer<typeof PersonServiceAccountSchema>;
 

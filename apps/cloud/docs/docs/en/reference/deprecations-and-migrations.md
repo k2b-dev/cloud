@@ -52,8 +52,12 @@ A person can create a service account with rights of its own over
   replacement. Send the person to the page **API keys** in their settings, or keep an
   account at an object of your application with
   [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application).
-- **Your application stores work for such an account.** An account with rights of its own
-  gets no mandate, and its API key has no scopes. Refuse to store the work and say why.
+- **Your application stores work for an account of a person with rights of its own.**
+  Cloud refuses a [mandate](/en/docs/identity/background-mandates) for such an account.
+  If the work needs one, do not store the work, and say why. You can store work that
+  your application checks and runs itself. Before it runs, check the permission again and
+  ask `serviceAccounts.isActive({ id })`. See
+  [Check it](/en/docs/identity/service-accounts#check-it).
 
 ## The end of an object is one call
 
