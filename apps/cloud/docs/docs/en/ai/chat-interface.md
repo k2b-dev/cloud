@@ -364,6 +364,11 @@ tile is one button; it opens the full map in a dialog, on phones on the whole
 screen with the list as a sheet. Back or **Close** returns to the tile. While
 the dialog is open, the URL names the map, so a reload opens it again.
 
+The code of the map loads with the first map in a chat. Until it is there, a map
+that the server drew keeps its tile, and a new map holds its place with a short
+line. When the code cannot load, the tile stays readable, and a message offers to
+reload the page.
+
 In the dialog, select a pin or a list row to show its information and a link
 into the device's navigation app. Arrow keys, Home, and End move through the
 list. The information keeps its place, including when an opening schedule or

@@ -9,6 +9,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { notebookWorkspaceMessages } from "../../[id]/messages";
 import { extractTags } from "../tag-extract";
+import { reportUnsent } from "../unsent-words";
 import { notebookTagNames } from "./tag-autocomplete";
 
 // Match the number of suggestions in the shared Combobox. Refine the query to reach any tag.
@@ -61,6 +62,7 @@ export const pickTag = (view: EditorView, anchor: HTMLElement, pos: number, name
       };
       const dispose = render(() => {
         const [value, setValue] = createSignal("");
+        reportUnsent(() => !!value().trim());
         const query = () => value().trim().replace(/^#/, "").toLowerCase();
         const choices = createMemo(() => {
           const q = query();

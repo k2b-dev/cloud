@@ -31,12 +31,19 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
   type Attached = { root: HTMLElement; area: HTMLElement; clicks: Clicks };
   const [attached, setAttached] = createSignal<Attached>();
   const find = (id: string) => attached()?.clicks.find(id);
+  /** Follows what is dragged in from outside of the calendar. */
+  let outside: Press | undefined;
+  /** Ends every press that is still down, wherever it began, with what it carries. */
+  const endPress = () => {
+    attached()?.clicks.press.cancel();
+    outside?.cancel();
+  };
   const saving: Saving = createSaving(calendar, save, find);
   const creating = createCreating(calendar, {
     marks,
     saving: () => saving,
     focusDay: () => attached()?.clicks.nearest(undefined, undefined),
-    endPress: () => attached()?.clicks.press.cancel(),
+    endPress,
   });
   let carry: Carry | undefined;
 
@@ -66,10 +73,7 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
       find,
       freeAt,
       mayCreate: creating.allowed,
-      stop: () => {
-        clicks.press.cancel();
-        outside?.cancel();
-      },
+      stop: endPress,
       drawn(times) {
         // The times stay marked, and the window opens once the browser is done with letting go: it would close one that
         // opens before that.
@@ -82,7 +86,6 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
       },
     });
     let cancelOpen = () => {};
-    let outside: Press | undefined;
     createPlus(root, area, calendar, creating);
     // The browser may tell nobody that a finger let go of something that the page has hidden.
     createEffect(on(calendar.appeared, () => clicks.press.cancel(), { defer: true }));

@@ -7,6 +7,7 @@ import { notebookWorkspaceMessages } from "../../messages";
 import { patchHeadInPage } from "../head/patch-head";
 import { dropEarlyTyping, earlyChangeWaits, earlyInputScript, holdEarlyPresses, keepEarlyPlace, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
+import { returnToEntryPlace } from "./entry-position";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
 type Props = {
@@ -41,7 +42,10 @@ export default function NotePreview(props: Props) {
   onMount(() => {
     startEarlyInput(NOTE_PREVIEW_ID);
     const { noteId } = props;
-    if (view) keepEarlyPlace(view);
+    if (view) {
+      keepEarlyPlace(view);
+      returnToEntryPlace(view, noteId);
+    }
     onCleanup(() => dropEarlyTyping(noteId));
     holdEarlyPresses(noteId);
     protectUnsavedInput({

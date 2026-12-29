@@ -58,6 +58,11 @@ export async function startMapBrowserFixture() {
   if (!iconFont) throw new Error("Tabler preset has no font asset");
   const icons = iconSource.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/public/tabler-icons.woff2");
   const assets = new Map(await Promise.all(build.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
+  // The chunk that brings the map's code, which a test can hold back or cut off.
+  const mapCode = (await Promise.all(build.outputs.map(async (asset) => ({ name: basename(asset.path), code: await asset.text() })))).find(
+    ({ name, code }) => name !== "harness.js" && code.includes("ai-map__receipt"),
+  )?.name;
+  if (!mapCode) throw new Error("The map's code has no chunk of its own");
   const states = new Map<string, AiMapStored>();
   const followups = new Map<string, AiMapToolResult[]>();
   registerSsrTestPlugin({ dev: true, rootDir: fixtureDir });
@@ -301,7 +306,7 @@ export async function startMapBrowserFixture() {
       const theme = url.searchParams.get("theme") ?? "light";
       const lang = url.searchParams.get("lang") ?? "de";
       return new Response(
-        `<!doctype html><html lang="${lang}" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"><link rel="stylesheet" href="/styles.css"><style>body{margin:0;background:var(--k2b-surface-canvas);color:var(--k2b-text)}.map-fixture{width:796px;max-width:calc(100% - 32px);margin:0 auto}.fixture-question{height:36px;margin:0 0 14px;padding-top:12px}.ai-turn{margin-bottom:24px}.map-fixture[data-panel=true]{width:352px;margin-left:auto;margin-right:16px}@media(max-width:599px){.map-fixture{width:358px}.fixture-question{font-size:14px}}</style></head><body class="k2b-ui"><main class="map-fixture" data-panel="${url.searchParams.get("panel") ?? "false"}"><p class="fixture-question">Zeig mir ${map.kind === "places" ? "Museen in Ulm." : "eine Tour auf der Schwäbischen Alb."}</p><div id="fixture-mount">${renderMapFixture(map, followups.get(name) ?? [], lang)}</div></main><script id="snapshot" type="application/json">${JSON.stringify({ map, followups: followups.get(name) ?? [] }).replaceAll("<", "\\u003c")}</script>${url.searchParams.has("ssr") ? "" : '<script type="module" src="/harness.js"></script>'}</body></html>`,
+        `<!doctype html><html lang="${lang}" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"><link rel="stylesheet" href="/styles.css"><style>body{margin:0;background:var(--k2b-surface-canvas);color:var(--k2b-text)}.map-fixture{width:796px;max-width:calc(100% - 32px);margin:0 auto}.fixture-question{height:36px;margin:0 0 14px;padding-top:12px}.ai-turn{margin-bottom:24px}.map-fixture[data-panel=true]{width:352px;margin-left:auto;margin-right:16px}@media(max-width:599px){.map-fixture{width:358px}.fixture-question{font-size:14px}}</style></head><body class="k2b-ui"><main class="map-fixture" data-panel="${url.searchParams.get("panel") ?? "false"}"><p class="fixture-question">Zeig mir ${map.kind === "places" ? "Museen in Ulm." : "eine Tour auf der Schwäbischen Alb."}</p><div id="fixture-mount">${url.searchParams.has("client") ? "" : renderMapFixture(map, followups.get(name) ?? [], lang)}</div></main><script id="snapshot" type="application/json">${JSON.stringify({ map, followups: followups.get(name) ?? [] }).replaceAll("<", "\\u003c")}</script>${url.searchParams.has("ssr") ? "" : '<script type="module" src="/harness.js"></script>'}</body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -310,7 +315,7 @@ export async function startMapBrowserFixture() {
     server.stop(true);
     await rm(fixtureDir, { recursive: true, force: true });
   };
-  return { server, stop, calls, commands, placeSearches, states, geo, get };
+  return { server, stop, calls, commands, placeSearches, states, geo, get, mapCode };
 }
 if (import.meta.main) {
   const fixture = await startMapBrowserFixture();

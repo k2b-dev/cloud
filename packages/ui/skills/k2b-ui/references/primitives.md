@@ -1599,6 +1599,8 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   is about, such as a row's title: its name is its own words, then those;
   `Row` does this for its `action`), `evenDigits` (words with
   a day or number that changes while the button shows keep their width),
+  `reserve` (the other words the button can show, such as "Try again" on
+  a dialog's "Start chat": it is as wide as the longest from the start),
   `flush` (a `ghost` or `text` button
   with words that starts a value: its words stand on the text edge; also on `Menu`
   and on the button of a `Popover`. A choice menu keeps room for its
@@ -1658,8 +1660,10 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `Field.Swap` (`shown`, `versions`) holds the fields that depend on a `Choice` in one place of one height: the
   dialog keeps its size when the choice changes. The hidden versions keep their text and are out of the form: a
   required field in one holds nothing up, and its value is not sent. Never put it in a `Field.Row` with `end`: put it
-  below that row, or the button in a row of its own. A `List` and the `Bar`
+  below that row, or the button in a row of its own. The words of a `List` and of the `Bar`
   below it also stand on its edge, such as the shifts to choose from.
+  `scroll` names a version whose length is not known before, such as
+  a `List` of what was found: it scrolls in the room of the others.
   `Field.Beside`
   holds the fields of a short form, such as a dialog's: their labels stand
   in one column of 132 px beside the controls, which start on one edge,
@@ -2619,7 +2623,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   dialog moves up, then the content scrolls as little as shows the field.
   A sheet keeps its box (growing would move the field under the finger):
   two lines have their place, and only for a third the content gives the
-  room and scrolls. There is no other
+  room and scrolls. Content that loads gives the dialog the height of that
+  content once, as far as the window allows, whether the status changed before
+  it or with it; the next status holds the field again. What the person
+  changes themselves (typing, a paste, a part that a press opens), a hint or
+  an error under a field, and a height that changes where nothing came (a
+  turned phone, a late font) do not count as loaded. There is no other
   place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
