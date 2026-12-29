@@ -89,12 +89,11 @@ const caretBottom = () => {
   if (!(field instanceof HTMLTextAreaElement)) {
     // a rich text editor; a card or a list that has the focus has no caret
     const selection = window.getSelection();
-    if (!selection?.rangeCount || !field?.contains(selection.focusNode)) return undefined;
-    return selection.getRangeAt(0).getClientRects()[0]?.bottom;
+    return selection?.rangeCount && field?.contains(selection.focusNode) ? selection.getRangeAt(0).getClientRects()[0]?.bottom : undefined;
   }
   const copy = field.cloneNode() as HTMLTextAreaElement;
   copy.value = field.value.slice(0, field.selectionEnd);
-  copy.style.cssText = `position: absolute; visibility: hidden; width: ${field.offsetWidth}px; height: 0; min-height: 0`;
+  copy.style.cssText = `position:absolute;width:${field.offsetWidth}px;height:0;min-height:0`;
   field.after(copy);
   const height = copy.scrollHeight;
   copy.remove();
@@ -195,7 +194,8 @@ const DialogRoot = (incoming: DialogProps) => {
   };
   // The rule: the stylesheet gives the dialog the height of its content and its foot. The one exception is a status that
   // changes while a person is in a field: the field is measured right before and right after, and keeps its place. With
-  // no field in use, and with content of another size, the dialog stands as one that opens like that.
+  // no field in use, and with content of another size, the dialog stands as one that opens like that. Only a sheet gets
+  // no higher for a status: its top and its content would jump up, so the content gives the room.
   //
   // "Right before" needs no memory: the foot's slot has the height of its bar written on it, so new words change nothing
   // around them until `settle` has measured. While a field is held, the content has its room (`max-height`) and a sheet,
@@ -205,9 +205,12 @@ const DialogRoot = (incoming: DialogProps) => {
   const keepBox = (slot: HTMLDivElement) => {
     foot = slot;
     unkeep?.();
+    const content = body;
+    if (!content) return;
     const line = slot.firstElementChild instanceof HTMLElement ? slot.firstElementChild : slot;
     const px = (value: string) => Number.parseFloat(value) || 0;
-    const isSheet = (dialog: HTMLElement) => dialog.getAttribute("data-presentation") === "sheet";
+    const view = () => window.innerHeight;
+    const barHeight = () => px(getComputedStyle(line).height);
     // the dialog itself: read when it is measured, as this ref runs before the foot stands in it
     const dialogOf = () => (props.stage || !line.offsetHeight ? null : slot.parentElement);
     // The top a dialog keeps once a person works in it; unset while nobody has pressed or typed in it. From the first
@@ -215,101 +218,98 @@ const DialogRoot = (incoming: DialogProps) => {
     // is and the dialog grows down, as far as its air under it allows, and only then up. Content that comes before that
     // (it loads) still centres it.
     let anchor: number | undefined;
-    const topOf = (dialog: HTMLElement) =>
-      dialog.style.marginTop ? px(dialog.style.marginTop) : (window.innerHeight - dialog.offsetHeight) / 2;
+    const topOf = (dialog: HTMLElement) => px(dialog.style.marginTop) || (view() - dialog.offsetHeight) / 2;
     const stand = (dialog: HTMLElement, top: number, height: number) => {
-      dialog.style.marginTop = `${Math.max(32, Math.min(top, window.innerHeight - 32 - height))}px`;
-      dialog.style.marginBottom = "auto";
+      dialog.style.margin = `${Math.max(32, Math.min(top, view() - 32 - height))}px auto auto`;
     };
     const engage = (event: Event) => {
       const dialog = dialogOf();
-      if (anchor !== undefined || !dialog || isSheet(dialog)) return;
+      if (anchor !== undefined || !dialog || phone()) return;
       if (!(event.target instanceof Node) || !dialog.contains(event.target)) return;
       anchor = topOf(dialog);
       stand(dialog, anchor, dialog.offsetHeight);
     };
+    const focusIn = () => {
+      const focused = document.activeElement;
+      return focused instanceof HTMLElement && focused !== content && content.contains(focused) ? focused : undefined;
+    };
     // the height the content needs (with the head's, which may grow too), the height of the sheet's buttons, which stand
     // under the status there, and the height of the field a person types in
-    const look = (content: HTMLElement) => {
-      const focused = document.activeElement;
-      const field = focused instanceof HTMLElement && content.contains(focused) && typed(focused) ? focused : undefined;
-      const dialog = dialogOf();
-      const buttons = dialog && isSheet(dialog) ? (line.querySelector<HTMLElement>(":scope > .k2-bar-end")?.offsetHeight ?? 0) : 0;
-      return { content: content.offsetTop + needs(content), buttons, field, typed: field?.offsetHeight ?? 0 };
+    const look = () => {
+      const focused = focusIn();
+      const field = focused && typed(focused) ? focused : undefined;
+      const buttons = phone() ? (line.querySelector<HTMLElement>(":scope > .k2-bar-end")?.offsetHeight ?? 0) : 0;
+      return { content: content.offsetTop + needs(), buttons, field, typed: field?.offsetHeight ?? 0 };
     };
     let seen: ReturnType<typeof look> | undefined;
     // The height of the foot the dialog was laid out with. And the empty room under the content, for a field held where the
     // content has nothing more to scroll: it goes as the person scrolls up.
     let rest = 0;
     let under = 0;
-    const setUnder = (content: HTMLElement, room: number) => {
-      const own = px(getComputedStyle(content).paddingBottom) - under;
+    const pad = () => px(getComputedStyle(content).paddingBottom) - under;
+    const setUnder = (room: number) => {
+      const own = pad();
       under = room > 0.5 ? room : 0;
       content.style.paddingBottom = under ? `${own + under}px` : "";
     };
-    const needs = (content: HTMLElement) => content.scrollHeight - under;
+    const needs = () => content.scrollHeight - under;
     // Where content that changed its size left the scroll, until it is scrolled. WebKit makes up for a part that grew above
     // the field only at a later layout, which is the one of the next words in the foot: it would move the field with them.
-    let grew: { from: number; by: number } | undefined;
+    let left = 0;
+    let grew = 0;
     const scrolled = () => {
-      grew = undefined;
-      if (body && under) setUnder(body, Math.min(under, body.scrollTop + body.clientHeight - needs(body)));
+      grew = 0;
+      if (under) setUnder(Math.min(under, content.scrollTop + content.clientHeight - needs()));
     };
     // how much the content's height changed, and whether more changed than what a person typed into the field in use
-    const change = (body: HTMLElement) => {
+    const change = () => {
       if (!seen) return { by: 0, other: true };
-      const now = look(body);
+      const now = look();
       const by = now.content - seen.content;
       const own = now.field === seen.field ? now.typed - seen.typed : 0;
-      const content = Math.abs(by) >= 1 && (by * own <= 0 || Math.abs(by) > Math.abs(own) + 1);
-      return { by, other: content || now.buttons !== seen.buttons };
+      const more = Math.abs(by) >= 1 && (by * own <= 0 || Math.abs(by) > Math.abs(own) + 1);
+      return { by, other: more || now.buttons !== seen.buttons };
     };
     // a field takes the focus: from here on its own height is what a person's typing changes
     const focus = () => {
-      if (seen && body) seen = { ...look(body), content: seen.content };
+      if (seen) seen = { ...look(), content: seen.content };
     };
-    const limited = (dialog: HTMLElement) => !!(body?.style.maxHeight || dialog.style.minHeight);
-    const footGrown = () => (slot.style.height ? px(getComputedStyle(line).height) - px(slot.style.height) : 0);
-    const free = (dialog: HTMLElement, content: HTMLElement) => {
-      setUnder(content, 0);
-      content.style.maxHeight = "";
-      dialog.style.minHeight = "";
-      dialog.style.marginTop = "";
-      dialog.style.marginBottom = "";
+    const limited = (dialog: HTMLElement) => content.style.maxHeight || dialog.style.minHeight;
+    const footChanges = () => slot.style.height && Math.abs(barHeight() - px(slot.style.height)) >= 0.5;
+    const free = (dialog: HTMLElement) => {
+      setUnder(0);
+      content.style.maxHeight = dialog.style.minHeight = dialog.style.margin = "";
     };
-    // how far a part of the content reaches below what shows of it
-    const below = (content: HTMLElement, part: HTMLElement) =>
-      part.getBoundingClientRect().bottom - content.getBoundingClientRect().top - content.clientHeight;
-    // The part of a field that has to be in sight: all of it, or the line with the caret where it is taller than the room.
+    // How far the part of a field that has to be in sight reaches below what shows of the content, and above it: the whole
+    // field, or the line with the caret where the field is taller than the room.
     const lineHeight = 20;
-    const wanted = (content: HTMLElement, field: HTMLElement) => {
+    const hidden = (field: HTMLElement, whole = field.offsetHeight <= content.clientHeight) => {
       const { top, bottom } = field.getBoundingClientRect();
-      if (field.offsetHeight <= content.clientHeight) return { top, bottom };
-      const caret = caretBottom() ?? bottom;
-      return { top: caret - lineHeight, bottom: caret };
+      const start = content.getBoundingClientRect().top;
+      const end = whole ? bottom : (caretBottom() ?? bottom);
+      return [end - start - content.clientHeight, start - (whole ? top : end - lineHeight)] as const;
     };
     // The field in use keeps its place while the foot changes: the dialog keeps its top and grows down as far as its air
     // allows, a sheet keeps its box, and the content gives the rest and scrolls. The dialog moves up only where the field
     // would not stay whole in sight, a sheet only where the field alone does not fit.
-    const hold = (dialog: HTMLElement, content: HTMLElement, field: HTMLElement | undefined, bar: number, typedBy: number) => {
-      const sheet = isSheet(dialog);
+    const hold = (dialog: HTMLElement, field: HTMLElement | undefined, bar: number, typedBy: number) => {
+      const sheet = phone();
       const own = dialog.offsetHeight - slot.offsetHeight - (slot.offsetTop - content.offsetTop);
       const top = topOf(dialog);
-      const needed = needs(content);
+      const needed = needs();
       // lines typed since the status went take the room it left on the sheet first
       if (rest > bar && typedBy > 0) rest = Math.max(bar, rest - typedBy);
-      const height = Math.min(window.innerHeight - 48, own + rest + needed);
-      let room = (sheet ? height : window.innerHeight - 32 - top) - own - bar;
+      const height = Math.min(view() - 48, own + rest + needed);
+      let room = (sheet ? height : view() - 32 - top) - own - bar;
       if (field) {
-        const style = getComputedStyle(content);
-        const pad = px(style.paddingBottom) - under;
-        const end = below(content, field) + content.clientHeight + pad;
-        const least = sheet ? Math.min(end, field.offsetHeight + px(style.paddingTop) + pad) : end;
-        room = Math.max(room, Math.min(least, needed, window.innerHeight - (sheet ? 48 : 64) - own - bar));
+        const end = hidden(field, true)[0] + content.clientHeight + pad();
+        const least = sheet ? Math.min(end, field.offsetHeight + px(getComputedStyle(content).paddingTop) + pad()) : end;
+        room = Math.max(room, Math.min(least, needed, view() - (sheet ? 48 : 64) - own - bar));
       }
       room = Math.max(0, room);
       const shown = Math.min(room, needed);
-      setUnder(content, Math.min(field ? Number.POSITIVE_INFINITY : typedBy < 0 ? 0 : under, content.scrollTop + shown - needed));
+      const missing = content.scrollTop + shown - needed;
+      setUnder(field ? missing : Math.min(typedBy < 0 ? 0 : under, missing));
       content.style.maxHeight = under || room < needed ? `${shown}px` : "";
       const total = own + bar + shown;
       if (sheet) {
@@ -323,49 +323,47 @@ const DialogRoot = (incoming: DialogProps) => {
     };
     const settle = () => {
       const dialog = dialogOf();
-      if (!dialog || !body) return;
-      const content = body;
-      const bar = px(getComputedStyle(line).height);
-      const footChanged = Math.abs(footGrown()) >= 0.5;
-      const { by, other } = change(content);
-      if (other) grew = { from: content.scrollTop, by };
-      else if (footChanged && grew?.by && content.scrollTop === grew.from + grew.by) content.scrollTop = grew.from;
+      if (!dialog) return;
+      const bar = barHeight();
+      const footChanged = footChanges();
+      const { by, other } = change();
+      if (other) {
+        left = content.scrollTop;
+        grew = by;
+      } else if (footChanged && grew && content.scrollTop === left + grew) content.scrollTop = left;
       if (other || footChanged || (by && limited(dialog))) {
-        const field = fieldIn(content);
-        const hidden = field ? below(content, field) : 0;
+        const field = fieldIn();
+        const before = field ? hidden(field, true)[0] : 0;
         // a field the person has scrolled out of sight is not in use
-        const shown = field && hidden < field.offsetHeight && hidden + content.clientHeight > 0;
+        const shown = field && before < field.offsetHeight && before + content.clientHeight > 0;
         const inUse = shown && (footChanged || !other) ? field : undefined;
-        if (other || (footChanged && !inUse)) {
-          free(dialog, content);
+        // a sheet gets no higher for a status, also with no field in use: what a person presses in it would move
+        if (other || (footChanged && !inUse && !(phone() && bar > rest))) {
+          free(dialog);
           rest = bar;
-        } else hold(dialog, content, footChanged ? inUse : undefined, bar, by);
+        } else hold(dialog, footChanged ? inUse : undefined, bar, by);
         slot.style.height = `${bar}px`;
         if (inUse) {
           // the content scrolls as little as shows the field over the foot, if its caret was in sight
-          const { bottom } = wanted(content, inUse);
-          const tail = inUse.getBoundingClientRect().bottom - bottom;
-          const covered = below(content, inUse) - tail;
-          if (covered > 0.5 && (inUse.offsetHeight <= content.clientHeight || hidden - tail < lineHeight)) content.scrollTop += covered;
+          const [covered] = hidden(inUse);
+          const tail = hidden(inUse, true)[0] - covered;
+          if (covered > 0.5 && (inUse.offsetHeight <= content.clientHeight || before - tail < lineHeight)) content.scrollTop += covered;
         }
       }
       if (anchor !== undefined && !limited(dialog)) stand(dialog, anchor, dialog.offsetHeight);
-      seen = look(content);
+      seen = look();
       measure(content);
     };
     // the content scrolls as little as shows what has to be in sight of the field
-    const reveal = (content: HTMLElement, field: HTMLElement) => {
-      const shown = content.getBoundingClientRect().top;
-      const { top, bottom } = wanted(content, field);
-      const end = bottom - shown - content.clientHeight;
-      if (end > 0) content.scrollTop += end;
-      else if (top < shown) content.scrollTop -= shown - top;
+    const reveal = (field: HTMLElement) => {
+      const [below, above] = hidden(field);
+      if (below > 0) content.scrollTop += below;
+      else if (above > 0) content.scrollTop -= above;
     };
-    const fieldIn = (content: HTMLElement) => {
-      const focused = document.activeElement;
-      if (!(focused instanceof HTMLElement) || focused === content || !content.contains(focused)) return undefined;
-      // an error under the field in use is read with it, also when it comes together with words in the foot
-      return focused.closest<HTMLElement>(".k2-field:has(> .k2-field-message[data-error])") ?? focused;
+    // an error under the field in use is read with it, also when it comes together with words in the foot
+    const fieldIn = () => {
+      const focused = focusIn();
+      return focused?.closest<HTMLElement>(".k2-field:has(> .k2-field-message[data-error])") ?? focused;
     };
     // New words are met before the page is laid out and drawn again (a mutation's microtask comes first). Any other
     // change of a size, such as a font or a picture that arrives, is met by the size observer; where it changes the
@@ -383,15 +381,15 @@ const DialogRoot = (incoming: DialogProps) => {
           seen = undefined;
         }
         settle();
-        const field = anew && body && dialogOf() ? fieldIn(body) : undefined;
+        const field = anew && dialogOf() ? fieldIn() : undefined;
         anew = false;
-        if (field && body) reveal(body, field);
+        if (field) reveal(field);
       });
     };
     resized = () => {
       const dialog = dialogOf();
-      if (!dialog || !body) return;
-      if (seen && (Math.abs(footGrown()) >= 0.5 || (limited(dialog) && change(body).by))) later();
+      if (!dialog) return;
+      if (seen && (footChanges() || (limited(dialog) && change().by))) later();
       else settle();
     };
     const turned = () => {
@@ -400,26 +398,19 @@ const DialogRoot = (incoming: DialogProps) => {
     };
     bar = line;
     watching?.sizes.observe(line);
-    const content = body;
-    content?.addEventListener("focusin", focus);
-    content?.addEventListener("scroll", scrolled);
+    const leave = new AbortController();
+    const on = { signal: leave.signal };
+    content.addEventListener("focusin", focus, on);
+    content.addEventListener("scroll", scrolled, on);
     said.observe(line, { childList: true, subtree: true, characterData: true });
-    window.addEventListener("resize", turned);
-    window.visualViewport?.addEventListener("resize", turned);
-    document.addEventListener("pointerdown", engage, true);
-    document.addEventListener("keydown", engage, true);
+    for (const part of [window, window.visualViewport]) part?.addEventListener("resize", turned, on);
+    for (const press of ["pointerdown", "keydown"]) document.addEventListener(press, engage, { ...on, capture: true });
     unkeep = () => {
       said.disconnect();
       bar = undefined;
       resized = undefined;
-      content?.removeEventListener("focusin", focus);
-      content?.removeEventListener("scroll", scrolled);
-      document.removeEventListener("pointerdown", engage, true);
-      document.removeEventListener("keydown", engage, true);
-      window.removeEventListener("resize", turned);
-      window.visualViewport?.removeEventListener("resize", turned);
+      leave.abort();
       cancelAnimationFrame(pending);
-      pending = 0;
     };
   };
   return (

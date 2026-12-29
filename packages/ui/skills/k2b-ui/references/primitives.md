@@ -2611,10 +2611,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   has air, then the content gives room and scrolls, and only then the dialog
   moves up. A status that would cover the field scrolls the content just far
   enough; of a field taller than the room, the line with the caret stays in
-  sight. A sheet keeps its height (growing would move the field under the
-  finger): two lines have their place, and only for a third the content gives
-  room. When the status goes while the content is scrolled to its end, its
-  room stays free under the field until the person scrolls up. There is no other
+  sight. A sheet gets no higher for a status, also with no field in use
+  (growing would move what is under the finger): two lines have their place,
+  and only for a third the content gives room. When the status goes while
+  the content is scrolled to its end, its room stays free under the field
+  until the person scrolls up. There is no other
   place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,

@@ -239,7 +239,7 @@ const scroll = async (page: Page, focus: number | "button" | "nothing", to: "sta
   await settled(page);
 };
 for (const width of [1440, 390])
-  test(`${width} px: with no field in use, a dialog stands after every change of its status as one that opens like that`, async () => {
+  test(`${width} px: with no field in use, a dialog stands after a change of its status as one that opens like that, and a sheet gets no higher`, async () => {
     await withPage(width, async (page) => {
       const look = async () => {
         const { height, content } = await read(page);
@@ -258,8 +258,14 @@ for (const width of [1440, 390])
           await open(page, { fields, status: words[0] });
           for (const status of words.slice(1)) {
             await scroll(page, focus, "end");
+            const { height } = await look();
             await set(page, { status });
             const now = await look();
+            // a longer status takes its room from the content of a sheet, so nothing on it moves up
+            if (width < 1024 && status === long) {
+              expect({ focus, words, height: now.height }).toEqual({ focus, words, height });
+              continue;
+            }
             await open(page, { fields, status });
             expect({ focus, status, ...now }).toEqual({ focus, status, ...(await look()) });
           }
