@@ -987,6 +987,7 @@
     "@k2b/ui src/v2/select-lines.browser.test.ts": 2.4,
     "@k2b/ui src/v2/select-long.browser.test.ts": 41.6,
     "@k2b/ui src/v2/select-search.browser.test.ts": 83,
+    "@k2b/ui src/v2/selection-bar-view.browser.test.ts": 60,
     "@k2b/ui src/v2/selection-bar.browser.test.ts": 37.9,
     "@k2b/ui src/v2/selection-ssr.browser.test.ts": 8.7,
     "@k2b/ui src/v2/side-sheet.browser.test.ts": 16.8,
