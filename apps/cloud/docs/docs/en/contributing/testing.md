@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 # Testing
@@ -210,6 +210,97 @@ does not fit in 5 s on a loaded runner. Such a file imports its isolate from
 measured runs; a test that needs more sets its own timeout. `bun run check`
 (`checker-test-timeout`) fails a test file that runs the real checker without
 it. Integration files keep their 30 s integration timeout.
+
+## Test with an app that Cloud does not know
+
+Code for agents names no application. It uses what an application declares, so
+an application of your own works like a built-in one. The example app in
+`tests/fixtures/example-app` proves that. It is a small greenhouse with beds and
+plants, with types, queries, actions, events, and a view. It exists in tests
+only, and `tests/example-app-ships-nowhere.test.ts` fails as soon as an image, a
+package, or a built-in application would contain it.
+
+Use it when you change how a chat, Code, or Core finds, describes, reviews, runs,
+or shows what applications offer. Test both versions:
+
+- `bare` declares only what the contract of `@k2b/cloud` requires. Its actions
+  always ask, its things have the title that came with the reference, and its
+  results are text.
+- `full` also gives every voluntary detail, such as readers, German titles, a
+  policy, a place for events, and a view.
+
+Without a running Cloud, take the app as the directory would show it, or run one
+of its queries and actions in the process of the test:
+
+```ts
+import { buildAiCapabilityCatalog } from "../packages/cloud/src/ai/capabilities";
+import { callExampleApp, exampleApp, exampleAppEntry } from "./fixtures/example-app";
+
+const example = exampleApp("bare");
+const catalog = buildAiCapabilityCatalog([exampleAppEntry(example)]);
+const answer = await callExampleApp(example, "plant.list", {});
+```
+
+In an [integration test](/en/docs/contributing/testing-integration),
+`startExampleApp()` starts the app in a process of its own and returns when the
+directory has it. The test needs a database, NATS, and Valkey. Load
+`authorization-preload` before the app starts, because the app accepts only calls
+that Core has signed:
+
+```ts
+import { afterAll, expect, test } from "bun:test";
+import { suiteFor, testInfra, useMigratedDatabase } from "../scripts/fixtures/test-infra";
+
+if (testInfra.database && testInfra.valkey && testInfra.nats) {
+  const database = await useMigratedDatabase("my_test");
+  afterAll(() => database.drop());
+}
+await import("../scripts/fixtures/authorization-preload");
+
+import { getApp } from "@k2b/cloud";
+import { startExampleApp } from "./fixtures/example-app";
+
+suiteFor("database", "valkey", "nats")("an unknown app", () => {
+  test("stands in the directory", async () => {
+    await using app = await startExampleApp("full");
+    expect(await getApp(app.id)).not.toBeNull();
+  }, 60_000);
+});
+```
+
+The app stops at the end of the block and leaves the directory. In `beforeAll`,
+keep the app and call `app.stop()` in `afterAll`. Every app has an id and things
+of its own, so tests can run at the same time. In
+`tests/example-app.integration.test.ts` a model calls the app in a turn of a
+chat.
+
+If you add a voluntary field to the contract, give it to the example app in
+`tests/fixtures/example-app/definition.ts`. Write it into the `voluntary({ … })`
+of the type, query, action, or event that it belongs to. Only the full version
+then has it. The last test in `tests/example-app.test.ts` lists these fields, so
+add the new one there too. If the field needs a value without which the app
+would not start, it is not voluntary.
+
+### Keep code for agents free of app names
+
+`bun scripts/check.ts app-neutral-agents` reads the code for agents in the
+platform, in Core, and in the Assistant. The head of
+`scripts/checks/app-neutral-agents.ts` lists the folders and what the check
+cannot see. It reports three things:
+
+- **Decision.** Code does something else for one application, for example
+  `if (appId === "mail")`. Use a field that every application can declare.
+- **Address.** An address of another application is written by hand, for example
+  `/app/mail/…`. Use the address from the directory or from the reference.
+- **Instruction.** A text for the model takes one application for granted. Say
+  what the model shall look for, and let the search for tools name the
+  application.
+
+The places from before stand in `scripts/checks/app-neutral-agents/places.ts`,
+each with its file, their number, the reason, and the part of the work that
+removes them. The check fails when a file has more places than the list says,
+and also when it has fewer. If you remove a place, lower its number, or delete
+the entry when nothing is left. Do not add an entry for new code.
 
 ## Pin the clock
 

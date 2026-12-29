@@ -1,0 +1,398 @@
+import { type AppOptions, appAccess, defineCapabilities } from "@k2b/cloud";
+import type { BlockView } from "@k2b/cloud/blocks";
+import { actionReview } from "@k2b/cloud/capabilities";
+import type { CapabilityDefinitions, CloudResourceReference } from "@k2b/cloud/contracts";
+import { appEvents } from "@k2b/cloud/events";
+import { err, fail, ok } from "@k2b/stdlib";
+import type { SQL } from "bun";
+import { z } from "zod";
+
+/**
+ * An app that Cloud does not know: a small greenhouse with beds and plants. It exists in tests only.
+ *
+ * It is written once and comes in two versions. `bare` gives only what the contract of `@k2b/cloud` requires. `full` also
+ * gives every voluntary detail. Whatever stands in `...voluntary({ … })` is such a detail; everything else is required.
+ * A new voluntary field of the contract therefore goes into the `voluntary()` of the thing it belongs to, and nowhere else.
+ */
+export const EXAMPLE_APP_VERSIONS = ["full", "bare"] as const;
+export type ExampleAppVersion = (typeof EXAMPLE_APP_VERSIONS)[number];
+
+export type Bed = { id: string; name: string };
+export type Plant = { id: string; bed: string; name: string; waterings: number };
+/** What the app holds. Every app has its own, in memory, so nothing is left after a test. */
+export type Garden = { beds: Bed[]; plants: Plant[]; helpers: string[] };
+const newGarden = (): Garden => ({
+  beds: [
+    { id: "bed-south", name: "South bed" },
+    { id: "bed-north", name: "North bed" },
+  ],
+  plants: [
+    { id: "plant-tomato", bed: "bed-south", name: "Tomato by the door", waterings: 0 },
+    { id: "plant-basil", bed: "bed-south", name: "Basil in the corner", waterings: 0 },
+    { id: "plant-fern", bed: "bed-north", name: "Old fern", waterings: 0 },
+  ],
+  helpers: [],
+});
+
+type Declared<Kind extends "types" | "events"> = NonNullable<CapabilityDefinitions[Kind]>[string];
+type ServiceAccounts = NonNullable<Declared<"types">["serviceAccounts"]>;
+
+const eventData = z.strictObject({ name: z.string().max(200) });
+type ExampleEvent = Omit<Declared<"events">, "schema" | "place"> & { schema: typeof eventData };
+type ExampleEvents<Event extends Declared<"events">> = {
+  protocolVersion: 2;
+  events: { "plant.watered": Event; "plant.removed": Event };
+};
+
+/** A new id for each app, so that two tests at the same time do not meet in the directory. */
+export const exampleAppId = (): string => `greenhouse-${crypto.randomUUID().slice(0, 8)}`;
+
+export type ExampleApp = {
+  id: string;
+  version: ExampleAppVersion;
+  /** For `defineApp()`. The address is added by whoever starts the app. */
+  options: Omit<AppOptions, "baseUrl">;
+  capabilities: CapabilityDefinitions;
+  garden: Garden;
+};
+
+/**
+ * The app in one version. `transaction` runs the write of an event in a transaction, as an app does with `sql.begin`.
+ * Without it no event is published, so a test without a database can still run every action.
+ */
+export const exampleApp = (
+  version: ExampleAppVersion,
+  { id = exampleAppId(), transaction }: { id?: string; transaction?: (write: (tx: SQL) => Promise<void>) => Promise<void> } = {},
+): ExampleApp => {
+  const full = version === "full";
+  const voluntary = <Details extends object>(details: Details): Partial<Details> => (full ? details : {});
+
+  const garden = newGarden();
+  const bedOf = (plant: Plant) => garden.beds.find((bed) => bed.id === plant.bed)!;
+  const findPlant = (plantId: string) => {
+    const plant = garden.plants.find((candidate) => candidate.id === plantId);
+    return plant ? ok(plant) : fail(err.notFound("Plant"));
+  };
+
+  const path = `/app/${id}`;
+  /** A reference always carries the title: an app without a reader has no other way to name its things. */
+  const plantRef = (plant: Plant): CloudResourceReference => ({
+    type: `${id}.plant`,
+    id: plant.id,
+    title: plant.name,
+    ...voluntary({ context: bedOf(plant).name, icon: "ti ti-plant" }),
+  });
+  const bedRef = (bed: Bed): CloudResourceReference => ({ type: `${id}.bed`, id: bed.id, title: bed.name });
+
+  const publish = async (event: keyof ExampleEvents<ExampleEvent>["events"], plant: Plant) => {
+    await transaction?.(async (tx) => {
+      const input = { subject: plant.id, data: { name: plant.name } };
+      if (full) await appEvents<ExampleEvents<ExampleEvent & { place: string }>>(id).publish(tx, event, { ...input, place: plant.bed });
+      else await appEvents<ExampleEvents<ExampleEvent>>(id).publish(tx, event, input);
+    });
+    if (transaction) appEvents(id).wake();
+  };
+
+  const plantInput = z.strictObject({ id: z.string().describe("Id of the plant.") });
+  const plantData = z.strictObject({ id: z.string(), name: z.string(), bed: z.string(), waterings: z.number() });
+  const plantTable = {
+    version: 1,
+    blocks: [
+      {
+        kind: "Table",
+        title: "Plants",
+        columns: [
+          { key: "name", label: "Plant" },
+          { key: "bed", label: "Bed" },
+          { key: "waterings", label: "Watered", type: "number" },
+        ],
+        rows: { from: [] },
+      },
+    ],
+  } satisfies BlockView;
+  const read = (title: string, open: string) => ({ links: [{ rel: "open" as const, href: open, title }] });
+
+  const serviceAccounts: ServiceAccounts = {
+    levels: ["write"],
+    // The beds stand in memory, so there is nothing to lock. Everyone who is signed in manages them.
+    authorize: async (_tx, object) =>
+      ok(garden.beds.some((bed) => bed.id === object.id) ? { id: object.id, level: "admin" as const } : null),
+  };
+
+  const capabilities = defineCapabilities({
+    protocolVersion: 2,
+    types: {
+      bed: {
+        title: "Bed",
+        description: "A bed in the greenhouse.",
+        ...voluntary({
+          reader: "bed.read",
+          icon: "ti ti-shovel",
+          color: "orange" as const,
+          count: { one: "bed", other: "beds" },
+          serviceAccounts,
+        }),
+      },
+      plant: {
+        title: "Plant",
+        description: "A plant in a bed of the greenhouse.",
+        ...voluntary({
+          reader: "plant.read",
+          icon: "ti ti-plant",
+          color: "emerald" as const,
+          count: { one: "plant", other: "plants" },
+          container: "bed",
+        }),
+      },
+    },
+    queries: {
+      "bed.read": {
+        title: "Read a bed",
+        description: "Read one bed of the greenhouse by its id.",
+        input: z.strictObject({ id: z.string().describe("Id of the bed.") }),
+        data: z.looseObject({ id: z.string(), name: z.string() }),
+        openWorld: false,
+        run: async (input: { id: string }) => {
+          const bed = garden.beds.find((candidate) => candidate.id === input.id);
+          if (!bed) return fail(err.notFound("Bed"));
+          return ok({
+            data: { ...bed, ...voluntary({ view: { title: bed.name, permission: "write" } }) },
+            refs: [bedRef(bed)],
+            ...voluntary(read(bed.name, `${path}/beds/${bed.id}`)),
+          });
+        },
+      },
+      "plant.read": {
+        title: "Read a plant",
+        description: "Read one plant of the greenhouse by its id.",
+        input: plantInput,
+        data: plantData.loose(),
+        openWorld: false,
+        run: async (input: z.output<typeof plantInput>) => {
+          const plant = findPlant(input.id);
+          if (!plant.ok) return plant;
+          const bed = bedOf(plant.data);
+          return ok({
+            data: {
+              ...plant.data,
+              ...voluntary({
+                view: {
+                  title: plant.data.name,
+                  permission: "write",
+                  container: { ref: { type: `${id}.bed`, id: bed.id }, title: bed.name },
+                },
+              }),
+            },
+            refs: [
+              {
+                ...plantRef(plant.data),
+                ...voluntary({ status: plant.data.waterings > 0 ? "Watered" : "Dry" }),
+              },
+            ],
+            ...voluntary(read(plant.data.name, `${path}/plants/${plant.data.id}`)),
+          });
+        },
+      },
+      "plant.list": {
+        title: "List plants",
+        description: "List the plants of the greenhouse with their beds.",
+        input: z.strictObject({}),
+        data: z.array(plantData),
+        openWorld: false,
+        run: async () =>
+          ok({
+            data: garden.plants.map((plant) => ({ ...plant, bed: bedOf(plant).name })),
+            refs: garden.plants.map(plantRef),
+            ...voluntary({ view: plantTable }),
+          }),
+      },
+    },
+    actions: {
+      // Harmless: the full version says that a chat may do it alone.
+      "plant.water": {
+        title: "Water a plant",
+        description: "Water one plant of the greenhouse.",
+        input: plantInput,
+        data: plantData,
+        destructive: false,
+        openWorld: false,
+        idempotency: "required",
+        ...voluntary({
+          policy: { silent: "shared" as const, chat: "automatic" as const },
+          review: async (input: z.output<typeof plantInput>) => {
+            const plant = findPlant(input.id);
+            if (!plant.ok) return plant;
+            return ok(
+              actionReview(
+                {
+                  locale: "en",
+                  sentence: {
+                    action: "Water {plant}",
+                    running: "Watering {plant}",
+                    done: "Watered {plant}",
+                    confirm: "Water",
+                    decline: "Do not water",
+                  },
+                },
+                { plant: { kind: "object", title: plant.data.name, ref: { type: `${id}.plant`, id: plant.data.id } } },
+                { scope: `bed:${plant.data.bed}` },
+              ),
+            );
+          },
+        }),
+        run: async (input: z.output<typeof plantInput>) => {
+          const plant = findPlant(input.id);
+          if (!plant.ok) return plant;
+          plant.data.waterings += 1;
+          await publish("plant.watered", plant.data);
+          return ok({ data: { ...plant.data }, refs: [plantRef(plant.data)] });
+        },
+      },
+      // Somebody else is concerned: also the full version asks.
+      "helper.invite": {
+        title: "Invite a helper",
+        description: "Ask a person to help in the greenhouse.",
+        input: z.strictObject({ name: z.string().min(1).max(100).describe("Name of the person.") }),
+        data: z.strictObject({ name: z.string() }),
+        destructive: false,
+        openWorld: false,
+        idempotency: "required",
+        ...voluntary({
+          policy: { ask: "involves_people" as const },
+          review: async (input: { name: string }) =>
+            ok(
+              actionReview(
+                {
+                  locale: "en",
+                  sentence: {
+                    action: "Invite {helper} to help",
+                    running: "Inviting {helper}",
+                    done: "Invited {helper}",
+                    confirm: "Invite",
+                    decline: "Do not invite",
+                  },
+                },
+                { helper: { kind: "person", people: [{ name: input.name }] } },
+              ),
+            ),
+        }),
+        run: async (input: { name: string }) => {
+          garden.helpers.push(input.name);
+          return ok({ data: { name: input.name } });
+        },
+      },
+      // Destroys something: the contract requires a review here, in the old form as long as there is no policy.
+      "plant.remove": {
+        title: "Remove a plant",
+        description: "Remove one plant from the greenhouse for good.",
+        input: plantInput,
+        data: z.strictObject({ id: z.string() }),
+        destructive: true,
+        openWorld: false,
+        idempotency: "required",
+        ...voluntary({ policy: { ask: "deletes" as const } }),
+        review: async (input: z.output<typeof plantInput>) => {
+          const plant = findPlant(input.id);
+          if (!plant.ok) return plant;
+          if (!full) return ok({ message: `Remove ${plant.data.name}?` });
+          return ok(
+            actionReview(
+              {
+                locale: "en",
+                sentence: {
+                  action: "Remove {plant}",
+                  running: "Removing {plant}",
+                  done: "Removed {plant}",
+                  confirm: "Remove",
+                  decline: "Keep",
+                },
+              },
+              { plant: { kind: "object", title: plant.data.name, ref: { type: `${id}.plant`, id: plant.data.id } } },
+            ),
+          );
+        },
+        run: async (input: z.output<typeof plantInput>) => {
+          const plant = findPlant(input.id);
+          if (!plant.ok) return plant;
+          garden.plants.splice(garden.plants.indexOf(plant.data), 1);
+          await publish("plant.removed", plant.data);
+          return ok({ data: { id: plant.data.id } });
+        },
+      },
+    },
+    events: {
+      // `subject` is required, `place` is not.
+      "plant.watered": {
+        version: 1,
+        title: "Plant watered",
+        description: "Somebody watered a plant.",
+        subject: "plant",
+        schema: eventData,
+        ...voluntary({ place: "bed" }),
+      },
+      "plant.removed": {
+        version: 1,
+        title: "Plant removed",
+        description: "A plant was removed for good.",
+        subject: "plant",
+        schema: eventData,
+        ...voluntary({ place: "bed" }),
+      },
+    },
+    ...voluntary({
+      sdkExportName: "greenhouse",
+      presentation: {
+        baseLocale: "en",
+        doneTitles: { "bed.read": "Read a bed", "plant.read": "Read a plant", "plant.list": "Listed plants" },
+        translations: {
+          de: {
+            types: {
+              bed: { title: "Beet", description: "Ein Beet im Gewächshaus.", count: { one: "Beet", other: "Beete" } },
+              plant: {
+                title: "Pflanze",
+                description: "Eine Pflanze in einem Beet des Gewächshauses.",
+                count: { one: "Pflanze", other: "Pflanzen" },
+              },
+            },
+            queries: {
+              "bed.read": { title: "Beet lesen", description: "Liest ein Beet.", doneTitle: "Beet gelesen" },
+              "plant.read": { title: "Pflanze lesen", description: "Liest eine Pflanze.", doneTitle: "Pflanze gelesen" },
+              "plant.list": { title: "Pflanzen auflisten", description: "Zeigt alle Pflanzen.", doneTitle: "Pflanzen aufgelistet" },
+            },
+            actions: {
+              "plant.water": { title: "Pflanze gießen", description: "Gießt eine Pflanze." },
+              "helper.invite": { title: "Hilfe einladen", description: "Bittet eine Person um Hilfe." },
+              "plant.remove": { title: "Pflanze entfernen", description: "Entfernt eine Pflanze endgültig." },
+            },
+            events: {
+              "plant.watered": { title: "Pflanze gegossen", description: "Jemand hat eine Pflanze gegossen." },
+              "plant.removed": { title: "Pflanze entfernt", description: "Eine Pflanze wurde endgültig entfernt." },
+            },
+          },
+        },
+      },
+    }),
+  });
+
+  return {
+    id,
+    version,
+    garden,
+    capabilities,
+    options: {
+      id,
+      name: "Greenhouse",
+      icon: "ti ti-plant-2",
+      description: "Look after the plants of a greenhouse.",
+      routes: [path, `/api/${id}`],
+      ...voluntary({
+        access: appAccess.signedIn(),
+        appearance: { accent: "#15803d", background: { from: "#22c55e", to: "#84cc16", angle: 135 } },
+        presentation: {
+          baseLocale: "en",
+          translations: { de: { name: "Gewächshaus", description: "Kümmere dich um die Pflanzen eines Gewächshauses." } },
+        },
+      }),
+    },
+  };
+};
