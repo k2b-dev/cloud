@@ -5,7 +5,7 @@ section: Frontend
 order: 885
 description: Place an editor, a toolbar, a bubble menu, and a slash menu on one shared editor state with @k2b/editor.
 tags: [editor, markdown, toolbar, slash-menu]
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 # Write with the editor package
@@ -359,8 +359,14 @@ fields.
 
 The transport stays in the application: the WebSocket or another provider,
 reconnecting, and confirming updates. The parts are also exported alone:
-`isolateYjsHistory(undoManager)` for a host that binds Yjs itself, and
-`remoteCursors(text, awareness)`.
+`isolateYjsHistory(undoManager)` for a host that binds Yjs itself,
+`remoteCursors(text, awareness)`, and `steadyPress`.
+
+`steadyPress` keeps a click a click when the text moves below the pressed mouse
+button, such as when somebody adds a line above. Without it, one more pixel
+would select everything in between, and the next letter would replace it.
+`createEditor()` and `collab()` include it. Add it yourself to a `TextEditor`
+from `@k2b/ui` that uses neither.
 
 ## Locale
 
