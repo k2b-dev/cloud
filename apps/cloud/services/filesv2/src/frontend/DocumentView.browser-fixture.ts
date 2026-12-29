@@ -16,8 +16,6 @@ import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 // shows its own close button on a large screen only once it has loaded. On a phone it has at its top left an arrow that
 // reports the same while a person reads, and a check mark that only ends editing while they edit. It also adds entries of
 // its own to the history.
-// With CLOUD_FILES_PAGES_SHOTS set to a folder, the pictures stay there.
-const shots = process.env.CLOUD_FILES_PAGES_SHOTS;
 const { default: Workspace } = await import("./Workspace.island");
 const { browserMessages } = await import("./browser-messages");
 const { FRAME_WIDTHS } = await import("./v2/FilesFrame");
@@ -154,7 +152,6 @@ export const WIDTHS = [
   [1440, 900],
   [390, 844],
 ] as const;
-const around = '[data-k2-part="Nav"], .k2-ws-side, .k2b-app-workspace__head';
 export const frame = ".filesv2-editor iframe";
 export const back = (page: Page) => page.getByRole("button", { name: "Zurück zum Ordner", exact: true });
 
@@ -225,29 +222,11 @@ export const openFromList = async (page: Page, name: string, phone: boolean) => 
   await row(page, name).click();
   await page.getByRole("button", { name: "Bearbeiten", exact: true }).click();
 };
-export const shoot = async (page: Page, name: string, width: number) => {
+/** Keeps pictures in this folder, or none without one. */
+export const shootInto = (shots: string | undefined) => async (page: Page, name: string, width: number) => {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}-light-${width}.png`) });
-};
-/** The document fills the workspace from edge to edge (up to its hairline), and nothing of Files stands around it. */
-export const expectWholeWorkspace = async (page: Page) => {
-  const found = await page.evaluate((selector) => {
-    const box = (element: Element) => {
-      const { left, top, right, bottom } = element.getBoundingClientRect();
-      return [left, top, right, bottom].map(Math.round);
-    };
-    const main = document.querySelector("main.layout-content-main")!;
-    const document_ = main.querySelector('.k2b-app-workspace__main, [class*="filesv2-editor"]')!;
-    const [outer, inner] = [box(main), box(document_)];
-    return {
-      // the sidebar, the phone's Files bar, and the row with the page trail
-      around: [...document.querySelectorAll(selector)].filter((element) => element.getClientRects().length).length,
-      gap: Math.max(...outer.map((edge, index) => Math.abs(edge - inner[index]!))),
-    };
-  }, around);
-  expect(found.around).toBe(0);
-  expect(found.gap).toBeLessThanOrEqual(1);
 };
 export const escapeKeepsIt = async (page: Page) => {
   const before = page.url();

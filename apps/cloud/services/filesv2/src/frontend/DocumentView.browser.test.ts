@@ -11,7 +11,6 @@ import {
   editorWayBack,
   escapeKeepsIt,
   expectSameList,
-  expectWholeWorkspace,
   finishLoading,
   folderPath,
   frame,
@@ -26,7 +25,7 @@ import {
   SORTED,
   scrolledList,
   search,
-  shoot,
+  shootInto,
   visit,
   WIDTHS,
 } from "./DocumentView.browser-fixture";
@@ -41,6 +40,29 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => pages?.close());
 const open = (...args: Parameters<DocumentPages["open"]>) => pages.open(...args);
+// With CLOUD_FILES_PAGES_SHOTS set to a folder, the pictures stay there.
+const shoot = shootInto(process.env.CLOUD_FILES_PAGES_SHOTS);
+
+const around = '[data-k2-part="Nav"], .k2-ws-side, .k2b-app-workspace__head';
+/** The document fills the workspace from edge to edge (up to its hairline), and nothing of Files stands around it. */
+const expectWholeWorkspace = async (page: Page) => {
+  const found = await page.evaluate((selector) => {
+    const box = (element: Element) => {
+      const { left, top, right, bottom } = element.getBoundingClientRect();
+      return [left, top, right, bottom].map(Math.round);
+    };
+    const main = document.querySelector("main.layout-content-main")!;
+    const document_ = main.querySelector('.k2b-app-workspace__main, [class*="filesv2-editor"]')!;
+    const [outer, inner] = [box(main), box(document_)];
+    return {
+      // the sidebar, the phone's Files bar, and the row with the page trail
+      around: [...document.querySelectorAll(selector)].filter((element) => element.getClientRects().length).length,
+      gap: Math.max(...outer.map((edge, index) => Math.abs(edge - inner[index]!))),
+    };
+  }, around);
+  expect(found.around).toBe(0);
+  expect(found.gap).toBeLessThanOrEqual(1);
+};
 
 for (const [width, height] of WIDTHS) {
   const phone = width < 600;

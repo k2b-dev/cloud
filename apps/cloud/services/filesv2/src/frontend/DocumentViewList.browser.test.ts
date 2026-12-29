@@ -24,7 +24,7 @@ import {
   scrolledList,
   scroller,
   search,
-  shoot,
+  shootInto,
   snapshot,
   visit,
   WIDTHS,
@@ -39,6 +39,8 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => pages?.close());
 const open = (...args: Parameters<DocumentPages["open"]>) => pages.open(...args);
+// With CLOUD_FILES_PAGES_SHOTS set to a folder, the pictures stay there.
+const shoot = shootInto(process.env.CLOUD_FILES_PAGES_SHOTS);
 
 /** Why a folder cannot be read after closing: what the server answers, what the person reads and where they can go. */
 const FAILURES = [
