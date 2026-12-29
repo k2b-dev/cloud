@@ -57,7 +57,7 @@ import ChatConversation, { type ChatFeedItem } from "./ChatConversation";
 import { createChatCommands } from "./chat-commands";
 import { ChatInfoPanel, ChatSearch, ChatThreadColumn, ChatThreadsPage, DiscoverChannels, ForYou } from "./chat-deferred-views";
 import { ChatDraftConflict, chatDrafts } from "./chat-drafts";
-import { lastMessageLine, messageTime, sameDay } from "./chat-format";
+import { lastMessageLine, messageTime, sameDay, sameEntries } from "./chat-format";
 import type { DraftQuote } from "./chat-quote-selection";
 import { createChatSearch } from "./chat-search-state";
 import { type ChatSend, createAttachmentUpload, createChatSends, createChatSendsApi } from "./chat-sends";
@@ -932,7 +932,7 @@ export function ChatWorkspaceView(
     if (placeFilter() !== filter || conversation()?.id !== chatId) return;
     setPlaceFound({ chat: chatId, filter, list: { ...page, items: more && same ? [...previous.list.items, ...page.items] : page.items } });
   };
-  const items = createMemo<readonly ChatFeedItem[]>((previous) => {
+  const feedItems = createMemo<readonly ChatFeedItem[]>((previous) => {
     const current = openChat();
     if (!current) return [];
     const cache = new Map(previous?.map((item) => [item.key, item]));
@@ -1107,6 +1107,10 @@ export function ChatWorkspaceView(
     }
     return result;
   });
+  // A change of state that changes no row and no edge, such as "caught up" right after the answer, leaves the feed alone.
+  const items = createMemo(feedItems, [], { equals: sameEntries });
+  const hasOlder = createMemo(() => openChat()?.hasOlder ?? false);
+  const hasNewer = createMemo(() => openChat()?.hasNewer ?? false);
   // A send that was not sent holds back the later ones of its chat until it is retried or discarded.
   const waiting = () => {
     const current = openChat();
@@ -2400,19 +2404,20 @@ export function ChatWorkspaceView(
       const top = live.sidebar.find((row) => row.pinnedRank === null);
       const firstUnpinned = order().find((id) => live.sidebar.some((row) => row.id === id && row.pinnedRank === null));
       const ownTop = top?.lastMessage?.author.id === props.viewerId && top.id === live.openConversation?.id && firstUnpinned !== top.id;
-      if (!collapsePending) setCollapsed(live.collapsed);
-      setForYouUnread(live.forYouUnread);
-      setForYouRevision(live.forYouRevision);
-      setRows(live.sidebar);
-      if (ownTop) sortRows();
-      setHasMore(live.hasMoreSidebar);
-      // A send its stored message replaces leaves in the same step as the message arrives, so its row never goes missing.
+      // One step for everything that changed. A send its stored message replaces leaves in the same step as the message
+      // arrives, so its row never goes missing.
       batch(() => {
+        if (!collapsePending) setCollapsed(live.collapsed);
+        setForYouUnread(live.forYouUnread);
+        setForYouRevision(live.forYouRevision);
+        setRows(live.sidebar);
+        if (ownTop) sortRows();
+        setHasMore(live.hasMoreSidebar);
         prune();
         setChat(live.openConversation);
+        if (live.openConversation?.status === "no-access") setPanel(null);
+        setLiveStopped(live.liveStatus === "stopped");
       });
-      if (live.openConversation?.status === "no-access") setPanel(null);
-      setLiveStopped(live.liveStatus === "stopped");
       // Moving a keyed pin with insertBefore can blur its handle or menu trigger in the browser.
       if (
         focused instanceof HTMLElement &&
@@ -2990,8 +2995,8 @@ export function ChatWorkspaceView(
                       : undefined
               }
               items={items()}
-              hasOlder={openChat()?.hasOlder ?? false}
-              hasNewer={openChat()?.hasNewer ?? false}
+              hasOlder={hasOlder()}
+              hasNewer={hasNewer()}
               onLoadOlder={() => store?.loadOlder() ?? Promise.resolve(false)}
               onLoadNewer={() => store?.loadNewer() ?? Promise.resolve(false)}
               onLoadNewest={() => store?.loadLatest() ?? Promise.resolve()}

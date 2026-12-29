@@ -16,12 +16,12 @@ import {
   VirtualList,
   type VirtualPaging,
 } from "@k2b/ui/v2";
-import { type Accessor, type JSX, Match, Show, Switch } from "solid-js";
+import { type Accessor, createMemo, type JSX, Match, Show, Switch } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../../messages";
 import type { ConversationSchema } from "../../service/contracts";
 import { type ChatDeviceNoticeProps, createDeviceNotice } from "../ChatDeviceNotice";
-import { channelLine, lastMessageLine, listTime, notificationMarks } from "../chat-format";
+import { channelLine, lastMessageLine, listTime, notificationMarks, sameEntries } from "../chat-format";
 import { chatV2Messages } from "./chat-v2-messages";
 
 type Conversation = z.infer<typeof ConversationSchema>;
@@ -136,10 +136,16 @@ export function ChatRowV2(props: { row: Conversation; context: ChatRowsContext }
  * lines, 52 px), and its end loads more, the chats first, then the discussions.
  */
 export default function ChatListV2(props: { list: Accessor<ChatListModel>; context: ChatRowsContext }): JSX.Element {
-  const items = (): readonly (Conversation | typeof LEAD)[] => {
-    const lead: (typeof LEAD)[] = props.list().lead ? [LEAD] : [];
-    return [...lead, ...props.list().rows];
-  };
+  // The list measures again whenever its items change. Opening another chat makes the model anew with the same rows, so
+  // the items stay the same array then.
+  const items = createMemo<readonly (Conversation | typeof LEAD)[]>(
+    () => {
+      const lead: (typeof LEAD)[] = props.list().lead ? [LEAD] : [];
+      return [...lead, ...props.list().rows];
+    },
+    [],
+    { equals: sameEntries },
+  );
   // With no rows yet the list and its end stay, so the next source loads or says that it failed; "none" shows only
   // once every source is read to its end.
   const exhausted = () => {

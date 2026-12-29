@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page, Route } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, pageErrors } from "../../../../../../packages/ui/test/browser";
 import { chatMessages } from "../messages";
 import { nora, pinPageClock, startChatHarness, tobias } from "./ChatWorkspace.browser-fixture";
 import { chatShellPage } from "./ChatWorkspace.shell-fixture";
 
 // From one chat to the next in the full page inside Cloud's real shell: what shows before the server's answer, what the
-// answer changes, where typed and sent words go.
+// answer changes, where typed and sent words go, and how much work the browser does for one change.
 let harness: Awaited<ReturnType<typeof startChatHarness>>;
 let shell: Awaited<ReturnType<typeof chatShellPage>>;
 let browser: Browser;
@@ -313,3 +313,55 @@ test("quick clicks through ten chats end in the last one, with every draft in it
   expect(errors).toEqual([]);
   await close();
 }, 90_000);
+
+/**
+ * How often the browser may compute styles for one change of chat, until the page is still. Before #7286 it was 50: the
+ * state arrived in pieces, and rows that had not changed were measured again. It is 36 now, five times out of five. On a
+ * busy machine two frames that usually fall together can be separate, which was up to 3 more, so 4 are in reserve.
+ * Whoever makes the number smaller lowers it here.
+ */
+const REACHED = 36 + 4;
+
+// Only Chromium counts it. It is the work and not the time, so a slow machine gives the same numbers.
+test.skipIf(browserName === "webkit")(
+  "a change of chat computes styles no more often than now",
+  async () => {
+    harness.reset();
+    const chats = addChats(6);
+    // Without motion: the frames of a fade each compute styles, as many as the machine manages to draw.
+    const { page, close } = await load("/app/chat", { reducedMotion: "reduce" });
+    const session = await page.context().newCDPSession(page);
+    await session.send("Performance.enable");
+    const styles = async () =>
+      (await session.send("Performance.getMetrics")).metrics.find((metric) => metric.name === "RecalcStyleCount")!.value;
+    const still = async () => {
+      for (let last = await styles(); ; ) {
+        await page.evaluate(() => new Promise((done) => setTimeout(done, 250)));
+        const now = await styles();
+        if (now === last) return now;
+        last = now;
+      }
+    };
+    const change = async (chat: Chat) => {
+      // The pointer's own styles on the row do not count.
+      await row(page, chat).hover();
+      const before = await still();
+      await page.mouse.down();
+      await page.mouse.up();
+      await shown(page, chat);
+      await page.waitForURL(`**/c/${chat.id}`);
+      return (await still()) - before;
+    };
+    await change(chats[0]!);
+    const next: number[] = [];
+    for (const chat of chats.slice(1)) next.push(await change(chat));
+    const back: number[] = [];
+    for (const chat of chats.slice(0, 5)) back.push(await change(chat));
+    // The least of five: a timer that happens to fall into one change adds to that one alone.
+    console.info(`Styles computed for one change of chat: next ${next.join(", ")}; back ${back.join(", ")}`);
+    expect(Math.min(...next)).toBeLessThanOrEqual(REACHED);
+    expect(Math.min(...back)).toBeLessThanOrEqual(REACHED);
+    await close();
+  },
+  60_000,
+);
