@@ -5,7 +5,7 @@ section: AI
 order: 1031
 description: Handle dictation revisions, failed turns, runtime budgets, and transient provider failures.
 tags: [ai, chat, streaming]
-updated: 2026-12-12
+updated: 2026-12-28
 ---
 
 # Chat turns and recovery
@@ -363,7 +363,7 @@ tools`, both under `ai:executor` with the conversation and turn IDs.
 
 Only turns with an explicit non-person trigger (such as an automation or another
 chat) have the automatic input, call and output allowance. Missing triggers,
-including legacy turns, keep person limits. Agents and service accounts, also
+including legacy turns, keep person limits. Service accounts, also
 with a delegated user, are treated like people unless an explicit non-person
 trigger says otherwise. Code review revisions retain `CODE_AUTHORING_TURN_BUDGET`;
 they acquire neither an automatic inference allocation nor its per-call output
@@ -471,7 +471,7 @@ The token allowance is lifted only when `aiQuotas.assertAllowed` confirms a fini
 cost limit without bypass for the executed model and subject. Disabled cost limits,
 unlimited grants, bypasses, free models and missing prices retain the 5,760,000-token
 allowance. A missing turn trigger follows the person allocation, including service
-accounts and agents acting for a delegated user; review revisions do too.
+accounts acting for a delegated user; review revisions do too.
 
 After a successful check of a Code's draft, later requests replace its earlier
 SDK dumps with a short reload note. The complete results stay in conversation

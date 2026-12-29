@@ -3,7 +3,7 @@ import { PeopleEntrySchema } from "./people";
 
 /** One account of Administration › Sign-in › People, as its record shows it; devices and API keys come beside it. */
 export const PersonRecordSchema = PeopleEntrySchema.omit({ group: true, groupCount: true }).extend({
-  /** The names an account is made of; an agent has none. */
+  /** The names an account is made of; a service account has none. */
   givenname: z.string().nullable(),
   sn: z.string().nullable(),
   createdAt: z.string(),

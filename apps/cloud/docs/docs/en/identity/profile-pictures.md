@@ -3,9 +3,9 @@ title: Profile pictures and built avatars
 navTitle: Profile pictures
 section: Identity and access
 order: 353
-description: How people choose a photo, a built avatar, or initials, how agents get robots, and how applications show every picture through one URL.
-tags: [identity, profile, avatars, agents, service-accounts]
-updated: 2026-12-19
+description: How people choose a photo, a built avatar, or initials, how service accounts get robots, and how applications show every picture through one URL.
+tags: [identity, profile, avatars, service-accounts]
+updated: 2026-12-28
 ---
 
 # Profile pictures and built avatars
@@ -13,7 +13,7 @@ updated: 2026-12-19
 See [Who may do what](/en/docs/identity/access-model) for the access model.
 
 Every account has one picture that others see. A person shows a photo, a
-built avatar, or initials. A service account, for example an agent, shows a
+built avatar, or initials. A service account shows a
 photo or a robot; it never shows a bare icon. Applications do not need to know
 which kind is active: they show the picture through one URL.
 
@@ -31,15 +31,15 @@ picture is ever served; an inactive photo is not reachable through any URL.
 Deleting the photo while it shows switches to initials. Profile pictures are
 visible to every user-backed signed-in actor of the installation.
 
-## Agents and other service accounts get robots
+## Service accounts get robots
 
 Every service account shows a robot drawn from its account ID. The ID is fixed
 when the account is created, so the robot never changes by itself, and existing
-accounts have one from the first start of this version on. For a standalone
-service account or agent, an administrator can change the robot's parts or
+accounts have one from the first start of this version on. For an
+account of the organization, an administrator can change the robot's parts or
 replace it with a photo; deleting the photo shows the robot again. The
 administrator opens the same dialog with a click on the picture at the top of
-the agent's page under **Accounts → Agents**; it offers **Photo** and **Robot**,
+the account's page under **Accounts → Users**; it offers **Photo** and **Robot**,
 with **Random** for a new robot. A robot uses its own shape set: head, antenna, eyes, mouth,
 body, and colours, without skin tones, hair, beards, or headwear. People stay
 round and service accounts stay square wherever an avatar appears.
@@ -100,7 +100,7 @@ and photo crop until you save or close the dialog.
 choice stays and the footer offers **Retry**. Closing with unsaved changes asks
 first. The dialog keeps one size on wide screens and fills the screen on
 phones. Applications can open the same dialog with `openProfilePictureDialog()`
-from `@k2b/cloud/account/ui`, passing the subject (`"person"` or `"agent"`),
+from `@k2b/cloud/account/ui`, passing the subject (`"person"` or `"service_account"`),
 the account name, and `load`, `save`, and `deletePhoto` functions for its routes.
 
 ## Show a picture in an application
@@ -134,7 +134,7 @@ and `X-Content-Type-Options: nosniff`.
 | `GET /api/me/avatar` | The signed-in person | Active kind, stored built avatar, whether a photo is stored, active hash |
 | `PUT /api/me/avatar` | The signed-in person | `{ "dataUrl" }`, `{ "built" }`, or `{ "use": "photo" \| "built" \| "initials" }` |
 | `DELETE /api/me/avatar` | The signed-in person | Delete the stored photo |
-| `GET/PUT/DELETE /api/admin/identity/service-accounts/<id>/avatar` | Administrators | The same for a standalone service account or agent; `use` takes `photo` or `built` |
+| `GET/PUT/DELETE /api/admin/identity/service-accounts/<id>/avatar` | Administrators | The same for an account of the organization; `use` takes `photo` or `built` |
 
 `PUT` stores and shows in one step and answers with the new state. Showing a
 picture that is not stored answers `409`. A config that does not match the
@@ -160,8 +160,8 @@ cld account avatar show --json
 cld account avatar set hair=curly hairColor=red
 cld account avatar set head=cap headColor=jade shirt=navy
 cld account avatar use initials
-cld admin agents avatar set "Release agent" head=round color=teal
+cld admin service-accounts avatar set "Release bot" head=round color=teal
 ```
 
-See `cld account avatar --help` and `cld admin agents avatar --help` for every
+See `cld account avatar --help` and `cld admin service-accounts avatar --help` for every
 command. An unknown part or value lists the choices.

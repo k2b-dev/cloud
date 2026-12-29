@@ -255,6 +255,20 @@ test("an unread devices result does not render a failed read", async () => {
   expect(html).not.toContain('data-k2-part="Failed"');
 });
 
+test("a key says that its account is disabled, and only the keys that work are counted", async () => {
+  /** The words of a page, without its markup. */
+  const words = (html: string) => html.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, "\n");
+  for (const [locale, stopped, count] of [
+    ["en", "Account disabled", "4 active"],
+    ["de", "Konto deaktiviert", "4 aktiv"],
+  ] as const) {
+    const keys = words(await content("/me/security", locale, "?view=keys"));
+    expect(keys.split(stopped)).toHaveLength(2);
+    expect(keys.slice(keys.lastIndexOf("Inventur-Scanner"))).toContain(stopped);
+    expect(words(await content("/me/security", locale))).toContain(count);
+  }
+});
+
 type View = { width: number; height: number; touch: boolean; name: string };
 const desktop: View = { width: 1440, height: 900, touch: false, name: "1440" };
 const tablet: View = { width: 1024, height: 768, touch: false, name: "1024" };
@@ -629,6 +643,7 @@ const worstCase = () => {
         name: index === 0 ? "Nightly export of the Fachschaft budget spreadsheet to the archive server (do not delete)" : `Skript ${index}`,
         kind: "api_token",
         status: "active",
+        state: index % 3 ? "account_disabled" : "expired",
         tokenPrefix: "cld_7f3a9c21",
         scopes: index % 2 ? ["ai:inference"] : [],
         expiresAt: index % 3 ? null : now,
@@ -676,6 +691,7 @@ describe("account pages with the worst case of their data", () => {
     for (const screen of [
       { path: "/me" as const, name: "worst-profile" },
       { path: "/me/security" as const, name: "worst-security" },
+      { path: "/me/security" as const, query: "?view=keys", name: "worst-keys" },
       { path: "/me" as const, query: "?groups=all", name: "worst-profile-all-groups" },
       { path: "/me/activity" as const, query: "?kind=deliveries", name: "worst-deliveries" },
     ])

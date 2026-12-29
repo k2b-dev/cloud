@@ -12,7 +12,7 @@ updated: 2026-11-10
 
 Use Core's geo Queries to suggest addresses, locate an address, find places, or calculate and edit a route.
 Built-in and third-party applications use the same contracts. Authenticated
-people, agents, app sessions, and service accounts follow the same path.
+people, app sessions, and service accounts follow the same path.
 The Assistant discovers these Queries through the capability catalog; MCP and
 CLI clients use the same [capabilities](/en/docs/platform/capabilities).
 

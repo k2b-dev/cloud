@@ -5,7 +5,7 @@ section: Operations
 order: 1140
 description: Configure application containers, platform connections, and environment-specific values.
 tags: [configuration, environment, settings]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # Runtime configuration
@@ -712,8 +712,7 @@ offer after `cld login`; `cld` verifies every file against the served manifest. 
 ## Offer the OpenAI-compatible API
 
 In AI settings, enable `ai.openai_api_enabled` (**OpenAI-compatible API**) to
-let people create models-only personal API keys and administrators create
-models-only keys for standalone accounts and agents to use their granted Assistant
+let people create models-only personal API keys and use their granted Assistant
 chat models from external clients. It is off by default. Every request checks
 the switch, so turning it off stops new requests with existing keys too;
 provider calls already running continue.
@@ -731,10 +730,9 @@ supported fields and errors.
 
 ### Machine model clients
 
-Administrators create machine keys in **Accounts → Service accounts** after
-enabling the API. Grant each account access to its models in AI settings and
-configure its chat allowance in Usage rules. Existing broad grants remain
-intentional grants; creating a key adds no model access. See
+A program without a person needs a personal key for AI models too. Administrators cannot
+create such a key for a service account of the organization. The key uses the models that
+its person may use, and the chat allowance of this person. See
 [Connect a machine account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).
 
 `ai.openai_api_max_concurrent_requests` applies per account across keys and

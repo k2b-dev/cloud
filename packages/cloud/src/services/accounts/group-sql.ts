@@ -108,9 +108,11 @@ export const buildManagedGroupScopeCondition = (params: { userId: SqlValue; grou
 
 /**
  * An account created by hand that the organization owns, for a query that calls `auth.service_accounts` `sa`. Only such an
- * account can manage something and gets the rights of its groups.
+ * account can be in a group, manage something and get a share of the directory. An account of Code from long ago can be
+ * without an owner; it is never one of these.
  */
-export const organizationAccountSql = () => sql`sa.owned_by_user_id IS NULL AND sa.owned_by_type IS NULL AND sa.managed_by_app IS NULL`;
+export const organizationAccountSql = () =>
+  sql`(sa.owned_by_user_id IS NULL AND sa.owned_by_type IS NULL AND sa.managed_by_app IS NULL AND sa.kind IS DISTINCT FROM 'code')`;
 
 /** An account to which a person gave rights of its own, for a query that calls `auth.service_accounts` `sa`. */
 export const ownAccountOfPersonSql = () => sql`(sa.owned_by_user_id IS NOT NULL AND sa.account_access = 'own')`;
@@ -140,7 +142,7 @@ export const recursiveServiceAccountGroupIdsSubquery = (serviceAccountId: SqlVal
 
 /**
  * Members per group of `roots` (rows of `id`, `source`), as `(root, members)`: everyone directly in it and in the groups
- * of the same source it contains, each person or agent once. The walk starts at the given groups only.
+ * of the same source it contains, each person or service account once. The walk starts at the given groups only.
  */
 export const groupMemberCountsSubquery = (roots: SqlFragment) => sql`
   WITH RECURSIVE tree AS (

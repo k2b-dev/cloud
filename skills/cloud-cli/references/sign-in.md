@@ -52,9 +52,9 @@ Ask the person to approve only the matching code. Check the terminal result. A b
 - Use `cld logout --profile NAME`. Login and logout attempt to revoke the previous OAuth refresh grant. Check warnings. Logout can remove local credentials despite failed revocation. Logout preserves tokens configured with `profile set`. A successful OAuth login removes the profile's token, token file, token command and fd0 token configuration.
 - `cld profile rm NAME` signs out and removes the profile and its plugin lock. Select another profile first if others exist and this one is current. Without a terminal, removal requires `--yes`. Use it only for the exact removal requested.
 
-## Agent profiles
+## Profiles of service accounts
 
 - An administrator provisions client credentials with [Administrator operations](administration.md). The profile uses the client-credentials grant without a browser or refresh token.
 - `cld --profile NAME auth status --json` shows `kind: "client-credentials"` and `clientSecretStorage` (`config` or `fd0:NAME`).
-- Verify the actor through `GET /api/identity`. A standalone agent has `kind: "service_account"` and `serviceAccountKind: "agent"`. The user-backed `account whoami` route can reject it.
-- Logout removes agent credentials locally. An administrator can disable the account with `admin agents revoke` or rotate the secret with `admin agents rotate-secret`. Report rejected credentials and check both possibilities.
+- Verify the actor through `GET /api/identity`. A service account has `kind: "service_account"`. The user-backed `account whoami` route can reject it.
+- Logout removes the credentials locally. An administrator can disable the account with `admin service-accounts disable` or rotate the secret with `admin service-accounts rotate-secret`. Report rejected credentials and check both possibilities.

@@ -134,7 +134,7 @@ const userDeviceResult = async <T>(
 
 /**
  * A URL that names the current hash (`?rev=`) never changes its bytes and is cached for good; any other request, such
- * as an agent's robot linked without a hash, revalidates against the ETag. SVG avatars are drawn from fixed shapes and
+ * as a service account's robot linked without a hash, revalidates against the ETag. SVG avatars are drawn from fixed shapes and
  * still get a policy that forbids scripts and external loads.
  */
 const avatarHeaders = (avatarHash: string, contentType: string, byteLength: number, rev: string | undefined) => ({
@@ -215,7 +215,7 @@ const app = new Hono<AuthContext>()
         "in the caller's time zone; passkey=yes|no; provider=local|ipa; sort=name.asc|name.desc|login.desc|login.asc. " +
         "duplicate=yes|no (whose email address another account shares); sort also takes mail.asc|mail.desc. " +
         "profile=user|guest is the old name of role=admin,member and role=guest. A value the list cannot hold is refused with 400. " +
-        "This list holds people only; GET /api/accounts/accounts lists people, agents and API key accounts.",
+        "This list holds people only; GET /api/accounts/accounts lists people and service accounts.",
       ...requiresAdmin,
       responses: {
         200: jsonResponse(UsersListResponseSchema, "Paginated list of users"),

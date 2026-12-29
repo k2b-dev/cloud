@@ -591,7 +591,7 @@ stop. The report uses the failing document's `storedSequence + 1` as
 `historyGap`, true only for a `RetentionGapError`. An unknown age signals an
 unreadable history, not an empty backlog.
 
-## Attribute people and agents
+## Attribute people and service accounts
 
 `actor` is `{ kind: "user" | "service_account", id }`, or null for an
 unattributed server edit. Published events retain `{ kind: "sync", payload,

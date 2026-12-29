@@ -96,7 +96,7 @@ test("directory descriptions stay inside the shared search contract", async () =
   expect(result.data.data[0]?.links[0]?.href).toBe("/app/accounts/groups/12345678-1234-4234-8234-123456789abc");
 });
 
-test("a found service account opens where it lives now: agent or API key record, or the account list", () => {
+test("a found service account opens where it lives now: its record, or the account list", () => {
   const account = { id: "sa-1", name: "Export bot" };
   expect(serviceAccountHref({ ...account, kind: "agent" })).toBe("/app/accounts/users/sa-1");
   expect(serviceAccountHref({ ...account, kind: "standalone" })).toBe("/app/accounts/users/sa-1");

@@ -6,11 +6,11 @@ import { serviceAccounts } from "./service-accounts";
 const suite = databaseSuite();
 
 suite("standalone service accounts (integration)", () => {
-  test("creates unbound principals of kind standalone or agent with a unique name and lists them apart from bound accounts", async () => {
+  test("creates accounts of the organization with a unique name and lists both former kinds apart from bound accounts", async () => {
     const suffix = crypto.randomUUID();
     const created: string[] = [];
     try {
-      const agent = await serviceAccounts.createStandalone({ name: `Release agent ${suffix}`, kind: "agent" });
+      const agent = await serviceAccounts.createStandalone({ name: `Release agent ${suffix}` });
       expect(agent.ok).toBe(true);
       if (!agent.ok) return;
       created.push(agent.data.id);
@@ -41,11 +41,10 @@ suite("standalone service accounts (integration)", () => {
       expect(bound.ok).toBe(true);
       if (bound.ok) created.push(bound.data.id);
 
-      const agents = await serviceAccounts.listStandalone({ kind: "agent", search: suffix });
-      expect(agents.items.map((item) => item.id)).toEqual([agent.data.id]);
       const all = await serviceAccounts.listStandalone({ search: suffix });
       expect(all.total).toBe(2);
-      expect(all.items.map((item) => item.kind).sort()).toEqual(["agent", "standalone"]);
+      expect(all.items.map((item) => item.owner)).toEqual([{ kind: "organization" }, { kind: "organization" }]);
+      for (const item of all.items) expect(item).not.toHaveProperty("kind");
 
       // The database rejects a standalone account that smuggles a binding.
       await expect(

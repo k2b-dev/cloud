@@ -20,6 +20,7 @@ import {
   Text,
 } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { apiKeyStateMark } from "../shared/api-key-state";
 import { accessMessages } from "./messages";
 import type { ResourceApiKey, ResourceApiKeyPermissionOption, ResourceApiKeysProps } from "./ResourceApiKeys";
 
@@ -165,6 +166,9 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
                   onOpen={() => setDetail(detail() === key.id ? undefined : key.id)}
                   end={
                     <>
+                      <Show when={key.state && key.state !== "active" ? apiKeyStateMark(key.state, locale()) : null}>
+                        {(mark) => <Chip status={mark().status}>{mark().label}</Chip>}
+                      </Show>
                       {key.permission === "none" ? <Chip status="bad">{levelLabel(key)}</Chip> : <Chip>{levelLabel(key)}</Chip>}
                       <Menu
                         label={t().keyActions({ name: key.name })}

@@ -91,6 +91,7 @@ test("Core self identity accepts API keys without exposing credential or account
         name: "Private credential",
         tokenPrefix: "private-prefix",
         status: "active",
+        state: "active",
         scopes: ["read"],
         createdAt: "2030-01-01T00:00:00Z",
         expiresAt: null,

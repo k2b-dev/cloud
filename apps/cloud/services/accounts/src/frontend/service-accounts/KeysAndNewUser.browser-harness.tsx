@@ -10,11 +10,13 @@ import { toAccountKey } from "./api-key-row";
 import DirectoryAccessSection from "./DirectoryAccessSection";
 import {
   accountRequest,
-  agentAccount,
-  agentKeys,
   directoryPage,
   HUGE_TOTAL,
   hugeSources,
+  organizationAccount,
+  organizationKeys,
+  PERSON_ID,
+  personKeys,
   policy,
   RESOURCE_ID,
   RESOURCE_TOTAL,
@@ -32,7 +34,7 @@ type State =
       keys?: "sample" | "worst" | "huge" | "empty" | "failed";
       active?: boolean;
       open?: string;
-      owner?: "agent" | "resource";
+      owner?: "organization" | "object" | "person";
       app?: boolean;
     }
   | { screen: "new-user"; request?: boolean; emailOptional?: boolean };
@@ -42,7 +44,7 @@ const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const state = JSON.parse(document.documentElement.dataset.state ?? "{}") as State;
 
-const context = { locale: "de", timeZone: "Europe/Berlin", now: new Date("2026-11-25T12:00:00Z") };
+const context = { locale: "de", timeZone: "Europe/Berlin" };
 
 /**
  * The first page as the record's server reads it, with the key `?key=` names looked up by its id (`firstKeyPage`):
@@ -58,41 +60,46 @@ const serverPage = (sources: (page: number, perPage: number) => ReturnType<typeo
 };
 
 const record = (props: Extract<State, { screen: "record" }>) => {
-  const keys = props.keys === "worst" ? worstKeys : props.keys === "empty" ? [] : props.keys === "sample" || !props.keys ? agentKeys : null;
+  const keys =
+    props.keys === "worst" ? worstKeys : props.keys === "empty" ? [] : props.keys === "sample" || !props.keys ? organizationKeys : null;
   const first =
-    props.owner === "resource"
+    props.owner === "object"
       ? serverPage(resourceSources, RESOURCE_TOTAL, props.open)
-      : props.keys === "huge"
-        ? serverPage(hugeSources, HUGE_TOTAL, props.open)
-        : keys
-          ? { keys, total: keys.length, page: 1 }
-          : null;
+      : props.owner === "person"
+        ? { keys: personKeys, total: personKeys.length, page: 1 }
+        : props.keys === "huge"
+          ? serverPage(hugeSources, HUGE_TOTAL, props.open)
+          : keys
+            ? { keys, total: keys.length, page: 1 }
+            : null;
   const account =
-    props.owner === "resource"
+    props.owner === "object"
       ? {
-          kind: "resource" as const,
+          kind: "object" as const,
           id: RESOURCE_ID,
           name: "Postfach Einkauf",
           active: true,
           // an app's own account: its rotating keys are managed in the app's administration
           ...(props.app ? { managedAt: "/admin/apps?app=mail&view=keys" } : {}),
         }
-      : { ...agentAccount, active: props.active !== false };
+      : props.owner === "person"
+        ? { kind: "person" as const, userId: PERSON_ID, name: "Jana Berger", active: true }
+        : { ...organizationAccount, active: props.active !== false };
   return (
     <Workspace
       sidebar={<AccountsNav active="users" pendingRequests={1} />}
       head={
         <Bar
           start={
-            <RecordHead name={account.name} avatar={{ name: account.name }} kinds={[props.owner === "resource" ? "API Key" : "Agent"]} />
+            <RecordHead name={account.name} avatar={{ name: account.name }} kinds={[props.owner === "person" ? "Person" : "Dienstkonto"]} />
           }
         />
       }
     >
       <Pane label={account.name} scrollKey="harness-record">
-        <ApiKeysSection account={account} first={first} modelsAvailable timeZone="Europe/Berlin" open={props.open} />
-        <Show when={props.owner !== "resource"}>
-          <DirectoryAccessSection account={agentAccount} initial={directoryPage} />
+        <ApiKeysSection account={account} first={first} timeZone="Europe/Berlin" open={props.open} />
+        <Show when={!props.owner || props.owner === "organization"}>
+          <DirectoryAccessSection account={organizationAccount} initial={directoryPage} />
         </Show>
       </Pane>
     </Workspace>

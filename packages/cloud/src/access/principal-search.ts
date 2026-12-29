@@ -140,7 +140,6 @@ export async function searchPrincipals(
             {
               principal: { type: "service_account", serviceAccountId: account.id },
               displayName: account.name,
-              serviceAccountKind: account.kind,
             },
             locale,
           ),

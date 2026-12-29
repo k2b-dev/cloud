@@ -5,7 +5,7 @@ section: Reference
 order: 1256
 description: Apply the cli migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-12
+updated: 2026-12-28
 ---
 
 # CLI migrations
@@ -89,7 +89,7 @@ The `cld pulse queries` group and the capabilities `pulse.saved_query.list`,
 `cld pulse sql --base <base> --file <path>`.
 Base/source discovery remains available. Agent writes use `base.create`,
 `base.clear_data`, `base.delete`, and source-scoped `ingest.write`; see
-[Pulse](/en/apps/pulse/automation#let-an-agent-create-and-write-telemetry) for permissions
+[Pulse](/en/apps/pulse/automation#let-a-program-create-and-write-telemetry) for permissions
 and approval requirements.
 Update scripts, scheduled tasks, and agents that call the removed operations.
 

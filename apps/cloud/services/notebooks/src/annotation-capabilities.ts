@@ -180,7 +180,7 @@ export const annotationActions = {
     target: "notebook",
     title: "Reply to a comment",
     description:
-      "Reply to any writer's thread as the authenticated user, agent or service account, with body and/or replacement suggestion. Requires write access and an Idempotency-Key. Agents: never accept your own suggestion unless the person explicitly asked you to; propose it as a reply suggestion and let the person accept or reject it.",
+      "Reply to any writer's thread as the authenticated user or service account, with body and/or replacement suggestion. Requires write access and an Idempotency-Key. Agents: never accept your own suggestion unless the person explicitly asked you to; propose it as a reply suggestion and let the person accept or reject it.",
     input: ReplyInputSchema,
     data: AnnotationReplyDataSchema,
     destructive: false,

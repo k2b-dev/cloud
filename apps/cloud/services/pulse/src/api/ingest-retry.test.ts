@@ -34,6 +34,7 @@ test.each(failures)("#6/#8 POST /api/pulse/ingest carries Retry-After for $code"
       name: "Ingest",
       kind: "api_token",
       status: "active",
+      state: "active",
       tokenPrefix: "0123456789abcdef01234567",
       scopes: ["pulse:ingest"],
       expiresAt: null,

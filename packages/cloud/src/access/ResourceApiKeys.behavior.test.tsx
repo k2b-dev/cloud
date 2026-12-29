@@ -38,7 +38,13 @@ describe("ResourceApiKeys caller refreshes", () => {
       revokedAt: null,
       revokedBy: null,
     };
-    const existing = { ...credential, id: "00000000-0000-4000-8000-000000000003", name: "Existing key", tokenPrefix: "test_existing" };
+    const existing: ResourceApiKey = {
+      ...credential,
+      id: "00000000-0000-4000-8000-000000000003",
+      name: "Existing key",
+      state: "account_disabled",
+      tokenPrefix: "test_existing",
+    };
     const [keys, setKeys] = createSignal([existing]);
     let finishCreate!: () => void;
     delegateEvents(["click", "input", "submit"], dom.document);
@@ -60,6 +66,7 @@ describe("ResourceApiKeys caller refreshes", () => {
     );
     const rows = () => Array.from(dom.root.querySelectorAll<HTMLElement>(".group\\/api-key"));
     try {
+      expect(rows().map((row) => row.textContent?.includes("Account disabled"))).toEqual([true]);
       dom.root.querySelector<HTMLButtonElement>("button")!.click();
       await waitFor(() => dom.document.querySelector("dialog input") !== null, "the creation dialog");
       const input = dom.document.querySelector<HTMLInputElement>('dialog input[placeholder="e.g. website embed"]')!;
@@ -72,6 +79,7 @@ describe("ResourceApiKeys caller refreshes", () => {
       await waitFor(() => dom.document.querySelector("dialog code")?.textContent === "test-token-shown-once", "the success callback");
       expect(rows().filter((row) => row.textContent?.includes(credential.tokenPrefix))).toHaveLength(1);
       expect(rows().map((row) => row.querySelector(".truncate")?.textContent)).toEqual(["Existing key", "Created key"]);
+      expect(rows().map((row) => row.textContent?.includes("Account disabled"))).toEqual([true, false]);
     } finally {
       dom.document.querySelector<HTMLButtonElement>("dialog[open] .k2b-dialog__close")?.click();
       dispose();

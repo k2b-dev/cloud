@@ -117,7 +117,7 @@ Actions that create or change visible content must persist `context.via` with
 that content and show its calling surface. This identifies the surface, not who
 composed the text. Each application owns how later edits update this mark.
 HTTP includes browser requests, scripts, and `cld`, so a `null` value does not
-establish human authorship. An agent service account remains visible under its
+establish human authorship. A service account remains visible under its
 own name.
 
 Use `context.origin` and `context.via` only for provenance and diagnostics,

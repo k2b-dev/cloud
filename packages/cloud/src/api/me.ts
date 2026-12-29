@@ -924,7 +924,7 @@ const app = new Hono<AuthContext>()
       tags: ["Me"],
       summary: "List current user service accounts",
       description:
-        "List the service accounts with rights of their own that belong to the authenticated person, each with its API key, also when that key has expired. `key` is null when the key was revoked. Personal API keys are not part of this list.",
+        "List the service accounts with rights of their own that belong to the authenticated person, each with its API key. `state` says whether the key works and what stops it. `key` is null when the key was revoked. Personal API keys are not part of this list.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(ListPersonServiceAccountsResponseSchema, "Service accounts"),

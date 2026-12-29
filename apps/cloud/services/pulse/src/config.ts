@@ -170,7 +170,7 @@ export const app = defineApp({
       kind: "enum",
       default: "everyone",
       options: [
-        { value: "everyone", label: "People and agents" },
+        { value: "everyone", label: "People and service accounts" },
         { value: "people", label: "People" },
         { value: "admins", label: "Cloud admins" },
       ],
@@ -181,7 +181,7 @@ export const app = defineApp({
           de: {
             label: "Wer Bases anlegen darf",
             description: "Einstellen unter Administration -> Pulse -> Bases.",
-            options: { everyone: "Personen und Agenten", people: "Personen", admins: "Cloud-Admins" },
+            options: { everyone: "Personen und Dienstkonten", people: "Personen", admins: "Cloud-Admins" },
           },
         },
       },

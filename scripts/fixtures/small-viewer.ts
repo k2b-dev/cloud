@@ -48,7 +48,17 @@ export async function checkSmallViewer(page: Page, place: Locator, expand: Locat
     .locator(pdf ? '[data-pdf-page="1"] img' : ".k2-lightbox-image")
     .first()
     .waitFor({ timeout: 10000 });
-  if (pdf) expect(await large.locator(".k2-lightbox-jump").inputValue()).toBe("2");
+  if (pdf) {
+    const field = large.locator(".k2-lightbox-jump");
+    if (await large.locator(".k2-lightbox-tools").count()) expect(await field.inputValue()).toBe("2");
+    else {
+      // a phone names the page in its menu
+      await large.getByRole("button", { name: /^(More actions|Weitere Aktionen)$/ }).click();
+      await page.getByRole("menuitem", { name: /2 \/ \d+$/ }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached" });
+    }
+  }
   await page.keyboard.press("Escape");
   await large.waitFor({ state: "detached" });
   expect(await expand.evaluate((button) => document.activeElement === button)).toBe(true);

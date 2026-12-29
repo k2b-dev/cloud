@@ -126,7 +126,7 @@ suite("the administration's user list (integration)", () => {
     }
   }, 60_000);
 
-  test("lists people, agents (agent and standalone) and API key accounts (resource-bound), never personal keys or code accounts", async () => {
+  test("lists people, service accounts of the organization (both former kinds) and of an object, never those of a person or of Code", async () => {
     const tag = crypto.randomUUID().slice(0, 8);
     const day = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
     // what matters today counts every account, so the test reads it before and after its own accounts
@@ -188,26 +188,26 @@ suite("the administration's user list (integration)", () => {
       const all = await read();
       expect(all.total).toBe(7);
       expect(all.items.map((entry) => `${entry.kind}:${(entry.kind === "person" ? entry.displayName : entry.name).split(" ")[0]}`)).toEqual(
-        // a standalone account from before agents existed is an agent; a resource-bound one is an API key account
-        ["person:Ada", "agent:Bot", "agent:Importer", "person:Jonas", "person:Jonny", "person:Noor", "api-key:Space"],
+        // both former kinds belong to the organization; the others to their object
+        ["person:Ada", "organization:Bot", "organization:Importer", "person:Jonas", "person:Jonny", "person:Noor", "object:Space"],
       );
       // what a service account row shows: its state, its app resource, and when one of its keys was used last
       const bots = all.items.filter((entry) => entry.kind !== "person");
       expect(bots).toMatchObject([
-        { kind: "agent", id: bot, status: "active", resource: null, lastUsed: expect.any(String) },
-        { kind: "agent", id: importer, status: "disabled", resource: null, lastUsed: null },
-        { kind: "api-key", id: space, status: "active", resource: { appId: "spaces", type: "space", id: `space-${tag}` } },
+        { kind: "organization", id: bot, status: "active", object: null, waitsForApp: false, lastUsed: expect.any(String) },
+        { kind: "organization", id: importer, status: "disabled", object: null, waitsForApp: false, lastUsed: null },
+        { kind: "object", id: space, status: "active", object: { type: "spaces.space", id: `space-${tag}` }, waitsForApp: false },
       ]);
       // personal keys (user-delegated) and code accounts never appear, whatever the filter
-      for (const kinds of [undefined, ["agent", "api-key"] as const])
+      for (const kinds of [undefined, ["organization", "object"] as const])
         expect((await list({ kinds: kinds ? [...kinds] : undefined })).some((name) => /Personal|code:/.test(name))).toBe(false);
 
-      expect(await list({ kinds: ["agent"] })).toEqual(["agent:Bot", "agent:Importer"]);
-      expect(await list({ kinds: ["api-key"] })).toEqual(["api-key:Space"]);
-      expect(await list({ statuses: ["disabled"] })).toEqual(["agent:Importer"]);
+      expect(await list({ kinds: ["organization"] })).toEqual(["organization:Bot", "organization:Importer"]);
+      expect(await list({ kinds: ["object"] })).toEqual(["object:Space"]);
+      expect(await list({ statuses: ["disabled"] })).toEqual(["organization:Importer"]);
       expect(await list({ statuses: ["invited"] })).toEqual(["person:Noor"]);
       // a filter only a person has narrows the list to people
-      expect(await list({ passkey: false, kinds: ["person", "agent"] })).toEqual([
+      expect(await list({ passkey: false, kinds: ["person", "organization"] })).toEqual([
         "person:Ada",
         "person:Jonas",
         "person:Jonny",
@@ -221,16 +221,16 @@ suite("the administration's user list (integration)", () => {
         "person:Ada",
         "person:Jonas",
         "person:Jonny",
-        "agent:Bot",
-        "agent:Importer",
+        "organization:Bot",
+        "organization:Importer",
         "person:Noor",
-        "api-key:Space",
+        "object:Space",
       ]);
-      // last activity: a person's sign-in, an agent's last key use; never counts as the oldest
+      // last activity: a person's sign-in, the last use of a key of a service account; never counts as the oldest
       const byActivity = await list({ sort: { field: "lastLogin", direction: "desc" } });
-      expect(byActivity.slice(0, 4)).toEqual(["agent:Bot", "person:Ada", "person:Jonas", "person:Jonny"]);
-      expect(byActivity.slice(4).sort()).toEqual(["agent:Importer", "api-key:Space", "person:Noor"]);
-      expect(await list({ pagination: { page: 2, perPage: 4 } })).toEqual(["person:Jonny", "person:Noor", "api-key:Space"]);
+      expect(byActivity.slice(0, 4)).toEqual(["organization:Bot", "person:Ada", "person:Jonas", "person:Jonny"]);
+      expect(byActivity.slice(4).sort()).toEqual(["object:Space", "organization:Importer", "person:Noor"]);
+      expect(await list({ pagination: { page: 2, perPage: 4 } })).toEqual(["person:Jonny", "person:Noor", "object:Space"]);
 
       // what matters today: Ada signed in since then; Noor never did; Ada, Jonas and Jonny are active without a
       // passkey; Jonas and Jonny share one address
@@ -255,7 +255,7 @@ suite("the administration's user list (integration)", () => {
       try {
         const counted = [
           await meter.during(() => accountsAppService.account.directory({ actor: admin, search: tag, statuses: ["active", "disabled"] })),
-          await meter.during(() => accountsAppService.account.directory({ actor: admin, kinds: ["agent", "api-key"] })),
+          await meter.during(() => accountsAppService.account.directory({ actor: admin, kinds: ["organization", "object"] })),
           await meter.during(() =>
             accountsAppService.account.directory({ actor: admin, duplicateMail: true, sort: { field: "mail", direction: "asc" } }),
           ),

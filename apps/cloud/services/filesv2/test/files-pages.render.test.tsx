@@ -200,7 +200,7 @@ describe("the trash and the shares on v2", () => {
   }
 
   for (const [createdByKind, author] of [
-    ["agent", "vom Agenten Versand"],
+    ["agent", "vom Dienstkonto Versand"],
     ["standalone", "vom Dienstkonto Versand"],
   ] as const) {
     test(`the link and its details identify the ${createdByKind} that shared it`, () => {

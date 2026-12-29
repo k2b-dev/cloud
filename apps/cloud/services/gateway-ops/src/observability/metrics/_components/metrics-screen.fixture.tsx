@@ -65,9 +65,14 @@ export const MetricsScreenFixture = (props: { search?: string; worst?: boolean; 
           props.worst
             ? []
             : [
-                { id: "t1", name: "Monitoring", line: "metrics_7f3a · metrics:read · Läuft ab: 15.09.2027 · Zuletzt: —" },
+                {
+                  id: "t1",
+                  name: "Monitoring",
+                  line: "metrics_7f3a · metrics:read · Läuft ab: 15.09.2027 · Zuletzt: —",
+                  stopped: null,
+                },
                 ...(new URLSearchParams(props.search).has("twoTokens")
-                  ? [{ id: "t2", name: "Second monitor", line: "metrics_second · metrics:read" }]
+                  ? [{ id: "t2", name: "Second monitor", line: "metrics_second · metrics:read", stopped: null }]
                   : []),
               ]
         }

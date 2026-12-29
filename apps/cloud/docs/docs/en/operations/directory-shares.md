@@ -5,7 +5,7 @@ section: Operations
 order: 1450
 description: Roll out, inspect and revoke bounded directory access for machine accounts.
 tags: [identity, service-accounts, authorization]
-updated: 2026-10-23
+updated: 2026-12-28
 ---
 
 # Operate machine directory shares
@@ -14,8 +14,8 @@ Core creates the directory-share table during its normal schema setup.
 Existing machine accounts receive no directory access automatically. Upgrade
 Core before using the new administrator controls in Accounts.
 
-An installation administrator manages exact entries under **Accounts → Service
-accounts → Directory access**. Review the selected account and entries before
+An installation administrator manages exact entries on the record of an
+account, under **Directory access**. Review the account and entries before
 adding a share. Group membership and resource grants do not create directory
 shares.
 

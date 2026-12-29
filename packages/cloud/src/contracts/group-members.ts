@@ -3,7 +3,7 @@ import { z } from "zod";
 /** Someone in a group: directly, through groups it contains, or both. */
 export const GroupMemberEntrySchema = z.object({
   id: z.string(),
-  kind: z.enum(["person", "guest", "agent"]),
+  kind: z.enum(["person", "guest", "service_account"]),
   name: z.string(),
   avatarHash: z.string().nullable(),
   direct: z.boolean(),

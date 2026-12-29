@@ -110,7 +110,7 @@ for (const resource of ["projects", "skills"] as const) {
       await assistant.run(run.ctx);
       expect(run.tables[0]?.[0]).toMatchObject({
         principal: "Build agent",
-        type: kind === "agent" ? "agent" : "service account",
+        type: "service account",
         accessId: "Ac2345",
       });
     });

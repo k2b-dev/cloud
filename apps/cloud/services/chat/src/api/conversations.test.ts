@@ -30,21 +30,24 @@ const account = ServiceAccountSchema.parse({
   createdBy: null,
   createdAt: "2026-10-09T00:00:00Z",
 });
-const credential = ServiceAccountCredentialSchema.parse({
-  id: "33333333-3333-4333-8333-333333333333",
-  serviceAccountId: account.id,
-  name: "API key",
-  kind: "api_token",
-  status: "active",
-  tokenPrefix: "test",
-  scopes: ["openid", "read"],
-  expiresAt: null,
-  createdAt: "2026-10-09T00:00:00Z",
-  createdBy: null,
-  lastUsedAt: null,
-  revokedAt: null,
-  revokedBy: null,
-});
+const credential = {
+  ...ServiceAccountCredentialSchema.parse({
+    id: "33333333-3333-4333-8333-333333333333",
+    serviceAccountId: account.id,
+    name: "API key",
+    kind: "api_token",
+    status: "active",
+    tokenPrefix: "test",
+    scopes: ["openid", "read"],
+    expiresAt: null,
+    createdAt: "2026-10-09T00:00:00Z",
+    createdBy: null,
+    lastUsedAt: null,
+    revokedAt: null,
+    revokedBy: null,
+  }),
+  state: "active" as const,
+};
 const person = UserSchema.parse({
   id: userId,
   uid: "lea",

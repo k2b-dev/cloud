@@ -6,7 +6,7 @@ import type { Principal, ServiceAccountKind } from "../contracts/shared";
 const colors = { group: "#22c55e", authenticated: "#3b82f6", code: "#0369a1", key: "#64748b", public: "#d97706" } as const;
 
 /**
- * How a principal shows on v2 (look rule 1: every thing carries its sign): a person or an agent as an avatar with its
+ * How a principal shows on v2 (look rule 1: every thing carries its sign): a person or a service account as an avatar with its
  * picture, a group, Code's account, an object's API key and the audiences as a mark in their kind's colour.
  */
 export const principalFace = (

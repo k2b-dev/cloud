@@ -275,8 +275,8 @@ function spacesCommands(locale?: string) {
     if (accounts[0]) return accounts[0].id;
     throw new Error(
       t({
-        en: `No person, agent, or service account named "${ref}" can be assigned in this space. Use me, an ID, a username, or the name of an agent or service account with access.`,
-        de: `Keine Person, kein Agent und kein Dienstkonto mit dem Namen „${ref}“ kann in diesem Space zugewiesen werden. Verwende me, eine ID, einen Benutzernamen oder den Namen eines Agenten oder Dienstkontos mit Zugriff.`,
+        en: `No person or service account named "${ref}" can be assigned in this space. Use me, an ID, a username, or the name of a service account with access.`,
+        de: `Keine Person und kein Dienstkonto mit dem Namen „${ref}“ kann in diesem Space zugewiesen werden. Verwende me, eine ID, einen Benutzernamen oder den Namen eines Dienstkontos mit Zugriff.`,
       }),
     );
   };
@@ -372,8 +372,8 @@ function spacesCommands(locale?: string) {
     }),
     assignee: flag.stringList({
       description: t({
-        en: "Assignee: me, ID of a user, agent, or service account, username, or name of an agent or service account; repeatable",
-        de: "Zuständige: me, ID einer Person, eines Agenten oder Dienstkontos, Benutzername oder Name eines Agenten oder Dienstkontos; wiederholbar",
+        en: "Assignee: me, ID of a user or service account, username, or name of a service account; repeatable",
+        de: "Zuständige: me, ID einer Person oder eines Dienstkontos, Benutzername oder Name eines Dienstkontos; wiederholbar",
       }),
     }),
   };
@@ -402,13 +402,13 @@ function spacesCommands(locale?: string) {
       grant: [
         'cld spaces access grant "Roadmap" --user ada.lovelace --permission read',
         'cld spaces access grant "Roadmap" --group "Editors" --permission write',
-        'cld spaces access grant "Roadmap" --service-account "Release agent" --permission write',
+        'cld spaces access grant "Roadmap" --service-account "Release bot" --permission write',
       ],
       set: ['cld spaces access set "Roadmap" --user ada.lovelace --permission admin'],
       revoke: ['cld spaces access revoke "Roadmap" --user ada.lovelace --yes'],
       searchPrincipals: [
         'cld spaces access search-principals "Editors" --kind group',
-        'cld spaces access search-principals "Release agent" --kind service_account',
+        'cld spaces access search-principals "Release bot" --kind service_account',
       ],
     },
     allowServiceAccounts: true,
@@ -455,8 +455,8 @@ function spacesCommands(locale?: string) {
           unassigned: flag.boolean({ description: t({ en: "Only unassigned items", de: "Nur Einträge ohne Zuweisung" }) }),
           assignee: flag.stringList({
             description: t({
-              en: "Assignee ID of a user, agent, or service account; repeatable",
-              de: "ID der zugewiesenen Person, des Agenten oder Dienstkontos; wiederholbar",
+              en: "Assignee ID of a user or service account; repeatable",
+              de: "ID der zugewiesenen Person oder des Dienstkontos; wiederholbar",
             }),
           }),
           ready: flag.boolean({ description: t({ en: "Open tasks without active blockers", de: "Offene Aufgaben ohne aktive Blocker" }) }),
@@ -1001,15 +1001,15 @@ function spacesCommands(locale?: string) {
           addAssignee: flag.stringList({
             name: "add-assignee",
             description: t({
-              en: "Add a person, agent, or service account without replacing others",
-              de: "Person, Agent oder Dienstkonto hinzufügen, andere bleiben zugewiesen",
+              en: "Add a person or service account without replacing others",
+              de: "Person oder Dienstkonto hinzufügen, andere bleiben zugewiesen",
             }),
           }),
           removeAssignee: flag.stringList({
             name: "remove-assignee",
             description: t({
-              en: "Remove only this person, agent, or service account",
-              de: "Nur diese Person, diesen Agenten oder dieses Dienstkonto entfernen",
+              en: "Remove only this person or service account",
+              de: "Nur diese Person oder dieses Dienstkonto entfernen",
             }),
           }),
           title: flag.string({ description: t({ en: "Title", de: "Titel" }) }),
@@ -1204,16 +1204,16 @@ function spacesCommands(locale?: string) {
       ),
       command("assign", {
         summary: t({
-          en: "Assign to one person, agent, service account, or nobody; release an active claim before removing its holder (409)",
-          de: "Einer Person, einem Agenten, einem Dienstkonto oder niemandem zuweisen; vor dem Entfernen die aktive Übernahme freigeben (409)",
+          en: "Assign to one person, service account, or nobody; release an active claim before removing its holder (409)",
+          de: "Einer Person, einem Dienstkonto oder niemandem zuweisen; vor dem Entfernen die aktive Übernahme freigeben (409)",
         }),
         args: {
           ...itemArg,
           user: arg.required({
             valueLabel: "user|me|none",
             description: t({
-              en: "me, none, the ID of a user, agent, or service account, a username, or the name of an agent or service account",
-              de: "me, none, die ID einer Person, eines Agenten oder Dienstkontos, ein Benutzername oder der Name eines Agenten oder Dienstkontos",
+              en: "me, none, the ID of a user or service account, a username, or the name of a service account",
+              de: "me, none, die ID einer Person oder eines Dienstkontos, ein Benutzername oder der Name eines Dienstkontos",
             }),
           }),
         },
@@ -1479,8 +1479,8 @@ function spacesCommands(locale?: string) {
       }),
       command("claim", {
         summary: t({
-          en: "Claim an open, unblocked task; also assigns you as a person, agent, or service account, except with a personal API key",
-          de: "Eine offene, unblockierte Aufgabe übernehmen; weist dich als Person, Agent oder Dienstkonto zu, außer mit einem persönlichen API Key",
+          en: "Claim an open, unblocked task; also assigns you as a person or service account, except with a personal API key",
+          de: "Eine offene, unblockierte Aufgabe übernehmen; weist dich als Person oder Dienstkonto zu, außer mit einem persönlichen API Key",
         }),
         args: itemArg,
         flags: {

@@ -193,7 +193,7 @@ const app = new Hono<AuthContext>()
       tags: ["Groups"],
       summary: "Add member to group",
       description:
-        "Add a user, group, or active standalone/agent account as a local group member. Admins, human group managers, and explicitly granted machine managers can perform this action where allowed.",
+        "Add a user, group, or active service account of the organization as a local group member. Admins, human group managers, and explicitly granted machine managers can perform this action where allowed.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(MessageResponseSchema, "Member added"),
@@ -268,7 +268,7 @@ const app = new Hono<AuthContext>()
       tags: ["Groups"],
       summary: "Add manager to group",
       description:
-        "Grant management to a user or group, or directly to an active standalone/agent account for a local group. Requires administrator access.",
+        "Grant management to a user or group, or directly to an active service account of the organization for a local group. Requires administrator access.",
       ...requiresAdmin,
       responses: {
         200: jsonResponse(MessageResponseSchema, "Manager added"),

@@ -208,6 +208,8 @@ describe(`loading the photos of a folder (${browserName})`, () => {
     await page.evaluate(() => {
       window.host.answer = "wait";
     });
+    await button(page, "Adjust").click();
+    await brighter(page);
     await page.keyboard.press("Control+s");
     await page.waitForFunction(() => window.host.saved.length === 1);
     for (const number of [2, 3]) {
@@ -218,6 +220,9 @@ describe(`loading the photos of a folder (${browserName})`, () => {
     await page.evaluate(() => window.host.release());
     await tile(page, 1).click();
     await ready(page, 1);
+    // The caller got the photo and not the file of "Export", under a name that fits.
+    expect(await page.evaluate(() => [window.host.saved[0]!.name, window.host.saved[0]!.blob.type])).toEqual(["photo-1.jpg", "image/jpeg"]);
+    await page.keyboard.press("4");
     expect((await page.getByRole("combobox", { name: "Format" }).innerText()).trim()).toContain("PNG");
     expect(server.photos).toEqual(["photo-1", "photo-2", "photo-3"]);
     expect(errors).toEqual([]);
@@ -365,7 +370,7 @@ describe(`loading the photos of a folder (${browserName})`, () => {
     server.holds = (name) => name === "photo-2";
     await tile(page, 2).click();
     await loading(page, 2);
-    await page.getByText("Opening the picture…").waitFor();
+    await page.locator(".luma-stage").getByText("Opening the picture…").waitFor();
     expect(await page.locator(".luma-stage canvas, .luma-facts .luma-dot, .luma-format").count()).toBe(0);
     expect(await value(page)).toBe("0");
     for (const key of ["Control+s", "Control+z", "1", "r", "o", "+"]) await page.keyboard.press(key);
@@ -379,7 +384,7 @@ describe(`loading the photos of a folder (${browserName})`, () => {
     await tile(page, 2).click();
     await loading(page, 2);
     await page.keyboard.press("Escape");
-    await page.getByRole("alertdialog", { name: "Discard your edits?" }).getByText("“photo-1” has edits").waitFor();
+    await page.getByRole("dialog", { name: "Save changes?" }).getByText("“photo-1” is not saved yet.").waitFor();
     await button(page, "Keep editing").click();
     await until(() => server.photos.length === 3);
     server.release("photo-2");

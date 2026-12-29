@@ -13,13 +13,13 @@ import { accountsMessages } from "../messages";
 
 const { profilePictureMessages } = await import("@k2b/cloud/account/ui");
 
-// An agent always shows a robot or a photo. An administrator opens "Change profile picture" from the agent's page,
+// A service account always shows a robot or a photo. An administrator opens "Change profile picture" from its record,
 // which offers Photo and Robot, never a bare symbol, and saves through the administration API.
-const root = mkdtempSync(join(tmpdir(), "accounts-agent-picture-browser-"));
+const root = mkdtempSync(join(tmpdir(), "accounts-account-picture-browser-"));
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
-const AGENT = "0b2f5c7e-0000-4000-8000-0000000000bb";
+const ACCOUNT = "0b2f5c7e-0000-4000-8000-0000000000bb";
 const shots = process.env.CLOUD_PROFILE_PICTURE_SHOTS;
 const robot: RobotAvatar = {
   v: 1,
@@ -38,13 +38,13 @@ const buildHarness = async (): Promise<string> => {
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
   const build = await Bun.build({
-    entrypoints: [resolve(import.meta.dir, "AgentPicture.browser-harness.tsx")],
+    entrypoints: [resolve(import.meta.dir, "AccountPicture.browser-harness.tsx")],
     target: "browser",
     format: "iife",
     conditions: ["browser"],
     plugins: [
       {
-        name: "solid-agent-picture-test",
+        name: "solid-account-picture-test",
         setup(builder) {
           builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
             const result = await transformAsync(await Bun.file(path).text(), {
@@ -59,7 +59,7 @@ const buildHarness = async (): Promise<string> => {
       },
     ],
   });
-  if (!build.success) throw new AggregateError(build.logs, "Agent picture harness build failed");
+  if (!build.success) throw new AggregateError(build.logs, "Picture harness build failed");
   return build.outputs[0]!.text();
 };
 
@@ -109,7 +109,7 @@ const open = async (view: View, lang: "en" | "de", api: Api) => {
   await tab.route(`${origin}/**`, async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
-    if (pathname === `/app/accounts/users/${AGENT}`)
+    if (pathname === `/app/accounts/users/${ACCOUNT}`)
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
         body:
@@ -119,7 +119,7 @@ const open = async (view: View, lang: "en" | "de", api: Api) => {
     if (pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
     if (pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
-    if (pathname === `/api/admin/identity/service-accounts/${AGENT}/avatar`) {
+    if (pathname === `/api/admin/identity/service-accounts/${ACCOUNT}/avatar`) {
       if (request.method() === "GET") return route.fulfill({ json: api.state });
       if (request.method() === "PUT") {
         const body = request.postDataJSON() as { built?: RobotAvatar; use?: "photo" | "built" };
@@ -133,20 +133,20 @@ const open = async (view: View, lang: "en" | "de", api: Api) => {
       }
     }
     // The robot the page shows, as the avatar route serves it.
-    if (pathname === `/api/accounts/users/${AGENT}/avatar`)
+    if (pathname === `/api/accounts/users/${ACCOUNT}/avatar`)
       return route.fulfill({ contentType: "image/svg+xml", body: renderAvatarSvg(api.state.built) });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
-  await tab.goto(`${origin}/app/accounts/users/${AGENT}`);
+  await tab.goto(`${origin}/app/accounts/users/${ACCOUNT}`);
   await tab.evaluate(() => document.fonts.ready);
   return { context, tab };
 };
 
 const shoot = async (tab: Page, name: string) => {
-  if (shots) await tab.screenshot({ path: join(shots, `agent-${name}.png`) });
+  if (shots) await tab.screenshot({ path: join(shots, `account-${name}.png`) });
 };
 
-describe("changing an agent's picture in a browser", () => {
+describe("changing the picture of a service account in a browser", () => {
   test("offers photo and robot, never a symbol, and saves a changed robot", async () => {
     for (const view of [desktop, phone]) {
       for (const lang of ["de", "en"] as const) {
@@ -154,11 +154,11 @@ describe("changing an agent's picture in a browser", () => {
         const api: Api = { state: { kind: "built", built: robot, hasPhoto: false, photo: null, avatarHash: null }, puts: [], fail: 0 };
         const { context, tab } = await open(view, lang, api);
         try {
-          const trigger = tab.getByRole("button", { name: accountsMessages.resolve([lang]).t.agentChangePicture });
-          // The head shows the agent's robot as a loaded picture over its initials, never only the initials.
+          const trigger = tab.getByRole("button", { name: accountsMessages.resolve([lang]).t.accountChangePicture });
+          // The head shows its robot as a loaded picture over its initials, never only the initials.
           await tab.waitForFunction(
             (selector) => (document.querySelector<HTMLImageElement>(selector)?.naturalWidth ?? 0) > 0,
-            `[data-k2-part="Avatar"] img[src="/api/accounts/users/${AGENT}/avatar"]`,
+            `[data-k2-part="Avatar"] img[src="/api/accounts/users/${ACCOUNT}/avatar"]`,
           );
           await tab.locator(`[data-k2-part="Avatar"][data-image="shown"]`).waitFor();
           await settled(tab);
@@ -174,7 +174,7 @@ describe("changing an agent's picture in a browser", () => {
             await robotChoice.evaluate((radio) => document.getElementById(radio.getAttribute("aria-describedby") ?? "")?.textContent),
           ).toBe(t.active);
           expect(await ways.getByRole("radio", { name: new RegExp(t.initials) }).count()).toBe(0);
-          await dialog.getByText(t.visibleAgent).waitFor();
+          await dialog.getByText(t.visibleServiceAccount).waitFor();
           await settled(tab);
           await shoot(tab, `${view.name}-${lang}-1-robot`);
 
@@ -202,7 +202,7 @@ describe("changing an agent's picture in a browser", () => {
     const api: Api = { state: { kind: "built", built: robot, hasPhoto: false, photo: null, avatarHash: null }, puts: [], fail: 1 };
     const { context, tab } = await open(phone, "de", api);
     try {
-      await tab.getByRole("button", { name: accountsMessages.resolve(["de"]).t.agentChangePicture }).click();
+      await tab.getByRole("button", { name: accountsMessages.resolve(["de"]).t.accountChangePicture }).click();
       const dialog = tab.locator("dialog[open]");
       await dialog.getByRole("button", { name: t.random }).click();
       await dialog.getByRole("button", { name: t.save }).click();

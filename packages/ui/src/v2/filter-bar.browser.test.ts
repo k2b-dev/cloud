@@ -858,11 +858,13 @@ test("lookup: Arrow up from the second entry goes to the first, and from the fir
 /**
  * Opens the calendar of "Von" (0) or "Bis" (1) of the open editor with the keys of a submenu. Keys, not clicks: in
  * WebKit each pointer action right after a popover opened or closed waits up to 1.7 s for Playwright's stable check.
+ * The calendar moves the focus to its chosen day only after the popup has opened, so the helper waits for it: a key
+ * pressed earlier elsewhere in the popup would lose its place to that late focus.
  */
 const openBound = async (page: Page, index: number) => {
   await page.locator(".k2-fpop .k2-fed-bounds .k2-mi").nth(index).focus();
   await page.keyboard.press("ArrowRight");
-  await page.locator(".k2-dpop").waitFor();
+  await page.locator(".k2-dpop .k2-cal-day[data-selected]:focus").waitFor();
 };
 
 /** The time a bound's calendar shows, as `HH:MM` from its hour and minute segments. */

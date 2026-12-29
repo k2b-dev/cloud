@@ -109,7 +109,7 @@ function DisabledAppSignIn(props: { noDevices: boolean }) {
 type KeyViewProps = Pick<SecurityScreenProps, "user" | "apiKeys" | "now"> & { view: "keys" };
 type SignInViewProps = Omit<SecurityScreenProps, "apiKeys" | "view"> & {
   view?: "security";
-  apiKeys: { keys: Pick<ServiceAccountCredential, "status" | "expiresAt">[]; timeZone: string };
+  apiKeys: { keys: Pick<ServiceAccountCredential, "state" | "expiresAt">[]; timeZone: string };
 };
 
 /** The URL selects the screen on the server. Only the visible screen handles its return from sign-in. */
@@ -165,7 +165,7 @@ export default function SecurityScreen(props: SecurityScreenProps | SignInViewPr
   }
   const passkeys = usePasskeys({ initialPasskeys: props.passkeys, now: props.now, timeZone: props.apiKeys.timeZone });
   const now = Date.parse(props.now);
-  const active = props.apiKeys.keys.filter((key) => key.status === "active" && (!key.expiresAt || Date.parse(key.expiresAt) > now));
+  const active = props.apiKeys.keys.filter((key) => key.state === "active");
   const expiring = active.some((key) => key.expiresAt && Date.parse(key.expiresAt) - now < 30 * 86_400_000);
   return (
     <AccountWorkspace

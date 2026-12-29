@@ -1,5 +1,6 @@
 import { apiClient } from "@k2b/cloud/clients/core";
-import { isModelsOnlyApiKey, type ServiceAccountCredential } from "@k2b/cloud/contracts";
+import { type ApiKeyState, isModelsOnlyApiKey, type ServiceAccountCredential } from "@k2b/cloud/contracts";
+import { apiKeyStateMark } from "@k2b/cloud/shared/api-key-state";
 import { dates } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import {
@@ -191,6 +192,14 @@ export const useApiKeys = (props: {
         : t().neverUsed,
     ].join(" · ");
 
+  /** What stops the key; a key that still works says only that it soon ends. */
+  const mark = (key: ServiceAccountCredential): ReturnType<typeof apiKeyStateMark> | null => {
+    const state: ApiKeyState = key.state ?? "active";
+    if (state === "expired") return { label: t().expired, status: "bad" };
+    if (state !== "active") return apiKeyStateMark(state, locale());
+    return key.expiresAt && Date.parse(key.expiresAt) - base.getTime() < SOON_MS ? { label: t().expiresSoon, status: "warn" } : null;
+  };
+
   const section = (): JSX.Element => (
     <Section title={words().personal}>
       <Show
@@ -208,13 +217,7 @@ export const useApiKeys = (props: {
             <Row
               icon={isModelsOnlyApiKey(key) ? "sparkles" : "key"}
               lines={[key.name, line(key)]}
-              states={
-                <Show when={key.expiresAt && Date.parse(key.expiresAt) - base.getTime() < SOON_MS}>
-                  <Chip status={key.expiresAt && Date.parse(key.expiresAt) <= base.getTime() ? "bad" : "warn"}>
-                    {key.expiresAt && Date.parse(key.expiresAt) <= base.getTime() ? t().expired : t().expiresSoon}
-                  </Chip>
-                </Show>
-              }
+              states={<Show when={mark(key)}>{(shown) => <Chip status={shown().status}>{shown().label}</Chip>}</Show>}
               end={
                 <Button
                   variant="ghost"

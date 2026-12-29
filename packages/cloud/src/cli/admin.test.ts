@@ -584,7 +584,7 @@ describe("app credential administration", () => {
   test("credential listings show when the app-wide workload account is disabled", async () => {
     const read = createContext(["app-credentials", "list", "inventory"], {}, [
       jsonResponse({
-        items: [{ ...credential, serviceAccount: { status: "disabled" } }],
+        items: [{ ...credential, state: "account_disabled" }],
         page: 1,
         perPage: 20,
         total: 1,
@@ -592,7 +592,7 @@ describe("app credential administration", () => {
       }),
     ]);
     await adminCli.run(read.ctx);
-    expect(read.tables[0]?.[0]).toMatchObject({ id: credential.id, status: "disabled" });
+    expect(read.tables[0]?.[0]).toMatchObject({ id: credential.id, status: "Account disabled" });
   });
   test("revoke targets one UUID and requires confirmation", async () => {
     const blocked = createContext(["app-credentials", "revoke", "inventory", credential.id]);
@@ -826,19 +826,29 @@ describe("Assistant quota administration", () => {
   });
 });
 
-describe("admin agents", () => {
-  const agent = {
+describe("admin service-accounts", () => {
+  test("cld admin agents and its commands are gone, without an alias", async () => {
+    for (const args of [["agents"], ["agents", "ls"], ["agents", "create", "Release bot"], ["service-accounts", "revoke", "Release bot"]]) {
+      const former = createContext(args, { yes: true, profile: "p" });
+      await expect(adminCli.run(former.ctx)).rejects.toThrow();
+      expect(former.calls).toHaveLength(0);
+    }
+  });
+
+  const account = {
     id: "44444444-4444-4444-8444-444444444444",
-    name: "Release agent",
-    kind: "agent",
+    name: "Release bot",
     status: "active",
+    waitsForApp: false,
+    owner: { kind: "organization" },
+    managedBy: null,
     createdBy: "11111111-1111-4111-8111-111111111111",
     createdAt: "2026-09-26T00:00:00.000Z",
   };
   const oauthClient = {
     id: "55555555-5555-4555-8555-555555555555",
-    clientId: "agent-client",
-    name: "Agent: Release agent",
+    clientId: "bot-client",
+    name: "Service account: Release bot",
     scopes: ["openid", "profile", "email", "offline_access", "read", "write"],
   };
   type Saved = Parameters<NonNullable<CloudCliContext["profiles"]>["saveClientCredentials"]>[0];
@@ -855,8 +865,8 @@ describe("admin agents", () => {
   test("create provisions the account and client, hands the secret to the profile store, and never prints it", async () => {
     const saved: Saved[] = [];
     const run = withProfiles(
-      createContext(["agents", "create", "Release agent"], { profile: "release-agent", yes: true }, [
-        jsonResponse(agent, 201),
+      createContext(["service-accounts", "create", "Release bot"], { profile: "release-bot", yes: true }, [
+        jsonResponse(account, 201),
         jsonResponse({ ...oauthClient, clientSecret: "top-secret-value" }, 201),
       ]),
       saved,
@@ -866,9 +876,9 @@ describe("admin agents", () => {
       ["POST", "/api/admin/identity/service-accounts"],
       ["POST", "/api/oauth/admin/clients"],
     ]);
-    expect(JSON.parse(String(run.calls[0]?.init?.body))).toEqual({ name: "Release agent", kind: "agent" });
+    expect(JSON.parse(String(run.calls[0]?.init?.body))).toEqual({ name: "Release bot" });
     expect(JSON.parse(String(run.calls[1]?.init?.body))).toMatchObject({
-      serviceAccountId: agent.id,
+      serviceAccountId: account.id,
       isPublic: false,
       allowedProfiles: [],
       redirectUris: [],
@@ -876,61 +886,61 @@ describe("admin agents", () => {
     });
     expect(saved).toEqual([
       {
-        name: "release-agent",
+        name: "release-bot",
         server: "http://cloud.test",
-        clientId: "agent-client",
+        clientId: "bot-client",
         clientSecret: "top-secret-value",
         scope: "openid profile email offline_access read write",
         fd0: undefined,
       },
     ]);
-    expect(run.lines.join("\n")).toContain("release-agent");
+    expect(run.lines.join("\n")).toContain("release-bot");
     expect(run.lines.join("\n")).not.toContain("top-secret-value");
 
     const json = withProfiles(
-      createContext(["agents", "create", "Release agent"], { profile: "release-agent", yes: true, fd0: true }, [
-        jsonResponse(agent, 201),
+      createContext(["service-accounts", "create", "Release bot"], { profile: "release-bot", yes: true, fd0: true }, [
+        jsonResponse(account, 201),
         jsonResponse({ ...oauthClient, clientSecret: "top-secret-value" }, 201),
       ]),
       saved,
     );
     json.ctx.options.output = "json";
     await adminCli.run(json.ctx);
-    expect(saved[1]?.fd0).toEqual({ name: "cloud-release-agent-oauth-client-secret" });
+    expect(saved[1]?.fd0).toEqual({ name: "cloud-release-bot-oauth-client-secret" });
     expect(json.lines.join("\n")).not.toContain("top-secret-value");
     expect(JSON.parse(json.lines[0]!)).toMatchObject({
-      account: { id: agent.id },
-      client: { clientId: "agent-client" },
+      account: { id: account.id },
+      client: { clientId: "bot-client" },
       profile: { secretStorage: "fd0" },
     });
   });
 
   test("create refuses without --yes or a profile store and disables the account when the client or profile fails", async () => {
-    const noYes = createContext(["agents", "create", "Release agent"], { profile: "p" });
+    const noYes = createContext(["service-accounts", "create", "Release bot"], { profile: "p" });
     await expect(adminCli.run(noYes.ctx)).rejects.toThrow("--yes");
     expect(noYes.calls).toHaveLength(0);
 
-    const noStore = createContext(["agents", "create", "Release agent"], { profile: "p", yes: true });
-    await expect(adminCli.run(noStore.ctx)).rejects.toThrow("cannot store agent profiles");
+    const noStore = createContext(["service-accounts", "create", "Release bot"], { profile: "p", yes: true });
+    await expect(adminCli.run(noStore.ctx)).rejects.toThrow("cannot store profiles for service accounts");
     expect(noStore.calls).toHaveLength(0);
 
     const clientFails = withProfiles(
-      createContext(["agents", "create", "Release agent"], { profile: "p", yes: true }, [
-        jsonResponse(agent, 201),
+      createContext(["service-accounts", "create", "Release bot"], { profile: "p", yes: true }, [
+        jsonResponse(account, 201),
         jsonResponse({ message: "Service account is not active" }, 400),
-        jsonResponse({ ...agent, status: "disabled" }),
+        jsonResponse({ ...account, status: "disabled" }),
       ]),
       [],
     );
     await expect(adminCli.run(clientFails.ctx)).rejects.toThrow("the account was disabled");
-    expect(clientFails.calls[2]).toMatchObject({ path: `/api/admin/identity/service-accounts/${agent.id}` });
+    expect(clientFails.calls[2]).toMatchObject({ path: `/api/admin/identity/service-accounts/${account.id}` });
     expect(clientFails.calls[2]?.init?.method).toBe("PATCH");
 
     const profileFails = withProfiles(
-      createContext(["agents", "create", "Release agent"], { profile: "p", yes: true }, [
-        jsonResponse(agent, 201),
+      createContext(["service-accounts", "create", "Release bot"], { profile: "p", yes: true }, [
+        jsonResponse(account, 201),
         jsonResponse({ ...oauthClient, clientSecret: "top-secret-value" }, 201),
-        jsonResponse({ ...agent, status: "disabled" }),
+        jsonResponse({ ...account, status: "disabled" }),
       ]),
       [],
       true,
@@ -939,31 +949,31 @@ describe("admin agents", () => {
     expect(profileFails.calls[2]?.init?.method).toBe("PATCH");
   });
 
-  test("ls, revoke, and rotate-secret address agents by id or exact name", async () => {
-    const page = { items: [agent], page: 1, perPage: 100, total: 1, hasNext: false };
-    const list = createContext(["agents", "ls"], { status: "active" }, [jsonResponse(page)]);
+  test("list, disable and rotate-secret address accounts by id or exact name", async () => {
+    const page = { items: [account], page: 1, perPage: 100, total: 1, hasNext: false };
+    const list = createContext(["service-accounts", "list"], { status: "active" }, [jsonResponse(page)]);
     await adminCli.run(list.ctx);
-    expect(list.calls[0]?.path).toBe("/api/admin/identity/service-accounts?kind=agent&status=active&page=1&perPage=100");
-    expect(list.tables[0]).toEqual([agent]);
+    expect(list.calls[0]?.path).toBe("/api/admin/identity/service-accounts?status=active&page=1&perPage=100");
+    expect(list.tables[0]).toEqual([account]);
 
-    const revoke = createContext(["agents", "revoke", "release AGENT"], { yes: true }, [
+    const disable = createContext(["service-accounts", "disable", "release BOT"], { yes: true }, [
       jsonResponse(page),
-      jsonResponse({ ...agent, status: "disabled" }),
+      jsonResponse({ ...account, status: "disabled" }),
     ]);
-    await adminCli.run(revoke.ctx);
-    expect(revoke.calls[0]?.path).toBe("/api/admin/identity/service-accounts?kind=agent&search=release+AGENT&perPage=50");
-    expect(revoke.calls[1]).toMatchObject({ path: `/api/admin/identity/service-accounts/${agent.id}`, init: { method: "PATCH" } });
-    expect(revoke.lines[0]).toContain("Disabled agent");
+    await adminCli.run(disable.ctx);
+    expect(disable.calls[0]?.path).toBe("/api/admin/identity/service-accounts?search=release+BOT&page=1&perPage=500");
+    expect(disable.calls[1]).toMatchObject({ path: `/api/admin/identity/service-accounts/${account.id}`, init: { method: "PATCH" } });
+    expect(disable.tables[0]).toContainEqual({ key: "Status", value: "disabled" });
 
-    const ambiguous = createContext(["agents", "revoke", "Release agent"], { yes: true }, [
-      jsonResponse({ ...page, items: [agent, { ...agent, id: "66666666-6666-4666-8666-666666666666" }] }),
+    const ambiguous = createContext(["service-accounts", "disable", "Release bot"], { yes: true }, [
+      jsonResponse({ ...page, items: [account, { ...account, id: "66666666-6666-4666-8666-666666666666" }] }),
     ]);
-    await expect(adminCli.run(ambiguous.ctx)).rejects.toThrow("Several agents match");
+    await expect(adminCli.run(ambiguous.ctx)).rejects.toThrow("Several service accounts match");
 
     const saved: Saved[] = [];
     const rotate = withProfiles(
-      createContext(["agents", "rotate-secret", agent.id], { profile: "release-agent", yes: true }, [
-        jsonResponse(agent),
+      createContext(["service-accounts", "rotate-secret", account.id], { profile: "release-bot", yes: true }, [
+        jsonResponse(account),
         jsonResponse({ clients: [oauthClient] }),
         jsonResponse({ clientSecret: "rotated-secret" }),
       ]),
@@ -971,17 +981,11 @@ describe("admin agents", () => {
     );
     await adminCli.run(rotate.ctx);
     expect(rotate.calls.map((call) => call.path)).toEqual([
-      `/api/admin/identity/service-accounts/${agent.id}`,
-      `/api/oauth/admin/clients?serviceAccountId=${agent.id}&per_page=50`,
+      `/api/admin/identity/service-accounts/${account.id}`,
+      `/api/oauth/admin/clients?serviceAccountId=${account.id}&per_page=50`,
       `/api/oauth/admin/clients/${oauthClient.id}/regenerate-secret`,
     ]);
-    expect(saved[0]).toMatchObject({ name: "release-agent", clientId: "agent-client", clientSecret: "rotated-secret" });
+    expect(saved[0]).toMatchObject({ name: "release-bot", clientId: "bot-client", clientSecret: "rotated-secret" });
     expect(rotate.lines.join("\n")).not.toContain("rotated-secret");
-
-    const notAgent = createContext(["agents", "rotate-secret", agent.id], { profile: "p", yes: true }, [
-      jsonResponse({ ...agent, kind: "standalone" }),
-    ]);
-    notAgent.ctx.profiles = { saveClientCredentials: async () => undefined };
-    await expect(adminCli.run(notAgent.ctx)).rejects.toThrow("not an agent");
   });
 });

@@ -110,7 +110,7 @@ type OAuthSessionConfig = {
 };
 
 /**
- * OAuth client credentials of a standalone service account (an agent). The
+ * OAuth client credentials of a service account of the organization. The
  * secret lives in the config file or in fd0, like a refresh token; the cached
  * access token sits in `oauth` without a refresh token.
  */
@@ -780,7 +780,7 @@ const readClientSecret = async (credentials: ClientCredentialsConfig): Promise<s
   if (credentials.clientSecret) return credentials.clientSecret;
   if (credentials.clientSecretFd0) return readFd0Token(credentials.clientSecretFd0.name, credentials.clientSecretFd0.scope);
   throw new CliAuthRequiredError(
-    "Profile has client credentials without a secret. Run `cld admin agents rotate-secret` from an administrator profile.",
+    "Profile has client credentials without a secret. Run `cld admin service-accounts rotate-secret` from an administrator profile.",
   );
 };
 
@@ -808,7 +808,7 @@ const obtainClientCredentialsToken = async (profileName: string, server: string,
       const { error } = await oauthErrorCode(response.clone());
       if (error === "invalid_client" || error === "invalid_grant") {
         throw new CliAuthRequiredError(
-          `Cloud rejected the client credentials of profile "${profileName}". The agent may be disabled or its secret rotated; an administrator can run \`cld admin agents rotate-secret\`.`,
+          `Cloud rejected the client credentials of profile "${profileName}". The service account may be disabled or its secret rotated; an administrator can run \`cld admin service-accounts rotate-secret\`.`,
         );
       }
     }
@@ -831,7 +831,7 @@ const removeClientCredentials = async (credentials: ClientCredentialsConfig): Pr
   if (credentials.clientSecretFd0) await removeFd0Secret(credentials.clientSecretFd0.name, credentials.clientSecretFd0.scope);
 };
 
-/** Store client credentials that `cld admin agents` provisioned; replaces every other credential of the profile. */
+/** Store client credentials that `cld admin service-accounts` provisioned; replaces every other credential of the profile. */
 const saveClientCredentialsProfile = async (input: CloudCliClientCredentialsProfile): Promise<void> => {
   const server = canonicalServer(input.server);
   await withConfigLock(async () => {
@@ -1288,9 +1288,9 @@ cloud-cli skill. It asks for confirmation unless --yes is given and needs --yes
 without a terminal. It refuses the current profile while other profiles exist:
 select another one with \`cld profile use <name>\` first.
 
-An agent profile with OAuth client credentials is written by
-\`cld admin agents create <name> --profile <profile>\`; cld obtains and renews
-its access tokens itself. \`cld logout --profile <profile>\` removes them locally.
+A profile with the OAuth client credentials of a service account is written by
+\`cld admin service-accounts create <name> --profile <profile>\`; cld obtains and
+renews its access tokens itself. \`cld logout --profile <profile>\` removes them locally.
 `,
     `cld profile
 
@@ -1310,9 +1310,9 @@ es den cloud-cli-Skill neu. Ohne --yes fragt es nach, ohne Terminal braucht es
 --yes. Das aktuelle Profil entfernt es nicht, solange andere Profile existieren:
 wähle zuerst mit \`cld profile use <Name>\` ein anderes.
 
-Ein Agent-Profil mit OAuth-Client-Zugangsdaten schreibt
-\`cld admin agents create <Name> --profile <Profil>\`; cld holt und erneuert
-seine Access-Tokens selbst. \`cld logout --profile <Profil>\` entfernt sie lokal.
+Ein Profil mit den OAuth-Client-Zugangsdaten eines Dienstkontos schreibt
+\`cld admin service-accounts create <Name> --profile <Profil>\`; cld holt und
+erneuert seine Access-Tokens selbst. \`cld logout --profile <Profil>\` entfernt sie lokal.
 `,
   );
 
@@ -1326,8 +1326,8 @@ Usage:
 
 Signs a profile out (default: the current profile). An OAuth login is revoked
 at the Cloud and removed locally, together with a refresh token kept in fd0.
-An agent profile's client credentials are removed locally only; an
-administrator revokes the agent with \`cld admin agents revoke\`. A token,
+The client credentials of a service account are removed locally only; an
+administrator stops the account with \`cld admin service-accounts disable\`. A token,
 token file, token command, or fd0 token set with \`cld profile set\` stays.
 `,
     `cld logout
@@ -1337,8 +1337,8 @@ Verwendung:
 
 Meldet ein Profil ab (Standard: aktuelles Profil). Eine OAuth-Anmeldung wird bei
 der Cloud widerrufen und lokal entfernt, zusammen mit einem Refresh-Token in fd0.
-Die Client-Zugangsdaten eines Agent-Profils werden nur lokal entfernt; ein
-Administrator widerruft den Agent mit \`cld admin agents revoke\`. Ein Token,
+Die Client-Zugangsdaten eines Dienstkontos werden nur lokal entfernt; ein
+Administrator deaktiviert das Konto mit \`cld admin service-accounts disable\`. Ein Token,
 eine Token-Datei, ein Token-Befehl oder ein fd0-Token aus \`cld profile set\`
 bleibt erhalten.
 `,
@@ -2612,8 +2612,8 @@ const removeProfile = async (args: string[], config: CloudCliConfig, global: Glo
       signedOut === "client-credentials"
         ? text(
             locale,
-            `Removed profile "${name}" and its client credentials. The agent's client stays valid until an administrator revokes it.`,
-            `Profil "${name}" mit seinen Client-Zugangsdaten entfernt. Der Client des Agents bleibt gültig, bis ein Administrator ihn widerruft.`,
+            `Removed profile "${name}" and its client credentials. The client stays valid until an administrator rotates its secret or disables the service account.`,
+            `Profil "${name}" mit seinen Client-Zugangsdaten entfernt. Der Client bleibt gültig, bis ein Administrator sein Secret erneuert oder das Dienstkonto deaktiviert.`,
           )
         : signedOut === "oauth"
           ? text(locale, `Signed out and removed profile "${name}".`, `Profil "${name}" abgemeldet und entfernt.`)
@@ -3444,12 +3444,12 @@ const runLoginCommand = async (args: string[], global: GlobalArgs): Promise<numb
   }
   const ttl = "ttl" in parsed.flags ? parseLoginTtl(takeStringFlag(parsed.flags, "ttl")) : undefined;
   const existing = config.profiles?.[name] ?? {};
-  // The agent's client credentials would win over the personal login and later overwrite it.
+  // The client credentials of a service account would win over the personal login and later overwrite it.
   if (existing.clientCredentials) {
     throw new CliError(
-      `Profile "${name}" holds an agent's client credentials. Run \`cld logout --profile ${name}\` first or choose another profile name.`,
+      `Profile "${name}" holds the client credentials of a service account. Run \`cld logout --profile ${name}\` first or choose another profile name.`,
       1,
-      `Profil "${name}" enthält die Client-Zugangsdaten eines Agents. Führe zuerst \`cld logout --profile ${name}\` aus oder wähle einen anderen Profilnamen.`,
+      `Profil "${name}" enthält die Client-Zugangsdaten eines Dienstkontos. Führe zuerst \`cld logout --profile ${name}\` aus oder wähle einen anderen Profilnamen.`,
     );
   }
   const server = takeStringFlag(parsed.flags, "server") ?? global.server ?? envServer() ?? existing.server;
@@ -3578,7 +3578,7 @@ const offerCloudPlugins = async (global: GlobalArgs, yes: boolean): Promise<void
 
 /**
  * Sign `profile` out in place: revoke an OAuth login at its Cloud and drop it,
- * or drop an agent's client credentials, each with a secret kept in fd0.
+ * or drop the client credentials of a service account, each with a secret kept in fd0.
  * Tokens set with `cld profile set` stay. The caller holds the config lock
  * and saves the config. Returns what was signed out.
  */
@@ -3624,8 +3624,8 @@ const runLogoutCommand = async (args: string[], global: GlobalArgs): Promise<num
       signedOut === "client-credentials"
         ? text(
             global.locale,
-            `Removed the client credentials from profile "${name}". The agent's client stays valid until an administrator revokes it.`,
-            `Client-Zugangsdaten aus Profil "${name}" entfernt. Der Client des Agents bleibt gültig, bis ein Administrator ihn widerruft.`,
+            `Removed the client credentials from profile "${name}". The client stays valid until an administrator rotates its secret or disables the service account.`,
+            `Client-Zugangsdaten aus Profil "${name}" entfernt. Der Client bleibt gültig, bis ein Administrator sein Secret erneuert oder das Dienstkonto deaktiviert.`,
           )
         : signedOut === "oauth"
           ? text(global.locale, `Logged out profile "${name}".`, `Profil "${name}" wurde abgemeldet.`)

@@ -25,6 +25,7 @@ const credential = (scope: string): ServiceAccountCredential => ({
   name: "Assistant workload",
   kind: "api_token",
   status: "active",
+  state: "active",
   tokenPrefix: "0123456789abcdef01234567",
   scopes: [scope],
   expiresAt: null,

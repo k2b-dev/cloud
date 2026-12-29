@@ -37,7 +37,7 @@ export const activityTimelineMessages = i18n.define({
       createdBy: ({ actor, value }: Words) => (value ? `Created by ${actor} (${value})` : `Created by ${actor}`),
       system: "System",
       formerUser: "Former user",
-      formerService: "Former agent or service account",
+      formerService: "Former service account",
       changed: ({ actor, kind, names }: Words) => `${actor} changed the ${names.length ? listed(names, "en") : kind}`,
       created: ({ actor, kind }: Words) => `${actor} created the ${kind}`,
       completed: ({ actor, kind }: Words) => `${actor} completed the ${kind}`,
@@ -98,7 +98,7 @@ export const activityTimelineMessages = i18n.define({
       createdBy: ({ actor, value }: Words) => (value ? `Angelegt von ${actor} (${value})` : `Angelegt von ${actor}`),
       system: "System",
       formerUser: "Ehemaliger Benutzer",
-      formerService: "Ehemaliger Agent oder ehemaliges Dienstkonto",
+      formerService: "Ehemaliges Dienstkonto",
       changed: ({ actor, self, kind, names }: Words) =>
         `${actor} ${self ? "hast" : "hat"} ${names.length ? listed(names, "de") : kind === "task" ? "die Aufgabe" : "den Termin"} geändert`,
       created: ({ actor, self, kind }: Words) =>

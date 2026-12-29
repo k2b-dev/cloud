@@ -235,7 +235,7 @@ describe("AccessDialog in a browser", () => {
 
   // Mockup v31 `editor · A · suche-kennung`: a handle in the search for people finds the service account.
   for (const width of [1280, 390])
-    test(`de ${width}px: a handle in the search shows the marked hit in the sheet and adds it under Dienstkonten`, async () => {
+    test(`de ${width}px: a handle in the search shows the marked hit in the sheet and adds it under Code-Konten`, async () => {
       const page = await open(width, "de");
       try {
         await page.locator("dialog input[role=combobox]").fill("code-7k2q9m4xwt");
@@ -243,7 +243,7 @@ describe("AccessDialog in a browser", () => {
         await option.waitFor();
         await settledAtRest(page);
         await shot(page, `de-${width}-suche-kennung`);
-        expect(await option.locator("small").textContent()).toBe("Dienstkonto eines Postfachs · kommt in den Abschnitt Dienstkonten");
+        expect(await option.locator("small").textContent()).toBe("Dienstkonto eines Postfachs · kommt in den Abschnitt Code-Konten");
         const fit = await option.evaluate((element) => {
           const box = element.getBoundingClientRect();
           const badge = element.querySelector(".k2b-choice-option__badge")!.getBoundingClientRect();
@@ -257,7 +257,7 @@ describe("AccessDialog in a browser", () => {
         });
         expect(fit).toEqual({ inViewport: true, badgeInside: true, badgeOneLine: true, badge: "Dienstkonto" });
         await option.click();
-        const section = page.locator("dialog section", { has: page.locator("h2, h3", { hasText: "Dienstkonten" }) });
+        const section = page.locator("dialog section", { has: page.locator("h2, h3", { hasText: "Code-Konten" }) });
         const added = section.locator("li", { hasText: "Code von info@beispiel.de" });
         await added.waitFor();
         await settledAtRest(page);
@@ -303,8 +303,8 @@ describe("AccessDialog in a browser", () => {
           ),
         ).toBe(1);
         expect(await dialog.locator("li", { hasText: "Jonas Weber" }).textContent()).toContain("jonas.weber@beispiel.de");
-        // An agent keeps its kind; the directory knows e-mail addresses only for people.
-        expect(await dialog.locator("li", { hasText: "Lagerbot" }).textContent()).toContain("Agent");
+        // A service account says what it is; the directory knows e-mail addresses only for people.
+        expect(await dialog.locator("li", { hasText: "Lagerbot" }).textContent()).toContain("Dienstkonto");
         const checkboxes = dialog.locator("input[type=checkbox]");
         await checkboxes.nth(0).check();
         await checkboxes.nth(1).check();
@@ -407,7 +407,7 @@ describe("AccessDialog in a browser", () => {
   }
 
   // Mockup v31 `editor · A`: the section Dienstkonten in the states leer, normal, dienst-hinzu, dienst-neu and lesen.
-  const section = (page: Page) => page.locator("dialog section", { has: page.locator("h3", { hasText: "Dienstkonten" }) });
+  const section = (page: Page) => page.locator("dialog section", { has: page.locator("h3", { hasText: "Code-Konten" }) });
   /** The button shares the title's line, and the text below follows the header without an empty gap. */
   const head = (page: Page) =>
     section(page).evaluate((element) => {
@@ -431,7 +431,7 @@ describe("AccessDialog in a browser", () => {
         await section(empty).scrollIntoViewIfNeeded();
         await settled(empty);
         await shot(empty, `de-${width}-leer`);
-        expect(await section(empty).locator("h3").textContent()).toBe("Dienstkonten 0");
+        expect(await section(empty).locator("h3").textContent()).toBe("Code-Konten 0");
         expect(await head(empty)).toEqual({ besideTitle: true, titleOneLine: true, headerInside: true, gap: 0 });
         // The full label at every width, as the mockup shows (N1-kurzlabel), on one line beside the title.
         const add = section(empty).locator("header button");
@@ -450,7 +450,7 @@ describe("AccessDialog in a browser", () => {
         await section(page).scrollIntoViewIfNeeded();
         await settledAtRest(page);
         await shot(page, `de-${width}-normal`);
-        expect(await section(page).locator("h3").textContent()).toBe("Dienstkonten 2");
+        expect(await section(page).locator("h3").textContent()).toBe("Code-Konten 2");
         expect(await head(page)).toMatchObject({ besideTitle: true, titleOneLine: true, headerInside: true });
         const mailbox = section(page).locator("li", { hasText: "Code von einkauf@beispiel.de" });
         expect(await mailbox.textContent()).toContain("Dienstkonto eines Postfachs · darf bearbeiten");
@@ -473,7 +473,7 @@ describe("AccessDialog in a browser", () => {
         // Move the section's top to the bottom of the sheet: opening the field must bring it into view by itself.
         await page.evaluate(() => {
           const body = document.querySelector("dialog .k2b-panel-dialog__body") ?? document.querySelector("dialog");
-          const heading = Array.from(document.querySelectorAll("dialog h3")).find((item) => item.textContent?.startsWith("Dienstkonten"))!;
+          const heading = Array.from(document.querySelectorAll("dialog h3")).find((item) => item.textContent?.startsWith("Code-Konten"))!;
           const scroller =
             (function find(element: Element | null): Element | null {
               if (!element) return null;
@@ -511,7 +511,7 @@ describe("AccessDialog in a browser", () => {
         const added = section(page).locator("li", { hasText: "Code von info@beispiel.de" });
         await added.waitFor();
         await settledAtRest(page);
-        expect(await section(page).locator("h3").textContent()).toBe("Dienstkonten 3");
+        expect(await section(page).locator("h3").textContent()).toBe("Code-Konten 3");
         expect(await added.textContent()).toContain("Dienstkonto eines Postfachs · darf bearbeiten");
         const dialogText = await page.locator("dialog").textContent();
         expect(dialogText).toContain("Code von info@beispiel.de bekommt Bearbeiten");

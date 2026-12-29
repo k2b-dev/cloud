@@ -27,11 +27,12 @@ export type PhotoEditorProps = {
   /** The photo that is open first: its `id`, or its `source`. Without it, or if `photos` does not have it, it is the first one. */
   first?: PhotoKey;
   /**
-   * Stores a finished picture. `photo` says which one it is, which need not be the one that is open by then. The editor
-   * waits for the promise. If it rejects, the editor shows the message of the error to the person, keeps the edits and
-   * offers another try. The signal ends when the editor or the photo goes away.
+   * Stores a photo in its full size, in its own format and under its name. With it, "Save" stands at the top. Without it, there
+   * is no such button, and an export counts as the save. `photo` says which one it is, which need not be the one that is open by
+   * then. The editor waits for the promise. If it rejects, the editor shows the message of the error to the person, keeps the
+   * edits and offers another try. The signal ends when the editor or the photo goes away.
    */
-  onSave: SavePhoto;
+  onSave?: SavePhoto;
   /** Shows a way to close, and is called when the person takes it and agreed to what would be lost. */
   onClose?: () => void;
   /** Shows a way to add photos. Put the ones that the person chooses into `photos`. */
@@ -41,14 +42,14 @@ export type PhotoEditorProps = {
   ref?: (handle: PhotoEditorHandle) => void;
 };
 
-/** Lets a person crop and adjust photos, and hands each result to the caller. It fills the place it stands in. */
+/** Lets a person crop, adjust and mark photos, hands them to the caller to be stored, and gives the person files. It fills the place it stands in. */
 export const PhotoEditor = (props: PhotoEditorProps) => {
   const t = useMessages();
   const pictures = createPictures(
     {
       photos: () => props.photos,
       first: () => props.first,
-      onSave: (...saved) => props.onSave(...saved),
+      onSave: () => props.onSave,
       onKept: (photos) => props.onPhotosKept?.(photos),
     },
     t,

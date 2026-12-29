@@ -3,6 +3,7 @@ import type { GroupMemberEntry, GroupMembersPage } from "../../contracts/group-m
 import { sql } from "../../runtime/clients";
 import { escapeLikePattern } from "../postgres";
 import { type GroupDirectoryScope, groupInScope } from "./group-directory";
+import { organizationAccountSql } from "./group-sql";
 
 type DbRow = Record<string, unknown>;
 
@@ -24,7 +25,7 @@ export const isMembersCursor = (text: string): boolean => decodeCursor(text) !==
 
 /**
  * One page of everyone in a group, by name, in one statement: directly and through the groups it contains, of the same
- * source, each person or agent once and with the contained groups they stand in themselves. A FreeIPA group's members
+ * source, each person or service account once and with the contained groups they stand in themselves. A FreeIPA group's members
  * come flat: which group inside FreeIPA brings them is FreeIPA's to say. Null when the group is not the reader's.
  */
 export const listGroupMembers = async (
@@ -52,7 +53,7 @@ export const listGroupMembers = async (
       UNION ALL
       SELECT sg.service_account_id, t.group_id FROM tree t
       JOIN auth.service_account_groups sg ON sg.group_id = t.group_id
-      JOIN auth.service_accounts s ON s.id = sg.service_account_id AND s.kind IN ('agent', 'standalone')
+      JOIN auth.service_accounts sa ON sa.id = sg.service_account_id AND ${organizationAccountSql()}
       WHERE t.source = 'core'
     ), members AS (
       SELECT s.id, BOOL_OR(s.group_id = ${groupId}::uuid) AS direct,
@@ -60,7 +61,7 @@ export const listGroupMembers = async (
       FROM standing s JOIN auth.groups g ON g.id = s.group_id
       GROUP BY s.id
     ), named AS (
-      SELECT m.*, CASE WHEN a.id IS NOT NULL THEN 'agent' WHEN u.profile = 'guest' THEN 'guest' ELSE 'person' END AS kind,
+      SELECT m.*, CASE WHEN a.id IS NOT NULL THEN 'service_account' WHEN u.profile = 'guest' THEN 'guest' ELSE 'person' END AS kind,
         COALESCE(a.name, NULLIF(u.display_name, ''), u.mail, u.uid) AS name, COALESCE(a.avatar_hash, u.avatar_hash) AS avatar_hash,
         (EXISTS (SELECT 1 FROM auth.group_manager_users_v2 gm WHERE gm.group_id = ${groupId}::uuid AND gm.user_id = m.id)
           OR EXISTS (SELECT 1 FROM auth.group_manager_service_accounts gm WHERE gm.group_id = ${groupId}::uuid AND gm.service_account_id = m.id)) AS manages,

@@ -142,7 +142,8 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
             : entry.principal.type === "service_account"
               ? entry.serviceAccountKind === "code"
                 ? t().codeAccessAuthority
-                : (entry.serviceAccountKind && serviceAccountKindDisplay(entry.serviceAccountKind, t()).label) || t().agentServiceAccount
+                : (entry.serviceAccountKind && serviceAccountKindDisplay(entry.serviceAccountKind, t()).label) ||
+                  t().organizationServiceAccount
               : "");
 
   const EntryRow = (rowProps: { entry: AccessEntry }): JSX.Element => {

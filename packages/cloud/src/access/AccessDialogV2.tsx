@@ -55,13 +55,13 @@ const chip = (mark: AccessMark | null) =>
 const changeIcon = { add: "plus", remove: "minus", change: "arrows-exchange", neutral: "building", warning: "world" } as const;
 
 /** The audience a row belongs to: each has a section of its own, so a long list reads by kind. */
-type Kind = "persons" | "groups" | "agents";
+type Kind = "persons" | "groups" | "accounts";
 const kindOf = (row: DraftRow): Kind =>
-  row.principal.type === "group" ? "groups" : row.principal.type === "service_account" ? "agents" : "persons";
+  row.principal.type === "group" ? "groups" : row.principal.type === "service_account" ? "accounts" : "persons";
 
 /**
- * The access editor on v2: who may use one resource, by kind (people, groups, agents, service accounts, API keys,
- * General, inherited), one field that adds a person, group or agent by name or a service account by its exact
+ * The access editor on v2: who may use one resource, by kind (people, groups, service accounts, those of Code, API keys,
+ * General, inherited), one field that adds a person, group or service account by name or one of Code by its exact
  * handle with the level chosen beside it, a level menu per row that says what each level allows, and the unsaved
  * bar in the foot. The same draft, rules, questions and saving as the v1 dialog (`createAccessDialogState`); the
  * server stays the authority for every change.
@@ -550,7 +550,6 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
           principal: entry.principal,
           displayName: entry.displayName,
           groupLabel: entry.groupLabel,
-          serviceAccountKind: entry.serviceAccountKind,
         },
         locale(),
       );
@@ -560,7 +559,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
         ? (state.mails().get(entry.principal.userId) ?? t().person)
         : entry.principal.type === "group"
           ? t().group
-          : t().agent);
+          : t().serviceAccount);
     return (
       <Section
         title={t().inheritedTitle({ from: sectionProps.source.from })}
@@ -688,11 +687,11 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
         }
       >
         <Show when={!nothingListed() || (props.inherited?.length ?? 0) > 0}>
-          <For each={["persons", "groups", "agents"] as const}>
+          <For each={["persons", "groups", "accounts"] as const}>
             {(kind) => (
               <Show when={byKind(kind).length > 0}>
                 <Section
-                  title={kind === "persons" ? t().persons : kind === "groups" ? t().groups : t().agents}
+                  title={kind === "persons" ? t().persons : kind === "groups" ? t().groups : t().serviceAccounts}
                   count={props.settings && byKind(kind).length <= SECTION_ROWS + 1 ? undefined : count(byKind(kind))}
                   more={more(kind, byKind(kind))}
                 >
@@ -703,7 +702,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
           </For>
           <Show when={state.objectAccountRows().length > 0}>
             <Section
-              title={t().serviceAccounts}
+              title={t().codeAccounts}
               count={count(state.objectAccountRows())}
               summary={t().serviceAccountNoteShort}
               more={more("code", state.objectAccountRows())}

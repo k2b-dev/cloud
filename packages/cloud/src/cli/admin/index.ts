@@ -11,7 +11,6 @@ import { type CloudCliContext, localizeCloudCliText } from "../index";
 import { accountAdministrationCommands } from "./account-administration";
 import { accountCategoryCommands } from "./account-categories";
 import { administrationCommands } from "./administration";
-import { agentCommands } from "./agents";
 import { aiModelCommands } from "./ai-models";
 import { aiQuotaCommands } from "./ai-quotas";
 import { aiSkillCommands } from "./ai-skills";
@@ -88,9 +87,6 @@ const build = (locale?: string) =>
       "ai usage": "Inspect AI runs and usage facets.",
       announcements: "Manage platform announcements and banners.",
       "app-credentials": "Manage per-application credentials for background work.",
-      agents: "Create, list, revoke, and re-key agent accounts with OAuth client credentials, and change their pictures.",
-      "agents avatar": "Show and change an agent's picture: its robot parts or a photo.",
-      "agents keys": "Create, list and revoke an agent's API keys; a new key acts as its agent.",
       "app-sign-in": "Manage app sign-in and pairing.",
       apps: localizeCloudCliText(locale, {
         en: "Inspect registered apps and manage app keys and domains.",
@@ -125,7 +121,9 @@ const build = (locale?: string) =>
       postgres: "Inspect Postgres diagnostics.",
       redis: "Inspect Valkey diagnostics.",
       routes: "Inspect gateway routes.",
-      "service-accounts": "Show, enable, and disable a service account from before the changeover to one account for each API key.",
+      "service-accounts": "Create, list, disable, enable, and re-key service accounts.",
+      "service-accounts avatar": "Show and change the picture of a service account: its robot parts or a photo.",
+      "service-accounts keys": "List the API keys of all accounts with their owners, and create and revoke keys.",
       settings: "Inspect environment migration and change administrator settings.",
       sync: "Inspect Sync resources, schedules, and dead letters.",
       "sync dead-letters": "Inspect, replay, requeue, or remove dead letters.",
@@ -149,7 +147,6 @@ const build = (locale?: string) =>
       ...appKeyCommands,
       ...appStatusCommands,
       ...appDomainCommands(locale),
-      ...agentCommands,
       ...serviceAccountCommands,
       ...documentationCommands,
       ...appSignInCommands,

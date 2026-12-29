@@ -150,7 +150,10 @@ test("a selected passage goes into the composer as a quote, is sent with the ans
     await shot(page, "02-composer-light-1440");
 
     await page.keyboard.type("Agreed, I review it before noon.");
+    // The message shows with its quote before the server has it.
+    const answered = page.waitForResponse((response) => response.url().endsWith("/messages") && response.request().method() === "POST");
     await page.keyboard.press("Enter");
+    expect((await answered).ok()).toBe(true);
     const sent = page.locator(".k2b-message-row[data-own]", { hasText: "Agreed, I review it" });
     await sent.locator(".k2b-message-quote").waitFor();
     const source = harness.props({ chat }).open!.page.items.find((item) => item.author.id === lea.id)!.id;

@@ -55,14 +55,14 @@ export const app = defineApp({
       kind: "boolean",
       label: "Allow channels discoverable by all signed-in people",
       description:
-        "Includes people and guests. Agents and service accounts need their own grant. Turning this off removes their discovery access; existing members keep access.",
+        "Includes people and guests. Service accounts need their own grant. Turning this off removes their discovery access; existing members keep access.",
       default: true,
       presentation: {
         translations: {
           de: {
             label: "Kanäle für alle Angemeldeten erlauben",
             description:
-              "Schließt Personen und Gäste ein. Agenten und Dienstkonten brauchen ein eigenes Recht. Ausschalten entzieht den Zugriff über diese Auffindbarkeit; bestehende Mitglieder behalten Zugriff.",
+              "Schließt Personen und Gäste ein. Dienstkonten brauchen ein eigenes Recht. Ausschalten entzieht den Zugriff über diese Auffindbarkeit; bestehende Mitglieder behalten Zugriff.",
           },
         },
       },

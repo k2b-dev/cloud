@@ -1,31 +1,18 @@
 import { coreClient } from "@k2b/cloud/clients/core";
+import { AdminApiKeySchema } from "@k2b/cloud/contracts";
 import { replaceUrl } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Chip,
-  Empty,
-  Failed,
-  Illustration,
-  Loading,
-  Menu,
-  type MenuItem,
-  Notice,
-  Row,
-  Section,
-  Text,
-  useToast,
-} from "@k2b/ui/v2";
+import { Bar, Button, Empty, Failed, Illustration, Loading, Menu, type MenuItem, Notice, Row, Section, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { z } from "zod";
 import { apiClient } from "@/api/client";
 import { usePageSwap } from "../lib/page-swap";
 import { useAccountsMessages } from "../messages";
 import { KEYS_PER_PAGE, type KeyOwner, type KeyPage, toKeyPage } from "./account-keys";
+import { useAccountSwitch } from "./account-switch";
 import type { AccountKey } from "./api-key-row";
-import { accessLabel, confirmRevoke, KeyDialog, keyMark, ReplaceKeyDialog, revokeCredential } from "./credential-dialogs";
+import { confirmRevoke, KeyDialog, KeyStateChip, keyMark, revokeCredential } from "./credential-dialogs";
 import MachineKeyDialog from "./MachineKeyDialog";
 import { useApiKeyMessages } from "./messages";
 import { shortName } from "./short-name";
@@ -34,8 +21,8 @@ import { shortName } from "./short-name";
 export type KeyAccount = KeyOwner & {
   name: string;
   /**
-   * An agent gets new keys only while active; a person's own keys come from that person, and an API key account's from
-   * the app or resource it belongs to: those keys are only revoked here.
+   * An account of the organization gets new keys only while active; the keys of a person come from that person, and those
+   * of an object from its app: these are only stopped here.
    */
   active: boolean;
   /** The account waits until its app takes it over, so it is not active, but nobody disabled it. */
@@ -52,8 +39,6 @@ export type ApiKeysSectionProps = {
   account: KeyAccount;
   /** The first page the record's server read with `firstKeyPage`; null when it could not be read. */
   first: KeyPage | null;
-  /** Whether the OpenAI-compatible API is on, so a key may be limited to AI models. */
-  modelsAvailable: boolean;
   /** The person's time zone: dates and a key's last day follow it. */
   timeZone: string;
   /**
@@ -73,27 +58,15 @@ const keepInAddress = (key: string | null) => {
   replaceUrl(`${url.pathname}${url.search}${url.hash}`);
 };
 
-const SourceSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  status: z.enum(["active", "revoked"]),
-  tokenPrefix: z.string(),
-  scopes: z.array(z.string()),
-  expiresAt: z.string().nullable(),
-  lastUsedAt: z.string().nullable(),
-  createdAt: z.string(),
-  serviceAccount: z.object({ id: z.string(), kind: z.string() }),
-});
-const AgentPageSchema = z.object({ items: z.array(SourceSchema), total: z.number() });
-const PersonPageSchema = z.object({ credentials: z.array(SourceSchema), pagination: z.object({ total: z.number() }) });
-
-type Replacing = { name: string; serviceAccountId: string; credentialId: string };
+const AccountPageSchema = z.object({ items: z.array(AdminApiKeySchema), total: z.number() });
+const PersonPageSchema = z.object({ credentials: z.array(AdminApiKeySchema), pagination: z.object({ total: z.number() }) });
 
 /**
  * An account's API keys as a section of its record: the true count in the head, one short row per key with its
- * prefix, purpose and last use, and the pages of the existing API beyond the first, which the server sent. A row opens
- * the key's facts; "…" and the open key revoke it, and an agent's legacy key is replaced by a new one. An active agent
- * gets a new key here; its token shows once, in the dialog. After a change the record is read again.
+ * last use, and the pages of the existing API beyond the first, which the server sent. A row opens the key's facts with
+ * its account and the owner; "…" and the open key revoke it. Each key of a person has an account of its own, so its menu
+ * also disables and enables that account. An active account of the organization gets a new key here; its token shows
+ * once, in the dialog. After a change the record is read again.
  */
 export default function ApiKeysSection(props: ApiKeysSectionProps) {
   const locale = useLocale();
@@ -101,11 +74,11 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
   const words = useApiKeyMessages();
   const toast = useToast();
   const { showChanges } = usePageSwap();
+  const switchDeed = useAccountSwitch();
   const [page, setPage] = createSignal(1);
   const [newKeyOpen, setNewKeyOpen] = createSignal(false);
   const [opened, setOpened] = createSignal<AccountKey | null>(null);
   const [gone, setGone] = createSignal(false);
-  const [replacing, setReplacing] = createSignal<Replacing | null>(null);
   // a first page the server could not read shows its failure in place; "Erneut versuchen" then asks the API
   const [unread, setUnread] = createSignal(props.first === null);
   const keys = query.create({
@@ -114,18 +87,18 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
     initial: props.first ? { source: 1, data: props.first } : undefined,
     load: async (number, { abortSignal }) => {
       const owner = props.account;
-      const context = { locale: locale(), timeZone: props.timeZone, now: new Date() };
-      if (owner.kind === "agent" || owner.kind === "resource") {
+      const context = { locale: locale(), timeZone: props.timeZone };
+      if (owner.kind !== "person") {
         const response = await coreClient.admin.identity["service-accounts"][":id"]["api-keys"].$get(
           { param: { id: owner.id }, query: { page: String(number), perPage: String(KEYS_PER_PAGE) } },
           { init: { signal: abortSignal } },
         );
         if (!response.ok) throw new Error(words().keysFailed);
-        return toKeyPage(AgentPageSchema.parse(await response.json()), number, context);
+        return toKeyPage(AccountPageSchema.parse(await response.json()), number, context);
       }
       const response = await apiClient["service-accounts"].$get(
         {
-          query: { userId: owner.userId, kind: "user_delegated", status: "active", page: String(number), per_page: String(KEYS_PER_PAGE) },
+          query: { userId: owner.userId, owner: "person", status: "active", page: String(number), per_page: String(KEYS_PER_PAGE) },
         },
         { init: { signal: abortSignal } },
       );
@@ -139,7 +112,7 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
   const total = () => keys.data()?.total ?? props.first?.total;
   const pages = () => Math.max(1, Math.ceil((total() ?? 0) / KEYS_PER_PAGE));
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const creatable = () => props.account.kind === "agent" && props.account.active;
+  const creatable = () => props.account.kind === "organization" && props.account.active;
   /** Opens or closes a key, the dialog for a new key, or nothing, and writes it into the address. */
   const show = (target: AccountKey | "new" | null) => {
     setOpened(target === "new" ? null : target);
@@ -154,7 +127,7 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
     if (wanted === "new") return creatable() ? show("new") : keepInAddress(null);
     // the first page, else the key the server looked up by its id wherever it stands
     const entry = [...(props.first?.keys ?? []), ...(props.first?.open ? [props.first.open] : [])].find(
-      (key) => key.id === wanted && key.active,
+      (key) => key.id === wanted && key.state !== "revoked",
     );
     if (entry) setOpened(entry);
     else setGone(true);
@@ -172,19 +145,15 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
       toast(failure instanceof Error ? failure.message : t().revokeApiKeyFailed, { status: "bad" });
     }
   };
-  const replace = (entry: AccountKey, serviceAccountId: string) => {
-    show(null);
-    setReplacing({ name: entry.name, serviceAccountId, credentialId: entry.id });
-  };
   const deeds = (entry: AccountKey): MenuItem[] => [
-    ...(entry.replace ? [{ label: t().replaceKey, icon: "replace", onClick: () => replace(entry, entry.replace!.serviceAccountId) }] : []),
+    ...(props.account.kind === "person" ? [switchDeed(entry.account)] : []),
     { label: t().revoke, icon: "key-off", danger: true, onClick: () => void revoke(entry) },
   ];
   /** The quiet sentence under the name: when the key was last used, or since when it works no more. */
   const used = (entry: AccountKey) =>
-    !entry.active
+    entry.state === "revoked"
       ? words().createdOn({ when: entry.created })
-      : entry.expired
+      : entry.state === "expired"
         ? words().expiredOn({ when: entry.expires ?? "" })
         : entry.lastUsed
           ? words().usedOn({ when: entry.lastUsed })
@@ -217,11 +186,11 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
         </Show>
         <Show when={props.account.kind !== "person" && !props.account.active}>
           <Notice tone="warn">
-            {props.account.kind === "agent"
-              ? words().agentInactive
-              : props.account.waiting
-                ? words().accountWaiting
-                : words().accountInactive}
+            {props.account.kind === "organization"
+              ? words().organizationAccountInactive
+              : props.account.active === false && !props.account.waiting
+                ? words().accountInactive
+                : words().accountWaiting}
           </Notice>
         </Show>
         <Show when={props.account.managedAt}>
@@ -230,11 +199,6 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
               {words().appKeysManaged}
             </Notice>
           )}
-        </Show>
-        <Show when={current()?.keys.some((entry) => entry.access === "legacy" && entry.active)}>
-          <Notice tone="note" icon="lock" title={t().legacyLimitedKey}>
-            {t().legacyLimitedKeyHint}
-          </Notice>
         </Show>
         <Show
           when={!keys.error() && !unread()}
@@ -266,15 +230,21 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
                   {(entry) => (
                     <Row
                       // k2b-ui gap: Row has no title for its full text; a long name is shortened in the middle, the open key shows it whole.
-                      lines={[shortName(entry.name), `${accessLabel(t(), entry.access)} · ${used(entry)}`]}
+                      lines={[shortName(entry.name), used(entry)]}
                       mark={keyMark(entry)}
                       onOpen={() => show(entry)}
                       end={
                         <>
-                          <Show when={!entry.active || entry.expired}>
-                            <Chip status={entry.active ? "warn" : "bad"}>{entry.active ? words().expired : t().revoked}</Chip>
+                          {/* the notice above says it for the one account of any other record */}
+                          <Show
+                            when={
+                              entry.state !== "active" &&
+                              (props.account.kind === "person" || entry.state === "revoked" || entry.state === "expired")
+                            }
+                          >
+                            <KeyStateChip state={entry.state} />
                           </Show>
-                          <Show when={entry.active && !props.account.managedAt}>
+                          <Show when={entry.state !== "revoked" && !props.account.managedAt}>
                             <Menu label={words().keyActions({ name: shortName(entry.name) })} items={deeds(entry)} />
                           </Show>
                         </>
@@ -302,11 +272,10 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
           }
         />
       </Show>
-      <Show when={newKeyOpen() && props.account.kind === "agent" ? props.account : undefined}>
-        {(agent) => (
+      <Show when={newKeyOpen() && props.account.kind === "organization" ? props.account : undefined}>
+        {(account) => (
           <MachineKeyDialog
-            account={{ id: agent().id, name: props.account.name }}
-            modelsAvailable={props.modelsAvailable}
+            account={{ id: account().id, name: props.account.name }}
             timeZone={props.timeZone}
             close={(changed) => {
               show(null);
@@ -315,26 +284,7 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
           />
         )}
       </Show>
-      <KeyDialog
-        entry={opened()}
-        close={() => show(null)}
-        revoke={(entry) => void revoke(entry)}
-        replace={replace}
-        managedAt={props.account.managedAt}
-      />
-      <Show when={replacing()}>
-        {(target) => (
-          <ReplaceKeyDialog
-            name={target().name}
-            serviceAccountId={target().serviceAccountId}
-            credentialId={target().credentialId}
-            close={(changed) => {
-              setReplacing(null);
-              if (changed) void showChanges();
-            }}
-          />
-        )}
-      </Show>
+      <KeyDialog entry={opened()} close={() => show(null)} revoke={(entry) => void revoke(entry)} managedAt={props.account.managedAt} />
     </>
   );
 }

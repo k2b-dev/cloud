@@ -68,7 +68,7 @@ describe("compression boundaries", () => {
   test("the old API key list paths move permanently to the account list, with search and kind", async () => {
     for (const [from, to] of [
       ["/service-accounts", "/app/accounts/users"],
-      ["/service-accounts?kind=agent&search=bot", "/app/accounts/users?kind=agent&q=bot"],
+      ["/service-accounts?kind=agent&search=bot", "/app/accounts/users?kind=organization&q=bot"],
       ["/service-accounts/extra", "/app/accounts/users"],
     ] as const) {
       const response = await pages.request(from);

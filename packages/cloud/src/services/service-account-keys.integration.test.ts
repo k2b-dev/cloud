@@ -73,7 +73,7 @@ suiteFor(
         return ok();
       },
     }) as const;
-  const ofOrganization = (actor: User) => ({ type: "organization", kind: "agent", actor }) as const;
+  const ofOrganization = (actor: User) => ({ type: "organization", actor }) as const;
 
   /** Everything that a creation or a replacement writes, apart from refusals in the audit log. */
   const written = async () => {

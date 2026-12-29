@@ -125,7 +125,7 @@ export default ssr<AuthContext>(async (c) => {
         phones={
           phones ? { devices: phones, dateConfig: getDateConfig(c), summary: t.pwaDescription({ cloud: rawAppName || "Cloud" }) } : null
         }
-        apiKeys={{ keys: apiKeys.map(({ status, expiresAt }) => ({ status, expiresAt })), timeZone }}
+        apiKeys={{ keys: apiKeys.map(({ state, expiresAt }) => ({ state, expiresAt })), timeZone }}
         now={now.toISOString()}
         recent={recent}
         password={

@@ -3,7 +3,7 @@ title: Directory shares
 navTitle: Directory shares
 section: Identity and access
 order: 650
-description: Let an agent or service account find explicitly shared directory entries by name.
+description: Let a service account find explicitly shared directory entries by name.
 tags: [identity, service-accounts, authorization]
 updated: 2026-12-28
 ---
@@ -12,13 +12,13 @@ updated: 2026-12-28
 
 See [Who may do what](/en/docs/identity/access-model) for the access model.
 
-An administrator can let an agent or standalone service account find selected
+An administrator can let an account of the organization find selected
 people, groups, or service accounts by name. A directory share reveals that
 entry's directory information. It grants no access to resources and does not
 reveal group membership or management relationships.
 
-Open **Accounts → API keys → Directory access**, select the machine
-account, then add the exact entries it needs. Each entry has a revoke control.
+Open the account under **Accounts → Users**, then add the exact entries it needs under
+**Directory access**. Each entry has a revoke control.
 The account starts with no directory entries. Adding a group shares the group's
 name and directory information, not its members. The account of a personal API
 key carries the name that its person typed, and a share reveals this name to the
@@ -34,7 +34,7 @@ GET /api/accounts/entities?search=Release&kinds=user,group,service_account&per_p
 Authorization: Bearer <machine-token>
 ```
 
-A key without scopes may search. So may every older key of an agent that had the
+A key without scopes may search. So may every older key of such an account that had the
 scope `admin`, also when it had no `read`: since the
 [changeover](/en/docs/identity/service-accounts#accounts-and-keys-from-before-the-changeover)
 it has no limit any more. A credential with scopes, such as an OAuth token, needs

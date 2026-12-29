@@ -58,7 +58,7 @@ suite("direct machine group management", () => {
         const begin = statements.findLastIndex((statement) => statement.startsWith("BEGIN"));
         expect(begin).toBeGreaterThanOrEqual(0);
         expect(statements[begin + 1]).toContain("pg_advisory_xact_lock");
-        expect(statements[begin + 2]).toStartWith("SELECT id FROM auth.service_accounts");
+        expect(statements[begin + 2]).toStartWith("SELECT sa.id FROM auth.service_accounts sa");
       } finally {
         await meter.close();
       }

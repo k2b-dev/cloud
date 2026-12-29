@@ -1,6 +1,6 @@
 /**
- * Whether an account is an agent. Agents carry the kind `agent`; accounts created before agents existed carry
- * `standalone` and behave the same. Show both as "Agent" with the robot icon.
+ * Whether an account has one of the two stored kinds of an account of the organization. Apps that do not read the owner
+ * yet use it; both kinds go with the last wave of #6930.
  *
  * A leaf module without imports, so browser code can use it through `@k2b/cloud/contracts/service-account-kinds`
  * without pulling the contract schemas into its bundle.
