@@ -5,7 +5,7 @@ section: Reference
 order: 1251
 description: Apply the application migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-18
+updated: 2026-12-29
 ---
 
 # Application migrations
@@ -597,7 +597,7 @@ refs. Nothing needs to be migrated:
   `managed: true` and that Filegate is 7.0 or later.
 - A backup restore onto new inodes or another device, or turning `managed`
   off, makes the stable refs of that root `not_found`. Back up as described in
-  [Files supports Filegate 7](/en/docs/reference/deprecations-and-migrations#files-supports-filegate-7).
+  [Files supports Filegate 7](#files-supports-filegate-7).
 - Update the Files CLI plugin of each profile with
   `cld plugins update filesv2`. An older plugin reads `n:…` as an area named
   `n` and rejects it.
@@ -643,7 +643,8 @@ An ID stays valid only while the file
 keeps its device and inode, so back up each root with its `.filegate`
 directory, ownership, ACLs, and extended attributes together with the complete
 `state_dir`, with Filegate stopped. Restoring copies onto new inodes or another
-device assigns new IDs. Follow Filegate's backup and recovery guide.
+device assigns new IDs and loses the saved versions. See
+[Check root capabilities and transfers](/en/apps/filesv2/automation#check-root-capabilities-and-transfers).
 
 ## Mail folders choose where their mail appears
 
