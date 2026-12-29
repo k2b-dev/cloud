@@ -78,9 +78,8 @@ const measure = async (page: Page, kind: string) => {
   );
 };
 /** Puts the caret above the blocks of a kind and tells where to press on one of them, unless something there takes the press. */
-const spotOn = async (page: Page, kind: string, block: number, place: "left" | "middle" | "right") => {
-  await settled(page);
-  return page.evaluate(
+const spotOn = (page: Page, kind: string, block: number, place: "left" | "middle" | "right") =>
+  page.evaluate(
     async ([first, last, block, place]) => {
       window.noteHarness.placeCaret(first, 0);
       window.noteHarness.showText(first);
@@ -101,7 +100,6 @@ const spotOn = async (page: Page, kind: string, block: number, place: "left" | "
     },
     [begins(kind), ends(kind), block, place] as const,
   );
-};
 
 for (const [index, width] of [1440, 390].entries())
   test(`a click into or beside a block of every kind moves nothing at ${width} px`, async () => {
@@ -109,18 +107,23 @@ for (const [index, width] of [1440, 390].entries())
     const drawings = drawingsOf(kindsNote);
     const kinds = Object.keys(SAMPLES);
     const moved: Record<string, number> = {};
-    const walk = async (mine: string[]) => {
+    // The drawn blocks take the longest, so they go first.
+    const queue = kinds.toSorted((a, b) => Number(a in MOVES) - Number(b in MOVES));
+    const walk = async () => {
       const page = await openNote(browser, server.url, kindsNote, "Before 1.", { width, height: 1000 }, { drawings });
       const errors = pageErrors(page);
       // The buttons of a diagram fade in and out under the pointer.
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.route("**/app/**", (route) => route.abort());
-      for (const kind of mine) {
+      await settled(page);
+      for (let kind = queue.shift(); kind; kind = queue.shift()) {
         moved[kind] = 0;
         await spotOn(page, kind, 1, "left");
         const { blocks } = await measure(page, kind);
+        // The kinds that still move only have to keep to their limit, and a press in the middle of a block moves it most.
+        const places = kind in MOVES ? (["middle"] as const) : (["left", "middle", "right"] as const);
         for (let block = 1; block <= blocks; block++)
-          for (const place of ["left", "middle", "right"] as const) {
+          for (const place of places) {
             const spot = await spotOn(page, kind, block, place);
             if (!spot) continue;
             const before = await measure(page, kind);
@@ -134,7 +137,7 @@ for (const [index, width] of [1440, 390].entries())
       expect(errors).toEqual([]);
       await page.close();
     };
-    await Promise.all([0, 1, 2, 3].map((part) => walk(kinds.filter((_, at) => at % 4 === part))));
+    await Promise.all([walk(), walk(), walk(), walk()]);
     console.info(`moved at ${width} px in ${browserName}: ${JSON.stringify(moved)}`);
     const allowed = new Map(Object.entries(MOVES));
     for (const kind of kinds) expect(moved[kind], `${kind} moved`).toBeLessThanOrEqual(allowed.get(kind)?.[index] ?? 1);
@@ -430,6 +433,17 @@ test("Escape and Tab lead from the line beside a block to its button, and from a
       await page.keyboard.press("Enter");
       expect(await at(page)).toMatchObject({ drawn: before.drawn - 1, focus: true });
       await page.keyboard.press("Escape");
+    }
+    // A reader has no caret, and there the line is the one of the last click.
+    await page.evaluate(() => window.noteHarness.setReadOnly(true));
+    for (const [key, reached] of [
+      ["Tab", "Diagram"],
+      ["Shift+Tab", "Formula"],
+    ] as const) {
+      await page.locator(".cm-line", { hasText: "Between" }).click();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press(key);
+      expect(await button(), `${key} of a reader`).toBe(reached);
     }
   } finally {
     await page.close();

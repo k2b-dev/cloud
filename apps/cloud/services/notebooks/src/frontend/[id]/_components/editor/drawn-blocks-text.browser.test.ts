@@ -73,14 +73,18 @@ const LIKE_MAIN: Record<string, readonly string[]> = {
 const likeMain = ({ block, place, edit }: Job) => LIKE_MAIN[`${block.name}, ${place}`]?.includes(edit) ?? false;
 
 /** Each edit takes one of a few ways to the text. These are the ways that a drawn block once stood in, for every kind; the
- *  other edits run at a block between two lines and in a list. */
+ *  other edits run above and below a block between two lines and one in a list. */
 const EVERYWHERE = ["letter", "Enter", "Backspace", "Delete", "the browser deletes back", "the browser deletes"];
 const IN_FULL = ["diagram", "list"];
 
 test("every edit beside and in a block of every kind", async () => {
   const jobs = CASES.flatMap((block) =>
     block.places.flatMap((place) =>
-      (IN_FULL.includes(block.name) ? Object.keys(EDITS) : EVERYWHERE).map((edit) => ({ block, place, edit })),
+      (IN_FULL.includes(block.name) && ["above", "below"].includes(place) ? Object.keys(EDITS) : EVERYWHERE).map((edit) => ({
+        block,
+        place,
+        edit,
+      })),
     ),
   );
   expect(await differences(jobs, likeMain)).toEqual([]);

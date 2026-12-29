@@ -423,8 +423,9 @@ and the arrow keys go on to the next text that is visible, so nothing moves. The
 button `</>` in the block opens the source; the same button or **Esc** closes it
 and returns the caret to the text beside the block. Where a key such as **Esc**,
 then **Tab** leaves the text, **Tab** goes from the line right above a block to
-this button, and **Shift+Tab** from the line right below. Where the note has no
-text on that side, an arrow key goes to the edge of the block and opens it. These
+this button, and **Shift+Tab** from the line right below. For a reader it is the
+line of their last click. Where the note has no text on that side, an arrow key
+goes to the edge of the block and opens it. These
 extensions only decide where a press and a key put the caret, the selection, or
 the focus. They never change an edit, and an edit beside a block gives the same
 text as in the source.

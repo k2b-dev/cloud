@@ -580,13 +580,19 @@ const pressBeside = (view: EditorView) => (event: MouseEvent) => {
 
 /**
  * Tab where it leaves the text, as after Escape, goes from the line right above a block to the button of that block, and
- * Shift+Tab from the line right below. From any other line both go where the browser takes them.
+ * Shift+Tab from the line right below. From any other line both go where the browser takes them. A reader's note takes no
+ * focus, so for a reader the line is the one of their last click.
  */
 const tabToToggle = (view: EditorView) => (event: KeyboardEvent) => {
-  if (event.key !== "Tab" || event.defaultPrevented || event.target !== view.contentDOM || !view.state.facet(EditorView.editable)) return;
-  if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
-  const { state } = view;
-  const { from, to } = visualLine(state, state.selection.main.head);
+  if (event.key !== "Tab" || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+  const { state, contentDOM } = view;
+  const { activeElement, body } = contentDOM.ownerDocument;
+  const clicked = activeElement === body ? contentDOM.ownerDocument.getSelection() : null;
+  let place = state.selection.main.head;
+  if (clicked?.focusNode && contentDOM.contains(clicked.focusNode) && !state.facet(EditorView.editable))
+    place = view.posAtDOM(clicked.focusNode, clicked.focusOffset);
+  else if (event.target !== contentDOM) return;
+  const { from, to } = visualLine(state, place);
   const beside = event.shiftKey ? from - 1 : to + 1;
   const block = drawnBlocks(state).find((block) => block.follows && holds(linesOf(state, block), beside));
   if (block && focusToggle(view, block, { preventScroll: false })) event.preventDefault();
@@ -646,12 +652,13 @@ const keys: Extension = [
     const press = pressBeside(view);
     view.scrollDOM.addEventListener("mousedown", press, true);
     const tab = tabToToggle(view);
-    // Around the text, so that a key which indents there is already taken.
-    view.scrollDOM.addEventListener("keydown", tab);
+    // Around the text, so that a key which indents there is already taken, and where the key of a reader arrives.
+    const { ownerDocument } = view.dom;
+    ownerDocument.addEventListener("keydown", tab);
     return {
       destroy: () => {
         view.scrollDOM.removeEventListener("mousedown", press, true);
-        view.scrollDOM.removeEventListener("keydown", tab);
+        ownerDocument.removeEventListener("keydown", tab);
       },
     };
   }),

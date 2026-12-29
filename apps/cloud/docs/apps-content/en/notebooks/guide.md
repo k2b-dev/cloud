@@ -173,7 +173,8 @@ them, and move past them with the arrow keys without changing the page.
 To edit one, choose **Show source** (`</>`) in its corner. To reach that
 button with the keyboard, put the caret in the line right above the block and
 press **Esc**, then **Tab**. From the line right below the block, press
-**Esc**, then **Shift+Tab**. **Esc** or the same button closes the source
+**Esc**, then **Shift+Tab**. If you can only read the note, click on that line
+instead of placing the caret. **Esc** or the same button closes the source
 again. The source also opens when a search or an edit takes the caret into the
 block, when a selection of more than the line above reaches it, or when the
 note has no text on that side of it.
