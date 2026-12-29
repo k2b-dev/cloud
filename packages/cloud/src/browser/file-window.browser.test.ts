@@ -125,13 +125,13 @@ describe("ways to a file, in clicks", () => {
     await page.getByRole("tab", { name: "Places" }).click();
     await click("Library rebuild", { where: "place" });
     await click("Shelf plan library.pdf");
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await click("Back", { where: "button" });
     expect(await page.getByRole("tab", { name: "Places" }).getAttribute("aria-selected")).toBe("true");
     await click("Mira Summer", { where: "place" });
     await click("Window niche.jpg");
     await click("Add 2", { where: "button" });
     expect(await answered(page)).toEqual(["Shelf plan library.pdf", "Window niche.jpg"]);
-    expect(clicks()).toBe(5);
+    expect(clicks()).toBe(6);
   }, 45_000);
 });
 
@@ -301,9 +301,11 @@ describe("applications", () => {
   test("one that offers only the required part appears with its places and its own files, without recent ones", async () => {
     const { page, attach, click } = await start({ apps: [archive] });
     await attach();
-    await until(page, "Annual report.pdf");
+    await until(page, "Index.pdf");
     expect(await page.getByRole("button", { name: "Recent" }).count()).toBe(0);
-    expect(await page.locator(".fw-side-places .fw-place").allInnerTexts()).toEqual(["2026", "2025", "All files"]);
+    expect(await page.locator(".fw-side-places .fw-place").allInnerTexts()).toEqual(["All files", "2026", "2025"]);
+    await click("2026", { where: "place" });
+    await until(page, "Annual report.pdf");
     await click("All files", { where: "place" });
     await click("Index.pdf");
     await click("Add", { where: "button" });

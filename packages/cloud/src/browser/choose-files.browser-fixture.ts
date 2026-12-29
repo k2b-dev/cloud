@@ -180,7 +180,7 @@ export const createStage = async (launch: typeof launchBrowser) => {
   let scene: Scene = { apps: [] };
   let sessionUser: string | null = "person-1";
   const stage = {
-    /** Held or refused answers, by application, or by application and folder as `app/folder`. */
+    /** Held or refused answers, by application, or by application and folder as `app/folder`; `app/more` is a further page. */
     gates: new Map<string, Promise<unknown>>(),
     errors: new Map<string, number>(),
     /** Status of the catalog. */
@@ -196,9 +196,13 @@ export const createStage = async (launch: typeof launchBrowser) => {
     /** Files whose size and type were asked for, before their bytes. */
     announced: [] as string[],
     reads: [] as string[],
+    /** Files whose bytes the window stopped waiting for. */
+    ended: [] as string[],
     pictures: [] as string[],
     peakReads: 0,
     catalogs: 0,
+    /** How often the server was asked whose session it is. */
+    asked: 0,
     signIn: (userId: string | null) => {
       sessionUser = userId;
     },
@@ -208,7 +212,7 @@ export const createStage = async (launch: typeof launchBrowser) => {
       stage.brokenPictures.clear();
       stage.contents.clear();
       Object.assign(stage, { catalog: 200, catalogGate: undefined, readGate: undefined, pictureGate: undefined, codeGate: undefined });
-      Object.assign(stage, { lists: [], announced: [], reads: [], pictures: [], peakReads: 0, catalogs: 0 });
+      Object.assign(stage, { lists: [], announced: [], reads: [], pictures: [], peakReads: 0, catalogs: 0, asked: 0, ended: [] });
       sessionUser = "person-1";
     },
   };
@@ -241,7 +245,11 @@ export const createStage = async (launch: typeof launchBrowser) => {
   let openReads = 0;
   const answer = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    if (url.pathname === "/api/me") return sessionUser ? json({ id: sessionUser }) : json({ code: "UNAUTHORIZED" }, 401);
+    if (url.pathname === "/api/me") {
+      stage.asked++;
+      await stage.gates.get("me");
+      return sessionUser ? json({ id: sessionUser }) : json({ code: "UNAUTHORIZED" }, 401);
+    }
     if (url.pathname === "/api/capabilities/v1/catalog") {
       stage.catalogs++;
       await stage.catalogGate;
@@ -272,11 +280,11 @@ export const createStage = async (launch: typeof launchBrowser) => {
       request.signal.addEventListener("abort", () => {
         call.aborted = true;
       });
-      const part = input.recent ? "recent" : input.query ? "search" : (input.parent ?? "");
+      const part = input.cursor ? "more" : input.recent ? "recent" : input.query ? "search" : (input.parent ?? "");
       await (stage.gates.get(`${appId}/${part}`) ?? stage.gates.get(appId));
       const status = stage.errors.get(`${appId}/${part}`) ?? stage.errors.get(appId);
       if (status)
-        return json({ code: status === 403 ? "FORBIDDEN" : status === 404 ? "NOT_FOUND" : "APP_UNAVAILABLE", message: "No" }, status);
+        return json({ code: { 403: "FORBIDDEN", 404: "NOT_FOUND", 500: "INTERNAL" }[status] ?? "APP_UNAVAILABLE", message: "No" }, status);
       return list(app, input);
     }
     if (app && operation === "file.read") {
@@ -299,6 +307,7 @@ export const createStage = async (launch: typeof launchBrowser) => {
     if (url.pathname === "/api/capabilities/v1/streams/read") {
       const id = request.headers.get("x-cloud-stream-id") ?? "";
       stage.reads.push(id);
+      request.signal.addEventListener("abort", () => stage.ended.push(id));
       openReads++;
       stage.peakReads = Math.max(stage.peakReads, openReads);
       await (stage.gates.get(`read/${id}`) ?? stage.readGate);

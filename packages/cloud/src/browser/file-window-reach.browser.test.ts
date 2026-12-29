@@ -1,7 +1,19 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
-import { answered, createStage, moved, person, poll, type Scene, type Stage, spots, until } from "./choose-files.browser-fixture";
+import { launchBrowser, settled } from "../../../ui/test/browser";
+import {
+  answered,
+  createStage,
+  type FakeApp,
+  folder,
+  moved,
+  person,
+  poll,
+  type Scene,
+  type Stage,
+  spots,
+  until,
+} from "./choose-files.browser-fixture";
 import { archive, boards, drive, letters, rooms } from "./choose-files.scenes";
 
 // Search, keys, small windows and slow applications: how a person reaches a file without the usual way of clicking.
@@ -19,6 +31,12 @@ const start = async (scene: Scene) => {
   const { page, context } = await s.open(scene);
   contexts.push(context);
   return { page, ...person(page) };
+};
+/** Opens a tab of the phone, once it has stood there long enough to aim at. */
+const tab = async (page: Page, name: "Places" | "Recent") => {
+  await page.getByRole("tab", { name }).waitFor();
+  await page.waitForTimeout(320);
+  await page.getByRole("tab", { name }).click();
 };
 const heads = (page: Page) => page.locator(".fw-scroll h3").allInnerTexts();
 const names = (page: Page) => page.locator(".fw-scroll [role=option] .fw-name").allInnerTexts();
@@ -51,6 +69,24 @@ describe("search", () => {
     expect(await page.getByRole("combobox").inputValue()).toBe("");
   }, 45_000);
 
+  test("words typed before the applications are known stay, and every application is asked for them", async () => {
+    const catalog = Promise.withResolvers<void>();
+    s.stage.catalogGate = catalog.promise;
+    const { page, attach } = await start({ apps: [drive, archive] });
+    await attach();
+    await page.keyboard.type("annual");
+    await page.waitForTimeout(400);
+    expect(s.stage.lists).toEqual([]);
+    catalog.resolve();
+    // Archive searches its first place, which is its top level.
+    await poll(() => s.stage.lists.filter((call) => call.input.query === "annual").length === 2);
+    await until(page, "No file or folder is called “annual”.");
+    expect(await page.getByRole("combobox").inputValue()).toBe("annual");
+    await page.getByRole("combobox").fill("kitchen ahl");
+    await until(page, "Kitchen Ahlgren");
+    expect(await marked(page)).toContain("Kitchen Ahlgren");
+  }, 30_000);
+
   test("more than five hits of an application wait behind Show all", async () => {
     const { page, attach, click } = await start({ apps: [drive, rooms] });
     await attach();
@@ -76,6 +112,9 @@ describe("search", () => {
     await until(page, "Archive searches only “2026”, not its subfolders.");
     await page.getByText("Drive is not responding. Its results are missing.").waitFor();
     expect(await names(page)).toEqual(["Annual report.pdf"]);
+    // It is not asked for more than its folder, because it never said it can.
+    const asked = s.stage.lists.filter((call) => call.app === "archive" && call.input.query);
+    expect(asked.map(({ input }) => [input.parent, input.scope])).toEqual([["y26", undefined]]);
     await page.keyboard.press("Escape");
     await page.keyboard.type("nothing like this");
     await until(page, "No file or folder is called “nothing like this”.");
@@ -214,22 +253,93 @@ describe("slow applications and small windows", () => {
     }
   }, 60_000);
 
-  test("once its code is there, the window shows what it knows in the next frame, before an application answers", async () => {
+  test("the window shows what it knows as soon as the server has named the person, before an application answers", async () => {
     const { page, attach, click } = await start({ apps: [drive, letters] });
     await attach();
     await until(page, "Mira Summer");
     await click("Cancel", { where: "button" });
     await answered(page);
-    const held = Promise.withResolvers<void>();
+    const [held, named] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     for (const app of ["drive", "letters"]) s.stage.gates.set(app, held.promise);
-    const there = await page.evaluate(async () => {
-      document.querySelector<HTMLButtonElement>("#attach")!.click();
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-      const files = [...document.querySelectorAll('dialog[open] [role="option"]')].filter((tile) => tile.checkVisibility()).length;
-      return { files, places: document.querySelectorAll("dialog[open] .fw-side-places .fw-place").length };
-    });
-    expect(there.files).toBeGreaterThan(10);
-    expect(there.places).toBeGreaterThan(5);
+    s.stage.gates.set("me", named.promise);
+    await attach();
+    const files = page.getByRole("option").filter({ visible: true });
+    await page.getByRole("region", { name: "Drive", exact: true }).waitFor();
+    expect(await files.count()).toBe(0);
+    named.resolve();
+    await poll(async () => (await files.count()) > 10);
+    expect(await page.locator(".fw-side-places .fw-place").count()).toBeGreaterThan(5);
+    expect(s.stage.lists.filter((call) => call.app === "drive").length).toBeGreaterThan(2);
     held.resolve();
   }, 45_000);
+});
+
+describe("matching files of a context", () => {
+  const many: FakeApp = {
+    ...letters,
+    folders: { ...letters.folders, "": Array.from({ length: 30 }, (_, index) => folder(`box-${index + 10}`, `Mailbox ${index + 1}`)) },
+  };
+  for (const phone of [false, true])
+    test(`they are one click away, also beside thirty places, ${phone ? "on a phone" : "in a wide window"}`, async () => {
+      for (const [customer, seen] of [
+        ["customer-1", "Measurements.csv"],
+        ["nobody", "Nothing for this customer"],
+      ] as const) {
+        const { page, attach } = await start({
+          apps: [archive, rooms, many],
+          phone,
+          query: `?customer=${customer}&noMatching=Nothing%20for%20this%20customer`,
+        });
+        await attach();
+        if (phone) await tab(page, "Places");
+        await until(page, "Mailbox 1");
+        const places = page.getByRole("region", { name: "Letters", exact: true }).locator(".fw-place");
+        expect((await places.allInnerTexts())[0]).toBe("All files");
+        await page.waitForTimeout(320);
+        await places.first().click();
+        await until(page, seen);
+      }
+    }, 60_000);
+});
+
+describe("files from this device in a low window", () => {
+  for (const { name, size, phone } of [
+    { name: "a phone on its side", size: { width: 844, height: 390 }, phone: true },
+    { name: "a small phone on its side", size: { width: 667, height: 375 }, phone: true },
+    { name: "a phone with its keyboard open", size: { width: 390, height: 440 }, phone: true },
+    { name: "a small phone with its keyboard open", size: { width: 320, height: 400 }, phone: true },
+    { name: "1280 × 720 at 200 %", size: { width: 640, height: 360 }, phone: false },
+    { name: "a wide and low window", size: { width: 1440, height: 440 }, phone: false },
+  ])
+    test(name, async () => {
+      const { page, attach, click } = await start({ apps: [drive, letters], size, phone });
+      await attach();
+      const own = page.getByRole("button", { name: /^From (?:this )?device$/ });
+      const reach = () =>
+        own.evaluate((button) => {
+          const { left, top, width, height } = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+          const bar = document.querySelector(".fw-bar")!;
+          return {
+            hit: hit !== null && button.contains(hit) && top >= 0 && top + height <= innerHeight && left + width <= innerWidth,
+            tall: height >= 36,
+            files: document.querySelector(".fw-scroll")!.getBoundingClientRect().height > 110,
+            fits: bar.scrollWidth <= bar.clientWidth,
+          };
+        });
+      const good = { hit: true, tall: true, files: true, fits: true };
+      expect(await reach()).toEqual(good);
+      if (phone) {
+        await tab(page, "Places");
+        await click("My files", { where: "place" });
+        await until(page, "Portrait.jpg");
+        await settled(page);
+        expect(await reach()).toEqual(good);
+        expect(await page.getByRole("button", { name: "Photos", exact: true }).count()).toBe(1);
+      }
+      const picker = page.waitForEvent("filechooser");
+      await own.click();
+      await (await picker).setFiles({ name: "local.txt", mimeType: "text/plain", buffer: Buffer.from("local") });
+      expect(await answered(page)).toEqual(["local.txt"]);
+    }, 30_000);
 });

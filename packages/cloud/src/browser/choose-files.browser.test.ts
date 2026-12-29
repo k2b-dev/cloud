@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { launchBrowser } from "../../../ui/test/browser";
 import { answered, chosen, createStage, type FakeApp, file, folder, poll, type Scene, type Stage } from "./choose-files.browser-fixture";
 import { archive, boards, drive, letters } from "./choose-files.scenes";
@@ -33,6 +33,12 @@ const click = async (page: Page, name: string) => {
   await page.waitForTimeout(320);
   // A file that is not possible answers a click with the reason, so it can be clicked although it is marked disabled.
   await option(page, name).first().click({ force: true });
+};
+/** A press on something that has just come, once a person can have seen and aimed at it. */
+const press = async (page: Page, target: Locator) => {
+  await target.waitFor();
+  await page.waitForTimeout(320);
+  await target.click();
 };
 const openPlace = async (page: Page, name: string) => {
   const place = page.locator(".fw-place", { hasText: name }).first();
@@ -131,7 +137,7 @@ describe("options", () => {
     await click(page, "b.txt");
     expect(await notice(page)).toMatch(/^The files are 900 .+ together\. Up to 800 .+ together is possible\.$/);
     expect(await add(page, 2).isDisabled()).toBe(true);
-    await page.getByRole("button", { name: "Leave out “b.txt”" }).click();
+    await press(page, page.getByRole("button", { name: "Leave out “b.txt”" }));
     await add(page).click();
     expect(await answered(page)).toEqual(["a.txt"]);
   }, 40_000);
@@ -296,9 +302,10 @@ describe("the way into the choice", () => {
     await add(page, 2).click();
     await page.getByText("Loading “Stock list.xlsx” failed.").waitFor();
     expect(await page.locator(".fw-chip[data-failed]").count()).toBe(1);
-    await page.getByRole("button", { name: "Try again" }).click();
+    await press(page, page.getByRole("button", { name: "Try again" }));
     await poll(() => s.stage.reads.filter((id) => id === "drive:stock").length === 2);
-    await page.getByRole("button", { name: "Add the others" }).click();
+    await page.getByText("Loading “Stock list.xlsx” failed.").waitFor();
+    await press(page, page.getByRole("button", { name: "Add the others" }));
     expect(await answered(page)).toEqual(["Notes.txt"]);
     // What was read once is not read again.
     expect(s.stage.reads.filter((id) => id === "drive:notes").length).toBe(1);
@@ -322,7 +329,7 @@ describe("the way into the choice", () => {
       await page.getByText("“a.txt” is larger than listed and cannot be added.").waitFor();
       expect(await chosen(page)).toEqual([]);
       expect(s.stage.reads).toEqual(["sized:c"]);
-      await page.getByRole("button", { name: "Add the others" }).click();
+      await press(page, page.getByRole("button", { name: "Add the others" }));
       expect(await answered(page)).toEqual(["c.txt"]);
     }, 30_000);
 
@@ -332,6 +339,257 @@ describe("the way into the choice", () => {
     await attach(page);
     await option(page, "b.txt").waitFor();
     expect(await page.getByRole("option").filter({ visible: true }).count()).toBe(2);
+  }, 30_000);
+});
+
+describe("what goes on while files are read", () => {
+  test("closing the window stops every read, and answers that arrive afterwards change nothing", async () => {
+    const gate = Promise.withResolvers<void>();
+    s.stage.readGate = gate.promise;
+    const page = await start({ apps: [drive] });
+    await attach(page);
+    await click(page, "Notes.txt");
+    await click(page, "Stock list.xlsx");
+    await add(page, 2).click();
+    await poll(() => s.stage.reads.length === 2);
+    expect(s.stage.ended).toEqual([]);
+    await page.evaluate(() => (Reflect.get(window, "abortChoosing") as () => void)());
+    expect(await answered(page)).toEqual([]);
+    await poll(() => s.stage.ended.length === 2);
+    gate.resolve();
+    await page.waitForTimeout(200);
+    expect(await chosen(page)).toEqual([[]]);
+  }, 30_000);
+
+  test("a file that grew since it was listed is read again after the large view, with the size it has now", async () => {
+    fill();
+    s.stage.contents.set("sized:a", "a".repeat(600));
+    const page = await start({ apps: [sized], query: "?maxTotal=700" });
+    await attach(page);
+    await option(page, "a.txt").hover();
+    await page.waitForTimeout(320);
+    await page.getByRole("button", { name: "View a.txt large" }).click();
+    await page.getByText("a".repeat(600)).waitFor();
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await page.keyboard.press("Escape");
+    expect(s.stage.reads).toEqual(["sized:a"]);
+    // Together with c.txt it would fit as it was listed, not as it is.
+    await click(page, "c.txt");
+    await add(page, 2).click();
+    await page.getByText("“a.txt” is larger than listed and cannot be added.").waitFor();
+    await page.getByRole("button", { name: "Remove c.txt" }).click();
+    await add(page).click();
+    expect(await answered(page)).toEqual(["a.txt"]);
+    expect((await chosen(page))[0]![0]!.size).toBe(600);
+    expect(s.stage.reads.filter((id) => id === "sized:a").length).toBe(2);
+  }, 30_000);
+
+  test("two applications that use the same ID keep their files apart, also after stopping", async () => {
+    const twin: FakeApp = { ...sized, id: "twin", name: "Twin", folders: { "": [file("a", "other.txt")] } };
+    const plain: FakeApp = { ...sized, folders: { "": [file("a", "a.txt")] } };
+    const gate = Promise.withResolvers<void>();
+    s.stage.gates.set("read/twin:a", gate.promise);
+    const page = await start({ apps: [plain, twin] });
+    await attach(page);
+    await click(page, "a.txt");
+    await page.getByRole("region", { name: "Twin", exact: true }).getByText("All files").click();
+    await click(page, "other.txt");
+    await add(page, 2).click();
+    await poll(() => s.stage.reads.length === 2);
+    await page.keyboard.press("Escape");
+    s.stage.gates.clear();
+    gate.resolve();
+    await add(page, 2).click();
+    expect(await answered(page)).toEqual(["a.txt", "other.txt"]);
+    expect((await chosen(page))[0]!.map((entry) => entry.text.replaceAll(".", ""))).toEqual(["sized a", "twin a"]);
+  }, 30_000);
+});
+
+describe("folders and searches that fail", () => {
+  const long: FakeApp = {
+    ...drive,
+    page: 100,
+    folders: {
+      "": [folder("all", "Everything")],
+      all: Array.from({ length: 150 }, (_, index) => file(`n-${index}`, `Entry ${index}.txt`)),
+    },
+    recent: [],
+  };
+  test("a further page that fails keeps the files, says so and can be asked for again", async () => {
+    s.stage.errors.set("drive/more", 503);
+    const page = await start({ apps: [long] });
+    await attach(page);
+    await openPlace(page, "Everything");
+    await page.locator(".fw-scroll").evaluate((area) => area.scrollTo(0, area.scrollHeight));
+    await page.getByText("Loading more files failed.").waitFor();
+    expect(await option(page, "Entry 99.txt").count()).toBe(1);
+    const asked = s.stage.lists.filter((call) => call.input.cursor).length;
+    await page.waitForTimeout(300);
+    // It is not asked again by itself.
+    expect(s.stage.lists.filter((call) => call.input.cursor).length).toBe(asked);
+    s.stage.errors.clear();
+    await press(page, page.getByRole("button", { name: "Try again" }));
+    await poll(async () => {
+      await page.locator(".fw-scroll").evaluate((area) => area.scrollTo(0, area.scrollHeight));
+      return (await option(page, "Entry 149.txt").count()) === 1;
+    });
+    expect(await page.getByText("Loading more files failed.").count()).toBe(0);
+  }, 30_000);
+
+  test("a read that is refused in the large view can be tried again there", async () => {
+    s.stage.errors.set("read/drive:notes", 500);
+    const page = await start({ apps: [drive] });
+    await attach(page);
+    await option(page, "Notes.txt").hover();
+    await page.waitForTimeout(320);
+    await page.getByRole("button", { name: "View Notes.txt large" }).click();
+    const retry = page.locator("dialog[open]").last().getByRole("button", { name: "Try again" });
+    await retry.waitFor();
+    s.stage.errors.clear();
+    await retry.click();
+    await page.getByText("drive notes").waitFor();
+    expect(s.stage.reads).toEqual(["drive:notes", "drive:notes"]);
+  }, 30_000);
+
+  test("a search that an application refuses names it, and keeps its places and the hits of the others", async () => {
+    s.stage.errors.set("drive/search", 403);
+    const page = await start({ apps: [drive, boards] });
+    await attach(page);
+    await option(page, "Notes.txt").waitFor();
+    await page.keyboard.type("fair");
+    await page.getByText("Drive does not allow this search. Its results are missing.").waitFor();
+    expect(await page.locator(".fw-scroll h3").allInnerTexts()).toEqual(["Boards", "Drive"]);
+    await page.keyboard.press("Escape");
+    await page.getByRole("region", { name: "Drive", exact: true }).getByText("Office").waitFor();
+  }, 30_000);
+
+  test("a hit says where it lies, and further hits of earlier words are not offered for new ones", async () => {
+    const located: FakeApp = {
+      ...long,
+      folders: {
+        "": [folder("all", "Everything")],
+        all: Array.from({ length: 150 }, (_, index) => file(`n-${index}`, `Entry ${index}.txt`, { location: "Shelf / Box four" })),
+      },
+    };
+    const page = await start({ apps: [located] });
+    await attach(page);
+    await page.getByRole("region", { name: "Drive", exact: true }).getByText("Everything").waitFor();
+    await page.keyboard.type("entry");
+    await page.getByText("More than 100 results").waitFor();
+    await option(page, "Entry 0.txt").getByText("Shelf / Box four").waitFor();
+    await press(page, option(page, "Show more"));
+    await option(page, "Entry 99.txt").waitFor();
+    await option(page, "Show more").waitFor();
+    // The next words get no answer; the files that match them stay, without the way on through the earlier answer.
+    s.stage.errors.set("drive/search", 503);
+    await page.keyboard.type(" 9");
+    await page.getByText("Drive is not responding. Its results are missing.").waitFor();
+    await option(page, "Entry 9.txt").waitFor();
+    expect(await option(page, "Show more").count()).toBe(0);
+    expect(await page.locator(".fw-bar").innerText()).not.toContain("More than");
+  }, 30_000);
+
+  test("the path stands in one line, and each folder in it leads back there", async () => {
+    const name = "A folder whose name is far too long for one line beside all the others";
+    const deep: FakeApp = {
+      ...drive,
+      recent: [],
+      folders: {
+        "": [folder("one", `${name} 1`)],
+        one: [folder("two", `${name} 2`), folder("side", "Beside")],
+        two: [folder("three", `${name} 3`)],
+        three: [file("end", "End.txt")],
+      },
+    };
+    const page = await start({ apps: [deep] });
+    await attach(page);
+    for (const step of [1, 2, 3]) step === 1 ? await openPlace(page, `${name} 1`) : await click(page, `${name} ${step}`);
+    await option(page, "End.txt").waitFor();
+    const bar = await page.locator(".fw-bar").evaluate((element) => ({
+      height: element.getBoundingClientRect().height,
+      fits: element.scrollWidth <= element.clientWidth,
+      last: element.querySelector("strong.fw-here")!.getBoundingClientRect().width > 60,
+    }));
+    expect(bar).toEqual({ height: 48, fits: true, last: true });
+    await press(page, page.locator(".fw-path button").first());
+    await option(page, "Beside").waitFor();
+    expect(await page.locator(".fw-here").last().innerText()).toBe(`${name} 1`);
+    // The folder the person came from is marked.
+    expect(await page.locator("[data-mark]").getAttribute("title")).toBe(`${name} 2`);
+  }, 30_000);
+
+  test("a folder says why it stays empty, at every width, and an empty one is no failure", async () => {
+    for (const phone of [false, true]) {
+      const page = await start({ apps: [drive], phone });
+      await attach(page);
+      const frame = () => page.locator("dialog[open]").boundingBox();
+      const size = await frame();
+      const open = async (name: string) => {
+        if (phone) await press(page, page.getByRole("tab", { name: "Places" }));
+        await openPlace(page, name);
+      };
+      for (const [status, words] of [
+        [403, "You no longer have access to “Office”."],
+        [404, "“Office” no longer exists."],
+        [503, "Drive is not responding. Its files cannot be shown."],
+        [500, "Loading “Office” failed."],
+      ] as const) {
+        s.stage.errors.set("drive/office", status);
+        await open("Office");
+        await page.getByText(words).waitFor();
+        if (phone) await press(page, page.getByRole("button", { name: "Back", exact: true }));
+        if (phone) await press(page, page.getByRole("tab", { name: "Recent" }));
+        else await openPlace(page, "Recent");
+        await option(page, "Notes.txt").waitFor();
+        expect(await frame()).toEqual(size);
+      }
+      await open("Favourites");
+      await page.getByText("This folder is empty.").waitFor();
+      if (phone) await press(page, page.getByRole("button", { name: "Back", exact: true }));
+      await page.context().setOffline(true);
+      await openPlace(page, "Price lists");
+      await page.getByText("No connection. Files from this device are still possible.").waitFor();
+      expect(await frame()).toEqual(size);
+      s.stage.reset();
+    }
+  }, 60_000);
+
+  test("without words of the caller, a context without a match says so in the person's language", async () => {
+    const none: FakeApp = { ...letters, offers: ["context"], folders: { "": [] } };
+    for (const [query, words] of [
+      ["?customer=other", "There is no matching file here."],
+      ["?customer=other&lang=de", "Hier gibt es keine passende Datei."],
+      ["", "This folder is empty."],
+    ] as const) {
+      const page = await start({ apps: [none], query });
+      await attach(page);
+      await page.getByText(words).waitFor();
+    }
+  }, 30_000);
+
+  test("a slow folder keeps the shown files, marked as old, for a moment and shows placeholders after it", async () => {
+    const page = await start({ apps: [drive] });
+    await attach(page);
+    await option(page, "Notes.txt").waitFor();
+    s.stage.gates.set("drive/office", new Promise(() => {}));
+    await page.waitForTimeout(320);
+    // Read inside the page, frame by frame, so a busy machine changes nothing about the order.
+    const { states, held } = await page.evaluate(async () => {
+      const area = document.querySelector(".fw-scroll")!;
+      [...document.querySelectorAll<HTMLElement>(".fw-side .fw-place")].find((place) => place.textContent === "Office")!.click();
+      const seen: string[] = [];
+      const pressed = performance.now();
+      for (const end = pressed + 3_000; performance.now() < end; ) {
+        const now = area.querySelector("[data-waits]") ? "placeholders" : area.hasAttribute("data-old") ? "old files" : "other";
+        if (seen.at(-1) !== now) seen.push(now);
+        if (now === "placeholders") break;
+        await new Promise((done) => requestAnimationFrame(done));
+      }
+      return { states: seen, held: performance.now() - pressed };
+    });
+    expect(states).toEqual(["old files", "placeholders"]);
+    // A timer never ends early, so a slow machine can only make this longer.
+    expect(held).toBeGreaterThan(280);
   }, 30_000);
 });
 
@@ -351,7 +609,7 @@ describe("the large view", () => {
     expect(await marked()).toBe(name);
     expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("combobox");
     expect(await page.locator(".fw-chip").count()).toBe(1);
-    await add(page).click();
+    await press(page, add(page));
     expect(await answered(page)).toHaveLength(1);
   }, 30_000);
 
@@ -364,7 +622,7 @@ describe("the large view", () => {
     await page.getByText("drive notes").waitFor();
     await page.getByRole("button", { name: "Select", exact: true }).click();
     await page.keyboard.press("Escape");
-    await add(page).click();
+    await press(page, add(page));
     expect(await answered(page)).toEqual(["Notes.txt"]);
     expect(s.stage.reads).toEqual(["drive:notes"]);
   }, 30_000);
@@ -503,7 +761,7 @@ describe("what is kept for the person", () => {
     await page.waitForTimeout(320);
     await page.getByRole("list", { name: "Last used" }).getByRole("button").click();
     await page.getByText("You no longer have access to “Office”.").waitFor();
-    await page.getByRole("button", { name: "Back to Recent" }).click();
+    await press(page, page.getByRole("button", { name: "Back to Recent" }));
     await option(page, "Notes.txt").waitFor();
     await page.keyboard.press("Escape");
     await answered(page, 2);
