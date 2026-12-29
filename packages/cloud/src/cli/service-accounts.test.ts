@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtemp, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -189,6 +189,35 @@ describe("cld service-accounts", () => {
       expect(refused).toContain(message);
       expect(changes(asked)).toEqual([]);
     }
+  });
+
+  describe("--expires takes the three forms that it names, and guesses nothing", () => {
+    beforeEach(() => void setSystemTime(new Date("2027-03-10T10:00:00Z")));
+    afterEach(() => void setSystemTime());
+    const wrong = ["45", "40", "30", "6.7.2027", "12.1.2028", "30.06.2027", "2027-02-31", "2027-6-30", "2027-06-30 10:00", "soon", ""];
+    test.each([
+      ["add", ["shelves.shelf", "s 1"], { name: "A", level: "read" }, (end: unknown) => ({ name: "A", level: "read", key: end })],
+      ["replace-key", ["shelves.shelf", "s 1", ID], { yes: true }, (end: unknown) => end],
+    ] as const)("%s", async (command, args, flags, body) => {
+      for (const expires of wrong) {
+        const { refused, asked } = await invoke([command, ...args], { ...flags, expires });
+        expect([expires, refused, asked]).toEqual([
+          expires,
+          '--expires takes a number of days such as "90d", a date such as "2027-06-30", or "never".',
+          [],
+        ]);
+      }
+      for (const [expires, expiresAt] of [
+        ["45d", "2027-04-24T10:00:00.000Z"],
+        ["90d", "2027-06-08T10:00:00.000Z"],
+        ["2027-06-30", "2027-06-30T00:00:00.000Z"],
+        ["2028-02-29", "2028-02-29T00:00:00.000Z"],
+        ["never", null],
+      ] as const) {
+        const { refused, asked } = await invoke([command, ...args], { ...flags, expires });
+        expect([refused, changes(asked).map((sent) => sent.body)]).toEqual([null, [body({ expiresAt })]]);
+      }
+    });
   });
 
   // Every command as somebody types it who does not know it yet: with nothing, too little, too much and the wrong thing.

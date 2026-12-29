@@ -240,16 +240,15 @@ const levelOf = (ctx: CloudCliContext, levels: Target["levels"], wanted: Target[
 const endOf = (ctx: CloudCliContext, value: string): string | null => {
   if (value === "never") return null;
   const days = /^(\d{1,5})d$/i.exec(value)?.[1];
-  const end = days ? Date.now() + Number(days) * DAY_MS : Date.parse(value);
-  // A year with more than four digits is no date that the server takes.
-  if (Number.isNaN(end) || end > Date.UTC(9999, 11, 31))
-    throw new Error(
-      cliText(ctx, {
-        en: '--expires takes a number of days such as "90d", a date such as "2027-06-30", or "never".',
-        de: '--expires nimmt eine Zahl von Tagen wie "90d", ein Datum wie "2027-06-30" oder "never".',
-      }),
-    );
-  return new Date(end).toISOString();
+  if (days) return new Date(Date.now() + Number(days) * DAY_MS).toISOString();
+  // `Date` alone also takes "45", "6.7.2027" and "2027-02-31", and makes an end of each that nobody meant.
+  if (z.iso.date().safeParse(value).success) return new Date(value).toISOString();
+  throw new Error(
+    cliText(ctx, {
+      en: '--expires takes a number of days such as "90d", a date such as "2027-06-30", or "never".',
+      de: '--expires nimmt eine Zahl von Tagen wie "90d", ein Datum wie "2027-06-30" oder "never".',
+    }),
+  );
 };
 
 /**
