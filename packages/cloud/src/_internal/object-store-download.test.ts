@@ -132,7 +132,7 @@ describe("a store that is slow", () => {
       };
       const got = await arrived(download({ start: 0, endExclusive: 4 * PIECE }, { silentMs }), (received) => {
         // Not at the first few bytes, which can come before the pieces ahead are even asked for.
-      if (received > PIECE * 1.05) store.state.bytesPerSecond = Number.POSITIVE_INFINITY;
+        if (received > PIECE * 1.05) store.state.bytesPerSecond = Number.POSITIVE_INFINITY;
       });
       expect(got.longest).toBeLessThan((silentMs * 4) / 3 + 1_000);
       if (end === "breaks off") expect(got).toMatchObject({ size: PIECE, right: true, failure: { name: "TimeoutError" } });
