@@ -694,11 +694,13 @@ test("while the weeks change their look in a zoom, a press opens its event, and 
           await page.keyboard.press("Escape");
         }
         await frames(1);
+        // settled: the test's own clock stands still between its frames
         expect([round, (await standing(page)).shown, await focused()]).toEqual([round, [], true]);
         done.push(`${round}`);
         break;
       }
       await frames(120);
+      // settled: the test's own clock stands still between its frames
       expect([round, await focused()]).toEqual([round, true]);
     }
     expect(done).toEqual(["0", "1", "2", "3"]);
