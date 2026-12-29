@@ -304,6 +304,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // more). The reserve stays.
 // A button that names a changing day or number keeps its width (`evenDigits`, a class on its words). Measured 27.12.2026
 // against main 9a83476bd8: 72 607 bytes, with it 72 636 (29 more). The reserve stays.
+// A menu that only the phone has (`phoneOnly`) closes when the window becomes wide, as `wideOnly` does the other way.
+// Measured 29.12.2026: 72 795 bytes, 159 more than the measure before. The reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -346,7 +348,8 @@ const leanBudget =
   636 +
   63 +
   874 +
-  29;
+  29 +
+  159;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

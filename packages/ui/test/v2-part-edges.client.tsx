@@ -333,6 +333,7 @@ const elsewhere: Record<string, string> = {
   Dialog: "is the surface itself",
   ErrorScreen: "is a whole page",
   FileDropTarget: "is the whole page as a drop place",
+  FileName: "stands inside a row, a tile or another line",
   Hit: "marks words inside a text",
   Illustration: "stands inside Empty and Failed",
   Lightbox: "is its own surface",
