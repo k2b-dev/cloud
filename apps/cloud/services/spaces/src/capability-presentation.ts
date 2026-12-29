@@ -808,7 +808,8 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
         },
         "event.update": {
           title: "Ereignis aktualisieren",
-          description: "Aktualisieren Sie ausgewählte Ereignisfelder, ohne den Elementtyp zu konvertieren.",
+          description:
+            "Aktualisieren Sie ausgewählte Ereignisfelder, ohne den Elementtyp zu konvertieren. Eine neue Wiederholung oder eine neue Zeit einer Serie braucht die zuvor gelesene expectedRecurrence; bei RECURRENCE_CONFLICT neu laden und prüfen.",
           input: {
             addAssigneeIds: "Diese Personen-, Agenten- oder Dienstkonto-UUIDs hinzufügen; andere bleiben zugewiesen.",
             removeAssigneeIds: "Nur diese Personen-, Agenten- oder Dienstkonto-UUIDs entfernen.",
@@ -824,6 +825,11 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             endsAt: "Ende der Ersatzveranstaltung; zusammen mit „startsAt“ bereitstellen.",
             allDay: "Ob die Veranstaltung eine ganztägige Präsentation nutzt.",
             recurrence: "Optionale Wiederholungsserie; null entfernt Wiederholungen.",
+            expectedRecurrence:
+              "Zuvor gelesene Wiederholung, null für keine. Mit recurrence oder einer neuen Zeit einer Serie senden; bei RECURRENCE_CONFLICT neu laden und prüfen.",
+            "expectedRecurrence.rrule": "Zuvor gelesene Regel.",
+            "expectedRecurrence.dtstart": "Zuvor gelesener Beginn der Serie.",
+            "expectedRecurrence.exdate": "Ausgeschlossene Zeitstempel; sie werden nicht verglichen.",
           },
         },
         "item.delete": {

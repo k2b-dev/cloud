@@ -3201,6 +3201,33 @@ test("task edits carry deltas and title preconditions and preserve the conflict 
   ).toMatchObject({ ok: false, error: { code: "TITLE_CONFLICT" } });
 });
 
+test("event edits carry the repetition that was read and preserve the conflict code", async () => {
+  const series: SpaceItem = { ...event, recurrence: { rrule: "FREQ=WEEKLY;COUNT=5", dtstart: event.startsAt!, exdate: [] } };
+  spyOn(spacesService.item, "get").mockResolvedValue(series);
+  spyOn(spacesService.space, "get").mockResolvedValue(space);
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
+  spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
+  const update = spyOn(spacesService.item, "update").mockResolvedValue({
+    ok: false,
+    error: "Repetition changed; reload and review the current repetition",
+    code: "RECURRENCE_CONFLICT",
+    status: 409,
+  });
+  const action = spacesCapabilities.actions["event.update"];
+  const input = action.input.parse({ itemId, recurrence: null, expectedRecurrence: { rrule: "COUNT=5;FREQ=WEEKLY" } });
+  expect(await action.run(input, userContext)).toMatchObject({ ok: false, error: { code: "RECURRENCE_CONFLICT", status: 409 } });
+  expect(update).toHaveBeenCalledWith(
+    expect.objectContaining({ data: { recurrence: null, expectedRecurrence: { rrule: "COUNT=5;FREQ=WEEKLY", exdate: [] } } }),
+  );
+  // The review says so before anybody approves.
+  expect((await action.review(input, userContext)).ok).toBe(true);
+  for (const expectedRecurrence of [null, { rrule: "FREQ=WEEKLY" }])
+    expect(await action.review({ ...input, expectedRecurrence }, userContext)).toMatchObject({
+      ok: false,
+      error: { code: "RECURRENCE_CONFLICT" },
+    });
+});
+
 test("task and event create keep separate capability idempotency scopes", async () => {
   spyOn(spacesService.space, "get").mockResolvedValue(space);
   spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
