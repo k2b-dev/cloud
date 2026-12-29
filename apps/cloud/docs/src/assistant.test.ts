@@ -100,6 +100,26 @@ test("an answer that pauses for 30 seconds in the middle arrives whole", async (
   expect(text).toContain('"type":"done"');
 });
 
+test("two questions that are still waiting do not lock out a third reader", async () => {
+  const bothWaiting = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  model(async (call) => {
+    if (call === 2) bothWaiting.resolve();
+    // The first two calls are the readers who left: their model has not answered yet.
+    if (call < 3) await answer.promise;
+    return reply(lastWords("Back up the database."));
+  });
+  const waiting = [(async () => (await ask()).text())(), (async () => (await ask()).text())()];
+  await bothWaiting.promise;
+
+  const third = await ask();
+
+  expect(third.status).toBe(200);
+  expect(await third.text()).toContain('"type":"done"');
+  answer.resolve();
+  await Promise.all(waiting);
+});
+
 test("a long answer has room beyond the 600 tokens of Fibel's default", async () => {
   let asked: unknown;
   spyOn(globalThis, "fetch").mockImplementation(
@@ -117,8 +137,8 @@ test("a long answer has room beyond the 600 tokens of Fibel's default", async ()
   expect(asked).toMatchObject({ max_completion_tokens: 2000 });
 });
 
-test("a question that takes more than three turns of the model is answered", async () => {
-  model((call) => (call < 4 ? search(call) : reply(lastWords("Back up the database."))));
+test("a question that takes five turns of the model is answered", async () => {
+  model((call) => (call < 5 ? search(call) : reply(lastWords("Back up the database."))));
 
   const text = await (await ask()).text();
 

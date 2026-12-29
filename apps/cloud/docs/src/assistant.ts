@@ -21,9 +21,13 @@ export const cloudAssistant = (provider: Parameters<typeof assistantPlugin>[0]["
     resume: true,
     searchScope: "site",
     limits: {
+      // Questions answered at the same time, for the whole website. A reader whose connection vanishes without a close
+      // keeps a place until the answer ends, up to `assistantAnswerSeconds`; Fibel's default of 2 places would let two
+      // such readers lock out everybody else. The limits per minute and per day bound the cost.
+      maxConcurrent: 6,
       // One turn is one call of the model. Measured with the model of the website, common questions that get an answer
-      // need up to 5 calls; two more are in reserve.
-      maxTurns: 7,
+      // need up to 5 calls.
+      maxTurns: 5,
       // Fibel's default of 600 ends a longer answer without a message. The longest measured call used 1501 tokens,
       // reasoning included.
       maxOutputTokens: 2000,
