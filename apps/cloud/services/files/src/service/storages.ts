@@ -12,6 +12,7 @@ import {
 } from "../permissions";
 import { addEntry, callerEntries, changeStorage, deletedStorageRefused, described } from "./access";
 import { recordActivity } from "./activity";
+import { filesLive, publishStorageChange } from "./live";
 import { storageName } from "./names";
 import { transaction } from "./transaction";
 
@@ -61,8 +62,9 @@ export const createStorage = async (caller: StorageCaller, input: { name: string
       { storageId: id, action: "storage.created", after: { name: name.data } },
       { storageId: id, action: "access.granted", after: described(manager.data.added) },
     ]);
+    await publishStorageChange(tx, id);
     return ok(presented(storage, created.data.permission));
-  });
+  }).finally(filesLive.wake);
 };
 
 /**
@@ -126,7 +128,7 @@ export const pageStatement = (caller: StorageCaller, query: StorageListQuery) =>
     FROM auth.access entry
     JOIN files.storage_access link ON link.access_id = entry.id
     JOIN files.storages storage ON storage.id = link.storage_id
-    WHERE ${callerEntries(caller)}
+    WHERE ${callerEntries(caller.authority.accessSubject)}
       AND ${query.state === "deleted" ? sql`storage.deleted_at IS NOT NULL AND entry.permission = 'admin'` : sql`storage.deleted_at IS NULL`}
       AND ${query.cursor ? sql`NOT storage.personal AND storage.id > ${query.cursor}::uuid` : sql`true`}
     GROUP BY storage.id
@@ -150,6 +152,18 @@ export const listStorages = async (caller: StorageCaller, query: StorageListQuer
   const person = personOf(caller.authority);
   if (!person || query.state === "deleted" || query.cursor || page.items[0]?.personal) return ok(page);
   return ok((await ensurePersonalStorage(person)) ? await readPage(caller, query) : page);
+};
+
+/** Every storage the caller can read, for the navigation, which shows them all and sorts them by name. */
+export const listEveryStorage = async (caller: StorageCaller): Promise<Result<Storage[]>> => {
+  const storages: Storage[] = [];
+  for (let cursor: string | undefined; ; ) {
+    const page = await listStorages(caller, { state: "active", limit: 200, cursor });
+    if (!page.ok) return page;
+    storages.push(...page.data.items);
+    if (!page.data.nextCursor) return ok(storages);
+    cursor = page.data.nextCursor;
+  }
 };
 
 export const renameStorage = async (caller: StorageCaller, id: string, input: { name: string }): Promise<Result<void>> =>

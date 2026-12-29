@@ -187,7 +187,7 @@ export const admitCaller: MiddlewareHandler<AuthContext> = auth.readOnlyMiddlewa
   await next();
 });
 
-export const callerOf = (c: Context<AuthContext>): StorageCaller => {
+export const callerOf = <E extends AuthContext>(c: Context<E>): StorageCaller => {
   const [authority, locale, signal] = [auth.getAuthority(c), getLocale(c), c.req.raw.signal];
   return {
     authority,

@@ -196,5 +196,10 @@ export const migrate = async (): Promise<void> => {
   await createIndexes(sql, "files.storages", [
     { name: "storages_deleted_idx", definition: "(deleted_at, id) WHERE deleted_at IS NOT NULL" },
   ]);
-  await createIndexes(sql, "files.activity", [{ name: "activity_storage_idx", definition: "(storage_id, id DESC)" }]);
+  await createIndexes(sql, "files.activity", [
+    { name: "activity_storage_idx", definition: "(storage_id, id DESC)" },
+    { name: "activity_entry_idx", definition: "(entry_id, id DESC) WHERE entry_id IS NOT NULL" },
+  ]);
+  // The order a person expects of names: "Plan 2" before "Plan 10", and "Übersicht" beside "Umbau". No index uses it.
+  await sql`CREATE COLLATION IF NOT EXISTS files.natural_order (provider = icu, locale = 'und-u-kn-true')`;
 };

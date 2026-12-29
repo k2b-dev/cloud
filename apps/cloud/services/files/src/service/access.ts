@@ -2,6 +2,7 @@ import { sql } from "@k2b/cloud";
 import type { ServiceAccountKind } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
+  type AccessSubject,
   buildAccessPrincipalTierConditions,
   createAccess,
   deleteAccess,
@@ -29,6 +30,7 @@ import {
   type TreeEntry,
 } from "../permissions";
 import { recordActivity } from "./activity";
+import { filesLive, publishStorageChange } from "./live";
 import { refuse } from "./messages";
 import { transaction, useIndexes } from "./transaction";
 
@@ -67,7 +69,7 @@ export const deletedStorageRefused = () =>
  * That table holds the entries of every application, so the groups are an array: with a subquery inside the OR, Postgres
  * reads the whole table instead of its indexes. Entries for everyone are left out, because no storage has any.
  */
-export const callerEntries = ({ authority: { accessSubject: subject } }: StorageCaller) => {
+export const callerEntries = (subject: AccessSubject) => {
   const tiers = buildAccessPrincipalTierConditions({
     subject,
     columns: {
@@ -225,8 +227,10 @@ export const changeStorage = async <T>(
     const still = await caller.stillAdmitted(tx);
     if (!still.ok) return still;
     if (storage.personal) return personalStorageRefused();
-    return change(tx, storage);
-  });
+    const changed = await change(tx, storage);
+    if (changed.ok) await publishStorageChange(tx, storage.id);
+    return changed;
+  }).finally(filesLive.wake);
 };
 
 const present = async (caller: StorageCaller, entries: readonly StorageEntry[]): Promise<AccessEntry[]> =>
@@ -333,8 +337,9 @@ export const administerStorage = async <T>(
     );
     if (own === "admin")
       return fail({ code: "OWN_ACCESS", message: "Administrators cannot make themselves the manager. Choose someone else.", status: 409 });
+    await publishStorageChange(tx, storage.id);
     return changed;
-  });
+  }).finally(filesLive.wake);
 
 /**
  * Makes someone the manager of a storage that nobody can manage, raising an entry they already have. Managers who cannot
@@ -396,6 +401,27 @@ const lockStorages = async (tx: Db, locks: readonly { storageId: string; lock: S
 /** An entry that an action needs: what the caller has to be allowed there, and how the action locks its storage. */
 export type WantedEntry = { id: string; minimum: StorageLevel; lock: StorageLock | null };
 
+/** What open pages of each storage have to read again: the folders whose content changed, and the entries themselves. */
+const publishEntries = async (tx: Db, wanted: readonly WantedEntry[], entries: readonly TreeEntry[]): Promise<void> => {
+  const changes = new Map<string, { folders: Set<string>; entries: Set<string> }>();
+  for (const [index, entry] of entries.entries()) {
+    const lock = wanted[index]?.lock;
+    if (!lock) continue;
+    const change = changes.get(entry.storage_id) ?? { folders: new Set(), entries: new Set() };
+    changes.set(entry.storage_id, change);
+    if (lock === "adds" && !entry.version_id) change.folders.add(entry.id);
+    else {
+      change.entries.add(entry.id);
+      if (entry.parent_id) change.folders.add(entry.parent_id);
+    }
+  }
+  for (const [storageId, change] of changes)
+    await filesLive.publish(tx, {
+      key: storageId,
+      data: { type: "entries.changed", storageId, folders: [...change.folders], entries: [...change.entries] },
+    });
+};
+
 /** What the action read has changed before it could hold it, such as an entry that is in another storage by now. */
 export class StartAgain extends Error {}
 const ATTEMPTS = 5;
@@ -437,8 +463,10 @@ export const changeEntries = async <T>(
           current.data.map((entry, index) => ({ storageId: entry.storage_id, minimum: wanted[index]?.minimum ?? "admin" })),
           tx,
         );
-        return still.ok ? changed : still;
-      });
+        if (!still.ok) return still;
+        await publishEntries(tx, wanted, current.data);
+        return changed;
+      }).finally(filesLive.wake);
     } catch (error) {
       if (error instanceof StartAgain || isLostVersion(error)) continue;
       if (isUniqueViolation(error, "entries_one_name")) return refuse(caller.locale, "NAME_TAKEN");
