@@ -13,4 +13,10 @@
 - Only accounts of the organization can be members or managers of a group.
 - The administrator routes for service accounts refuse `kind`, `access` and `scopes`, and answer with `owner`. `GET /api/accounts/accounts` calls the kinds `person`, `organization` and `object`. Old addresses in Accounts still lead to the same account or list.
 
-If your application uses `@k2b/cloud`: `openProfilePictureDialog()` takes the subject `"service_account"` instead of `"agent"`. API keys have the new field `state`; `ResourceApiKeys` shows it, and `@k2b/cloud/shared/api-key-state` has the words for your own lists.
+The `owner` of an API key has a new form, in `listOverview()` and `getOverview()` of `serviceAccountCredentials`, in the administrator routes and in `cld … --json`. Read the ID and the name of the account from `serviceAccount`.
+
+- A person: `{ kind: "person", userId, uid, name, mail }` instead of `{ type: "user", userId, uid, displayName, mail, avatarHash }`.
+- An object: `{ kind: "resource", ref: { type, id } }` instead of `{ type: "resource", appId, resourceType, resourceId }`.
+- The organization: `{ kind: "organization" }` instead of `{ type: "standalone", serviceAccountId, name, kind }`.
+
+If your application uses `@k2b/cloud`: The type `ServiceAccountCredentialOwner` is gone, use `AdminServiceAccountOwner` from `@k2b/cloud/contracts`. `GroupMember` and the entry for `principalLabel()` have no `serviceAccountKind` any more, leave it out. `openProfilePictureDialog()` takes the subject `"service_account"` instead of `"agent"`. The types and routes for lists of accounts, people, groups and directory shares also say `service_account`, `organization` or `object` now; the documentation page "Deprecations and migrations" names every field. API keys have the new field `state`; `ResourceApiKeys` shows it, and `@k2b/cloud/shared/api-key-state` has the words for your own lists.

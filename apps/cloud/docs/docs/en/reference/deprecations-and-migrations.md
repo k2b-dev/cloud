@@ -5,7 +5,7 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Deprecations and migrations
@@ -35,17 +35,60 @@ If you call the routes yourself:
   refuses `access` and `scopes` with `400`. New keys only for AI models are no longer possible
   for an account of the organization.
 - **The answers of these routes, and of `GET /api/accounts/service-accounts`,** name the
-  `owner` of the account instead of its `kind`, and keys without `scopes`. The list of keys
-  has the filter `owner` with `person`, `object`, or `organization`.
+  `owner` of the account instead of its `kind`, and keys without `scopes`. An account no longer
+  has `delegatedUserId`, `appId`, `resourceType`, and `resourceId`, because `owner` says it. The
+  list of keys has the filter `owner` with `person`, `object`, or `organization`.
 - **`GET /api/accounts/accounts`** calls the kinds `person`, `organization`, and `object`.
-  Before, the last two were `agent` and `api-key`.
+  Before, the last two were `agent` and `api-key`. An entry has `object: { type, id }` instead of
+  `resource: { appId, type, id }`, where `type` now names the application too, such as
+  `inventory.item`.
+- **`GET /api/admin/core/people` and `GET /api/admin/core/groups/<id>`,** with the routes below
+  them, say `service_account` instead of `agent`, also in the filter `kind`.
+- **`GET /api/admin/identity/directory-shares/<recipient>`** has `serviceAccountOwner` with
+  `person`, `object`, or `organization` instead of `serviceAccountKind`.
 - **`GET /api/accounts/entities`** also takes `service_account_owner=organization`. The
   filter `service_account_kinds` stays.
 
+A script that reads `cld … --json` gets the same fields as from these routes. The list of keys
+has `credentials` and `pagination`, also with an account. `cld admin agents keys list` had
+`items`.
+
+The `owner` of a key has a new form in the routes, in `--json`, and in `listOverview()` and
+`getOverview()` of `serviceAccountCredentials`:
+
+| Owner | Before | Now |
+| --- | --- | --- |
+| A person | `{ type: "user", userId, uid, displayName, mail, avatarHash }` | `{ kind: "person", userId, uid, name, mail }` |
+| An object | `{ type: "resource", appId, resourceType, resourceId }` | `{ kind: "resource", ref: { type, id } }`, where `type` is for example `inventory.item` |
+| The organization | `{ type: "standalone", serviceAccountId, name, kind }` | `{ kind: "organization" }` |
+
+Read the ID and the name of the account from `serviceAccount`. In your own application,
+`serviceAccount` also keeps `appId`, `resourceType`, and `resourceId`. If you need the picture of
+a person, load the person with `accounts.users.get({ id: owner.userId })`.
+
+If your application uses `@k2b/cloud`, these names change too:
+
+| Before | Now |
+| --- | --- |
+| Type `ServiceAccountCredentialOwner` from `@k2b/cloud/services` | `AdminServiceAccountOwner` from `@k2b/cloud/contracts` |
+| `serviceAccountKind` of a `GroupMember` | Removed. A service account in a group always belongs to the organization |
+| `serviceAccountKind` in the entry for `principalLabel()` | Removed. Leave it out |
+| `openProfilePictureDialog()` with the subject `"agent"` | The subject `"service_account"` |
+| `visibleAgent` in `profilePictureMessages` | `visibleServiceAccount` |
+| `serviceAccounts.listStandalone()` with the filter `kind` | No filter `kind`. The items are `AdminServiceAccount`, with `owner` instead of `kind` |
+| `"agent"` and `"api-key"` in `AccountDirectoryKind` | `"organization"` and `"object"` |
+| `resource` in `AccountDirectoryEntry` | `object: { type, id }` |
+| `agent` in `PeopleKind`, `PeopleOverview`, `GroupMemberEntry`, and `GroupRecord` | `service_account` |
+| `serviceAccountKind` in the list of `directoryShares` | `serviceAccountOwner` |
+
+If you build such values yourself, for example in a test, add the new required fields: `state`
+to a `ServiceAccountCredential`, `state` and `waitsForApp` to a
+`ServiceAccountCredentialOverview`, and `waitsForApp` to a service account in
+`AccountDirectoryEntry`.
+
 Links to `/app/accounts/agents/<id>`, to the view `agents`, and with `?kind=agent` or
 `?kind=api-key` still lead to the same account or list. Your accounts, keys, groups, and shares
-stay as they are. In your own application, `openProfilePictureDialog()` takes the subject
-`"service_account"` instead of `"agent"`.
+stay as they are.
 
 See [Service accounts](/en/docs/identity/service-accounts#use-a-service-account-from-the-cli).
 
