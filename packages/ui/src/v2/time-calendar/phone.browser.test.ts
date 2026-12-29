@@ -587,7 +587,8 @@ const cardFurtherDown = async (page: Page, to: number, scrolls = ".k2-tcal-list"
     [...one.querySelectorAll<HTMLElement>("[data-entry]")].find((entry) => entry.getBoundingClientRect().top > top + 40)!.click();
   });
   await page.locator(".k2-tcal-window").waitFor();
-  await page.waitForTimeout(300);
+  // nobody turns a wheel in these tests, so only a picture that rested for a second closes it
+  await page.waitForTimeout(1100);
 };
 test("new events above the picture of a list leave its card open, and the next scroll closes it", async () => {
   await pages.open(scene({ step: "list", opens: true, events: manyEvents(600) }), { width: 1126, height: 820 }, async (page) => {

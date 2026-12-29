@@ -46,8 +46,13 @@ export const createWheel = (options: {
   height: () => number;
   /** Text was typed that must not get lost: nothing zooms, and only pages side by side still move. */
   locked: () => boolean;
+  /** Someone begins anew to roll, swipe or zoom the picture, before anything of that moves. */
+  begins: () => void;
 }): { step: (event: WheelStep, cover?: WheelCover) => void; drop: () => void } => {
   let last = Number.NEGATIVE_INFINITY;
+  /** The last step of any kind, and whether a movement began since then that has not reached the picture yet. */
+  let lastStep = Number.NEGATIVE_INFINITY;
+  let isNew = false;
   let lastNotch = Number.NEGATIVE_INFINITY;
   let notches = false;
   /** The pages that the last step went to. */
@@ -73,6 +78,12 @@ export const createWheel = (options: {
   };
   // Over a small window up and down belong to what scrolls inside it, and never reach the picture below.
   const step = (event: WheelStep, cover?: WheelCover) => {
+    if (event.timeStamp - lastStep > PAUSE) isNew = true;
+    lastStep = event.timeStamp;
+    if (isNew && (!cover || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
+      isNew = false;
+      options.begins();
+    }
     // The browser reports a pinch as a wheel with Ctrl. The page itself must never zoom from here.
     if (event.ctrlKey) {
       event.preventDefault();

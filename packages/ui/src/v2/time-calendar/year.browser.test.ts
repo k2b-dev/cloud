@@ -363,18 +363,19 @@ test("one movement out of the year ends in the month, also when drawing the mont
 }, 30_000);
 
 /**
- * "Today" and a zoom right after each other, at a fixed moment of the glide or of the open gesture. The pointer lies on
+ * A jump, such as "Today", and a zoom right after each other, at a fixed moment of the glide or of the open gesture. The pointer lies on
  * August 18 of the year in the picture. Says where the calendar rests, and whether the picture shows that place.
  */
-const zoomAndToday = (
+const zoomAndJump = (
   page: Page,
-  first: "today" | "zoom",
+  jump: "today" | "next" | "previous",
+  first: "jump" | "zoom",
   from: string,
   how: "notch" | "pinch" | "key" | "slider" | number,
   after: number,
 ) =>
   page.evaluate(
-    ({ first, from, how, after }) => {
+    ({ jump, first, from, how, after }) => {
       const { clock, setPlace, calendar } = window.calendarPage;
       const find = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
       // The same place twice would be no change.
@@ -396,14 +397,15 @@ const zoomAndToday = (
           for (let count = 0; count < 10; count++) wheel(-7.5 * Math.log(how === "pinch" ? 1.5 : how));
         }
       };
-      const today = () => find(".k2-tcal-today").click();
-      (first === "today" ? today : zoom)();
+      const button = { today: ".k2-tcal-today", next: ".k2-tcal-arrow:last-child", previous: ".k2-tcal-arrow" }[jump];
+      const go = () => find(button).click();
+      (first === "jump" ? go : zoom)();
       clock!.run(after);
-      (first === "today" ? zoom : today)();
+      (first === "jump" ? zoom : go)();
       clock!.run(1500);
       return { start, end: `${calendar!.step()} ${find(".k2-tcal-heading h2").innerText}` };
     },
-    { first, from, how, after },
+    { jump, first, from, how, after },
   );
 
 test("Today counts when a zoom or another step follows while the years still glide there", async () => {
@@ -414,7 +416,7 @@ test("Today counts when a zoom or another step follows while the years still gli
       for (const how of ["notch", "pinch", "key", "slider"] as const) {
         for (const after of [0, 16, 64, 112, 160, 240]) {
           const name = `${from} ${how} ${after}:`;
-          const { start, end } = await zoomAndToday(page, "today", from, how, after);
+          const { start, end } = await zoomAndJump(page, "today", "jump", from, how, after);
           seen.push(`${name} ${start}, ${end}`);
           // With a pointer it opens the month below it, and without one the month of the chosen day, which is today.
           right.push(`${name} year ${from.slice(0, 4)}, month ${how === "slider" ? "März" : "August"} 2027`);
@@ -439,10 +441,44 @@ test("Today also counts while a zoom out of the year has not come to rest", asyn
       ] as const) {
         for (const after of [0, 16, 64, 112, 160, 400]) {
           const name = `${from} ${how} ${after}:`;
-          const found = await zoomAndToday(page, "zoom", from, how, after);
+          const found = await zoomAndJump(page, "today", "zoom", from, how, after);
           seen.push(`${name} ${found.start}, ${found.end}`);
           right.push(`${name} year ${from.slice(0, 4)}, ${end}`);
         }
+      }
+    }
+    expect(seen).toEqual(right);
+  });
+}, 60_000);
+
+test("years away from today, today, next and previous count while a zoom out of the year has not come to rest, and a zoom counts right after today", async () => {
+  await pages.open(scene({ manual: true }), WIDE, async (page) => {
+    const seen: string[] = [];
+    const right: string[] = [];
+    for (const year of [2011, 2043]) {
+      for (const [how, ends] of [
+        [1.05, "year"],
+        [1.2, "month"],
+        [1.5, "month"],
+        ["notch", "month"],
+      ] as const) {
+        for (const [jump, date] of [
+          ["today", ends === "year" ? "2027" : "März 2027"],
+          ["next", ends === "year" ? `${year + 1}` : `September ${year}`],
+          ["previous", ends === "year" ? `${year - 1}` : `Juli ${year}`],
+        ] as const) {
+          for (const after of [0, 16, 112, 160, 400]) {
+            const name = `${year} ${how}, ${jump} after ${after}:`;
+            const { end } = await zoomAndJump(page, jump, "zoom", `${year}-05-05`, how, after);
+            seen.push(`${name} ${end}`);
+            right.push(`${name} ${ends} ${date}`);
+          }
+        }
+      }
+      for (const how of ["notch", "pinch", "key", "slider"] as const) {
+        const { end } = await zoomAndJump(page, "today", "jump", `${year}-05-05`, how, 0);
+        seen.push(`${year} today, ${how}: ${end}`);
+        right.push(`${year} today, ${how}: month ${how === "slider" ? "März" : "August"} 2027`);
       }
     }
     expect(seen).toEqual(right);

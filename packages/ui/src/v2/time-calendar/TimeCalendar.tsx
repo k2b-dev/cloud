@@ -104,11 +104,13 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       turn: (by, what) => (what === "row" ? calendar.roll(by) : calendar.turn(by)),
       height: () => area.clientHeight,
       locked: calendar.kept,
+      begins: calendar.begins,
     });
     let scale = 1;
     let dropped = false;
     const pinchStart = (event: Event) => {
       event.preventDefault();
+      calendar.begins();
       scale = 1;
       dropped = false;
     };

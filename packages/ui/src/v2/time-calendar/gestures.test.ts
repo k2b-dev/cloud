@@ -253,6 +253,7 @@ test("a glide ends at once when asked, stays where it is when taken, and never b
 
 const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
   const calls: string[] = [];
+  const begun: number[] = [];
   let locked = false;
   const { step: listen, drop } = createWheel({
     use,
@@ -260,6 +261,7 @@ const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
     turn: (by, what) => calls.push(`${what} ${by}`),
     height: () => 800,
     locked: () => locked,
+    begins: () => begun.push(time),
   });
   let time = 1000;
   const send = (after: number, step: Partial<WheelStep>, cover?: WheelCover) => {
@@ -282,7 +284,7 @@ const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
     listen(event, cover);
     return prevented;
   };
-  return { calls, send, drop, lock: () => (locked = true) };
+  return { calls, begun, send, drop, lock: () => (locked = true) };
 };
 
 test("a notch of a wheel turns a page or a tall week, and a trackpad stays a trackpad for the whole movement", () => {
@@ -544,7 +546,7 @@ test("the slider's face follows the number of weeks and only leans past the ends
   expect(restingStep(band, SCALE, now)).toBe("4weeks");
 });
 
-test("a window that opens while the picture rolls goes along until it stands, and the next movement closes it", () => {
+const rolling = () => {
   const clock = manualClock();
   const rolls = createRolls(clock);
   const closed: string[] = [];
@@ -554,27 +556,64 @@ test("a window that opens while the picture rolls goes along until it stands, an
       clock.run(16);
     }
   };
+  return { clock, rolls, closed, roll, open: (name: string) => rolls.closeOnRoll(() => closed.push(name)) };
+};
+test("a window that opens while the picture rolls goes along until it stands, and the next movement closes it", () => {
+  const { clock, rolls, closed, roll, open } = rolling();
   clock.run(1000);
   // Opened in the middle of a long roll, which takes far more than a moment to end.
   roll(160);
-  rolls.closeOnRoll(() => closed.push("in the middle"));
+  open("in the middle");
   roll(800);
   // Opened just before the picture begins to move.
-  clock.run(300);
+  clock.run(1050);
   expect(closed).toEqual([]);
-  rolls.closeOnRoll(() => closed.push("just before"));
+  open("just before");
   clock.run(200);
   roll(480);
   expect(closed).toEqual(["in the middle"]);
-  // It hangs for a moment and goes on: still the same movement.
-  clock.run(150);
-  roll(160);
+  // It hangs for a moment, twice, and goes on: still the same movement.
+  for (const hang of [600, 950]) {
+    clock.run(hang);
+    roll(160);
+  }
   expect(closed).toEqual(["in the middle"]);
-  const gone = rolls.closeOnRoll(() => closed.push("gone already"));
-  gone();
-  clock.run(300);
-  roll(32);
+  open("gone already")();
+  clock.run(1050);
+  rolls.rolled();
   expect(closed).toEqual(["in the middle", "just before"]);
+});
+
+test("a person who begins anew closes what is open with the next movement, and nothing that opens after that", () => {
+  const { clock, rolls, closed, roll, open } = rolling();
+  open("before");
+  clock.run(100);
+  rolls.begins();
+  expect(closed).toEqual([]);
+  open("after");
+  roll(600);
+  expect(closed).toEqual(["before"]);
+  rolls.leaves();
+  expect(closed).toEqual(["before", "after"]);
+});
+
+test("the wheel says that someone begins anew after a pause, once, and over a small window only when the picture follows", () => {
+  const { begun, send } = wheel(() => undefined);
+  send(1000, { deltaY: 10 });
+  send(140, { deltaY: 10 });
+  send(141, { deltaY: 10 });
+  // Two fingers that zoom are a movement as well, and go on with the one before.
+  send(100, { deltaY: 3, ctrlKey: true });
+  send(141, { deltaY: 3, ctrlKey: true });
+  expect(begun).toEqual([2000, 2281, 2522]);
+  const cover = { scrolls: false };
+  send(300, { deltaY: 10 }, cover);
+  send(20, { deltaX: 3, deltaY: 10 }, cover);
+  expect(begun).toHaveLength(3);
+  // Still the same movement, but only now it goes sideways and past the window.
+  send(20, { deltaX: 10, deltaY: 3 }, cover);
+  send(20, { deltaX: 10 }, cover);
+  expect(begun.slice(3)).toEqual([2862]);
 });
 
 test("a window also goes along when a busy page shows the movement before it only much later", () => {
@@ -591,7 +630,7 @@ test("a window also goes along when a busy page shows the movement before it onl
   clock.run(400);
   rolls.rolled(since);
   expect(closed).toEqual([]);
-  clock.run(400);
+  clock.run(1001);
   rolls.rolled(clock.now());
   expect(closed).toEqual(["card"]);
 });

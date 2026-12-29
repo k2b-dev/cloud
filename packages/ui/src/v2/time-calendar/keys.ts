@@ -10,6 +10,9 @@ import type { Point } from "./zoom";
 const WAY: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 const STEPS: Readonly<Record<string, TimeCalendarStep>> = { 1: "day", 2: "week", 3: "month", 4: "year" };
 
+/** The browser rolls the picture with them when the calendar leaves them to it. */
+const ROLLING: ReadonlySet<string> = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
+
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"));
 
@@ -152,7 +155,13 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     // It stands in front of the window for something new, when both are open.
     if (calendar.window()) {
       // An entry without an address is no link, so the browser does not press it.
-      if (event.key === "Enter" || event.key === " ") pressEntry(event);
+      if ((event.key === "Enter" || event.key === " ") && pressEntry(event)) return;
+      // The focus is back in the picture, which rolls now, and a new movement closes the window. The band cannot tell this one
+      // from the way that the browser goes by itself to a whole week.
+      const { target } = event;
+      const isPressed = event.key === " " && target instanceof Element && target.closest("a, button");
+      if (ROLLING.has(event.key) && !isPressed && target instanceof Element && target.closest(".k2-tcal-area"))
+        calendar.closeWindow({ back: false });
       return;
     }
     if (editing.open()) return;
