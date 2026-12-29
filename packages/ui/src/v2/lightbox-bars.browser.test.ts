@@ -21,9 +21,9 @@ const result = await Bun.build({
   files: {
     [entry]: `
     import { createSignal, Show } from "solid-js";
-    import { createComponent, render } from "solid-js/web";
-    import { Button, Lightbox } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
-    import { LocaleProvider, lightboxRenderers } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+    import { createComponent, insert, render } from "solid-js/web";
+    import { Button, DateInput, Dialog, Lightbox, Menu, Select } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
+    import { AnchoredPopover, dialogCore, Dropdown, EmojiPicker, LocaleProvider, lightboxRenderers } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
     const query = new URLSearchParams(location.search);
     const text = async (address) => {
       const answer = await fetch(address);
@@ -31,6 +31,31 @@ const result = await Bun.build({
       return { encoding: "utf8", mediaType: "text/markdown", content: await answer.text() };
     };
     const small = (fill) => "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><rect width='100%' height='100%' fill='" + fill + "'/></svg>");
+    // everything of an application that can open in the viewer, each from a control of its own
+    const beside = (label, layer) => {
+      const [button, setButton] = createSignal();
+      return [
+        Object.assign(document.createElement("button"), { type: "button", textContent: label, onclick: (event) => setButton(event.currentTarget) }),
+        createComponent(layer, { get button() { return button(); }, close: () => setButton() }),
+      ];
+    };
+    const words = (text) => Object.assign(document.createElement("button"), { type: "button", textContent: text });
+    const layers = {
+      "v2 menu": () => createComponent(Menu, { label: "Order", items: [{ label: "Newest first", onClick: () => {} }] }),
+      select: () => createComponent(Select, { label: "Tree", placeholder: "Any tree", options: [{ value: "alder", label: "Alder" }, { value: "birch", label: "Birch" }] }),
+      date: () => createComponent(DateInput, { label: "Day" }),
+      question: () => beside("Remove", (props) => createComponent(Dialog, { title: "Remove?", get open() { return props.button !== undefined; }, onOpenChange: (open) => !open && props.close(), children: "It is gone then." })),
+      "classic menu": () => createComponent(Dropdown.Root, { items: [{ label: "Newest first", action: () => {} }], get children() { return createComponent(Dropdown.Trigger, { children: "Order" }); } }),
+      "classic question": () => Object.assign(words("Ask"), { onclick: () => void dialogCore.open(() => words("Yes"), { ariaLabel: "Question" }) }),
+      popover: () => beside("More", (props) => createComponent(AnchoredPopover, { get anchor() { return props.button; }, onClose: () => props.close(), label: "More", get children() { return words("Copy"); } })),
+      emoji: () => beside("Emoji", (props) => createComponent(EmojiPicker.Popover, { get anchor() { return props.button; }, onClose: () => props.close(), onPick: () => {} })),
+    };
+    const form = () => Object.entries(layers).map(([name, control]) => {
+      const box = document.createElement("div");
+      box.dataset.control = name;
+      insert(box, control());
+      return box;
+    });
     const folder = {
       photo: { name: "Meadow.png", src: "/meadow.png", thumbnail: small("#4d7c0f") },
       night: { name: "Night.png", src: "/night.png", thumbnail: small("#0c0a09") },
@@ -46,6 +71,7 @@ const result = await Bun.build({
       archive: { name: "Archive.zip", file: { path: "Archive.zip", size: 12582912 } },
       broken: { name: "Broken.pdf", src: "/missing.pdf" },
       chart: { name: "Sales by month", content: () => Object.assign(document.createElement("p"), { textContent: "A chart of the application" }) },
+      form: { name: "Order form", content: form },
       named: { name: "Statement of the northern region about the new roof, the gutter and the chimney of the farm shop, second version.pdf", src: "/offer.pdf" },
     };
     window.done = [];
@@ -667,6 +693,9 @@ describe("the floating bars of the viewer (#6893)", () => {
           await open(-1);
           const subs = await page.locator('[role="menu"] [aria-haspopup="menu"]').count();
           await page.keyboard.press("Escape");
+          await settled(page);
+          // a closed menu gives the focus back to its button
+          expect(await button.evaluate((element) => element === document.activeElement)).toBe(true);
           for (let sub = -1; sub < subs; sub++)
             for (const change of ["file", "width"] as const) {
               await open(sub);
@@ -718,6 +747,45 @@ describe("the floating bars of the viewer (#6893)", () => {
     }
     await close(page);
   });
+
+  for (const [where, options] of [
+    ["over a wide window", { search: "files=form,photo" }],
+    ["on a phone", { search: "files=form,photo", width: 390, phone: true }],
+    ["in a page", { search: "files=form,photo&embedded" }],
+  ] as const)
+    test(`a layer that closes in the viewer gives the focus back to its own button ${where}`, async () => {
+      const page = await load({ ...options, search: at(options.search) });
+      await shown(page);
+      const names = await page.locator("[data-control]").evaluateAll((all) => all.map((box) => (box as HTMLElement).dataset.control!));
+      expect(names).toHaveLength(8);
+      const layer = page.locator(
+        ":is([role=menu], [role=listbox], [role=dialog], [role=grid], dialog:not(.k2-lightbox), .k2b-anchored-popover, .k2b-emoji-picker-popover):visible",
+      );
+      for (const name of names) {
+        await page
+          .locator(`[data-control="${name}"] ${name === "select" ? "input" : "button"}:visible`)
+          .last()
+          .focus();
+        await page.keyboard.press(name === "select" ? "ArrowDown" : "Enter");
+        await layer
+          .first()
+          .waitFor({ timeout: 5_000 })
+          .catch((error: unknown) => {
+            throw new AggregateError([error], `${name} did not open`);
+          });
+        await settled(page);
+        await page.keyboard.press("Escape");
+        await layer.first().waitFor({ state: "hidden" });
+        await settled(page);
+        const focus = await page.evaluate(() => {
+          const active = document.activeElement;
+          return active?.closest<HTMLElement>("[data-control]")?.dataset.control ?? `${active?.tagName}.${active?.className}`;
+        });
+        const closed = await page.evaluate(() => window.viewerClosed);
+        expect({ where, name, focus, closed }).toEqual({ where, name, focus: name, closed: 0 });
+      }
+      await close(page);
+    });
 
   test("a person who left a viewer in a page keeps the focus elsewhere", async () => {
     const page = await load({ search: at("files=photo,archive&embedded") });

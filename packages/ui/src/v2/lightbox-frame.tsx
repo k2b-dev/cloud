@@ -390,22 +390,43 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   createEffect(on(searchBeside, (beside) => (beside ? commandsBar?.before(searchPlace) : main.prepend(searchPlace)), { defer: true }));
   /** What has the focus in the viewer, as long as the person did not go elsewhere. */
   let focused: { element: HTMLElement; panel: boolean } | undefined;
+  /** Nothing took the focus from it; the sheet from below keeps the focus itself. */
+  const unclaimed = () => {
+    const active = document.activeElement;
+    return !sheet() && (!active || active === document.body || active === focused?.element);
+  };
+  const usable = (element: HTMLElement) =>
+    element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible" && !element.matches(":disabled");
+  const focusLeft = () => Boolean(focused && focused.element !== stage && unclaimed() && !usable(focused.element));
+  let waitingFor: typeof focused;
   /**
    * What has the focus can leave: with its file, with the look of another width, or as an entry that its menu has no more.
-   * The keys then stay in a menu that is still open, or in the panel, and go to the file otherwise. The browser also takes
-   * the focus from what only moves in the page: it gets it back. One rule for every part, so none hands the focus on itself.
+   * The keys then stay in a menu that is still open, or in the panel, and go to the file otherwise. One rule for every part,
+   * so none hands the focus on itself. Two frames later, because a layer that closes in the viewer (a popover, a picker, a
+   * dialog of the application) gives the focus back to its own button, by itself and only while nothing else has it. A
+   * button of the tools can be back by then, with the next file.
    */
-  const keepFocus = (changes: readonly MutationRecord[] = []) => {
-    const active = document.activeElement;
-    // the sheet from below keeps the focus itself
-    if (!focused || focused.element === stage || sheet() || (active && active !== document.body && active !== focused.element)) return;
-    const { element } = focused;
-    const stays =
-      element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible" && !element.matches(":disabled");
-    const moved = active !== element && changes.some(({ removedNodes }) => [...removedNodes].some((node) => node.contains(element)));
-    if (stays && !moved) return;
-    const menu = [...dialog.querySelectorAll<HTMLElement>('[role="menu"][data-open]')].at(-1);
-    (stays ? element : (menu ?? (focused.panel && panel?.isConnected ? panel : stage))).focus({ preventScroll: true });
+  const keepFocus = () => {
+    if (waitingFor || !focusLeft()) return;
+    waitingFor = focused;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const left = waitingFor;
+        waitingFor = undefined;
+        if (!left || left !== focused) return keepFocus();
+        if (!unclaimed()) return;
+        const menu = [...dialog.querySelectorAll<HTMLElement>('[role="menu"][data-open]')].at(-1);
+        const next = usable(left.element) ? left.element : (menu ?? (left.panel && panel?.isConnected ? panel : stage));
+        next.focus({ preventScroll: true });
+      }),
+    );
+  };
+  /** The browser takes the focus from what moves in the page, such as an entry of a menu that gets others before it. */
+  const followFocus = (changes: readonly MutationRecord[]) => {
+    const element = focused?.element;
+    const moved = changes.some(({ removedNodes }) => [...removedNodes].some((node) => element && node.contains(element)));
+    if (moved && element?.isConnected && document.activeElement === document.body) element.focus({ preventScroll: true });
+    keepFocus();
   };
   /** A picture or pages, drawn or still loading; never a file that failed. */
   const scaled = () => zoomable(kind()) && state() !== "failed";
@@ -690,7 +711,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       },
       { signal: scope.signal },
     );
-    const leaving = new MutationObserver(keepFocus);
+    const leaving = new MutationObserver(followFocus);
     leaving.observe(dialog, { subtree: true, childList: true, attributeFilter: ["disabled", "data-ready"] });
     onCleanup(() => leaving.disconnect());
     dialog.addEventListener(
@@ -698,9 +719,10 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       ({ target }) =>
         // the browser may tell it while the element still stands there on its way out
         queueMicrotask(() => {
-          keepFocus(leaving.takeRecords());
+          followFocus(leaving.takeRecords());
           // the person went elsewhere: the viewer takes nothing back
-          if (focused?.element === target && document.activeElement !== target) focused = undefined;
+          if (focused?.element === target && document.activeElement !== target && waitingFor !== focused && !focusLeft())
+            focused = undefined;
         }),
       { signal: scope.signal },
     );
