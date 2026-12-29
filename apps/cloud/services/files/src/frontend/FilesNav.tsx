@@ -54,9 +54,8 @@ export const FilesNav = (props: FilesNavProps) => {
     ];
   });
   const search = () => (searchable() ? { label: t().findStorage, value: wanted(), onInput: setWanted } : undefined);
-  let place!: HTMLDivElement;
   // Among many storages the open one stands in sight, also after Back, a link or a reload.
-  const reveal = () => place.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  const reveal = () => document.querySelector('[data-k2-part="Nav"] [aria-current="page"]')?.scrollIntoView({ block: "nearest" });
   onMount(reveal);
   createEffect(
     on(
@@ -66,9 +65,9 @@ export const FilesNav = (props: FilesNavProps) => {
     ),
   );
   return (
-    <div ref={place} style={{ display: "contents" }}>
+    <>
       <Nav title={t().app} icon="folders" groups={groups()} search={search()} />
       <V2WorkspaceNavigation label={props.title} groups={groups()} filter={search()} />
-    </div>
+    </>
   );
 };

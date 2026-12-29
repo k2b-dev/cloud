@@ -32,6 +32,7 @@ import { EntryList, type EntryListHandle } from "./EntryList";
 import { FilesNav } from "./FilesNav";
 import { focusMemory } from "./focus-memory";
 import { createFolderList, type Shown } from "./folder-list";
+import { listPlace } from "./list-place";
 import { useFilesMessages } from "./messages";
 import { NameDialog, type NameTask } from "./NameDialog";
 import { blankFiles, newMenu } from "./new-menu";
@@ -88,8 +89,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
   });
 
   // ── The folder ──
-  let surface: HTMLDivElement | undefined;
-  const calm = createCalm(() => surface);
+  const calm = createCalm(listPlace);
   const [rows, setRows] = createSignal<EntryListHandle>();
   /** The entry that stands out: a file the address names, or one the person has just made. */
   const [marked, setMarked] = createSignal<string | null>(props.view?.fileId ?? null);
@@ -353,17 +353,18 @@ export const FilesScreen = (props: FilesScreenProps) => {
     newMenu(t(), { upload: () => void upload(), folder: () => void create("folder"), blank: (type) => void create(type) });
 
   // Whoever loses the storage loses what stands over it too: a name that is being typed, and files on their way there.
-  createEffect(() => {
-    if (shown()?.folder === null) {
+  // Going to another place takes nothing away: an upload goes on, and its own folder answers for it.
+  createEffect(
+    on(shown, (now, before: Shown | null | undefined) => {
+      if (!now || !before?.folder || before.key !== now.key) return now;
+      const wrote = before.folder.storage.permission !== "read";
+      if (now.folder && (!wrote || now.folder.storage.permission !== "read")) return now;
       setTask(null);
       setTaken([]);
       uploads.stop();
-    }
-    if (folder() && !writable()) {
-      setTask(null);
-      uploads.stop();
-    }
-  });
+      return now;
+    }),
+  );
 
   const sortMenu = () => [
     {
@@ -469,8 +470,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
         <Empty
           fill
           illustration={<Illustration name="folder" />}
-          title={mine() ? t().emptyMine : above() ? t().emptyFolder : t().emptyStorage}
-          text={mine() ? t().emptyMineText : t().emptyText}
+          text={mine() ? t().emptyMine : above() ? t().emptyFolder : t().emptyStorage}
           action={{ label: t().upload, icon: "upload", onClick: () => void upload() }}
         />
       </Show>
@@ -545,34 +545,31 @@ export const FilesScreen = (props: FilesScreenProps) => {
                   <Empty
                     fill
                     illustration={<Illustration name="search" />}
-                    title={t().gone}
                     text={props.place ? t().goneText : t().noHome}
                     action={home ? { label: t().toMyFiles, icon: "home", href: href(home), onNavigate: () => go(home) } : undefined}
                   />
                 }
               >
-                <div ref={surface} data-files-list="" style={{ display: "contents" }}>
-                  <Show when={now().items.length > 0} fallback={empty()}>
-                    <EntryList
-                      ref={setRows}
-                      shown={now()}
-                      tiles={list.place().tiles}
-                      sort={list.place()}
-                      marked={marked()}
-                      opening={opening()}
-                      now={props.now}
-                      timeZone={props.timeZone}
-                      writable={writable()}
-                      paging={list.paging}
-                      href={href}
-                      sortHref={(sort) => placeHref(chooseSort(list.place(), sort), home)}
-                      onSort={(sort) => list.go(chooseSort(list.place(), sort))}
-                      onOpen={(item) => go(item.id)}
-                      onDownload={(item) => void download(item)}
-                      onRename={rename}
-                    />
-                  </Show>
-                </div>
+                <Show when={now().items.length > 0} fallback={empty()}>
+                  <EntryList
+                    ref={setRows}
+                    shown={now()}
+                    tiles={list.place().tiles}
+                    sort={list.place()}
+                    marked={marked()}
+                    opening={opening()}
+                    now={props.now}
+                    timeZone={props.timeZone}
+                    writable={writable()}
+                    paging={list.paging}
+                    href={href}
+                    sortHref={(sort) => placeHref(chooseSort(list.place(), sort), home)}
+                    onSort={(sort) => list.go(chooseSort(list.place(), sort))}
+                    onOpen={(item) => go(item.id)}
+                    onDownload={(item) => void download(item)}
+                    onRename={rename}
+                  />
+                </Show>
               </Show>
             )}
           </Show>

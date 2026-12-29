@@ -4,6 +4,7 @@ import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } 
 import type { FolderItem } from "../contracts";
 import { entrySign } from "./entry-sign";
 import type { createFolderList, Shown } from "./folder-list";
+import { listPlace } from "./list-place";
 import { useFilesMessages } from "./messages";
 import { contentHref, type Place } from "./place";
 import { rowDates } from "./row-dates";
@@ -47,7 +48,6 @@ const SORTS = ["name", null, "changed", "size"] as const;
 export const EntryList = (props: EntryListProps) => {
   const locale = useLocale();
   const t = useFilesMessages();
-  let place!: HTMLDivElement;
   const [table, setTable] = createSignal<RowsHandle>();
 
   // The first picture is written with the server's clock; what is read later, with the reader's, so "Today" stays true.
@@ -150,7 +150,7 @@ export const EntryList = (props: EntryListProps) => {
 
   // ── The focus ──
   const idOf = (element: Element | null) => {
-    if (!element || !place.contains(element)) return null;
+    if (!element || !listPlace()?.contains(element)) return null;
     const link = element.closest(".k2-row, tr, [role=listitem]")?.querySelector("a[href]") ?? element.closest("a[href]");
     return link?.getAttribute("href")?.match(/\/(?:files|entries)\/([0-9a-f-]{36})/)?.[1] ?? null;
   };
@@ -162,7 +162,7 @@ export const EntryList = (props: EntryListProps) => {
         const index = props.shown.items.findIndex((item) => item.id === id);
         if (index >= drawn()) setDrawn(index + 1);
         queueMicrotask(() => {
-          const link = [...place.querySelectorAll<HTMLAnchorElement>("a[href]")].find((each) => idOf(each) === id);
+          const link = [...(listPlace()?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? [])].find((each) => idOf(each) === id);
           link?.focus({ preventScroll: true });
           link?.scrollIntoView({ block: "nearest" });
         });
@@ -189,32 +189,30 @@ export const EntryList = (props: EntryListProps) => {
   });
   onMount(() => {
     // Before the list's own keys, which move the focus.
-    place.addEventListener("keydown", keys, { capture: true });
-    onCleanup(() => place.removeEventListener("keydown", keys, { capture: true }));
+    document.addEventListener("keydown", keys, { capture: true });
+    onCleanup(() => document.removeEventListener("keydown", keys, { capture: true }));
   });
 
   return (
-    <div ref={place} style={{ display: "contents" }}>
-      <Show when={!props.tiles} fallback={<Tiles variant="media" label={t().app} items={tiles()} paging={tilePaging} />}>
-        <Table
-          ref={setTable}
-          label={t().app}
-          columns={columns()}
-          rows={props.shown.items}
-          rowKey={(item) => item.id}
-          current={props.marked ?? undefined}
-          sort={sorted()}
-          virtual={{ restoreKey: `files:${props.shown.key}` }}
-          paging={props.paging}
-          open={(item) => ({ href: hrefOf(item), onNavigate: () => run(item) })}
-          menu={menuOf}
-          phone={(item) => ({
-            mark: signOf(item),
-            lines: [nameOf(item), [changed(item).text, size(item)].filter(Boolean).join(" · ")],
-            marks: <Menu variant="ghost" icon="dots" label={t().actionsFor({ name: item.name })} items={menuOf(item)} />,
-          })}
-        />
-      </Show>
-    </div>
+    <Show when={!props.tiles} fallback={<Tiles variant="media" label={t().app} items={tiles()} paging={tilePaging} />}>
+      <Table
+        ref={setTable}
+        label={t().app}
+        columns={columns()}
+        rows={props.shown.items}
+        rowKey={(item) => item.id}
+        current={props.marked ?? undefined}
+        sort={sorted()}
+        virtual={{ restoreKey: `files:${props.shown.key}` }}
+        paging={props.paging}
+        open={(item) => ({ href: hrefOf(item), onNavigate: () => run(item) })}
+        menu={menuOf}
+        phone={(item) => ({
+          mark: signOf(item),
+          lines: [nameOf(item), [changed(item).text, size(item)].filter(Boolean).join(" · ")],
+          marks: <Menu variant="ghost" icon="dots" label={t().actionsFor({ name: item.name })} items={menuOf(item)} />,
+        })}
+      />
+    </Show>
   );
 };

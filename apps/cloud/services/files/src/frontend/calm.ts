@@ -18,7 +18,7 @@ export type Calm = {
  * opened something else, the new rows show at once, and the second click of the double click that opened them does
  * nothing, because it was not meant for the row that has come to stand there.
  */
-export const createCalm = (surface: () => HTMLElement | undefined): Calm => {
+export const createCalm = (surface: () => HTMLElement | null): Calm => {
   const [pressed, setPressed] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   let version = 0;

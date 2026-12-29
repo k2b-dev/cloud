@@ -165,7 +165,7 @@ describe("Going through folders", () => {
     const seen: string[] = [];
     for (const id of [idOf(0xffff), foreign, secret])
       await inFiles(files, { path: `/app/files/${id}` }, async ({ tab }) => {
-        await tab.getByText("Nicht gefunden").first().waitFor();
+        await tab.getByText("oder du hast keinen Zugriff").first().waitFor();
         const status = await tab.evaluate(
           () => (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).responseStatus,
         );
@@ -508,6 +508,21 @@ describe("New, upload, download and rename", () => {
     });
   });
 
+  test("an upload goes on while the person reads a storage they cannot write to", async () => {
+    const files = usual();
+    await inFiles(files, { path: garden }, async ({ tab }) => {
+      const wait = Promise.withResolvers<void>();
+      files.before = ({ path }) => (path.endsWith("/files") ? wait.promise : undefined);
+      await choose(tab, [file("Notizen.txt")]);
+      await tab.getByText("„Notizen.txt“ wird hochgeladen").waitFor();
+      await tab.locator(`nav a[href="/app/files/${PRICES}"]`).first().click();
+      await tab.getByText("Nur ansehen").waitFor();
+      wait.resolve();
+      await tab.getByText("„Notizen.txt“ hochgeladen").first().waitFor();
+      expect(files.entries.get(idNamed(files, "Notizen.txt"))?.parent).toBe(GARDEN);
+    });
+  });
+
   test("a click downloads a file; one that is gone says so and leaves the list", async () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab, downloads }) => {
@@ -588,7 +603,7 @@ describe("Rights", () => {
         await prepare(tab, files);
         files.lose(GARDEN);
         files.revoke(GARDEN);
-        await tab.getByText("Nicht gefunden").first().waitFor();
+        await tab.getByText("oder du hast keinen Zugriff").first().waitFor();
         const text = await tab.locator("body").innerText();
         for (const gone of ["Pachtvertrag", "Beetpläne", "Halb getippt", "Unterwegs"]) expect(text).not.toContain(gone);
         expect(await tab.getByRole("dialog").count()).toBe(0);

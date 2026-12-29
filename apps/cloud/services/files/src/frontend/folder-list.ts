@@ -97,6 +97,8 @@ export const createFolderList = (options: FolderListOptions) => {
     };
   };
   const [shown, setShown] = createSignal<Shown | null>(showOf(pages.pages(), options.place, []));
+  /** The first page of a list the person may no longer see. Nothing brings it back but a new answer. */
+  let lost: Loaded | undefined;
   createComputed(() => {
     const loaded = pages.pages();
     const at = place();
@@ -104,7 +106,7 @@ export const createFolderList = (options: FolderListOptions) => {
     const busy = options.calm.busy();
     untrack(() => {
       const before = shown();
-      if (!loaded[0] || loaded[0].key !== listKey(at)) return;
+      if (!loaded[0] || loaded[0] === lost || loaded[0].key !== listKey(at)) return;
       const next = showOf(loaded, at, before?.items ?? []);
       if (!next) return;
       const other = before?.key !== next.key;
@@ -175,6 +177,7 @@ export const createFolderList = (options: FolderListOptions) => {
     },
     revoked() {
       const before = untrack(shown);
+      lost = untrack(pages.pages)[0];
       if (before) setShown({ ...before, folder: null, items: [], complete: true });
       // The pages the browser still holds go too: the server's answer replaces them.
       void refresh();
