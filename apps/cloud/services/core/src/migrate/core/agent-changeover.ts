@@ -16,8 +16,8 @@ import type { SQL } from "bun";
  *    before. A step may return numbers, such as how many agents it created, and they stand in the log after the conversion.
  *    Return no names and no ids.
  * 4. Test the step alone in a file beside it: `useMigratedDatabase()`, delete the mark, insert old rows with plain SQL, then
- *    `migrate(sql, [yourStep])`. Show the data afterward, and that a second call changes nothing. The rules of the frame
- *    stand in `agent-changeover.integration.test.ts` already.
+ *    `migrate(sql, [yourStep])`. Show the data afterward, and that a second call changes nothing. `scripts/fixtures/agents`
+ *    prepares agents. The rules of the frame stand in `agent-changeover.integration.test.ts` already.
  *
  * One mark in `ai.agent_changeover` stands for all steps. An installation that has it runs none of them again, so a step
  * that is added after a release would never run there. Until the conversion has been released, delete the row in a

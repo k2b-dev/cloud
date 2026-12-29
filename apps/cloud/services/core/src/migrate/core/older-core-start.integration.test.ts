@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { createAccess, getEffectivePermission } from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
-import { prepareAgents } from "../../../../../../../packages/cloud/src/ai/agents/agents.test-fixture";
+import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 
 /**

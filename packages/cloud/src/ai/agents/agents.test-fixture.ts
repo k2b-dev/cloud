@@ -29,6 +29,8 @@ type Shared = Prepared & {
  * const support = await agents.addPrivateChats();
  * ```
  *
+ * A test of an application imports it from `scripts/fixtures/agents`.
+ *
  * `cleanUp()` removes the people and agents from here, with every grant, rule, place and account that they have by then.
  */
 export const prepareAgents = () => {
