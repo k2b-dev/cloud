@@ -290,7 +290,7 @@ const DialogRoot = (incoming: DialogProps) => {
     let own = false;
     // whether the field in use was in sight before the content came: one the person scrolled away is not brought back
     let seen = true;
-    // the height at rest was read under a status that came later: with fewer words, nothing is kept
+    // content was loaded since the dialog opened: with fewer words in the foot, nothing is kept
     let late = false;
     /** The height of the content's parts, without open lists and menus, and that of the hints and errors under fields. */
     const tall = (content: HTMLElement) => {
@@ -311,9 +311,14 @@ const DialogRoot = (incoming: DialogProps) => {
       const line = known.lines - before.lines;
       return !own && (grown > Math.max(0, line) + 2 || grown < Math.min(0, line) - 2);
     };
-    // the dialog stands as one that opens with this content and these words, and the field in use stays whole in sight
+    // the top a dialog keeps is where it stands now, not where it stood before the content came
+    const stay = (box: HTMLElement) => {
+      if (anchor !== undefined) anchor = Number.parseFloat(box.style.marginTop) || anchor;
+    };
+    // the dialog stands as high as one that opens with this content and these words, and the field in use whole in sight
     const settle = (content: HTMLElement, box: HTMLElement) => {
-      late ||= words() !== rest?.words;
+      late = true;
+      if (kept) stay(box);
       release();
       read(content, box);
       const field = fieldIn(content);
@@ -354,6 +359,7 @@ const DialogRoot = (incoming: DialogProps) => {
       if (!rest || !body || !box || props.stage) return;
       // the height at rest is from before the content that came
       if (loaded(body)) return settle(body, box);
+      if (late) stay(box);
       const grown = bar.offsetHeight - rest.foot;
       // the status takes its first room again: the dialog and its content get their own height back
       if (Math.abs(grown) < 0.5 || (late && grown < 0)) {
