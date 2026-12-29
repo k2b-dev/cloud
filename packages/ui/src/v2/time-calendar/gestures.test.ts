@@ -253,17 +253,25 @@ test("a glide ends at once when asked, stays where it is when taken, and never b
 
 const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
   const calls: string[] = [];
+  const begun: number[] = [];
   let locked = false;
+  const clock = manualClock();
   const { step: listen, drop } = createWheel({
+    clock,
     use,
     zoom: { by: (factor, _at, whole) => calls.push(`zoom ${factor.toFixed(2)}${whole ? " whole" : ""}`), end: () => {} },
     turn: (by, what) => calls.push(`${what} ${by}`),
     height: () => 800,
     locked: () => locked,
+    begins: () => begun.push(time),
   });
   let time = 1000;
-  const send = (after: number, step: Partial<WheelStep>, cover?: WheelCover) => {
+  /** `hangs`: the page is busy all the time before this step. */
+  const send = (after: number, step: Partial<WheelStep>, cover?: WheelCover, hangs = false) => {
     time += after;
+    if (hangs) clock.hang(after);
+    // What became due meanwhile runs before the step or after it, and here it is the worse of the two.
+    clock.run(hangs ? 0 : after);
     let prevented = false;
     const event = {
       deltaX: 0,
@@ -282,7 +290,14 @@ const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
     listen(event, cover);
     return prevented;
   };
-  return { calls, send, drop, lock: () => (locked = true) };
+  /** The page runs one task of `task` ms after the other for `ms`, and gets to everything else only in between. */
+  const busy = (ms: number, task: number) => {
+    for (const end = time + ms; time < end; time += task + 4) {
+      clock.hang(task);
+      clock.run(4);
+    }
+  };
+  return { calls, begun, send, busy, drop, lock: () => (locked = true) };
 };
 
 test("a notch of a wheel turns a page or a tall week, and a trackpad stays a trackpad for the whole movement", () => {
@@ -544,7 +559,7 @@ test("the slider's face follows the number of weeks and only leans past the ends
   expect(restingStep(band, SCALE, now)).toBe("4weeks");
 });
 
-test("a window that opens while the picture rolls goes along until it stands, and the next movement closes it", () => {
+const rolling = () => {
   const clock = manualClock();
   const rolls = createRolls(clock);
   const closed: string[] = [];
@@ -554,27 +569,97 @@ test("a window that opens while the picture rolls goes along until it stands, an
       clock.run(16);
     }
   };
+  return { clock, rolls, closed, roll, open: (name: string) => rolls.closeOnRoll(() => closed.push(name)) };
+};
+test("a window that opens while the picture rolls goes along until it stands, and the next movement closes it", () => {
+  const { clock, rolls, closed, roll, open } = rolling();
   clock.run(1000);
   // Opened in the middle of a long roll, which takes far more than a moment to end.
   roll(160);
-  rolls.closeOnRoll(() => closed.push("in the middle"));
+  open("in the middle");
   roll(800);
   // Opened just before the picture begins to move.
-  clock.run(300);
+  clock.run(1050);
   expect(closed).toEqual([]);
-  rolls.closeOnRoll(() => closed.push("just before"));
+  open("just before");
   clock.run(200);
   roll(480);
   expect(closed).toEqual(["in the middle"]);
-  // It hangs for a moment and goes on: still the same movement.
-  clock.run(150);
-  roll(160);
+  // It hangs for a moment, twice, and goes on: still the same movement.
+  for (const hang of [600, 950]) {
+    clock.run(hang);
+    roll(160);
+  }
   expect(closed).toEqual(["in the middle"]);
-  const gone = rolls.closeOnRoll(() => closed.push("gone already"));
-  gone();
-  clock.run(300);
-  roll(32);
+  open("gone already")();
+  clock.run(1050);
+  rolls.rolled();
   expect(closed).toEqual(["in the middle", "just before"]);
+});
+
+test("a person who begins anew closes what is open with the next movement, and nothing that opens after that", () => {
+  const { clock, rolls, closed, roll, open } = rolling();
+  open("before");
+  clock.run(100);
+  rolls.begins();
+  expect(closed).toEqual([]);
+  open("after");
+  roll(600);
+  expect(closed).toEqual(["before"]);
+  rolls.leaves();
+  expect(closed).toEqual(["before", "after"]);
+});
+
+test("the wheel says that someone begins anew after a pause, once, and over a small window only when the picture follows", () => {
+  const { begun, send } = wheel(() => undefined);
+  send(1000, { deltaY: 10 });
+  send(140, { deltaY: 10 });
+  send(141, { deltaY: 10 });
+  // Two fingers that zoom are a movement as well, and go on with the one before.
+  send(100, { deltaY: 3, ctrlKey: true });
+  send(141, { deltaY: 3, ctrlKey: true });
+  expect(begun).toEqual([2000, 2281, 2522]);
+  const cover = { scrolls: false };
+  send(300, { deltaY: 10 }, cover);
+  send(20, { deltaX: 3, deltaY: 10 }, cover);
+  expect(begun).toHaveLength(3);
+  // Still the same movement, but only now it goes sideways and past the window.
+  send(20, { deltaX: 10, deltaY: 3 }, cover);
+  send(20, { deltaX: 10 }, cover);
+  expect(begun.slice(3)).toEqual([2862]);
+});
+
+test("a page that hangs in the middle of a movement makes no new one of its rest, however long it takes", () => {
+  const { begun, send } = wheel(() => undefined);
+  send(1000, { deltaY: 10 });
+  for (const hang of [160, 200, 600, 2000]) {
+    send(30, { deltaY: 10 });
+    // The browser joins what came meanwhile into one step with the time of the last.
+    send(hang, { deltaY: hang }, undefined, true);
+  }
+  expect(begun).toEqual([2000]);
+  // The page works again, so a pause is one.
+  send(150, { deltaY: 10 });
+  expect(begun).toHaveLength(2);
+});
+
+test("a page that is busy with one task after the other lives through a pause, and still makes nothing new of a hang", () => {
+  for (const task of [25, 45, 90, 150]) {
+    const { begun, send, busy } = wheel(() => undefined);
+    send(1000, { deltaY: 10 });
+    // The movement goes on, one step after each task, and hangs once.
+    for (let steps = 0; steps < 10; steps++) {
+      busy(task, task);
+      send(0, { deltaY: 10 });
+    }
+    send(600, { deltaY: 600 }, undefined, true);
+    busy(task, task);
+    send(0, { deltaY: 10 });
+    expect({ task, begun: begun.length }).toEqual({ task, begun: 1 });
+    busy(400, task);
+    send(0, { deltaY: 10 });
+    expect({ task, begun: begun.length }).toEqual({ task, begun: 2 });
+  }
 });
 
 test("a window also goes along when a busy page shows the movement before it only much later", () => {
@@ -591,7 +676,7 @@ test("a window also goes along when a busy page shows the movement before it onl
   clock.run(400);
   rolls.rolled(since);
   expect(closed).toEqual([]);
-  clock.run(400);
+  clock.run(1001);
   rolls.rolled(clock.now());
   expect(closed).toEqual(["card"]);
 });
