@@ -327,6 +327,7 @@ for (const { width, touch } of phones) {
     await withPage(width, touch, async (page) => {
       await press(page, touch, ...(await middle(page, "Zettel 2")));
       await scrollTo(page, 700);
+      await settled(page);
       const row = (await visibleRows(page)).find((each) => each.name === "Plan 9")!;
       const item = place(page, "Plan 9").locator(":scope > .k2-nt-row");
       if (!touch) await hoverInPlace(item);
@@ -346,6 +347,7 @@ for (const { width, touch } of phones) {
 
 const middle = async (page: Page, name: string): Promise<[number, number]> => {
   await scrollTo(page, 0);
+  await settled(page);
   const row = (await visibleRows(page)).find((each) => each.name === name)!;
   return [row.x, row.y];
 };
@@ -426,6 +428,7 @@ test("a Tab key whose release never comes does not move the tree back later", as
     await page.keyboard.down("Tab");
     await frames(page);
     await scrollTo(page, 300);
+    await settled(page);
     const [row] = (await visibleRows(page)).slice(4);
     await focusNatively(page, row!.name);
     await frames(page);
@@ -439,12 +442,14 @@ test("a tree of full height shows the row in the area that scrolls around it", a
     await frames(page);
     expect(await tree(page).evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
     await place(page, "Zettel 1").evaluate((item) => item.focus());
-    const shown = () =>
-      page.evaluate(() => {
+    const shown = async () => {
+      await settled(page);
+      return page.evaluate(() => {
         const area = document.querySelector(".k2-press-side")!.getBoundingClientRect();
         const row = document.activeElement!.querySelector(":scope > .k2-nt-row")!.getBoundingClientRect();
         return row.top >= area.top - 0.5 && row.bottom <= area.bottom + 0.5;
       });
+    };
     for (let step = 0; step < 25; step += 1) {
       await page.keyboard.press("ArrowDown");
       await frames(page);
