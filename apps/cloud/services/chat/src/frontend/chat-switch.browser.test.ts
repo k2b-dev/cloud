@@ -1,0 +1,315 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Browser, BrowserContextOptions, Page, Route } from "playwright";
+import { launchBrowser, pageErrors } from "../../../../../../packages/ui/test/browser";
+import { chatMessages } from "../messages";
+import { nora, pinPageClock, startChatHarness, tobias } from "./ChatWorkspace.browser-fixture";
+import { chatShellPage } from "./ChatWorkspace.shell-fixture";
+
+// From one chat to the next in the full page inside Cloud's real shell: what shows before the server's answer, what the
+// answer changes, where typed and sent words go.
+let harness: Awaited<ReturnType<typeof startChatHarness>>;
+let shell: Awaited<ReturnType<typeof chatShellPage>>;
+let browser: Browser;
+
+const propsFor = (path: string) => {
+  const url = new URL(path, "https://chat.test");
+  return harness.props({
+    chat: /\/c\/([^/]+)/.exec(url.pathname)?.[1],
+    thread: /\/t\/([^/]+)/.exec(url.pathname)?.[1],
+    panel: url.searchParams.get("panel") === "info" ? "info" : undefined,
+  });
+};
+
+beforeAll(async () => {
+  shell = await chatShellPage((request) => propsFor(new URL(request.url).pathname), { ui: "v2" });
+  harness = await startChatHarness({ renderPage: shell.render });
+  browser = await launchBrowser({ serveShellCatalog: true });
+}, 240_000);
+afterAll(async () => {
+  await browser?.close();
+  harness?.stop();
+  shell?.stop();
+});
+
+type Chat = { id: string; name: string };
+const addChats = (count: number, options: { messages?: number; unread?: number } = {}): Chat[] => {
+  const end = harness.now().getTime();
+  return Array.from({ length: count }, (_, index) => {
+    const name = `Team ${String.fromCharCode(65 + index)}`;
+    const id = harness.addChat({
+      members: [nora, tobias],
+      name,
+      count: options.messages ?? 14,
+      unread: options.unread,
+      end: new Date(end - index * 600_000),
+    });
+    return { id, name };
+  });
+};
+
+const load = async (path: string, options: BrowserContextOptions = {}) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light", ...options });
+  await context.addInitScript(pinPageClock, harness.now().getTime());
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const errors = pageErrors(page);
+  await page.goto(new URL(path, harness.url).href);
+  const app = path.startsWith("/pwa/");
+  await page.evaluate(
+    async ({ props, app }) => {
+      document.getElementById("root")!.replaceChildren();
+      await window.mountChat({ ...props, app }, "en", app ? undefined : "v2");
+    },
+    { props: propsFor(path), app },
+  );
+  return { page, errors, close: () => context.close() };
+};
+
+/** Holds the page's requests for chats until the test lets each one go, in any order. */
+const holdAnswers = async (page: Page) => {
+  const waiting: { chat: string; route: Route }[] = [];
+  await page.route(/\/api\/chat\/conversations\/[^/]+\/snapshot/, (route) => {
+    waiting.push({ chat: /conversations\/([^/]+)\//.exec(route.request().url())![1]!, route });
+  });
+  const take = async (chat: string) => {
+    for (;;) {
+      const index = waiting.findIndex((entry) => entry.chat === chat);
+      if (index >= 0) return waiting.splice(index, 1)[0]!.route;
+      await Bun.sleep(5);
+    }
+  };
+  return {
+    answer: async (chat: string) => (await take(chat)).continue(),
+    fail: async (chat: string) => (await take(chat)).fulfill({ status: 503, json: { message: "down" } }),
+    release: () => page.unrouteAll({ behavior: "ignoreErrors" }),
+  };
+};
+
+const row = (page: Page, chat: Chat) => page.locator(`a[href$="/chat/c/${chat.id}"]`).first();
+const feed = (page: Page) => page.locator(".chat-conversation .k2b-virtual-feed__viewport");
+const composer = (page: Page) => page.locator('.chat-conversation__composer textarea:not([aria-hidden="true"])');
+const shown = (page: Page, chat: Chat) => page.locator(`.k2b-virtual-feed__item[data-key^="${chat.id}"]`).last().waitFor();
+const open = async (page: Page, chat: Chat) => {
+  await row(page, chat).click();
+  await shown(page, chat);
+  await page.waitForURL(`**/c/${chat.id}`);
+};
+/** The rows on screen with their places, as the person sees them. */
+const places = (page: Page) =>
+  feed(page).evaluate((viewport) => {
+    const top = viewport.getBoundingClientRect().top;
+    return [...viewport.querySelectorAll<HTMLElement>(".k2b-virtual-feed__item")]
+      .map((item) => ({ key: item.dataset.key, top: Math.round(item.getBoundingClientRect().top - top) }))
+      .filter((item) => item.top > -200 && item.top < viewport.clientHeight)
+      .sort((a, b) => a.top - b.top);
+  });
+
+/** What the feed holds in each of the first three frames after the next click. */
+const watchFrames = async (page: Page) => {
+  await page.evaluate(() => {
+    const frames: string[][] = [];
+    Object.assign(window, { frames });
+    addEventListener(
+      "click",
+      () => {
+        const look = () => {
+          frames.push(
+            [...document.querySelectorAll<HTMLElement>(".chat-conversation .k2b-virtual-feed__item")].map((item) => item.dataset.key ?? ""),
+          );
+          if (frames.length < 3) requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      },
+      { capture: true, once: true },
+    );
+  });
+  return async () => {
+    await page.waitForFunction(() => (window as unknown as { frames: string[][] }).frames.length === 3);
+    return page.evaluate(() => (window as unknown as { frames: string[][] }).frames);
+  };
+};
+
+test("back to a chat shows its last messages in the first frame, and the answer adds the news in place", async () => {
+  harness.reset();
+  const [a, b] = addChats(2) as [Chat, Chat];
+  const { page, errors, close } = await load("/app/chat");
+  await open(page, a);
+  const before = await places(page);
+  await open(page, b);
+  const answers = await holdAnswers(page);
+  const watched = await watchFrames(page);
+  await row(page, a).click();
+  const frames = await watched();
+  expect(frames[0]!.length).toBeGreaterThan(5);
+  for (const keys of frames) expect(keys.every((key) => key.startsWith(a.id))).toBe(true);
+  // The rows stand where they stood, and the head names the chat; the address follows with the answer.
+  expect(await places(page)).toEqual(before);
+  expect(new URL(page.url()).pathname).toBe(`/app/chat/c/${b.id}`);
+  await answers.answer(a.id);
+  await page.waitForURL(`**/c/${a.id}`);
+  expect(await places(page)).toEqual(before);
+  await answers.release();
+  // Written while the chat was closed: it comes with the answer, under the line for new messages.
+  await open(page, b);
+  harness.receive(a.id, nora, "Written while you were away");
+  await row(page, a).click();
+  await feed(page).getByText("Written while you were away").waitFor();
+  expect(await feed(page).locator(".k2b-virtual-feed__marker").count()).toBe(1);
+  expect(errors).toEqual([]);
+  await close();
+}, 60_000);
+
+test("in the phone app a chat shows before the answer too: no view transition holds the click back", async () => {
+  harness.reset();
+  const [a, b] = addChats(2) as [Chat, Chat];
+  const { page, errors, close } = await load("/pwa/chat");
+  await open(page, a);
+  await open(page, b);
+  const answers = await holdAnswers(page);
+  const watched = await watchFrames(page);
+  await row(page, a).click();
+  const [first] = await watched();
+  expect(first!.length).toBeGreaterThan(5);
+  expect(first!.every((key) => key.startsWith(a.id))).toBe(true);
+  await answers.answer(a.id);
+  await page.waitForURL(`**/c/${a.id}`);
+  await answers.release();
+  expect(errors).toEqual([]);
+  await close();
+}, 60_000);
+
+test("nothing counts as read or new before the answer", async () => {
+  harness.reset();
+  const [a, b] = addChats(2) as [Chat, Chat];
+  const { page, close } = await load("/app/chat");
+  await page.bringToFront();
+  await open(page, a);
+  await open(page, b);
+  harness.receive(a.id, nora, "One you have not seen");
+  const unread = page.locator('[data-k2-part="Row"]').filter({ has: row(page, a) });
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes(`/${a.id}/read`)) reads.push(request.url());
+  });
+  const answers = await holdAnswers(page);
+  const label = await unread.innerText();
+  await row(page, a).click();
+  await shown(page, a);
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 1_200)));
+  expect(reads).toEqual([]);
+  expect(await unread.innerText()).toBe(label);
+  expect(await feed(page).locator(".k2b-virtual-feed__marker").count()).toBe(0);
+  await answers.answer(a.id);
+  await feed(page).locator(".k2b-virtual-feed__marker").waitFor();
+  await answers.release();
+  await close();
+}, 60_000);
+
+test("words typed right after the click belong to the chat that shows, and a message sent before the answer arrives once", async () => {
+  harness.reset();
+  const [a, b] = addChats(2) as [Chat, Chat];
+  const { page, errors, close } = await load("/app/chat");
+  await open(page, a);
+  await open(page, b);
+  await composer(page).fill("for B");
+  const answers = await holdAnswers(page);
+  await row(page, a).click();
+  await shown(page, a);
+  expect(await composer(page).inputValue()).toBe("");
+  await composer(page).click();
+  await page.keyboard.type("sent before the answer");
+  await page.keyboard.press("Enter");
+  await feed(page).getByText("sent before the answer").waitFor();
+  await page.keyboard.type("still typing");
+  await answers.answer(a.id);
+  await page.waitForURL(`**/c/${a.id}`);
+  await page.keyboard.type(" on");
+  expect(await composer(page).inputValue()).toBe("still typing on");
+  expect(await feed(page).getByText("sent before the answer").count()).toBe(1);
+  await answers.release();
+  await open(page, b);
+  expect(await composer(page).inputValue()).toBe("for B");
+  expect(await feed(page).getByText("sent before the answer").count()).toBe(0);
+  await open(page, a);
+  await feed(page).getByText("sent before the answer").waitFor();
+  expect(await feed(page).getByText("sent before the answer").count()).toBe(1);
+  expect(await composer(page).inputValue()).toBe("still typing on");
+  expect(errors).toEqual([]);
+  await close();
+}, 60_000);
+
+test("a reader who scrolled up before the answer keeps their place", async () => {
+  harness.reset();
+  const [a, b] = addChats(2, { messages: 40 }) as [Chat, Chat];
+  const { page, close } = await load("/app/chat");
+  await open(page, a);
+  await open(page, b);
+  for (let index = 0; index < 12; index++) harness.receive(a.id, tobias, `News ${index + 1}`);
+  const answers = await holdAnswers(page);
+  await row(page, a).click();
+  await shown(page, a);
+  await feed(page).hover();
+  await page.mouse.wheel(0, -500);
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+  const before = await places(page);
+  await answers.answer(a.id);
+  await page.waitForURL(`**/c/${a.id}`);
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  const after = new Map((await places(page)).map((item) => [item.key, item.top]));
+  for (const item of before) expect(after.get(item.key)).toBe(item.top);
+  await answers.release();
+  await close();
+}, 60_000);
+
+test("a lost chat disappears with the answer and does not come back with Back; a failed one leads back", async () => {
+  harness.reset();
+  const [a, b, c] = addChats(3) as [Chat, Chat, Chat];
+  const { page, close } = await load("/app/chat");
+  for (const chat of [a, b, c]) await open(page, chat);
+  const answers = await holdAnswers(page);
+  await row(page, b).click();
+  await shown(page, b);
+  await composer(page).fill("kept for B");
+  await answers.fail(b.id);
+  await shown(page, c);
+  expect(new URL(page.url()).pathname).toBe(`/app/chat/c/${c.id}`);
+  expect(await composer(page).inputValue()).toBe("");
+  await answers.release();
+  await open(page, b);
+  expect(await composer(page).inputValue()).toBe("kept for B");
+  harness.revoke(a.id);
+  await page.goBack();
+  await page.goBack();
+  await page.goBack();
+  await page.waitForURL(`**/c/${a.id}`);
+  await page.getByText(chatMessages.resolve(["en"]).t.noAccessDescription).waitFor();
+  expect(await page.locator(`.k2b-virtual-feed__item[data-key^="${a.id}"]`).count()).toBe(0);
+  await close();
+}, 60_000);
+
+test("quick clicks through ten chats end in the last one, with every draft in its own chat", async () => {
+  harness.reset();
+  const chats = addChats(10);
+  const { page, errors, close } = await load("/app/chat");
+  for (const chat of chats) {
+    await open(page, chat);
+    await composer(page).fill(`draft ${chat.name}`);
+  }
+  const answers = await holdAnswers(page);
+  for (const chat of chats) await row(page, chat).click();
+  const last = chats.at(-1)!;
+  // Backwards, so every answer but the last chat's comes too late; one of them is broken off.
+  for (const chat of [...chats].reverse()) await (chat === chats[3] ? answers.fail(chat.id) : answers.answer(chat.id));
+  await page.waitForURL(`**/c/${last.id}`);
+  await answers.release();
+  const keys = (await places(page)).map((item) => item.key!);
+  expect(keys.length).toBeGreaterThan(5);
+  expect(keys.every((key) => key.startsWith(last.id))).toBe(true);
+  expect(await composer(page).inputValue()).toBe(`draft ${last.name}`);
+  for (const chat of chats) {
+    await open(page, chat);
+    expect(await composer(page).inputValue()).toBe(`draft ${chat.name}`);
+  }
+  expect(errors).toEqual([]);
+  await close();
+}, 90_000);

@@ -200,6 +200,7 @@ const initialChat = (open: NonNullable<ChatWorkspaceProps["open"]>, view: Thread
   threadsStatus: "ready",
   threadsRevision: 0,
   status: "live",
+  held: false,
   caughtUp: false,
   conversation: open.conversation,
   messages: open.page.items,
@@ -343,6 +344,8 @@ export function ChatWorkspaceView(
   // The latest open whose snapshot is still loading; an older one that a newer navigation superseded no longer counts.
   let openToken = 0;
   let pendingOpen = 0;
+  /** Where the reader is while an open runs that already shows its chat: a request that fails leads back here. */
+  let openedRoute = route();
   /** An info toggle chosen while a chat was still opening; it runs once that open ends, for the same chat only. */
   let deferredPanel: { chatId: string | null; run: () => void } | undefined;
   const deferPanel = (run: () => void) => {
@@ -1137,9 +1140,12 @@ export function ChatWorkspaceView(
     const current = openChat();
     return current ? `${current.id}:${current.view}` : null;
   });
+  // A chat from what this page still knows gets neither a line for new messages nor a reader before the server's answer.
+  const held = createMemo(() => openChat()?.held ?? false);
+  let readKey: string | null = null;
   createEffect(
-    on(openKey, (key) => {
-      const current = openChat();
+    on([openKey, held], ([key, held]) => {
+      const current = held ? null : openChat();
       const read = current?.conversation?.read ?? null;
       const start = current ? viewReadStart(current.view, read, current.threads) : null;
       const first =
@@ -1150,7 +1156,9 @@ export function ChatWorkspaceView(
       setUnreadGap(null);
       reporter?.reporter.dispose();
       reporter = undefined;
-      paused = false;
+      // Marked unread before the answer: the answer does not read it away.
+      if (key !== readKey) paused = false;
+      readKey = key;
       if (!key || !current || start === null) return;
       const id = current.id;
       const view = current.view;
@@ -1629,27 +1637,41 @@ export function ChatWorkspaceView(
       return "applied";
     }
     const token = ++openToken;
+    // A chat that shows before its answer is not open yet: a request that fails leads back to the last opened one.
+    if (pendingOpen === 0) openedRoute = route();
     pendingOpen = token;
-    setBusy(true);
+    const live = store;
+    const { chatId, view } = next;
     try {
-      const result = await store.openChat(next.chatId, next.messageId ?? undefined, next.view);
-      if (result.status === "superseded") return "superseded";
-      if (result.status === "opened" && store.openConversation?.conversation?.kind === "system") void store.refreshThreads();
-      applyRoute({
-        ...next,
-        messageId: result.status === "opened" ? next.messageId : null,
-        panel: result.status === "opened" ? next.panel : null,
+      const result = await batch(() => {
+        setBusy(true);
+        const answer = live.openChat(chatId, next.messageId ?? undefined, view, (change, result) =>
+          batch(() => {
+            change();
+            const opened = result.status === "opened";
+            applyRoute({ ...next, messageId: opened ? next.messageId : null, panel: opened ? next.panel : null });
+            pendingOpen = 0;
+            setBusy(false);
+          }),
+        );
+        if (next.messageId === null && live.openConversation?.id === chatId && live.openConversation.view === view) applyRoute(next);
+        return answer;
       });
+      if (result.status === "superseded") return "superseded";
+      if (result.status === "opened" && live.openConversation?.conversation?.kind === "system") void live.refreshThreads();
       return "applied";
     } catch {
+      if (pendingOpen === token) {
+        pendingOpen = 0;
+        batch(() => {
+          setBusy(false);
+          if (route() !== openedRoute) applyRoute(openedRoute);
+        });
+      }
       toast.error(t().openFailed);
       return "failed";
     } finally {
-      if (pendingOpen === token) {
-        pendingOpen = 0;
-        setBusy(false);
-        runDeferredPanel();
-      }
+      if (pendingOpen === 0) runDeferredPanel();
     }
   };
   const jumpUnreadGap = async () => {
@@ -2286,7 +2308,7 @@ export function ChatWorkspaceView(
       (body === "" ? shares === 0 : !MessageBodySchema.safeParse(body).success) ||
       draftStorageFailed() ||
       (id !== null && draftConflicts()[id] !== undefined) ||
-      pendingOpen !== 0
+      (pendingOpen !== 0 && !current.held)
     )
       return false;
     // The composer has cleared its draft, but the outbox does not own it until history is ready.
@@ -2583,6 +2605,7 @@ export function ChatWorkspaceView(
     pending: listPending() || listLoading(),
     onPersonal: (id: string, patch: z.infer<typeof PersonalConversationSchema>) => void personal(id, patch),
     activeId: openChat()?.id ?? null,
+    held: held(),
     viewerId: props.viewerId,
     dateConfig: props.dateConfig,
     now,
@@ -2976,7 +2999,7 @@ export function ChatWorkspaceView(
               focusText={jumpPassage()?.message === route().messageId ? jumpPassage()?.text : undefined}
               canWrite={
                 composerReady() &&
-                !busy() &&
+                (!busy() || held()) &&
                 current().permission !== "read" &&
                 (system() || current().member) &&
                 !draftStorageFailed() &&
@@ -3023,7 +3046,8 @@ export function ChatWorkspaceView(
               onBack={backToThreadDirectory() ? backToThreads : backToList}
               backCount={props.app ? othersUnread(current().id) : undefined}
               allChats={props.embedded}
-              busy={busy()}
+              held={held()}
+              busy={busy() && !held()}
               dateConfig={props.dateConfig}
               now={now}
               controller={(controller) => {
@@ -3535,6 +3559,9 @@ export function ChatWorkspaceView(
     },
     get activeId() {
       return openChat()?.id ?? null;
+    },
+    get held() {
+      return held();
     },
     viewerId: props.viewerId,
     dateConfig: props.dateConfig,

@@ -36,6 +36,8 @@ export const iconName = (icon: string) => icon.replace(/^ti ti-/, "");
 export type ChatRowsContext = {
   label: string;
   activeId: string | null;
+  /** The open chat shows what the page last knew of it: nobody reads it yet, so its row keeps its count. */
+  held?: boolean;
   viewerId: string;
   dateConfig: DateContext;
   now: () => Date;
@@ -88,7 +90,10 @@ export function ChatRowV2(props: { row: Conversation; context: ChatRowsContext }
         ? channelLine(row(), t())
         : lastMessageLine(row(), props.context.viewerId, locale());
   const marks = () =>
-    notificationMarks(row(), row().id === props.context.activeId && row().read?.unreadFromSeq == null ? undefined : unreadMark(row()));
+    notificationMarks(
+      row(),
+      row().id === props.context.activeId && !props.context.held && row().read?.unreadFromSeq == null ? undefined : unreadMark(row()),
+    );
   const count = (): string | undefined => {
     if (row().summaryCursor != null || row().incomplete) return row().unread > 0 ? `${row().unread}+` : "…";
     const mark = marks();

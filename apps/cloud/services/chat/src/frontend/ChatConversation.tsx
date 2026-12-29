@@ -192,6 +192,8 @@ export type ChatConversationProps = {
   cards?: ResourceCards;
   /** "Share a Cloud element" in the composer's add menu: picks one, or null when the reader cancels. */
   onPickResource?: () => Promise<{ ref: CloudResourceRef; title: string; icon?: string } | null>;
+  /** The chat shows what the page last knew of it; the server's answer follows. */
+  held?: boolean;
   busy: boolean;
   dateConfig: DateContext;
   now: () => Date;
@@ -456,14 +458,21 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
     props.framed?.onNewAway(direction ? { direction, jump: jumpToNew } : null);
   });
   // When the chat opens without showing the marker, it moves there once, unless a deep link leads.
+  // Before the server's answer nobody knows where that is. With it, a reader who has scrolled since keeps their place.
   let placed = false;
+  let wasHeld = false;
   createEffect(() => {
     const controller = feed();
     const away = markerAway();
     if (placed || !controller || !visible()) return;
-    placed = true;
+    if (props.held) {
+      wasHeld = true;
+      return;
+    }
     const key = markerKey();
-    if (away && key && !props.focusKey) controller.scrollToKey(key, { align: "start" });
+    if (!away || !key || props.focusKey || (wasHeld && !controller.isAtEnd())) placed = true;
+    // The answer's messages can reach the feed after this ran; it runs again once they are shown.
+    else placed = controller.scrollToKey(key, { align: "start" });
   });
 
   onMount(() => {
