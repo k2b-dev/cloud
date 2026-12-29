@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-nav-tree-press.demo";
 
@@ -123,7 +123,7 @@ for (const { width, touch } of phones) {
             await scrollTo(page, top);
             await page.evaluate(() => {
               (document.activeElement as HTMLElement | null)?.blur();
-              history.replaceState(null, "", "#");
+              location.hash = "";
             });
             const at = `${row.name} at ${top}${sticky ? ", sticky roots" : ""}`;
             if (row.name.endsWith("laden")) continue;
@@ -159,9 +159,10 @@ for (const { width, touch } of phones) {
         await scrollTo(page, 300);
         await page.evaluate(() => {
           (document.activeElement as HTMLElement | null)?.blur();
-          history.replaceState(null, "", "#");
+          location.hash = "";
         });
-        if (!touch) await row.hover();
+        if (!touch) await hoverInPlace(row);
+        await settled(page);
         const box = (await (selector ? row.locator(selector) : row).boundingBox())!;
         await press(page, touch, box.x + box.width * share, box.y + box.height / 2);
         await frames(page);
@@ -222,6 +223,7 @@ for (const { width, touch } of phones) {
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         const box = (await row.boundingBox())!;
         if (!touch) await page.mouse.move(box.x + 20, box.y + 6);
+        await settled(page);
         const dots = (await row.locator(".k2-nt-menu button").boundingBox())!;
         await press(page, touch, dots.x + dots.width / 2, dots.y + 6);
         await entry().waitFor();
