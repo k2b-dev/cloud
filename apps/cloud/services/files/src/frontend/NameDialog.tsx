@@ -1,7 +1,7 @@
 import { Button, Dialog, Field, Input, Notice } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, onCleanup, onMount } from "solid-js";
 import { useFilesMessages } from "./messages";
-import type { Answer, Problem } from "./requests";
+import { type Answer, type Problem, reasonOf } from "./requests";
 
 export type NameTask = {
   title: string;
@@ -34,10 +34,11 @@ export const NameDialog = (props: { task: NameTask; onClose: () => void }) => {
     const dot = props.task.name.lastIndexOf(".");
     requestAnimationFrame(() => field?.setSelectionRange(0, dot > 0 ? dot : props.task.name.length));
   });
-  const explain = ({ status, code, message }: Problem) => {
+  const explain = (problem: Problem) => {
+    const { code, message } = problem;
     if (code === "NAME_TAKEN") return { field: t().nameTaken({ name: props.task.place }) };
     if (code?.startsWith("NAME_") && message) return { field: message };
-    return { other: status === 0 || !message ? t().noConnection : message };
+    return { other: reasonOf(t(), problem) };
   };
   const submit = async () => {
     if (busy()) return;

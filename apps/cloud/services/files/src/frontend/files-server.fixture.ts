@@ -1,9 +1,12 @@
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
+import type { Result } from "@k2b/stdlib";
 import type { FolderItem, FolderView, FolderViewQuery, Storage } from "../contracts";
 import type { FilesLiveEvent } from "../live-events";
+import { refuse } from "../service/messages";
 
 // A server of Files in memory, for browser tests: it answers like the API, and a test can make it slow, silent or
-// forgetful at the moment it wants to look at.
+// forgetful at the moment it wants to look at. Its refusals are those of the real server, so a screen never shows a
+// sentence here that nobody will ever read.
 
 export type FakeEntry = {
   id: string;
@@ -15,7 +18,7 @@ export type FakeEntry = {
   changedAt: string;
   changedBy: string;
 };
-type Reply = { status: number; body: unknown };
+export type Reply = { status: number; body: unknown };
 
 export const NOW = "2027-03-18T10:00:00.000Z";
 /** The person at the screen. */
@@ -37,17 +40,30 @@ let made = 0;
 export const idOf = (number: number) => `0195a6c0-0000-7000-8000-${number.toString(16).padStart(12, "0")}`;
 const nextId = () => idOf(++made + 0x100000);
 
+type StorageRefusal = "STORAGE_NOT_FOUND" | "ONLY_MANAGERS" | "NOT_DELETED" | "STORAGE_DELETED" | "ACCESS_EXISTS" | "ENTRY_GONE";
 const extensions = { document: "docx", spreadsheet: "xlsx", presentation: "pptx", note: "md" } as const;
-const refusal = (status: number, code: string, message = code): Reply => ({ status, body: { code, message } });
-const GONE = refusal(404, "NOT_FOUND", "Diese Datei oder dieser Ordner existiert nicht, oder du hast keinen Zugriff darauf.");
+/** The answer that the API makes of a refusal. */
+export const refused = (result: Result<never>): Reply => {
+  if (result.ok) throw new Error("This is no refusal");
+  const { status, code, message, params } = result.error;
+  return { status, body: { ...params, code, message } };
+};
+/** What Cloud answers in front of Files, or when Files breaks off: in English, whatever the language of the request. */
+export const PLATFORM = {
+  signedOut: { status: 401, body: { message: "Authentication required" } },
+  tooMany: { status: 429, body: { message: "Rate limit exceeded" } },
+  broken: { status: 500, body: { code: "INTERNAL", message: "Internal server error" } },
+} as const satisfies Record<string, Reply>;
 
 export class FakeFiles {
   storages: Storage[] = [];
   entries = new Map<string, FakeEntry>();
   me = "Mara Weiss";
+  /** The language of the requests, which the refusals answer in. */
+  locale = "de";
   access = new Map<string, AccessEntry[]>();
   /** What was created with which key, as the real server remembers it. */
-  private keys = new Map<string, string>();
+  private keys = new Map<string, { id: string; wish: string }>();
   /** Every request that wants to change something, as it arrived. */
   writes: { method: string; path: string; body?: unknown }[] = [];
   /** Every read of a folder. */
@@ -175,6 +191,12 @@ export class FakeFiles {
       nextCursor: end < all.length ? String(end) : null,
     };
   }
+  private refuse(code: "NOT_FOUND" | "FORBIDDEN" | "NAME_TAKEN" | StorageRefusal): Reply {
+    return refused(refuse(this.locale, code));
+  }
+  private gone(): Reply {
+    return this.refuse("NOT_FOUND");
+  }
   private present(entry: FakeEntry) {
     return {
       id: entry.id,
@@ -188,9 +210,9 @@ export class FakeFiles {
   }
   private create(parent: string, name: string, size: number | null): Reply {
     const storage = this.storageOf(parent);
-    if (!storage) return GONE;
-    if (storage.permission === "read") return refusal(403, "FORBIDDEN");
-    if (this.taken(parent, name)) return refusal(409, "NAME_TAKEN");
+    if (!storage) return this.gone();
+    if (storage.permission === "read") return this.refuse("FORBIDDEN");
+    if (this.taken(parent, name)) return this.refuse("NAME_TAKEN");
     const id = this.add(parent, name, size, { changedAt: NOW, changedBy: this.me });
     return { status: 201, body: this.present(this.entries.get(id)!) };
   }
@@ -223,9 +245,9 @@ export class FakeFiles {
         limit: Number(query.limit ?? 200),
         cursor: query.cursor,
       });
-      return view ? { status: 200, body: view } : GONE;
+      return view ? { status: 200, body: view } : this.gone();
     }
-    if (!this.storageOf(id) || (id !== this.storageOf(id)?.id && !this.entries.has(id))) return GONE;
+    if (!this.storageOf(id) || (id !== this.storageOf(id)?.id && !this.entries.has(id))) return this.gone();
     if (method === "GET" && deed === "free-name") {
       const [stem = "", end = ""] = /^(.+?)(\.[^.]+)?$/.exec(query.name ?? "")?.slice(1) ?? [];
       let name = query.name ?? "";
@@ -240,15 +262,15 @@ export class FakeFiles {
       return this.create(id, json.name.endsWith(`.${extension}`) ? json.name : `${json.name}.${extension}`, 4096);
     }
     const entry = this.entries.get(id);
-    if (!entry) return GONE;
+    if (!entry) return this.gone();
     if (method === "GET") return { status: 200, body: this.present(entry) };
     if (method === "PATCH") {
-      if (this.storageOf(id)?.permission === "read") return refusal(403, "FORBIDDEN");
-      if (json.name !== entry.name && this.taken(entry.parent, json.name)) return refusal(409, "NAME_TAKEN");
+      if (this.storageOf(id)?.permission === "read") return this.refuse("FORBIDDEN");
+      if (json.name !== entry.name && this.taken(entry.parent, json.name)) return this.refuse("NAME_TAKEN");
       Object.assign(entry, { name: json.name, changedAt: NOW, changedBy: this.me });
       return { status: 200, body: this.present(entry) };
     }
-    return refusal(405, "METHOD");
+    return { status: 405, body: { message: "Method not allowed" } };
   }
   private createStorage(input: {
     name: string;
@@ -256,13 +278,20 @@ export class FakeFiles {
     key: string;
     access: { principal: Principal; permission: Storage["permission"] }[];
   }): Reply {
-    const id = this.keys.get(input.key) ?? nextId();
-    if (!this.keys.has(input.key)) {
-      this.keys.set(input.key, id);
+    const wish = JSON.stringify(input);
+    const first = this.keys.get(input.key);
+    const id = first?.id ?? nextId();
+    if (!first) {
+      this.keys.set(input.key, { id, wish });
       this.storage(id, input.name, "admin", NOW, input.icon);
       for (const { principal, permission } of input.access) this.access.get(id)?.push(this.entryOf(principal, permission));
     }
-    return { status: 201, body: this.storages.find((storage) => storage.id === id) };
+    const storage = this.storages.find((each) => each.id === id);
+    if (first && first.wish !== wish) {
+      const { status, body } = refused(refuse(this.locale, "CREATED_BEFORE", { name: storage?.name ?? "" }));
+      return { status, body: { storage: id, ...(body as object) } };
+    }
+    return { status: 201, body: storage };
   }
   private manage(
     method: string,
@@ -272,10 +301,12 @@ export class FakeFiles {
     input: { name?: string; icon?: Storage["icon"]; principal?: Principal; permission?: Storage["permission"] },
   ): Reply {
     const storage = this.storages.find((each) => each.id === id);
-    if (!storage || (storage.deletedAt && storage.permission !== "admin")) return GONE;
+    if (!storage || (storage.deletedAt && storage.permission !== "admin")) return this.refuse("STORAGE_NOT_FOUND");
     const done = { status: 200, body: { message: "Done" } };
     if (method === "GET" && !about) return { status: 200, body: storage };
-    if (storage.permission !== "admin") return refusal(403, "FORBIDDEN", "Dafür musst du die Ablage verwalten.");
+    if (storage.permission !== "admin") return this.refuse("ONLY_MANAGERS");
+    if (about === "restore" && !storage.deletedAt) return this.refuse("NOT_DELETED");
+    if (storage.deletedAt && about !== "restore" && !(about === "access" && method === "GET")) return this.refuse("STORAGE_DELETED");
     if (about === "deletion-preview")
       return {
         status: 200,
@@ -288,10 +319,13 @@ export class FakeFiles {
     const entries = this.access.get(id) ?? [];
     if (about === "access" && method === "GET") return { status: 200, body: entries };
     if (about === "access" && input.principal && input.permission) {
+      const wanted = accountId(input.principal);
+      if (entries.some((entry) => accountId(entry.principal) === wanted)) return this.refuse("ACCESS_EXISTS");
       const entry = this.entryOf(input.principal, input.permission);
       this.access.set(id, [...entries, entry]);
       return { status: 201, body: entry };
     }
+    if (about === "access" && !entries.some((entry) => entry.id === accessId)) return this.refuse("ENTRY_GONE");
     if (about === "access" && method === "DELETE")
       this.access.set(
         id,

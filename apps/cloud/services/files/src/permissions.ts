@@ -14,7 +14,7 @@ import {
   userFromActor,
 } from "@k2b/cloud/server";
 import { accounts, canUseApp, serviceAccountUsesOwnGrants, toPgUuidArray } from "@k2b/cloud/services";
-import { err, fail, ok, type Result } from "@k2b/stdlib";
+import { ok, type Result } from "@k2b/stdlib";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { app } from "./config";
@@ -37,8 +37,7 @@ export type StorageCaller = {
 export type StorageLevel = Exclude<PermissionLevel, "none">;
 
 /** The one answer for everything a caller may not know about. Never say more, such as that a storage is deleted. */
-const unknownStorage = err.notFound("Storage");
-export const storageNotFound = () => fail(unknownStorage);
+export const storageNotFound = (locale: string) => refuse(locale, "STORAGE_NOT_FOUND");
 
 /** No storage has it, because every ID is a random one. */
 const NO_STORAGE = "00000000-0000-0000-0000-000000000000";
@@ -76,12 +75,11 @@ export const requireStorage = async (
 ): Promise<Result<{ id: string; permission: StorageLevel }>> => {
   const context = createPermissionContext(caller.authority, { app: FILES_APP_ID, db, signal: caller.signal });
   // One statement answers all three questions; the context keeps the level it read.
-  const known = await context.require(storageGrant, id, "read", unknownStorage);
-  if (!known.ok) return known;
+  if (!(await context.require(storageGrant, id, "read")).ok) return storageNotFound(caller.locale);
   const allowed = await context.require(storageGrant, id, minimum);
-  if (!allowed.ok) return allowed;
+  if (!allowed.ok) return refuse(caller.locale, "ONLY_MANAGERS");
   const permission = await context.level(storageGrant, id);
-  if (permission === "none") return storageNotFound();
+  if (permission === "none") return storageNotFound(caller.locale);
   return ok({ id: authorizedId(allowed.data, storageGrant, minimum), permission });
 };
 
@@ -173,21 +171,23 @@ export const isAdministrator = async (authority: RequestAuthority, tx: typeof sq
  * Whether the account may see what only administrators see: name and managers of every storage. It opens no storage.
  * A change asks `isAdministrator` in its transaction instead.
  */
-export const requireAdministrator = (authority: RequestAuthority): Result<void> =>
-  userFromActor(authority.actor)?.roles.includes("admin") && credentialLevel(authority) !== "none" ? ok() : fail(err.forbidden());
+export const requireAdministrator = ({ authority, locale }: Pick<StorageCaller, "authority" | "locale">): Result<void> =>
+  userFromActor(authority.actor)?.roles.includes("admin") && credentialLevel(authority) !== "none"
+    ? ok()
+    : refuse(locale, "ONLY_ADMINISTRATORS");
 
 /**
  * Whether the credential of the account may do something in Files. Whether the account may use the application was
  * decided before, by its access rule.
  */
-export const requireCaller = (authority: RequestAuthority): Result<void> => {
+export const requireCaller = ({ authority, locale }: Pick<StorageCaller, "authority" | "locale">): Result<void> => {
   const { actor } = authority;
   const known = actor.kind === "user" || actor.delegatedUser !== null || serviceAccountUsesOwnGrants(actor.serviceAccount.kind);
-  return known && credentialLevel(authority) !== "none" ? ok() : fail(err.forbidden());
+  return known && credentialLevel(authority) !== "none" ? ok() : refuse(locale, "CREDENTIAL_TOO_SMALL");
 };
 
 export const admitCaller: MiddlewareHandler<AuthContext> = auth.readOnlyMiddleware(async (c, next) => {
-  const admitted = requireCaller(auth.getAuthority(c));
+  const admitted = requireCaller({ authority: auth.getAuthority(c), locale: getLocale(c) });
   if (!admitted.ok) return respond(c, admitted);
   await next();
 });

@@ -119,7 +119,10 @@ suite("Storages", () => {
             });
             seen.push({ answer, statements });
           }
-          expect(seen[0]!.answer).toEqual({ status: 404, body: { message: "Storage not found", code: "NOT_FOUND" } });
+          expect(seen[0]!.answer).toEqual({
+            status: 404,
+            body: { message: "This storage does not exist, or you have no access to it.", code: "STORAGE_NOT_FOUND" },
+          });
           // One question about the permission, and nothing after it.
           expect(seen[0]!.statements.filter((statement) => statement.includes("s.position"))).toHaveLength(1);
           expect(seen[0]!.statements.at(-1)).toContain("s.position");
@@ -205,7 +208,7 @@ suite("Storages", () => {
     const { id: elsewhere } = await createStorageOf(owner);
     for (const accessId of [entries[0], crypto.randomUUID(), "no-such-id"]) {
       const answer = await send(owner, "DELETE", `/storages/${elsewhere}/access/${accessId}`);
-      expect(answer).toEqual({ status: 404, body: { message: "Access entry not found", code: "NOT_FOUND" } });
+      expect(answer).toEqual({ status: 404, body: { message: expect.stringContaining("removed already"), code: "ENTRY_GONE" } });
     }
     expect((await send(other, "GET", `/storages/${id}`)).status).toBe(200);
   });

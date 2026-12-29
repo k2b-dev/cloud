@@ -139,7 +139,10 @@ const routes: Record<string, Route> = {
 
 const levels = ["none", "read", "write", "admin"] as const;
 const rank = (level: string) => levels.indexOf(level as Level);
-const NO_STORAGE = { status: 404, body: { message: "Storage not found", code: "NOT_FOUND" } };
+const NO_STORAGE = {
+  status: 404,
+  body: { message: "This storage does not exist, or you have no access to it.", code: "STORAGE_NOT_FOUND" },
+};
 const NO_ENTRY = {
   status: 404,
   body: { message: "This file or folder does not exist, or you have no access to it.", code: "NOT_FOUND" },

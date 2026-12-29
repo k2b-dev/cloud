@@ -1,10 +1,12 @@
 import { sql } from "@k2b/cloud";
-import type { ServiceAccountKind } from "@k2b/cloud/contracts";
+import { isModelsOnlyApiKey, type ServiceAccountKind } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
+  AccessMutationBusyError,
   type AccessSubject,
   buildAccessPrincipalTierConditions,
   createAccess,
+  credentialScopeCeiling,
   deleteAccess,
   ensureManagerRemains,
   getEffectivePermissions,
@@ -16,10 +18,11 @@ import {
   updateAccess,
 } from "@k2b/cloud/server";
 import { isUniqueViolation } from "@k2b/cloud/services";
-import { err, fail, ok, type Result } from "@k2b/stdlib";
+import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { StorageIcon, StoragePrincipal } from "../contracts";
 import {
   canonicalId,
+  FILES_APP_ID,
   isAdministrator,
   requireEntries,
   requireStillAllowed,
@@ -82,47 +85,76 @@ export const callerEntries = (subject: AccessSubject) => {
     OR entry.group_id = ANY(ARRAY(SELECT team.id FROM auth.groups team WHERE ${tiers.group}))) AND entry.permission <> 'none'`;
 };
 
-/**
- * Whether `auth.service_accounts machine` can still sign in: it is active and has a key that is neither revoked nor
- * expired. An account whose last key has run out manages nothing, though it still stands in the list.
- */
-const machineCanAct = () => sql`(machine.status = 'active' AND EXISTS (
-  SELECT 1 FROM auth.service_account_credentials credential
-  WHERE credential.service_account_id = machine.id AND credential.status = 'active'
-    AND (credential.expires_at IS NULL OR credential.expires_at > statement_timestamp())
-))`;
+/** The group of `auth.access entry` with every group nested in it. */
+const grantedGroups = () => sql`WITH RECURSIVE granted_groups AS (
+  SELECT root.id, root.provider FROM auth.groups root WHERE root.id = entry.group_id
+  UNION
+  SELECT child.id, child.provider
+  FROM granted_groups parent
+  JOIN auth.group_groups_v2 nested ON nested.parent_group_id = parent.id
+  JOIN auth.groups child ON child.id = nested.child_group_id AND child.provider = parent.provider
+)`;
 
-/**
- * Whether someone can act through `auth.access entry` now: a person who is neither locked nor expired, a service account
- * with a key that works, or a group with such a member, also through nested groups.
- */
-const entryCanAct = () => sql`(
+/** Whether somebody who is neither locked nor expired has `auth.access entry`, directly or through a group. */
+const personCanAct = () => sql`(
   EXISTS (
     SELECT 1 FROM auth.users person
     WHERE person.id = entry.user_id AND person.status = 'active'
       AND (person.account_expires IS NULL OR person.account_expires > statement_timestamp())
   )
-  OR EXISTS (SELECT 1 FROM auth.service_accounts machine WHERE machine.id = entry.service_account_id AND ${machineCanAct()})
   OR EXISTS (
-    WITH RECURSIVE granted_groups AS (
-      SELECT root.id, root.provider FROM auth.groups root WHERE root.id = entry.group_id
-      UNION
-      SELECT child.id, child.provider
-      FROM granted_groups parent
-      JOIN auth.group_groups_v2 nested ON nested.parent_group_id = parent.id
-      JOIN auth.groups child ON child.id = nested.child_group_id AND child.provider = parent.provider
-    )
+    ${grantedGroups()}
     SELECT 1 FROM granted_groups
     JOIN auth.user_groups_v2 membership ON membership.group_id = granted_groups.id
     JOIN auth.users person ON person.id = membership.user_id
     WHERE person.status = 'active' AND (person.account_expires IS NULL OR person.account_expires > statement_timestamp())
-    UNION ALL
-    SELECT 1 FROM granted_groups
-    JOIN auth.service_account_groups membership ON membership.group_id = granted_groups.id
-    JOIN auth.service_accounts machine ON machine.id = membership.service_account_id
-    WHERE granted_groups.provider = 'local' AND ${machineCanAct()} AND machine.kind IN ('standalone', 'agent')
   )
 )`;
+
+/** One way in which a service account can sign in now, and what it is allowed then. */
+type SignIn = { credentialKind: "api_key" | "oauth"; accountKind: ServiceAccountKind; scopes: string[] };
+
+/**
+ * Every way in which a service account that has `auth.access entry` can sign in now: with a key that is neither revoked
+ * nor expired, or as an OAuth client with a secret of its own. OAuth is an application of its own, and its tables are
+ * missing where it was never installed.
+ */
+const machineSignIns = (oauth: boolean) => sql`(
+  ${grantedGroups()}
+  SELECT jsonb_agg(DISTINCT jsonb_build_object('credentialKind', way.kind, 'accountKind', machine.kind, 'scopes', to_jsonb(way.scopes)))
+  FROM auth.service_accounts machine
+  CROSS JOIN LATERAL (
+    SELECT 'api_key' AS kind, credential.scopes FROM auth.service_account_credentials credential
+    WHERE credential.service_account_id = machine.id AND credential.kind = 'api_token' AND credential.status = 'active'
+      AND (credential.expires_at IS NULL OR credential.expires_at > statement_timestamp())
+    ${
+      oauth
+        ? sql`UNION ALL
+          SELECT 'oauth', client.scopes FROM oauth.clients client
+          WHERE client.service_account_id = machine.id AND NOT client.is_public AND client.client_secret_hash IS NOT NULL`
+        : sql``
+    }
+  ) way
+  WHERE machine.status = 'active' AND machine.kind IN ('standalone', 'agent') AND machine.id = ANY(ARRAY(
+    SELECT entry.service_account_id
+    UNION ALL
+    SELECT membership.service_account_id FROM granted_groups
+    JOIN auth.service_account_groups membership ON membership.group_id = granted_groups.id
+    WHERE granted_groups.provider = 'local'))
+)`;
+
+/** Whether this sign-in can manage a storage. The rule is the one that Cloud asks for every request. */
+const signInManages = (way: SignIn) => !isModelsOnlyApiKey(way) && credentialScopeCeiling(way, FILES_APP_ID) === "admin";
+
+let oauthInstalled = false;
+/** Whether the tables of OAuth are there. They never go away again, so only a "no" is asked anew. */
+const hasOAuth = async (db: Db): Promise<boolean> => {
+  if (!oauthInstalled) {
+    const [row] = await db<{ installed: boolean }[]>`SELECT to_regclass('oauth.clients') IS NOT NULL AS installed`;
+    oauthInstalled = row?.installed === true;
+  }
+  return oauthInstalled;
+};
 
 type EntryRow = {
   id: string;
@@ -134,7 +166,8 @@ type EntryRow = {
   created_at: Date;
   name: string | null;
   kind: ServiceAccountKind | null;
-  can_act: boolean;
+  person_can_act: boolean;
+  sign_ins: SignIn[] | null;
 };
 
 const principalOf = (row: EntryRow): Principal =>
@@ -150,9 +183,11 @@ const principalOf = (row: EntryRow): Principal =>
 export const readEntries = async (storageIds: readonly string[], db: Db = sql): Promise<Map<string, StorageEntry[]>> => {
   const lists = new Map<string, StorageEntry[]>(storageIds.map((id) => [id, []]));
   if (storageIds.length === 0) return lists;
+  const oauth = await hasOAuth(db);
   const rows = await db<(EntryRow & { storage_id: string })[]>`
     SELECT link.storage_id, entry.id, entry.user_id, entry.group_id, entry.service_account_id, entry.authenticated_only,
-      entry.permission, entry.created_at, account.kind, entry.permission = 'admin' AND ${entryCanAct()} AS can_act,
+      entry.permission, entry.created_at, account.kind, entry.permission = 'admin' AND ${personCanAct()} AS person_can_act,
+      CASE WHEN entry.permission = 'admin' THEN ${machineSignIns(oauth)} END AS sign_ins,
       COALESCE(NULLIF(person.display_name, ''), person.uid, team.label, team.name, account.name) AS name
     FROM files.storage_access link
     JOIN auth.access entry ON entry.id = link.access_id
@@ -171,7 +206,9 @@ export const readEntries = async (storageIds: readonly string[], db: Db = sql): 
       createdAt: row.created_at.toISOString(),
       ...(row.kind ? { serviceAccountKind: row.kind } : {}),
     };
-    lists.get(row.storage_id)?.push({ ...entry, canManage: row.can_act && isManagerEntry(entry) });
+    lists
+      .get(row.storage_id)
+      ?.push({ ...entry, canManage: isManagerEntry(entry) && (row.person_can_act || (row.sign_ins?.some(signInManages) ?? false)) });
   }
   return lists;
 };
@@ -195,15 +232,20 @@ const link = async (tx: Db, storageId: string, principal: Principal, permission:
   return ok(created.data.id);
 };
 
+/** What the shared access list refuses, in the language of the request. `gone` says who is missing. */
+const entryRefused = (locale: string, error: ServiceError, gone: "ACCESS_GONE" | "RECIPIENT_GONE"): Result<never> =>
+  error.status === 404 ? refuse(locale, gone) : error.status === 400 ? refuse(locale, "CANNOT_MANAGE") : fail(error);
+
 /** Adds an entry to a storage that this transaction created or locked. */
 export const addEntry = async (
   tx: Db,
+  locale: string,
   storageId: string,
   principal: Principal,
   permission: StorageLevel,
 ): Promise<Result<{ entries: StorageEntry[]; added: StorageEntry }>> => {
   const linked = await link(tx, storageId, principal, permission);
-  if (!linked.ok) return linked;
+  if (!linked.ok) return entryRefused(locale, linked.error, "RECIPIENT_GONE");
   const entries = await entriesOf(storageId, tx);
   const added = entries.find((entry) => entry.id === linked.data);
   return added ? ok({ entries, added }) : fail(err.internal("The access entry was not stored"));
@@ -229,7 +271,7 @@ export const addFirstEntries = async (
   for (const [index, { principal, permission }] of grants.entries()) {
     if (grants.slice(0, index).some((other) => samePrincipal(other.principal, principal))) return refuse(caller.locale, "ACCESS_TWICE");
     const linked = await link(tx, storageId, principal, permission);
-    if (!linked.ok) return linked.error.status === 404 ? refuse(caller.locale, "ACCESS_GONE") : linked;
+    if (!linked.ok) return entryRefused(caller.locale, linked.error, "ACCESS_GONE");
   }
   return ok(await entriesOf(storageId, tx));
 };
@@ -240,6 +282,19 @@ export const lockStorage = async (tx: Db, id: string): Promise<LockedStorage | n
     SELECT id, personal, name, icon, owner_id, owner_name, owner_uid, created_at, deleted_at
     FROM files.storages WHERE id = ${id}::uuid FOR UPDATE`;
   return storage ?? null;
+};
+
+/**
+ * A transaction that changes who has access. Cloud lets go of it when groups or accounts are being changed at that
+ * moment; nothing is stored then, and the same request works a little later.
+ */
+export const accessTransaction = async <T>(caller: StorageCaller, run: (tx: Db) => Promise<Result<T>>): Promise<Result<T>> => {
+  try {
+    return await transaction(run);
+  } catch (error) {
+    if (error instanceof AccessMutationBusyError) return refuse(caller.locale, "ACCESS_BUSY");
+    throw error;
+  }
 };
 
 /**
@@ -256,11 +311,11 @@ export const changeStorage = async <T>(
 ): Promise<Result<T>> => {
   const admitted = await requireStorage(caller, id, "admin");
   if (!admitted.ok) return admitted;
-  return transaction(async (tx) => {
+  return accessTransaction(caller, async (tx) => {
     if (retain && !(await lockAccessMutationAuthority({ subject: caller.authority.accessSubject, ...retain }, tx)))
-      return fail(err.forbidden());
+      return refuse(caller.locale, "ACCOUNT_ENDED");
     const storage = await lockStorage(tx, admitted.data.id);
-    if (!storage) return storageNotFound();
+    if (!storage) return storageNotFound(caller.locale);
     const current = await requireStorage(caller, storage.id, "admin", tx);
     if (!current.ok) return current;
     const still = await caller.stillAdmitted(tx);
@@ -300,9 +355,8 @@ export const grantStorageAccess = async (
     async (tx, storage) => {
       if (storage.deleted_at) return deletedStorageRefused(caller.locale);
       const before = await entriesOf(storage.id, tx);
-      if (before.some((entry) => samePrincipal(entry.principal, input.principal)))
-        return fail(err.conflict("This account or group already has access to the storage. Change its permission instead."));
-      const created = await addEntry(tx, storage.id, input.principal, input.permission);
+      if (before.some((entry) => samePrincipal(entry.principal, input.principal))) return refuse(caller.locale, "ACCESS_EXISTS");
+      const created = await addEntry(tx, caller.locale, storage.id, input.principal, input.permission);
       if (!created.ok) return created;
       await recordActivity(tx, caller.authority, [
         { storageId: storage.id, action: "access.granted", after: described(created.data.added) },
@@ -332,7 +386,7 @@ export const changeStorageAccess = async (
       const before = await entriesOf(storage.id, tx);
       const entry = before.find((candidate) => candidate.id === accessId);
       // Only entries of this storage: the ID of any other entry is as unknown as one that does not exist.
-      if (!entry) return fail(err.notFound("Access entry"));
+      if (!entry) return refuse(caller.locale, "ENTRY_GONE");
       if (entry.permission === permission) return ok();
       const after = permission
         ? before.map((other) => (other === entry ? { ...other, permission } : other))
@@ -340,7 +394,7 @@ export const changeStorageAccess = async (
       const managed = ensureManagerRemains({ before: managersOf(before), after: managersOf(after), locale: caller.locale });
       if (!managed.ok) return managed;
       const changed = permission ? await updateAccess({ id: entry.id, permission }, tx) : await deleteAccess({ id: entry.id }, tx);
-      if (!changed.ok) return changed;
+      if (!changed.ok) return changed.error.status === 400 ? refuse(caller.locale, "CANNOT_MANAGE") : refuse(caller.locale, "ENTRY_GONE");
       await recordActivity(tx, caller.authority, [
         permission
           ? { storageId: storage.id, action: "access.changed", before: described(entry), after: described({ ...entry, permission }) }
@@ -362,11 +416,12 @@ export const administerStorage = async <T>(
   principal: StoragePrincipal,
   change: (tx: Db, storage: LockedStorage) => Promise<Result<T>>,
 ): Promise<Result<T>> =>
-  transaction(async (tx) => {
-    if (!(await lockAccessMutationAuthority({ subject: caller.authority.accessSubject, principal }, tx))) return fail(err.forbidden());
-    if (!(await isAdministrator(caller.authority, tx))) return fail(err.forbidden());
+  accessTransaction(caller, async (tx) => {
+    if (!(await lockAccessMutationAuthority({ subject: caller.authority.accessSubject, principal }, tx)))
+      return refuse(caller.locale, "ACCOUNT_ENDED");
+    if (!(await isAdministrator(caller.authority, tx))) return refuse(caller.locale, "ONLY_ADMINISTRATORS");
     const storage = await lockStorage(tx, canonicalId(id));
-    if (!storage) return storageNotFound();
+    if (!storage) return storageNotFound(caller.locale);
     const still = await caller.stillAdmitted(tx);
     if (!still.ok) return still;
     const changed = await change(tx, storage);
@@ -378,8 +433,7 @@ export const administerStorage = async <T>(
       },
       tx,
     );
-    if (own === "admin")
-      return fail({ code: "OWN_ACCESS", message: "Administrators cannot make themselves the manager. Choose someone else.", status: 409 });
+    if (own === "admin") return refuse(caller.locale, "OWN_ACCESS");
     await publishStorageChange(tx, storage.id);
     return changed;
   }).finally(filesLive.wake);
@@ -390,21 +444,22 @@ export const administerStorage = async <T>(
  */
 export const appointManager = async (
   tx: Db,
+  locale: string,
   storageId: string,
   principal: StoragePrincipal,
 ): Promise<Result<{ manager: StorageEntry; before: StorageEntry | null; couldNotAct: StorageEntry[] }>> => {
   const entries = await entriesOf(storageId, tx);
-  if (managersOf(entries).length > 0) return fail(err.conflict("This storage already has a manager."));
+  if (managersOf(entries).length > 0) return refuse(locale, "HAS_MANAGER");
   const before = entries.find((entry) => samePrincipal(entry.principal, principal)) ?? null;
   if (before) {
     const raised = await updateAccess({ id: before.id, permission: "admin" }, tx);
-    if (!raised.ok) return raised;
+    if (!raised.ok) return entryRefused(locale, raised.error, "RECIPIENT_GONE");
   } else {
-    const added = await addEntry(tx, storageId, principal, "admin");
+    const added = await addEntry(tx, locale, storageId, principal, "admin");
     if (!added.ok) return added;
   }
   const manager = (await entriesOf(storageId, tx)).find((entry) => samePrincipal(entry.principal, principal));
-  if (!manager?.canManage) return fail(err.badInput("This account or group cannot manage a storage now."));
+  if (!manager?.canManage) return refuse(locale, "CANNOT_MANAGE");
   return ok({ manager, before, couldNotAct: entries.filter(isManagerEntry) });
 };
 

@@ -13,6 +13,7 @@ import {
   setRequestTimeout,
   v,
 } from "@k2b/cloud/server";
+import type { ServiceError } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -24,6 +25,7 @@ import {
   ChangeStorageSchema,
   CopyEntrySchema,
   CreateStorageSchema,
+  CreationConflictSchema,
   DeletionPreviewSchema,
   EntryListQuerySchema,
   EntryListSchema,
@@ -82,6 +84,10 @@ const incoming = (c: Context): Incoming => {
   return { body: c.req.raw.body, length: length === undefined ? null : Number(length) };
 };
 
+/** A refusal that also tells what is there instead. */
+const refusedWith = (c: Context, { message, status, code, params }: ServiceError) =>
+  respond(c, { ok: false as const, error: message, status, code }, { errorDetails: { ...params } });
+
 /** For work that is silent for longer than an ordinary request may be, such as waiting for object storage or moving a large folder. */
 const patiently = async <T>(c: Context, work: Promise<T>): Promise<T> => {
   setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_MAX_SECONDS);
@@ -120,15 +126,21 @@ const app = new Hono<AuthContext>()
         "The caller manages the new storage. It is stored together with everyone in access, or not at all. Sharing needs a credential with Manage.",
       ...requiresAuth,
       responses: {
-        201: jsonResponse(StorageSchema, "The new storage, or the one an earlier request with the same key created"),
+        201: jsonResponse(StorageSchema, "The new storage, or the one that an earlier request with the same key and content created"),
         ...invalid,
         ...signedIn,
         404: refused("An account or group in access does not exist"),
-        409: refused("Permissions are being changed at this moment; try again"),
+        409: jsonResponse(
+          CreationConflictSchema,
+          "An earlier request with this key asked for something else and created the storage named here (CREATED_BEFORE), or permissions are being changed at this moment (ACCESS_BUSY); then try again",
+        ),
       },
     }),
     v("json", CreateStorageSchema),
-    async (c) => respond(c, storagesService.create(callerOf(c), c.req.valid("json")), 201),
+    async (c) => {
+      const created = await storagesService.create(callerOf(c), c.req.valid("json"));
+      return created.ok || !created.error.params ? respond(c, created, 201) : refusedWith(c, created.error);
+    },
   )
   .get(
     "/storages/personal",
@@ -426,9 +438,7 @@ const app = new Hono<AuthContext>()
     v("query", ReplaceQuerySchema),
     async (c) => {
       const replaced = await patiently(c, entriesService.replace(callerOf(c), c.req.valid("param").id, c.req.valid("query"), incoming(c)));
-      if (replaced.ok || !replaced.error.params) return respond(c, replaced);
-      const { message, status, code, params } = replaced.error;
-      return respond(c, { ok: false as const, error: message, status, code }, { errorDetails: { ...params } });
+      return replaced.ok || !replaced.error.params ? respond(c, replaced) : refusedWith(c, replaced.error);
     },
   )
   .patch(

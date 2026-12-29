@@ -13,7 +13,7 @@ import {
   type StoragePrincipal,
 } from "../contracts";
 import { type FilesMessages, useFilesMessages } from "./messages";
-import { type Answer, createStorage, isUnsure, type Problem } from "./requests";
+import { type Answer, createStorage, isUnsure, type Problem, reasonOf } from "./requests";
 
 /** The person at the screen, as the list of a new storage shows them. */
 export type Viewer = { id: string; name: string; avatarHash: string | null };
@@ -42,10 +42,10 @@ const faceOf = (
 };
 
 /** What went wrong, at the field it belongs to or for the whole dialog. */
-const explain = (t: FilesMessages, { status, code, message }: Problem) =>
-  (code?.startsWith("NAME_") || code === "STORAGE_NAME_LONG") && message
-    ? { field: message }
-    : { other: status === 0 || !message ? t.noConnection : message };
+const explain = (t: FilesMessages, problem: Problem) =>
+  (problem.code?.startsWith("NAME_") || problem.code === "STORAGE_NAME_LONG") && problem.message
+    ? { field: problem.message }
+    : { other: reasonOf(t, problem) };
 
 /** Name and icon side by side. Enter in the name sends the form; Enter in the search for an icon takes that icon. */
 const NameAndIcon = (props: {
@@ -113,6 +113,10 @@ export const NewStorageDialog = (props: {
   isTaken: (name: string) => boolean;
   onClose: () => void;
   onCreated: (storage: Storage, shared: boolean) => void;
+  /** The dialog goes while nobody knows whether the storage exists that was sent under this name. */
+  onLeftUnsure: (name: string) => void;
+  /** An attempt whose answer got lost has created this storage, and something else was asked for since. */
+  onFound: (id: string, reason: string) => void;
 }) => {
   const t = useFilesMessages();
   const form = createUniqueId();
@@ -123,9 +127,18 @@ export const NewStorageDialog = (props: {
   const [shared, setShared] = createSignal<readonly Shared[]>([]);
   const [problem, setProblem] = createSignal<{ field?: string; other?: string }>({});
   const [busy, setBusy] = createSignal(false);
-  /** What was sent and never answered. It may be stored already, so it is only sent again as it was. */
+  /**
+   * What was sent and never answered. It may be stored already, with everyone in the list, so it is only sent again as
+   * it was until the server has said whether the storage exists. A refusal that says nothing about that, such as too
+   * many requests or an ended sign-in, leaves it as it is.
+   */
   const [unsure, setUnsure] = createSignal<CreateStorage | null>(null);
   const locked = () => busy() || unsure() !== null;
+  const leave = () => {
+    const sent = unsure();
+    if (sent) props.onLeftUnsure(sent.name);
+    else props.onClose();
+  };
   let field: HTMLInputElement | undefined;
   let alive = true;
   onCleanup(() => {
@@ -184,12 +197,17 @@ export const NewStorageDialog = (props: {
     if (result.ok) return props.onCreated(result.data, input.access.length > 0);
     if (!alive) return;
     setBusy(false);
-    if (isUnsure(result.problem.status)) {
+    const { problem: refusal } = result;
+    if (refusal.code === "CREATED_BEFORE" && refusal.storage) return props.onFound(refusal.storage, reasonOf(t(), refusal));
+    if (isUnsure(refusal.status)) {
       setUnsure(input);
       return setProblem({ other: t().notSure });
     }
+    // Only these say that nothing was stored under the key: the server looks for the key before it reads the list.
+    if (unsure() && refusal.code !== "ACCESS_GONE" && refusal.code !== "ACCESS_TWICE" && !explain(t(), refusal).field)
+      return setProblem({ other: `${reasonOf(t(), refusal)} ${t().stillNotSure}` });
     setUnsure(null);
-    setProblem(explain(t(), result.problem));
+    setProblem(explain(t(), refusal));
     if (problem().field) requestAnimationFrame(() => field?.focus());
   };
   return (
@@ -198,11 +216,11 @@ export const NewStorageDialog = (props: {
       title={t().newStorage}
       busy={busy()}
       firstFocus={() => field}
-      onOpenChange={(open) => !open && props.onClose()}
+      onOpenChange={(open) => !open && leave()}
       status={problem().other ? <Text tone="bad">{problem().other}</Text> : undefined}
       foot={
         <>
-          <Button onClick={props.onClose} disabled={busy()}>
+          <Button onClick={leave} disabled={busy()}>
             {t().cancel}
           </Button>
           <Button variant="primary" type="submit" form={form} busy={busy()} disabled={!name().trim()} reserve={[t().create, t().retry]}>
@@ -292,6 +310,8 @@ export const StorageLooksDialog = (props: {
   const [icon, setIcon] = createSignal(props.storage.icon);
   const [problem, setProblem] = createSignal<{ field?: string; other?: string }>({});
   const [busy, setBusy] = createSignal(false);
+  /** After a lost answer nobody knows which name and icon the storage has, so both are sent, also when they look unchanged. */
+  let unsure = false;
   let field: HTMLInputElement | undefined;
   let alive = true;
   onCleanup(() => {
@@ -301,8 +321,8 @@ export const StorageLooksDialog = (props: {
     const wanted = name().trim();
     if (busy() || !wanted) return;
     const change = {
-      ...(wanted === props.storage.name ? {} : { name: wanted }),
-      ...(icon() === props.storage.icon ? {} : { icon: icon() }),
+      ...(wanted === props.storage.name && !unsure ? {} : { name: wanted }),
+      ...(icon() === props.storage.icon && !unsure ? {} : { icon: icon() }),
     };
     if (Object.keys(change).length === 0) return props.onClose();
     setBusy(true);
@@ -311,6 +331,7 @@ export const StorageLooksDialog = (props: {
     if (!alive) return;
     setBusy(false);
     if (result.ok) return props.onClose();
+    unsure ||= isUnsure(result.problem.status);
     setProblem(explain(t(), result.problem));
     requestAnimationFrame(() => field?.focus());
   };

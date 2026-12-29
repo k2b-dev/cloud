@@ -149,7 +149,13 @@ export const migrate = async (): Promise<void> => {
   await addColumns(sql, "files.activity", { entry_id: "uuid" });
   // The default is a constant, so PostgreSQL notes it once and touches no row, however many storages there are.
   // creation_key is the key that a request to create the storage brought: a second one with it finds this storage.
-  await addColumns(sql, "files.storages", { icon: "text NOT NULL DEFAULT 'folders'", creator_id: "uuid", creation_key: "uuid" });
+  // creation_wish is the digest of what that request asked for, so that one which asks for something else is told.
+  await addColumns(sql, "files.storages", {
+    icon: "text NOT NULL DEFAULT 'folders'",
+    creator_id: "uuid",
+    creation_key: "uuid",
+    creation_wish: "text",
+  });
   // The two tables name each other, so one of the two references comes after both. The current version is one of this file.
   if (
     (await sql`SELECT 1 FROM pg_constraint WHERE conname = 'entries_current_version' AND conrelid = 'files.entries'::regclass`).length === 0

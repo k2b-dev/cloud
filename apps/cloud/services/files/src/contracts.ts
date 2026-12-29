@@ -252,10 +252,13 @@ export const CreateStorageSchema = StorageNameSchema.extend({
   key: requestedId
     .optional()
     .describe(
-      "A random ID for this creation. A further request of the same account with the same key creates nothing and answers with the storage of the first one, also when it says something else. Send it again when no answer arrived.",
+      "A random ID for this creation. A further request of the same account with the same key creates nothing. It gets the storage of the first one if it asks for the same; otherwise it is refused with CREATED_BEFORE and the ID of that storage. Send it again when no answer arrived.",
     ),
 });
 export type CreateStorage = z.infer<typeof CreateStorageSchema>;
+export const CreationConflictSchema = ErrorResponseSchema.extend({
+  storage: z.uuid().optional().describe("The storage that an earlier request with this key created."),
+});
 export const ChangeStorageAccessSchema = z.object({ permission: StoragePermissionSchema });
 export const NameManagerSchema = z.object({ principal: StoragePrincipalSchema });
 export const HandoverSchema = StorageNameSchema.extend({ userId: requestedId.describe("The person who manages the storage from now on.") });

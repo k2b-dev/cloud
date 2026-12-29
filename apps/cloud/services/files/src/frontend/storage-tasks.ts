@@ -1,5 +1,5 @@
 import { openAccessDialog } from "@k2b/cloud/access/v2";
-import type { Principal } from "@k2b/cloud/contracts";
+import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { useLocale } from "@k2b/ui";
 import { Dialog, type MenuEntry, useToast } from "@k2b/ui/v2";
 import { type Accessor, createEffect, createMemo, createSignal, on } from "solid-js";
@@ -8,15 +8,18 @@ import { useFilesMessages } from "./messages";
 import { NOWHERE } from "./place";
 import {
   type Answer,
+  canRetry,
   changeAccess,
   changeStorage,
   deleteStorage,
   grantAccess,
   isGone,
+  isUnsure,
   type Problem,
   previewDeletion,
   readAccess,
   readStorage,
+  reasonOf,
   removeAccess,
   restoreStorage,
 } from "./requests";
@@ -58,10 +61,9 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
   );
   /** The name of a storage in words that tell it from every other. */
   const nameOf = (storage: Pick<Storage, "id" | "name">) => labels().get(storage.id) ?? storage.name ?? "";
-  const reasonOf = (problem: Problem) => problem.message ?? t().noConnection;
   const failed = (problem: Problem, retry: () => unknown) => {
     if (isGone(problem.status) || problem.status === 409) void options.reread();
-    toast(reasonOf(problem), { status: "bad", keep: true, ...(isGone(problem.status) ? {} : { retry }) });
+    toast(reasonOf(t(), problem), { status: "bad", keep: true, ...(canRetry(problem) ? { retry } : {}) });
   };
 
   // ── One dialog at a time ──
@@ -88,10 +90,22 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     await options.reread();
   };
 
+  const leftUnsure = (name: string) => {
+    close();
+    toast(t().maybeCreated({ name }), { keep: true });
+    void options.reread();
+  };
+  const found = async (id: string, reason: string) => {
+    close();
+    toast(reason, { status: "bad", keep: true });
+    options.open(id);
+    await options.reread();
+  };
+
   const change = async (storage: Known, wanted: ChangeStorage): Promise<Answer<unknown>> => {
     const result = await changeStorage(storage.id, wanted);
     if (!result.ok) {
-      if (isGone(result.problem.status)) void options.reread();
+      if (isGone(result.problem.status) || isUnsure(result.problem.status)) void options.reread();
       return result;
     }
     const before: ChangeStorage = {
@@ -111,7 +125,7 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
   /** For the shared dialog, which shows the message of what it could not store. */
   const must = async <T>(sent: Promise<Answer<T>>): Promise<T> => {
     const result = await sent;
-    if (!result.ok) throw new Error(reasonOf(result.problem));
+    if (!result.ok) throw new Error(reasonOf(t(), result.problem));
     return result.data;
   };
   const shareable = (principal: Principal): StoragePrincipal => {
@@ -126,8 +140,26 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     const current = options.current();
     const entries = current?.id === id ? current.access : null;
     let wrote = false;
-    const write = async <T>(sent: Promise<Answer<T>>): Promise<T> => {
+    /** What was sent and never answered, by the account or entry it was about, and is still not known to be stored. */
+    const unanswered = new Set<string>();
+    /**
+     * One change of the list. When its answer got lost, the list itself says whether it is stored: whoever then takes
+     * the person out of the dialog again must not leave them with access unseen. The same look answers a second attempt
+     * that finds the deed of the first one.
+     */
+    const write = async <T>(about: string, sent: Promise<Answer<T>>, stored: (entries: readonly AccessEntry[]) => T | undefined) => {
+      const result = await sent;
+      if (!result.ok && (isUnsure(result.problem.status) || unanswered.has(about))) {
+        unanswered.add(about);
+        const list = await readAccess(id);
+        const found = list.ok ? stored(list.data) : undefined;
+        if (found === undefined) return must(sent);
+        unanswered.delete(about);
+        wrote = true;
+        return found;
+      }
       const data = await must(sent);
+      unanswered.delete(about);
       wrote = true;
       return data;
     };
@@ -141,14 +173,26 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
       allowPublic: false,
       allowAuthenticated: false,
       signal: abort.signal,
-      grantAccess: (principal, permission) => write(grantAccess(id, shareable(principal), level(permission))),
-      updateAccess: async (accessId, permission) => void (await write(changeAccess(id, accessId, level(permission)))),
-      revokeAccess: async (accessId) => void (await write(removeAccess(id, accessId))),
+      grantAccess: (principal, permission) => {
+        const who = Object.values(shareable(principal)).join(" ");
+        return write(who, grantAccess(id, shareable(principal), level(permission)), (entries) =>
+          entries.find((entry) => Object.values(entry.principal).join(" ") === who && entry.permission === permission),
+        );
+      },
+      updateAccess: async (accessId, permission) =>
+        void (await write(accessId, changeAccess(id, accessId, level(permission)), (entries) =>
+          entries.some((entry) => entry.id === accessId && entry.permission === permission) ? null : undefined,
+        )),
+      revokeAccess: async (accessId) =>
+        void (await write(accessId, removeAccess(id, accessId), (entries) =>
+          entries.some((entry) => entry.id === accessId) ? undefined : null,
+        )),
     });
     const open = dialog();
     if (open?.kind === "access" && open.abort === abort) close();
     if (saved) toast(t().accessSaved, { status: "ok" });
-    if (wrote) await options.reread();
+    if (unanswered.size > 0) toast(t().accessNotSure({ name: storage.name ?? "" }), { keep: true });
+    if (wrote || unanswered.size > 0) await options.reread();
   };
 
   // ── Delete and bring back ──
@@ -172,6 +216,11 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     });
   const restore = async (storage: Pick<Storage, "id" | "name">): Promise<void> => {
     const result = await restoreStorage(storage.id);
+    if (!result.ok && result.problem.code === "NOT_DELETED") {
+      // Somebody else was faster, or the answer to the first press got lost. Either way it is what the person wanted.
+      toast(reasonOf(t(), result.problem), { status: "ok" });
+      return options.reread();
+    }
     if (!result.ok) return failed(result.problem, () => restore(storage));
     const here = options.missing() === storage.id;
     await options.reread();
@@ -184,9 +233,16 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
   const remove = async (storage: Known): Promise<void> => {
     if (removing) return;
     removing = true;
+    const gone = async () => {
+      if (options.current()?.id === storage.id || options.missing() === storage.id) options.openHome();
+      toast(t().storageDeleted({ name: storage.name ?? "" }), { status: "ok", keep: true, undo: () => restore(storage) });
+      await options.reread();
+    };
+    // Deleted already means: by somebody else, or by an attempt whose answer got lost.
+    const wasDeleted = ({ code }: Problem) => code === "STORAGE_DELETED";
     try {
       const files = await previewDeletion(storage.id);
-      if (!files.ok) return failed(files.problem, () => remove(storage));
+      if (!files.ok) return wasDeleted(files.problem) ? await gone() : failed(files.problem, () => remove(storage));
       const sure = await Dialog.confirm({
         title: t().deleteTitle({ name: nameOf(storage) }),
         description: t().deleteText({ count: files.data, shown: new Intl.NumberFormat(locale()).format(files.data), days: KEPT_DAYS }),
@@ -195,10 +251,8 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
       });
       if (!sure) return;
       const result = await deleteStorage(storage.id);
-      if (!result.ok) return failed(result.problem, () => remove(storage));
-      if (options.current()?.id === storage.id || options.missing() === storage.id) options.openHome();
-      toast(t().storageDeleted({ name: storage.name ?? "" }), { status: "ok", keep: true, undo: () => restore(storage) });
-      await options.reread();
+      if (!result.ok && !wasDeleted(result.problem)) return failed(result.problem, () => remove(storage));
+      await gone();
     } finally {
       removing = false;
     }
@@ -227,6 +281,8 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     close,
     create: () => void setDialog({ kind: "new" }),
     created,
+    leftUnsure,
+    found,
     change,
     access,
     menu,

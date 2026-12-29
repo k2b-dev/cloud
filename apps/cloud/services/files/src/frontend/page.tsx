@@ -18,7 +18,7 @@ export default ssr<AuthContext>(async (c) => {
   const caller = callerOf(c);
   const { t } = filesMessages.resolve([getLocale(c)]);
   const user = userFromActor(c.get("actor"));
-  if (!user || !requireCaller(caller.authority).ok) return ssr.error(c, 403);
+  if (!user || !requireCaller(caller).ok) return ssr.error(c, 403);
   // Read before everything it belongs to, so a change that happens meanwhile is heard and not missed.
   const cursor = await liveCursor();
   const storages = await storagesService.all(caller).catch((error: unknown) => {

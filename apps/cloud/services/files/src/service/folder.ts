@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { err, fail, ok, type Result } from "@k2b/stdlib";
+import { ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import { ENTRY_NAME_BYTES, type FolderView, type FolderViewQuery, MAX_LEVELS, type StorageIcon } from "../contracts";
 import { requireEntries, requireStorage, type StorageCaller, type TreeEntry } from "../permissions";
@@ -78,7 +78,7 @@ const readItems = (folder: Pick<TreeEntry, "id" | "storage_id">, query: FolderVi
  */
 export const readFolder = async (caller: StorageCaller, id: string, query: FolderViewQuery): Promise<Result<FolderView>> => {
   const after = query.cursor === undefined ? null : readPlace(query.cursor);
-  if (query.cursor !== undefined && !after) return fail(err.badInput("The cursor is none of this list."));
+  if (query.cursor !== undefined && !after) return refuse(caller.locale, "NO_CURSOR");
   const found = await requireEntries(caller, [{ id, minimum: "read" }]);
   if (!found.ok) return found;
   const [entry] = found.data;

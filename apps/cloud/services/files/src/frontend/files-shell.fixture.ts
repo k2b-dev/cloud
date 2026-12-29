@@ -206,6 +206,7 @@ export const openFiles = async (
   const { harness, assets } = await prepareShell();
   origin ??= startServer();
   handsOut = files;
+  files.locale = locale;
   const phone = width < 600;
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },

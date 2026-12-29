@@ -18,10 +18,17 @@ import {
   type StoragePrincipal,
   StorageSchema,
 } from "../contracts";
+import type { FilesMessages } from "./messages";
 import type { Place } from "./place";
 
 /** What went wrong with one request; `code` is the server's, `null` when it did not answer or answered with no reason. */
-export type Problem = { status: number; code: string | null; message: string | null };
+export type Problem = {
+  status: number;
+  code: string | null;
+  message: string | null;
+  /** The storage that is there already, when a new one is refused because of it. */
+  storage?: string | null;
+};
 export type Answer<T> = { ok: true; data: T } | { ok: false; problem: Problem };
 
 const text = (value: unknown, key: string) =>
@@ -41,12 +48,35 @@ const answer = async <T>(sent: Promise<Reply>, read: (body: unknown) => T): Prom
   } catch {
     return { ok: false, problem: { status: 0, code: null, message: null } };
   }
-  if (!response.ok) return { ok: false, problem: { status: response.status, code: text(body, "code"), message: text(body, "message") } };
+  if (!response.ok)
+    return {
+      ok: false,
+      problem: { status: response.status, code: text(body, "code"), message: text(body, "message"), storage: text(body, "storage") },
+    };
   return { ok: true, data: read(body) };
 };
 
 /** Whether the answer says that the person may not see this (any more). Missing and forbidden are one answer here. */
 export const isGone = (status: number) => status === 401 || status === 403 || status === 404;
+
+/** Whether nobody knows if the request was carried out: no answer came, or the server broke off. */
+export const isUnsure = (status: number) => status === 0 || status >= 500;
+
+/** Whether the same request can work a little later. Every other refusal stays the same until something else changes. */
+export const canRetry = ({ status, code }: Problem) => isUnsure(status) || status === 429 || code === "ACCESS_BUSY" || code === "BUSY";
+
+/**
+ * Why a request failed, in the language of the page. Files itself answers in that language and with a code. What stands
+ * in front of it (the sign-in, the limit of requests, the access to the application) answers in English, and so does a
+ * fault inside, so those have words here.
+ */
+export const reasonOf = (t: FilesMessages, { status, code, message }: Problem): string => {
+  if (status === 0) return t.noConnection;
+  if (status === 429) return t.tooManyRequests;
+  if (code === "app_access_denied") return t.noFiles;
+  if (code && code !== "INTERNAL" && message) return message;
+  return status === 401 ? t.signedOut : status >= 500 ? t.brokeOff : t.refused;
+};
 
 /** The first page comes quickly; the rest of a long folder comes in few large ones. */
 export const FIRST_PAGE = 200;
@@ -83,9 +113,6 @@ export const loadStorages = async (signal: AbortSignal): Promise<Storage[]> => {
 const storage = (body: unknown): Storage => StorageSchema.parse(body);
 const done = () => null;
 const list: (body: unknown) => AccessEntry[] = (body) => z.array(AccessEntrySchema).parse(body);
-
-/** Whether nobody knows if the request was carried out: no answer came, or the server broke off. */
-export const isUnsure = (status: number) => status === 0 || status >= 500;
 
 export const createStorage = (input: CreateStorage) => answer(apiClient.storages.$post({ json: input }), storage);
 /** Also a deleted one, for those who manage it. */

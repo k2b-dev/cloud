@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
-import { ARCHIVE, first, GARDEN, PLANS, PRICES, usual } from "./files-scenes.fixture";
-import { DIRECTORY, type FakeFiles } from "./files-server.fixture";
+import { refuse } from "../service/messages";
+import { ARCHIVE, first, GARDEN, longNames, PLANS, PRICES, usual } from "./files-scenes.fixture";
+import { DIRECTORY, type FakeFiles, idOf, PLATFORM, type Reply, refused } from "./files-server.fixture";
 import { type OpenFiles, openFiles, prepareShell, press } from "./files-shell.fixture";
 import { accessButton, levelOf, openNew, rowMenu, share } from "./storages.steps.fixture";
 
@@ -168,12 +169,97 @@ describe("A new storage", () => {
     });
   });
 
+  for (const [what, second] of Object.entries({
+    "accounts being changed": refused(refuse("de", "ACCESS_BUSY")),
+    "too many requests": PLATFORM.tooMany,
+    "an ended sign-in": PLATFORM.signedOut,
+    "an error in Cloud": PLATFORM.broken,
+    "no connection": "offline",
+  } satisfies Record<string, Reply | "offline">))
+    test(`a lost answer and then ${what}: the list stays as it was sent until the server says what there is`, async () => {
+      const files = usual();
+      let sent = 0;
+      files.after = ({ method, path }) => (method === "POST" && path === "/storages" && ++sent === 1 ? "offline" : undefined);
+      await inFiles(files, {}, async ({ tab }) => {
+        const before = files.storages.length;
+        await openNew(tab);
+        await nameField(tab).fill("Werkstatt");
+        await share(tab, "Jonas Brandt");
+        await tab.keyboard.press("Escape");
+        await press(button(tab, "Anlegen"));
+        await button(tab, "Erneut versuchen").waitFor();
+        // The storage is there by now, and Jonas has access. The second request does not reach it.
+        files.after = ({ method, path }) => (method === "POST" && path === "/storages" ? second : undefined);
+        await press(button(tab, "Erneut versuchen"));
+        await until("the second answer", () => creations(files).length === 2);
+        await until("the button again", () => button(tab, "Erneut versuchen").isEnabled());
+        await dialog(tab).getByText("Vielleicht gibt es die Ablage schon").waitFor();
+        expect(
+          await dialog(tab)
+            .getByText(/Rate limit|Authentication|Internal/)
+            .count(),
+        ).toBe(0);
+        expect(await nameField(tab).isDisabled()).toBe(true);
+        expect(await levelOf(tab, "Jonas Brandt").isDisabled()).toBe(true);
+        files.after = () => {};
+        await press(button(tab, "Erneut versuchen"));
+        await tab.getByText("„Werkstatt“ angelegt und geteilt").waitFor();
+        expect(files.storages.length).toBe(before + 1);
+        const [one, two, three] = creations(files).map(({ body }) => body);
+        expect([two, three]).toEqual([one, one]);
+      });
+    });
+
+  test("whoever closes the dialog after a lost answer hears that the storage may exist", async () => {
+    const files = usual();
+    files.after = ({ method, path }) => (method === "POST" && path === "/storages" ? "offline" : undefined);
+    await inFiles(files, {}, async ({ tab }) => {
+      await openNew(tab);
+      await nameField(tab).fill("Werkstatt");
+      await share(tab, "Jonas Brandt");
+      await tab.keyboard.press("Escape");
+      await press(button(tab, "Anlegen"));
+      await button(tab, "Erneut versuchen").waitFor();
+      await press(button(tab, "Abbrechen"));
+      await tab.getByText("Vielleicht wurde „Werkstatt“ angelegt").waitFor();
+      await inSidebar(tab, files.storages.at(-1)!.id).first().waitFor();
+    });
+  });
+
+  test("a corrected list that comes after the storage opens the storage and says that the correction is not in it", async () => {
+    const files = usual();
+    // The first request is still on its way when the second one is refused, and is carried out after it.
+    files.before = ({ method, path }) => (method === "POST" && path === "/storages" ? "offline" : undefined);
+    await inFiles(files, {}, async ({ tab }) => {
+      await openNew(tab);
+      await nameField(tab).fill("Werkstatt");
+      await share(tab, "Jonas Brandt");
+      await share(tab, "Ilse Okafor");
+      await tab.keyboard.press("Escape");
+      await press(button(tab, "Anlegen"));
+      await button(tab, "Erneut versuchen").waitFor();
+      files.before = () => {};
+      files.after = ({ method, path }) => (method === "POST" && path === "/storages" ? refused(refuse("de", "ACCESS_GONE")) : undefined);
+      await press(button(tab, "Erneut versuchen"));
+      await dialog(tab).getByText("Jemand aus der Liste hat kein Konto mehr").waitFor();
+      expect(await nameField(tab).isDisabled()).toBe(false);
+      files.after = () => {};
+      await press(levelOf(tab, "Jonas Brandt"));
+      await press(tab.getByRole("menuitem", { name: "Entfernen" }));
+      await press(button(tab, "Anlegen"));
+      await tab.getByText("Dein erster Versuch hat die Ablage „Werkstatt“ schon angelegt").waitFor();
+      const made = files.storages.at(-1)!.id;
+      await tab.waitForURL(`**/app/files/${made}`);
+      expect(await tab.getByText("angelegt und geteilt").count()).toBe(0);
+      expect(files.access.get(made)?.map(({ displayName }) => displayName)).toContain("Jonas Brandt");
+    });
+  });
+
   test("a refusal keeps everything that was typed and picked, and can be corrected", async () => {
     const files = usual();
     let refused = 0;
     files.before = ({ method, path }) => {
-      if (method === "POST" && path === "/storages" && refused === 0)
-        files.after = () => ({ status: 404, body: { code: "ACCESS_GONE", message: "Ein Konto gibt es nicht mehr." } });
+      if (method === "POST" && path === "/storages" && refused === 0) files.after = () => refused(refuse("de", "ACCESS_GONE"));
       else files.after = () => {};
       if (method === "POST") refused++;
     };
@@ -183,7 +269,7 @@ describe("A new storage", () => {
       await share(tab, "Jonas Brandt");
       await tab.keyboard.press("Escape");
       await press(button(tab, "Anlegen"));
-      await dialog(tab).getByText("Ein Konto gibt es nicht mehr.").waitFor();
+      await dialog(tab).getByText("Jemand aus der Liste hat kein Konto mehr").waitFor();
       expect(await nameField(tab).inputValue()).toBe("Werkstatt");
       expect(await nameField(tab).isDisabled()).toBe(false);
       expect(await levelOf(tab, "Jonas Brandt").isEnabled()).toBe(true);
@@ -251,6 +337,36 @@ describe("Who has access", () => {
       expect(files.access.get(GARDEN)?.find((entry) => entry.displayName === "Ilse Okafor")?.permission).toBe("admin");
       expect(files.asked.filter((request) => /^GET .*access/.test(request))).toEqual([]);
     });
+  });
+
+  test("an answer that got lost is looked up in the list, so that nobody has access unseen", async () => {
+    for (const known of [true, false]) {
+      const files = usual();
+      const grants = () => files.writes.filter(({ method }) => method === "POST").length;
+      files.after = ({ method, path }) =>
+        path.endsWith("/access") && (method === "POST" ? grants() === 1 : !known) ? "offline" : undefined;
+      await inFiles(files, { path: garden }, async ({ tab }) => {
+        await press(accessButton(tab));
+        await share(tab, "Deniz Aydın");
+        await tab.keyboard.press("Escape");
+        await press(dialog(tab).getByRole("button", { name: /^Speichern/ }));
+        if (known) await tab.getByText("Zugriff gespeichert").waitFor();
+        else {
+          await until("the lookup", () => files.asked.includes(`GET /storages/${GARDEN}/access`));
+          await until("the dialog takes presses again", () => dialog(tab).getByRole("button", { name: "Abbrechen" }).isEnabled());
+          await press(dialog(tab).getByRole("button", { name: "Abbrechen" }));
+          const sure = tab.getByRole("button", { name: /Verwerfen/ });
+          await until(
+            "the question or the message",
+            async () => (await sure.count()) + (await tab.getByText("Prüfe, wer Zugriff").count()) > 0,
+          );
+          if (await sure.count()) await press(sure);
+          await tab.getByText("Prüfe, wer Zugriff auf „Stadtgarten“ hat.").waitFor();
+        }
+        expect(files.access.get(GARDEN)?.filter(({ displayName }) => displayName === "Deniz Aydın").length).toBe(1);
+        expect(grants()).toBe(1);
+      });
+    }
   });
 
   test("whoever is no manager sees their own role and nothing about others", async () => {
@@ -336,6 +452,43 @@ describe("Name, icon and deleting", () => {
     });
   });
 
+  test("after a lost answer both name and icon are sent again, also the one that looks unchanged", async () => {
+    const files = usual();
+    let lost = 0;
+    files.after = ({ method }) => (method === "PATCH" && lost++ === 0 ? "offline" : undefined);
+    await inFiles(files, { path: garden }, async ({ tab }) => {
+      await rowMenu(tab, GARDEN);
+      await press(tab.getByRole("menuitem", { name: "Name und Zeichen" }));
+      await nameField(tab).fill("Anders");
+      await press(button(tab, "Speichern"));
+      await dialog(tab).getByText("Cloud antwortet nicht").waitFor();
+      await nameField(tab).fill("Stadtgarten");
+      await press(button(tab, "Speichern"));
+      await tab.getByText("Gespeichert").waitFor();
+      expect(files.writes.at(-1)?.body).toEqual({ name: "Stadtgarten", icon: "plant-2" });
+      expect(files.storages.find(({ id }) => id === GARDEN)?.name).toBe("Stadtgarten");
+    });
+  });
+
+  test("a second press after a lost answer finds the storage deleted, and Undo finds it restored", async () => {
+    const files = usual();
+    let lost = 0;
+    files.after = ({ method }) => (method === "DELETE" && lost++ === 0 ? "offline" : undefined);
+    await inFiles(files, { path: garden }, async ({ tab }) => {
+      await rowMenu(tab, GARDEN);
+      await press(tab.getByRole("menuitem", { name: "Löschen" }));
+      await press(button(tab, "Löschen"));
+      await press(tab.getByRole("button", { name: /Erneut versuchen/ }));
+      await tab.getByText("„Stadtgarten“ gelöscht").waitFor();
+      // Somebody else brings it back first.
+      Object.assign(files.storages.find(({ id }) => id === GARDEN)!, { deletedAt: null, removedAt: null });
+      await press(tab.getByRole("button", { name: /Rückgängig/ }).last());
+      await tab.getByText("Diese Ablage ist schon wieder da").waitFor();
+      expect(await tab.getByRole("button", { name: /Erneut versuchen/ }).count()).toBe(0);
+      await inSidebar(tab, GARDEN).first().waitFor();
+    });
+  });
+
   test("deleting says how many files go, and Undo works after another page was opened", async () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab }) => {
@@ -402,4 +555,55 @@ describe("Name, icon and deleting", () => {
       expect(files.storages.find(({ id }) => id === GARDEN)?.deletedAt).not.toBeNull();
     });
   });
+});
+
+test("two long names without a space stay in every dialog, with the date that tells them apart and a free close button", async () => {
+  const name = "Ablageordnung".repeat(10).slice(0, 120);
+  for (const width of [1440, 390]) {
+    const files = longNames();
+    const [one, two] = [files.storage(idOf(301), name), files.storage(idOf(302), name, "admin", "2026-05-20T15:30:00.000Z")];
+    await inFiles(files, { path: `/app/files/${two}`, width }, async ({ tab }) => {
+      // How far the title runs out of the dialog or under its close button, in pixels.
+      const over = () =>
+        dialog(tab).evaluate((box) => {
+          const title = box.querySelector(".k2-dialog-title")!;
+          const range = document.createRange();
+          range.selectNodeContents(title);
+          const lines = [...range.getClientRects()];
+          const inside = title.getBoundingClientRect();
+          const close = box.querySelector('[data-slot="head"] button')?.getBoundingClientRect();
+          const right = Math.max(...lines.map((line) => line.right));
+          const bottom = Math.max(...lines.map((line) => line.bottom));
+          return {
+            text: title.textContent,
+            wide: Math.max(0, box.scrollWidth - box.clientWidth, Math.round(right - inside.right)),
+            under: close && right > close.left + 0.5 && bottom > close.top && lines[0]!.top < close.bottom ? 1 : 0,
+            cut: Math.max(0, title.scrollHeight - title.clientHeight - 1),
+          };
+        });
+      const said = async (text: string) => {
+        await dialog(tab).getByText(text).first().waitFor();
+        await settled(tab);
+        const measured = await over();
+        expect(measured).toMatchObject({ wide: 0, under: 0, cut: 0 });
+        expect(measured.text).toContain(name);
+        expect(measured.text).toContain("20.05.2026");
+      };
+      await press(accessButton(tab));
+      await said("Die Rechte gelten für die ganze Ablage.");
+      await press(dialog(tab).getByRole("button", { name: "Schließen" }).first());
+      await until("no dialog", async () => (await tab.locator('[data-k2-part="Dialog"]').count()) === 0);
+      if (width === 1440) {
+        await rowMenu(tab, two);
+        await press(tab.getByRole("menuitem", { name: "Löschen" }));
+        await said("Du kannst die Ablage 30 Tage lang zurückholen.");
+        await press(button(tab, "Löschen"));
+        await tab.waitForURL("**/app/files");
+        await tab.goBack();
+        await tab.getByRole("button", { name: "Wiederherstellen" }).waitFor();
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      }
+      expect(files.storages.find(({ id }) => id === one)?.deletedAt).toBeNull();
+    });
+  }
 });

@@ -1,11 +1,12 @@
 import { sql } from "@k2b/cloud";
 import { isManagerEntry, userFromActor } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
-import { fail, ok, type Result } from "@k2b/stdlib";
+import { ok, type Result } from "@k2b/stdlib";
 import { type PageQuery, type StorageOverviewList, type StoragePrincipal, StoragePrincipalSchema, type StorageUsage } from "../contracts";
 import { canonicalId, requireAdministrator, type StorageCaller, storageNotFound } from "../permissions";
 import { administerStorage, appointManager, described, personalStorageRefused, readEntries } from "./access";
 import { recordActivity } from "./activity";
+import { refuse } from "./messages";
 import { storageName } from "./names";
 import { FIRST, removalTime } from "./storages";
 
@@ -14,7 +15,7 @@ import { FIRST, removalTime } from "./storages";
  * gone, and nothing about the content. Looking is not recorded.
  */
 export const listAllStorages = async (caller: StorageCaller, query: PageQuery): Promise<Result<StorageOverviewList>> => {
-  const admitted = requireAdministrator(caller.authority);
+  const admitted = requireAdministrator(caller);
   if (!admitted.ok) return admitted;
   const rows = await sql<
     {
@@ -58,7 +59,7 @@ export const listAllStorages = async (caller: StorageCaller, query: PageQuery): 
  * somebody asks and never for each row of the list above.
  */
 export const storageUsage = async (caller: StorageCaller, id: string): Promise<Result<StorageUsage>> => {
-  const admitted = requireAdministrator(caller.authority);
+  const admitted = requireAdministrator(caller);
   if (!admitted.ok) return admitted;
   const [usage] = await sql<{ files: number; size: number; earlier: number }[]>`
     SELECT COUNT(version.id) FILTER (WHERE version.id = entry.version_id)::int AS files,
@@ -68,7 +69,7 @@ export const storageUsage = async (caller: StorageCaller, id: string): Promise<R
     LEFT JOIN files.entries entry ON entry.storage_id = storage.id AND entry.version_id IS NOT NULL
     LEFT JOIN files.versions version ON version.entry_id = entry.id
     WHERE storage.id = ${canonicalId(id)}::uuid GROUP BY storage.id`;
-  return usage ? ok({ files: usage.files, size: usage.size, earlierVersions: usage.earlier }) : storageNotFound();
+  return usage ? ok({ files: usage.files, size: usage.size, earlierVersions: usage.earlier }) : storageNotFound(caller.locale);
 };
 
 const recordAdministration = async (
@@ -95,7 +96,7 @@ const recordAdministration = async (
 export const nameManager = async (caller: StorageCaller, id: string, principal: StoragePrincipal): Promise<Result<void>> =>
   administerStorage(caller, id, principal, async (tx, storage) => {
     if (storage.personal) return personalStorageRefused(caller.locale);
-    const appointed = await appointManager(tx, storage.id, principal);
+    const appointed = await appointManager(tx, caller.locale, storage.id, principal);
     if (!appointed.ok) return appointed;
     const { manager, before } = appointed.data;
     const earlier = appointed.data.couldNotAct.length > 0 ? { couldNotAct: appointed.data.couldNotAct.map(described) } : {};
@@ -128,13 +129,12 @@ export const handOverStorage = async (
     const name = storageName(input.name, caller.locale);
     if (!name.ok) return name;
     const [owner] = await tx`SELECT 1 FROM auth.users WHERE id = ${storage.owner_id}::uuid`;
-    if (!storage.personal || owner)
-      return fail({ code: "NOT_ABANDONED", message: "Only My files of a deleted account can be handed over.", status: 409 });
+    if (!storage.personal || owner) return refuse(caller.locale, "NOT_ABANDONED");
     const former = { id: storage.owner_id, name: storage.owner_name, uid: storage.owner_uid };
     await tx`
       UPDATE files.storages SET personal = false, name = ${name.data}, owner_id = NULL, owner_name = NULL, owner_uid = NULL, deleted_at = NULL
       WHERE id = ${storage.id}::uuid`;
-    const appointed = await appointManager(tx, storage.id, principal);
+    const appointed = await appointManager(tx, caller.locale, storage.id, principal);
     if (!appointed.ok) return appointed;
     const manager = described(appointed.data.manager);
     await recordActivity(tx, caller.authority, [

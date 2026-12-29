@@ -1,5 +1,6 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { settings } from "@k2b/cloud/services";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
@@ -17,6 +18,7 @@ import {
   expirePerson,
   leftovers,
   send,
+  whileChanging,
 } from "./storages.test-fixture";
 
 if (testInfra.database && testInfra.nats && testInfra.valkey) {
@@ -111,8 +113,12 @@ suite("Creating a storage", () => {
     const first = await send(owner, "POST", "/storages", input);
     const before = await stored();
     expect(await send(owner, "POST", "/storages", { ...input, key: key.toUpperCase() })).toEqual(first);
-    // Whatever the second one says, it changes nothing.
-    expect(await send(owner, "POST", "/storages", { name: "Other", access: [], key })).toEqual(first);
+    // Asking for something else with it changes nothing, and is no success: the answer names the storage there is.
+    for (const other of [{ name: "Other" }, { icon: "truck" }, { access: [] }, { access: [{ ...input.access[0], permission: "write" }] }])
+      expect(await send(owner, "POST", "/storages", { ...input, ...other })).toEqual({
+        status: 409,
+        body: { code: "CREATED_BEFORE", message: expect.stringContaining("“Assembly”"), storage: first.body.id },
+      });
     expect(await stored()).toEqual(before);
     // The key belongs to the account: with somebody else it is another one, and it tells nothing about the first.
     const theirs = await send(other, "POST", "/storages", { name: "Mine", key });
@@ -135,6 +141,57 @@ suite("Creating a storage", () => {
       expect(answers[0]!.body.id).toBe(answers[1]!.body.id);
       expect(await accessOf(answers[0]!.body.id)).toHaveLength(2);
     }
+  });
+
+  test("whatever a later request with the key is told, it never says that somebody taken out of the list has no access", async () => {
+    const [owner, kept, takenOut] = [await createPerson(), await createPerson(), await createPerson()];
+    const [reads, leaves] = [kept, takenOut].map(({ principal }) => ({ principal, permission: "read" }));
+    const input = { name: "Assembly", icon: "tool", access: [reads, leaves], key: crypto.randomUUID() };
+    const again = (caller = owner) => send(caller, "POST", "/storages", input);
+    const { id } = (await again()).body; // Nobody saw this answer.
+    const before = await stored();
+
+    const limit = await settings.get<number>("security.rate_limit_per_second");
+    const refusals: Record<string, () => Promise<number>> = {
+      "accounts being changed": async () => (await whileChanging(kept, again)).status,
+      "an ended sign-in": async () => (await again({ ...owner, headers: {} })).status,
+      "an error inside": async () => {
+        await sql`ALTER TABLE files.storages RENAME COLUMN creation_wish TO away`;
+        try {
+          return (await again()).status;
+        } finally {
+          await sql`ALTER TABLE files.storages RENAME COLUMN away TO creation_wish`;
+        }
+      },
+      "too many requests": async () => {
+        await settings.set("security.rate_limit_per_second", 1);
+        try {
+          for (let count = 0; count < 50; count++) {
+            const { status, body } = await again();
+            if (status !== 201) return status;
+            expect(body.id).toBe(id);
+          }
+          throw new Error("The limit of requests was never reached");
+        } finally {
+          await settings.set("security.rate_limit_per_second", limit);
+          await Bun.sleep(1_100);
+        }
+      },
+    };
+    const expected = { "accounts being changed": 409, "an ended sign-in": 401, "an error inside": 500, "too many requests": 429 };
+    for (const [what, refuse] of Object.entries(refusals)) {
+      expect({ what, status: await refuse() }).toEqual({ what, status: expected[what as keyof typeof expected] });
+      // The corrected list is refused and leads to the storage there is; the first list still finds it.
+      expect(await send(owner, "POST", "/storages", { ...input, access: [reads] })).toMatchObject({
+        status: 409,
+        body: { code: "CREATED_BEFORE", storage: id },
+      });
+      expect(await again()).toMatchObject({ status: 201, body: { id } });
+      expect(await stored()).toEqual(before);
+    }
+    expect((await send(takenOut, "GET", `/storages/${id}`)).status).toBe(200);
+    // The same people in another order are the same wish.
+    expect(await send(owner, "POST", "/storages", { ...input, access: [leaves, reads] })).toMatchObject({ status: 201, body: { id } });
   });
 
   test("a creator who lost the storage does not get it back with the key", async () => {
@@ -378,7 +435,10 @@ suite("Deleting a storage", () => {
       ["POST", `/storages/${id}/restore`],
       ["GET", `/storages/${id}/access`],
     ] as const)
-      expect(await send(owner, method, path)).toEqual({ status: 404, body: { message: "Storage not found", code: "NOT_FOUND" } });
+      expect(await send(owner, method, path)).toEqual({
+        status: 404,
+        body: { message: "This storage does not exist, or you have no access to it.", code: "STORAGE_NOT_FOUND" },
+      });
     expect(await sql`SELECT 1 FROM files.storages WHERE id = ${id}::uuid AND deleted_at IS NOT NULL`).toHaveLength(1);
     await deletedBefore(-60_000);
     expect(await listed()).toBe(1);

@@ -38,7 +38,17 @@ import { NameDialog, type NameTask } from "./NameDialog";
 import { blankFiles, newMenu } from "./new-menu";
 import { chooseSort, contentHref, NOWHERE, type Place, placeHref } from "./place";
 import { placeMemory } from "./place-memory";
-import { createBlankFile, createFolder, freeName, isGone, loadStorages, type Problem, readEntry, renameEntry } from "./requests";
+import {
+  createBlankFile,
+  createFolder,
+  freeName,
+  isGone,
+  loadStorages,
+  type Problem,
+  readEntry,
+  renameEntry,
+  reasonOf as requestReason,
+} from "./requests";
 import { NewStorageDialog, StorageLooksDialog, type Viewer } from "./StorageDialog";
 import { fileSize } from "./sizes";
 import { createStorageTasks } from "./storage-tasks";
@@ -221,7 +231,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
   });
 
   // ── What can be done ──
-  const reasonOf = (problem: Problem) => problem.message ?? t().noConnection;
+  const reasonOf = (problem: Problem) => requestReason(t(), problem);
   const failedToast = (message: string, retry?: () => unknown) =>
     toast(message, { status: "bad", keep: true, ...(retry ? { retry } : {}) });
   const refreshed = (problem: Problem) => {
@@ -751,6 +761,8 @@ export const FilesScreen = (props: FilesScreenProps) => {
           isTaken={tasks.isTaken}
           onClose={tasks.close}
           onCreated={(storage, shared) => void tasks.created(storage, shared)}
+          onLeftUnsure={tasks.leftUnsure}
+          onFound={(id, reason) => void tasks.found(id, reason)}
         />
       </Show>
       <Show when={tasks.looks()} keyed>

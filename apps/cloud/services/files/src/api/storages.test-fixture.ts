@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { type AuthContext, auth, type PermissionLevel, type Principal, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
-import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { accounts, serviceAccountCredentials, toPgTextArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
@@ -77,14 +77,54 @@ const bearer = async (serviceAccountId: string, scopes: string[]) => {
   return { authorization: `Bearer ${created.data.token}` };
 };
 
-/** A service account with permissions of its own, or a key bound to one storage. */
-export const createAccount = async (scopes = ["read", "write", "admin"], boundTo: string | null = null): Promise<Caller> => {
+/** A service account with permissions of its own, or a key bound to one storage. With `null` it has no key at first. */
+export const createAccount = async (
+  scopes: string[] | null = ["read", "write", "admin"],
+  boundTo: string | null = null,
+): Promise<Caller> => {
   const name = `Helper ${unique()}`;
   const [row] = await sql<{ id: string }[]>`
     INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
     VALUES (${name}, ${boundTo ? "resource_bound" : "standalone"}, ${boundTo && "files"}, ${boundTo && "storage"}, ${boundTo}) RETURNING id`;
   const id = row!.id;
-  return { id, name, principal: { type: "service_account", serviceAccountId: id }, headers: await bearer(id, scopes) };
+  return { id, name, principal: { type: "service_account", serviceAccountId: id }, headers: scopes ? await bearer(id, scopes) : {} };
+};
+
+/** Gives an account another key and signs in with it. */
+export const addKey = async (account: Caller, scopes: string[]): Promise<void> => {
+  account.headers = await bearer(account.id, scopes);
+};
+
+/** Gives an account a key that is only for AI models. */
+export const addModelsKey = async (account: Caller): Promise<void> => {
+  const actor = await accounts.users.get({ id: (await createPerson("Ada Admin", { admin: true })).id });
+  if (!actor) throw new Error("The administrator is gone");
+  const created = await serviceAccountCredentials.createStandaloneApiToken({
+    serviceAccountId: account.id,
+    actor,
+    name: `models ${unique()}`,
+    access: "models",
+  });
+  if (!created.ok) throw new Error(created.error.message);
+  account.headers = { authorization: `Bearer ${created.data.token}` };
+};
+
+/**
+ * Makes an account an OAuth client and signs in as one, at the real token endpoint. A client that gets no token there
+ * keeps an empty hand.
+ */
+export const addClient = async (account: Caller, scopes: string[], kind: "secret" | "public" | "no secret" = "secret"): Promise<void> => {
+  const secret = crypto.randomUUID();
+  const [client] = await sql<{ client_id: string }[]>`
+    INSERT INTO oauth.clients (name, redirect_uris, scopes, service_account_id, is_public, client_secret_hash)
+    VALUES (${`Client ${unique()}`}, '{}', ${toPgTextArray(scopes)}::text[], ${account.id}::uuid, ${kind === "public"},
+      ${kind === "no secret" ? null : await Bun.password.hash(secret)}) RETURNING client_id`;
+  const answer = await fetch(`${process.env.CLOUD_OAUTH_JWKS_ORIGIN}/oauth/token`, {
+    method: "POST",
+    headers: { "x-forwarded-for": uniqueCallerAddress() },
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: client!.client_id, client_secret: secret }),
+  });
+  account.headers = answer.ok ? { authorization: `Bearer ${((await answer.json()) as { access_token: string }).access_token}` } : {};
 };
 
 /** A key that works on behalf of a person. */
@@ -161,6 +201,13 @@ export const deadEntries: Record<string, () => Promise<{ principal: Principal; e
         UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now() WHERE service_account_id = ${id}::uuid`,
     };
   },
+  "a service account whose key may not manage": async () => {
+    const { id, principal } = await createAccount();
+    return {
+      principal,
+      end: () => sql`UPDATE auth.service_account_credentials SET scopes = '{read,write}' WHERE service_account_id = ${id}::uuid`,
+    };
+  },
   "a group whose only member is a service account without a valid key": async () => {
     const account = await createAccount();
     const { id, principal } = await createGroup([]);
@@ -170,6 +217,18 @@ export const deadEntries: Record<string, () => Promise<{ principal: Principal; e
 };
 export const expireKeys = (account: Caller) =>
   sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 day' WHERE service_account_id = ${account.id}::uuid`;
+/** Runs a request while somebody else changes the account of a person, which lets go of every change of an access list. */
+export const whileChanging = async <T>(person: Caller, run: () => Promise<T>): Promise<T> => {
+  const other = await sql.reserve();
+  try {
+    await other`BEGIN`;
+    await other`SELECT 1 FROM auth.users WHERE id = ${person.id}::uuid FOR UPDATE`;
+    return await run();
+  } finally {
+    await other`ROLLBACK`;
+    other.release();
+  }
+};
 export const lockPerson = (person: Caller) => sql`UPDATE auth.users SET status = 'locked' WHERE id = ${person.id}::uuid`;
 export const expirePerson = (person: Caller) =>
   sql`UPDATE auth.users SET account_expires = now() - interval '1 day' WHERE id = ${person.id}::uuid`;
