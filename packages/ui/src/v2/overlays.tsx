@@ -213,6 +213,8 @@ const DialogRoot = (incoming: DialogProps) => {
     const barHeight = () => px(getComputedStyle(line).height);
     // the dialog itself: read when it is measured, as this ref runs before the foot stands in it
     const dialogOf = () => (props.stage || !line.offsetHeight ? null : slot.parentElement);
+    // what the dialog is drawn as, not what the window is: a sheet stays one until it closes, also when the window turns
+    const isSheet = () => slot.parentElement?.getAttribute("data-presentation") === "sheet";
     // The top a dialog keeps once a person works in it; unset while nobody has pressed or typed in it. From the first
     // press or key in it, it is not centred again when its content changes: what stands above the change stays where it
     // is and the dialog grows down, as far as its air under it allows, and only then up. Content that comes before that
@@ -224,7 +226,7 @@ const DialogRoot = (incoming: DialogProps) => {
     };
     const engage = (event: Event) => {
       const dialog = dialogOf();
-      if (anchor !== undefined || !dialog || phone()) return;
+      if (anchor !== undefined || !dialog || isSheet()) return;
       if (!(event.target instanceof Node) || !dialog.contains(event.target)) return;
       anchor = topOf(dialog);
       stand(dialog, anchor, dialog.offsetHeight);
@@ -238,7 +240,7 @@ const DialogRoot = (incoming: DialogProps) => {
     const look = () => {
       const focused = focusIn();
       const field = focused && typed(focused) ? focused : undefined;
-      const buttons = phone() ? (line.querySelector<HTMLElement>(":scope > .k2-bar-end")?.offsetHeight ?? 0) : 0;
+      const buttons = isSheet() ? (line.querySelector<HTMLElement>(":scope > .k2-bar-end")?.offsetHeight ?? 0) : 0;
       return { content: content.offsetTop + needs(), buttons, field, typed: field?.offsetHeight ?? 0 };
     };
     let seen: ReturnType<typeof look> | undefined;
@@ -293,7 +295,7 @@ const DialogRoot = (incoming: DialogProps) => {
     // allows, a sheet keeps its box, and the content gives the rest and scrolls. The dialog moves up only where the field
     // would not stay whole in sight, a sheet only where the field alone does not fit.
     const hold = (dialog: HTMLElement, field: HTMLElement | undefined, bar: number, typedBy: number) => {
-      const sheet = phone();
+      const sheet = isSheet();
       const own = dialog.offsetHeight - slot.offsetHeight - (slot.offsetTop - content.offsetTop);
       const top = topOf(dialog);
       const needed = needs();
@@ -338,7 +340,7 @@ const DialogRoot = (incoming: DialogProps) => {
         const shown = field && before < field.offsetHeight && before + content.clientHeight > 0;
         const inUse = shown && (footChanged || !other) ? field : undefined;
         // a sheet gets no higher for a status, also with no field in use: what a person presses in it would move
-        if (other || (footChanged && !inUse && !(phone() && bar > rest))) {
+        if (other || (footChanged && !inUse && !(isSheet() && bar > rest))) {
           free(dialog);
           rest = bar;
         } else hold(dialog, footChanged ? inUse : undefined, bar, by);

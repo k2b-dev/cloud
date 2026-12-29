@@ -30,8 +30,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, height = width < 1024 ? 844 : 900) => {
-  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
+const withPage = async (width: number, run: (page: Page) => Promise<void>, height = width < 1024 ? 844 : 900, hasTouch = false) => {
+  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce", hasTouch });
   try {
     // a size set inside a size observer's own round shows here as "ResizeObserver loop"
     const errors = pageErrors(page);
@@ -381,3 +381,45 @@ test("390 px: a field that the person scrolled out of sight is not brought back 
     expect((await read(page)).field).toBe(field);
   });
 }, 20_000);
+
+/** A press held for 100 ms: only Chromium can hold a finger, WebKit taps. */
+const press = async (page: Page, touch: boolean, x: number, y: number) => {
+  if (!touch) return page.mouse.click(x, y, { delay: 100 });
+  if (browser.browserType().name() !== "chromium") return page.touchscreen.tap(x, y);
+  const session = await page.context().newCDPSession(page);
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  await page.waitForTimeout(100);
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await session.detach();
+};
+// a sheet stays a sheet until it closes, also when the window turns wide: the press must not give it a dialog's place
+for (const touch of [false, true])
+  test(`a button of the foot stays under the ${touch ? "finger" : "pointer"} when the window turned while the dialog was open`, async () => {
+    for (const widths of [
+      [768, 1024],
+      [768, 1024, 768],
+      [1024, 768],
+      [1024, 768, 1024],
+    ])
+      await withPage(
+        widths[0]!,
+        async (page) => {
+          await open(page, { fields: 2, error: true });
+          await page.locator(".k2-dialog-body input").nth(1).focus();
+          await set(page, { error: false });
+          for (const width of widths.slice(1)) {
+            await page.setViewportSize({ width, height: 1792 - width });
+            await settled(page);
+          }
+          const save = page.locator(".k2-dialog > [data-slot=foot] .k2-btn").last();
+          await save.evaluate((button) => button.addEventListener("click", () => button.setAttribute("data-pressed", "")));
+          const before = (await save.boundingBox())!;
+          await press(page, touch, before.x + before.width / 2, before.y + before.height / 2);
+          await settled(page);
+          const pressed = await save.evaluate((button) => button.hasAttribute("data-pressed"));
+          expect({ widths, pressed, box: await save.boundingBox() }).toEqual({ widths, pressed: true, box: before });
+        },
+        1792 - widths[0]!,
+        touch,
+      );
+  }, 40_000);
