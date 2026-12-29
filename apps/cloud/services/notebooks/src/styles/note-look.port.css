@@ -24,23 +24,12 @@
 }
 /* the pickers place themselves in .nb-look, under the control that opened them, wherever it stands */
 .nb-look-col {
-  max-width: min(100% - 2rem, var(--notebook-measure));
-  margin-inline: auto;
+  max-width: min(100% - 2 * var(--notebook-inset), var(--notebook-measure));
+  margin-inline: var(--notebook-inset) auto;
 }
 @container notebook-surface (min-width: 48rem) {
   .nb-look-col {
     max-width: min(100% - 7rem, var(--notebook-measure));
-  }
-}
-@container notebook-surface (min-width: 69.5rem) {
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) .nb-look-col {
-    max-width: var(--notebook-measure);
-    margin-inline: calc(1rem + max(1.5rem, (100cqi - 66.5rem) / 2)) auto;
-  }
-}
-@container notebook-surface (min-width: 90rem) {
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) .nb-look-col {
-    margin-inline: auto;
   }
 }
 /* the text below starts right under the look: the scroller's own top room is the look's */

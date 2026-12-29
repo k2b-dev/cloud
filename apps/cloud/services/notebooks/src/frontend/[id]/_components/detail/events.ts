@@ -11,11 +11,8 @@ export const DETAIL_PANEL_STATE_EVENT = "notebooks.detail-panel.stateChanged";
 export const TOGGLE_RICH_MODE_EVENT = "notebooks.editor.toggleRich";
 /** Settings → editor: the personal Tab key preference changed; the editor rereads it. */
 export const TAB_KEY_PREFERENCE_EVENT = "notebooks.editor.tabKeyPreference";
-/** Panel, settings or command → reading surfaces, panel and command: the personal full-width preference changed; listeners reread it. */
-export const FULL_WIDTH_PREFERENCE_EVENT = "notebooks.view.fullWidthPreference";
 /** Editor → panel: current rich/raw mode after every flip (and on mount). */
 export const RICH_MODE_CHANGED_EVENT = "notebooks.editor.richModeChanged";
-export const TOC_UPDATE_EVENT = "notebooks.toc.updated";
 export const TOC_SCROLL_EVENT = "notebooks.editor.scrollToHeading";
 /** Editor → panel: GFM task-list progress after every doc change. */
 export const TASKS_UPDATE_EVENT = "notebooks.tasks.updated";
@@ -101,7 +98,7 @@ export type SyncStateRequestEventDetail = undefined;
 /** Panel → editor: retry a dropped connection; terminal sync-ended states stay stopped. */
 export const RECONNECT_EVENT = "notebooks.editor.reconnect";
 export type ReconnectEventDetail = undefined;
-/** Editor or reading view → panel: section containing the top of the reading area. */
+/** Editor → line and contents: section containing the top of the reading area. */
 export const ACTIVE_HEADING_EVENT = "notebooks.toc.activeHeading";
 export type ActiveHeadingEventDetail = { id: string | null };
 /** Editor → panel: remote users' cursor locations, keyed by user id. */

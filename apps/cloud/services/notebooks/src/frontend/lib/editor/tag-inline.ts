@@ -5,6 +5,7 @@ import { swapPage } from "@k2b/ssr/nav";
 import { type TableHost, tablesIn } from "@k2b/ui/text-editor";
 import type { Table } from "@k2b/ui/text-editor/model";
 import { tagTone } from "../../../lib/tag-tone";
+import { repeatsPress } from "../../[id]/_components/editor/early-input";
 import { notebookWorkspaceMessages } from "../../[id]/messages";
 import { pickTag } from "./tag-picker";
 
@@ -117,7 +118,8 @@ export const connectInlineTag = (
     view.dispatch({
       changes: { from: from - Number(left), to: to + Number(right) },
       annotations: isolateHistory.of("full"),
-      userEvent: "delete",
+      // A press from before the note could be written in is no writing at the caret, so no Markdown shows there.
+      ...(repeatsPress() ? {} : { userEvent: "delete" }),
     });
     view.focus();
   });

@@ -3,7 +3,7 @@ import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import { Link } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import type { MenuItem } from "@k2b/ui/v2";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { NoteLook } from "../../../lib/note-appearance";
 import { navigateToNotebookNote } from "../../lib/soft-navigation";
 import { buildNoteUrl, buildVersionsUrl } from "../../params";
@@ -35,7 +35,8 @@ export type NotePageProps = {
   me: string;
   hasDetails: boolean;
   initialDetailsOpen: boolean;
-  fullWidth: boolean;
+  /** Whether they stand open now. */
+  detailsOpen?: () => boolean;
   initialRich: boolean;
   /** The note's symbol and cover: in Bearbeiten the phone's "⋯" offers to change them (look/NoteLook.tsx). */
   look?: () => NoteLook;
@@ -44,6 +45,8 @@ export type NotePageProps = {
   toggleFavorite?: () => void;
   /** Deletes the open note after a question; absent where the person may not. */
   deleteNote?: () => (() => void) | undefined;
+  /** The way to the contents where the page is too narrow to have them beside the text (head/ContentsButton.tsx). */
+  contents?: () => JSX.Element;
   /** In Bearbeiten the phone's "⋯" opens the comments, which a wide window has beside the text. */
   comments?: NoteComments;
 };
@@ -71,7 +74,7 @@ export function NotePagePill(props: NotePageProps) {
   const [people, setPeople] = createSignal<NotebookPresenceParticipant[]>([]);
   onMount(() => {
     // A bar the editor draws after the details were toggled starts from their state now.
-    setOpen(!!document.querySelector(".notebook-document-surface[data-detail-open]"));
+    setOpen(props.detailsOpen?.() ?? props.initialDetailsOpen);
     const onState = (event: Event) => setOpen((event as CustomEvent<{ isOpen: boolean }>).detail.isOpen);
     const onPresence = (event: Event) => setPeople((event as CustomEvent<NotebookPresenceParticipant[]>).detail ?? []);
     window.addEventListener(DETAIL_PANEL_STATE_EVENT, onState);
@@ -160,6 +163,7 @@ export function NotePagePill(props: NotePageProps) {
           <PageFaces people={others()} />
         </span>
       </Show>
+      <Show when={props.contents}>{(contents) => <span class="nb-bar-contents">{contents()()}</span>}</Show>
       <Show when={props.hasDetails}>
         <button type="button" class="nb-det" aria-pressed={open() ? "true" : "false"} title={t().detailPanel} onClick={toggleDetails}>
           <i class="ti ti-layout-sidebar-right" aria-hidden="true" />
@@ -168,7 +172,6 @@ export function NotePagePill(props: NotePageProps) {
       </Show>
       <NoteViewMenu
         mode={props.mode}
-        fullWidth={props.fullWidth}
         initialRich={props.initialRich}
         compact
         versionsHref={props.canWrite ? buildVersionsUrl(props.notebookId, props.noteId()) : undefined}
