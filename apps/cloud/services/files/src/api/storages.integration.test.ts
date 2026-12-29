@@ -1,9 +1,9 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { otherPeoplesEntries } from "../../../../../../scripts/fixtures/access-plans";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { storagesService } from "../service";
-import { pageStatement } from "../service/storages";
 import {
   accessOf,
   activityOf,
@@ -398,36 +398,17 @@ suite("The list of storages", () => {
       { principal: outer.principal, permission: "read" },
       { principal: account.principal, permission: "read" },
     ]);
-    const elsewhere = Array.from({ length: 200 }, () => crypto.randomUUID());
-    // Only the number of rows matters here. Their triggers and references would take most of the test's time.
-    const fill = (run: (tx: typeof sql) => Promise<unknown>) =>
-      sql.begin(async (tx) => {
-        await tx`SET LOCAL session_replication_role = replica`;
-        await run(tx);
-      });
-    const owners = sql`unnest(${sql.array(elsewhere, "uuid")}) AS owner(id)`;
+    const others = await otherPeoplesEntries();
     try {
-      await fill(async (tx) => {
-        await tx`INSERT INTO auth.access (user_id, permission) SELECT id, 'read' FROM ${owners} CROSS JOIN generate_series(1, 100)`;
-        await tx`INSERT INTO auth.access (group_id, permission) SELECT id, 'read' FROM ${owners} CROSS JOIN generate_series(1, 100)`;
-      });
-      await sql`ANALYZE auth.access, auth.groups, files.storages, files.storage_access`;
-
-      type Node = { "Node Type": string; "Relation Name"?: string; Plans?: Node[] };
-      const nodes = (node: Node): Node[] => [node, ...(node.Plans ?? []).flatMap(nodes)];
       for (const caller of [person, account])
         for (const state of ["active", "deleted"] as const) {
-          const statement = pageStatement(await identify(caller), { state, limit: 50 });
-          const [explained] = await sql<{ "QUERY PLAN": [{ Plan: Node }] }[]>`EXPLAIN (FORMAT JSON) ${statement}`;
-          const whole = nodes(explained!["QUERY PLAN"][0].Plan).filter(
-            (node) => node["Node Type"] === "Seq Scan" && node["Relation Name"] === "access",
-          );
+          const whole = await others.wholeReads(() => send(caller, "GET", `/storages?state=${state}`));
           expect({ caller: caller.name, state, whole }).toEqual({ caller: caller.name, state, whole: [] });
         }
       expect((await send(account, "GET", "/storages")).body.items).toHaveLength(1);
       expect((await send(person, "GET", "/storages")).body.items).toHaveLength(2);
     } finally {
-      await fill((tx) => tx`DELETE FROM auth.access WHERE user_id IN (SELECT id FROM ${owners}) OR group_id IN (SELECT id FROM ${owners})`);
+      await others.close();
     }
   });
 

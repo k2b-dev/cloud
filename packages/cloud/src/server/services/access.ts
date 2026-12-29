@@ -496,21 +496,29 @@ const principalTierConditions = (params: {
     SELECT 1 FROM auth.service_accounts code_account
     WHERE code_account.id = ${serviceAccountId}::uuid AND code_account.kind = 'code'
   )`;
+  // PostgreSQL can use the indexes of auth.access only if it can use one for every tier. A known subject's groups are
+  // therefore read once into an array, because a subquery inside the OR reads the entries of every application.
+  // Batched readers pass SQL expressions, whose array would be built again for each entry.
+  const inGroups = (id: string | SQLQuery, groupIds: SQLQuery) =>
+    typeof id === "string" ? sql`${columns.groupId} = ANY(ARRAY(${groupIds}))` : sql`${columns.groupId} IN (${groupIds})`;
   // A known user or anonymous subject does not need machine-membership tables.
   // Batched readers pass SQL expressions, so both membership branches remain.
-  const userGroups = userId === null ? sql`FALSE` : sql`${columns.groupId} IN (${recursiveGroupIdsSubquery(userId)})`;
+  const userGroups = userId === null ? sql`FALSE` : inGroups(userId, recursiveGroupIdsSubquery(userId));
   const serviceAccountGroups =
-    serviceAccountId === null ? sql`FALSE` : sql`${columns.groupId} IN (${recursiveServiceAccountGroupIdsSubquery(serviceAccountId)})`;
+    serviceAccountId === null ? sql`FALSE` : inGroups(serviceAccountId, recursiveServiceAccountGroupIdsSubquery(serviceAccountId));
+  // The words of the partial indexes idx_access_authenticated and idx_access_public.
+  const forNobodyInParticular = sql`${columns.userId} IS NULL AND ${columns.groupId} IS NULL AND ${columns.serviceAccountId} IS NULL`;
   return {
     serviceAccount: sql`${columns.serviceAccountId} = ${serviceAccountId}::uuid`,
     user: sql`${inherits} AND ${columns.userId} = ${userId}::uuid`,
     group: sql`${inherits} AND (${userGroups} OR ${serviceAccountGroups})`,
-    authenticated: sql`${inherits} AND ${authenticated} AND ${columns.authenticatedOnly} = true`,
+    authenticated: sql`${inherits} AND ${authenticated} AND ${forNobodyInParticular} AND ${columns.authenticatedOnly} = true`,
+    // COALESCE says the same once more. Without it PostgreSQL expects a quarter of all entries to be public, because it
+    // takes the three empty columns for independent, and prefers to read the whole table.
     public: sql`${inherits} AND (
-      ${columns.userId} IS NULL
-      AND ${columns.groupId} IS NULL
-      AND ${columns.serviceAccountId} IS NULL
+      ${forNobodyInParticular}
       AND ${columns.authenticatedOnly} = false
+      AND COALESCE(${columns.userId}, ${columns.groupId}, ${columns.serviceAccountId}) IS NULL
     )`,
   };
 };

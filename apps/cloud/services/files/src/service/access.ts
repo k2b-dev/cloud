@@ -52,21 +52,19 @@ export const deletedStorageRefused = () =>
 
 /**
  * The entries of `auth.access entry` that count for the caller: their own, those of their groups, and nested groups.
- * That table holds the entries of every application, so the groups are an array: with a subquery inside the OR, Postgres
- * reads the whole table instead of its indexes. Entries for everyone are left out, because no storage has any.
+ * Entries for everyone are left out, because no storage has any.
  */
 export const callerEntries = ({ authority: { accessSubject: subject } }: StorageCaller) => {
   const tiers = buildAccessPrincipalTierConditions({
     subject,
     columns: {
       userId: sql`entry.user_id`,
-      groupId: sql`team.id`,
+      groupId: sql`entry.group_id`,
       serviceAccountId: sql`entry.service_account_id`,
       authenticatedOnly: sql`entry.authenticated_only`,
     },
   });
-  return sql`(${subject.type === "user" ? tiers.user : tiers.serviceAccount}
-    OR entry.group_id = ANY(ARRAY(SELECT team.id FROM auth.groups team WHERE ${tiers.group}))) AND entry.permission <> 'none'`;
+  return sql`(${subject.type === "user" ? tiers.user : tiers.serviceAccount} OR ${tiers.group}) AND entry.permission <> 'none'`;
 };
 
 /**

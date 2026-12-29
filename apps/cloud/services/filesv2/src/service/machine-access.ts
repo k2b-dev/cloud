@@ -155,7 +155,7 @@ export async function storageCandidates(
   do {
     if (Date.now() >= deadline) throw new FilesError("unavailable", 503);
     const rows: Binding[] = await sql<Binding[]>`SELECT b.* FROM filesv2.bases b JOIN filesv2.machine_storage m ON m.base_id=b.id
-      WHERE b.lifecycle='active' AND (${after}::uuid IS NULL OR b.id>${after}::uuid)
+      WHERE b.lifecycle='active' AND ${after ? sql`b.id>${after}::uuid` : sql`true`}
       AND EXISTS(SELECT 1 FROM filesv2.storage_access s JOIN auth.access a ON a.id=s.access_id WHERE s.base_id=b.id AND ${principal} AND a.permission IN ('read','write','admin'))
       ORDER BY b.id LIMIT 50`;
     result.push(...rows);

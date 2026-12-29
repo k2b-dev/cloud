@@ -120,7 +120,7 @@ export const getStorage = async (caller: StorageCaller, id: string): Promise<Res
  * comes first, then the storages in the order they were created. That order never changes, so a storage that somebody
  * renames, shares, or deletes between two pages moves no other one.
  */
-export const pageStatement = (caller: StorageCaller, query: StorageListQuery) => sql<(StorageRow & { permission: StorageLevel })[]>`
+const pageStatement = (caller: StorageCaller, query: StorageListQuery) => sql<(StorageRow & { permission: StorageLevel })[]>`
     SELECT storage.id, storage.personal, storage.name, storage.created_at, storage.deleted_at,
       LEAST(MAX(entry.permission), ${credentialLevel(caller.authority)}::auth.permission_level) AS permission
     FROM auth.access entry

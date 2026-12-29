@@ -140,7 +140,9 @@ export const list = async (params: {
         ? sql`a.permission IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
         : sql`a.permission <> 'none'::auth.permission_level`;
   const query = params.query?.trim();
-  const pattern = query ? `%${escapeLikePattern(query)}%` : null;
+  const pattern = `%${escapeLikePattern(query ?? "")}%`;
+  // Only a filter in use: `NULL OR …` makes PostgreSQL expect a single Space and look up every access entry of Spaces.
+  const queryMatch = query ? sql`(s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})` : sql`true`;
   const requested = params.shortIds ? sql`s.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const rows = await sql<DbSpace[]>`
@@ -152,7 +154,7 @@ export const list = async (params: {
       AND ${principalMatch}
       AND ${bindingMatch}
       AND ${requested}
-      AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
+      AND ${queryMatch}
     ORDER BY s.name
     LIMIT ${params.limit ?? null}
   `;
@@ -182,7 +184,8 @@ export const listPage = async (params: {
         ? sql`a.permission IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
         : sql`a.permission <> 'none'::auth.permission_level`;
   const query = params.query?.trim();
-  const pattern = query ? `%${escapeLikePattern(query)}%` : null;
+  const pattern = `%${escapeLikePattern(query ?? "")}%`;
+  const queryMatch = query ? sql`(s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})` : sql`true`;
   const requested = params.shortIds ? sql`s.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const [countRow] = await sql<{ count: number }[]>`
@@ -194,7 +197,7 @@ export const listPage = async (params: {
       AND ${principalMatch}
       AND ${bindingMatch}
       AND ${requested}
-      AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
+      AND ${queryMatch}
   `;
   const rows = await sql<DbSpaceWithPermission[]>`
     SELECT
@@ -217,7 +220,7 @@ export const listPage = async (params: {
       AND ${principalMatch}
       AND ${bindingMatch}
       AND ${requested}
-      AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
+      AND ${queryMatch}
     GROUP BY s.id, s.name, s.description, s.color, s.ical_token, s.created_at, s.updated_at
     ORDER BY lower(s.name), s.id
     LIMIT ${perPage}

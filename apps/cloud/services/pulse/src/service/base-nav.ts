@@ -33,6 +33,7 @@ export const baseNav = async (scope: AccessScope, params: { currentId?: string |
       authenticatedOnly: sql`a.authenticated_only`,
     },
   });
+  const bindingMatch = visibility.boundBaseShortId ? sql`b.short_id = ${visibility.boundBaseShortId}` : sql`true`;
   const rows = await sql<Row[]>`
     WITH visible AS (
       SELECT ba.base_id, bool_or(a.permission = 'admin') AS admin
@@ -41,7 +42,7 @@ export const baseNav = async (scope: AccessScope, params: { currentId?: string |
       JOIN pulse.bases b ON b.id = ba.base_id
       WHERE ${principalMatch}
         AND a.permission <> 'none'
-        AND (${visibility.boundBaseShortId}::text IS NULL OR b.short_id = ${visibility.boundBaseShortId})
+        AND ${bindingMatch}
       GROUP BY ba.base_id
     ), ranked AS (
       SELECT b.short_id AS id, b.name, b.icon, b.color,

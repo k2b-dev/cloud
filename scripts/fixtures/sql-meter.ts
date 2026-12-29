@@ -58,11 +58,28 @@ const record = (sql: string) => {
   for (const statements of windows) statements.push(statementText(sql));
 };
 
+/** Hears the message of every notice PostgreSQL sends through the meter, before the statement's own answer. */
+export const onNotice = new Set<(message: string) => void>();
+
 const listen = (host: string, port: number): Promise<number> => {
   const proxy = createServer((client) => {
     const upstream = connect(port, host);
     client.setNoDelay(true);
     upstream.setNoDelay(true);
+    let answered: Buffer = Buffer.alloc(0);
+    // Registered before `pipe()`, like the client's side below.
+    upstream.on("data", (chunk: Buffer) => {
+      answered = answered.length > 0 ? Buffer.concat([answered, chunk]) : chunk;
+      while (answered.length >= 5) {
+        const end = 1 + answered.readInt32BE(1);
+        if (answered.length < end) break;
+        // A notice is a list of fields; `M` marks its message.
+        if (answered[0] === 0x4e)
+          for (const field of answered.toString("utf8", 5, end).split("\0"))
+            if (field.startsWith("M")) for (const hear of onNotice) hear(field.slice(1));
+        answered = answered.subarray(end);
+      }
+    });
     let pending = Buffer.alloc(0);
     let startup = true;
     const statements = new Map<string, string>();

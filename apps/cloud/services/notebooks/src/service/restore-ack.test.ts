@@ -131,7 +131,7 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
     toPgUuidArray: (value: unknown) => value,
     trace: {},
   }));
-  mock.module("./access", () => ({ buildNotebookVisibleAccessCondition() {}, mayReadAcrossNotebooks() {} }));
+  mock.module("./access", () => ({ buildNotebookVisibleAccessCondition() {}, mayReadAcrossNotebooks() {}, readableNotebookIds() {} }));
   mock.module("./activity", () => ({ record: async () => {} }));
   mock.module("./note-refs", () => ({ reindexNoteRefsSafe: async () => {} }));
   mock.module("./workspace-events", () => ({

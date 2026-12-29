@@ -164,6 +164,9 @@ export const listBaseIdsVisibleTo = async (
   });
   const query = params.query?.trim() || null;
   const pattern = query ? `%${query.replace(/([\\%_])/g, "\\$1")}%` : null;
+  // Only the filters in use: `NULL OR …` makes PostgreSQL expect a single base and look up every access entry of Pulse.
+  const bindingMatch = visibility.boundBaseShortId ? sql`b.short_id = ${visibility.boundBaseShortId}` : sql`true`;
+  const queryMatch = pattern ? sql`(b.name ILIKE ${pattern} ESCAPE '\\' OR b.description ILIKE ${pattern} ESCAPE '\\')` : sql`true`;
   const limit = params.limit === undefined ? null : Math.min(1_000, Math.max(1, params.limit));
   const offset = Math.max(0, params.offset ?? 0);
   const rows = await sql<{ id: string }[]>`
@@ -175,9 +178,9 @@ export const listBaseIdsVisibleTo = async (
       JOIN pulse.bases b ON b.id = ba.base_id
       WHERE ${principalMatch}
         AND a.permission <> 'none'
-        AND (${visibility.boundBaseShortId}::text IS NULL OR b.short_id = ${visibility.boundBaseShortId})
+        AND ${bindingMatch}
         AND ${params.deleting ? sql`b.deletion_started_at IS NOT NULL AND a.permission = 'admin'` : sql`b.deletion_started_at IS NULL`}
-        AND (${pattern}::text IS NULL OR b.name ILIKE ${pattern} ESCAPE '\\' OR b.description ILIKE ${pattern} ESCAPE '\\')
+        AND ${queryMatch}
     ) visible
     ORDER BY visible.updated_at DESC, visible.name ASC, visible.id ASC
     LIMIT ${limit}
@@ -219,6 +222,6 @@ export const hasBaseAdminRecipient = async (userId: string, baseId?: string): Pr
     },
   });
   const rows = await sql`SELECT 1 FROM pulse.base_access ba JOIN pulse.bases b ON b.id=ba.base_id JOIN auth.access a ON a.id=ba.access_id
-    WHERE (${baseId ?? null}::uuid IS NULL AND b.deletion_started_at IS NULL OR b.id=${baseId ?? null}::uuid) AND a.permission='admin' AND ${principalMatch} LIMIT 1`;
+    WHERE ${baseId ? sql`b.id=${baseId}::uuid` : sql`b.deletion_started_at IS NULL`} AND a.permission='admin' AND ${principalMatch} LIMIT 1`;
   return rows.length > 0;
 };

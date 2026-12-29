@@ -1826,6 +1826,20 @@ const expandedToCalendarItem = (event: ExpandedRecurringEvent & { calendarItem?:
   };
 };
 
+/**
+ * The ids of the Spaces the subject reaches, for `id IN (…)` over items. They are resolved once per statement. An EXISTS
+ * per item lets PostgreSQL look up every entry of a Space for each of its items.
+ */
+const reachableSpaceIdsOnce = (subject: AccessSubject, permission = sql`a.permission <> 'none'`) => sql`(
+  WITH reachable AS MATERIALIZED (
+    SELECT sa.space_id
+    FROM spaces.space_access sa
+    JOIN auth.access a ON a.id = sa.access_id
+    WHERE ${permission} AND ${buildSpacePrincipalCondition(subject)}
+  )
+  SELECT space_id FROM reachable
+)`;
+
 export const searchAcross = async (params: {
   subject: AccessSubject;
   boundSpaceId?: string | null;
@@ -1846,7 +1860,6 @@ export const searchAcross = async (params: {
 }): Promise<ItemAcrossResult[]> => {
   const { query, kinds, limit } = params;
   if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return [];
-  const principalMatch = buildSpacePrincipalCondition(params.subject);
   const bindingMatch =
     params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const trimmed = query.trim();
@@ -1895,12 +1908,6 @@ export const searchAcross = async (params: {
     WHERE dependency.item_id = i.id AND blocker.completed_at IS NULL
   ) = ${params.blocked}`;
 
-  // Permission check via EXISTS subquery rather than LEFT JOIN. The previous
-  // join approach needed `SELECT DISTINCT` to dedupe items joined to multiple
-  // ACL rows, but `DISTINCT` combined with `ORDER BY CASE WHEN i.title ILIKE
-  // pattern THEN 0 ELSE 1 END` is illegal in Postgres (the CASE expression
-  // isn't in the distinct projection). The EXISTS form has neither problem
-  // and is what notebooks.searchAcross uses.
   const rows = await sql<DbItemAcross[]>`
     SELECT
       i.id, i.space_id, i.column_id, i.title, i.description, i.location, i.url, i.starts_at, i.ends_at,
@@ -1912,15 +1919,8 @@ export const searchAcross = async (params: {
       (SELECT column_entry.name FROM spaces.columns column_entry WHERE column_entry.id = i.column_id) AS column_name
     FROM spaces.items i
     JOIN spaces.spaces s ON s.id = i.space_id
-    WHERE EXISTS (
-      SELECT 1
-      FROM spaces.space_access sa
-      JOIN auth.access a ON a.id = sa.access_id
-      WHERE sa.space_id = s.id
-        AND ${permissionCondition}
-        AND ${principalMatch}
-        AND ${bindingMatch}
-    )
+    WHERE s.id IN ${reachableSpaceIdsOnce(params.subject, permissionCondition)}
+      AND ${bindingMatch}
       AND ${kindCondition}
       AND ${params.shortIds ? sql`i.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`}
       AND ${statusCondition}
@@ -4092,7 +4092,6 @@ export const countCalendarOverdue = async (
 ): Promise<{ total: number; firstTitle: string | null } | null> => {
   if (params.type === "event") return null;
   if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return { total: 0, firstTitle: null };
-  const principalMatch = buildSpacePrincipalCondition(params.subject);
   const bindingMatch =
     params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const spaceMatch = params.spaceId ? sql`i.space_id = ${params.spaceId}::uuid` : sql`true`;
@@ -4100,10 +4099,8 @@ export const countCalendarOverdue = async (
     SELECT i.title, count(*) OVER ()::int AS total
     FROM spaces.items i
     JOIN spaces.spaces s ON s.id = i.space_id
-    WHERE EXISTS (
-        SELECT 1 FROM spaces.space_access sa JOIN auth.access a ON a.id = sa.access_id
-        WHERE sa.space_id = s.id AND a.permission <> 'none' AND ${principalMatch} AND ${bindingMatch}
-      )
+    WHERE s.id IN ${reachableSpaceIdsOnce(params.subject)}
+      AND ${bindingMatch}
       AND ${spaceMatch}
       AND i.completed_at IS NULL
       AND ${calendarTypeMatch("task")}
@@ -4128,7 +4125,6 @@ export const listCalendarSourcePage = async (
   },
 ): Promise<{ items: CalendarItem[]; nextRootId?: string }> => {
   if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return { items: [] };
-  const principalMatch = buildSpacePrincipalCondition(params.subject);
   const bindingMatch =
     params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const spaceMatch = params.spaceId ? sql`s.id = ${params.spaceId}::uuid` : sql`true`;
@@ -4137,10 +4133,7 @@ export const listCalendarSourcePage = async (
   const roots = await sql<{ root_id: string }[]>`
     SELECT DISTINCT COALESCE(i.recurring_event_id, i.id) AS root_id
     FROM spaces.items i JOIN spaces.spaces s ON s.id = i.space_id
-    WHERE EXISTS (
-      SELECT 1 FROM spaces.space_access sa JOIN auth.access a ON a.id = sa.access_id
-      WHERE sa.space_id = s.id AND a.permission <> 'none' AND ${principalMatch} AND ${bindingMatch}
-    ) AND ${spaceMatch} AND ${afterMatch} AND ${assignmentMatch}
+    WHERE s.id IN ${reachableSpaceIdsOnce(params.subject)} AND ${bindingMatch} AND ${spaceMatch} AND ${afterMatch} AND ${assignmentMatch}
       AND i.completed_at IS NULL AND i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL
       AND ((i.recurrence_rrule IS NOT NULL AND i.recurring_event_id IS NULL)
         OR (i.starts_at < ${params.to}::timestamptz AND i.ends_at > ${params.from}::timestamptz))
