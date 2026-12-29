@@ -1,6 +1,7 @@
 import { copyToClipboard } from "@k2b/stdlib/browser";
-import { Button, Facts, Field, Notice, Select } from "@k2b/ui/v2";
+import { Canvas, Field, Notice, Select } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { KeyField } from "./KeyField.port";
 import { KEY_VALIDITIES, type KeyValidity } from "./key-time";
 import type { ServiceAccountWords } from "./messages";
 
@@ -41,6 +42,7 @@ export function KeyValidityField(props: {
 /** The key itself, for the only time. `onCopied` also hears a person who selects the key and copies it. */
 export function KeyOnce(props: { t: ServiceAccountWords; token: string; hint: string; copied: boolean; onCopied: () => void }) {
   const [failed, setFailed] = createSignal(false);
+  let value: HTMLElement | undefined;
   const copy = async () => {
     try {
       await copyToClipboard(props.token);
@@ -48,6 +50,8 @@ export function KeyOnce(props: { t: ServiceAccountWords; token: string; hint: st
       props.onCopied();
     } catch {
       setFailed(true);
+      // The keyboard cannot reach text that is no control, so the key is ready for the person's own copy.
+      if (value) document.getSelection()?.selectAllChildren(value);
     }
   };
   onMount(() => {
@@ -57,23 +61,21 @@ export function KeyOnce(props: { t: ServiceAccountWords; token: string; hint: st
     document.addEventListener("copy", heard);
     onCleanup(() => document.removeEventListener("copy", heard));
   });
-  // Made once: new facts would draw the button again, and it would lose the focus with the press that copies.
-  const facts = [
-    {
-      label: props.t.apiKey,
-      value: props.token,
-      mono: true,
-      hint: props.hint,
-      end: (
-        <Button variant="primary" icon={props.copied ? "check" : "copy"} onClick={() => void copy()}>
-          {props.copied ? props.t.copied : props.t.copy}
-        </Button>
-      ),
-    },
-  ];
   return (
     <>
-      <Facts items={facts} />
+      <Canvas label={props.t.apiKey}>
+        <KeyField
+          label={props.t.apiKey}
+          token={props.token}
+          hint={props.hint}
+          copy={props.copied ? props.t.copied : props.t.copy}
+          copied={props.copied}
+          onCopy={() => void copy()}
+          value={(element) => {
+            value = element;
+          }}
+        />
+      </Canvas>
       <Show when={failed()}>
         <Notice tone="bad">{props.t.copyFailed}</Notice>
       </Show>

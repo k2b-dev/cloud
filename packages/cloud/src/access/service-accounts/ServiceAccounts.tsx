@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { Chip, Empty, Failed, Illustration, Loading, Notice, Row, Section, useLocale, VirtualList } from "@k2b/ui/v2";
+import { Chip, Empty, Failed, Icon, Illustration, Loading, Notice, Row, Section, useLocale, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js";
 import { insideMobileApp } from "../../browser/app-session";
 import type { CloudResourceRef } from "../../contracts/capabilities";
@@ -82,8 +82,6 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
           <Match when={empty()}>
             <Empty
               illustration={<Illustration name="welcome" />}
-              title={t().emptyTitle}
-              titleLevel={3}
               text={t().empty}
               action={inApp ? undefined : { label: t().add, icon: "plus", onClick: add }}
             />
@@ -105,7 +103,12 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
                 <Row
                   avatar={{ name: account().name, image: accountImage(account()) }}
                   lines={[account().name, accountLine(account(), context())]}
-                  end={<Show when={accountMark(account(), context())}>{(mark) => <Chip status={mark().status}>{mark().label}</Chip>}</Show>}
+                  end={
+                    <>
+                      <Show when={accountMark(account(), context())}>{(mark) => <Chip status={mark().status}>{mark().label}</Chip>}</Show>
+                      <Icon name="chevron-right" tone="subtle" />
+                    </>
+                  }
                   onOpen={() => setOpened({ account: account() })}
                 />
               )}

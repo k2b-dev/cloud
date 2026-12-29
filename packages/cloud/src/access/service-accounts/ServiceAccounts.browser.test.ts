@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
@@ -67,6 +67,8 @@ let browser: Browser;
 let css: string;
 let harness: string;
 let icons: { css: string; font: string };
+/** The fonts that Cloud ships, so the pictures and the lines of a key have the widths that people see. */
+const fontsPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 beforeAll(async () => {
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
@@ -117,6 +119,9 @@ const usual = (): Account[] => [
   account(7, "Restock reminder", { key: null, managedBy: { appId: "shelves", for: { type: "shelves.reminder", id: "r1" } } }),
 ];
 
+/** As long as a real key. */
+const tokenOf = (id: number) => `cld_${"a1b2c3d4".repeat(3)}_${"0O1lI8B5".repeat(7)}${String(id).padStart(8, "0")}`;
+
 type Refusal = { status: number; code?: string; html?: true };
 /** The routes that Cloud adds to an application, as far as the section can tell. */
 class Server {
@@ -150,7 +155,7 @@ class Server {
     return route.fulfill({ status, json });
   }
   private newKey(expiresAt: string | null) {
-    return { ...key(100 + ++this.keys, expiresAt), token: `cld_${"a1b2c3d4".repeat(6)}_${this.keys}` };
+    return { ...key(100 + ++this.keys, expiresAt), token: tokenOf(this.keys) };
   }
   private handle(method: string, url: URL, body: Record<string, unknown> = {}): [number, unknown] {
     if (url.pathname === this.offerPath) return [200, { path: this.path, levels: this.levels }];
@@ -247,11 +252,13 @@ const withPage = async (
           contentType: "text/html; charset=utf-8",
           body:
             `<!doctype html><html lang="${locale}" class="${dark ? "dark" : "light"}"><head><meta charset="utf-8"><title>Shelf</title>` +
-            `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler-icons.css">` +
+            `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/tabler-icons.css">` +
             `<style>${css}</style><style>html,body{margin:0;height:100%}body>.k2-ui{position:fixed;inset:0;display:flex}</style></head>` +
             `<body class="k2b-ui"><script src="/harness.js"></script></body></html>`,
         });
       if (pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
+      if (pathname === "/fonts.css") return route.fulfill({ path: fontsPath });
+      if (pathname.startsWith("/fonts/")) return route.fulfill({ path: join(dirname(fontsPath), "fonts", basename(pathname)) });
       if (pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
       if (pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
       if (pathname.startsWith("/api/accounts/users/"))
@@ -281,6 +288,7 @@ const row = (tab: Page, name: string) => section(tab).getByRole("button", { name
 const dialog = (tab: Page, name: string | RegExp) => tab.getByRole("dialog", { name });
 const question = (tab: Page) => tab.getByRole("alertdialog");
 const copied = (tab: Page) => tab.evaluate(() => Reflect.get(window, "copied") as string[]);
+const selected = (tab: Page) => tab.evaluate(() => document.getSelection()?.toString());
 /** No fault of the design system, nothing wider than the page, and no violation of WCAG 2.2 AA. */
 const clean = async (tab: Page) => {
   await settled(tab);
@@ -309,6 +317,47 @@ const looks: (Options & { name: string })[] = [
 ];
 
 describe("the section", () => {
+  test("a finger opens an account anywhere on its row, also on the arrow at the end", async () => {
+    await withPage(new Server(usual()), { view: phone }, async (tab) => {
+      await row(tab, "Website form").waitFor();
+      const box = await section(tab).locator(".k2-row").filter({ hasText: "Website form" }).boundingBox();
+      if (!box) throw new Error("The row is not on the page");
+      await tab.touchscreen.tap(box.x + box.width - 24, box.y + box.height / 2);
+      await dialog(tab, "Service account").waitFor();
+    });
+  });
+
+  test.each([desktop, phone])("$name: a new key shows every character inside its field", async (view) => {
+    await withPage(new Server(usual()), { view }, async (tab) => {
+      await section(tab).getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const field = dialog(tab, "Harbour scale is ready").getByRole("group", { name: "API key" });
+      const value = field.locator("code");
+      await value.waitFor();
+      await settled(tab);
+      const look = () =>
+        value.evaluate((element) => {
+          const own = element.getBoundingClientRect();
+          const frame = element.parentElement?.getBoundingClientRect();
+          return {
+            inside: !!frame && own.top >= frame.top && own.bottom <= frame.bottom && element.scrollWidth <= element.clientWidth,
+            height: own.height,
+            // WebKit writes the name without quotes.
+            font: getComputedStyle(element).fontFamily.split(",")[0]?.replaceAll('"', ""),
+            loaded: document.fonts.check('400 13px "Geist Mono"'),
+          };
+        });
+      const before = await look();
+      expect(before).toMatchObject({ inside: true, font: "Geist Mono", loaded: true });
+      expect(await value.innerText()).toBe(tokenOf(1));
+      await field.getByRole("button", { name: "Copy" }).click();
+      await field.getByRole("button", { name: "Copied" }).waitFor();
+      expect(await look()).toEqual(before);
+    });
+  });
+
   test.each(looks)("$name: the list, a new account and an opened one are clean", async (look) => {
     const german = look.locale === "de";
     const add = german ? "Neues Dienstkonto" : "New service account";
@@ -378,7 +427,7 @@ describe("the section", () => {
       expect(await tab.getByRole("button", { name: "New service account" }).count()).toBe(0);
       await picture(tab, `loading-${view.name}`);
       release();
-      await tab.getByText("Let programs work for you").waitFor();
+      await tab.getByText("A service account is an account for a program", { exact: false }).waitFor();
       await clean(tab);
       await picture(tab, `empty-${view.name}`);
       await tab.getByRole("button", { name: "New service account" }).click();
@@ -513,7 +562,7 @@ describe("a new account", () => {
       });
       await ready.getByRole("button", { name: "Copy" }).click();
       await ready.getByRole("button", { name: "Copied" }).waitFor();
-      expect(await copied(tab)).toEqual([`cld_${"a1b2c3d4".repeat(6)}_1`]);
+      expect(await copied(tab)).toEqual([tokenOf(1)]);
       await ready.getByRole("button", { name: "Done" }).click();
       await ready.waitFor({ state: "detached" });
       await row(tab, "Harbour scale").waitFor();
@@ -565,10 +614,13 @@ describe("a new account", () => {
       await create.getByRole("button", { name: "Create", exact: true }).click();
       const ready = dialog(tab, "Scale 2 is ready");
       await ready.getByRole("button", { name: "Copy" }).click();
-      await ready.getByText("The key could not be copied. Select it and copy it yourself.").waitFor();
+      await ready.getByText("The key could not be copied. It is selected now: copy it yourself.").waitFor();
+      expect(await selected(tab)).toBe(tokenOf(1));
       await ready.getByRole("button", { name: "Done" }).click();
       await question(tab).getByRole("button", { name: "Back to the key" }).click();
+      await tab.evaluate(() => document.getSelection()?.removeAllRanges());
       await ready.getByText("a1b2c3d4", { exact: false }).click();
+      expect(await selected(tab)).toBe(tokenOf(1));
       await tab.evaluate(() => document.dispatchEvent(new Event("copy")));
       await ready.getByRole("button", { name: "Copied" }).waitFor();
       await ready.getByRole("button", { name: "Done" }).click();

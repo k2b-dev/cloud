@@ -10,6 +10,7 @@ import {
   DangerZone,
   Dialog,
   Field,
+  Group,
   Notice,
   Picture,
   Row,
@@ -451,18 +452,20 @@ export function ServiceAccountDialog(props: {
   );
   const newKeyChoice = () => (
     <>
-      <Field.Row>
-        <Field>
-          <Check
-            label={props.t.createKey}
-            description={props.t.createKeyMeta}
-            checked={withKey()}
-            disabled={busy()}
-            onChange={setWithKey}
-          />
-        </Field>
-        <KeyValidityField t={props.t} value={validity()} disabled={!withKey() || busy()} onChange={setValidity} />
-      </Field.Row>
+      <Group icon="key" title={props.t.apiKey}>
+        <Field.Row>
+          <Field>
+            <Check
+              label={props.t.createKey}
+              description={props.t.createKeyMeta}
+              checked={withKey()}
+              disabled={busy()}
+              onChange={setWithKey}
+            />
+          </Field>
+          <KeyValidityField t={props.t} value={validity()} disabled={!withKey() || busy()} onChange={setValidity} />
+        </Field.Row>
+      </Group>
       <Band tone="note" label={props.t.inHistory}>
         <Text type="meta" muted>
           {props.t.inHistory}

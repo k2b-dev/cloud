@@ -12,9 +12,8 @@ export const serviceAccountMessages = i18n.define({
       refreshFailed: "The list may be out of date",
       refreshFailedText: "The latest changes could not be loaded.",
       retry: "Try again",
-      emptyTitle: "Let programs work for you",
       empty:
-        "A service account is an account for a program, such as a form or a backup. You decide what it may do, and later you see what it did.",
+        "A service account is an account for a program, such as a form or a backup: you decide what it may do and later see what it did.",
       inApp: "Create and delete service accounts and API keys in Cloud on the web.",
 
       canRead: "Can view",
@@ -80,7 +79,7 @@ export const serviceAccountMessages = i18n.define({
       startsNowMeta: "It works only here.",
       copy: "Copy",
       copied: "Copied",
-      copyFailed: "The key could not be copied. Select it and copy it yourself.",
+      copyFailed: "The key could not be copied. It is selected now: copy it yourself.",
       done: "Done",
       loseTitle: "Close without the API key?",
       loseText: "You have not copied the key yet, and it cannot be shown again. You can replace it with a new one later.",
@@ -134,9 +133,8 @@ export const serviceAccountMessages = i18n.define({
       refreshFailed: "Die Liste ist vielleicht nicht aktuell",
       refreshFailedText: "Die letzten Änderungen konnten nicht geladen werden.",
       retry: "Erneut versuchen",
-      emptyTitle: "Lass Programme für dich arbeiten",
       empty:
-        "Ein Dienstkonto ist ein eigenes Konto für ein Programm, etwa ein Formular oder ein Backup. Du entscheidest, was es darf, und siehst später, was es getan hat.",
+        "Ein Dienstkonto ist ein eigenes Konto für ein Programm, etwa ein Formular oder ein Backup: Du entscheidest, was es darf, und siehst später, was es getan hat.",
       inApp: "Dienstkonten und API-Schlüssel erstellst und löschst du in Cloud im Browser.",
 
       canRead: "Darf ansehen",
@@ -202,7 +200,7 @@ export const serviceAccountMessages = i18n.define({
       startsNowMeta: "Es arbeitet nur hier.",
       copy: "Kopieren",
       copied: "Kopiert",
-      copyFailed: "Der Schlüssel konnte nicht kopiert werden. Markiere ihn und kopiere ihn selbst.",
+      copyFailed: "Der Schlüssel konnte nicht kopiert werden. Er ist jetzt markiert: Kopiere ihn selbst.",
       done: "Fertig",
       loseTitle: "Ohne den API-Schlüssel schließen?",
       loseText:
