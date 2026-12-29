@@ -1186,9 +1186,9 @@ const getFolderStatus = async (config: ProviderConnectionInput, folderPath: stri
 type FolderStatusClient = Pick<ImapFlow, "capabilities" | "enabled" | "list" | "status" | "usable">;
 
 const FOLDER_STATUS_QUERY = { messages: true, uidNext: true, uidValidity: true, highestModseq: true } as const;
-// Without a common command, the answers so far are passed on this often, so a folder at the front of
-// a long list does not wait for the ones behind it.
-const FOLDER_STATUS_PORTION_MS = 1_000;
+// Without a common command, the answers so far are passed on this often: at once from a slow server, so
+// a changed folder does not wait for the ones behind it, and several together from a fast one.
+const FOLDER_STATUS_PORTION_MS = 200;
 
 /** `getFolderStatuses` over a connected client; see there. */
 export const readFolderStatuses = async (
