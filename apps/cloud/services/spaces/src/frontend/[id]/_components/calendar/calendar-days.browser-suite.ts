@@ -1825,10 +1825,11 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     const days = server.events().map((event) => dates.formatDateKey(new Date(event.startsAt), dateConfig));
     return days.filter((day, index) => days.indexOf(day) !== index);
   };
-  type Others = { name: string; first?: boolean; act: (server: SeriesServer) => void };
+  type Others = { group: string; name: string; first?: boolean; act: (server: SeriesServer) => void };
   const others: Others[] = [
-    { name: "only moves the series", act: (server) => server.moveSeries(5 * HOUR) },
+    { group: calendarDaysGroups.seriesMoved, name: "only moves the series", act: (server) => server.moveSeries(5 * HOUR) },
     {
+      group: calendarDaysGroups.seriesSetAgain,
       name: "removes the repetition and sets it again, and the first date was on another day",
       first: true,
       act: (server) => {
@@ -1837,6 +1838,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       },
     },
     {
+      group: calendarDaysGroups.seriesSame,
       name: "removes the repetition and sets it again from the same start",
       act: (server) => {
         server.removeRepetition();
@@ -1854,7 +1856,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
   };
 
   for (const other of others)
-    test(`[${calendarDaysGroups.twoPeople}] while the question is open somebody ${other.name}: the entry lands where it was dropped, or goes back and one sentence says why`, async () => {
+    test(`[${other.group}] while the question is open somebody ${other.name}: the entry lands where it was dropped, or goes back and one sentence says why`, async () => {
       for (const change of ["move", "resize"] as const)
         for (const scope of ["occurrence", "future", "series"] as const) {
           const { items, server } = jourFixe(other.first);
@@ -1891,7 +1893,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         }
     }, 90_000);
 
-  test(`[${calendarDaysGroups.twoPeopleChanged}] what the page reads while a person holds an entry is not what they saw when they took it`, async () => {
+  test(`[${calendarDaysGroups.seriesHeld}] what the page reads while a person holds an entry is not what they saw when they took it`, async () => {
     for (const change of ["move", "resize"] as const)
       for (const other of [others[0]!, others[1]!]) {
         const { items, server } = jourFixe(other.first);
@@ -1911,7 +1913,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       }
   }, 90_000);
 
-  test(`[${calendarDaysGroups.twoPeopleChanged}] a date that somebody changes on its own while the question is open does not go along unseen`, async () => {
+  test(`[${calendarDaysGroups.seriesHeld}] a date that somebody changes on its own while the question is open does not go along unseen`, async () => {
     for (const change of ["move", "resize"] as const)
       for (const scope of ["future", "series"] as const) {
         const { items, server } = jourFixe();
@@ -1932,8 +1934,13 @@ describe(`Spaces day and week views in ${browserName}`, () => {
 
   /** Every 60 days, so that a week shows one event of the series at most; here it is one that was changed on its own. */
   const rare = { ...weekly, everyDays: 60, count: 3 };
-  for (const first of [true, false])
-    test(`[${calendarDaysGroups.twoPeopleChanged}] with only a changed ${first ? "first " : ""}event in view the series is read at the drop, and the event has to belong to it still`, async () => {
+  for (const [group, first, change] of [
+    [calendarDaysGroups.firstEventMoved, true, "move"],
+    [calendarDaysGroups.firstEventLonger, true, "resize"],
+    [calendarDaysGroups.changedEventMoved, false, "move"],
+    [calendarDaysGroups.changedEventLonger, false, "resize"],
+  ] as const)
+    test(`[${group}] with only a changed ${first ? "first " : ""}event in view the series is read at the drop, and the event has to belong to it still`, async () => {
       const acts: Record<string, { act: (server: SeriesServer) => void; saved?: true }> = {
         nothing: { act: () => {}, saved: true },
         moved: others[0]!,
@@ -1941,34 +1948,33 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         removed: { act: (server) => server.removeRepetition() },
       };
       for (const [name, { act, saved }] of Object.entries(acts))
-        for (const change of ["move", "resize"] as const)
-          for (const scope of saved || name === "set again" ? (["future", "series"] as const) : (["series"] as const)) {
-            const items: CalendarItem[] = [];
-            const start = first ? at("10-07", "09:00") : at("08-08", "09:00");
-            const server = seriesServer(items, { ...rare, startsAt: start, endsAt: iso(start, HOUR) }, base);
-            const date = first ? start : iso(start, 60 * 24 * HOUR);
-            server.change("JourFx", date, "Auftakt", at("10-08", "14:00"), at("10-08", "15:00"));
-            const page = await open(desktop, { items, series: server, href: hrefOf("2026-10-05", "week") });
-            try {
-              const id = items.find((item) => item.title === "Auftakt")!.id;
-              await takeEntry(page, id, change);
-              await page.getByRole("button", { name: answers[scope] }).waitFor();
-              act(server);
-              const before = server.events();
-              await withRefreshedCalendar(page, () => answer(page, scope));
-              const now = { name, change, scope, notice: await notSaved(page).count() };
-              expect(now).toEqual({ name, change, scope, notice: saved ? 0 : 1 });
-              if (!saved) expect(server.events()).toEqual(before);
-              else if (change === "move" && scope === "series")
-                expect(server.events()).toContainEqual({ title: "Auftakt", startsAt: at("10-07", "14:00"), endsAt: at("10-07", "15:00") });
-              if (saved) expect(doubled(server)).toEqual([]);
-            } finally {
-              await page.context().close();
-            }
+        for (const scope of saved || name === "set again" ? (["future", "series"] as const) : (["series"] as const)) {
+          const items: CalendarItem[] = [];
+          const start = first ? at("10-07", "09:00") : at("08-08", "09:00");
+          const server = seriesServer(items, { ...rare, startsAt: start, endsAt: iso(start, HOUR) }, base);
+          const date = first ? start : iso(start, 60 * 24 * HOUR);
+          server.change("JourFx", date, "Auftakt", at("10-08", "14:00"), at("10-08", "15:00"));
+          const page = await open(desktop, { items, series: server, href: hrefOf("2026-10-05", "week") });
+          try {
+            const id = items.find((item) => item.title === "Auftakt")!.id;
+            await takeEntry(page, id, change);
+            await page.getByRole("button", { name: answers[scope] }).waitFor();
+            act(server);
+            const before = server.events();
+            await withRefreshedCalendar(page, () => answer(page, scope));
+            const now = { name, change, scope, notice: await notSaved(page).count() };
+            expect(now).toEqual({ name, change, scope, notice: saved ? 0 : 1 });
+            if (!saved) expect(server.events()).toEqual(before);
+            else if (change === "move" && scope === "series")
+              expect(server.events()).toContainEqual({ title: "Auftakt", startsAt: at("10-07", "14:00"), endsAt: at("10-07", "15:00") });
+            if (saved) expect(doubled(server)).toEqual([]);
+          } finally {
+            await page.context().close();
           }
+        }
     }, 90_000);
 
-  test(`[${calendarDaysGroups.twoPeopleChanged}] nobody is refused because of their own change, also before the calendar has read it`, async () => {
+  test(`[${calendarDaysGroups.seriesHeld}] nobody is refused because of their own change, also before the calendar has read it`, async () => {
     const { items, server } = jourFixe();
     const page = await open(desktop, { items, series: server, href: hrefOf("2026-10-19", "week") });
     const reads = Promise.withResolvers<void>();

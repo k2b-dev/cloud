@@ -566,6 +566,37 @@ suite("the repetition of a series with changed dates, removed by one of two peop
     expect(wrong).toEqual([]);
   }, 120_000);
 
+  // The known limit of #6790: with the same rule and the same start, the server cannot tell the two series apart.
+  test.each(["form", "program"])(
+    "the same repetition from the same start is the series an old %s knows: moving it makes no event and loses none",
+    async (way) => {
+      const { first, second, series, change, openForm, read, calendar } = await twoPeople();
+      const { id } = await series("FREQ=WEEKLY;COUNT=5");
+      await change(id, instant("2027-03-08"), instant("2027-03-09", "14:00"));
+      const old = await openForm(id);
+      old.time.setDay("2027-03-02");
+      const shown = await read(id);
+
+      const other = await openForm(id);
+      other.setRepeat({ choice: "never" });
+      expect((await second("PATCH", `/${id}`, other.changes())).status).toBe(200);
+      const again = await openForm(id);
+      again.setRepeat({ choice: "weekly", ends: "after", count: "5" });
+      expect((await second("PATCH", `/${id}`, again.changes())).status).toBe(200);
+      // Both events of that week are there before the old form saves.
+      const single = "Changed 03-09 14:00";
+      const days = (list: string[]) => list.map((day) => `Stand-up ${day} 09:00`);
+      const before = await calendar();
+      expect(before.toSorted()).toEqual([single, ...days(["03-01", "03-08", "03-15", "03-22", "03-29"])]);
+
+      expect((await first("PATCH", `/${id}`, way === "form" ? old.changes() : dragSeries(shown, 24 * HOUR))).status).toBe(200);
+      const after = await calendar();
+      expect(after).toHaveLength(before.length);
+      expect(after.toSorted()).toEqual([single, ...days(["03-02", "03-09", "03-16", "03-23", "03-30"])]);
+      expect((await read(id)).startsAt).toBe(instant("2027-03-02"));
+    },
+  );
+
   test("a changed first date on another day keeps its day and time, and the day of the other changed event keeps one event", async () => {
     const people = await withChanges();
     const { first, second, id, change, stop, openForm, calendar } = people;
