@@ -260,7 +260,7 @@ for (const step of ["week", "day"] as const) {
 
 test("weeks: a jump right after a zoom stands there at once, and every other jump glides", async () => {
   const seen: string[] = [];
-  for (const step of ["2weeks", "month"] as const) {
+  const lane = async (step: "2weeks" | "month") => {
     for (const jump of ["today", "next", "previous"] as const) {
       for (const zooms of [true, false]) {
         await pages.open({ views: "real", events: shopEvents(), step, date: "2027-04-14" }, WIDE, async (page) => {
@@ -285,6 +285,7 @@ test("weeks: a jump right after a zoom stands there at once, and every other jum
         });
       }
     }
-  }
+  };
+  await Promise.all([lane("2weeks"), lane("month")]);
   expect(seen).toEqual([]);
 }, 60_000);
