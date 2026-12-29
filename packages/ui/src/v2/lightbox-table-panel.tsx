@@ -1,6 +1,6 @@
 import { For, type JSX, Show } from "solid-js";
 import { useLightboxMessages } from "./lightbox-frame-messages";
-import type { Menu } from "./menu";
+import type { ActionMenu } from "./menu";
 import { SegmentedControl } from "./segmented";
 import { tipText } from "./tips";
 
@@ -39,7 +39,7 @@ export function TableSheets(props: {
 /** The separator, the encoding and the view of a CSV file; without `onText` only the first two, in a row above the table. */
 export function TableFormat(props: {
   /** From the frame, which draws its own menus with it. */
-  menu: typeof Menu;
+  menu: typeof ActionMenu;
   format: CsvFormat;
   /** What the file is read with now: the choice, or what `auto` found. */
   found: CsvFormat;
@@ -57,6 +57,7 @@ export function TableFormat(props: {
       <span aria-hidden="true">{name}</span>
       <props.menu
         name={name}
+        title={name}
         disabled={disabled}
         items={[
           {

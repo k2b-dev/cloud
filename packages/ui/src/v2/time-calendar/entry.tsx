@@ -11,6 +11,9 @@ export const hasRing = ({ event, task }: Entry): boolean => (task || event.done 
 export const canCheck = (calendar: Calendar, entry: Entry): boolean =>
   hasRing(entry) && calendar.props.onCheck !== undefined && entry.event.can?.check !== false && !calendar.isMade(entry.id);
 
+/** Lies over whole days. A task keeps its ring instead. */
+const isBar = ({ bar, task }: Entry): boolean => bar && !task;
+
 /** Whether this reader may move an entry or change its length. A task has none. */
 export const canMove = ({ props, isMade }: Calendar, { id, event }: Entry): boolean =>
   props.onMove !== undefined && !event.busy && event.can?.move !== false && !isMade(id);
@@ -38,7 +41,7 @@ export const entryName = (calendar: Calendar, entry: Entry): string => {
     .join(", ");
 };
 
-export type EntryLook = "bar" | "line" | "card" | "flat" | "block" | "due";
+export type EntryLook = "bar" | "line" | "card" | "flat" | "block" | "due" | "row";
 
 export type EntryLinkProps = {
   entry: Entry;
@@ -46,6 +49,8 @@ export type EntryLinkProps = {
   /** Lines of a card's title, and whether its place shows. */
   lines?: number;
   place?: boolean;
+  /** When it is, for a row of a list, which is always as high as its title needs. */
+  when?: string;
   /** A block without room for the usual letters, and the widths a first picture shows it for (`HourSpot`). */
   tiny?: boolean;
   /** A task whose words stand above its line, because the day ends below it. */
@@ -80,6 +85,7 @@ export const EntryLink = (props: EntryLinkProps) => {
       lines: props.lines,
       place: props.place,
       after: props.after,
+      when: props.when,
       first: props.first,
       words: calendar.words(),
     }),
@@ -91,20 +97,24 @@ export const EntryLink = (props: EntryLinkProps) => {
         a.lines === b.lines &&
         a.place === b.place &&
         a.after === b.after &&
+        a.when === b.when &&
         a.first === b.first &&
         a.words === b.words,
     },
   );
   const parts = createMemo(() => {
-    const { entry, look, lines, place, after, first, words } = shown();
+    const { entry, look, lines, place, after, when, first, words } = shown();
     const { event, from, clockEnd, allDay, last } = entry;
     const { busy, icon, repeats } = event;
-    const [card, block] = [look === "card", look === "block"];
+    const [card, block, row, bar] = [look === "card", look === "block", look === "row", isBar(entry)];
+    // A row says its time in front, and a bar in it behind its name. Without a time the place for it stays free.
+    const said = row && (when !== undefined || !bar) ? <span class="k2-tcal-time">{when}</span> : undefined;
     const [dots, flag] = busy ? [] : [event.dots, event.flag];
     const time = card && clockEnd !== undefined ? words.times(from, clockEnd) : words.time(from);
-    const where = (card || block) && place && !busy ? event.lines?.[0] : undefined;
-    const mark = hasRing(entry) ? <i class="k2-tcal-ring" /> : look === "line" ? <i class="k2-tcal-dot" /> : undefined;
-    const before = !allDay && (look === "line" || look === "flat") ? <span class="k2-tcal-time">{time}</span> : undefined;
+    const where = (card || block || row) && place && !busy ? event.lines?.[0] : undefined;
+    const isDotted = look === "line" || (row && !bar);
+    const mark = hasRing(entry) ? <i class="k2-tcal-ring" /> : isDotted ? <i class="k2-tcal-dot" /> : undefined;
+    const before = !allDay && (look === "line" || look === "flat") ? <span class="k2-tcal-time">{time}</span> : bar ? undefined : said;
     const sign = busy ? <Icon name="lock" /> : icon ? <Icon name={icon} /> : undefined;
     const titleLines = card || block ? lines : undefined;
     const text = entry.title || words.messages.untitled;
@@ -124,15 +134,22 @@ export const EntryLink = (props: EntryLinkProps) => {
         </Show>
       </span>
     );
-    const below = card ? <span class="k2-tcal-time">{time}</span> : block ? <BlockTime entry={entry} flat={!lines} /> : undefined;
+    const below = card ? (
+      <span class="k2-tcal-time">{time}</span>
+    ) : block ? (
+      <BlockTime entry={entry} flat={!lines} />
+    ) : bar ? (
+      said
+    ) : undefined;
     const spot = where ? <span class="k2-tcal-place">{where}</span> : undefined;
     const until =
       look === "bar" && after ? <span class="k2-tcal-until">{words.messages.until({ day: words.shortDate(last) })}</span> : undefined;
-    return [mark, before, sign, name, signs, below, spot, until];
+    return [mark, before, sign, name, row && spot, signs, below, !row && spot, until];
   });
   const name = createMemo(() => entryName(calendar, props.entry));
   const href = () => (props.entry.event.busy ? undefined : props.entry.event.href);
-  const movable = createMemo(() => canMove(calendar, props.entry));
+  // Nothing can be put down in the list and in the year, so nothing there says that it can be picked up.
+  const movable = createMemo(() => !["list", "year"].includes(calendar.view()) && canMove(calendar, props.entry));
   // The list of a day has rows of one length, so nothing is pulled there.
   const grips = createMemo(
     () => props.style !== undefined && (props.look === "bar" || props.look === "block") && canResize(calendar, props.entry),
@@ -145,6 +162,7 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-look={props.look}
         data-before={props.before ? "" : undefined}
         data-after={props.after ? "" : undefined}
+        data-bar={props.look === "row" && isBar(props.entry) ? "" : undefined}
         data-flat={block() && !props.lines ? "" : undefined}
         data-tiny={props.tiny ? "" : undefined}
         data-above={props.above ? "" : undefined}

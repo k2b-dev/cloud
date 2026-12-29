@@ -86,11 +86,18 @@ export function createNewChat(props: NewChatProps & { close: (chatId?: string) =
     props.close();
   };
   const [error, setError] = createSignal("");
+  /** What the last request failed with, for a dialog that says it at the field it is about. */
+  const [failure, setFailure] = createSignal<unknown>();
+  /** An edited field takes back what the last request was refused for. */
+  const forgive = () => {
+    setError("");
+    setFailure(undefined);
+  };
 
   const create = async (allowDuplicate: boolean) => {
     if (busy() || contactConflict()) return;
     setBusy(true);
-    setError("");
+    forgive();
     try {
       const result = await props.store.create(
         intent.begin(
@@ -107,6 +114,7 @@ export function createNewChat(props: NewChatProps & { close: (chatId?: string) =
       else setMatches(result.matches);
     } catch (failure) {
       intent.failed(failure);
+      setFailure(failure);
       setError(errorMessage(failure, t().requestFailed));
     } finally {
       setBusy(false);
@@ -116,9 +124,9 @@ export function createNewChat(props: NewChatProps & { close: (chatId?: string) =
   const back = () => {
     if (intent.pending()) return;
     setMatches(null);
-    setError("");
+    forgive();
   };
-  return { t, chosen, setChosen, name, setName, matches, busy, contactConflict, intent, cancel, error, create, back };
+  return { t, chosen, setChosen, name, setName, matches, busy, contactConflict, intent, cancel, error, failure, forgive, create, back };
 }
 
 export function NewChatDialog(

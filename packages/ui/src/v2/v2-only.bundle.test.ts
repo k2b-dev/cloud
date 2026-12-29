@@ -304,8 +304,10 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // more). The reserve stays.
 // A button that names a changing day or number keeps its width (`evenDigits`, a class on its words). Measured 27.12.2026
 // against main 9a83476bd8: 72 607 bytes, with it 72 636 (29 more). The reserve stays.
+// A button as wide as the longest words it can show (`reserve`): measured 28.12.2026 against main 7b249890de: 72,695 B,
+// with it 72,817 B (122 more).
 // A menu that only the phone has (`phoneOnly`) closes when the window becomes wide, as `wideOnly` does the other way.
-// Measured 29.12.2026: 72 795 bytes, 159 more than the measure before. The reserve stays.
+// Measured 29.12.2026 against main 7d43b33dcc: 72 817 bytes, with it 72 917 (100 more).
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -349,7 +351,8 @@ const leanBudget =
   63 +
   874 +
   29 +
-  159;
+  122 +
+  100;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -506,7 +509,9 @@ test("Board brings the board along, and only it", async () => {
 // 23.12.2026: 6,184 B, with it 6,898 B (714 more).
 // Words with a changing day or number keep their width (`evenDigits`, a class on the label): measured 27.12.2026 against
 // main 9a83476bd8: 6,948 B, with it 6,977 B (29 more). The reserve stays.
-const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55 + 714 + 29;
+// A button as wide as the longest words it can show (`reserve`, one attribute that the stylesheet draws): measured
+// 28.12.2026 against main 7b249890de: 6,977 B, with it 7,088 B (111 more).
+const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55 + 714 + 29 + 111;
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound
@@ -537,9 +542,11 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // frame 89,264 B, 4,660 B of it for the panel and the facts, 1,336 B for the names of the file kinds, and the rest for
 // the sheet from below, the words, and the state of the panel. Measured 28.12.2026 with two fingers that zoom the file
 // (#6893): frame 93,918 B, 2,054 B of it for the gestures and the rest for the ground around a file and what one finger
-// does with a file on it.
+// does with a file on it. Measured 28.12.2026 with floating bars, arrows and the menu of a phone (#6893): frame
+// 103,049 B, 619 B of it for the arrows, 787 B for the page sign, 4,160 B for the commands and 3,619 B for the tools,
+// which both stood in the frame before, and the rest for the place of the bars, the view in "…" and the keys in the tips.
 const lightboxShellBudget = Math.ceil(16_817 * 1.1);
-const lightboxFrameBudget = Math.ceil(93_918 * 1.05);
+const lightboxFrameBudget = Math.ceil(103_049 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
   "content/FileTypeIcon.tsx",
