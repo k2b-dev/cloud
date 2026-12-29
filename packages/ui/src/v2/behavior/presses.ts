@@ -25,6 +25,7 @@ const NEAR_PX = 24;
 
 /** The lists that lie on the page. */
 const POPUPS = ".k2-menu, .k2-picker";
+const CONTROLS = "a[href], button, input, textarea, select";
 
 type Taken = {
   /** The list of the row; a chip has none. */
@@ -67,15 +68,16 @@ const meansTaken = ({ clientX: x, clientY: y }: MouseEvent) => {
     // the row itself, where a list moved with it
     if (row && closest(target, '[role="option"]') === row) return true;
     const open = !list || list.isConnected;
-    if (open && inside(box, x, y)) return true;
-    // Below a list that closed only the same spot counts: a person may go on at once with what stands there.
-    if ((finger || !open) && Math.hypot(x - taken.x, y - taken.y) < NEAR_PX) return true;
+    // A button that came to the place of a wide row is no other row: a person may press it at once.
+    const control = !!list && !paneOf(list).contains(target) && !!closest(target, CONTROLS);
+    if (open && !control && inside(box, x, y)) return true;
+    // There, and below a list that closed, only the same spot belongs to the row.
+    if ((finger || !open || control) && Math.hypot(x - taken.x, y - taken.y) < NEAR_PX) return true;
   }
   if (!left || !recent(left.since) || !left.pane.isConnected || !inside(left.box, x, y)) return false;
   // Only a list that lies on the page closes with a press beside it. A control that it covered counts as soon as a person
   // can have seen it.
-  if (!left.pane.contains(target))
-    return left.pane.matches(POPUPS) && (!closest(target, "a[href], button, input, textarea, select") || recent(left.since, SEEN_MS));
+  if (!left.pane.contains(target)) return left.pane.matches(POPUPS) && (!closest(target, CONTROLS) || recent(left.since, SEEN_MS));
   const row = closest(target, '[role="option"]');
   const before = left.rows.find(({ box }) => inside(box, x, y));
   if (!row || !before || before.text === row.textContent || !recent(left.since, SEEN_MS)) return false;
