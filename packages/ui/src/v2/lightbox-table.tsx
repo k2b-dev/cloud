@@ -4,7 +4,8 @@ import { batch, createEffect, createMemo, createSignal, For, type JSX, on, onCle
 import { useLocale } from "../intl/locale";
 import { useLightboxMessages } from "./lightbox-frame-messages";
 import { auto, type CsvFormat, encodings, separators, TableFormat, TableSheets } from "./lightbox-table-panel";
-import type { Menu } from "./menu";
+import type { ActionMenu, MenuEntry } from "./menu";
+import { tipText } from "./tips";
 import { VirtualTableBody } from "./virtual-table-body";
 
 type Sheet = { sheet: string; data: readonly (readonly unknown[])[] };
@@ -46,8 +47,13 @@ const columnsOf = (data: Sheet["data"]) => data.reduce<number>((most, row) => Ma
 
 /** The rows and columns of a CSV file, or the sheets of a workbook. */
 export type TableMeasure = { rows: number; columns: number } | { sheets: number };
-/** `onChosen` runs once a person has chosen a sheet. */
-export type TableSettings = (props: { onChosen?: () => void }) => JSX.Element;
+/** What the viewer offers for a table outside of it; `onChosen` runs once a person has chosen a sheet. */
+export type TableControls = {
+  /** The sheets of a workbook or the settings of a CSV file, for the panel. */
+  Settings: (props: { onChosen?: () => void }) => JSX.Element;
+  /** The open sheet of a workbook, and the choice of all of them; a workbook with one sheet has none. */
+  sheets?: () => { name: string; entries: MenuEntry[] };
+};
 
 /** The width each column needs: of its longest values and its heading row, measured with the page's own type. */
 function measureColumns(data: Sheet["data"], count: number, display: (value: unknown, column: number) => string) {
@@ -84,7 +90,7 @@ function measureColumns(data: Sheet["data"], count: number, display: (value: unk
 }
 
 export default function TablePreview(props: {
-  menu: typeof Menu;
+  menu: typeof ActionMenu;
   /** The small viewer has no panel for the settings. */
   compact?: boolean;
   workbook: boolean;
@@ -95,8 +101,7 @@ export default function TablePreview(props: {
   onError: () => void;
   /** The size of the table, also after another separator or a newer state changed it. */
   onMeasure: (measure: TableMeasure) => void;
-  /** The sheets of a workbook or the settings of a CSV file, for the panel of the Lightbox. */
-  onSettings: (settings: TableSettings | undefined) => void;
+  onSettings: (controls: TableControls | undefined) => void;
 }) {
   const t = useLightboxMessages(),
     locale = useLocale();
@@ -238,7 +243,7 @@ export default function TablePreview(props: {
   });
   /** Once the found format did not fit, the small viewer keeps both settings for this file: nothing jumps after a choice. */
   const offered = createMemo<boolean>((before) => before || Boolean(props.compact && csv()?.warning), false);
-  const Settings: TableSettings = (own) => (
+  const Settings: TableControls["Settings"] = (own) => (
     <Show
       when={csv()}
       fallback={
@@ -265,7 +270,25 @@ export default function TablePreview(props: {
       )}
     </Show>
   );
-  onMount(() => props.onSettings(Settings));
+  const sheetList = () => ({
+    name: sheets()[active()]?.sheet ?? "",
+    entries:
+      sheets().length > 1
+        ? [
+            {
+              title: "",
+              choice: String(active()),
+              onChoose: (value: string) => open(Number(value)),
+              items: sheets().map(({ sheet, data }, index) => ({
+                label: sheet,
+                value: String(index),
+                meta: t().rows({ count: data.length }),
+              })),
+            },
+          ]
+        : [],
+  });
+  onMount(() => props.onSettings({ Settings, sheets: props.workbook ? sheetList : undefined }));
   onCleanup(() => props.onSettings(undefined));
   const dates = createMemo(() => new Intl.DateTimeFormat(locale(), { timeZone: "UTC" }));
   const number = createMemo(() => new Intl.NumberFormat(locale(), { maximumFractionDigits: 15 }));
@@ -442,10 +465,10 @@ export default function TablePreview(props: {
         }}
       </Show>
       <Show when={sheets().length}>
-        <div class="k2-lightbox-tabs">
+        <div class="k2-lightbox-tabs" data-sheets="">
           <For each={sheets()}>
             {(entry, index) => (
-              <button type="button" aria-pressed={index() === active()} onClick={() => open(index())}>
+              <button type="button" data-k2-tip={tipText(entry.sheet)} aria-pressed={index() === active()} onClick={() => open(index())}>
                 {entry.sheet}
               </button>
             )}

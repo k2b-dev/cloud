@@ -174,8 +174,8 @@ for (const width of [1440, 390])
           await settle(page);
           if (goes) await expectSamePlace(page, place);
           else {
-            // With the caret in it, the heading shows its Markdown.
-            const heading = await readingPlace(page, "## Ganz unten");
+            // A new row counts as writing, and then the heading with the caret shows its Markdown. The other changes do not.
+            const heading = await readingPlace(page, here.includes("+ Row") ? "## Ganz unten" : "Ganz unten");
             expect(heading?.below).toBeGreaterThanOrEqual(0);
             expect(heading?.below).toBeLessThan(1000);
           }

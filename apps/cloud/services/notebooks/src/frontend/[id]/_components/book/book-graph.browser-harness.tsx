@@ -33,15 +33,16 @@ export function BookGraphFixture(props: BookGraphFixtureProps) {
       createComponent(BookPage, {
         ...props.navigator,
         current: undefined,
-        fullWidth: false,
         html: "<h1>Glossary</h1><p>Terms used by our team.</p>",
         noteTitle: "Glossary",
         canWrite: props.navigator.canWrite ?? false,
         locked: props.navigator.locked ?? false,
         historyIncomplete: false,
         cursor: null,
+        head: null,
+        userId: "reader",
         now: "2026-10-16T17:30:00.000Z",
-        timeZone: "Europe/Berlin",
+        dateConfig: { locale: "en", timeZone: "Europe/Berlin" },
       });
 }
 

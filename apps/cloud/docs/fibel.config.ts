@@ -1,34 +1,17 @@
 import { defaultPlugins, defineFibel } from "@k2b/fibel";
-import { assistantPlugin, imprintPlugin, mcpPlugin, providerFromEnv } from "@k2b/fibel/plugins";
+import { imprintPlugin, mcpPlugin, providerFromEnv } from "@k2b/fibel/plugins";
 import { cloudSitePlugin } from "./plugins/cloud-site";
 import { codeBlocksPlugin } from "./plugins/code-blocks";
 import { lessonsPlugin } from "./plugins/lessons";
 import { pageMetadataPlugin } from "./plugins/page-metadata";
 import { apiPages } from "./src/api/pages";
+import { cloudAssistant } from "./src/assistant";
 import { docsPages } from "./src/docs/pages";
 import { siteFooterLinks, siteHeader, siteLocales, siteTheme, siteUrl } from "./src/site-config";
 import { uiPages } from "./src/ui/pages";
 import { uiFolded } from "./src/ui/showcase/collections";
 
-const assistantPlugins = process.env.FIBEL_AI_MODEL?.trim()
-  ? [
-      assistantPlugin({
-        provider: providerFromEnv(),
-        launcherLabel: "Ask Cloud",
-        resume: true,
-        searchScope: "site",
-        systemPrompt: `
-          Cloud is an open-source application platform for building and
-          operating applications on the user's own infrastructure.
-          Answer only questions about Cloud, its APIs, operation, and its
-          shared UI components. Use the documentation tools for detailed,
-          procedural, configuration, API, code, or exact-behavior claims.
-          Prefer concise, practical answers and clearly state when the
-          documentation does not contain the requested information.
-        `,
-      }),
-    ]
-  : [];
+const assistantPlugins = process.env.FIBEL_AI_MODEL?.trim() ? [cloudAssistant(providerFromEnv())] : [];
 
 export default defineFibel({
   title: "Cloud",

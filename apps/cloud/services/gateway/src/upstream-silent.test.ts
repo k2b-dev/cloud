@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { connect } from "node:net";
+import { holdAddress } from "../../../../../scripts/fixtures/held-address";
 import { kernelConnections } from "./kernel-connections";
-import { holdAddress, onOnePort, openSilentAddress } from "./silent-address.test-fixture";
+import { onOnePort, openSilentAddress } from "./silent-address.test-fixture";
 import { fetchUpstream } from "./upstream";
 
 // These tests wait for the kernel's own timers, up to 3.6 s, so a loaded machine needs more than Bun's 5 s.
