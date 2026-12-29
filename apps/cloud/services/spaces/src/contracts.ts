@@ -807,6 +807,11 @@ export const UpdateItemSchema = z
       .nullable()
       .optional()
       .describe("Exact description before editing, including null. A mismatch returns DESCRIPTION_CONFLICT (409)."),
+    expectedRecurrence: RecurrenceUpdateSchema.nullable()
+      .optional()
+      .describe(
+        "Repetition read before editing, null for none. If it is another one by now, RECURRENCE_CONFLICT (409). Excluded dates and the way the rule is written do not count.",
+      ),
     ...AssigneeDeltaShape,
     description: z.string().max(5000).nullable().optional().describe("Item description (markdown)"),
     location: z.string().max(500).nullable().optional().describe("Event location"),

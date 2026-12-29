@@ -154,7 +154,7 @@ import {
   proposeTemplateDates,
   type TemplateItemDraft,
 } from "./presentation/item-templates";
-import { summarizeRecurrence } from "./presentation/recurrence";
+import { sameRecurrence, summarizeRecurrence } from "./presentation/recurrence";
 import { buildSpaceItemHref } from "./routes";
 import type { ItemAcrossKind, SpaceWithPermission } from "./service";
 import { spacesService } from "./service";
@@ -1471,7 +1471,7 @@ const itemUpdateSummary = (before: SpaceItem, after: SpaceItem, input: Record<st
   const fields = [
     ...new Set(
       Object.keys(input)
-        .filter((field) => field !== "itemId" && field !== "expectedTitle")
+        .filter((field) => field !== "itemId" && field !== "expectedTitle" && field !== "expectedRecurrence")
         .map((field) => ITEM_SUMMARY_FIELDS[field] ?? field),
     ),
   ];
@@ -3457,7 +3457,8 @@ export const spacesCapabilities = defineCapabilities({
     "event.update": {
       target: "space",
       title: "Update event",
-      description: "Update selected event fields without converting its item kind.",
+      description:
+        "Update selected event fields without converting its item kind. With recurrence, or a new time of a recurring event, carry expectedRecurrence as item.read returned it; RECURRENCE_CONFLICT requires reading and reviewing again.",
       input: EventUpdateInputSchema,
       data: EventDataSchema,
       destructive: false,
@@ -3471,8 +3472,15 @@ export const spacesCapabilities = defineCapabilities({
         if (!isEvent(resolved.data.item)) return capabilityFail(context, err.badInput("Item is not an event"), "itemNotEvent");
         const [relations, dateConfig] = await Promise.all([
           relationReviewDetails(input, resolved.data.internalSpaceId, context),
-          input.recurrence !== undefined ? capabilityDateConfig(context) : Promise.resolve(undefined),
+          input.recurrence !== undefined || input.expectedRecurrence !== undefined
+            ? capabilityDateConfig(context)
+            : Promise.resolve(undefined),
         ]);
+        if (input.expectedRecurrence !== undefined && !sameRecurrence(input.expectedRecurrence, resolved.data.item.recurrence, dateConfig))
+          return mutationError(
+            { ok: false, status: 409, code: "RECURRENCE_CONFLICT", error: "Repetition changed; reload and review the current repetition" },
+            context,
+          );
         const allDay = input.allDay ?? resolved.data.item.allDay;
         const recurrence =
           input.recurrence === undefined

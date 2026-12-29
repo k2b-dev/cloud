@@ -113,3 +113,38 @@ for (const before of ["edit", "column"] as const)
       await page.close();
     }
   });
+
+// What others write above the text comes in several changes before the editor measures: CodeMirror then forgets the first.
+for (const focused of [false, true])
+  test(`what somebody else writes above moves nothing in view (${focused ? "the caret in the text" : "not focused"}), and takes back no jump`, async () => {
+    const page = await open("?prose");
+    try {
+      const write = (jump: "page" | "caret" | null) =>
+        page.evaluate(
+          ({ focused, jump }) => (window as unknown as { harness: NoteScrollerHarness }).harness.writeAbove("Paragraph 40 ", focused, jump),
+          { focused, jump },
+        );
+      const { row, page: moved } = await write(null);
+      expect(moved).toBeGreaterThan(20);
+      expect(Math.abs(row)).toBeLessThanOrEqual(1);
+      expect((await write("page")).at).toBeWithin(0, 700);
+      expect((await write("caret")).at).toBeWithin(0, 100);
+    } finally {
+      await page.close();
+    }
+  });
+
+test("a jump wins over what somebody else writes in the same moment, and the row it led to stays", async () => {
+  const page = await open("?prose");
+  try {
+    for (const when of ["before", "after", "before the paint"] as const) {
+      const below = await page.evaluate(
+        (when) => (window as unknown as { harness: NoteScrollerHarness }).harness.goWhileOthersWrite("Paragraph 60 ", when),
+        when,
+      );
+      expect(below, when).toBeWithin(18, 23);
+    }
+  } finally {
+    await page.close();
+  }
+});
