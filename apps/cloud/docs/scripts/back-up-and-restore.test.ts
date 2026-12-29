@@ -45,6 +45,30 @@ test("the assistant reads the table and both orders, because it reads the first 
   expect(restore.slice(3)).toContain("\n## ");
 });
 
+test("every link to a section leads to its text, not to another link", async () => {
+  const folders: Record<string, string> = { docs: "docs/en", apps: "apps-content/en" };
+  const links = [...body.matchAll(/\]\(\/en\/(docs|apps)\/([^)#]+)#([^)]+)\)/g)];
+  expect(links.length).toBeGreaterThan(5);
+  for (const [, collection, path, id] of links) {
+    const target = await Bun.file(join(docs, folders[collection!]!, `${path}.md`)).text();
+    const lines = target.split("\n");
+    const slug = (line: string) =>
+      line
+        .replace(/^#+ /, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+    const start = lines.findIndex((line) => /^#+ /.test(line) && slug(line) === id);
+    expect({ path, id, found: start >= 0 }).toEqual({ path, id, found: true });
+    const next = lines.findIndex((line, index) => index > start && /^#+ /.test(line));
+    const text = lines
+      .slice(start + 1, next < 0 ? undefined : next)
+      .join(" ")
+      .trim();
+    expect({ path, id, stub: /^See \[[^\]]*\]\([^)]*\)\.?$/.test(text) }).toEqual({ path, id, stub: false });
+  }
+});
+
 test("the search finds the page first", async () => {
   const app = await createFibelApp({
     root: docs,

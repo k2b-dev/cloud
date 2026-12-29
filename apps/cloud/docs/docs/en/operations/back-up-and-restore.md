@@ -69,7 +69,8 @@ From then on, Cloud fetches and sends mail and runs its schedules. Mail that
 waited when you made the backup can go out a second time.
 
 The project has not yet tested a complete restore in this order. Try it on
-another server before you need it.
+another server before you need it. Keep the connections of that server blocked,
+or it fetches and sends mail beside your real Cloud.
 
 ## Why everything has to be from the same moment
 
@@ -86,7 +87,7 @@ has no backup order that is proven to work while it runs.
 
 Files, Mail, and contact photos keep deleted files in the object storage for a
 while, so for them a bucket copy can be a little newer. The page about the
-[object store](/en/docs/operations/object-store#back-up-and-restore-with-the-database)
+[object store](/en/docs/operations/object-store#keep-deleted-objects-for-a-restore)
 says how long. The other stores need the stop.
 
 ## More about each store
