@@ -9,10 +9,13 @@ import {
   markdownReferenceType,
   markdownReferenceTypeLabel,
 } from "@k2b/ui";
+import type { SyntaxNode } from "@lezer/common";
 import { type CursorZoneState, cursorZoneStateField, revealedSelection, selectionIntersectsRange } from "./_lib/cursor-zone-field";
 import { escapeHtml } from "./_lib/escape-html";
-import { HtmlWidget } from "./_lib/html-widget";
+import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import { makeOpener } from "./_lib/link-opener";
+import { namesOwnContent, targetOf } from "./_lib/link-target";
+import { drawnImage } from "./images";
 import { parseNoteLink } from "./lib/heading-anchors";
 import { extractAttachmentId, isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
 
@@ -28,7 +31,7 @@ type LinkData = {
   options: MarkdownUrlOptions;
 };
 
-class LinkWidget extends HtmlWidget {
+export class LinkWidget extends HtmlWidget {
   constructor(private linkData: LinkData) {
     super();
   }
@@ -42,7 +45,7 @@ class LinkWidget extends HtmlWidget {
       const type = markdownReferenceType(reference, label);
       const target = parseNoteLink(url)
         ? ` data-note-href="${escapeHtml(resolvedUrl)}"`
-        : ` title="${escapeHtml(attachmentId ? label : url)}"`;
+        : ` title="${escapeHtml(attachmentId ? label : url)}"${attachmentId ? ` data-attachment="${escapeHtml(attachmentId)}"` : ""}`;
       return `<span class="k2b-reference" data-reference="${type}"${target} aria-label="${escapeHtml(`${markdownReferenceTypeLabel(type, this.linkData.options.locale)}: ${label}`)}"><i class="k2b-reference__icon ti ${escapeHtml(markdownReferenceIcon(type, label))}" aria-hidden="true"></i>${escapeHtml(label)}</span>`;
     }
     // Web and mail links read like rendered ones: prose text with a thin
@@ -55,7 +58,11 @@ class LinkWidget extends HtmlWidget {
     return `<span class="cm-link-widget">${text}${mail ? "" : arrow}</span>`;
   }
 
-  protected override connect(element: HTMLElement, view: EditorView) {
+  override drawn(_state: EditorState, from: number): DrawnPart[] {
+    return [{ kind: "link", url: this.linkData.url, from }];
+  }
+
+  override connect(element: HTMLElement, view: EditorView) {
     const { label, options, reference, resolvedUrl, url } = this.linkData;
     if (reference) {
       // The whole pill acts while the editor keeps its cursor: an attachment opens its preview (or asks to download),
@@ -86,10 +93,14 @@ class LinkWidget extends HtmlWidget {
   }
 }
 
-const parseLinkSyntax = (text: string, options: MarkdownUrlOptions): LinkData | null => {
-  const match = text.match(/^\[((?:\\.|[^\]\\])+)\]\(([^)]+)\)$/);
-  if (!match || !match[1] || !match[2]) return null;
-  const url = match[2];
+/** The link a node of the tree draws; `null` where the text stays as it is written. */
+export const drawnLink = (state: EditorState, node: SyntaxNode, options: MarkdownUrlOptions): LinkWidget | null => {
+  const target = targetOf(node, (from, to) => state.sliceDoc(from, to), syntaxTree(state));
+  if (!target) return null;
+  const { label, url } = target;
+  // Only a reference shows more than its name, so only one without a name still shows something. An address in angle
+  // brackets is its own name.
+  if ((!label.trim() || node.name === "Autolink") && !namesOwnContent(url)) return null;
   const attachmentId = extractAttachmentId(url);
   // Internal `note://<shortId>` links, also to a heading, render as pills rather than external links.
   const note = parseNoteLink(url);
@@ -101,7 +112,7 @@ const parseLinkSyntax = (text: string, options: MarkdownUrlOptions): LinkData | 
     : note
       ? { kind: note.anchor ? "heading" : "note" }
       : markdownLinkReference(resolvedUrl);
-  return { label: match[1].replace(/\\([\\[\]])/g, "$1"), url, resolvedUrl, reference, attachmentId, options };
+  return new LinkWidget({ label, url, resolvedUrl, reference, attachmentId, options });
 };
 
 const findLinks = (state: EditorState, options: MarkdownUrlOptions): CursorZoneState => {
@@ -110,17 +121,14 @@ const findLinks = (state: EditorState, options: MarkdownUrlOptions): CursorZoneS
   const cursor = revealedSelection(state)?.main;
 
   syntaxTree(state).iterate({
-    enter: ({ type, from, to }) => {
-      if (type.name !== "Link") return;
+    enter: ({ name, from, to, node }) => {
+      if (name !== "Link" && name !== "Autolink") return;
       ranges.push({ from, to });
       if (selectionIntersectsRange(cursor, from, to)) return;
 
-      const text = state.doc.sliceString(from, to);
-      const linkData = parseLinkSyntax(text, options);
-
-      if (linkData) {
-        decorations.push(Decoration.replace({ widget: new LinkWidget(linkData) }).range(from, to));
-      }
+      const widget = drawnLink(state, node, options);
+      // A picture in the name of a link stands with the link below it (`imageExtension`).
+      if (widget && !drawnImage(state, node.getChild("Image"), options)) decorations.push(Decoration.replace({ widget }).range(from, to));
     },
   });
 

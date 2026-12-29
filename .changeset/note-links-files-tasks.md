@@ -1,0 +1,23 @@
+---
+"@k2b/editor": minor
+"@k2b/cloud-product": minor
+---
+
+The line under the title of a note in Notebooks also shows how many links and files the note has and how many of its tasks
+are done. Each number opens a panel. **Links** lists the notes that link here, with the words around the link, and the notes
+this one links to. **Files** shows a preview, the kind and the size, and leads to the file in the note. **Tasks** lists every
+task, and a task you check there is checked in the text. The side panel no longer repeats the three.
+
+The numbers count what the note shows. A link in code, in a comment or in a formula does not count, and "Linked by" of the
+other note no longer lists it. A link in a table counts, whatever the cells beside it hold.
+
+The text shows more links than before: links and files in notices and in the header of a table, files in the cells of a
+table, links whose name has brackets, and addresses in angle brackets. A task with a tab behind its box has its box. Book
+shows links with a backtick in their name.
+
+The route state of a note has the new fields `tasks`, `fileIds`, `attachments`, `linkedIds`, `outgoing`, `backlinks` and
+`backlinksTotal` in `detail.head`. They replace `taskProgress`, `attachments`, `backlinks`, `backlinksTotal` and `relations`
+in `detail`. Each entry of `backlinks` has the new field `sentence`. `GET /:id/notes/:noteId/links?ids=` returns those of the
+given notes that the person can open.
+
+`@k2b/editor` exports `drawnParts`, which lists the links, files and tasks that the editor draws of a text.

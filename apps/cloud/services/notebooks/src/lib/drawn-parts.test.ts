@@ -1,0 +1,149 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { bookPage, editorPage, type Shown, shownIn } from "./drawn.fixture";
+import { drawnInEditor, partsOf } from "./drawn-parts";
+import { linkSentenceOf } from "./link-sentence";
+import type { NoteParts } from "./note-insights";
+import { randomNote } from "./random-note.fixture";
+
+const counted = ({ links, files, tasks }: NoteParts): Shown => ({ links, files, tasks: tasks.map(({ done }) => done) });
+const inEditor = (text: string) => counted(partsOf(drawnInEditor(text)));
+const inBook = (text: string) => counted(bookPage(text).parts);
+/** A file may stand in the page before the link around it. */
+const sorted = ({ links, files, tasks }: Shown): Shown => ({ links: links.toSorted(), files: files.toSorted(), tasks });
+const ID = "abc234";
+const LINK = `[Plan](note://${ID})`;
+
+// Formulas made at random hold signs KaTeX does not know.
+let quiet: { mockRestore: () => void };
+beforeAll(() => {
+  quiet = spyOn(console, "warn").mockImplementation(() => {});
+});
+afterAll(() => quiet.mockRestore());
+
+const PART = 250;
+const PARTS = [0, 1, 2, 3];
+
+/**
+ * No one who counts reads the text again to guess: the line, its panels and "Linked by" have exactly what the page draws,
+ * whatever somebody writes, pastes, or has only half typed.
+ */
+describe("what stands under the title is what the page draws", () => {
+  test.each(PARTS)(
+    "random notes, part %i",
+    async (part) => {
+      for (let seed = part * PART + 1; seed <= (part + 1) * PART; seed++) {
+        const text = randomNote(seed);
+        expect([seed, text, sorted(inEditor(text))]).toEqual([seed, text, sorted(await shownIn(editorPage(text)))]);
+        const book = bookPage(text);
+        expect([seed, text, sorted(counted(book.parts))]).toEqual([seed, text, sorted(await shownIn(book.html))]);
+      }
+    },
+    30_000,
+  );
+
+  test.each(PARTS)(
+    "random notes the editor and Book read alike, part %i",
+    (part) => {
+      for (let seed = part * PART + 1; seed <= (part + 1) * PART; seed++) {
+        const text = randomNote(seed, true);
+        expect([seed, text, sorted(inEditor(text))]).toEqual([seed, text, sorted(inBook(text))]);
+      }
+    },
+    30_000,
+  );
+});
+
+const table = (...cells: string[]) => `| ${cells.join(" | ")} |\n|${" --- |".repeat(cells.length)}\n| ${cells.join(" | ")} |`;
+const indented = (by: string, text: string) =>
+  text
+    .split("\n")
+    .map((line) => by + line)
+    .join("\n");
+
+describe("links", () => {
+  test.each([
+    ["one backtick in two cells of a row", table("Who`s", LINK, "What`s")],
+    ["one backtick in the header and one in a row", `| Who\`s | ${LINK} |\n| --- | --- |\n| What\`s | x |`],
+    ["a table of one column", `| Who\`s |\n| --- |\n| ${LINK} |\n| What\`s |`],
+    ["a table without outer pipes", `Who\`s | b\n--- | ---\n${LINK} | What\`s`],
+    ["a table in a quote", indented("> ", table("Who`s", LINK, "What`s"))],
+    ["a table in a list", `- Item\n\n${indented("  ", table("Who`s", LINK, "What`s"))}`],
+    ["prices in the cells of a notice", `:::info\n${table("$5", LINK, "$7")}\n:::`],
+    ["code in three backticks at the start of a line above", `\`\`\`npm i\`\`\` installs it.\n\n${LINK}`],
+    ["a backtick in its own name", `[Who\`s there](note://${ID})`],
+    ["a name with brackets", `[Plan [2026]](note://${ID})`],
+    ["a name with escaped brackets", `[Plan \\[2026\\]](note://${ID})`],
+    ["behind another pair of brackets", `[1][Plan](note://${ID})`],
+    ["behind a link that is not finished", `[Site]( ${LINK}`],
+    ["an address of its own", `See <note://${ID}>.`],
+    ["an address in angle brackets", `[Plan](<note://${ID}>)`],
+    ["an address below the text", `See [the plan][p].\n\n[p]: note://${ID}`],
+    ["around a picture", `[![Site](attach://file01)](note://${ID})`],
+    ["marked in a cell", table(`==${LINK} =2==`, "x")],
+    ["in a notice", `:::info\nSee ${LINK}.\n:::`],
+    ["far down a long note", `${"Words of a paragraph.\n\n".repeat(4000)}${LINK}`],
+  ])("%s: counts", (_name, text) => {
+    expect([text.slice(-200), inEditor(text).links, inBook(text).links]).toEqual([text.slice(-200), [ID], [ID]]);
+  });
+
+  test.each([
+    ["in a comment", `<!-- ${LINK} -->`],
+    ["in a comment of several lines", `<!--\n${LINK}\n-->`],
+    ["in a formula", `The $${LINK}$ sign`],
+    ["in a formula block", `$$\n${LINK}\n$$`],
+    ["in the address of HTML", `<a href="note://${ID}">Plan</a>`],
+    ["escaped", `\\${LINK}`],
+    ["a plain address", `See note://${ID}.`],
+    ["an address that nothing names", `[p]: note://${ID}`],
+    ["the title of a notice", `:::info ${LINK}\nWords\n:::`],
+    ["a query", `:::query\nsource: notes\n${LINK}\n:::`],
+    ["contents", `:::toc\n${LINK}\n:::`],
+    ["not finished", `[Plan](note://${ID}`],
+    ["an address with words behind it", `[Plan](note://${ID} and more)`],
+  ])("%s: does not count", (_name, text) => {
+    expect([text, inEditor(text).links, inBook(text).links]).toEqual([text, [], []]);
+  });
+
+  test("each note counts once, in the order of the text", () => {
+    expect(inEditor(`[b](note://note02) ${LINK} [again](note://note02#site)`).links).toEqual(["note02", ID]);
+  });
+
+  test("the sentence around a link is the one the page draws, also behind an example of it", () => {
+    expect(linkSentenceOf(`| Who\`s | see ${LINK} first |\n| --- | --- |\n| What\`s | x |`, ID)).toBe("Who`s see Plan first");
+    expect(linkSentenceOf(`<!-- Old: ${LINK} -->\nNew: ${LINK} & more`, ID)).toBe("New: Plan & more");
+  });
+});
+
+describe("tasks", () => {
+  test.each([
+    ["a tab behind the box", "- [ ]\tTents"],
+    ["below another task", "- [ ] Tents\n  - [ ] Pegs"],
+    ["four spaces in", "- Tents\n    - [ ] Pegs"],
+    ["a number", "1. [ ] Tents"],
+  ])("%s: has a box in the editor and in Book", async (_name, text) => {
+    for (const page of [editorPage(text), bookPage(text).html]) expect((await shownIn(page)).tasks.length).toBeGreaterThan(0);
+    expect([text, inEditor(text).tasks]).toEqual([text, inBook(text).tasks]);
+  });
+
+  test.each([
+    ["between formula signs", "$$\n- [ ] x\n$$"],
+    ["in code", "```\n- [ ] x\n```"],
+    ["without a space", "- [ ]Tents"],
+    ["without a list", "[ ] Tents"],
+    ["in a query", ":::query\n- [ ] x\n:::"],
+  ])("%s: has none", (_name, text) => {
+    expect([text, inEditor(text).tasks, inBook(text).tasks]).toEqual([text, [], []]);
+  });
+
+  /** The guide names these ("Links, files and tasks"). When both draw them alike one day, the guide changes with this test. */
+  test.each([
+    ["in a quote", "> - [ ] Tents", 0, 1],
+    ["in a notice", ":::info\n- [ ] Tents\n:::", 0, 1],
+    ["behind a second mark on its line", "- - [ ] Tents", 0, 1],
+    ["below a second mark on one line", "- - Tents\n    - [ ] Pegs", 0, 1],
+    ["without words", "- [ ] ", 1, 0],
+  ])("%s: each page counts its own boxes", async (_name, text, editor, book) => {
+    expect([inEditor(text).tasks.length, inBook(text).tasks.length]).toEqual([editor, book]);
+    expect([(await shownIn(editorPage(text))).tasks.length, (await shownIn(bookPage(text).html)).tasks.length]).toEqual([editor, book]);
+  });
+});

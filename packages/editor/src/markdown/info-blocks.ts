@@ -10,9 +10,11 @@ import {
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
-import { HtmlWidget } from "./_lib/html-widget";
+import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
+import { connectReferences, drawnReferences, inlinePieces, pieceHtml, type ReferenceUrls } from "./_lib/inline-references";
 import { literalMarkdownLines, NOTEBOOK_DIRECTIVE_START } from "./lib/markdown-context";
 import { applyLigatures } from "./ligatures";
+import type { MarkdownUrlOptions } from "./urls";
 
 /** Optional inline presentation for an application with its own references. */
 export type DecorateBody = {
@@ -31,17 +33,31 @@ type InfoBlockData = {
 
 const escapeHtml = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-const renderContent = (content: string): string => {
-  const codeSpans: string[] = [];
-  return escapeHtml(content)
-    .replace(/`([^`]+)`/g, (_match, body: string) => {
-      const index = codeSpans.push(`<code class="not-dark:bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-sm">${body}</code>`) - 1;
-      return `\u0000CODE${index}\u0000`;
-    })
+const referenceUrls = (urls: MarkdownUrlOptions, locale: string): ReferenceUrls => ({
+  resolve: (_kind, url) => urls.resolveUrl?.("link", url) ?? null,
+  locale,
+});
+
+/** `urls` draws the links and files of the body too; a host without one keeps them as they are written. */
+const renderContent = (content: string, urls: ReferenceUrls | null): string => {
+  const finished: string[] = [];
+  const stash = (html: string) => `\u0000PIECE${finished.push(html) - 1}\u0000`;
+  let text = "";
+  let at = 0;
+  for (const piece of inlinePieces(content, true)) {
+    const html =
+      piece.kind === "code"
+        ? `<code class="not-dark:bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-sm">${escapeHtml(piece.text).replace(/\n/g, "<br>")}</code>`
+        : urls && pieceHtml(piece, urls);
+    if (html === null) continue;
+    text += content.slice(at, piece.from) + stash(html);
+    at = piece.to;
+  }
+  return escapeHtml(text + content.slice(at))
     .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
     .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>")
     .replace(/\n/g, "<br>")
-    .replace(/\u0000CODE(\d+)\u0000/g, (_match, index: string) => codeSpans[Number(index)] ?? "");
+    .replace(/\u0000PIECE(\d+)\u0000/g, (_match, index: string) => finished[Number(index)] ?? "");
 };
 
 class InfoBlockWidget extends HtmlWidget {
@@ -50,13 +66,24 @@ class InfoBlockWidget extends HtmlWidget {
     private fromPos: number,
     private locale: string,
     private decorateBody?: DecorateBody,
+    private urls?: MarkdownUrlOptions,
   ) {
     super();
   }
 
+  override drawn(): DrawnPart[] {
+    const { bodyFrom, content } = this.blockData;
+    if (!this.urls) return [];
+    return drawnReferences(content, referenceUrls(this.urls, this.locale), true).map(({ url, from }) => ({
+      kind: "link",
+      url,
+      from: bodyFrom + from,
+    }));
+  }
+
   override html() {
     const { bodyFrom, content, title, type } = this.blockData;
-    const body = renderContent(content);
+    const body = renderContent(content, this.urls ? referenceUrls(this.urls, this.locale) : null);
     // The shared callout with its type icon and tone colour, as in Book; the editor preview renders inline formatting only.
     const card = renderMarkdownInfoBlock({
       type,
@@ -78,7 +105,9 @@ class InfoBlockWidget extends HtmlWidget {
       event.stopPropagation();
     };
     const body = container.querySelector<HTMLElement>(`.${NOTICE_CARD_CLASSES.body}`);
-    if (body) this.decorateBody?.connect(body);
+    if (!body) return;
+    connectReferences(body, this.urls?.openLink);
+    this.decorateBody?.connect(body);
   }
 
   override eq(other: WidgetType) {
@@ -108,7 +137,7 @@ class InfoBlockWidget extends HtmlWidget {
 
 /** Finds notices with the same block scanner as the book view, so every
  *  directive ends at its own `:::` and code or list content stays source. */
-const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: DecorateBody): CursorZoneState => {
+const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: DecorateBody, urls?: MarkdownUrlOptions): CursorZoneState => {
   const decorations: Range<Decoration>[] = [];
   const ranges: { from: number; to: number }[] = [];
   const cursor = revealedSelection(state)?.main;
@@ -139,7 +168,7 @@ const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: Decor
     const blockData = { type: notice.type, title: notice.title, content: notice.body.trim(), bodyFrom };
     decorations.push(
       Decoration.replace({
-        widget: new InfoBlockWidget(blockData, blockStart, locale, decorateBody),
+        widget: new InfoBlockWidget(blockData, blockStart, locale, decorateBody, urls),
         block: true,
       }).range(blockStart, blockEnd),
     );
@@ -149,11 +178,14 @@ const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: Decor
   return { decorations: set, atomicDecorations: set, ranges };
 };
 
-/** `locale` names an untitled notice's type for screen readers; sighted readers see its type icon and tone tint. */
-export const infoBlocksExtension = (locale: string, decorateBody?: DecorateBody): Extension => {
+/**
+ * `locale` names an untitled notice's type for screen readers; sighted readers see its type icon and tone tint. `urls`
+ * leads the links and files of a notice to the host's own pages.
+ */
+export const infoBlocksExtension = (locale: string, decorateBody?: DecorateBody, urls?: MarkdownUrlOptions): Extension => {
   // Container context anywhere above a notice decides whether it renders, so
   // every document change rescans, like the query and table-of-contents blocks.
-  const stateField = cursorZoneStateField((state) => findInfoBlocks(state, locale, decorateBody));
+  const stateField = cursorZoneStateField((state) => findInfoBlocks(state, locale, decorateBody, urls));
 
   const theme = EditorView.theme({
     ".cm-notice-card-widget": {

@@ -1,17 +1,12 @@
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import type { NoteCover, NoteLook } from "../lib/note-appearance";
-import { extractTaskProgress, type TaskProgress } from "../lib/note-insights";
 import { type PresentationMode, resolvePresentationMode } from "../lib/presentation-mode";
 import { requestedPresentationMode, withPresentationMode } from "../lib/presentation-url";
 import { hasOnlySidebarFilterQuery, parseSidebarFilter, withSidebarFilter } from "../lib/sidebar-filter";
-import type { Attachment } from "./attachments";
 import { notebooksService } from "./index";
-import type { Backlink } from "./links";
 import { loadNoteHead, type NoteHeadData } from "./note-head";
 import type { Note } from "./notes";
 import { extractTags } from "./tags";
-
-type PublicAttachment = Omit<Attachment, "shortId">;
 
 export type SelectedNoteRouteState = {
   note: {
@@ -29,27 +24,10 @@ export type SelectedNoteRouteState = {
     cover?: NoteCover | null;
   };
   readonlyMode: boolean;
-  taskProgress: TaskProgress;
   namedBlocks: NamedBlockSummary[];
-  /** The first page of the notes that link here (`NOTE_LINKS_PAGE`); `backlinksTotal` counts them all. */
-  backlinks: Backlink[];
-  backlinksTotal: number;
-  relations: NoteDetailRelations;
-  panelAttachments: PublicAttachment[];
+  tags: string[];
   head: NoteHeadData;
 };
-
-/** What a note links to and its tags, for the detail panel. */
-export type NoteDetailRelations = {
-  outgoing: Backlink[];
-  tags: string[];
-};
-
-/**
- * Links the panel lists for a note in each direction: the most one page of the API returns (`PaginationQuerySchema`'s
- * `per_page` maximum). The panel loads further backlinks page by page.
- */
-export const NOTE_LINKS_PAGE = 100;
 
 export type EditableNoteRouteData = {
   href: string;
@@ -72,11 +50,7 @@ export type EditableNoteRouteData = {
     lockedAt: string | null;
     historyIncomplete: boolean;
     isLocked: boolean;
-    taskProgress: TaskProgress;
-    attachments: PublicAttachment[];
-    backlinks: Backlink[];
-    backlinksTotal: number;
-    relations: NoteDetailRelations;
+    tags: string[];
     namedBlocks: NamedBlockSummary[];
     head: NoteHeadData;
     /** The note's symbol and cover, for the look above its title and the details head. */
@@ -121,48 +95,12 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
   const note = params.note !== undefined ? params.note : await notebooksService.note.getByShortId({ shortId: params.noteId });
   if (!note || note.notebookId !== params.notebookId) return null;
 
-  const attachmentShortIds = notebooksService.attachment.extractIds(note.contentMd);
-  const [referencedAttachments, backlinks, outgoing, head] = await Promise.all([
-    attachmentShortIds.length > 0
-      ? notebooksService.attachment.listByShortIds({ shortIds: attachmentShortIds, notebookId: params.notebookId })
-      : Promise.resolve([]),
-    notebooksService.note.backlinks.list({
-      noteId: note.id,
-      userId: params.userId,
-      bypassAccess: params.bypassAccess,
-      limit: NOTE_LINKS_PAGE,
-    }),
-    notebooksService.note.outgoingLinks.list({
-      noteId: note.id,
-      userId: params.userId,
-      bypassAccess: params.bypassAccess,
-      limit: NOTE_LINKS_PAGE,
-    }),
-    loadNoteHead({ ...params, note }),
-  ]);
-
   return {
     note: await toSelectedNote(note),
     readonlyMode: !params.canWrite || !!note.lockedAt,
-    taskProgress: extractTaskProgress(note.contentMd),
     namedBlocks: extractNamedBlockSummaries(note.contentMd),
-    backlinks: backlinks.items,
-    backlinksTotal: backlinks.total,
-    relations: {
-      outgoing,
-      tags: extractTags(note.contentMd),
-    },
-    panelAttachments: referencedAttachments.map((attachment) => ({
-      id: attachment.shortId,
-      notebookId: params.notebookShortId,
-      filename: attachment.filename,
-      mimeType: attachment.mimeType,
-      sizeBytes: attachment.sizeBytes,
-      kind: attachment.kind,
-      createdBy: attachment.createdBy,
-      createdAt: attachment.createdAt,
-    })),
-    head,
+    tags: extractTags(note.contentMd),
+    head: await loadNoteHead({ ...params, note }),
   };
 };
 
@@ -244,11 +182,7 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
         lockedAt: state.note.lockedAt,
         historyIncomplete: state.note.historyIncomplete,
         isLocked: false,
-        taskProgress: state.taskProgress,
-        attachments: state.panelAttachments,
-        backlinks: state.backlinks,
-        backlinksTotal: state.backlinksTotal,
-        relations: state.relations,
+        tags: state.tags,
         namedBlocks: state.namedBlocks,
         head: state.head,
         look: { icon: state.note.icon ?? null, cover: state.note.cover ?? null },

@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
+import type { SyntaxNode } from "@lezer/common";
 import {
   blockWidgetLineNavigationExtension,
   type CursorZoneState,
@@ -10,8 +11,10 @@ import {
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
 import { escapeHtml } from "./_lib/escape-html";
-import { HtmlWidget } from "./_lib/html-widget";
+import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
+import { targetOf } from "./_lib/link-target";
 import { parseSizedMarkdownImage } from "./lib/markdown-image";
+import { drawnLink, type LinkWidget } from "./links";
 import { isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
 
 /** An address on another site; without a page, every absolute address is one. */
@@ -28,14 +31,22 @@ const imageFrame = (size: { width: number; height: number }) => {
 
 class ImageWidget extends HtmlWidget {
   constructor(
+    /** The address as the text names it, and where it leads. */
+    private ref: string,
     private url: string,
     private alt: string,
     private width: string | null,
     private height: string | null,
     private title: string | null,
     private options: MarkdownUrlOptions,
+    /** The link around the picture; it takes the place of the caption. */
+    private link: LinkWidget | null,
   ) {
     super();
+  }
+
+  override drawn(state: EditorState, from: number): DrawnPart[] {
+    return [...(this.link?.drawn(state, from) ?? []), { kind: "link", url: this.ref, from }];
   }
 
   override html() {
@@ -64,13 +75,14 @@ class ImageWidget extends HtmlWidget {
             : "height: auto"
       }"`,
     ];
-    const caption = this.alt
-      ? `<figcaption class="text-sm not-dark:text-gray-500 dark:text-gray-400 mt-2 italic">${escapeHtml(this.alt)}</figcaption>`
-      : "";
+    const words = this.link?.html() ?? escapeHtml(this.alt);
+    const caption = words ? `<figcaption class="text-sm not-dark:text-gray-500 dark:text-gray-400 mt-2 italic">${words}</figcaption>` : "";
     return `<div class="${box}" contenteditable="false" tabindex="0"><figure class="flex flex-col items-start max-w-full"><img ${attributes.filter(Boolean).join(" ")}>${caption}</figure></div>`;
   }
 
-  protected override connect(container: HTMLElement) {
+  protected override connect(container: HTMLElement, view: EditorView) {
+    const link = container.querySelector<HTMLElement>("figcaption > *");
+    if (link) this.link?.connect(link, view);
     const img = container.querySelector("img");
     if (!img) return;
     // Click → an attachment opens in the lightbox, any other image keeps the
@@ -104,7 +116,8 @@ class ImageWidget extends HtmlWidget {
       other.alt === this.alt &&
       other.width === this.width &&
       other.height === this.height &&
-      other.title === this.title
+      other.title === this.title &&
+      (other.link === this.link || (!!this.link && !!other.link?.eq(this.link)))
     );
   }
 
@@ -112,6 +125,27 @@ class ImageWidget extends HtmlWidget {
     return event.type !== "mousedown";
   }
 }
+
+/** The picture a node of the tree draws, with the link around it; `null` where the text stays as it is written. */
+export const drawnImage = (
+  state: EditorState,
+  node: SyntaxNode | null,
+  options: MarkdownUrlOptions,
+  link: LinkWidget | null = null,
+): ImageWidget | null => {
+  const target = node && targetOf(node, (from, to) => state.sliceDoc(from, to), syntaxTree(state));
+  if (!target) return null;
+  const { label, title, url } = target;
+  const sized = parseSizedMarkdownImage(state.sliceDoc(node.from, node.to));
+  const width = sized?.width == null ? null : String(sized.width);
+  const height = sized?.height == null ? null : String(sized.height);
+  const resolvedUrl = options.resolveUrl?.("image", url) ?? url;
+  // Only script of this document can create a blob: URL, so a host may hand one over for a locally stored image;
+  // the same URL typed into the text stays source.
+  const hostBlob = resolvedUrl !== url && resolvedUrl.startsWith("blob:");
+  if (!hostBlob && !isSafeMarkdownUrl(resolvedUrl)) return null;
+  return new ImageWidget(url, resolvedUrl, label, width, height, title, options, link);
+};
 
 /** Source-byte ranges of every Image node (incl. the next-line
  *  source-visible extension). Drives the cursor-zone rebuild gate. */
@@ -122,34 +156,22 @@ const findMarkdownImages = (state: EditorState, options: MarkdownUrlOptions): Cu
   const cursor = revealedSelection(state)?.main;
 
   syntaxTree(state).iterate({
-    enter: (node) => {
-      if (node.type.name !== "Image") return;
+    enter: ({ name, node: image }) => {
+      if (name !== "Image") return;
+      // The picture of a link stands for the whole link, with the link as its caption.
+      const parent = image.parent?.name === "Link" ? image.parent : null;
+      const link = parent && drawnLink(state, parent, options);
+      const node = parent && link ? parent : image;
+      if (node === parent && parent.getChild("Image")?.from !== image.from) return false;
 
       const prevLine = state.doc.lineAt(Math.max(node.from - 1, 0));
       const nextLine = state.doc.lineAt(Math.min(node.to + 1, state.doc.length));
       ranges.push({ from: prevLine.from, to: nextLine.to });
       if (selectionIntersectsRange(cursor, prevLine.from, nextLine.to)) return false;
 
-      const text = state.sliceDoc(node.from, node.to);
-      const sized = parseSizedMarkdownImage(text);
-      const urlNode = node.node.getChild("URL");
-      if (!sized && !urlNode) return false;
-      const marks = node.node.getChildren("LinkMark");
-      const titleNode = node.node.getChild("LinkTitle");
-      const alt = sized ? sized.alt : state.sliceDoc(marks[0]!.to, marks[1]!.from);
-      const href = sized ? sized.href : state.sliceDoc(urlNode!.from, urlNode!.to);
-      const title = sized ? sized.title : titleNode ? state.sliceDoc(titleNode.from + 1, titleNode.to - 1) : null;
-      const width = sized?.width == null ? null : String(sized.width);
-      const height = sized?.height == null ? null : String(sized.height);
-      const resolvedUrl = options.resolveUrl?.("image", href) ?? href;
-      // Only script of this document can create a blob: URL, so a host may hand one over for a locally stored image;
-      // the same URL typed into the text stays source.
-      const hostBlob = resolvedUrl !== href && resolvedUrl.startsWith("blob:");
-      if (!hostBlob && !isSafeMarkdownUrl(resolvedUrl)) return false;
-      const imageDecoration = Decoration.replace({
-        widget: new ImageWidget(resolvedUrl, alt, width, height, title, options),
-        block: true,
-      }).range(node.from, node.to);
+      const widget = drawnImage(state, image, options, link);
+      if (!widget) return false;
+      const imageDecoration = Decoration.replace({ widget, block: true }).range(node.from, node.to);
       decorations.push(imageDecoration);
       atomicDecorations.push(imageDecoration);
     },

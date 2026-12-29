@@ -10,8 +10,11 @@ import { isFormula } from "../formula";
 import { moveTableFormulas, renameTableColumn } from "../formula-references";
 import { refreshMarkdownDecorationsEffect } from "./_lib/cursor-zone-field";
 import { escapeHtml } from "./_lib/escape-html";
+import type { DrawnPart } from "./_lib/html-widget";
+import { connectReferences } from "./_lib/inline-references";
 import { applyLigatures } from "./ligatures";
 import {
+  cellReferences,
   createPrettyTablePresentation,
   formatFormulaError,
   formatFormulaValue,
@@ -23,6 +26,8 @@ import { formulaPreviewWidget } from "./tables";
 export type TablePresentationOptions = Omit<PrettyTableOptions, "locale"> & {
   /** Pass the inherited UI locale accessor, not a separate locale signal. */
   locale?: () => string;
+  /** Opens a file of a cell; without it the browser follows the file's address. */
+  openLink?: (url: string, ref: string, label: string) => void;
 };
 
 const copyMessages = i18n.define({
@@ -255,6 +260,8 @@ export const createNotebookTablePresentation = (
 ): {
   cellHtml: (raw: string, table: Table, row: number, column: number) => string;
   connectCell: (element: HTMLElement) => void;
+  /** The links and files that the cells of a table draw. */
+  drawn: (state: EditorState, table: Table) => DrawnPart[];
   renderCell: NonNullable<TableHost["renderCell"]>;
   formulas: NonNullable<TableHost["formulas"]>;
   extension: Extension;
@@ -274,10 +281,11 @@ export const createNotebookTablePresentation = (
       snapshots.set(table, snapshot);
     }
     const { presentation } = snapshot;
-    if (row === 0) return applyLigatures(presentation.headerHtml(column));
-    const cell = presentation.rows[row - 1]?.cells[column];
     // Links stay usable without focusing the cell and replacing the anchor with raw source.
-    let html = applyLigatures(presentation.cellHtml(row - 1, column).replaceAll("<a ", '<a contenteditable="false" '));
+    const drawn = (html: string) => applyLigatures(html.replaceAll("<a ", '<a contenteditable="false" '));
+    if (row === 0) return drawn(presentation.headerHtml(column));
+    const cell = presentation.rows[row - 1]?.cells[column];
+    let html = drawn(presentation.cellHtml(row - 1, column));
     if (cell && isFormula(cell.raw) && cell.result.kind === "ok") {
       const copy = copyButtonHtml(formatFormulaValue(cell.result.value, locale), locale);
       html = html.replace(/<\/span>$/, () => `${copy}</span>`);
@@ -290,21 +298,27 @@ export const createNotebookTablePresentation = (
     if (copy) connectCopyButton(copy, currentLocale());
     // Links remain usable without focusing the cell and replacing the anchor
     // with raw source before the browser can complete its click.
-    for (const link of element.querySelectorAll<HTMLAnchorElement>("a")) {
-      link.onmousedown = (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      };
-      link.onclick = (event) => event.stopPropagation();
-      link.onkeydown = (event) => event.stopPropagation();
-    }
+    connectReferences(element, options.openLink);
   };
+  const drawn = (state: EditorState, table: Table) =>
+    table.lines.flatMap((line, index) =>
+      index === 1
+        ? []
+        : line.cells.flatMap((cell) =>
+            cellReferences(displayCell(cell.text), index === 0, options.resolveUrl).map(({ url }): DrawnPart => {
+              // A cell shows an escaped pipe as "|", so the address is looked up in its source.
+              const at = state.sliceDoc(cell.from, cell.to).indexOf(url);
+              return { kind: "link", url, from: cell.from + Math.max(0, at) };
+            }),
+          ),
+    );
   return {
     extension: [presentationTheme, activeFormulaPreview(options)],
     formulas: { move: moveTableFormulas, rename: renameTableColumn },
     theme: presentationTheme,
     cellHtml,
     connectCell,
+    drawn,
     renderCell(element, raw, table, row, column) {
       element.innerHTML = cellHtml(raw, table, row, column);
       // The cell keeps its mark while a person writes in it and its content is the raw text.

@@ -151,10 +151,36 @@ tools above the keyboard, and **Done** to close them.
 
 ### See what belongs to the note
 
-The line under the title shows who changed the note last and when. Choose it to
-see the newest saved versions and **All versions**, if you can edit the
-notebook. Below them stand the activity, who created the note and when, its
-number of words and the reading time. **Esc** closes the panel.
+The line under the title shows who changed the note last and when, how many
+links and files it has, and how many of its tasks are done. A note without
+files shows no files, and the same holds for links and tasks. Choose a part to
+open its panel. **Esc** closes it.
+
+| Part | What the panel shows |
+| --- | --- |
+| Last change | The newest saved versions and **All versions** if you can edit the notebook. Below them the activity, who created the note and when, its number of words and the reading time. |
+| Links | The notes that link here, each with the words around the link, then the notes this one links to. |
+| Files | Each file with its kind and size. Choose a file to preview it. The button next to it shows the file in the note, and its menu downloads it or saves a copy to Files. |
+| Tasks | Every task of the note. A task you check here is checked in the text, and the other way around. Undo in the text takes it back. |
+
+The line counts what the note shows as a link, a file or a box to check. A link
+in code, in a comment or in a formula is text and does not count, and the other
+note does not list it. Links from and to notes you cannot open are not counted
+and not listed. Deleted files and files of other notebooks do not count.
+
+The text and Book show some notes differently, and each counts what it shows:
+
+- A task in a quote or in a notice has a box in Book. In the text it has none.
+  The same holds for a task behind a second list mark, as in `- - [ ] Tents`,
+  and for the tasks below such a line.
+- A task without words has a box in the text and none in Book.
+- A formula block in a list or in a quote is a formula in Book. The text shows
+  its source, with the links in it.
+- A notice without its closing `:::` shows its source in Book. The text shows
+  it as normal text, with its links.
+- Leave an empty line above and below tables, notices, formula blocks and
+  indented code. Without it, the text and Book can read the lines beside them
+  differently.
 
 A note with three or more headings shows its **Contents** below that line.
 Choose a heading to go there, or choose **Contents** to close the list. A dot
@@ -172,7 +198,8 @@ a note that begins with anything else, the line and the contents stand above the
 text. While you write in the first line they keep their place, and move once you
 go on to another line.
 
-Book and notes you can only read show the same line and contents.
+Book and notes you can only read show the same line and contents. You cannot
+check tasks there.
 
 ### Write and format text
 
@@ -285,9 +312,8 @@ Open **⋯** in the panel for **Edit with AI**, **Copy content**, **Download
 as Markdown**, **Export as PDF**, **Version history**, **Show in graph**
 or **Duplicate**, depending on your permissions.
 
-The panel also shows how many of the note's tasks are done, the notes that link
-here and those it links to, its attachments and tags, its named tables and lists
-under **References**, and its size.
+The panel also shows the note's tags, its named tables and lists under
+**References**, and its size.
 
 Select text and choose **Comment** to discuss a passage. Open the comment
 in the margin to read replies or resolve the thread. From Book, the comment

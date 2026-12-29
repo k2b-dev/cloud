@@ -13,7 +13,7 @@ import {
   TAG_REGEX,
 } from "@k2b/editor/markdown";
 import type { SyntaxNode, Tree } from "@lezer/common";
-import { notebookExcludedRanges } from "../../../lib/editor/notebook-options";
+import { notebookExcludedRanges } from "../../../../lib/drawn-parts";
 import { notebookWorkspaceMessages } from "../../messages";
 import { openNoteLinkPrompt } from "../search/openNoteSearchPrompt";
 import { requestWebLink } from "./web-link";

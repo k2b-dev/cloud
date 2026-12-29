@@ -56,12 +56,12 @@ export const NOTE_BLOCKS = {
     editor: ({ tables }) => tables.extension,
     page: ({ editable, locale, notebookId, tables }) => [
       tables.theme,
-      staticTables({ editable, locale, cellHtml: taggedCells(notebookId, () => locale, tables).cellHtml }),
+      staticTables({ editable, locale, drawn: tables.drawn, cellHtml: taggedCells(notebookId, () => locale, tables).cellHtml }),
     ],
   },
   image: same((context) => imageExtension(urls(context))),
   list: same(() => listsExtension(notebookListOptions)),
-  notice: same(({ notebookId, locale }) => infoBlocksExtension(locale, noticeTags(notebookId, locale))),
+  notice: same((context) => infoBlocksExtension(context.locale, noticeTags(context.notebookId, context.locale), urls(context))),
   data: same(() => dataBlocksExtension()),
   preview: {
     editor: ({ previews }) => previews,

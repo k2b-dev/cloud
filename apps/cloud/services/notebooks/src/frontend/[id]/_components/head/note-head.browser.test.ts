@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import type { Annotation } from "../../../../lib/annotation-contracts";
+import { aroundCode, CODE_KINDS } from "../../../../lib/note-code.fixture";
 import { NOTE_HEAD_EVENT } from "./head-events";
 import { NOW, type NotePage, startNotePage } from "./note-page.browser-fixture";
 
@@ -51,9 +52,28 @@ const text = [
   "",
   ...Array.from({ length: 8 }, (_, index) => ["", `### Rule ${index + 1}`, "", paragraph, "", paragraph]).flat(),
   "",
-  "Everybody signs the rules before leaving.",
+  "The rules are in [rules.pdf](attach://File02).",
 ].join("\n");
+const file = (id: string, filename: string, mimeType: string) => ({
+  id,
+  notebookId: "book01",
+  filename,
+  mimeType,
+  sizeBytes: 98_304,
+  kind: mimeType.startsWith("image/") ? ("image" as const) : ("file" as const),
+  createdBy: null,
+  createdAt: "2026-11-19T08:00:00.000Z",
+});
 const ada = { kind: "user" as const, id: "u-ada", displayName: "Ada Renz", avatarHash: null };
+const link = (noteId: string, title: string, sentence: string | null) => ({
+  noteId,
+  title,
+  sentence,
+  icon: null,
+  notebookId: "book01",
+  notebookName: "Harbour",
+  updatedAt: NOW,
+});
 const plan: NotePage = {
   text,
   head: {
@@ -63,6 +83,10 @@ const plan: NotePage = {
       data: [{ id: "a1", actor: ada, action: "note.edited", metadata: {}, occurrenceCount: 1, lastOccurredAt: "2026-11-20T10:30:00.000Z" }],
       nextCursor: null,
     },
+    attachments: [file("File02", "rules.pdf", "application/pdf"), file("File01", "site.svg", "image/svg+xml")],
+    backlinks: [link("note07", "Meeting", "We agreed that the Plan opens at noon.")],
+    backlinksTotal: 1,
+    outgoing: [link("note08", "Contacts", null)],
     versions: { items: [{ id: "v1", createdAt: "2026-11-20T09:00:00.000Z", contributors: [ada] }], total: 7 },
   },
 };
@@ -114,9 +138,10 @@ const open = async (width: number, page: NotePage, options: { script?: boolean; 
   return { tab, errors, release, ready, address, close: () => context.close() };
 };
 const part = (tab: Page, name: string) => tab.locator(`.nb-head [data-nb-part="${name}"]`);
-const panel = (tab: Page) => tab.locator(".nb-panel:not(.nb-panel-contents)");
+const panel = (tab: Page) => tab.locator(".nb-panel[data-part]");
 /** A phone's bar has the tools for writing while the caret stands in the text; nobody writes yet. */
 const stopWriting = (tab: Page) => tab.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+const lineCount = async (tab: Page) => (await part(tab, "tasks").innerText()).trim();
 
 for (const width of [1440, 880, 390])
   test(`${width}: the line and the contents stand in the first HTML and do not move when the editor takes over`, async () => {
@@ -138,7 +163,12 @@ for (const width of [1440, 880, 390])
       const after = await boxes();
       expect(after).toHaveLength(before.length);
       before.forEach((box, index) => box.forEach((value, side) => expect(Math.abs(after[index]![side]! - value)).toBeLessThanOrEqual(1)));
-      expect(await tab.locator(".nb-title-meta .nb-part").allInnerTexts()).toEqual([expect.stringContaining("Ada Renz · last changed")]);
+      expect(await tab.locator(".nb-title-meta .nb-part").allInnerTexts()).toEqual([
+        expect.stringContaining("Ada Renz · last changed"),
+        "2 links",
+        "2 files",
+        "1 of 3 done",
+      ]);
       // from three headings on; a page of up to 880 px has them in the bar at the bottom instead
       await tab.locator(".nb-contents").waitFor({ state: width > 880 ? "visible" : "hidden" });
       await stopWriting(tab);
@@ -191,41 +221,75 @@ test("text ends at 820 px, tables and charts use the room the note has, and nobo
 }, 60_000);
 
 for (const width of [1440, 390])
-  test(`${width}: the last change opens its panel at once, and Escape gives the focus back to it`, async () => {
+  test(`${width}: each part opens its panel at once, and Escape gives the focus back to it`, async () => {
     const { tab, errors, close } = await open(width, plan);
     try {
-      await part(tab, "change").focus();
-      await tab.keyboard.press("Enter");
-      await panel(tab).waitFor();
-      for (const words of ["7 versions", "All versions", "Ada Renz", "Created"]) expect(await panel(tab).innerText()).toContain(words);
-      expect(await part(tab, "change").getAttribute("aria-expanded")).toBe("true");
-      // the panel read the versions anew when it opened, and the focus is still in it
-      while (!site.calls.some((call) => call.includes("/versions"))) await Bun.sleep(20);
-      await settled(tab);
-      expect(await tab.evaluate(() => !!document.activeElement?.closest('[data-k2-part="Popover"]'))).toBe(true);
-      const inside = await tab.evaluate(() => {
-        const box = document.querySelector(".nb-panel")!.getBoundingClientRect();
-        return box.left >= 0 && box.right <= innerWidth;
-      });
-      expect(inside).toBe(true);
-      await tab.keyboard.press("Escape");
-      await panel(tab).waitFor({ state: "hidden" });
-      await tab.waitForFunction(() => (document.activeElement as HTMLElement).dataset.nbPart === "change");
-      // the focus under the title is no writing: a phone's bar keeps its page half
-      if (width === 390) await tab.locator(".nb-bar-contents button").first().waitFor();
+      for (const [name, says] of [
+        ["change", ["7 versions", "All versions", "Ada Renz", "Created"]],
+        ["links", ["Meeting", "We agreed that the Plan opens at noon.", "Contacts"]],
+        ["files", ["rules.pdf", "site.svg", "96 KB"]],
+        ["tasks", ["Book the stage", "Ask the harbour office", "Order lanterns"]],
+      ] as const) {
+        await part(tab, name).focus();
+        await tab.keyboard.press("Enter");
+        await panel(tab).waitFor();
+        expect(await panel(tab).getAttribute("data-part")).toBe(name);
+        for (const words of says) expect(await panel(tab).innerText()).toContain(words);
+        expect(await part(tab, name).getAttribute("aria-expanded")).toBe("true");
+        if (name === "change") {
+          // the panel read the versions anew when it opened, and the focus is still in it
+          while (!site.calls.some((call) => call.includes("/versions"))) await Bun.sleep(20);
+          await settled(tab);
+          expect(await tab.evaluate(() => !!document.activeElement?.closest('[data-k2-part="Popover"]'))).toBe(true);
+        }
+        const inside = await tab.evaluate(() => {
+          const box = document.querySelector(".nb-panel")!.getBoundingClientRect();
+          return box.left >= 0 && box.right <= innerWidth;
+        });
+        expect(inside).toBe(true);
+        await tab.keyboard.press("Escape");
+        await panel(tab).waitFor({ state: "hidden" });
+        await tab.waitForFunction((name) => (document.activeElement as HTMLElement).dataset.nbPart === name, name);
+        // the focus under the title is no writing: a phone's bar keeps its page half
+        if (width === 390) await tab.locator(".nb-bar-contents button").first().waitFor();
+      }
       expect(errors).toEqual([]);
     } finally {
       await close();
     }
   }, 60_000);
 
-test("a press before the editor has loaded opens the panel, and it stays open when the editor takes over", async () => {
+test("a press before the editor has loaded opens the panel, and a task checked before the text can be written reaches it", async () => {
   const { tab, errors, release, ready, close } = await open(1440, plan, { held: true });
+  // the text the editor writes in comes later than its code
+  let answer = () => {};
+  const later = new Promise<void>((done) => {
+    answer = done;
+  });
+  let asked = false;
+  await tab.route(
+    (url) => url.pathname.endsWith("/notes/note01/document"),
+    async (route) => {
+      asked = true;
+      await later;
+      await route.continue();
+    },
+  );
   try {
-    await part(tab, "change").waitFor();
-    await part(tab, "change").click();
+    await part(tab, "tasks").waitFor();
+    await part(tab, "tasks").click();
     release();
-    await panel(tab).waitFor();
+    await panel(tab).getByRole("checkbox", { name: "Ask the harbour office" }).click();
+    await tab.waitForFunction(() => document.querySelector('.nb-head [data-nb-part="tasks"]')?.textContent?.includes("2 of 3"));
+    while (!asked) await Bun.sleep(20);
+    expect(site.text()).toBe(text);
+    // the page was read before somebody else added a task above
+    site.write((content) => content.insert(content.toString().indexOf("- [ ] Ask the harbour office"), "- [ ] Print the map\n"));
+    answer();
+    await tab.waitForFunction(() => document.querySelector('.cm-content [data-nb-part="tasks"]')?.textContent?.includes("2 of 4"));
+    await arrives("- [ ] Print the map\n- [x] Ask the harbour office");
+    // and it is still there for the next look at the note
+    await tab.reload();
     await ready();
     await settled(tab);
     expect(await panel(tab).innerText()).toContain("All versions");
@@ -236,6 +300,122 @@ test("a press before the editor has loaded opens the panel, and it stays open wh
     expect(errors).toEqual([]);
   } finally {
     release();
+    answer();
+    await close();
+  }
+}, 60_000);
+
+test("a task checked as soon as the panel opens reaches the text, whatever the editor is doing", async () => {
+  // the box is pressed at another moment of the editor's start each time
+  for (const wait of [0, 30, 80, 160, 300]) {
+    const { tab, release, close } = await open(1440, plan, { held: true });
+    try {
+      await part(tab, "tasks").waitFor();
+      await part(tab, "tasks").click();
+      release();
+      const box = panel(tab).getByRole("checkbox", { name: "Ask the harbour office" });
+      await box.waitFor();
+      await tab.waitForTimeout(wait);
+      await box.click();
+      await arrives("- [x] Ask the harbour office");
+    } finally {
+      release();
+      await close();
+    }
+  }
+}, 60_000);
+
+test("a task checked in the panel changes the text for everybody while someone types in its line, and undo takes it back", async () => {
+  const { tab, address, close } = await open(1440, plan);
+  const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const second = await other.newPage();
+    await second.goto(address);
+    await second.locator('.cm-content[contenteditable="true"] .nb-head').waitFor();
+    // the first edit of each page opens its connection
+    await tab.locator(".cm-line", { hasText: "Everyone who helps" }).click();
+    await tab.keyboard.press("End");
+    await tab.keyboard.type(" Here.");
+    await arrives("list. Here.");
+    await part(tab, "tasks").click();
+    const box = panel(tab).getByRole("checkbox", { name: /Order lanterns/ });
+    await second.locator(".cm-line", { hasText: "Order lanterns" }).click();
+    await second.keyboard.press("End");
+    const typing = second.keyboard.type(" for both stages", { delay: 25 });
+    await box.click();
+    expect(await lineCount(tab)).toBe("2 of 3 done");
+    await typing;
+    await arrives("- [x] Order lanterns for both stages");
+    await second.waitForFunction(() => document.querySelector('.cm-content [data-nb-part="tasks"]')?.textContent?.includes("2 of 3"));
+    // checked in the text, the panel follows
+    await tab.waitForFunction(() => document.querySelector(".nb-panel-tasks")?.textContent?.includes("for both stages"));
+    // one step takes back the press alone, never the other person's words
+    await tab.keyboard.press("Escape");
+    await tab.locator(".cm-content").focus();
+    await tab.keyboard.press("ControlOrMeta+z");
+    await arrives("- [ ] Order lanterns for both stages");
+    expect(site.text()).toContain("list. Here.");
+    // then this person's own words, however many steps their typing took
+    const others = text.replace("Order lanterns", "Order lanterns for both stages");
+    while (site.text() !== others) {
+      await tab.keyboard.press("ControlOrMeta+z");
+      await tab.waitForTimeout(50);
+    }
+  } finally {
+    await other.close();
+    await close();
+  }
+}, 60_000);
+
+test("undo in both windows leads back to the text from the start, whoever typed and whoever checked", async () => {
+  const { tab, address, close } = await open(1440, plan);
+  const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const second = await other.newPage();
+    await second.goto(address);
+    await second.locator('.cm-content[contenteditable="true"] .nb-head').waitFor();
+    await part(tab, "tasks").click();
+    const box = panel(tab).getByRole("checkbox", { name: /Order lanterns/ });
+    await second.locator(".cm-line", { hasText: "Order lanterns" }).click();
+    await second.keyboard.press("End");
+    const typing = second.keyboard.type(" and Saturday morning", { delay: 40 });
+    for (let press = 0; press < 5; press++) {
+      await box.click();
+      await tab.waitForTimeout(120);
+    }
+    await typing;
+    await arrives("- [x] Order lanterns and Saturday morning");
+    await tab.keyboard.press("Escape");
+    for (const page of [second, tab]) {
+      await page.locator(".cm-content").focus();
+      // every typed letter can be a step of its own
+      const undone = page === second ? text.replace("[ ] Order", "[x] Order") : text;
+      while (site.text() !== undone) {
+        await page.keyboard.press("ControlOrMeta+z");
+        await page.waitForTimeout(50);
+      }
+    }
+    expect(site.text()).toBe(text);
+  } finally {
+    await other.close();
+    await close();
+  }
+}, 60_000);
+
+test("a file's button brings its place in the text into view", async () => {
+  const { tab, close } = await open(1440, plan);
+  try {
+    await part(tab, "files").click();
+    await panel(tab)
+      .getByRole("button", { name: /Show rules\.pdf/ })
+      .click();
+    await tab.waitForFunction(() => {
+      const place = [...document.querySelectorAll(".cm-line")].find((line) => line.textContent?.includes("The rules are in"));
+      const box = place?.getBoundingClientRect();
+      return box !== undefined && box.top > 0 && box.bottom < innerHeight;
+    });
+    expect(await panel(tab).count()).toBe(0);
+  } finally {
     await close();
   }
 }, 60_000);
@@ -270,6 +450,7 @@ test("two tasks checked in the text before the note is ready are both checked", 
     release();
     await ready();
     await arrives("- [x] Ask the harbour office\n- [x] Order lanterns");
+    await tab.waitForFunction(() => document.querySelector('.cm-content [data-nb-part="tasks"]')?.textContent?.trim() === "3 of 3 done");
   } finally {
     release();
     await close();
@@ -436,14 +617,332 @@ test("a reader's press on the contents in the first view leads to the heading", 
   }
 }, 60_000);
 
-test("a heading inside a folded section opens it", async () => {
+test("each number says the same in the first view, in the editor and in its panel, and examples in code do not count", async () => {
+  const { tab, release, ready, close } = await open(
+    1440,
+    {
+      text: "# Plan\n\n- [x] One\n- [ ] Two\n\nSee [Contacts](note://note08), [closed](note://closed) and [rules.pdf](attach://File02).\n\n```md\n- [ ] Sample\n[Weather](note://note09) [site](attach://File01)\n```\n",
+      head: { attachments: [file("File02", "rules.pdf", "application/pdf")], outgoing: [link("note08", "Contacts", null)] },
+      files: [file("File02", "rules.pdf", "application/pdf"), file("File01", "site.svg", "image/svg+xml")],
+      notes: [link("note08", "Contacts", null), link("note09", "Weather", null)],
+    },
+    { held: true },
+  );
+  try {
+    const parts = tab.locator(".nb-title-meta .nb-part");
+    const says = [expect.stringContaining("last changed"), "1 link", "1 file", "1 of 2 done"];
+    await parts.first().waitFor();
+    expect(await parts.allInnerTexts()).toEqual(says);
+    release();
+    await ready();
+    await settled(tab);
+    expect(await parts.allInnerTexts()).toEqual(says);
+    // the first change makes the editor read the text again
+    await tab.locator(".cm-line", { hasText: "One" }).click();
+    await tab.keyboard.press("End");
+    await tab.keyboard.insertText(" [Weather](note://note09)");
+    await tab.waitForFunction(() => document.querySelector('.cm-content [data-nb-part="links"]')?.textContent?.trim() === "2 links");
+    expect(await parts.allInnerTexts()).toEqual([says[0], "2 links", "1 file", "1 of 2 done"]);
+    for (const [name, entries, count] of [
+      ["links", ".nb-link", 2],
+      ["files", ".nb-file", 1],
+      ["tasks", "input[type=checkbox], [role=checkbox]", 2],
+    ] as const) {
+      await part(tab, name).click();
+      await panel(tab)
+        .and(tab.locator(`[data-part="${name}"]`))
+        .waitFor();
+      expect(await panel(tab).locator(entries).count()).toBe(count);
+      await tab.keyboard.press("Escape");
+      await panel(tab).waitFor({ state: "hidden" });
+    }
+  } finally {
+    release();
+    await close();
+  }
+}, 60_000);
+
+const kinds = Object.entries(CODE_KINDS);
+const firstInline = kinds.findIndex(([kind]) => kind === "one backtick at the start");
+for (const [which, apart, codes] of [
+  ["blocks of code count as the editor draws them, in the panels too", true, kinds.slice(0, firstInline)],
+  ["code inside a line counts as the editor draws it, in the panels too", true, kinds.slice(firstInline)],
+  ["every kind of code counts as the editor draws it, also with links and tasks close by", false, kinds],
+] as const)
+  test(which, async () => {
+    const ids = ["Above1", "Below1", "Inside"];
+    const names = ["FileA1", "FileB1", "FileIn"];
+    const { tab, close } = await open(1440, {
+      text: "# Plan\n\nWords.",
+      notes: ids.map((id) => link(id, id, null)),
+      files: names.map((name) => file(name, `${name}.txt`, "text/plain")),
+    });
+    try {
+      await tab.evaluate((event) => {
+        window.addEventListener(event, (read) => {
+          document.documentElement.dataset.read = (read as CustomEvent<{ outline: { text: string }[] }>).detail.outline[0]?.text;
+        });
+      }, NOTE_HEAD_EVENT);
+      // the first edit of the page opens its connection
+      await tab.locator(".cm-line", { hasText: "Words." }).click();
+      await tab.keyboard.press("End");
+      await tab.keyboard.type(" Here.");
+      await arrives("Words. Here.");
+      await stopWriting(tab);
+      for (const [kind, code] of codes) {
+        const title = `Code, ${kind}`;
+        site.write((content) => {
+          content.delete(0, content.length);
+          content.insert(0, `# ${title}\n\n${aroundCode(code("Inside", "FileIn"), apart)}`);
+        });
+        await tab.waitForFunction((title) => document.documentElement.dataset.read === title, title);
+        const drawn = await tab.locator(".cm-content").evaluate((content) => {
+          const all = (selector: string, id: (element: HTMLElement) => string) => [
+            ...new Set([...content.querySelectorAll<HTMLElement>(selector)].map(id)),
+          ];
+          const boxes = [...content.querySelectorAll<HTMLInputElement>("input.custom-list-task-marker")].map((box) => box.checked);
+          return {
+            links: all("[data-note-href]", (pill) => pill.dataset.noteHref!.split("/").at(-1)!),
+            files: all("[data-attachment]", (pill) => pill.dataset.attachment!),
+            boxes,
+          };
+        });
+        const count = (many: number, word: string) => `${many} ${word}${many === 1 ? "" : "s"}`;
+        const says = [
+          count(drawn.links.length, "link"),
+          count(drawn.files.length, "file"),
+          `${drawn.boxes.filter(Boolean).length} of ${drawn.boxes.length} done`,
+        ];
+        const parts = tab.locator(".cm-content .nb-title-meta .nb-part:not([data-nb-part=change])");
+        // links and files the text did not name before are looked up first
+        await tab
+          .waitForFunction(
+            (says) =>
+              says.every((words) =>
+                [...document.querySelectorAll(".cm-content .nb-part")].some((part) => part.textContent?.trim() === words),
+              ),
+            says,
+            { timeout: 5_000 },
+          )
+          .catch(() => {});
+        expect([title, await parts.allInnerTexts()]).toEqual([title, says]);
+        if (!apart) continue;
+        const entries = async (name: string, selector: string) => {
+          await part(tab, name).click();
+          const shown = panel(tab).and(tab.locator(`[data-part="${name}"]`));
+          await shown.waitFor();
+          return shown.locator(selector).evaluateAll((all) => all.map((entry) => entry.textContent!.trim()));
+        };
+        expect([title, await entries("links", ".nb-link .nb-nm")]).toEqual([title, drawn.links]);
+        expect([title, await entries("files", ".nb-file .nb-nm")]).toEqual([title, drawn.files.map((name) => `${name}.txt`)]);
+        expect([title, (await entries("tasks", "[role=checkbox], input[type=checkbox]")).length]).toEqual([title, drawn.boxes.length]);
+        await tab.keyboard.press("Escape");
+        await panel(tab).waitFor({ state: "detached" });
+      }
+    } finally {
+      await close();
+    }
+  }, 90_000);
+
+for (const name of ["links", "files", "tasks"])
+  test(`${name}: opening a code block and closing it again changes the counts together, and the panel stays at its button`, async () => {
+    const { tab, address, close } = await open(1440, {
+      text: "# Plan\n\n- [x] One\n- [ ] Two\n\n[Contacts](note://note08) [rules](attach://File02)\n\n```\nsample\n```\n\n- [ ] Three\n\n[Weather](note://note09) [site](attach://File01)",
+      head: {
+        attachments: [file("File02", "rules.pdf", "application/pdf"), file("File01", "site.svg", "image/svg+xml")],
+        outgoing: [link("note08", "Contacts", null), link("note09", "Weather", null)],
+      },
+    });
+    const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const second = await other.newPage();
+      await second.goto(address);
+      await second.locator('.cm-content[contenteditable="true"] .nb-head').waitFor();
+      await tab.locator(".cm-line", { hasText: "Plan" }).first().click();
+      await tab.keyboard.press("End");
+      await tab.keyboard.type(" B");
+      await arrives("# Plan B");
+      await second.locator(".cm-line", { hasText: "sample" }).click();
+      await second.keyboard.press("End");
+      await second.keyboard.press("ArrowDown");
+      await second.keyboard.press("End");
+      await part(tab, name).click();
+      await panel(tab).waitFor();
+      await settled(tab);
+      type Seen = { says: string; place: string };
+      await tab.evaluate(() => {
+        const seen: Seen[] = [];
+        Object.assign(window, { seen });
+        const look = () => {
+          const says = [...document.querySelectorAll('.cm-content .nb-part:not([data-nb-part="change"])')]
+            .map((part) => part.textContent!.trim())
+            .join(", ");
+          const box = document.querySelector<HTMLElement>(".nb-panel[data-part]");
+          const line = document.querySelector(".cm-content .nb-title-meta")!.getBoundingClientRect();
+          const below = document.querySelector(".cm-content .nb-head")!.getBoundingClientRect().bottom;
+          const place = box ? [box.getBoundingClientRect().top, line.top, line.height, below].map(Math.round).join(" ") : "closed";
+          const last = seen.at(-1);
+          if (last?.says !== says || last.place !== place) seen.push({ says, place });
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      const says = (words: string) =>
+        tab.waitForFunction((words) => (window as unknown as { seen: Seen[] }).seen.at(-1)?.says === words, words);
+      const [inside, outside] = ["1 link, 1 file, 1 of 2 done", "2 links, 2 files, 1 of 3 done"];
+      await says(outside);
+      for (let round = 0; round < 2; round++) {
+        // the editor closes backticks in pairs, so one press can leave a closing line
+        for (let press = 0; press < 3; press++) await second.keyboard.press("Backspace");
+        await says(inside);
+        await second.keyboard.type("```");
+        await says(outside);
+      }
+      const seen = await tab.evaluate(() => (window as unknown as { seen: Seen[] }).seen);
+      expect(new Set(seen.map(({ place }) => place)).size).toBe(1);
+      expect(seen.map((step) => step.says)).toEqual([outside, inside, outside, inside, outside]);
+      expect(site.calls.filter((call) => call.includes("/links?"))).toEqual([]);
+    } finally {
+      await other.close();
+      await close();
+    }
+  }, 60_000);
+
+test("three backticks in a line above the tasks take no part away", async () => {
+  const contacts = link("note08", "Contacts", null);
+  const rules = file("File02", "rules.pdf", "application/pdf");
+  const { tab, close } = await open(1440, {
+    text: "# Plan\n\nWords.\n\n- [x] One\n- [ ] Two\n\n[Contacts](note://note08) [rules](attach://File02)",
+    head: { attachments: [rules], outgoing: [contacts] },
+    notes: [contacts],
+  });
+  try {
+    await tab.evaluate((event) => {
+      window.addEventListener(event, (read) => {
+        document.documentElement.dataset.words = String((read as CustomEvent<{ words: number }>).detail.words);
+      });
+    }, NOTE_HEAD_EVENT);
+    await tab.locator(".cm-line", { hasText: "Words." }).click();
+    await tab.keyboard.press("End");
+    await tab.keyboard.press("Enter");
+    await tab.keyboard.type("```code``` is the word");
+    await tab.waitForFunction(() => document.documentElement.dataset.words === "11");
+    await settled(tab);
+    expect((await tab.locator(".cm-content .nb-title-meta .nb-part").allInnerTexts()).slice(1)).toEqual([
+      "1 link",
+      "1 file",
+      "1 of 2 done",
+    ]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("only files that exist are counted, before and after the editor takes over", async () => {
+  const rules = file("File02", "rules.pdf", "application/pdf");
+  const named = "# Plan\n\n[map](attach://Gone01) and [rules.pdf](attach://File02)\n\n```md\n[sample](attach://Sample)\n```";
+  for (const [words, attachments, says] of [
+    [named, [rules], ["1 file"]],
+    ["# Plan\n\nOnly [map](attach://Gone01) here.", [], []],
+  ] as const) {
+    const { tab, release, ready, close } = await open(
+      1440,
+      { text: words, head: { attachments: [...attachments] }, files: [rules, file("File03", "tents.pdf", "application/pdf")] },
+      { held: true },
+    );
+    const files = tab.locator('.nb-title-meta [data-nb-part="files"]');
+    try {
+      await tab.locator("#notebook-note-preview .nb-head").waitFor();
+      expect(await files.allInnerTexts()).toEqual([...says]);
+      release();
+      await ready();
+      await settled(tab);
+      expect(await files.allInnerTexts()).toEqual([...says]);
+      // a list that cannot be loaded says so in the panel, also for the first file of a note
+      await tab.route("**/notebooks/book01/attachments", (route) => route.fulfill({ status: 503, json: { message: "Not now" } }));
+      await tab.locator(".cm-line", { hasText: "map" }).click();
+      await tab.keyboard.press("ControlOrMeta+End");
+      await tab.keyboard.insertText("\n\n[tents.pdf](attach://File03)");
+      await files.click();
+      await panel(tab).getByRole("button", { name: "Retry" }).waitFor();
+      await tab.unroute("**/notebooks/book01/attachments");
+      await panel(tab).getByRole("button", { name: "Retry" }).click();
+      await panel(tab).locator(".nb-file .nb-nm", { hasText: "tents.pdf" }).waitFor();
+      expect(await panel(tab).locator(".nb-file .nb-nm").allInnerTexts()).toEqual([...attachments.map((one) => one.filename), "tents.pdf"]);
+      expect((await files.innerText()).trim()).toBe(says.length ? "2 files" : "1 file");
+    } finally {
+      release();
+      await close();
+    }
+  }
+}, 60_000);
+
+for (const mode of ["rich", "source"] as const)
+  test(`${mode}: "Show in the note" marks a file and a picture in the text`, async () => {
+    // an example in a code block names the file first
+    const { tab, close } = await open(1440, {
+      ...plan,
+      mode,
+      text: text.replace("## Tasks", "```md\n[rules.pdf](attach://File02)\n```\n\n## Tasks"),
+    });
+    try {
+      for (const [name, place] of [
+        ["rules.pdf", '[data-attachment="File02"]'],
+        ["site.svg", ".cm-image-widget img"],
+      ] as const) {
+        await part(tab, "files").click();
+        await panel(tab)
+          .getByRole("button", { name: new RegExp(`Show ${name}`) })
+          .click();
+        // the mark fades within 1.5 seconds
+        const marked = await tab.waitForFunction(
+          () =>
+            document
+              .getAnimations()
+              .filter((animation) => animation.timeline === document.timeline)
+              .map((animation) => animation.effect)
+              .filter((effect) => effect instanceof KeyframeEffect)
+              .find((effect) =>
+                effect
+                  .getKeyframes()
+                  .some((frame) => String(frame.boxShadow).includes("0px 3px") || String(frame.boxShadow).includes("0 0 3px")),
+              )?.target,
+        );
+        const element = marked.asElement()!;
+        if (mode === "rich") expect(await element.evaluate((target, selector) => target.matches(selector), place)).toBe(true);
+        else
+          expect(await element.textContent()).toBe(
+            name === "rules.pdf" ? "The rules are in [rules.pdf](attach://File02)." : "![Plan](attach://File01)",
+          );
+        await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 0));
+      }
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+test("a file and a heading inside a folded section open it", async () => {
   const { tab, close } = await open(1440, plan);
   try {
     const picture = tab.locator(".cm-image-widget img[src*='/attachments/File01/']");
-    const heading = tab.locator(".cm-line.note-section-heading", { hasText: "Site" });
-    await heading.hover();
-    await heading.getByRole("button", { name: "Collapse section" }).click();
-    await picture.waitFor({ state: "detached" });
+    const fold = async () => {
+      const heading = tab.locator(".cm-line.note-section-heading", { hasText: "Site" });
+      await heading.hover();
+      await heading.getByRole("button", { name: "Collapse section" }).click();
+      await picture.waitFor({ state: "detached" });
+    };
+    await fold();
+    await part(tab, "files").click();
+    await panel(tab)
+      .getByRole("button", { name: /Show site\.svg/ })
+      .click();
+    await picture.waitFor();
+    await tab.waitForFunction(() => {
+      const box = document.querySelector(".cm-image-widget img[src*='/attachments/File01/']")?.getBoundingClientRect();
+      return box !== undefined && box.top > 0 && box.top < innerHeight;
+    });
+    await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 0));
+    await fold();
     await tab.locator(".nb-contents button", { hasText: "Rule 2" }).click();
     await tab.locator(".cm-line", { hasText: "Rule 2" }).waitFor();
   } finally {
@@ -575,6 +1074,47 @@ test("contents shown as an example in a code block leave the contents under the 
   }
 }, 60_000);
 
+test("a link written into the text is counted and listed at once, and one that cannot be looked up offers to try again", async () => {
+  const contacts = link("note08", "Contacts", null);
+  const written = `${text}\n\nCall [Contacts](note://note08).`;
+  const { tab, close } = await open(1440, {
+    ...plan,
+    text: written,
+    head: { ...plan.head, outgoing: [contacts] },
+    notes: [contacts, link("note09", "Weather", null), link("note10", "Harbour", null)],
+  });
+  try {
+    const says = (words: string) =>
+      tab.waitForFunction((now) => document.querySelector('.cm-content [data-nb-part="links"]')?.textContent?.trim() === now, words);
+    await says("2 links");
+    expect(site.calls.filter((call) => call.includes("/links?"))).toEqual([]);
+    await tab.locator(".cm-line", { hasText: "Everyone who helps" }).click();
+    await tab.keyboard.press("End");
+    // a note this person cannot open is never told, and one of them asks the server once
+    await tab.keyboard.insertText(" See [Weather](note://note09) and [closed](note://closed).");
+    await says("3 links");
+    expect(site.calls.filter((call) => call.includes("/links?"))).toHaveLength(1);
+    await part(tab, "links").click();
+    expect(await panel(tab).locator(".nb-link .nb-nm").allInnerTexts()).toEqual(["Meeting", "Contacts", "Weather"]);
+    await tab.keyboard.press("Escape");
+    await tab.route("**/notes/note01/links?*", (route) => route.fulfill({ status: 503, json: { message: "Not now" } }));
+    await tab.locator(".cm-line", { hasText: "Everyone who helps" }).click();
+    await tab.keyboard.press("End");
+    await tab.keyboard.insertText(" Or [Harbour](note://note10).");
+    await part(tab, "links").click();
+    const retry = panel(tab).getByRole("button", { name: "Retry" });
+    await retry.waitFor();
+    expect(await panel(tab).locator(".nb-link .nb-nm").allInnerTexts()).toEqual(["Meeting", "Contacts", "Weather"]);
+    await tab.unroute("**/notes/note01/links?*");
+    await retry.click();
+    await says("4 links");
+    await retry.waitFor({ state: "detached" });
+    expect(await panel(tab).locator(".nb-link .nb-nm").allInnerTexts()).toEqual(["Meeting", "Contacts", "Weather", "Harbour"]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 for (const width of [880, 390])
   test(`${width}: the bar at the bottom opens the contents and leads to a heading`, async () => {
     const { tab, close } = await open(width, plan);
@@ -619,6 +1159,11 @@ test("a reader has the same line and contents without tools for writing", async 
     await part(tab, "change").click();
     expect(await panel(tab).innerText()).toContain("Ada Renz");
     expect(await panel(tab).locator('a[href*="mode=versions"]').count()).toBe(0);
+    await tab.keyboard.press("Escape");
+    await part(tab, "tasks").click();
+    const boxes = panel(tab).getByRole("checkbox");
+    expect(await boxes.count()).toBe(3);
+    for (const box of await boxes.all()) expect(await box.isDisabled()).toBe(true);
     expect(await tab.locator(".nb-contents li").count()).toBe(10);
     expect(site.calls.filter((call) => call.includes("/versions"))).toEqual([]);
     expect(errors).toEqual([]);
@@ -627,19 +1172,19 @@ test("a reader has the same line and contents without tools for writing", async 
   }
 }, 60_000);
 
-test("a note without headings has only its last change, and headings written now bring the contents", async () => {
+test("a note without links, files, tasks and headings has only its last change", async () => {
   const { tab, close } = await open(1440, { text: "# Plan\n\nText.", head: { noteAuthors: { createdBy: ada, lastEditedBy: ada } } });
   try {
     expect(await tab.locator(".nb-title-meta .nb-part").count()).toBe(1);
     expect(await tab.locator(".nb-contents").count()).toBe(0);
-    // the contents come without moving the caret
+    // a task typed now brings its part, without moving the caret
     await tab.locator(".cm-line", { hasText: "Text." }).click();
     await tab.keyboard.press("End");
-    await tab.keyboard.type("\n\n## One\n\n## Two\n\n## Three");
-    await tab.locator(".cm-content .nb-contents").waitFor();
-    expect(await tab.locator(".nb-contents li .nb-nm").allInnerTexts()).toEqual(["One", "Two", "Three"]);
-    await tab.keyboard.type(" days");
-    while (!site.text().endsWith("## Three days")) await Bun.sleep(20);
+    await tab.keyboard.type("\n\n- [ ] Call the office");
+    await part(tab, "tasks").waitFor();
+    expect(await lineCount(tab)).toBe("0 of 1 done");
+    await tab.keyboard.type(" today");
+    while (!site.text().endsWith("- [ ] Call the office today")) await Bun.sleep(20);
   } finally {
     await close();
   }
@@ -680,7 +1225,31 @@ test("activity that could not be read is asked for again, and older entries foll
   }
 }, 60_000);
 
-test("the line, its panel, the contents and the lines at the edge pass the accessibility rules", async () => {
+test("more than a page of links loads at the end of the list, and a failure keeps those that stand there", async () => {
+  const { tab, close } = await open(1440, { ...plan, head: { ...plan.head, backlinksTotal: 2 } });
+  try {
+    let asked = 0;
+    await tab.route("**/api/notebooks/book01/notes/note01/backlinks?*", (route) =>
+      ++asked === 1
+        ? route.fulfill({ status: 503, json: { message: "Unavailable" } })
+        : route.fulfill({
+            json: { data: [link("note09", "Evening plan", "Read the Plan first.")], pagination: { total: 2, has_next: false } },
+          }),
+    );
+    expect((await part(tab, "links").innerText()).trim()).toBe("3 links");
+    await part(tab, "links").click();
+    const retry = panel(tab).getByRole("button", { name: "Retry" });
+    await retry.waitFor();
+    expect(await panel(tab).innerText()).toContain("Meeting");
+    await retry.click();
+    await panel(tab).getByText("Read the Plan first.").waitFor();
+    expect(await retry.count()).toBe(0);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("the line, each panel, the contents and the lines at the edge pass the accessibility rules", async () => {
   const axe = await Bun.file(
     Bun.resolveSync("axe-core/axe.min.js", new URL("../../../../../../../../../packages/ui/", import.meta.url).pathname),
   ).text();
@@ -701,15 +1270,18 @@ test("the line, its panel, the contents and the lines at the edge pass the acces
         return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
       });
     expect(await violations()).toEqual([]);
-    // what a screen reader says for the line
+    // what a screen reader says for each part
     const about = tab.locator(".cm-content").getByRole("group", { name: "About this note" });
-    expect(await about.getByRole("button", { name: /^Ada Renz · last changed/ }).count()).toBe(1);
-    await part(tab, "change").click();
-    await panel(tab).waitFor();
-    await settled(tab);
-    expect(await violations()).toEqual([]);
-    await tab.keyboard.press("Escape");
-    await panel(tab).waitFor({ state: "hidden" });
+    for (const name of [/^Ada Renz · last changed/, "2 links", "2 files", "1 of 3 done"])
+      expect(await about.getByRole("button", { name, exact: true }).count(), String(name)).toBe(1);
+    for (const name of ["change", "links", "files", "tasks"]) {
+      await part(tab, name).click();
+      await panel(tab).waitFor();
+      await settled(tab);
+      expect(await violations(), name).toEqual([]);
+      await tab.keyboard.press("Escape");
+      await panel(tab).waitFor({ state: "hidden" });
+    }
     await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 900));
     await tab.locator(".nb-strokes-lines").focus();
     await tab.locator(".nb-strokes ul").waitFor();

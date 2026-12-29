@@ -7,34 +7,14 @@
  */
 import { SAVE_FILES_ICON, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import { encoding } from "@k2b/stdlib";
-import {
-  type FileViewContent,
-  type FileViewPreviewKind,
-  fileKindLabel,
-  formatFileViewSize,
-  getFileViewPreviewKind,
-  lightboxRenderers,
-  toast,
-} from "@k2b/ui";
+import { type FileViewContent, type FileViewPreviewKind, fileKindLabel, formatFileViewSize, lightboxRenderers, toast } from "@k2b/ui";
 import { Lightbox, type LightboxAction, type LightboxItem } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { apiClient } from "@/api/client";
 import { notebookWorkspaceMessages } from "../[id]/messages";
+import { attachmentPreviewKind, type PreviewAttachment } from "./attachment-preview-kind";
 import { buildAttachmentContentUrl, confirmAndDownload } from "./editor/attachment-url";
-
-export type PreviewAttachment = { id: string; filename: string; mimeType: string; sizeBytes: number };
-
-/**
- * How the Lightbox shows this attachment, or null when it has no preview. The content endpoint serves images other
- * than SVG and PDFs inline, which the Lightbox needs. It serves audio and video only as downloads, so they have none.
- */
-export const attachmentPreviewKind = (attachment: PreviewAttachment): FileViewPreviewKind | null => {
-  const kind = getFileViewPreviewKind({ path: attachment.filename, mediaType: attachment.mimeType, size: attachment.sizeBytes });
-  if (kind === "image") return attachment.mimeType.startsWith("image/") && attachment.mimeType !== "image/svg+xml" ? kind : null;
-  if (kind === "pdf") return attachment.mimeType === "application/pdf" ? kind : null;
-  return kind === "audio" || kind === "video" ? null : kind;
-};
 
 /** Plain text and JSON show no code box with its own Copy, so copying sits in the viewer's menu, as in Files. */
 const COPY = new Set<FileViewPreviewKind>(["text", "json"]);
