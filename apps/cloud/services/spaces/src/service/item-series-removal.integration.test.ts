@@ -2483,31 +2483,34 @@ suite("Spaces series removal", () => {
     expect(await items.get({ id: own })).toMatchObject({ recurringEventId: null });
   });
 
-  test.each([false, true])("a start that is no day of the rule, all day %s: the first date the calendar shows stays", async (allDay) => {
-    // 2 March 2027 is a Tuesday, the rule has Mondays and Wednesdays.
-    const at = (day: number, hour = allDay ? 0 : 9) => new Date(Date.UTC(2027, 2, day, hour)).toISOString();
-    for (const given of [
-      { first: "untouched", expected: `Standup ${at(3)}` },
-      { first: "changed", expected: `Changed ${at(3, 12)}` },
-      { first: "deleted", expected: `Standup ${at(8)}` },
-    ]) {
-      const space = await board();
-      const id = await series(space, {
-        startsAt: at(2),
-        ...(allDay ? { endsAt: at(3), allDay } : {}),
-        rrule: "FREQ=WEEKLY;BYDAY=MO,WE;COUNT=5",
-      });
-      await change(space, id, at(17), at(17, 12));
-      if (given.first === "changed") await change(space, id, at(3), at(3, 12));
-      if (given.first === "deleted") await remove(space, id, at(3), "this");
-      expect(await calendar(space)).toHaveLength(given.first === "deleted" ? 4 : 5);
+  test.each([{ allDay: false }, { allDay: true }])(
+    "a start that is no day of the rule, all day $allDay: the first date the calendar shows stays",
+    async ({ allDay }) => {
+      // 2 March 2027 is a Tuesday, the rule has Mondays and Wednesdays.
+      const at = (day: number, hour = allDay ? 0 : 9) => new Date(Date.UTC(2027, 2, day, hour)).toISOString();
+      for (const given of [
+        { first: "untouched", expected: `Standup ${at(3)}` },
+        { first: "changed", expected: `Changed ${at(3, 12)}` },
+        { first: "deleted", expected: `Standup ${at(8)}` },
+      ]) {
+        const space = await board();
+        const id = await series(space, {
+          startsAt: at(2),
+          ...(allDay ? { endsAt: at(3), allDay } : {}),
+          rrule: "FREQ=WEEKLY;BYDAY=MO,WE;COUNT=5",
+        });
+        await change(space, id, at(17), at(17, 12));
+        if (given.first === "changed") await change(space, id, at(3), at(3, 12));
+        if (given.first === "deleted") await remove(space, id, at(3), "this");
+        expect(await calendar(space)).toHaveLength(given.first === "deleted" ? 4 : 5);
 
-      await stopRepeating(space, id);
+        await stopRepeating(space, id);
 
-      expect(await calendar(space)).toEqual([given.expected, `Changed ${at(17, 12)}`]);
-      await sql`DELETE FROM spaces.items WHERE space_id = ${space.id}::uuid`;
-    }
-  });
+        expect(await calendar(space)).toEqual([given.expected, `Changed ${at(17, 12)}`]);
+        await sql`DELETE FROM spaces.items WHERE space_id = ${space.id}::uuid`;
+      }
+    },
+  );
 
   test("everything that refers to the changed first date goes along, or has a reason to go", async () => {
     // Every foreign key to an item. A new one has to say here what happens to it when two rows become one.
@@ -2787,7 +2790,11 @@ suite("Spaces series removal", () => {
       else {
         const uid = await invite(space, itemId);
         if (state === "cancelled") await invite(space, itemId, "cancel");
-        if (state === "answered") await addFromMail(space, { uid, method: "REPLY", startsAt: week(1) });
+        if (state === "answered") {
+          // An answer without the rule would end the series by itself.
+          const rrule = place === "series" ? "FREQ=WEEKLY;COUNT=5" : undefined;
+          await addFromMail(space, { uid, method: "REPLY", startsAt: week(1), rrule });
+        }
       }
       return { space, id };
     }
