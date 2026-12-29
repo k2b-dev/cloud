@@ -280,10 +280,15 @@ With several thousand keys, the health check can call the application unhealthy 
 Read its log. As long as the number grows, wait. You can also stop the application and
 start it again at any time: that does no harm, and it goes on where it stopped.
 
+You can start all applications at the same time. They take turns, a limited number of
+objects each time, so together they need about as long as one after the other: add up the
+keys of all your applications. People can already work in the applications that are ready.
+
 If the takeover fails, the application does not start, and its log names the account and the
-object. The accounts that it had already taken over work, all others still wait, and
-other applications are not affected. Fix the cause and start the application again. It
-goes on where it stopped.
+object. If something else blocked the accounts in the database for five minutes, the log
+names the type and the reason instead. The accounts that it had already taken over work, all
+others still wait, and other applications are not affected. Fix the cause and start the
+application again. It goes on where it stopped.
 
 An account that you disabled stays disabled, also every account that its other keys get. An
 account that had no valid key left is disabled too. You can still

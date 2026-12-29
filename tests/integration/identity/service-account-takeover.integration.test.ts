@@ -16,7 +16,13 @@ import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "..
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
-import { type AuthContext, getEffectivePermission, hasPermission, type PermissionLevel } from "../../../packages/cloud/src/server";
+import {
+  type AuthContext,
+  getEffectivePermission,
+  hasPermission,
+  lockAccessMutationAuthority,
+  type PermissionLevel,
+} from "../../../packages/cloud/src/server";
 import { credentialScopeCeiling } from "../../../packages/cloud/src/server/credential-scope";
 import { ensureManagedServiceAccount } from "../../../packages/cloud/src/services/object-service-accounts";
 import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
@@ -907,8 +913,9 @@ suiteFor(
     const own = lines.filter(([prefix]) => String(prefix).includes("service-account-takeover"));
     expect(own.map((line) => line.slice(1))).toEqual([
       [expect.stringMatching(/can take minutes\. A restart does no harm/), { type: "library.shelf", accounts: 3 }],
+      ["Still taking over service accounts from before", { type: "library.shelf", done: 2, accounts: 3 }],
       ["Still taking over service accounts from before", { type: "library.shelf", done: 3, accounts: 3 }],
-      ["Took over service accounts from before", { type: "library.shelf", accounts: 3, deletedBecauseObjectIsMissing: 2, seconds: 40 }],
+      ["Took over service accounts from before", { type: "library.shelf", accounts: 3, deletedBecauseObjectIsMissing: 2, seconds: 80 }],
     ]);
     for (const word of [TITLE, "Import", "Export", accountId, id, shelf.old[id]!, gone, shelf.old[gone]!])
       expect(JSON.stringify(own)).not.toContain(word);
@@ -1234,6 +1241,157 @@ suiteFor(
             expect([number, opened]).toEqual([number, today === living ? "no sign-in" : after[number]!]);
           }
         }, 30_000);
+  });
+
+  describe("beside other work", () => {
+    /** Objects of both applications, the first ones without their object, with an account from before at each of them. */
+    const waitingAtBoth = async ({ missing, present }: { missing: number; present: number }) => {
+      await startLibrary();
+      await startMeters();
+      const accounts = { missing: [] as Made[], present: [] as Made[] };
+      const keys = { One: { scopes: ["write"] }, Two: { scopes: ["write"] } };
+      for (let n = 0; n < missing + present; n++) {
+        const [shelfId, sensorId] = [await addShelf(), await addSensor()];
+        const added = [
+          await addShelfAccount(shelfId, { grant: "write", keys }),
+          await addAccount([METERS, "meters_probe", sensor.old[sensorId]!], { keys }),
+        ];
+        accounts[n < missing ? "missing" : "present"].push(...added);
+        if (n >= missing) continue;
+        await sql`DELETE FROM library_shelves WHERE id = ${shelfId}`;
+        await sql`DELETE FROM meters_sensors WHERE id = ${sensorId}`;
+      }
+      return accounts;
+    };
+    /** A change of access that is not finished yet, in a connection of its own. */
+    const openChange = async () => {
+      const change = await sql.reserve();
+      await change`BEGIN`;
+      expect(await lockAccessMutationAuthority({ subject: null }, change)).toBe(true);
+      const end = async () => {
+        await change`COMMIT`;
+        change.release();
+      };
+      return { change, end };
+    };
+
+    test("two applications that start at the same time both finish, and neither has to try a package again", async () => {
+      const { missing, present } = await waitingAtBoth({ missing: 3, present: 2 });
+      const lookups: Record<string, number[]> = { [LIBRARY]: [], [METERS]: [] };
+      const together = (appId: string, before: ServiceAccountsBefore): ServiceAccountsBefore => ({
+        ...before,
+        objects: async (tx, ids) => {
+          lookups[appId]!.push(ids.length);
+          // Each application goes on only when the other one is in the middle of a package too, or waits for its turn.
+          for (let met = false; !met; await Bun.sleep(5)) {
+            const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory') AS waiting`;
+            met = row!.waiting || Object.values(lookups).every((calls) => calls.length);
+          }
+          return before.objects(tx, ids);
+        },
+      });
+      await Promise.all([startLibrary(together(LIBRARY, shelvesBefore)), startMeters(together(METERS, sensorsBefore))]);
+      // One package ends the accounts at the missing objects, and one takes over the others. A repeated one looks up again.
+      expect(lookups).toEqual({ [LIBRARY]: [5, 2], [METERS]: [5, 2] });
+      for (const { id, keys } of missing) {
+        expect(await accountRow(id)).toBeUndefined();
+        for (const { token } of Object.values(keys)) expect(await signIn(token)).toBeNull();
+      }
+      for (const { id, keys } of present) {
+        expect(await accountRow(id)).toMatchObject({ status: "active" });
+        for (const { token } of Object.values(keys)) expect(await signIn(token)).not.toBeNull();
+      }
+    }, 30_000);
+
+    test("people change and delete accounts, and objects end, while a package is open", async () => {
+      const managed = await addShelf();
+      const accounts: Made[] = [];
+      for (let n = 0; n < 3; n++)
+        accounts.push(await addShelfAccount(managed, { grant: "write", keys: { Import: { scopes: ["write"] } } }));
+      await startLibrary();
+      const send = await letPersonManage(managed);
+      await waitingAtBoth({ missing: 1, present: 1 });
+      const statuses: number[] = [];
+      const seen: string[] = [];
+      const during = async (what: string) => {
+        seen.push(what);
+        // The changes below write grants as well.
+        hooks.before = undefined;
+        const account = accounts.pop()!;
+        statuses.push((await send("PATCH", `/${account.id}`, { level: "read" })).status, (await send("DELETE", `/${account.id}`)).status);
+        const sensorId = await addSensor();
+        const ref = { type: "meters.sensor", id: sensorId };
+        const alarm = await as(METERS, () => ensureManagedServiceAccount({ owner: ref, for: ref, name: "Alarm" }));
+        if (!alarm.ok) throw new Error(alarm.error.message);
+        await as(METERS, () => sql.begin((tx) => resourceEnded(tx, ref)));
+        expect(await accountRow(alarm.data.id)).toBeUndefined();
+        hooks.before = during;
+      };
+      hooks.before = during;
+      await startLibrary();
+      // The package that ends an account, and the one that takes over, also after the grant that it writes for the new account.
+      expect(seen).toEqual(["objects", "objects", "write"]);
+      expect(statuses).toEqual([200, 200, 200, 200, 200, 200]);
+      hooks.before = undefined;
+      await startMeters();
+    }, 30_000);
+
+    test("the deletion waits for an open change of access, which can still end access and accounts itself", async () => {
+      const { missing } = await waitingAtBoth({ missing: 1, present: 0 });
+      const managed = await addShelf();
+      const accounts = [];
+      for (const key of ["One", "Two"])
+        accounts.push(await addShelfAccount(managed, { grant: "write", keys: { [key]: { scopes: ["write"] } } }));
+      await sql`UPDATE auth.service_accounts SET taken_over_at = now() WHERE id IN ${sql(accounts.map(({ id }) => id))}`;
+      const { change, end } = await openChange();
+      const [{ pid }] = await change<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+      let lookups = 0;
+      hooks.before = () => {
+        lookups++;
+      };
+      const started = startLibrary();
+      // The first attempt waits in vain. The change goes on while the second one waits for it.
+      for (let waiting = false; lookups < 2 || !waiting; await Bun.sleep(10)) {
+        const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))) AS waiting`;
+        waiting = row!.waiting;
+      }
+      await change`DELETE FROM auth.access WHERE service_account_id = ${accounts[0]!.id}::uuid`;
+      await change`DELETE FROM auth.service_accounts WHERE id = ${accounts[1]!.id}::uuid`;
+      await end();
+      await started;
+      expect(lookups).toBe(2);
+      expect(await grantAt(managed, accounts[0]!.id)).toBeUndefined();
+      expect(await accountRow(accounts[1]!.id)).toBeUndefined();
+      expect(await accountRow(missing[0]!.id)).toBeUndefined();
+      hooks.before = undefined;
+      await startMeters();
+    }, 30_000);
+
+    test("a package that stays blocked gives up, and the error says where and why", async () => {
+      const { missing } = await waitingAtBoth({ missing: 1, present: 0 });
+      const { end } = await openChange();
+      const now = performance.now.bind(performance);
+      let later = 0;
+      const clock = spyOn(performance, "now").mockImplementation(() => now() + later);
+      hooks.before = () => {
+        later += 5 * 60_000;
+      };
+      try {
+        expect((await failure(startLibrary)).message).toBe(
+          "The service accounts of library.bookcase could not be taken over, because other transactions blocked them for 5 minutes: canceling statement due to lock timeout (55P03). The next start goes on here",
+        );
+      } finally {
+        clock.mockRestore();
+        await end();
+      }
+      hooks.before = undefined;
+      expect(await accountRow(missing[0]!.id)).toMatchObject({ status: "active", name: `${TITLE} API keys` });
+      await startLibrary();
+      expect(await accountRow(missing[0]!.id)).toBeUndefined();
+      await startMeters();
+    }, 30_000);
   });
 
   test("a killed process leaves whole packages, and the next start goes on", async () => {

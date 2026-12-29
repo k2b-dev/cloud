@@ -11,13 +11,7 @@ import { AI_INFERENCE_SCOPE } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { connections } from "../runtime/connections";
 import { credentialScopeCeiling } from "../server/credential-scope";
-import {
-  AccessMutationBusyError,
-  hasPermission,
-  lockAccessMutationAuthority,
-  PERMISSION_LEVELS,
-  type PermissionLevel,
-} from "../server/services/access";
+import { AccessMutationBusyError, hasPermission, PERMISSION_LEVELS, type PermissionLevel } from "../server/services/access";
 import { audit } from "./audit";
 import { logger } from "./logging";
 import { errorText, withoutDatabaseValues } from "./logging/database-error";
@@ -68,7 +62,9 @@ type Taken = AccountRow & { keys: KeyRow[]; hasClient: boolean; grants: Permissi
  */
 const OBJECTS_PER_PACKAGE = 100;
 const PROGRESS_EVERY_MS = 30_000;
-const ATTEMPTS = 3;
+/** A package that another transaction blocks runs again. One attempt waits only LOCK_WAIT_MS for it. */
+const GIVE_UP_AFTER_MS = 5 * 60_000;
+const PAUSE_MS = 250;
 /** As in Core, for an account without a key or with several. German texts say "API Key" as well. */
 const NEUTRAL_NAME = "API key";
 /** The reason that the entries of Core have, too. */
@@ -218,34 +214,27 @@ const nameOf = (account: Taken, keeper?: KeyRow) =>
   (keeper ?? (account.keys.length === 1 && !account.hasClient ? account.keys[0] : undefined))?.name.trim() || NEUTRAL_NAME;
 
 /**
- * Ends exactly these accounts. Not with `resourceEnded()`, which ends whatever stands at a reference: another object can have
- * the old reference today, with accounts, a Code and new accounts to come.
+ * Prepares the end of an account whose object is gone. The package deletes exactly these accounts, not with
+ * `resourceEnded()`, which ends whatever stands at a reference: another object can have the old reference today, with
+ * accounts, a Code and new accounts to come.
  */
-const endAccounts = async (tx: TransactionSQL, source: Source, accounts: Taken[]): Promise<void> => {
-  for (const account of accounts) {
-    // The name of a deleted account stays, so the title has to leave it before. Disabled, because the database refuses a
-    // change of any other account at the reference of an object that has ended, and that can be another one of today.
-    const name = nameOf(account);
-    await tx`UPDATE auth.service_accounts SET name = ${name}, status = 'disabled' WHERE id = ${account.id}::uuid`;
-    await audit.recordMany(
-      [
-        ...account.keys.filter((key) => key.live).map((key) => keyEnded(source, account, key, "The object no longer exists")),
-        entryOf(
-          source,
-          "service_account.delete",
-          { type: "service_account", id: account.id, label: name },
-          {
-            serviceAccountId: account.id,
-            why: "The object no longer exists",
-          },
-        ),
-      ],
-      tx,
-    );
-  }
-  const ids = toPgUuidArray(accounts.map((account) => account.id));
-  // Their keys and their access go with them.
-  await tx`DELETE FROM auth.service_accounts WHERE id = ANY(${ids}::uuid[])`;
+const nameEnd = async (tx: TransactionSQL, source: Source, account: Taken): Promise<void> => {
+  // The name of a deleted account stays, so the title has to leave it before. Disabled, because the database refuses a
+  // change of any other account at the reference of an object that has ended, and that can be another one of today.
+  const name = nameOf(account);
+  await tx`UPDATE auth.service_accounts SET name = ${name}, status = 'disabled' WHERE id = ${account.id}::uuid`;
+  await audit.recordMany(
+    [
+      ...account.keys.filter((key) => key.live).map((key) => keyEnded(source, account, key, "The object no longer exists")),
+      entryOf(
+        source,
+        "service_account.delete",
+        { type: "service_account", id: account.id, label: name },
+        { serviceAccountId: account.id, why: "The object no longer exists" },
+      ),
+    ],
+    tx,
+  );
 };
 
 /**
@@ -375,7 +364,13 @@ const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: str
 type Done = { accounts: number; objectMissing: number };
 const NOTHING: Done = { accounts: 0, objectMissing: 0 };
 
-/** Takes over the accounts of the next objects. Everything in one transaction. */
+/**
+ * Takes over the accounts of the next objects, or ends those whose object is gone. Everything in one transaction.
+ *
+ * It does not take the directory lock of `lockAccessMutationAuthority()`, because it decides nothing from groups or
+ * settings. With this lock it could not delete an account: the memberships of the account go too, and that waits for
+ * everybody else who holds the lock, such as somebody who deletes an account at that moment and would wait for this one.
+ */
 const takeOverPackage = async (tx: TransactionSQL, source: Source): Promise<Done> => {
   await requireReadCommitted(tx, "The takeover of service accounts");
   const [converted] = await tx`SELECT 1 FROM auth.service_account_changeover`;
@@ -383,34 +378,42 @@ const takeOverPackage = async (tx: TransactionSQL, source: Source): Promise<Done
   // Almost every start finds nothing, and then takes no lock.
   const [waiting] = await tx`SELECT 1 FROM auth.service_accounts a WHERE ${waitingAccounts(source)} LIMIT 1`;
   if (!waiting) return NOTHING;
-  // A second container of the application waits here, and then finds the accounts of the next package.
-  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`auth.service_accounts.takeover:${source.appId}.${source.before.type}`}, 0))`;
+  // All applications take turns, because most packages lock the one row of `auth.rail_state` anyway: every end of an access
+  // does. Without a time limit, so nobody repeats a package. A second container then finds the accounts of the next package.
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.takeover', 0))`;
   await tx`SELECT set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true)`;
-  // The order of every change of access: the directory, the accounts, and the objects last.
-  await lockAccessMutationAuthority({ subject: null }, tx);
   const accounts = await nextAccounts(tx, source);
   if (!accounts.length) return NOTHING;
-  const atObject = Map.groupBy(accounts, (account) => account.object_before);
-  const objects = await objectsToday(tx, source, [...atObject.keys()]);
-  let objectMissing = 0;
-  for (const [objectBefore, atThisObject] of atObject) {
-    const objectId = objects.get(objectBefore) ?? null;
-    if (objectId === null) {
-      await naming(failedAt(source, atThisObject[0]!), () => endAccounts(tx, source, atThisObject));
-      objectMissing += atThisObject.length;
-    } else
-      for (const account of atThisObject) await naming(failedAt(source, account), () => takeOverAccount(tx, source, objectId, account));
+  const objects = await objectsToday(tx, source, [...new Set(accounts.map((account) => account.object_before))]);
+  const gone = accounts.filter((account) => !objects.get(account.object_before));
+  if (gone.length) {
+    // On their own, and the rest in the next package. The deletion waits for open changes of access, and none of them may
+    // wait for this transaction, for example for an object that got a grant here. New changes wait until the commit.
+    for (const account of gone) await naming(failedAt(source, account), () => nameEnd(tx, source, account));
+    // Their memberships, keys and access go with them. The table of the memberships first: an open change of access holds
+    // it, and can still wait for `auth.rail_state`, which the end of an access locks here.
+    await tx`LOCK TABLE auth.service_account_groups IN ROW EXCLUSIVE MODE`;
+    await tx`DELETE FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(gone.map(({ id }) => id))}::uuid[])`;
+    return { accounts: gone.length, objectMissing: gone.length };
   }
-  return { accounts: accounts.length, objectMissing };
+  for (const account of accounts)
+    await naming(failedAt(source, account), () => takeOverAccount(tx, source, objects.get(account.object_before)!, account));
+  return { accounts: accounts.length, objectMissing: 0 };
 };
 
 const runPackage = async (db: SQL, source: Source): Promise<Done> => {
-  for (let attempt = 1; ; attempt++) {
+  const started = performance.now();
+  for (;;) {
     try {
       return await db.begin((tx) => takeOverPackage(tx, source));
     } catch (error) {
       if (!(error instanceof AccessMutationBusyError) && !isLockConflict(error)) throw error;
-      if (attempt === ATTEMPTS) throw new AccessMutationBusyError();
+      if (performance.now() - started >= GIVE_UP_AFTER_MS)
+        throw new Error(
+          `The service accounts of ${source.appId}.${source.before.type} could not be taken over, because other transactions blocked them for ${GIVE_UP_AFTER_MS / 60_000} minutes: ${errorText(error)}. The next start goes on here`,
+          { cause: withoutDatabaseValues(error) },
+        );
+      await Bun.sleep(PAUSE_MS);
     }
   }
 };

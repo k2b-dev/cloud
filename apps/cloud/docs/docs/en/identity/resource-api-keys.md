@@ -424,7 +424,13 @@ say for the update to this version.
 The function works through 100 objects at a time, each time in one transaction. If one
 fails, this package changes nothing, the function throws, and your application does not
 start. The packages before stay. The next start goes on there. The error names the account
-and the object. Two containers can start at the same time.
+and the object.
+
+Two containers of your application can start at the same time, and so can several
+applications. They take turns, one package at a time. If another transaction blocks a
+package, for example because somebody is changing access at that moment, the package waits
+and tries again. After five minutes the function throws, and the error names the
+application, the old type and the reason.
 
 Your application is not ready until the function is done. With thousands of keys this can
 take minutes. The log shows the progress, and a restart meanwhile does no harm.
