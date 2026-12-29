@@ -55,8 +55,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     target: EventTarget | null;
     pressed: Pressed;
     carried?: Carried;
-    /** Stands for what is carried in the order of all that opened. It is never in the page. */
-    layer?: Element;
+    /** Stands for the press, and then for what it carries, in the order of all that opened. It is never in the page. */
+    layer: Element;
     time: number;
     stop: () => void;
   };
@@ -102,7 +102,6 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       return;
     }
     current.carried = carried;
-    current.layer = document.createElement("i");
     noteOpened(current.layer);
     current.time = clock.now();
     try {
@@ -132,7 +131,9 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     if (!pressed) return;
     const at = { x: event.clientX, y: event.clientY };
     const finger = event.pointerType === "touch";
-    const current: State = { id: event.pointerId, finger, start: at, at, target: event.target, pressed, time: 0, stop: () => {} };
+    const layer = document.createElement("i");
+    noteOpened(layer);
+    const current: State = { id: event.pointerId, finger, start: at, at, target: event.target, pressed, layer, time: 0, stop: () => {} };
     state = current;
     const { lift: take } = pressed;
     if (finger && take) {
@@ -171,7 +172,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     const { carried, layer, pressed, start, finger, target } = finish()!;
     const at = { x: event.clientX, y: event.clientY };
     // What opened in front of it meanwhile is what the person goes on with.
-    if (carried && layer) return isInFront(layer) ? carried.drop(at, { alt: event.altKey }) : carried.cancel();
+    if (carried) return isInFront(layer) ? carried.drop(at, { alt: event.altKey }) : carried.cancel();
     if (!pressed.on || Math.hypot(at.x - start.x, at.y - start.y) >= (finger ? FINGER_WOBBLE : MOUSE_WAY)) return;
     const { click } = pressed.on;
     const own = () => {
@@ -188,6 +189,15 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   const lost = (event: PointerEvent) => {
     if (state && event.pointerId === state.id) cancel();
   };
+  /**
+   * The first step of a quick hand can already end beside `root`, or on a message that lies over it, and `root` hears of
+   * nothing there until it carries something. A question of the page that opened meanwhile keeps the pointer to itself.
+   */
+  const beside = (event: PointerEvent) => {
+    if (!state || state.carried || event.pointerId !== state.id || !(event.target instanceof Node) || root.contains(event.target)) return;
+    if (event.type !== "pointermove") finish();
+    else if (isInFront(state.layer)) move(event);
+  };
   const click = (event: MouseEvent) => {
     settle();
     // A click of the keyboard has no count and always means what it says.
@@ -198,7 +208,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const escape = (event: KeyboardEvent) => {
     // Something that opened meanwhile, such as a question of the page or a card, takes the key first.
-    if (event.key !== "Escape" || !state?.layer || !isShown(root) || !isInFront(state.layer)) return;
+    if (event.key !== "Escape" || !state?.carried || !isShown(root) || !isInFront(state.layer)) return;
     event.preventDefault();
     event.stopPropagation();
     cancel();
@@ -233,6 +243,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   root.addEventListener("touchmove", held, { passive: false });
   root.addEventListener("touchend", untouched, { passive: false });
   window.addEventListener("keydown", escape, true);
+  for (const type of ["pointermove", "pointerup", "pointercancel"] as const) window.addEventListener(type, beside, true);
   return {
     carrying: () => state?.carried !== undefined,
     take(event, pressed) {
@@ -254,6 +265,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       root.removeEventListener("touchmove", held);
       root.removeEventListener("touchend", untouched);
       window.removeEventListener("keydown", escape, true);
+      for (const type of ["pointermove", "pointerup", "pointercancel"] as const) window.removeEventListener(type, beside, true);
     },
   };
 };

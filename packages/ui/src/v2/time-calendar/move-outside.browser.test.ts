@@ -1,9 +1,22 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../test/browser";
-import { cardOutside, dragged } from "../../../test/time-calendar-beside";
+import { launchHookMs, settled } from "../../../test/browser";
+import { besideCalendar, cardOutside, dragged } from "../../../test/time-calendar-beside";
 import { shopEvents } from "../../../test/time-calendar-events";
-import { atTime, changes, inDay, leftovers, marked, newWindow, nextFrames, pull, soon } from "../../../test/time-calendar-hand";
+import {
+  atRest,
+  atTime,
+  boxes,
+  changes,
+  inDay,
+  inside,
+  leftovers,
+  marked,
+  newWindow,
+  nextFrames,
+  pull,
+  soon,
+} from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 
@@ -153,5 +166,54 @@ test("a window that opens only once the last event is saved ends the drag that b
     expect(await dragged(page)).toEqual({ held: false, card: 0 });
     await page.mouse.up();
     expect(await page.evaluate(() => window.calendarPage.heard)).toEqual([]);
+  });
+}, 20_000);
+
+test("a quick hand picks an event up also when its first step ends beside the calendar or on a message", async () => {
+  for (const step of ["week", "month"] as const) {
+    await pages.open(scene({ step }), WIDE, async (page) => {
+      await besideCalendar(page, { left: 240 });
+      await atRest(page);
+      const press = async () => {
+        const at = await inside(page, "costs", 20);
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+      };
+      // Over the list of the page in a single step, and in another one back to a day.
+      await press();
+      await page.mouse.move(100, 400);
+      expect({ step, held: (await dragged(page)).held }).toEqual({ step, held: true });
+      const to = await goal(page, { step, size: WIDE });
+      await page.mouse.move(to.x, to.y);
+      await page.mouse.up();
+      expect({ step, told: await soon(async () => (await changes(page)).length, 1) }).toEqual({ step, told: 1 });
+      // The message about it lies over a day, and that day is where the next drop lands.
+      await page.locator(".k2-toast").waitFor();
+      await settled(page);
+      const [message] = await boxes(page, ".k2-toast");
+      await press();
+      await page.mouse.move((message!.left + message!.right) / 2, message!.top + 8);
+      await page.mouse.up();
+      expect({ step, told: await soon(async () => (await changes(page)).length, 2) }).toEqual({ step, told: 2 });
+      expect(await soon(() => leftovers(page), [])).toEqual([]);
+    });
+  }
+}, 40_000);
+
+test("a question of the page that opens during a press keeps the pointer to itself", async () => {
+  await pages.open(scene({ step: "month" }), WIDE, async (page) => {
+    const at = await inside(page, "costs", 20);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.evaluate(() => window.calendarPage.ask("v2"));
+    const question = page.getByRole("alertdialog");
+    await question.waitFor();
+    await settled(page);
+    const box = (await question.boundingBox())!;
+    await page.mouse.move(box.x + 20, box.y + 20, { steps: 3 });
+    expect(await dragged(page)).toEqual({ held: false, card: 0 });
+    await page.mouse.up();
+    await nextFrames(page);
+    expect([await question.count(), await changes(page), await leftovers(page)]).toEqual([1, [], []]);
   });
 }, 20_000);

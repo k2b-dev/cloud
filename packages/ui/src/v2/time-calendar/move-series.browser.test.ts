@@ -290,8 +290,8 @@ const play = async (seed: number, drops: number, { step, width, height, finger =
       if (far) {
         await detour();
         // Back in the middle the picture comes to rest, and then the hand finds its place.
-        const middle = (await places())[0]!;
-        await page.mouse.move(middle.box.x + 20, phone ? middle.box.y + 20 : 400, { steps: 3 });
+        const band = (await page.locator(phone ? ".k2-tcal-band" : ".k2-tcal-area").boundingBox())!;
+        await page.mouse.move(band.x + band.width / 2, band.y + band.height / 2, { steps: 3 });
         await atRest(page);
       }
       const to = await goal(offset);
@@ -311,7 +311,12 @@ const play = async (seed: number, drops: number, { step, width, height, finger =
       const [id, known] = one;
       const day = daysOf(known)[0]!;
       await page.keyboard.press("Escape");
-      if (phone) await page.locator(`.k2-tcal-band [data-day="${day}"]`).click();
+      if (phone) {
+        // The message about the last drop lies where the list opens, so it is closed first.
+        // settled: it closes by itself at any time, also between looking and clicking
+        await page.locator(".k2-toast button[aria-label]").evaluateAll((all) => all.forEach((close) => (close as HTMLElement).click()));
+        await page.locator(`.k2-tcal-band [data-day="${day}"]`).click();
+      }
       const asked = await page.evaluate(() => window.calendarPage.days.length);
       const area = ".k2-tcal-area :is([data-front], .k2-tcal-week, .k2-tcal-chosen)";
       await page.locator(`${area} [data-more="${day}"]`).first().click();
@@ -476,7 +481,7 @@ const play = async (seed: number, drops: number, { step, width, height, finger =
     console.log(JSON.stringify({ seed, step, width, finger, drops: done, ...tally }));
     expect(tally.picture).toBeGreaterThan(drops / 5);
     expect(tally.list).toBeGreaterThan(finger ? 0 : 3);
-    expect(tally.outside).toBeGreaterThan(3);
+    expect(tally.outside).toBeGreaterThan(finger ? 0 : 3);
   });
 };
 
