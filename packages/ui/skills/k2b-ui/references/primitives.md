@@ -1794,16 +1794,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   for a set people know, such as the people and tags of one space: the list
   opens as soon as someone enters the field, `load` brings its first page
   for the empty text, and the arrow takes the place of the magnifier.
-  `oneLine`, with `multiple`, `load` and `openOnFocus`, keeps the field one
-  line for a dialog that must not move: the chosen names stand in it
-  instead of chips, the newest first (`value` keeps the order of choice),
-  the open list begins with them and is where one is taken out, and the
-  `Field`'s hint says how many there are. Enter takes only the row that
-  typing or the arrow keys marked; the mouse shows its row in a lighter
-  tone and takes it with a click.
   `placeholder` is required and says what is searched ("Search people").
-  `known` names the chosen values for the first picture (the field
-  remembers each name it had), `resolve` finds
+  `known` names the chosen values for the first picture, `resolve` finds
   missing names, `limit` (8, with `options` 50, at most 50) and `minChars` (1) shape the
   search, and `noResults` is the one line of an empty list ("Nobody
   found"). One value uses `""` for none and has a clear button unless its

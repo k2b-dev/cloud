@@ -21,8 +21,6 @@ export type SearchModel = {
   remove: (value: string) => void;
   clear: () => void;
   entry: (value: string) => SelectOption;
-  /** `entry` has a name for this value, not only its code. */
-  named: (value: string) => boolean;
   /** The name of this value is still on its way. */
   waiting: (value: string) => boolean;
   /** The words of the one chosen value; empty with none, and with several. */
@@ -46,7 +44,7 @@ export const isSearched = (select: SelectSearchProps) => select.load !== undefin
 
 export type FieldParts = { Chips: SlotComponent; Chip: SlotComponent; Input: SlotComponent; Trigger: SlotComponent };
 
-/** The field: chips before the text with `multiple`, the chosen value (or the names of `oneLine`) as the text itself otherwise. */
+/** The field: chips before the text with `multiple`, the chosen value as the text itself otherwise. */
 export const SearchField = (props: {
   model: SearchModel;
   parts: FieldParts;
@@ -80,17 +78,6 @@ export const SearchField = (props: {
   });
   const clearable = () => one() !== undefined && !field?.required && !select.disabled;
   const searched = isSearched(select);
-  /**
-   * The chosen names of a field that stays one line. They stand in the empty input, and typing takes their place. The
-   * newest comes first: the line is cut at its end, and a person has to see whom they just took.
-   */
-  const line = () =>
-    select.oneLine
-      ? values()
-          .toReversed()
-          .map((value) => model.entry(value).label)
-          .join(", ")
-      : "";
   // the words of the empty field: beside chips they would only stand in the way, except where they say that the field
   // searches; a chosen name covers them
   const invites = () => {
@@ -130,7 +117,7 @@ export const SearchField = (props: {
       ref={(element: HTMLElement) => {
         if (element instanceof HTMLInputElement) model.hold(element);
       }}
-      placeholder={line() || (invites() ? select.placeholder : undefined)}
+      placeholder={invites() ? select.placeholder : undefined}
       aria-labelledby={field?.label}
       aria-label={field?.label ? undefined : select.label}
       aria-describedby={
@@ -144,9 +131,7 @@ export const SearchField = (props: {
       disabled={select.disabled}
       autocomplete="off"
       spellcheck={false}
-      // Always a value: a style that goes away takes the whole attribute with it, also the anchor that core wrote there,
-      // and the open list would stand elsewhere on the page until the next frame.
-      style={custom({ "--k2-typed": `${props.typed?.length ?? 0}` })}
+      style={custom({ "--k2-typed": props.typed ? `${props.typed.length}` : undefined })}
     />
   );
   const End = () => (
@@ -174,13 +159,6 @@ export const SearchField = (props: {
       </Show>
     </>
   );
-  const Chosen = () => (
-    <Show when={select.multiple && values().length}>
-      <span class="k2-hidden-text" id={chosenId}>
-        {t().chosenCount({ count: values().length })} {line()}
-      </span>
-    </Show>
-  );
   const Lead = () => (
     <Show when={!props.picker && searched && !face() && !waits()}>
       <Icon name={props.failed ? "alert-circle" : "search"} />
@@ -188,7 +166,7 @@ export const SearchField = (props: {
   );
   return (
     <Show
-      when={select.multiple && !select.oneLine}
+      when={select.multiple}
       fallback={
         <span
           ref={wire}
@@ -198,7 +176,6 @@ export const SearchField = (props: {
           data-combobox=""
           data-searched={searched ? "" : undefined}
           data-face={face() ? "" : undefined}
-          data-names={line() ? "" : undefined}
           data-variant={select.variant}
           data-invalid={field?.invalid ? "" : undefined}
           data-disabled={select.disabled ? "" : undefined}
@@ -216,7 +193,6 @@ export const SearchField = (props: {
               <span class="k2-skel" />
             </span>
           </Show>
-          <Chosen />
           <Text />
           <End />
         </span>
@@ -276,7 +252,11 @@ export const SearchField = (props: {
             );
           }}
         </For>
-        <Chosen />
+        <Show when={values().length}>
+          <span class="k2-hidden-text" id={chosenId}>
+            {t().chosenCount({ count: values().length })}
+          </span>
+        </Show>
         <Text />
         <Show
           when={!props.picker}

@@ -58,7 +58,6 @@ export default showcase(Select, {
     icons: false,
     search: false,
     openOnFocus: false,
-    oneLine: false,
     answer: "matches",
     hint: false,
     error: false,
@@ -73,7 +72,6 @@ export default showcase(Select, {
     { name: "icons", label: "Icons" },
     { name: "search", label: "Search people" },
     { name: "openOnFocus", label: "Opens with the focus" },
-    { name: "oneLine", label: "Several in one line" },
     { name: "answer", label: "The search", values: { matches: "Finds people", nothing: "Finds nothing", failed: "Fails" } },
     "hint",
     "error",
@@ -87,15 +85,6 @@ export default showcase(Select, {
     Several: { open: true, label: "Working days", multiple: true },
     "Search several": { open: true, label: "Assignees", placeholder: "Search people", search: true, multiple: true },
     "A list at once": { open: true, label: "Assignees", placeholder: "Search people", search: true, multiple: true, openOnFocus: true },
-    "Several in one line": {
-      open: true,
-      label: "Assignees",
-      placeholder: "Choose people",
-      search: true,
-      multiple: true,
-      openOnFocus: true,
-      oneLine: true,
-    },
     "Search one": { label: "Contact", placeholder: "Search people", search: true, value: "Nora Lind" },
     "Nobody found": { open: true, label: "Contact", placeholder: "Search people", search: true, value: "", answer: "nothing" },
     "Search failed": { open: true, label: "Contact", placeholder: "Search people", search: true, value: "", answer: "failed" },
@@ -113,13 +102,7 @@ export default showcase(Select, {
     return (
       <Field
         label={p.label}
-        hint={
-          p.search && p.multiple && p.oneLine
-            ? "Enter takes the row that typing or the arrow keys marked. The mouse shows its row, and a click takes it."
-            : p.hint
-              ? "People see it at once."
-              : undefined
-        }
+        hint={p.hint ? "People see it at once." : undefined}
         error={p.error && !p.multiple ? (choice() ? undefined : "Choose one.") : undefined}
       >
         {p.search && p.multiple ? (
@@ -128,8 +111,7 @@ export default showcase(Select, {
             placeholder={p.placeholder}
             noResults="Nobody found"
             load={p.answer === "nothing" ? findNobody : p.answer === "failed" ? fails : findPeople}
-            openOnFocus={p.openOnFocus || p.oneLine}
-            oneLine={p.oneLine}
+            openOnFocus={p.openOnFocus}
             known={people}
             value={team()}
             onChange={setTeam}

@@ -13,7 +13,6 @@ import type { SelectOption } from "./controls";
 import { type LookupLoad, useLookupSearch } from "./lookup-search";
 import { Icon } from "./marks";
 import { optionMatches } from "./option-match";
-import { watchPresses } from "./second-press";
 import { isSearched, type SearchCarry, SearchField, type SearchModel } from "./select-search-field";
 import { choiceOf, describedBy, hasFace, OptionBody, optionOf } from "./select-values";
 
@@ -72,26 +71,16 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   // the text a person types; while there is none the field shows what is chosen
   const [draft, setDraft] = createSignal<string>();
   const text = () => (draft() ?? "").trim();
-  const [begins, setBegins] = createSignal<readonly string[]>([]);
-  /** The list begins with these, the newest first as in the field; they keep their places until it starts over. */
-  const begin = (chosen: readonly string[]) => select.oneLine && setBegins(chosen.toReversed());
   const searching = () => remote && (found.phase() === "waiting" || found.phase() === "loading");
 
-  const settled = (options: readonly SelectOption[], more: boolean): View => {
-    // a field of one line has no chips: its list begins with what was chosen when it opened, as far as it has a name
-    const first = text() ? [] : begins().filter(model.named).map(model.entry);
-    const rest = options.filter((option) => !first.some(({ value }) => value === option.value)).slice(0, limit());
-    return first.length || rest.length ? { kind: "list", options: [...first, ...rest], more } : { kind: "none" };
-  };
+  const settled = (options: readonly SelectOption[], more: boolean): View =>
+    options.length ? { kind: "list", options: options.slice(0, limit()), more } : { kind: "none" };
   const matches = createMemo(() => (select.options ?? []).map(optionOf).filter((option) => optionMatches(option, text())));
   // The last answer stays while the next search waits and loads, until its placeholders show. A list that opens starts
   // with nothing: what an earlier search found is no answer to this one.
   let fresh = true;
-  // A field of one line chooses who gets into a chat. Its rows stay while a press is on one, and after a choice the
-  // second press of a double click takes nobody. Enter takes only what typing or the keys marked (`pointerMarks`).
-  const presses = select.oneLine ? watchPresses() : undefined;
   const view = createMemo<View | undefined>((before) => {
-    if (!open() || presses?.held()) return before;
+    if (!open()) return before;
     if (!remote) return settled(matches(), matches().length > limit());
     if (text().length < least()) {
       // the line that asks for more letters stays until the first answer
@@ -113,31 +102,18 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     return now?.kind === "list" ? now : undefined;
   };
   const options = createMemo(() => shown()?.options ?? []);
-  createEffect(on(options, () => presses?.changed()));
-  // An option that stays keeps its item, and with it its row: a press is not lost when an answer comes before it ends.
-  const items = createMemo(
-    (before: ChoiceItem[]) =>
-      options().map(
-        ({ value, label, disabled }) =>
-          before.find((item) => item.value === value && item.label === label && item.disabled === disabled) ?? { value, label, disabled },
-      ),
-    [],
-  );
+  const items = createMemo((): ChoiceItem[] => options().map(({ value, label, disabled }) => ({ value, label, disabled })));
   // one option with an icon gives every option its place, so the words of the list stand on one edge
   const room = () => options().some((option) => hasFace(option) && !option.face);
 
   /** As high as the list can get (its rows and its edge, at most 320 px): what a search finds is not known yet. */
   const height = () => Math.min((remote ? limit() : Math.min(Math.max(matches().length, 1), limit())) * 36 + 12, 320);
-  /** Where the arrows go on after Enter took a row of a field of one line, and nothing is marked any more. */
-  let goOn: string | null = null;
   const start = () => {
     // a field that searches opens with the first letter: focus, a press and the arrows open nothing
     if (open() || select.disabled || (!listed && remote && !text())) return;
     fresh = true;
-    goOn = null;
     if (listed && remote && !text()) found.run("");
     if (!picker) setSide(sideOf(frame, height()));
-    begin(values());
     setOpen(true);
     // typing takes the place of the chosen value
     const input = model.input();
@@ -148,8 +124,6 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     batch(() => {
       setOpen(false);
       setDraft(undefined);
-      presses?.forget();
-      presses?.free();
       if (remote) found.reset();
     });
   model.onReset(end);
@@ -167,31 +141,22 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
 
   const labelOf = (value: string) => untrack(() => model.entry(value).label);
   const taken = (next: readonly string[], reason: string | undefined) => {
-    const before = values();
     // Announce a toggle even when the list stays open.
-    const tell = (now: readonly string[]) => {
-      if (!(remote || picker) || !many || reason !== "item-press") return;
-      const added = now.find((value) => !before.includes(value));
-      const gone = before.find((value) => !now.includes(value));
+    if ((remote || picker) && many && reason === "item-press") {
+      const added = next.find((value) => !values().includes(value));
+      const gone = values().find((value) => !next.includes(value));
       if (added !== undefined) announce(t().valueAdded({ label: labelOf(added) }));
       else if (gone !== undefined) announce(t().valueRemoved({ label: labelOf(gone) }));
-    };
-    if (!select.oneLine) tell(next);
+    }
     // only a press or Enter on an option takes it, and only Backspace takes a chip; emptied text chooses nothing
-    if (reason === "item-press" || (reason === "remove-press" && !select.oneLine)) model.choose(next);
-    // a field of a form says what it holds now: nothing where the page took no more
-    if (select.oneLine) tell(values());
+    if (reason === "item-press" || reason === "remove-press") model.choose(next);
     // A list that stays open returns to the first page. Other remote searches close with their answer.
     if ((picker || (paged && many)) && reason === "item-press") {
-      if (text()) presses?.changes();
-      const over = text() !== "" && remote;
-      goOn = over ? null : combo.marked();
-      if (over) {
-        begin(next);
+      if (text() && remote) {
         found.run("");
+        // the list starts over with nothing marked: a second Enter changes nothing
+        if (!picker) combo.highlight(null);
       }
-      // Nothing is marked once the list starts over, and in a field of one line after any choice: a second Enter changes nothing.
-      if (!picker && (over || select.oneLine)) combo.highlight(null);
       setDraft(undefined);
       model.input()?.focus({ preventScroll: true });
     } else if (remote && reason === "item-press") end();
@@ -204,21 +169,14 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     if (now?.kind === "list" && now.more) return t().firstOnly({ count: now.options.length });
     return undefined;
   };
-  /** The keys Home and End move the mark themselves, and the arrows bring it back to where they go on. */
+  /** The keys Home and End move the mark themselves. */
   let walking = false;
-  const walk = (to: Parameters<typeof combo.highlight>[0]) => {
-    walking = true;
-    combo.highlight(to);
-    walking = false;
-  };
   // Core marks the first match, so Enter takes it. For a chosen one that Enter would take it out again, unasked: the next
-  // one is marked instead, or none. The arrows still reach it, and so does the pointer where it marks.
+  // one is marked instead, or none. The arrows and the pointer still reach it.
   const marked = (value: string | null) =>
     untrack(() => {
       if (picker || !many || !remote || walking || value === null || !values().includes(value)) return;
-      // where the list begins with the chosen ones, a jump past them would hide them
-      const next =
-        begins().length && !text() ? undefined : options().find((option) => !option.disabled && !values().includes(option.value));
+      const next = options().find((option) => !option.disabled && !values().includes(option.value));
       combo.highlight(next ? { value: next.value } : null);
     });
   const combo = useCombobox(() => {
@@ -235,8 +193,6 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       },
       onQueryChange: (next: string, { reason }: { reason: string }) => {
         if (reason === "input-change") {
-          presses?.forget();
-          goOn = null;
           setDraft(next);
           if (!remote) return;
           if (listed && !next.trim()) {
@@ -258,7 +214,6 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       onHighlight: (value: string | null, { event }: { event?: Event }) => {
         if (!event) marked(value);
       },
-      pointerMarks: select.oneLine ? (false as const) : undefined,
       disabled: select.disabled,
       required: field?.required,
     };
@@ -335,11 +290,6 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         event.preventDefault();
         event.stopPropagation();
         if (found.phase() !== "loading") found.run(text());
-      } else if (event.key === "Enter" && select.oneLine && (event.repeat || combo.marked() === null)) {
-        // Core would take the row whose name is the typed text, also a chosen one that nothing marks. A key held down
-        // took its row, or asked for one that came only now.
-        event.preventDefault();
-        event.stopPropagation();
       } else if (event.key === "Escape" && kind === undefined) {
         // nothing shows yet, and Escape still ends only this
         event.preventDefault();
@@ -348,10 +298,9 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       } else if ((event.key === "Home" || event.key === "End") && kind === "list" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         event.stopPropagation();
-        walk(event.key === "Home" ? "first" : "last");
-      } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && select.oneLine && goOn !== null && combo.marked() === null) {
-        // core moves on from here
-        walk({ value: goOn });
+        walking = true;
+        combo.highlight(event.key === "Home" ? "first" : "last");
+        walking = false;
       }
     };
     // the focus comes back, from another window or from the field before its behaviour was there: that opens nothing
@@ -424,20 +373,20 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   );
 
   const Row = (choice: ChoiceItem) => {
-    const option = createMemo((): SelectOption => options().find(({ value }) => value === choice.value) ?? choice);
+    const option = options().find(({ value }) => value === choice.value) ?? choice;
     const ids = { description: createUniqueId(), meta: createUniqueId() };
     return (
       <combo.Item
         class="k2-mi"
-        value={choice.value}
-        label={choice.label}
-        disabled={choice.disabled}
-        aria-label={choice.label}
-        aria-describedby={describedBy(option(), ids)}
+        value={option.value}
+        label={option.label}
+        disabled={option.disabled}
+        aria-label={option.label}
+        aria-describedby={describedBy(option, ids)}
       >
-        <OptionBody option={option()} room={room()} ids={ids} />
+        <OptionBody option={option} room={room()} ids={ids} />
         <span class="k2-mi-tick" aria-hidden="true">
-          <Show when={values().includes(choice.value)}>
+          <Show when={values().includes(option.value)}>
             <Icon name="check" />
           </Show>
         </span>
@@ -520,12 +469,10 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       <combo.Surface
         ref={(element: HTMLElement) => {
           list = element;
-          presses?.watch(element);
         }}
         class="k2-menu"
         data-listbox=""
         data-search-select=""
-        data-one-line={select.oneLine ? "" : undefined}
         data-k2-part="Select.list"
         side={side()}
         sideOffset={4}

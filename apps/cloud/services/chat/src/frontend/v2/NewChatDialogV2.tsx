@@ -9,6 +9,7 @@ import { createChannelForm } from "../ChannelDialogs";
 import { useChatMessages } from "../chat-dialog";
 import { listTime } from "../chat-format";
 import { createNewChat, type NewChatProps } from "../NewChatDialog";
+import { GuestMembersV2 } from "./ChatCreateDialogsV2";
 import { type Shown, show } from "./chat-v2-show";
 import { newChatMessages } from "./new-chat-messages";
 import { type NewChatKind, type Refusal, refusalOf } from "./new-chat-refusals";
@@ -122,7 +123,11 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
     };
 
   const controls = () => [...(form?.elements ?? [])].filter((element) => element instanceof HTMLElement && !element.matches(":disabled"));
-  const firstField = () => controls().find((element) => element instanceof HTMLInputElement && !["radio", "hidden"].includes(element.type));
+  // the field for people is a button that opens their search
+  const firstField = () =>
+    controls().find((element) =>
+      element instanceof HTMLInputElement ? !["radio", "hidden"].includes(element.type) : element.matches('[aria-haspopup="dialog"]'),
+    );
   const focus = (element: Element | undefined) => {
     if (element instanceof HTMLElement) element.focus();
   };
@@ -145,8 +150,8 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
       // the question is answered: on to the first field
       event.preventDefault();
       focus(firstField());
-    } else if (field.getAttribute("role") === "combobox") {
-      // Enter in a list chooses, it never sends the form
+    } else if (field.type === "search" || field.getAttribute("role") === "combobox") {
+      // Enter in a search never sends the form
       event.preventDefault();
     } else if (missing()) {
       event.preventDefault();
@@ -181,78 +186,46 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
             : undefined);
   const audienceHint = () => {
     if (noAudience()) return words().audienceMissing;
-    if (pending()) return undefined;
     const count = channel.count();
-    return count === undefined ? words().counting : words().readers({ count });
+    if (count !== undefined) return words().readers({ count });
+    // after an attempt without an answer nothing is counted
+    return pending() ? undefined : words().counting;
   };
   const nameError = () => refusal().name ?? (tried() && lacks(channel.name()) ? words().nameMissing : undefined);
 
+  const memberError = () => (kind() === "chat" ? refusal().people : undefined);
+  const viewer = { type: "user", userId: props.viewerId } as const;
   const Members = () => (
-    <Field label={props.guest ? t().people : words().members} hint={memberHint()} error={kind() === "chat" ? refusal().people : undefined}>
-      <Show
-        when={props.guest}
-        fallback={
+    <Show
+      when={props.guest}
+      fallback={
+        <Field label={words().members} hint={memberHint()} error={memberError()}>
           <PrincipalPicker
             label={words().members}
-            oneLine
-            placeholder={words().chooseMembers}
-            noResults={words().nobodyFound}
             value={pickedOf(chat.chosen())}
             onChange={edit((picked: PickedPrincipal[]) => chat.setChosen(membersOf(picked).slice(0, MEMBER_PAGE_SIZE)))}
-            existing={[{ type: "user", userId: props.viewerId }]}
+            existing={[viewer]}
             allowServiceAccounts
             serviceAccountKinds={["standalone", "agent", "code"]}
             serviceAccountStatus="active"
             allowAuthenticated={false}
             disabled={locked()}
           />
-        }
-      >
-        <GuestPeople />
-      </Show>
-    </Field>
-  );
-  /** A guest chooses among the people they already share a chat with; they cannot search the directory or add groups. */
-  const GuestPeople = () => {
-    const found = new Map<string, string>();
-    const chosen = () =>
-      chat
-        .chosen()
-        .flatMap((member) => (member.principal.type === "user" ? [{ value: member.principal.userId, label: member.displayName }] : []));
-    return (
-      <Select
-        multiple
-        oneLine
-        openOnFocus
-        placeholder={words().choosePeople}
-        noResults={words().nobodyFound}
-        known={chosen()}
-        value={chosen().map((person) => person.value)}
-        load={async (search, { signal }) => {
-          const page = await props.store.people(search.slice(0, 100), signal);
-          const people = page.items.filter((person) => person.id !== props.viewerId);
-          for (const person of people) found.set(person.id, person.displayName);
-          return {
-            items: people.map((person) => ({
-              value: person.id,
-              label: person.displayName,
-              face: { avatar: { name: person.displayName } },
-            })),
-          };
-        }}
-        onChange={edit((values: string[]) => {
-          // someone taken out stays in the open list and can be chosen again, also when no search brought them
-          for (const person of chosen()) found.set(person.value, person.label);
-          chat.setChosen(
-            values
-              .slice(0, MEMBER_PAGE_SIZE)
-              .map((userId) => ({ principal: { type: "user", userId }, displayName: found.get(userId) ?? t().unavailable })),
-          );
-        })}
+        </Field>
+      }
+    >
+      <GuestMembersV2
+        guest
+        chosen={chat.chosen()}
+        excluded={[viewer]}
+        people={props.store.people}
         disabled={locked()}
+        onChange={edit(chat.setChosen)}
+        hint={memberHint()}
+        error={memberError()}
       />
-    );
-  };
+    </Show>
+  );
   const Audience = () => (
     <Field label={words().audience} hint={audienceHint()} error={kind() === "channel" ? audienceError() : undefined} required>
       <Show
@@ -260,9 +233,6 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
         fallback={
           <PrincipalPicker
             label={words().audience}
-            oneLine
-            placeholder={words().choose}
-            noResults={words().noGroupFound}
             value={channel.entries().map(({ principal, displayName }) => ({ principal, display: { displayName } }))}
             onChange={edit((picked: PickedPrincipal[]) =>
               channel.setAudience(
@@ -279,17 +249,14 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
           />
         }
       >
+        {/* a guest cannot search the directory, so everyone is the only choice */}
         <Select
           multiple
-          oneLine
+          search
           openOnFocus
           placeholder={words().choose}
-          noResults={words().noGroupFound}
-          known={[{ value: everyone, label: words().everyone }]}
+          options={allowEveryone() || !noAudience() ? [{ value: everyone, label: words().everyone, meta: words().everyoneMeta }] : []}
           value={noAudience() ? [] : [everyone]}
-          load={async () => ({
-            items: allowEveryone() ? [{ value: everyone, label: words().everyone, meta: words().everyoneMeta }] : [],
-          })}
           onChange={edit((values: string[]) =>
             channel.setAudience(values.map(() => ({ principal: { type: everyone }, displayName: words().everyone }))),
           )}

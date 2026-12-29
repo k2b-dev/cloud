@@ -56,13 +56,14 @@ type Options = {
   dark?: boolean;
   guest?: boolean;
   still?: boolean;
-  /** A narrow window with a mouse, not a phone. */
-  mouse?: boolean;
   contact?: { id: string; name: string };
 };
+/** The field with this label, its hint and its error. */
+const fieldOf = (dialog: Locator, label: string) =>
+  dialog.locator(".k2-field").filter({ has: dialog.page().locator(".k2-field-name").getByText(label, { exact: true }) });
 /** Chat with the "New chat" dialog open. */
-const open = async (view: View, { lang = "de", dark, guest, still, mouse, contact }: Options = {}) => {
-  const touch = view.width < 600 && !mouse;
+const open = async (view: View, { lang = "de", dark, guest, still, contact }: Options = {}) => {
+  const touch = view.width < 600;
   const scheme = dark ? "dark" : "light";
   const context = await browser.newContext({
     viewport: view,
@@ -97,10 +98,8 @@ const open = async (view: View, { lang = "de", dark, guest, still, mouse, contac
     if (!opens) await page.getByRole("button", { name: t.newChat, exact: true }).filter({ visible: true }).first().click();
     const dialog = page.getByRole("dialog", { name: t.newChat });
     await dialog.waitFor();
-    // the searching fields wake with the idle page
-    await page.waitForFunction(
-      () => document.querySelectorAll('[data-k2-part="Dialog"] [data-search-select] input[id^=ui-sdk]').length >= 2,
-    );
+    // a guest's field for everyone wakes with the idle page
+    if (guest) await page.locator('[data-k2-part="Dialog"] [data-search-select] input[id^=ui-sdk]').waitFor({ state: "attached" });
     await settled(page);
     return dialog;
   };
@@ -113,8 +112,8 @@ const open = async (view: View, { lang = "de", dark, guest, still, mouse, contac
     errors,
     chat: dialog.getByRole("radio", { name: t.chatChoice, exact: true }),
     channel: dialog.getByRole("radio", { name: t.channelChoice, exact: true }),
-    people: dialog.getByRole("combobox", { name: guest ? t.people : t.members }),
-    audience: dialog.getByRole("combobox", { name: t.audience }),
+    people: fieldOf(dialog, guest ? t.people : t.members),
+    audience: fieldOf(dialog, t.audience),
     name: dialog.getByRole("textbox", { name: t.name, exact: true }),
     about: dialog.getByRole("textbox", { name: t.about }),
     startChat: dialog.getByRole("button", { name: t.startChat }),
@@ -131,22 +130,27 @@ const shoot = async (page: Page, name: string) => {
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `new-chat-${name}.png`) });
 };
-const option = (page: Page, name: string) => page.getByRole("option", { name, exact: true });
-/** Opens the list of a field, takes these entries and closes it again. */
+/** An entry of an open list. The kind stands behind the name, and "Ada Albers" is not "Ada Albers 2". */
+const option = (page: Page, name: string) => page.getByRole("option").filter({ has: page.getByText(new RegExp(`^${name}(?! \\d)`)) });
+/** The names in a field for people, groups or accounts, as they stand there. */
+const held = async (field: Locator) => (await field.locator(".k2-chip").allInnerTexts()).map((text) => text.trim());
+const chip = (field: Locator, name: string) => field.locator(".k2-chip").filter({ has: field.page().getByText(name, { exact: true }) });
+/** The button that opens the search of such a field. */
+const adds = (field: Locator) => field.locator('button[aria-haspopup="dialog"]');
+/** The open search of such a field, not the one of the page's sidebar. */
+const searchOf = (page: Page) => page.getByRole("searchbox", { name: /^Search .|. suchen$/ });
+/** Opens the search of a field, takes these entries and closes it again. */
 const pick = async (page: Page, field: Locator, names: readonly string[]) => {
-  await field.click();
+  await adds(field).click();
+  const search = searchOf(page);
+  await search.waitFor();
   for (const name of names) {
-    await field.pressSequentially(name);
-    // the answer to the whole name: the ones before it change the length of the list, and so where the option stands
-    await page.waitForFunction((words) => {
-      // the closed list of another field keeps its rows
-      const rows = [...document.querySelectorAll('[role="option"]')].filter((row) => row.checkVisibility({ visibilityProperty: true }));
-      return rows.length > 0 && rows.every((row) => row.textContent?.includes(words));
-    }, name);
+    await search.fill(name);
     await option(page, name).click();
+    await chip(field, name).waitFor();
   }
   await page.keyboard.press("Escape");
-  await page.getByRole("listbox").waitFor({ state: "detached" });
+  await search.waitFor({ state: "hidden" });
 };
 /** The created chat's request, and the dialog gone. */
 const created = async (page: Page, dialog: Locator, act: () => Promise<void>) => {
@@ -188,55 +192,46 @@ for (const view of [desktop, phone]) {
         expect(await createChannel.getAttribute("aria-disabled")).toBe("true");
         await chat.check();
         await same();
-        // the directory has hundreds of people: the list starts with the first ones, and the server searches the rest
-        await people.click();
+        // the directory has hundreds of people, and the server searches them
+        await adds(people).click();
+        const search = searchOf(page);
+        await search.fill("Albers");
         await option(page, "Ada Albers").waitFor();
         await settled(page);
         expect(await visibleCount(page.getByRole("option"))).toBeLessThanOrEqual(10);
-        await same();
         await shoot(page, `people-open-${lang}-${view.width}`);
-        const eight = [
-          "Greta Jansen 3",
-          "Hugo Ebert",
-          "Clara Dietz 2",
-          "Ida Ihde",
-          "Team Einkauf",
-          "Ben Conrad",
-          "Jan Franke 3",
-          "Emma Hansen",
-        ];
-        for (const [index, next] of eight.entries()) {
-          await people.pressSequentially(next);
-          await option(page, next).click();
-          if (index === 0 || index === 7) await same();
-        }
         await page.keyboard.press("Escape");
-        await page.getByRole("listbox").waitFor({ state: "detached" });
-        await dialog.getByText(lang === "de" ? "Du, 7 Personen und 1 Gruppe" : "You, 7 people, and 1 group").waitFor();
-        expect(await people.getAttribute("placeholder")).toBe(eight.toReversed().join(", "));
+        await search.waitFor({ state: "hidden" });
         await same();
+        await pick(page, people, ["Greta Jansen 3"]);
+        await same();
+        const others = ["Hugo Ebert", "Clara Dietz 2", "Ida Ihde", "Team Einkauf", "Ben Conrad", "Jan Franke 3", "Emma Hansen"];
+        await pick(page, people, others);
+        await dialog.getByText(lang === "de" ? "Du, 7 Personen und 1 Gruppe" : "You, 7 people, and 1 group").waitFor();
+        expect(await held(people)).toEqual(["Greta Jansen 3", ...others]);
         await rules();
         await shoot(page, `people-chosen-${lang}-${view.width}`);
+        // the names may need more lines than one: the field grows by them, and nothing else moves the dialog
+        const grown = await dialogPlaces(dialog);
+        const still = async () => expect(await dialogPlaces(dialog)).toEqual(grown);
         await name.fill("Umzug ins neue Lager");
-        await same();
+        await still();
         // the name goes with the person to the other way, and everything chosen is kept
         await channel.check();
+        await still();
         expect(await name.inputValue()).toBe("Umzug ins neue Lager");
-        await pick(page, audience, ["Team Werkstatt"]);
+        await pick(page, audience, ["Team Werkstatt", t.everyone]);
         await dialog.getByText(t.readers({ count: 42 })).waitFor();
-        await same();
-        await audience.click();
-        await option(page, t.everyone).click();
-        await page.keyboard.press("Escape");
-        expect(await audience.getAttribute("placeholder")).toBe(`${t.everyone}, Team Werkstatt`);
+        expect(await held(audience)).toEqual(["Team Werkstatt", t.everyone]);
+        const both = await dialogPlaces(dialog);
         await about.fill("Was wann wohin zieht");
         await createChannel.and(page.locator(":not([aria-disabled])")).waitFor();
-        await same();
+        expect(await dialogPlaces(dialog)).toEqual(both);
         await rules();
         await shoot(page, `channel-filled-${lang}-${view.width}`);
         await chat.check();
-        expect(await people.getAttribute("placeholder")).toBe(eight.toReversed().join(", "));
-        await same();
+        expect(await held(people)).toEqual(["Greta Jansen 3", ...others]);
+        expect(await dialogPlaces(dialog)).toEqual(both);
         expect(await startChat.isEnabled()).toBe(true);
         await cancel.click();
         await dialog.waitFor({ state: "hidden" });
@@ -300,16 +295,17 @@ for (const view of [desktop, phone]) {
         if (request.method() === "POST" && request.url().endsWith("/api/chat/conversations")) sent += 1;
       });
       await channel.check();
-      const before = await dialogPlaces(dialog);
+      const empty = await dialogPlaces(dialog);
       await name.focus();
       await page.keyboard.press("Enter");
       await dialog.getByRole("alert").filter({ hasText: t.audienceMissing }).waitFor();
       await dialog.getByRole("alert").filter({ hasText: t.nameMissing }).waitFor();
       await dialog.getByRole("alert").filter({ hasText: t.aboutMissing }).waitFor();
-      await page.keyboard.press("Escape");
-      expect(await dialogPlaces(dialog)).toEqual(before);
+      expect(await adds(audience).evaluate((button) => button === document.activeElement)).toBe(true);
+      expect(await dialogPlaces(dialog)).toEqual(empty);
       await shoot(page, `channel-missing-${view.width}`);
       await pick(page, audience, ["Team Einkauf"]);
+      const before = await dialogPlaces(dialog);
       await name.focus();
       await page.keyboard.press("Enter");
       expect(await name.evaluate((input) => input === document.activeElement)).toBe(true);
@@ -390,7 +386,7 @@ for (const view of [desktop, phone]) {
         }
         await name.fill("Lagerumzug");
         const entries = async () => [
-          await field.getAttribute("placeholder"),
+          ...(await held(field)),
           await name.inputValue(),
           ...(kind === "channel" ? [await about.inputValue()] : []),
         ];
@@ -415,14 +411,14 @@ for (const view of [desktop, phone]) {
             answer: next.key ?? next.status,
             words: await saidBy(status),
             field: await dialog.getByRole("alert").filter({ visible: true }).allInnerTexts(),
-            invalid: (await field.getAttribute("aria-invalid")) === "true",
+            wrong: await field.getByRole("alert").allInnerTexts(),
             entries: await entries(),
             places: await dialogPlaces(dialog),
           }).toEqual({
             answer: next.key ?? next.status,
             words: next.words,
             field: [wrong ?? next.text ?? []].flat(),
-            invalid: !!wrong,
+            wrong: [wrong ?? []].flat(),
             entries: filled,
             places: before,
           });
@@ -474,7 +470,8 @@ for (const view of [desktop, phone]) {
           await about.fill("Was es Neues gibt");
         }
         await name.fill(`Verloren ${kind} ${view.width}`);
-        const before = await dialogPlaces(dialog);
+        // the locked field for people and groups has no "Add", so it can lose that button's line; after that nothing moves
+        let locked: Awaited<ReturnType<typeof dialogPlaces>> | undefined;
         const lost: [act: (route: Route) => Promise<void>, words: string][] = [
           [(route) => route.abort(), t.uncertain({ kind })],
           [(route) => route.fulfill({ status: 500, json: { message: "Internal server error" } }), t.uncertain({ kind })],
@@ -500,11 +497,9 @@ for (const view of [desktop, phone]) {
           next = attempt;
           await (index ? retry : main.and(page.locator(":not([aria-disabled])"))).click();
           await page.waitForFunction((said) => document.querySelector(".k2-dialog-status")?.textContent?.includes(said), attempt[1]);
-          expect({ index, words: await saidBy(status), places: await dialogPlaces(dialog) }).toEqual({
-            index,
-            words: attempt[1],
-            places: before,
-          });
+          const places = await dialogPlaces(dialog);
+          locked ??= places;
+          expect({ index, words: await saidBy(status), places }).toEqual({ index, words: attempt[1], places: locked });
           expect(await name.isDisabled()).toBe(true);
           expect(await retry.isEnabled()).toBe(true);
           if (index === 0) {
@@ -532,12 +527,12 @@ for (const view of [desktop, phone]) {
       await channel.check();
       await name.fill("Ankündigungen");
       await about.fill("Neues aus dem Haus");
-      const before = await dialogPlaces(dialog);
+      const empty = await dialogPlaces(dialog);
       await pick(page, audience, ["Team Einkauf"]);
       await dialog.getByRole("alert").filter({ hasText: t.notCounted }).waitFor();
+      const before = await dialogPlaces(dialog);
       expect(await saidBy(status)).toBe(`${t.countFailed} ${t.countAgain}`);
       expect(await createChannel.getAttribute("aria-disabled")).toBe("true");
-      expect(await dialogPlaces(dialog)).toEqual(before);
       await shoot(page, `count-failed-${view.width}`);
       await page.unroute("**/api/chat/channels/preview");
       await status.getByRole("button", { name: t.countAgain }).click();
@@ -554,11 +549,11 @@ for (const view of [desktop, phone]) {
       await channel.check();
       await dialog.getByRole("alert").filter({ hasText: t.notLoaded }).waitFor();
       expect(await saidBy(status)).toBe(`${t.optionsFailed} ${t.loadAgain}`);
-      expect(await dialogPlaces(dialog)).toEqual(before);
+      expect(await dialogPlaces(dialog)).toEqual(empty);
       await page.unroute("**/api/chat/channels/options");
       await status.getByRole("button", { name: t.loadAgain }).click();
       await page.waitForFunction(() => !document.querySelector(".k2-dialog-status")?.textContent);
-      expect(await dialogPlaces(dialog)).toEqual(before);
+      expect(await dialogPlaces(dialog)).toEqual(empty);
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -654,7 +649,7 @@ for (const view of [desktop, phone]) {
 }
 
 test("Escape, a click beside and Cancel close the dialog also with something entered, and it opens empty again", async () => {
-  const { page, dialog, start, name, people, cancel, t, errors, close } = await open(desktop);
+  const { page, dialog, start, name, people, cancel, errors, close } = await open(desktop);
   try {
     let sent = 0;
     page.on("request", (request) => {
@@ -662,7 +657,7 @@ test("Escape, a click beside and Cancel close the dialog also with something ent
     });
     for (const leave of [() => page.keyboard.press("Escape"), () => page.mouse.click(20, 880), () => cancel.click()]) {
       expect(await name.inputValue()).toBe("");
-      expect(await people.getAttribute("placeholder")).toBe(t.chooseMembers);
+      expect(await held(people)).toEqual([]);
       await pick(page, people, ["Ada Albers"]);
       await name.fill("Doch nicht");
       await leave();
@@ -676,31 +671,33 @@ test("Escape, a click beside and Cancel close the dialog also with something ent
   }
 }, 60_000);
 
-test("the keyboard alone starts a chat, and what is chosen is heard", async () => {
+test("the keyboard alone starts a chat, and Enter in the search sends nothing", async () => {
   const { page, dialog, chat, people, name, t, errors, close } = await open(desktop);
   try {
+    let sent = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/api/chat/conversations")) sent += 1;
+    });
     await chat.focus();
     await page.keyboard.press("Enter");
-    expect(await people.evaluate((input) => input === document.activeElement)).toBe(true);
+    expect(await adds(people).evaluate((button) => button === document.activeElement)).toBe(true);
+    await page.keyboard.press("Enter");
+    await searchOf(page).and(page.locator(":focus")).waitFor();
     await page.keyboard.type("Clara Conrad");
     await option(page, "Clara Conrad").waitFor();
     await page.keyboard.press("Enter");
-    await page.waitForFunction(
-      (label) => [...document.querySelectorAll("input")].some((input) => input.placeholder === label),
-      "Clara Conrad",
-    );
-    // a second Enter neither takes the person out nor sends the form
+    await settled(page);
+    expect(await held(people)).toEqual([]);
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
-    expect(await people.getAttribute("placeholder")).toBe("Clara Conrad");
+    await chip(people, "Clara Conrad").waitFor();
+    await dialog.getByText(`${t.you} und 1 Person`).waitFor();
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Enter");
-    await dialog.waitFor({ state: "visible" });
-    const heard = await people.evaluate((input) =>
-      (input.getAttribute("aria-describedby") ?? "").split(" ").map((part) => document.getElementById(part)?.textContent?.trim()),
-    );
-    expect(heard).toEqual([`${t.you} und 1 Person`, "1 ausgewählt Clara Conrad"]);
+    await searchOf(page).waitFor({ state: "hidden" });
+    expect(await adds(people).evaluate((button) => button === document.activeElement)).toBe(true);
     await page.keyboard.press("Tab");
     expect(await name.evaluate((input) => input === document.activeElement)).toBe(true);
+    expect(sent).toBe(0);
     const body = await created(page, dialog, () => page.keyboard.press("Enter"));
     expect(body.members).toEqual([{ type: "user", userId: directory.find((person) => person.name === "Clara Conrad")!.id }]);
     expect(errors).toEqual([]);
@@ -709,70 +706,51 @@ test("the keyboard alone starts a chat, and what is chosen is heard", async () =
   }
 }, 60_000);
 
-test("a guest chooses among the people they know, and offers a channel only to everyone, where that is allowed", async () => {
-  harness.addChat({ members: [tobias], name: "Mit Gast", count: 1, end: harness.now() });
-  const { page, dialog, people, channel, audience, start, status, t, errors, close } = await open(phone, { guest: true });
-  try {
-    let searched = 0;
-    page.on("request", (request) => {
-      if (request.url().includes("/api/accounts/entities")) searched += 1;
-    });
-    await pick(page, people, [tobias.name]);
-    await dialog.getByText(`${t.you} und 1 Person`).waitFor();
-    await channel.check();
-    await audience.click();
-    await option(page, t.everyone).click();
-    await page.keyboard.press("Escape");
-    await dialog.getByText(t.readers({ count: 42 })).waitFor();
-    await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "detached" });
-    harness.setAllowAuthenticated(false);
-    await start();
-    await channel.check();
-    await dialog.getByRole("alert").filter({ hasText: t.audienceGuest }).waitFor();
-    expect(await saidBy(status)).toBe(t.askFullAccount);
-    expect(searched).toBe(0);
-    expect(errors).toEqual([]);
-  } finally {
-    harness.setAllowAuthenticated(true);
-    await close();
-  }
-}, 60_000);
+/** A guest's field for people: a search over those they share a chat with, and the chosen ones in a list below it. */
+const guestPicks = async (page: Page, dialog: Locator, name: string) => {
+  const search = dialog.getByRole("combobox", { name: words("de").addPerson });
+  await search.fill(name);
+  await page.getByRole("option", { name }).click();
+  await dialog
+    .getByRole("list", { name: words("de").chosenPeople })
+    .getByText(name, { exact: true })
+    .waitFor();
+};
 
-/** Takes someone out in the open list and chooses them again; the row keeps the name and the face. */
-const outAndIn = async (page: Page, field: Locator, name: string) => {
-  const face = option(page, name).locator(".k2-av, [data-k2-part='Mark']").first();
-  const before = await face.evaluate((element) => element.outerHTML);
-  for (const chosen of [false, true]) {
-    await option(page, name).click();
-    await page.waitForFunction(
-      ({ name, chosen }) =>
-        [...document.querySelectorAll('[role="option"]')].some(
-          (row) => row.getAttribute("aria-label") === name && row.getAttribute("aria-selected") === String(chosen),
-        ),
-      { name, chosen },
-    );
-    expect(((await field.getAttribute("placeholder")) ?? "").split(", ").includes(name)).toBe(chosen);
-    expect(await face.evaluate((element) => element.outerHTML)).toBe(before);
-  }
-};
-/** The same with the list left open, and closed and opened in between. */
-const changesMind = async (page: Page, field: Locator, name: string) => {
-  await outAndIn(page, field, name);
-  await page.keyboard.press("Escape");
-  await page.getByRole("listbox").waitFor({ state: "detached" });
-  await field.click();
-  await option(page, name).waitFor();
-  await outAndIn(page, field, name);
-};
-/** Chooses someone whom the first entries do not show; `first` is one of those, and the list goes back to them. */
-const searchFor = async (page: Page, field: Locator, name: string, first: string) => {
-  await field.fill(name);
-  await option(page, name).click();
-  await option(page, first).waitFor();
-  // half a second long a press in the place of the row just taken still means that one
-  await page.waitForTimeout(550);
-};
+for (const view of [desktop, phone])
+  test(`${view.width} px: a guest chooses among the people they know, and offers a channel only to everyone, where that is allowed`, async () => {
+    harness.addChat({ members: [tobias], name: "Mit Gast", count: 1, end: harness.now() });
+    const { page, dialog, channel, audience, start, status, t, errors, close } = await open(view, { guest: true });
+    try {
+      let searched = 0;
+      page.on("request", (request) => {
+        if (request.url().includes("/api/accounts/entities")) searched += 1;
+      });
+      await guestPicks(page, dialog, tobias.name);
+      await dialog.getByText(`${t.you} und 1 Person`).waitFor();
+      await shoot(page, `guest-${view.width}`);
+      await channel.check();
+      await audience.getByRole("combobox").click();
+      await option(page, t.everyone).click();
+      await page.keyboard.press("Escape");
+      await dialog.getByText(t.readers({ count: 42 })).waitFor();
+      expect(await held(audience)).toEqual([t.everyone]);
+      await shoot(page, `guest-channel-${view.width}`);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      harness.setAllowAuthenticated(false);
+      await start();
+      await channel.check();
+      await dialog.getByRole("alert").filter({ hasText: t.audienceGuest }).waitFor();
+      expect(await saidBy(status)).toBe(t.askFullAccount);
+      expect(searched).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      harness.setAllowAuthenticated(true);
+      await close();
+    }
+  }, 60_000);
+
 const contact = directory[250]!;
 
 for (const view of [desktop, phone]) {
@@ -781,76 +759,79 @@ for (const view of [desktop, phone]) {
     harness.addServiceAccount(robot);
     const { page, dialog, people, startChat, errors, close } = await open(view, { contact });
     try {
-      // filled in by the page that opened the dialog, among the first entries, found by a search
-      expect(await people.getAttribute("placeholder")).toBe(contact.name);
-      await people.click();
-      await option(page, contact.name).waitFor();
-      await changesMind(page, people, contact.name);
-      await option(page, "Ben Albers").click();
-      await changesMind(page, people, "Ben Albers");
-      for (const name of ["Emma Hansen", "Team Vertrieb", robot.name]) {
-        await searchFor(page, people, name, "Ada Albers");
-        await changesMind(page, people, name);
+      // filled in by the page that opened the dialog
+      expect(await held(people)).toEqual([contact.name]);
+      await pick(page, people, ["Ben Albers", "Team Vertrieb", robot.name]);
+      for (const name of [contact.name, robot.name]) {
+        await chip(people, name).getByRole("button").click();
+        await chip(people, name).waitFor({ state: "detached" });
+        await pick(page, people, [name]);
       }
-      await shoot(page, `again-${view.width}`);
       // and one who is taken out for good
-      await option(page, "Ben Albers").click();
-      const shown = ((await people.getAttribute("placeholder")) ?? "").split(", ");
-      expect(shown.toSorted()).toEqual([contact.name, "Emma Hansen", "Team Vertrieb", robot.name].toSorted());
-      await page.keyboard.press("Escape");
-      await page.getByRole("listbox").waitFor({ state: "detached" });
+      await chip(people, "Ben Albers").getByRole("button").click();
+      await chip(people, "Ben Albers").waitFor({ state: "detached" });
+      expect(await held(people)).toEqual(["Team Vertrieb", contact.name, robot.name]);
       const body = await created(page, dialog, () => startChat.click());
-      const members = new Map<string, unknown>([
-        ...directory.map((person) => [person.name, { type: "user", userId: person.id }] as const),
-        ...groups.map((group) => [group.name, { type: "group", groupId: group.id }] as const),
-        [robot.name, { type: "service_account", serviceAccountId: robot.id }],
+      expect(body.members).toEqual([
+        { type: "group", groupId: groups[1]!.id },
+        { type: "user", userId: contact.id },
+        { type: "service_account", serviceAccountId: robot.id },
       ]);
-      // the field shows the newest first, the request keeps the order of choice
-      expect(body.members).toEqual(shown.toReversed().map((name) => members.get(name)));
       expect(errors).toEqual([]);
     } finally {
       await close();
     }
   }, 60_000);
 
-  test(`${view.width} px: whoever is taken out of "Who finds it?" can be chosen again, and the channel is offered to exactly those`, async () => {
-    const far = { id: id("b", 9), name: "Team Zentrale", size: 20 };
-    harness.addGroup(far);
+  test(`${view.width} px: whoever is taken out of "Who finds it?" is not offered the channel`, async () => {
     const { page, dialog, channel, audience, name, about, createChannel, t, errors, close } = await open(view);
     try {
-      // a directory whose first entries leave this group out
-      await page.route("**/api/accounts/entities*", async (route) => {
-        const answer = await route.fetch();
-        const body: { items: { group?: { id: string } }[] } = await answer.json();
-        const all = new URL(route.request().url()).searchParams.get("search");
-        await route.fulfill({ response: answer, json: { ...body, items: body.items.filter((item) => all || item.group?.id !== far.id) } });
-      });
       await channel.check();
-      await audience.click();
+      await pick(page, audience, [t.everyone, "Team Einkauf", "Team Werkstatt"]);
       for (const each of [t.everyone, "Team Einkauf"]) {
-        await option(page, each).click();
-        await changesMind(page, audience, each);
+        await chip(audience, each).getByRole("button").click();
+        await chip(audience, each).waitFor({ state: "detached" });
       }
-      await option(page, t.everyone).click();
-      await searchFor(page, audience, far.name, t.everyone);
-      await changesMind(page, audience, far.name);
-      expect(await audience.getAttribute("placeholder")).toBe(`${far.name}, Team Einkauf`);
-      await page.keyboard.press("Escape");
-      await page.getByRole("listbox").waitFor({ state: "detached" });
+      await pick(page, audience, ["Team Einkauf"]);
       await name.fill("Neues Lager");
       await about.fill("Alles zum Umzug");
-      await page.waitForFunction(
-        (label) =>
-          [...document.querySelectorAll("button")].some(
-            (button) => button.textContent?.includes(label) && button.getAttribute("aria-disabled") !== "true",
-          ),
-        t.createChannel,
-      );
+      await createChannel.and(page.locator(":not([aria-disabled])")).waitFor();
       const body = await created(page, dialog, () => createChannel.click());
-      expect(body.discovery.map((entry: { principal: unknown }) => entry.principal)).toEqual([
-        { type: "group", groupId: groups[0]!.id },
-        { type: "group", groupId: far.id },
-      ]);
+      expect(body.discovery).toEqual(
+        [groups[2]!, groups[0]!].map((group) => ({ principal: { type: "group", groupId: group.id }, permission: "read" })),
+      );
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  // The names need more lines than one: the field grows by them, and the content scrolls rather than push the buttons out.
+  test(`${view.width} px: with ten people chosen every name can be read, and the buttons stay in view`, async () => {
+    const { page, dialog, people, name, startChat, cancel, errors, close } = await open(view, { contact });
+    try {
+      const nine = directory.slice(view === desktop ? 60 : 80, view === desktop ? 69 : 89);
+      await pick(
+        page,
+        people,
+        nine.map((person) => person.name),
+      );
+      expect(await held(people)).toEqual([contact.name, ...nine.map((person) => person.name)]);
+      await name.focus();
+      await settled(page);
+      for (const part of [startChat, cancel, name]) {
+        const { y, height } = (await part.boundingBox())!;
+        expect(y).toBeGreaterThanOrEqual(0);
+        expect(y + height).toBeLessThanOrEqual(view.height);
+      }
+      const cut = await people
+        .locator(".k2-chip")
+        .evaluateAll((chips) => chips.filter((each) => each.scrollWidth > each.clientWidth).length);
+      expect(cut).toBe(0);
+      expect((await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' })).problems).toEqual([]);
+      await shoot(page, `ten-${view.width}`);
+      const body = await created(page, dialog, () => startChat.click());
+      expect(body.members).toEqual([contact, ...nine].map((person) => ({ type: "user", userId: person.id })));
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -861,14 +842,11 @@ for (const view of [desktop, phone]) {
 test("a guest who contacts somebody can take them out and choose them again", async () => {
   // a guest finds only people they already share a chat with
   harness.addChat({ members: [contact, tobias], name: "Mit Kontakt", count: 1, end: harness.now() });
-  const { page, dialog, people, startChat, errors, close } = await open(phone, { guest: true, contact });
+  const { page, dialog, startChat, t, errors, close } = await open(phone, { guest: true, contact });
   try {
-    expect(await people.getAttribute("placeholder")).toBe(contact.name);
-    await people.click();
-    await option(page, contact.name).waitFor();
-    await changesMind(page, people, contact.name);
-    await page.keyboard.press("Escape");
-    await page.getByRole("listbox").waitFor({ state: "detached" });
+    await dialog.getByRole("button", { name: t.removeName({ name: contact.name }) }).click();
+    await dialog.getByText(t.justYou).waitFor();
+    await guestPicks(page, dialog, contact.name);
     const body = await created(page, dialog, () => startChat.click());
     expect(body.members).toEqual([{ type: "user", userId: contact.id }]);
     expect(errors).toEqual([]);
@@ -876,299 +854,3 @@ test("a guest who contacts somebody can take them out and choose them again", as
     await close();
   }
 }, 60_000);
-
-test("390 px: with ten people chosen, the name just taken can be read in the field", async () => {
-  const { page, dialog, people, startChat, errors, close } = await open(phone, { contact });
-  try {
-    const field = async () => (await people.getAttribute("placeholder")) ?? "";
-    /** The name leads the line and stands whole in what the field shows of it. */
-    const reads = async (name: string) => {
-      await page.waitForFunction(
-        (words) => [...document.querySelectorAll("input")].some((input) => input.placeholder.split(", ")[0] === words),
-        name,
-      );
-      await settled(page);
-      expect((await field()).split(", ")[0]).toBe(name);
-      const { needs, has, moved } = await people.evaluate((input, words) => {
-        if (!(input instanceof HTMLInputElement)) throw new Error("no text input");
-        const style = getComputedStyle(input);
-        const probe = document.createElement("span");
-        Object.assign(probe.style, { position: "fixed", whiteSpace: "pre", font: style.font, letterSpacing: style.letterSpacing });
-        probe.textContent = words;
-        input.parentElement!.append(probe);
-        const needs = probe.getBoundingClientRect().width;
-        probe.remove();
-        const has = input.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
-        return { needs, has, moved: input.scrollLeft };
-      }, name);
-      expect(needs).toBeGreaterThan(0);
-      expect(needs).toBeLessThan(has);
-      expect(moved).toBe(0);
-    };
-    const rows = () =>
-      page
-        .getByRole("option")
-        .evaluateAll((all) =>
-          all.filter((row) => row.checkVisibility({ visibilityProperty: true })).map((row) => row.getAttribute("aria-label")),
-        );
-    // the dialog opens with one person already in the field
-    await reads(contact.name);
-    const chosen = [contact.name];
-    await people.click();
-    await option(page, "Ada Albers").waitFor();
-    const start = await rows();
-    expect(start[0]).toBe(contact.name);
-    // four from the first entries: nothing in the list changes its place
-    for (const name of ["Ada Albers", "Ben Albers", "Clara Albers", "David Albers"]) {
-      await option(page, name).click();
-      chosen.push(name);
-      await reads(name);
-      expect(await rows()).toEqual(start);
-    }
-    // five by a search: after each, the list begins with the chosen ones in the order of the field
-    for (const name of ["Greta Jansen 3", "Hugo Ebert", "Clara Dietz 2", "Ida Ihde", "Jan Franke 3"]) {
-      await searchFor(page, people, name, "Ada Albers");
-      chosen.push(name);
-      await reads(name);
-      expect((await rows()).slice(0, chosen.length)).toEqual(chosen.toReversed());
-    }
-    expect(chosen.length).toBe(10);
-    await shoot(page, "ten-open-390");
-    // taken out and chosen again they are the newest, and their row stays where it is
-    const before = await rows();
-    await outAndIn(page, people, "Clara Albers");
-    expect(await rows()).toEqual(before);
-    chosen.push(...chosen.splice(chosen.indexOf("Clara Albers"), 1));
-    await reads("Clara Albers");
-    await page.keyboard.press("Escape");
-    await page.getByRole("listbox").waitFor({ state: "detached" });
-    await reads("Clara Albers");
-    await shoot(page, "ten-chosen-390");
-    expect(await field()).toBe(chosen.toReversed().join(", "));
-    const heard = await people.evaluate((input) =>
-      (input.getAttribute("aria-describedby") ?? "").split(" ").map((part) => document.getElementById(part)?.textContent?.trim()),
-    );
-    expect(heard).toContain(`10 ausgewählt ${chosen.toReversed().join(", ")}`);
-    await people.click();
-    await option(page, "Ada Albers").waitFor();
-    expect((await rows()).slice(0, 10)).toEqual(chosen.toReversed());
-    await page.keyboard.press("Escape");
-    await page.getByRole("listbox").waitFor({ state: "detached" });
-    // the request keeps the order in which they were chosen
-    const body = await created(page, dialog, () => startChat.click());
-    expect(body.members).toEqual(chosen.map((name) => ({ type: "user", userId: directory.find((person) => person.name === name)!.id })));
-    expect(errors).toEqual([]);
-  } finally {
-    await close();
-  }
-}, 60_000);
-
-/**
- * Searches each name and presses its row twice in the same place, with the pauses of a double click, while the directory
- * answers at once, soon and late.
- */
-const doubleClicks = async (page: Page, view: View, field: Locator, names: readonly string[], first: string) => {
-  let late = 0;
-  await page.route("**/api/accounts/entities*", async (route) => {
-    if (late && !new URL(route.request().url()).searchParams.get("search")) await new Promise((done) => setTimeout(done, late));
-    await route.fallback();
-  });
-  await field.click();
-  await option(page, first).waitFor();
-  for (const [index, name] of names.entries()) {
-    late = [0, 40, 400][Math.floor(index / 4)]!;
-    await field.fill(name);
-    await option(page, first).waitFor({ state: "detached" });
-    await option(page, name).waitFor();
-    await settled(page);
-    const { x, y, width, height } = (await option(page, name).boundingBox())!;
-    const press = async (count = 1) => {
-      const at = [x + width / 2, y + height / 2] as const;
-      if (view.width < 600) return page.touchscreen.tap(...at);
-      await page.mouse.move(...at);
-      // the browser of a real mouse counts the second click of a double click
-      await page.mouse.down({ clickCount: count });
-      await page.mouse.up({ clickCount: count });
-    };
-    await press();
-    const pause = [0, 80, 150, 300][index % 4]!;
-    if (pause) await page.waitForTimeout(pause);
-    await press(2);
-    await option(page, first).waitFor();
-    expect(await field.getAttribute("placeholder")).toBe(
-      names
-        .slice(0, index + 1)
-        .toReversed()
-        .join(", "),
-    );
-  }
-  await page.keyboard.press("Escape");
-  await page.getByRole("listbox").waitFor({ state: "detached" });
-};
-
-for (const view of [desktop, phone]) {
-  test(`${view.width} px: a double click on a person found adds them once and nobody else to the new chat`, async () => {
-    const { page, dialog, people, startChat, errors, close } = await open(view);
-    try {
-      // others at each width: a chat with exactly the same people would be found instead
-      const from = view === desktop ? 120 : 140;
-      const found = directory.slice(from, from + 12);
-      await doubleClicks(
-        page,
-        view,
-        people,
-        found.map((person) => person.name),
-        "Ada Albers",
-      );
-      const body = await created(page, dialog, () => startChat.click());
-      expect(body.members).toEqual(found.map((person) => ({ type: "user", userId: person.id })));
-      expect(errors).toEqual([]);
-    } finally {
-      await close();
-    }
-  }, 60_000);
-
-  test(`${view.width} px: a double click on a group found offers the channel to it alone`, async () => {
-    const halls = Array.from({ length: 12 }, (_, index) => ({ id: id("d", index + 1), name: `Halle ${index + 11}`, size: 5 }));
-    for (const hall of halls) harness.addGroup(hall);
-    const { page, dialog, channel, audience, name, about, createChannel, t, errors, close } = await open(view);
-    try {
-      await channel.check();
-      await doubleClicks(
-        page,
-        view,
-        audience,
-        halls.map((hall) => hall.name),
-        t.everyone,
-      );
-      await name.fill("Hallen");
-      await about.fill("Alles aus den Hallen");
-      await page.waitForFunction(
-        (label) =>
-          [...document.querySelectorAll("button")].some(
-            (button) => button.textContent?.includes(label) && button.getAttribute("aria-disabled") !== "true",
-          ),
-        t.createChannel,
-      );
-      const body = await created(page, dialog, () => createChannel.click());
-      expect(body.discovery.map((entry: { principal: unknown }) => entry.principal)).toEqual(
-        halls.map((hall) => ({ type: "group", groupId: hall.id })),
-      );
-      expect(errors).toEqual([]);
-    } finally {
-      await close();
-    }
-  }, 60_000);
-}
-
-// Review of #7152: a press that chose nobody put a person into the chat, because the list changed while it lasted.
-test("only who was chosen gets into the chat, also when the directory answers during a press", async () => {
-  const { page, dialog, people, startChat, errors, close } = await open(desktop);
-  try {
-    await page.route("**/api/accounts/entities*", async (route) => {
-      await new Promise((done) => setTimeout(done, 60));
-      await route.fallback();
-    });
-    /** Searches for a given name, presses down on one of those found and types on; returns with the answer, still pressed. */
-    const pressed = async (first: string, last: string, down: () => Promise<void>) => {
-      const name = `${first} ${last}`;
-      await people.fill(first);
-      await option(page, `${first} Albers`).waitFor();
-      await option(page, "Ada Albers").waitFor({ state: "detached" });
-      await settled(page);
-      const row = option(page, name);
-      await row.scrollIntoViewIfNeeded();
-      const { x, y, width, height } = (await row.boundingBox())!;
-      await page.mouse.move(x + width / 2, y + height / 2);
-      const answered = page.waitForResponse((response) => new URL(response.url()).searchParams.get("search") === name);
-      await down();
-      await people.pressSequentially(` ${last}`);
-      await answered;
-      await settled(page);
-    };
-    const holds = async () => ((await people.getAttribute("placeholder")) ?? "").split(", ");
-    await people.click();
-    await option(page, "Clara Albers").click();
-    for (const button of ["right", "middle"] as const) {
-      await pressed("Emma", "Hansen", () => page.mouse.down({ button }));
-      await page.mouse.up({ button });
-      await settled(page);
-      expect(await holds()).toEqual(["Clara Albers"]);
-    }
-    // the press that the list waits for
-    await pressed("Greta", "Dietz", () => page.mouse.down());
-    await page.mouse.up();
-    await option(page, "Ada Albers").waitFor();
-    expect(await holds()).toEqual(["Greta Dietz", "Clara Albers"]);
-    await page.keyboard.press("Escape");
-    await page.getByRole("listbox").waitFor({ state: "detached" });
-    const body = await created(page, dialog, () => startChat.click());
-    const ids = ["Clara Albers", "Greta Dietz"].map((name) => directory.find((person) => person.name === name)!.id);
-    expect(body.members).toEqual(ids.map((userId) => ({ type: "user", userId })));
-    expect(errors).toEqual([]);
-  } finally {
-    await close();
-  }
-}, 60_000);
-
-// Review of #7152: the row under a resting mouse was marked, and a second Enter put that person into the chat. A browser
-// tells of such a mouse only now and then, so the test does it.
-for (const view of [desktop, phone])
-  test(`${view.width} px: whoever is only under the mouse does not get into the chat, and a click without a press counts`, async () => {
-    const { page, dialog, people, startChat, errors, close } = await open(view, { mouse: true });
-    try {
-      await people.click();
-      const fifth = page.getByRole("option").nth(4);
-      await fifth.waitFor();
-      await settled(page);
-      const { x, y, width, height } = (await fifth.boundingBox())!;
-      const at = { x: x + width / 2, y: y + height / 2 };
-      const marked = page.locator('[role="option"][data-highlighted]');
-      // others at each width: a chat with exactly the same people would be found instead
-      const floor = view === desktop ? 3 : 2;
-      const ways: [name: string, before: () => Promise<void>, beside: () => Promise<void>][] = [
-        [`Ben Conrad ${floor}`, async () => {}, async () => {}],
-        [`Clara Dietz ${floor}`, () => page.mouse.wheel(0, -40), async () => {}],
-        [`David Ebert ${floor}`, () => page.mouse.wheel(0, 40), async () => {}],
-        [`Emma Franke ${floor}`, async () => {}, () => page.mouse.move(at.x + 5, at.y + 2)],
-        [`Finn Gerlach ${floor}`, () => page.mouse.move(at.x + 3, at.y - 2), async () => {}],
-      ];
-      const taken: string[] = [];
-      for (const [name, before, beside] of ways) {
-        await page.mouse.move(at.x, at.y);
-        await before();
-        await people.fill(name);
-        await option(page, "Ada Albers").waitFor({ state: "detached" });
-        await option(page, name).waitFor();
-        await settled(page);
-        await beside();
-        await page.keyboard.press("Enter");
-        taken.push(name);
-        await option(page, "Ada Albers").waitFor();
-        await settled(page);
-        const under = await page.evaluate(({ x: clientX, y: clientY }) => {
-          const row = document.elementFromPoint(clientX, clientY)?.closest('[role="option"]');
-          row?.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX, clientY }));
-          return row?.getAttribute("aria-label");
-        }, at);
-        expect(under).toBeTruthy();
-        expect(await visibleCount(marked)).toBe(0);
-        await page.keyboard.press("Enter");
-        expect(await people.getAttribute("placeholder")).toBe(taken.toReversed().join(", "));
-      }
-      // as voice control or a screen reader does it
-      await option(page, "Ada Albers").evaluate((row) => {
-        if (row instanceof HTMLElement) row.click();
-      });
-      taken.push("Ada Albers");
-      expect(await people.getAttribute("placeholder")).toBe(taken.toReversed().join(", "));
-      await page.keyboard.press("Escape");
-      await page.getByRole("listbox").waitFor({ state: "detached" });
-      const body = await created(page, dialog, () => startChat.click());
-      const ids = taken.map((name) => directory.find((person) => person.name === name)!.id);
-      expect(body.members).toEqual(ids.map((userId) => ({ type: "user", userId })));
-      expect(errors).toEqual([]);
-    } finally {
-      await close();
-    }
-  }, 60_000);

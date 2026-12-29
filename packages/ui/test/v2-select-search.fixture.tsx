@@ -101,8 +101,8 @@ const TopicDialog = () => {
   );
 };
 
-/** `long`: the form with sixty topics to look through; `entered`: fields whose list opens with the focus; `line` and `line-filled`: `oneLine`. */
-export type Scene = "picker" | "form" | "empty" | "many" | "long" | "entered" | "dialog" | "line" | "line-filled";
+/** `long`: the form with sixty topics to look through; `entered`: fields whose list opens with the focus. */
+export type Scene = "picker" | "form" | "empty" | "many" | "long" | "entered" | "dialog";
 const sixty: SelectOption[] = Array.from({ length: 60 }, (_, index) => ({ value: `t${index}`, label: `Thema ${index + 1}` }));
 
 const Form = (props: { scene: Scene }) => {
@@ -228,36 +228,6 @@ const Entered = () => {
   );
 };
 
-/** People in a field that stays one line however many are chosen (`oneLine`). */
-/** `filled`: opens with somebody no first page brings and a value without a name; the page takes three at most. */
-const Line = (props: { filled?: boolean }) => {
-  const [open, setOpen] = createSignal(false);
-  const [chosen, setChosen] = createSignal<string[]>(props.filled ? ["p95", "x-7f3a"] : []);
-  return (
-    <>
-      <Button onClick={() => setOpen(true)}>Neuer Chat</Button>
-      <Dialog title="Neuer Chat" open={open()} onOpenChange={setOpen} wide foot={<Button variant="primary">Starten</Button>}>
-        <Field label="Personen" hint="Sie sehen den Chat.">
-          <Select
-            multiple
-            oneLine
-            openOnFocus
-            placeholder="Personen auswählen"
-            noResults="Niemand gefunden"
-            value={chosen()}
-            onChange={(next: string[]) => setChosen(props.filled ? next.slice(0, 3) : next)}
-            known={known(...chosen())}
-            load={load}
-          />
-        </Field>
-        <Field label="Name">
-          <Input />
-        </Field>
-      </Dialog>
-    </>
-  );
-};
-
 const PeopleDialog = () => {
   const [open, setOpen] = createSignal(false);
   const [chosen, setChosen] = createSignal<string[]>([]);
@@ -303,8 +273,6 @@ export const SelectSearchFixture = (props: { scene: Scene }) => (
           <Pick />
         ) : props.scene === "entered" ? (
           <Entered />
-        ) : props.scene === "line" || props.scene === "line-filled" ? (
-          <Line filled={props.scene === "line-filled"} />
         ) : (
           <>
             <Form scene={props.scene} />

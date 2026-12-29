@@ -6,7 +6,6 @@ import type { Props, SlotComponent } from "./behavior/adapter";
 import { useControlMessages } from "./control-messages";
 import type { FieldIds, SelectOption, SelectSearchProps } from "./controls";
 import { useLookupNames } from "./lookup-search";
-import { afterPress } from "./press-end";
 import { type FieldParts, isSearched, type SearchCarry, SearchField, type SearchModel } from "./select-search-field";
 import { choiceOf, formInputStyle, optionOf, SelectEntries, whenIdle } from "./select-values";
 
@@ -102,7 +101,6 @@ export const SelectSearch = (props: {
       input?.focus();
     },
     entry,
-    named: (value) => options().has(value) || names().has(value),
     waiting,
     label,
     remember,
@@ -135,13 +133,23 @@ export const SelectSearch = (props: {
     if (run) setTimeout(run);
   };
   // The field stays until the press's `click` is over: a dialog takes a pressed element that left the page for a press
-  // beside itself.
+  // beside itself. A mouse's `click` comes with `pointerup`, a finger's later, so the timer after it outlasts both. A
+  // press that sends none ends with that timer (a finger that rested or moved a little), or at once with `pointercancel`
+  // (a scroll, a drag), a menu or another window.
   const hold = (event: PointerEvent) => {
     pressed?.abort();
-    pressed = afterPress(event, () => {
+    const press = new AbortController();
+    pressed = press;
+    const end = () => {
+      if (pressed !== press) return;
+      press.abort();
       pressed = undefined;
       resume();
-    });
+    };
+    const lifted = (last: Event) => setTimeout(end, last.type === "pointerup" && event.pointerType !== "mouse" ? 500 : 0);
+    // the window's own `blur` alone: not captured
+    for (const type of ["pointerup", "click", "pointercancel", "contextmenu", "blur"])
+      window.addEventListener(type, lifted, { capture: type !== "blur", signal: press.signal });
   };
   onCleanup(() => {
     gone = true;
@@ -210,7 +218,7 @@ export const SelectSearch = (props: {
       else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         reach();
-      } else if (event.key === "Backspace" && select.multiple && !select.oneLine && last !== undefined && !input.value) {
+      } else if (event.key === "Backspace" && select.multiple && last !== undefined && !input.value) {
         event.preventDefault();
         model.remove(last);
       }

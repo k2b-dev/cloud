@@ -22,11 +22,6 @@ Select({ search: true, options, load, placeholder: "Search people" });
 Select({ load, placeholder: "Search people", value: "ada", onChange: (value: string) => value });
 Select({ load, placeholder: "Search people", multiple: true, value: ["ada"], onChange: (values: string[]) => values });
 
-Select({ load, placeholder: "Search people", multiple: true, oneLine: true, openOnFocus: true, value: ["ada"] });
-
-// @ts-expect-error One value stands in one line anyway.
-Select({ load, placeholder: "Search people", oneLine: true });
-
 // @ts-expect-error Several values are a list.
 Select({ load, placeholder: "Search people", multiple: true, value: "ada" });
 

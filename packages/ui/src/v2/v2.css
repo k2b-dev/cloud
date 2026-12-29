@@ -11677,15 +11677,6 @@
 .k2-ui .k2-input[data-search-select] > input {
   text-overflow: ellipsis;
 }
-/* several chosen names in a field that stays one line read as its value, not as its invitation */
-.k2-ui .k2-input[data-names]:not([data-disabled]) > input::placeholder {
-  color: inherit;
-}
-/* cut at their end while the field has the focus too, where a browser stops doing so for the text itself */
-.k2-ui .k2-input[data-names] > input::placeholder {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .k2-ui .k2-select-open {
   position: relative;
   display: grid;
@@ -18583,17 +18574,6 @@
   .k2-ui .k2-menu[data-keep-focus] .k2-mi:not([data-disabled]):hover {
     background: var(--k2-n100);
   }
-}
-/* A list where Enter takes only what typing or the keys marked (Select oneLine): the pointer shows its row in the tone
-   above, and the marked one stands out from it with the ring of an option that has the keyboard's focus. */
-@media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-menu[data-one-line] .k2-mi:where(:not([data-disabled], [data-highlighted])):hover {
-    background: var(--k2-n100);
-  }
-}
-.k2-ui .k2-menu[data-one-line] .k2-mi[data-highlighted] {
-  background: var(--k2-n200);
-  box-shadow: inset 0 0 0 1px var(--k2-blue);
 }
 /* An entry in a palette colour (MenuItem accent): its words and symbol in the colour's step for the theme, a little
    towards the ink, so the words keep 4.5:1 on the menu and on a marked entry, light and dark (palette.test.ts).

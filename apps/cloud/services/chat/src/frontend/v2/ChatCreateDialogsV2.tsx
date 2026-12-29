@@ -75,12 +75,12 @@ function MembersV2(props: MemberPickerProps): JSX.Element {
 }
 
 /** A guest chooses among the people they already share a chat with; they cannot search the directory or add groups. */
-function GuestMembersV2(props: MemberPickerProps): JSX.Element {
+export function GuestMembersV2(props: MemberPickerProps & { hint?: string; error?: string }): JSX.Element {
   const t = useChatMessages();
   let field: HTMLDivElement | undefined;
   return (
     <>
-      <Field label={t().people}>
+      <Field label={t().people} hint={props.hint} error={props.error}>
         {/* k2b-ui gap: a v2 search over a list the app gives (a guest's people); the v1 search holds the slot. */}
         <MemberSearch {...props} ref={(element) => (field = element)} />
       </Field>

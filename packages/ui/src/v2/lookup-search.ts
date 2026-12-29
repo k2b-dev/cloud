@@ -112,10 +112,8 @@ export const useLookupNames = (options: {
   resolve: () => LookupResolve | undefined;
 }) => {
   const [found, setFound] = createSignal<readonly LookupItem[]>([]);
-  // A name once known stays: `known` may hold the chosen ones only, and one taken out still stands in the open list.
   const names = createMemo<ReadonlyMap<string, LookupItem>>(
-    (before) => new Map([...before.values(), ...(options.known() ?? []), ...found()].map((item) => [item.value, item])),
-    new Map(),
+    () => new Map([...(options.known() ?? []), ...found()].map((item) => [item.value, item])),
   );
   const [missing, setMissing] = createSignal<ReadonlySet<string>>(new Set());
   const [answered, setAnswered] = createSignal<ReadonlySet<string>>(new Set());

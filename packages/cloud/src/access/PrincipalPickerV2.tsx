@@ -1,6 +1,6 @@
-import { Chip, Inline, Lookup, Popover, Select, Text, useLocale } from "@k2b/ui/v2";
+import { Chip, Inline, Lookup, Popover, Text, useLocale } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createMemo, createSignal, For, mergeProps, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Principal, ServiceAccountKind } from "../contracts/shared";
 import { accessMessages } from "./messages";
 import { principalFace } from "./principal-face";
@@ -20,29 +20,10 @@ export type PrincipalPickerV2Props = PrincipalSearchOptions & {
   value: readonly PickedPrincipal[];
   /** Every pick and every removal applies at once. */
   onChange: (value: PickedPrincipal[]) => void;
+  /** One principal at a time: a pick replaces the one before. Several by default. */
+  single?: boolean;
   disabled?: boolean;
-} & (
-    | {
-        /** One principal at a time: a pick replaces the one before. Several by default. */
-        single?: boolean;
-        oneLine?: false;
-        placeholder?: undefined;
-        noResults?: undefined;
-      }
-    | {
-        single?: false;
-        /**
-         * The picker is one field that keeps its height however many are chosen, for a dialog that must not move: their
-         * names stand in one line, the newest first, and the list opens with the chosen ones and the first entries of the
-         * directory.
-         */
-        oneLine: true;
-        /** The words of the empty field, such as "Choose people". */
-        placeholder: string;
-        /** The one line of the open list when nothing matches. */
-        noResults?: string;
-      }
-  );
+};
 
 /**
  * The v2 principal picker: the chosen people, groups and service accounts as chips, each removable by its name, and
@@ -52,26 +33,17 @@ export type PrincipalPickerV2Props = PrincipalSearchOptions & {
  * search aborts the one before; each match shows its face (a person's avatar, a group's or a Code account's mark) and
  * its kind. A principal already on the list (`existing`) stays in the results with `takenReason`, dimmed, or is left
  * out without one. Service accounts are offered by default (`allowServiceAccounts`); restricting them needs a
- * documented reason (`principal-picker-kinds`). With `oneLine` the same search stands in a `Select` of one line.
+ * documented reason (`principal-picker-kinds`).
  */
 export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const locale = useLocale();
   const t = () => accessMessages.resolve([locale()]).t;
-  const options = mergeProps(props, {
-    get browse() {
-      return props.oneLine === true;
-    },
-  });
-  // Every principal this field showed, by key, so a pick knows its principal and face: what the searches found, and the
-  // chosen ones, also when the caller set them after mount (a restored draft). None is forgotten: a chosen one taken out
-  // stays in the open list, where no later search has to bring it, and can be chosen again.
-  const seen = new Map<string, PickedPrincipal>();
+  // What the last search found, by key, so a pick knows its principal and face. The chosen ones come from `value`
+  // itself, also when the caller set it after mount (a restored draft); a newer search replaces the older results.
+  let found = new Map<string, PickedPrincipal>();
   // Picking resolves the current selection from input callbacks, outside a Solid owner.
-  const value = createMemo(() => {
-    for (const picked of props.value) seen.set(principalKey(picked.principal), picked);
-    return props.value;
-  });
-  const lookup = (key: string) => value().find((picked) => principalKey(picked.principal) === key) ?? seen.get(key);
+  const value = createMemo(() => props.value);
+  const lookup = (key: string) => value().find((picked) => principalKey(picked.principal) === key) ?? found.get(key);
   const keys = createMemo(() => value().map((picked) => principalKey(picked.principal)));
   const itemOf = (entry: PrincipalSearchEntry, unavailable?: string): LookupItem => ({
     value: principalKey(entry.principal),
@@ -86,9 +58,10 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
     face: principalFace(picked.principal, picked.display.displayName, picked.display),
   });
   const load = async (query: string, context: { signal: AbortSignal; limit: number }) => {
-    const entries = await searchPrincipals(query, options, context.signal, locale());
+    const entries = await searchPrincipals(query, props, context.signal, locale());
     const existing = new Set(props.existing?.map(principalKey));
     const items: LookupItem[] = [];
+    const results = new Map<string, PickedPrincipal>();
     // As in the v1 picker: a search lists only what it finds, so "everyone" does not answer a name nobody matched.
     const typed = query.trim().toLowerCase();
     const answers = (entry: PrincipalSearchEntry) =>
@@ -97,7 +70,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
       entry.label.toLowerCase().includes(typed);
     for (const entry of entries.filter(answers)) {
       const key = principalKey(entry.principal);
-      seen.set(key, {
+      results.set(key, {
         principal: entry.principal,
         display: {
           displayName: entry.label,
@@ -112,6 +85,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
         if (reason) items.push(itemOf(entry, reason));
       }
     }
+    found = results;
     return { items };
   };
   // a single pick closes the search: the field shows what was picked
@@ -123,7 +97,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   };
   const remove = (picked: PickedPrincipal) =>
     props.onChange(props.value.filter((other) => principalKey(other.principal) !== principalKey(picked.principal)));
-  const Chips = () => (
+  return (
     // the chips and the add button wrap in a narrow field rather than run past its edge
     <Inline wrap>
       <For each={props.value}>
@@ -162,22 +136,5 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
         <Text muted>{t().nobodyChosen}</Text>
       </Show>
     </Inline>
-  );
-  return (
-    <Show when={props.oneLine} fallback={<Chips />}>
-      <Select
-        multiple
-        oneLine
-        openOnFocus
-        label={props.label}
-        placeholder={props.placeholder ?? ""}
-        noResults={props.noResults}
-        value={keys()}
-        onChange={pick}
-        known={props.value.map(pickedItem)}
-        load={load}
-        disabled={props.disabled}
-      />
-    </Show>
   );
 }
