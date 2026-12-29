@@ -52,20 +52,13 @@ const COLUMN_COMMENTS = {
 const OWN_ACCOUNT_OF_PERSON = `owned_by_user_id IS NOT NULL AND account_access IS NOT DISTINCT FROM 'own' AND num_nonnulls(
   delegated_user_id, app_id, resource_type, resource_id, owned_by_type, owned_by_id, managed_by_app, managed_for_type, managed_for_id, handle) = 0`;
 
-/**
- * The one difference between both descriptions: the app of an object has taken the account over. The owner then has the
- * public type and id, and the older columns keep the old ones until they go away. It is still an object of the same app.
- * Only an account at an object has an `app_id`.
- */
-const TAKEN_OVER = `COALESCE(taken_over_at IS NOT NULL AND managed_by_app IS NULL
-  AND ${factsOf("").ownerType} <> 'cloud.app' AND owned_by_type <> 'cloud.app' AND starts_with(owned_by_type, app_id || '.'), false)`;
-
 /** Both descriptions of an account agree. */
 const factsCheck = () => {
   const row = factsOf("");
   return `CASE WHEN kind IS NULL THEN ${OWN_ACCOUNT_OF_PERSON} ELSE
     owned_by_user_id IS NOT DISTINCT FROM ${row.ownerUserId}
-    AND ((owned_by_type IS NOT DISTINCT FROM ${row.ownerType} AND owned_by_id IS NOT DISTINCT FROM ${row.ownerId}) OR ${TAKEN_OVER})
+    AND owned_by_type IS NOT DISTINCT FROM ${row.ownerType}
+    AND owned_by_id IS NOT DISTINCT FROM ${row.ownerId}
     AND account_access IS NOT DISTINCT FROM ${row.access}
     AND (managed_by_app IS NULL OR COALESCE(
       (${row.isAppAccount} AND managed_by_app = app_id AND managed_for_type IS NULL)
@@ -80,7 +73,7 @@ const installFactsCheck = (tx: SQL) =>
     .unsafe(`DO $$ DECLARE installed text; BEGIN
       SELECT pg_get_constraintdef(oid) INTO installed FROM pg_constraint
         WHERE conrelid = 'auth.service_accounts'::regclass AND conname = 'service_accounts_facts_check';
-      IF installed LIKE '%kind IS NULL%' AND installed LIKE '%owned_by_type <> %' AND installed LIKE '%taken_over_at%' THEN RETURN; END IF;
+      IF installed LIKE '%kind IS NULL%' AND installed LIKE '%owned_by_type <> %' THEN RETURN; END IF;
       IF installed IS NOT NULL THEN ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_facts_check; END IF;
       ALTER TABLE auth.service_accounts ALTER COLUMN kind DROP NOT NULL,
         ADD CONSTRAINT service_accounts_facts_check CHECK (${factsCheck()});
@@ -88,8 +81,7 @@ const installFactsCheck = (tx: SQL) =>
     .simple();
 
 const FACT_COLUMNS = Object.keys(COLUMN_COMMENTS);
-const BINDING_COLUMNS = ["kind", "delegated_user_id", "app_id", "resource_type", "resource_id"];
-const BEFORE_COLUMNS = [...BINDING_COLUMNS, "name"];
+const BEFORE_COLUMNS = ["kind", "name", "delegated_user_id", "app_id", "resource_type", "resource_id"];
 
 const addFacts = async (tx: SQL) => {
   await tx`ALTER TABLE auth.service_accounts
@@ -166,7 +158,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     if (!installed) await addFacts(tx);
     if ((await addColumns(tx, "auth.service_accounts", { taken_over_at: "TIMESTAMPTZ" })).length)
       await tx`COMMENT ON COLUMN auth.service_accounts.taken_over_at IS
-        'When the app of the object took the account over. Its owner then has the public type and id of the object.'`.simple();
+        'When the app of the object took the account over. From then on it has the public type and id of the object.'`.simple();
     await installFactsCheck(tx);
 
     const row = factsOf("NEW.");
@@ -193,9 +185,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
             RAISE EXCEPTION 'The account of a Code keeps its kind, its name and its Code' USING ERRCODE = '23514';
           END IF;
           from_before := ${list("NEW", BEFORE_COLUMNS)} IS DISTINCT FROM ${list("OLD", BEFORE_COLUMNS)}
-            AND ${list("NEW", FACT_COLUMNS)} IS NOT DISTINCT FROM ${list("OLD", FACT_COLUMNS)}
-            -- A new name does not take an account back to the old type that the older columns still name.
-            AND (NEW.taken_over_at IS NULL OR ${list("NEW", BINDING_COLUMNS)} IS DISTINCT FROM ${list("OLD", BINDING_COLUMNS)});
+            AND ${list("NEW", FACT_COLUMNS)} IS NOT DISTINCT FROM ${list("OLD", FACT_COLUMNS)};
         END IF;
         -- The older columns say nothing about an account without a kind, so there is nothing to derive from them.
         IF from_before AND NEW.kind IS NOT NULL THEN
@@ -203,7 +193,6 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
           NEW.owned_by_type := ${row.ownerType};
           NEW.owned_by_id := ${row.ownerId};
           NEW.account_access := ${row.access};
-          NEW.taken_over_at := NULL;
           -- An app keeps its account through a change of the name; otherwise only its first account counts.
           -- An account that an app keeps for one of its objects stays managed as long as it belongs to that object.
           NEW.managed_by_app := CASE WHEN NEW.owned_by_type <> 'cloud.app' AND NEW.managed_by_app = NEW.app_id

@@ -3,7 +3,6 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { ok } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -11,6 +10,7 @@ import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/mi
 import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
 import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
 import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
+import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin-identity";
 import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "../../../packages/cloud/src/api/object-service-accounts";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
@@ -198,6 +198,7 @@ suiteFor(
 )("an application takes over the service accounts of its objects", () => {
   let count = 0;
   let person: string;
+  let administrator: string;
   const made = { shelves: {} as Record<string, Made>, sensors: {} as Record<string, Made> };
   const shelf = { main: "", second: "", elsewhere: "", old: {} as Record<string, string> };
   const sensor = { main: "", other: "", old: {} as Record<string, string> };
@@ -354,6 +355,35 @@ suiteFor(
         SELECT action, metadata->>'why' AS why, metadata->>'service' AS service, actor_user_id::text AS actor FROM audit.events
         WHERE target_id = ${id} AND metadata->>'changeover' = 'true' AND metadata->>'service' <> 'core' ORDER BY created_at, id`
     ).map((row) => ({ ...row }));
+  /** A request of a person in the browser, answered in the process of the application. */
+  const browse = async (routes: Hono<AuthContext>, appId: string, userId: string, method: string, path: string, body?: unknown) => {
+    const request = new Request(`http://cloud.test${path}`, {
+      method,
+      headers: {
+        cookie: `session_token=${await createTestSession(userId)}`,
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
+        origin: "http://cloud.test",
+        "x-forwarded-for": uniqueCallerAddress(),
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return withRequestSql(request, () => as(appId, async () => routes.fetch(request)));
+  };
+  /** The routes that the library gets from its declaration, for the manager of a shelf. */
+  const objectRoutes = new Hono<AuthContext>().route(
+    "/api/library/_cloud/service-accounts",
+    createObjectServiceAccountRoutes(LIBRARY, library)!,
+  );
+  const letPersonManage = async (shelfId: string) => {
+    const [access] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access (user_id, permission) VALUES (${person}::uuid, 'admin') RETURNING id`;
+    await sql`INSERT INTO library_access (shelf_id, access_id) VALUES (${shelfId}, ${access!.id}::uuid)`;
+    return (method: string, suffix = "", body?: unknown) =>
+      browse(objectRoutes, LIBRARY, person, method, `/api/library/_cloud/service-accounts/shelf/${shelfId}${suffix}`, body);
+  };
   const failure = async (run: () => Promise<unknown>): Promise<Error> => {
     try {
       await run();
@@ -369,6 +399,9 @@ suiteFor(
     const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
       VALUES ('takeover', 'local', 'user', 'Mia Muster') RETURNING id`;
     person = row!.id;
+    const [admin] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, admin)
+      VALUES ('takeover-admin', 'local', 'user', 'Ada Muster', true) RETURNING id`;
+    administrator = admin!.id;
     [shelf.main, shelf.second, shelf.elsewhere] = [await addShelf(), await addShelf(), await addShelf()];
     [sensor.main, sensor.other] = [await addSensor(), await addSensor()];
     for (const [name, account] of Object.entries<AccountBefore>(shelfAccounts))
@@ -530,6 +563,7 @@ suiteFor(
           status: account.after.status,
           awaits: false,
           owner: ref(account.at),
+          old: ref(account.at),
           managed: null,
           access: "own",
         });
@@ -614,40 +648,50 @@ suiteFor(
     expect(await levelAtShelf(made.shelves.shared!.keys.Writer!.token, shelf.main)).toBe("admin");
   });
 
-  test("an account that an administrator blocked opens the same as before once it is enabled", async () => {
-    const { id, keys } = made.shelves.blocked!;
-    const second = (await keyRow(keys["Blocked two"]!.id))!.account;
-    for (const account of [id, second]) expect(await serviceAccounts.setStatus({ id: account, status: "active" })).toEqual(ok("active"));
-    expect(await levelAtShelf(keys["Blocked one"]!.token, shelf.main)).toBe("write");
-    expect(await levelAtShelf(keys["Blocked two"]!.token, shelf.main)).toBe("read");
+  test("an administrator goes on blocking and enabling the accounts, and nobody else ends a block", async () => {
+    const routes = createAdminIdentityRoutes();
+    const status = async (id: string, to?: "active" | "disabled") => {
+      const response = await browse(routes, "core", administrator, to ? "PATCH" : "GET", `/service-accounts/${id}`, to && { status: to });
+      return response.ok ? z.object({ status: z.string() }).parse(await response.json()).status : response.status;
+    };
+    const id = await addShelf();
+    const { id: accountId, keys } = await addShelfAccount(id, {
+      grant: "write",
+      keys: { One: { scopes: ["admin"], used: day(3) }, Two: { scopes: ["read"] } },
+    });
+    await sql`UPDATE auth.service_accounts SET status = 'waiting', awaits_app = true WHERE id = ${accountId}::uuid`;
+    expect(await status(accountId, "disabled")).toBe("disabled");
+    expect(await status(accountId, "active")).toBe("waiting");
+    expect(await status(accountId, "disabled")).toBe("disabled");
+    await startLibrary();
+
+    const second = (await keyRow(keys.Two!.id))!.account;
+    expect(second).not.toBe(accountId);
+    // The manager of the shelf sees the block and cannot get around it with another key of the account.
+    const manage = await letPersonManage(id);
+    const listed = z.object({ items: z.array(ObjectServiceAccountSchema) }).parse(await (await manage("GET")).json());
+    expect(listed.items.map((item) => item.status)).toEqual(["disabled", "disabled"]);
+    expect((await manage("POST", `/${accountId}/key/${keys.One!.id}/replace`, {})).ok).toBe(false);
+    expect((await manage("PATCH", `/${accountId}`, { status: "active" })).ok).toBe(false);
+    expect(await accountRow(accountId)).toMatchObject({ status: "disabled" });
+
+    for (const account of [accountId, second]) {
+      expect(await status(account)).toBe("disabled");
+      expect(await status(account, "active")).toBe("active");
+    }
+    expect([await levelAtShelf(keys.One!.token, id), await levelAtShelf(keys.Two!.token, id)]).toEqual(["write", "read"]);
+    expect(await status(second, "disabled")).toBe("disabled");
+    expect([await levelAtShelf(keys.One!.token, id), await levelAtShelf(keys.Two!.token, id)]).toEqual(["write", "no sign-in"]);
+
+    // The takeover ended all its keys. Enabled, it still opens nothing.
+    const ended = made.sensors.allEnd!;
+    expect(await status(ended.id)).toBe("disabled");
+    expect(await status(ended.id, "active")).toBe("active");
+    for (const { token } of Object.values(ended.keys)) expect(await signIn(token)).toBeNull();
   });
 
   test("the declared routes list the accounts with their level, and replace a key", async () => {
-    const routes = new Hono<AuthContext>().route(
-      "/api/library/_cloud/service-accounts",
-      createObjectServiceAccountRoutes(LIBRARY, library)!,
-    );
-    const [access] = await sql<
-      { id: string }[]
-    >`INSERT INTO auth.access (user_id, permission) VALUES (${person}::uuid, 'admin') RETURNING id`;
-    await sql`INSERT INTO library_access (shelf_id, access_id) VALUES (${shelf.second}, ${access!.id}::uuid)`;
-    const cookie = `session_token=${await createTestSession(person)}`;
-    const path = `/api/library/_cloud/service-accounts/shelf/${shelf.second}`;
-    const send = (method: string, suffix = "", body?: unknown) => {
-      const request = new Request(`http://cloud.test${path}${suffix}`, {
-        method,
-        headers: {
-          cookie,
-          "sec-fetch-mode": "cors",
-          "sec-fetch-site": "same-origin",
-          origin: "http://cloud.test",
-          "x-forwarded-for": uniqueCallerAddress(),
-          "content-type": "application/json",
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      return withRequestSql(request, () => as(LIBRARY, async () => routes.fetch(request)));
-    };
+    const send = await letPersonManage(shelf.second);
     const { id, keys } = made.shelves.sameObject!;
     const listed = z.object({ items: z.array(ObjectServiceAccountSchema) }).parse(await (await send("GET")).json());
     expect(listed.items).toMatchObject([
@@ -663,25 +707,23 @@ suiteFor(
     expect(await signIn(key.token)).toBeNull();
   });
 
-  test("the database lets only the application of the object move the owner, and a new name moves nothing back", async () => {
+  test("the older columns name the object of today as well, and nothing moves the account back", async () => {
     const { id } = made.shelves.shared!;
-    const refused = async (run: () => Promise<unknown>) => (await failure(run)).message;
-    const owner =
-      (type: string, object = "x") =>
-      () =>
-        sql`UPDATE auth.service_accounts SET owned_by_type = ${type}, owned_by_id = ${object} WHERE id = ${id}::uuid`.execute();
-    for (const type of ["meters.sensor", "cloud.app", "libraryx.shelf", "library"])
-      expect(await refused(owner(type))).toContain("service_accounts_facts_check");
-    // Without the mark that the application took it over, both descriptions have to agree.
-    const unmark = () => sql`UPDATE auth.service_accounts SET taken_over_at = NULL WHERE id = ${id}::uuid`.execute();
-    expect(await refused(unmark)).toContain("service_accounts_facts_check");
-
+    const today = `library.shelf/${shelf.main}`;
+    for (const type of ["library.bookcase", "library.other", "meters.sensor", "cloud.app"])
+      expect(
+        (
+          await failure(() =>
+            sql`UPDATE auth.service_accounts SET owned_by_type = ${type}, owned_by_id = 'x' WHERE id = ${id}::uuid`.execute(),
+          )
+        ).message,
+      ).toContain("service_accounts_facts_check");
     await sql`UPDATE auth.service_accounts SET name = 'New name' WHERE id = ${id}::uuid`;
-    expect(await accountRow(id)).toMatchObject({ name: "New name", owner: `library.shelf/${shelf.main}` });
+    expect(await accountRow(id)).toMatchObject({ name: "New name", owner: today, old: today });
     // Core runs its migration again at every start.
     await migrateAuth();
     await changeOver();
-    expect(await accountRow(id)).toMatchObject({ status: "active", owner: `library.shelf/${shelf.main}` });
+    expect(await accountRow(id)).toMatchObject({ status: "active", owner: today, old: today });
   });
 
   describe("accounts that the application created the old way since", () => {
@@ -741,6 +783,67 @@ suiteFor(
       expect(await snapshot()).toEqual(after);
     });
 
+    test("a key in the order of Spaces and Notebooks never raises the access of a key that is there", async () => {
+      type Binding = { appId: string; resourceType: string; resourceId: string };
+      const find = async (binding: Binding) => (await serviceAccounts.getByResource(binding))?.id;
+      /** An older container of the application has its own copy. This is the one of cloud-v0.102.0. */
+      const findOlder = async (binding: Binding) => {
+        const [row] = await sql<{ id: string }[]>`SELECT id FROM auth.service_accounts
+          WHERE kind = 'resource_bound' AND app_id = ${binding.appId} AND resource_type = ${binding.resourceType}
+            AND resource_id = ${binding.resourceId} ORDER BY created_at ASC LIMIT 1`;
+        return row?.id;
+      };
+      /** Finds or creates the account, raises its grant to the level of the new key, and creates the key last. */
+      const addKey = async (shelfId: string, binding: Binding, level: "read" | "write" | "admin", lookUp: typeof find) => {
+        let account = await lookUp(binding);
+        if (!account) {
+          const created = await serviceAccounts.createResourceBound({ ...binding, name: `${TITLE} API keys`, createdBy: person });
+          if (!created.ok) throw new Error(created.error.message);
+          account = created.data.id;
+        }
+        const known = await grantAt(shelfId, account);
+        if (!known) await addGrant(shelfId, account, level);
+        else
+          await sql`UPDATE auth.access SET permission = ${level} WHERE service_account_id = ${account}::uuid
+            AND id IN (SELECT access_id FROM library_access WHERE shelf_id = ${shelfId})`;
+        const actor = (await loadCurrentUser({ userId: person }))!;
+        const key = await serviceAccountCredentials.createResourceApiToken({
+          serviceAccountId: account,
+          actor,
+          name: level,
+          scopes: [level],
+        });
+        if (!key.ok) throw new Error(key.error.message);
+        return key.data.token;
+      };
+      const sameName: ServiceAccountsBefore = {
+        type: "shelf",
+        objects: async (_tx, ids) => ids.map((known) => ({ before: known, id: known })),
+      };
+      for (const [lookUp, resourceType, start] of [
+        [find, "bookcase", shelvesBefore],
+        [findOlder, "bookcase", shelvesBefore],
+        // The type and the id stay the same, so only the function of today can tell the accounts apart.
+        [find, "shelf", sameName],
+      ] as const) {
+        const id = await addShelf();
+        const binding = { appId: LIBRARY, resourceType, resourceId: resourceType === "shelf" ? id : shelf.old[id]! };
+        const first = await addKey(id, binding, "read", lookUp);
+        await startLibrary(start);
+        const second = await addKey(id, binding, "admin", lookUp);
+        expect([await levelAtShelf(first, id), await levelAtShelf(second, id)]).toEqual(["read", "admin"]);
+        await startLibrary(start);
+        expect([await levelAtShelf(first, id), await levelAtShelf(second, id)]).toEqual(["read", "admin"]);
+
+        // Also at an object whose only account is blocked.
+        const blocked = (await signIn(first))!.account.id;
+        await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE owned_by_type = 'library.shelf' AND owned_by_id = ${id}`;
+        const third = await addKey(id, binding, "write", lookUp);
+        expect([await levelAtShelf(first, id), await levelAtShelf(third, id)]).toEqual(["no sign-in", "write"]);
+        expect(await grantAt(id, blocked)).toBe("read");
+      }
+    });
+
     test("two containers that start at the same time take every account over once", async () => {
       const waiting = [];
       for (let n = 0; n < 12; n++) {
@@ -769,6 +872,37 @@ suiteFor(
         expect(entries).toBe(3);
       }
     }, 30_000);
+  });
+
+  test("the log says how much there is to do and when it is done, without a name or an id", async () => {
+    const id = await addShelf();
+    const { id: accountId } = await addShelfAccount(id, { grant: "write", keys: { Import: { scopes: ["write"] } } });
+    const lines: unknown[][] = [];
+    const log = spyOn(console, "log").mockImplementation((...line: unknown[]) => void lines.push(line));
+    const now = performance.now.bind(performance);
+    let later = 0;
+    const clock = spyOn(performance, "now").mockImplementation(() => now() + later);
+    const slow: ServiceAccountsBefore = {
+      ...shelvesBefore,
+      objects: async (tx, ids) => {
+        later += 40_000;
+        return shelvesBefore.objects(tx, ids);
+      },
+    };
+    try {
+      await startLibrary(slow);
+      await startLibrary(slow);
+    } finally {
+      clock.mockRestore();
+      log.mockRestore();
+    }
+    const own = lines.filter(([prefix]) => String(prefix).includes("service-account-takeover"));
+    expect(own.map((line) => line.slice(1))).toEqual([
+      [expect.stringMatching(/can take minutes\. A restart does no harm/), { type: "library.shelf", accounts: 1 }],
+      ["Still taking over service accounts from before", { type: "library.shelf", done: 1, accounts: 1 }],
+      ["Took over service accounts from before", { type: "library.shelf", accounts: 1, seconds: 40 }],
+    ]);
+    for (const word of [TITLE, "Import", accountId, id, shelf.old[id]!]) expect(JSON.stringify(own)).not.toContain(word);
   });
 
   describe("an object that is gone", () => {
@@ -846,7 +980,7 @@ suiteFor(
           count(*) FILTER (WHERE taken_over_at IS NOT NULL AND (status <> 'active' OR awaits_app OR owned_by_type <> 'library.shelf'
             OR (SELECT count(*) FROM auth.service_account_credentials c WHERE c.service_account_id = a.id AND c.scopes IS NULL) <> 1
             OR (SELECT count(*) FROM library_access s JOIN auth.access x ON x.id = s.access_id WHERE x.service_account_id = a.id AND s.shelf_id = a.owned_by_id) <> 1))::int AS half
-        FROM auth.service_accounts a WHERE a.resource_id LIKE 'old-%'`;
+        FROM auth.service_accounts a WHERE a.resource_id LIKE 'old-%' OR a.resource_id LIKE 'many-%'`;
       return { ...row! };
     };
     /** One start of the library in a process of its own, ended without a chance to clean up. */

@@ -693,12 +693,11 @@ const isAppAccountBinding = (binding: { appId: string; resourceType: string }): 
 const isAccountOfOwner = (account: ServiceAccount, owner: ServiceAccountKeyOwner): boolean => {
   if (owner.type === "person") return account.owner?.kind === "person" && account.owner.userId === owner.user.id;
   if (owner.type === "organization") return account.owner?.kind === "organization";
-  // The older columns keep the old name of the type after the app has taken the account over.
   return (
     !isAppAccountBinding(owner) &&
-    account.owner?.kind === "resource" &&
-    account.owner.ref.type === `${owner.appId}.${owner.resourceType}` &&
-    account.owner.ref.id === owner.resourceId
+    account.appId === owner.appId &&
+    account.resourceType === owner.resourceType &&
+    account.resourceId === owner.resourceId
   );
 };
 

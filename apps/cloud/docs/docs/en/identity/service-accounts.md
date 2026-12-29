@@ -379,6 +379,9 @@ object and opens at most what it opened before. A key whose scopes did not open 
 gets no access or ends, and an account without a valid key or an OAuth client is
 disabled. Application authors find the
 [complete rules](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
+Administrators can still show, disable and enable these accounts with the commands below.
+An account whose keys have all ended opens nothing, also after somebody enables it. Create
+a new account with a key at the object instead.
 
 Nobody can end the wait by hand, neither in Accounts nor with `cld` or the API,
 which answers `409`. A waiting account can be disabled. When it is enabled later, it

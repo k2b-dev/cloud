@@ -63,6 +63,7 @@ type Taken = AccountRow & { keys: KeyRow[]; hasClient: boolean; grants: Permissi
  * every object needs one until the transaction ends.
  */
 const OBJECTS_PER_PACKAGE = 100;
+const PROGRESS_EVERY_MS = 30_000;
 const ATTEMPTS = 3;
 /** As in Core, for an account without a key or with several. German texts say "API Key" as well. */
 const NEUTRAL_NAME = "API key";
@@ -280,7 +281,7 @@ const limitKeptAccount = async (
 };
 
 const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: string, account: Taken): Promise<void> => {
-  const { appId, type, before, declaration } = source;
+  const { appId, type, declaration } = source;
   const { grants } = declaration;
   const object: ServiceAccountObject = { id: objectId, ref: { type: `${appId}.${type}`, id: objectId } };
   const blocked = account.status === "disabled";
@@ -292,7 +293,10 @@ const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: str
 
   // Active also for one that an administrator disabled: a grant can only go to an active account. Its block comes back
   // below, and nobody sees the time between.
-  await tx`UPDATE auth.service_accounts SET name = ${name}, owned_by_type = ${object.ref.type}, owned_by_id = ${object.id},
+  // The older columns get the new type and id, too. An older container of the application looks for its account there and
+  // would raise the access of the one key that the account belongs to now.
+  await tx`UPDATE auth.service_accounts SET name = ${name}, resource_type = ${type}, resource_id = ${object.id},
+      owned_by_type = ${object.ref.type}, owned_by_id = ${object.id},
       status = ${signsIn ? "active" : "disabled"}, awaits_app = false, taken_over_at = now()
     WHERE id = ${account.id}::uuid`;
 
@@ -316,7 +320,7 @@ const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: str
     const [added] = await tx<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access,
         created_by, taken_over_at)
-      VALUES (${key.name.trim() || NEUTRAL_NAME}, 'resource_bound', ${appId}, ${before.type}, ${account.object_before}, ${object.ref.type},
+      VALUES (${key.name.trim() || NEUTRAL_NAME}, 'resource_bound', ${appId}, ${type}, ${object.id}, ${object.ref.type},
         ${object.id}, 'own', ${key.created_by}::uuid, now())
       RETURNING id`;
     accountIds.push(added!.id);
@@ -417,7 +421,29 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
   if (!declaration.grants && !before.scopes)
     throw new Error(`Without grants name the scopes that opened ${appId}.${type}. All other keys end.`);
   const source: Source = { appId, type, declaration, before };
+  const started = performance.now();
+  const [found] = await sql<
+    { waiting: number }[]
+  >`SELECT count(*)::int AS waiting FROM auth.service_accounts a WHERE ${waitingAccounts(source)}`;
+  const waiting = found?.waiting ?? 0;
+  const about = { type: `${appId}.${type}` };
+  if (waiting)
+    log.info(
+      "Taking over service accounts from before. This can take minutes. A restart does no harm: it goes on where this start stopped",
+      {
+        ...about,
+        accounts: waiting,
+      },
+    );
   let accounts = 0;
-  for (let taken = await runPackage(sql, source); taken > 0; taken = await runPackage(sql, source)) accounts += taken;
-  if (accounts) log.info("Took over service accounts from before", { type: `${appId}.${type}`, accounts });
+  let reported = started;
+  for (let taken = await runPackage(sql, source); taken > 0; taken = await runPackage(sql, source)) {
+    accounts += taken;
+    if (performance.now() - reported < PROGRESS_EVERY_MS) continue;
+    reported = performance.now();
+    log.info("Still taking over service accounts from before", { ...about, done: accounts, accounts: waiting });
+  }
+  // A second container may have taken over some of them meanwhile.
+  if (waiting || accounts)
+    log.info("Took over service accounts from before", { ...about, accounts, seconds: Math.round((performance.now() - started) / 1000) });
 };

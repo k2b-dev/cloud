@@ -250,6 +250,8 @@ const MAX_NAME_LENGTH = 120;
  * The account of an app, which is the one that it looks after, or the oldest account at an object that no app keeps for
  * it. An account at an object from before the changeover does not count until its app has taken it over: a key there would
  * open nothing. One that an administrator disabled counts, so that nobody gets around the block with a second account.
+ * After the app has taken it over, the account belongs to one key and never counts: whoever asks for an account that
+ * several keys share would raise the access of this key.
  */
 export const getByResource = async (params: {
   appId: string;
@@ -266,6 +268,7 @@ export const getByResource = async (params: {
       AND (sa.resource_type <> 'cloud.app' OR sa.managed_by_app = sa.app_id)
       AND (sa.managed_by_app IS NULL OR sa.owned_by_type = 'cloud.app')
       AND sa.status <> 'waiting'
+      AND sa.taken_over_at IS NULL
       AND NOT (sa.status = 'disabled' AND ${disabledByChangeoverSql()})
     ORDER BY sa.created_at ASC, sa.id ASC
     LIMIT 1
@@ -501,12 +504,13 @@ export const setStatus = async (params: { id: string; status: "active" | "disabl
 };
 
 /**
- * An account from before the changeover to one account for each key: at an object whose app has not taken it over, or one
- * that the changeover disabled. An administrator can block and enable it, whatever sort of account it is.
+ * An account from before the changeover to one account for each key: at an object, also after its app has taken it over
+ * or split it for a key, or one that the changeover disabled. An administrator can block and enable it, whatever sort of
+ * account it is.
  */
 export const isFromBeforeChangeover = async (params: { id: string }): Promise<boolean> => {
   const [row] = await sql`SELECT 1 FROM auth.service_accounts sa WHERE sa.id = ${params.id}::uuid
-    AND (sa.awaits_app OR EXISTS (SELECT 1 FROM auth.changeover_disabled_accounts d WHERE d.service_account_id = sa.id))`;
+    AND (sa.awaits_app OR sa.taken_over_at IS NOT NULL OR EXISTS (SELECT 1 FROM auth.changeover_disabled_accounts d WHERE d.service_account_id = sa.id))`;
   return row !== undefined;
 };
 

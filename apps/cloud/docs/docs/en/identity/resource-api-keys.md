@@ -381,18 +381,35 @@ key of an object.
 New names never contain the title of an object. Every new account, every key that ended
 and every account that became disabled has an entry in the audit log.
 
+From then on, the account has the type and ID of today everywhere, also in `resourceType`
+and `resourceId`. If your application still compares these two, let it expect the new
+values in the same release. A manager of the object cannot enable a disabled account. An
+administrator can, with `cld admin service-accounts enable`.
+
 ### Run it at every start
 
 An account that is taken over once stays as it is, also when a person changes its access
-later. At the next start, the function finds only accounts to which your application added
-keys the old way since. Stop using `createResourceApiToken()` in the same release.
-Otherwise a new key can end up at an account that already belongs to another key, and both
-then share its access.
+later. Stop using `createResourceApiToken()` in the same release.
+
+If your application still creates a key the old way, for example in an older container that
+runs beside the new one, no key that is there gets more access. `getByResource()` and
+`getOrCreateResourceBound()` no longer find an account that was taken over. The new key gets
+an account of its own, and the next start takes it over.
+
+There is one exception. A container with a version of `@k2b/cloud` from before this function
+still finds the account if neither the type nor the ID has changed. If it raises the access
+of the account for the new key, the key that is there gets this access, and creating the
+new one fails. So stop all containers of the older version before you start the new
+one, as the [update notes](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+say for the update to this version.
 
 The function works through 100 objects at a time, each time in one transaction. If one
 fails, this package changes nothing, the function throws, and your application does not
 start. The packages before stay. The next start goes on there. The error names the account
 and the object. Two containers can start at the same time.
+
+Your application is not ready until the function is done. With thousands of keys this can
+take minutes. The log shows the progress, and a restart meanwhile does no harm.
 
 It throws before it changes anything if Core has not converted the accounts yet, or if the
 database uses another isolation level than `READ COMMITTED`.

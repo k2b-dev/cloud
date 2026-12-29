@@ -43,28 +43,42 @@ to create a new key after the update. Part 5 says how many OAuth clients use the
 account of an object. Part 6 says how many accounts Core disables.
 The output contains names of people, so only administrators may see it.
 
-### Find the scheduled mails that will not go out
+### Find the scheduled mails that may not go out
 
-After the update, Mail refuses a scheduled mail that somebody planned with an API key of
-the organization, also if the key itself goes on. The mail goes back to the drafts, and
-nobody gets a message about it. So look up these mails before you stop Cloud. Run this in
-`psql` against the database. It only reads:
+After the update, Mail refuses scheduled mails that somebody planned with an API key:
+
+- with a key of the organization, also if the key itself goes on;
+- with a personal key, if this person has several and it is not the one used last, or if
+  the key ends;
+- with a key of a mailbox.
+
+Such a mail goes back to the drafts, and nobody gets a message about it. So look up all
+mails that were planned with an API key before you stop Cloud. Run this in `psql` against
+the database. It only reads:
 
 ```sql
-SELECT mailbox.name AS mailbox, submission.requested_at AS send_at, draft.subject, account.name AS account, key.name AS key
+SELECT mailbox.name AS mailbox, submission.requested_at AS send_at, draft.subject,
+  COALESCE(person.display_name, account.name) AS planned_by, key.name AS key
 FROM mail.outbox_submissions submission
 JOIN mail.commands command ON command.id = submission.command_id
 JOIN auth.service_account_credentials key ON key.id = command.credential_id
 JOIN auth.service_accounts account ON account.id = key.service_account_id
 JOIN mail.mailboxes mailbox ON mailbox.id = submission.mailbox_id
 JOIN mail.drafts draft ON draft.id = submission.draft_id
-WHERE submission.state IN ('scheduled', 'undo_window') AND account.kind IN ('standalone', 'agent')
+LEFT JOIN auth.users person ON person.id = account.delegated_user_id
+WHERE submission.state IN ('scheduled', 'undo_window')
 ORDER BY submission.requested_at;
 ```
 
-Write down the result, because it is empty after the update. Then plan each mail again:
-open the draft in the mailbox, or send it with the key that planned it. The result
-contains subjects of mails, so only administrators may see it.
+Write down the result. After you have stopped all applications, run the query once more:
+somebody may have planned another mail meanwhile. Mails planned in the browser are not in
+the list, because the update does not affect them.
+
+Some of the mails in the list go out all the same. A mail of a person does if the person
+planned it with a full-access key and used that key last. So check after the update which
+mails are back in the drafts, and plan those again: open the draft in the mailbox, or send
+it with a key that works. The result contains subjects of mails and names of people, so
+only administrators may see it.
 
 ### Update
 
@@ -76,8 +90,8 @@ contains subjects of mails, so only administrators may see it.
 5. Start the other applications of the same release.
 6. [Replace the keys that monitoring and data collection use](#replace-metrics-tokens-and-source-keys).
 7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
-8. Plan the [mails that you wrote down](#find-the-scheduled-mails-that-will-not-go-out)
-   again.
+8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
+   and plan those again that are back in the drafts.
 
 Core converts everything in one transaction and records that it did. If something
 fails, the database is as before and Core does not start; the next start tries again.
@@ -200,10 +214,26 @@ You do nothing. Its release notes say so. Afterwards every old key has an accoun
 own and opens the same object with the same access as before, or less. The audit log says
 which keys ended.
 
-If this fails, the application does not start, and its log names the account and the
+The application is not ready until it has taken over all its accounts. In our measurements
+with made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred
+keys, and up to eight and a half minutes for 20,000. Your installation can be faster or
+slower. The log says at the start how many accounts there are, then twice a minute how far
+it is, and at the end how long it took.
+
+With several thousand keys, the health check can call the application unhealthy meanwhile.
+Read its log. As long as the number grows, wait. You can also stop the application and
+start it again at any time: that does no harm, and it goes on where it stopped.
+
+If the takeover fails, the application does not start, and its log names the account and the
 object. The accounts that it had already taken over work, all others still wait, and
 other applications are not affected. Fix the cause and start the application again. It
 goes on where it stopped.
+
+An account that you disabled stays disabled, also every account that its other keys get. An
+account that had no valid key left is disabled too. You can still
+[show, disable and enable](#check-the-result) all of them. An account without a key
+opens nothing after you enable it. Its keys do not come back, so create a new account with
+a key at the object instead.
 
 The only way back is the backup, as for the whole changeover.
 
