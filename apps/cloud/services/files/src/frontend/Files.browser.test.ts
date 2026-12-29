@@ -272,24 +272,28 @@ describe("The list", () => {
       await focusOn(tab, id(5000));
       const loaded = performance.now() - again;
       await settled(tab);
-      // Scrolling through the whole list draws a frame every time, and only a window of the rows.
+      // Scrolling draws only a window of the rows.
       const frames = await main(tab).evaluate(async (table) => {
         let scroller: Element | null = table;
         while (scroller && (scroller.scrollHeight <= scroller.clientHeight + 200 || getComputedStyle(scroller).overflowY === "visible"))
           scroller = scroller.parentElement;
-        const times: number[] = [];
-        let last = performance.now();
-        for (let step = 0; step <= 60; step++) {
-          scroller!.scrollTop = (scroller!.scrollHeight * step) / 60;
-          await new Promise(requestAnimationFrame);
-          times.push(performance.now() - last);
-          last = performance.now();
-        }
-        return { rows: table.querySelectorAll("tbody tr").length, times: times.sort((a, b) => a - b) };
+        const middle = async (step: number) => {
+          const times: number[] = [];
+          let last = performance.now();
+          for (let frame = 0; frame < 60; frame++) {
+            scroller!.scrollTop = step * frame;
+            await new Promise(requestAnimationFrame);
+            times.push(performance.now() - last);
+            last = performance.now();
+          }
+          return times.sort((a, b) => a - b)[30]!;
+        };
+        // a quick turn of the wheel, and the bar pulled from the first row to the last
+        const [wheel, bar] = [await middle(120), await middle(scroller!.scrollHeight / 60)];
+        return { rows: table.querySelectorAll("tbody tr").length, wheel, bar };
       });
-      const middle = frames.times[30]!;
       console.info(
-        `5,000 rows in ${browser.browserType().name()}: End while loading ${end.toFixed(0)} ms, End when loaded ${loaded.toFixed(0)} ms, scrolling ${middle.toFixed(1)} ms a frame in the middle, ${frames.times.at(-1)!.toFixed(0)} ms the longest, ${frames.rows} rows drawn`,
+        `5,000 rows in ${browser.browserType().name()}: End while loading ${end.toFixed(0)} ms, End when loaded ${loaded.toFixed(0)} ms, a frame with the wheel ${frames.wheel.toFixed(0)} ms, a frame with the bar ${frames.bar.toFixed(0)} ms, ${frames.rows} rows drawn`,
       );
       expect(frames.rows).toBeLessThan(200);
     });
@@ -705,10 +709,9 @@ describe("The whole way", () => {
     const files = first();
     files.add(MINE, "Vorhanden", null, { id: idOf(0x800) });
     await inFiles(files, {}, async ({ tab }) => {
-      // Safari reaches links with the Tab key only together with Alt.
-      const next = browserName === "webkit" ? "Alt+Tab" : "Tab";
-      await tab.keyboard.press(next);
-      for (let step = 0; step < 40 && !(await focused(tab))?.includes(idOf(0x800)); step++) await tab.keyboard.press(next);
+      // In Playwright's WebKit neither Tab nor Alt+Tab reached a link, so only Chromium goes the way there.
+      if (browserName === "webkit") await entry(tab, idOf(0x800)).focus();
+      else for (let step = 0; step < 40 && !(await focused(tab))?.includes(idOf(0x800)); step++) await tab.keyboard.press("Tab");
       await focusOn(tab, idOf(0x800));
       await tab.keyboard.press("Enter");
       await tab.getByText("Der Ordner ist leer").waitFor();
