@@ -280,11 +280,19 @@ for (const [form, look, width] of [
           // A folder counts when it is one of those in this list: the page reads its own folder again by itself.
           const list = files.entries.get(hit ?? "")?.parent;
           const asked = seen.filter(({ id, view }) => !view || (list && files.entries.get(id)?.parent === list)).map(({ id }) => id);
-          lines.push(`${delay} ms: ${Math.round(stood)} ms after the change, ${asked.length ? "acts" : "nothing"}`);
-          if (stood < STOOD_MS) expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [] });
-          else if (at - noted[what] > STOOD_MS + FRAME_MS && hit)
+          // On a phone the "…" of a row can lie under Stop or Retry: there a press that counts opens its menu.
+          const menus = await tab.getByRole("menu").count();
+          lines.push(
+            `${delay} ms: ${Math.round(stood)} ms after the change, ${menus ? "opens a menu" : asked.length ? "acts" : "nothing"}`,
+          );
+          if (stood < STOOD_MS) expect({ name, delay, stood, asked, menus }).toEqual({ name, delay, stood, asked: [], menus: 0 });
+          else if (at - noted[what] > STOOD_MS + FRAME_MS && hit && !menus)
             expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [hit] });
           files.before = answer;
+          if (menus) {
+            await tab.keyboard.press("Escape");
+            await tab.getByRole("menu").waitFor({ state: "detached" });
+          }
           const opened = asked.find((id) => files.entries.get(id)?.size === null);
           if (opened) {
             await tab.waitForURL(`**/${opened}*`);
