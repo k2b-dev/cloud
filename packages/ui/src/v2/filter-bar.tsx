@@ -379,8 +379,9 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
   /**
    * A quick way into a filter that matters now, such as a pressable `Chip` "● 2 fehlgeschlagen" (the old status chip
    * of a head): it stands at the start of the bar's end, beside the filter button while nothing is set.
-   * With `statements="below"`, a `ListOrder sort={false}` here keeps a grouping button beside the filter even in
-   * narrow panes. It can share an `Inline` with a short result count.
+   * With `statements="below"` it stands in the search line at every width: below 768 px of the bar's own width after
+   * the filter button, where the search field gives room first and then the words are cut with "…". A
+   * `ListOrder sort={false}` here keeps a grouping button there. It can share an `Inline` with a short result count.
    */
   quick?: JSX.Element;
   /**
