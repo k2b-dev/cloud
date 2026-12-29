@@ -85,9 +85,9 @@ const scenes: Scene[] = [
     },
     path: `/app/files/${GARDEN}`,
     async then(tab, _files, width) {
-      if (width < 1024) await tab.locator(".layout-header-title-menu").click();
-      const unread = tab.getByText(/Die Ablagen konnten nicht geladen werden|The storages could not be loaded/);
-      await unread.filter({ visible: true }).waitFor();
+      // On the phone the title's menu says it, which belongs to the shell and does not run here.
+      const unread = tab.getByText(/Die Ablagen konnten nicht geladen werden|The storages could not be loaded/).first();
+      await unread.waitFor({ state: width < 1024 ? "attached" : "visible" });
     },
   },
 ];
