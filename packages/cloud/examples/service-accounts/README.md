@@ -89,5 +89,5 @@ At another board the same key gets `404`, and with the level **View** it gets `4
 servers of the Cloud checkout:
 
 ```sh
-bun run test --integration packages/cloud/examples/service-accounts/test/accounts.integration.test.ts
+bun run test --integration --filter examples/service-accounts/test
 ```

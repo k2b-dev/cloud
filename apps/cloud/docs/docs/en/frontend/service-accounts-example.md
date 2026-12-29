@@ -52,5 +52,6 @@ command line.
 | `src/BoardScreen.island.tsx` | The page of a board with `<ServiceAccounts type="notice-boards.board" id={id} />` |
 | `test/accounts.integration.test.ts` | Proves that a key reaches exactly one board with its level, and that every account ends with its board |
 
-Copy the tests too. Cloud cannot notice when an application forgets to end the accounts
-of a deleted object.
+The tests run in the Cloud checkout, and the README has the command. Write the last one
+for your application too: Cloud cannot notice when an application forgets to end the
+accounts of a deleted object.
