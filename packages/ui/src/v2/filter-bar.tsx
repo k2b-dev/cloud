@@ -377,14 +377,14 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
   /** Suppress the last count while the current query is pending or failed. */
   resultsState?: "loading" | "error";
   /**
-   * A quick way into a filter that matters now. Use a pressable `Chip` "● 2 fehlgeschlagen" (the old status chip of a
-   * head): a toolbar without `compact` shows a `Button` here only below 1024 px of the window while no filter is set.
-   * With `statements="below"` it stands in the search line at every width: below 768 px of the bar's own width after
-   * the filter button, where the search field gives room first and then the words are cut with "…". With `search` alone
-   * or with `fields` it stands after the filters at every width. Without `search` it stands at the start of the bar's
-   * end; below 1024 px it is shown there only under a pane's tabs or path while no filter is set. A toolbar shows it in
-   * front of its other controls. With `statements="below"`, a `ListOrder sort={false}` here keeps a grouping button in
-   * the search line; it can share an `Inline` with a short result count.
+   * A quick way into a filter that matters now, such as a pressable `Chip` "● 2 fehlgeschlagen" (the old status chip
+   * of a head). With `search` and `statements="below"` it is in sight at every width. In every other form it can be
+   * hidden below 1024 px of the window, so use that form when it must stay in sight on a phone.
+   * It stands: with `statements="below"` in the search line, below 768 px of the bar's own width after the filter
+   * button, where the search field gives room first and then the words are cut with "…"; with `search` alone or with
+   * `fields` after the filters; without `search` at the start of the bar's end; in a toolbar in front of its other
+   * controls. With `statements="below"`, a `ListOrder sort={false}` here keeps a grouping button in the search line; it
+   * can share an `Inline` with a short result count.
    */
   quick?: JSX.Element;
   /**
