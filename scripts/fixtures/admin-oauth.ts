@@ -7,6 +7,7 @@ import { type AuthContext, auth } from "../../packages/cloud/src/server/middlewa
 import { prepareIdentitySigner } from "../../packages/cloud/src/services/identity/key-ring";
 import { getIdentityRuntimeConfig } from "../../packages/cloud/src/services/identity/runtime-config";
 import { createTestSession } from "../../packages/cloud/src/services/session/session.test-fixture";
+import { asCore } from "./platform";
 
 setDefaultTimeout(30_000);
 
@@ -106,11 +107,10 @@ export async function withPersonalApiKey(userId: string, run: (headers: Record<s
     VALUES ('OAuth regression key','user_delegated',${userId}::uuid) RETURNING id
   `;
   try {
-    const credential = await serviceAccountCredentials.createApiToken({
-      serviceAccountId: account!.id,
-      name: "Scope regression",
-      scopes: null,
-    });
+    // The tests of an application use this too, and only Core gives a person a key.
+    const credential = await asCore(() =>
+      serviceAccountCredentials.createApiToken({ serviceAccountId: account!.id, name: "Scope regression", scopes: null }),
+    );
     if (!credential.ok) throw new Error(credential.error.message);
     await run({ authorization: `Bearer ${credential.data.token}` });
   } finally {
