@@ -1724,7 +1724,8 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         ]);
         return answer.status();
       };
-      // The first answer is still on its way: another drag sends nothing, so nothing of it can be refused.
+      // The first answer is still on its way: another drag sends nothing, so nothing of it can be refused. The browser must
+      // not drag the link of the entry either: WebKit then loses the press of the next drag.
       const answer = Promise.withResolvers<void>();
       holdWrite = answer.promise;
       const first = drag();

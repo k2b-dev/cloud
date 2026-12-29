@@ -999,7 +999,9 @@ export default function Calendar(props: CalendarProps) {
   // The domain port owns quick create and tray markup inside the existing v1 calendar engine.
   return (
     <div class="sp-cal-main flex min-h-0 flex-1 flex-col" data-port>
-      <div class="sp-cal-engine">
+      {/* While a drag is saved, an entry is only a link. The browser would drag that, and Safari then loses the next press. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: nothing to operate; it only stops the browser's own drag. */}
+      <div class="sp-cal-engine" onDragStart={(event) => updateEventTime.loading() && event.preventDefault()}>
         <CoreCalendar
           view={props.view}
           date={props.date}
