@@ -148,7 +148,17 @@ export default function Editor(props: { launch: OfficeEditorLaunch; onBack: () =
                 />
               }
             >
-              <Placeholder state="loading" variant="panel" description={b().editorLoading} />
+              {/* the editor brings its own close button only once it is there */}
+              <Placeholder
+                state="loading"
+                variant="panel"
+                description={b().editorLoading}
+                action={
+                  <Button type="button" size="sm" variant="secondary" onClick={back}>
+                    {b().backToFolder}
+                  </Button>
+                }
+              />
             </Show>
           </div>
         </Show>

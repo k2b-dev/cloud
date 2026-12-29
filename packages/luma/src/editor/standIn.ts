@@ -1,6 +1,7 @@
 import type { Size } from "../geometry";
 import type { Photo } from "../photo";
 import { createEdits, type Edits } from "./edits";
+import type { EditorMessages } from "./messages";
 import type { RemotePhoto } from "./photos";
 
 /** While nobody knows the size of a photo, the tools stand beside one of this size. No number of it is shown. */
@@ -27,9 +28,9 @@ const blank = ({ file, type, width, height }: Pick<Photo, "file" | "type" | "wid
 };
 
 /** Stands in for a photo that was not open yet. Belongs to the owner that calls it. */
-export const createStandIn = ({ thumbnail, size }: RemotePhoto): StandIn => {
+export const createStandIn = ({ thumbnail, size }: RemotePhoto, canSave: () => boolean, t: () => EditorMessages): StandIn => {
   const photo = blank({ file: new Blob(), type: "image/jpeg", ...(size ?? anySize) });
-  const edits = createEdits(photo, { format: "image/jpeg", onSave: () => {}, isExporting: () => false });
+  const edits = createEdits(photo, { format: "image/jpeg", name: () => "", canSave, store: () => {}, isExporting: () => false }, t);
   return { edits, thumbnail, hasSize: size !== undefined, isKept: false };
 };
 

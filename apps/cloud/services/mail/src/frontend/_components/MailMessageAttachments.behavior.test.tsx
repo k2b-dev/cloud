@@ -81,7 +81,7 @@ describe("Mail attachment preview", () => {
       await settle();
       // The head names the file, with its facts as the hint; the leading heading stays in the document.
       expect(lightbox().getAttribute("aria-label")).toBe("Summer_party.md");
-      const facts = lightbox().querySelector(".k2-lightbox-name")?.getAttribute("title");
+      const facts = lightbox().querySelector(".k2-lightbox-name button")?.getAttribute("data-k2-tip");
       expect(facts).toContain("519 B");
       expect(facts).not.toContain("text/plain");
       expect(lightbox().querySelector(".k2b-content-markdown h1")?.textContent).toBe("Summer party 2026");

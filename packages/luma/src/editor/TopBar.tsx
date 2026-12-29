@@ -3,6 +3,7 @@ import { createSignal, Show } from "solid-js";
 import { useMessages } from "./messages";
 import type { EditorModel } from "./model";
 import type { Pictures } from "./pictures";
+import { SaveButton } from "./SaveButton";
 import { HiddenNote, SaveState } from "./SaveState";
 import { Strip } from "./Strip";
 import type { StripRoom } from "./stripRoom";
@@ -45,7 +46,7 @@ const PictureName = (props: { pictures: Pictures; room: StripRoom; onAdd?: () =>
 };
 
 /**
- * The way out, what is open, and what the save does. It stays while the photo changes: a person may look through all pictures
+ * The way out, what is open, and the way to save if the caller has one. It stays while the photo changes: a person may look through all pictures
  * in its panel when the one that they chose arrives.
  */
 export const TopBar = (props: {
@@ -58,12 +59,26 @@ export const TopBar = (props: {
   close?: () => void;
 }) => {
   const t = useMessages();
-  const size = () => `${props.model.output.result().width} × ${props.model.output.result().height}`;
+  /** What a save makes: the whole photo in its format. Without a way to save, it is the file of "Export". */
+  const file = () => {
+    const { canSave, output } = props.model;
+    return canSave() ? { ...output.full(), format: output.own } : { ...output.result(), format: output.format() };
+  };
+  const State = () => (
+    <>
+      <Show when={props.model.session.unsaved()}>
+        <span class="luma-dot" data-k2-tip={tipText(t().unsaved)}>
+          <VisuallyHidden>{t().unsaved}</VisuallyHidden>
+        </span>
+      </Show>
+      <SaveState model={props.model} />
+    </>
+  );
   /** While the photo loads, its size is known only if the caller gave it. */
   const isSizeKnown = () => props.model.standIn?.hasSize ?? true;
   const isFormatKnown = () => props.model.standIn?.isKept ?? true;
   return (
-    <div class="luma-top">
+    <div class="luma-top" data-saves={props.model.canSave() ? "" : undefined}>
       <Show when={props.close}>
         {(close) => (
           <div class="k2b-overlay-surface luma-close">
@@ -73,15 +88,15 @@ export const TopBar = (props: {
       </Show>
       <div
         class="k2b-overlay-surface luma-facts"
-        data-saving={props.model.saving.running() ? "" : undefined}
+        data-saving={props.model.main().running() ? "" : undefined}
         data-panel={props.several && !props.room.beside() ? "" : undefined}
       >
-        <Show when={props.model.session.unsaved()}>
-          <span class="luma-dot" data-k2-tip={tipText(t().unsaved)}>
-            <VisuallyHidden>{t().unsaved}</VisuallyHidden>
+        {/* Beside "Save", which shows most of it, a sign is enough. All of them have one place, so nothing moves. */}
+        <Show when={props.model.canSave()} fallback={<State />}>
+          <span class="luma-sign">
+            <State />
           </span>
         </Show>
-        <SaveState model={props.model} />
         <Show
           when={props.several}
           fallback={
@@ -96,15 +111,20 @@ export const TopBar = (props: {
         </Show>
         <Show when={isSizeKnown()}>
           <span class="luma-size">
-            {size()}
+            {`${file().width} × ${file().height}`}
             <span class="luma-unit"> px</span>
           </span>
         </Show>
         <Show when={!props.model.view.narrow() && isFormatKnown()}>
-          <span class="luma-size luma-format">{formatName(props.model.output.format())}</span>
+          <span class="luma-size luma-format">{formatName(file().format)}</span>
         </Show>
         <HiddenNote model={props.model} />
       </div>
+      <Show when={props.model.canSave()}>
+        <div class="k2b-overlay-surface luma-store">
+          <SaveButton model={props.model} />
+        </div>
+      </Show>
     </div>
   );
 };
