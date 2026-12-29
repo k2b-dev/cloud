@@ -1321,11 +1321,12 @@ export const TagsInput = (incoming: TagsInputProps) => {
     }
     commit(next);
   };
-  // A suggestion taken from the open list keeps its row, with a tick, until the text changes: the rows below it stay
-  // where they are, so a person can press the next one at once.
+  // A suggestion taken from the open list keeps its row, with a tick, so the rows below it stay where they are and a
+  // person can press the next one at once. It goes with the next key: the arrows start at the first one not taken.
   const [text, setText] = createSignal("");
   const [open, setOpen] = createSignal(false);
-  const outside = createMemo(on([text, open], () => untrack(selected)));
+  const [keys, setKeys] = createSignal(0);
+  const outside = createMemo(on([text, open, keys], () => untrack(selected)));
   const items = createMemo((): ChoiceItem[] =>
     [...new Set(props.suggestions)].filter((value) => !outside().has(matchKey(value))).map((value) => ({ value, label: value })),
   );
@@ -1470,6 +1471,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
             composing = false;
           }}
           onKeyDown={(event: KeyboardEvent) => {
+            setKeys((count) => count + 1);
             if (!props.onDone || event.key !== "Enter" || isComposingKey(event) || composing) return;
             if (query().trim() || input?.getAttribute("aria-activedescendant")) return;
             event.preventDefault();

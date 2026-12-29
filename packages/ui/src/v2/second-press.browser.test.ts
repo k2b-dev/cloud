@@ -34,17 +34,22 @@ type Point = { x: number; y: number };
 type Options = {
   part: Part;
   width?: number;
+  /** A finger presses instead of a mouse, as in every narrow window. */
+  touch?: boolean;
   chosen?: readonly string[];
   dialog?: boolean;
   long?: boolean;
   dark?: boolean;
   height?: number;
 };
+/** The pages on which a finger presses. */
+const fingers = new WeakSet<Page>();
 const withPage = async (
-  { part, width = 1440, chosen = [], dialog, long, dark, height = 900 }: Options,
+  { part, width = 1440, touch = width === 390, chosen = [], dialog, long, dark, height = 900 }: Options,
   run: (page: Page) => Promise<void>,
 ) => {
-  const page = await browser.newPage({ viewport: { width, height }, hasTouch: width === 390 });
+  const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch });
+  if (touch) fingers.add(page);
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
   try {
@@ -105,12 +110,12 @@ const wait = async (page: Page, ms: number) => {
 /** Longer than a second press can belong to the first one. */
 const LATER = 560;
 /** The person pauses until the next press is one of its own. Chromium counts the taps of a finger by its own clock. */
-const later = (page: Page) => (page.viewportSize()!.width === 390 ? wait(page, LATER) : pass(page, LATER));
+const later = (page: Page) => (fingers.has(page) ? wait(page, LATER) : pass(page, LATER));
 /** As long as the fastest person needs to see a new row and press it. */
 const READ = 240;
 /** A press at this point; `count` is what the browser of a real mouse says for the second one of a double click: 2. */
 const press = async (page: Page, { x, y }: Point, count = 1) => {
-  if (page.viewportSize()!.width === 390) return page.touchscreen.tap(x, y);
+  if (fingers.has(page)) return page.touchscreen.tap(x, y);
   await page.mouse.move(x, y);
   await page.mouse.down({ clickCount: count });
   await page.mouse.up({ clickCount: count });
@@ -349,16 +354,75 @@ for (const width of WIDTHS)
       });
     }, 30_000);
 
+/** Numbers from 0 to 1 that are the same in every run. */
+const seeded = (seed: number) => () => {
+  seed = (seed * 1103515245 + 12345) % 2147483648;
+  return seed / 2147483648;
+};
+/** The list of the last field in a long form stands above it; `Lookup` has its list in the form itself. */
+const atTheEnd = async (page: Page, part: Part) => {
+  await (part === "picker" ? page.getByRole("button", { name: /Team/ }) : input(page)).evaluate((field) =>
+    field.scrollIntoView({ block: "end" }),
+  );
+  await enter(page, part);
+  if (part === "lookup" || part === "one") await page.getByRole("option").nth(5).scrollIntoViewIfNeeded();
+  await settled(page);
+};
+
+// The two sides of the rule in one table. A person presses five rows below each other, high, in the middle or low on each,
+// slowly or quickly, and each press takes the row that stands there. Some of the presses are double ones, a few pixels
+// aside, and the second one does nothing.
+for (const width of WIDTHS)
+  for (const touch of [false, true])
+    for (const part of MANY)
+      test(`${part}, ${width} px, ${touch ? "finger" : "mouse"}: five presses in a row take the five rows under them, and double ones no other`, async () => {
+        await Promise.all(
+          [false, true].flatMap((above) =>
+            [[], ["Greta Falk", "Henri Falk"]].map((before, wide) =>
+              withPage(
+                { part, width, touch, chosen: before, ...(above ? { height: 760, dialog: true, long: true } : {}) },
+                async (page) => {
+                  if (above) await atTheEnd(page, part);
+                  else await enter(page, part);
+                  const random = seeded(MANY.indexOf(part) * 8 + (above ? 4 : 0) + wide * 2 + (touch ? 1 : 0) + width);
+                  const next = (await names(page)).filter((name) => !before.includes(name)).slice(0, 5);
+                  const done: string[] = [];
+                  for (const name of next) {
+                    const high = [0.2, 0.5, 0.8][Math.floor(random() * 3)]!;
+                    const gap = 100 + Math.floor(random() * 600);
+                    const again = random() < 0.4 ? Math.floor(random() * 300) : undefined;
+                    const box = (await row(page, name).boundingBox())!;
+                    const at = { x: box.x + box.width / 2, y: box.y + box.height * high };
+                    await press(page, at);
+                    done.push(name);
+                    if (again !== undefined) {
+                      await page.waitForTimeout(again);
+                      await pass(page, again);
+                      await press(page, { x: at.x + 3, y: at.y + (high > 0.5 ? -3 : 3) }, 2);
+                    }
+                    const how = { above, before, name, high, gap, again };
+                    expect({ ...how, chosen: (await chosen(page)).slice(before.length) }).toEqual({ ...how, chosen: done });
+                    // what moves in this time moved right after the press
+                    await page.waitForTimeout(gap);
+                    await settled(page);
+                    await pass(page, gap);
+                  }
+                },
+              ),
+            ),
+          ),
+        );
+      }, 60_000);
+
 // The list stands above the last field of a form. A chip that takes a new line made the form scroll the field into view,
-// the list went up with it, and the press on the place of the next row took the one below.
+// the list went up with it, and the press on the place of the next row took the one below or nobody.
 for (const width of WIDTHS)
   for (const part of ["select", "options", "tags"] as const)
-    test(`${part}, ${width} px: quick presses in a list above its field take their rows or nobody while the field grows`, async () => {
+    test(`${part}, ${width} px: a list above its field stands still while the field grows, so quick presses take their rows`, async () => {
       await Promise.all(
         [0, 120, 300].map((gap) =>
           withPage({ part, width, height: 760, dialog: true, long: true, chosen: ["Greta Falk", "Henri Falk"] }, async (page) => {
-            await input(page).evaluate((field) => field.scrollIntoView({ block: "end" }));
-            await enter(page, part);
+            await atTheEnd(page, part);
             const box = page.locator(".k2-dialog .k2-input").first();
             const before = (await box.boundingBox())!;
             const next = (await names(page)).slice(0, 5);
@@ -370,56 +434,123 @@ for (const width of WIDTHS)
               await wait(page, gap);
             }
             await settled(page);
-            const taken = (await chosen(page)).slice(2);
-            expect({ gap, taken }).toEqual({ gap, taken: next.filter((name) => taken.includes(name)) });
-            // WebKit scrolls to the field by itself, and then a press takes nobody
-            if (browserName === "webkit") expect(taken).toContain(next[0]!);
-            else expect(taken).toEqual(next);
+            expect({ gap, taken: (await chosen(page)).slice(2) }).toEqual({ gap, taken: next });
             expect((await box.boundingBox())!.height).toBeGreaterThan(before.height);
-            // a row that is pressed where it stands now counts
-            await later(page);
-            for (const name of next.filter((each) => !taken.includes(each))) {
-              await press(page, await middle(row(page, name)));
-              await later(page);
-            }
-            expect((await chosen(page)).slice(2).sort()).toEqual(next);
           }),
         ),
       );
     }, 30_000);
 
-// Whatever moves a list: a press on its old place takes the row that stood there, or nobody.
+// Whatever else moves a list: nobody sees a row that just came, and a moment later the press is meant for it.
 for (const width of WIDTHS)
   for (const part of SEARCHING.filter((each) => each !== "closing"))
-    test(`${part}, ${width} px: a quick press on a list that something moved takes nobody whom the person did not see there`, async () => {
+    test(`${part}, ${width} px: a press on a list that something moved takes nobody whom the person did not see there`, async () => {
       await Promise.all(
-        [0, 120, 300].map((gap) =>
+        [0, 120, READ].map((gap) =>
           withPage({ part, width, height: 760, dialog: true, long: true }, async (page) => {
-            await (part === "picker" ? page.getByRole("button", { name: /Team/ }) : input(page)).evaluate((field) =>
-              field.scrollIntoView({ block: "end" }),
-            );
-            await enter(page, part);
-            if (part === "lookup" || part === "one") await page.getByRole("option").nth(3).scrollIntoViewIfNeeded();
+            await atTheEnd(page, part);
             const [first, second] = (await names(page)) as [string, string];
             const [one, two] = [await middle(row(page, first)), await middle(row(page, second))];
+            const under = () =>
+              page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="option"]')?.textContent ?? "", two);
             await press(page, one);
-            // the form scrolls by a row, and with it the field and its list
-            await page.locator(".k2-dialog-body").evaluate((body) => body.scrollBy(0, 40));
-            await wait(page, gap);
-            await press(page, two);
-            const taken = await chosen(page);
-            expect({ gap, wrong: taken.filter((name) => name !== first && name !== second) }).toEqual({ gap, wrong: [] });
-            if (part === "one") expect(taken).toHaveLength(1);
-            else expect(taken).toContain(first);
-            await later(page);
             await settled(page);
-            const next = (await names(page)).find((name) => !taken.includes(name))!;
-            await press(page, await middle(row(page, next)));
-            expect(await chosen(page)).toContain(next);
+            await page.locator(".k2-dialog-body").evaluate((body) => body.scrollBy(0, 40));
+            await settled(page);
+            await pass(page, gap);
+            const there = await under();
+            await press(page, two);
+            const last = (await chosen(page)).at(-1)!;
+            const seen = gap === READ || there.includes(second);
+            expect({ gap, there, last }).toEqual({ gap, there, last: seen ? expect.stringMatching(/./) : first });
+            if (seen) expect(there).toContain(last);
           }),
         ),
       );
     }, 30_000);
+
+// The rows of a list that nobody presses do not have to stay. So the arrows go on with the first one that is not taken.
+for (const part of MANY)
+  test(`${part}: the arrow down and Enter, five times, take five`, async () => {
+    for (const answer of [0, 400])
+      await withPage({ part }, async (page) => {
+        await enter(page, part);
+        if (part === "lookup") await input(page).focus();
+        if (answer) {
+          await search(page, "ada");
+          await page.evaluate((ms) => {
+            window.__ms = ms;
+          }, answer);
+        }
+        const seen: string[] = [];
+        for (let turn = 1; turn <= 5; turn += 1) {
+          await page.keyboard.press("ArrowDown");
+          await page.waitForTimeout(60);
+          await page.keyboard.press("Enter");
+          seen.push((await chosen(page)).join(", "));
+          await page.waitForTimeout(250);
+        }
+        expect({ answer, seen, chosen: new Set(await chosen(page)).size }).toEqual({ answer, seen, chosen: 5 });
+      });
+  }, 30_000);
+
+test("tags: after a press the arrow down marks the first suggestion that is not taken", async () => {
+  await withPage({ part: "tags" }, async (page) => {
+    await enter(page, "tags");
+    const [first, second] = (await names(page)) as [string, string];
+    await press(page, await middle(row(page, first)));
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    expect(await chosen(page)).toEqual([first, second]);
+  });
+}, 30_000);
+
+// What stood there at the last press already is no second tap, however near it is.
+test("lookup: a button right below the list counts for a finger at once after the last row", async () => {
+  await withPage({ part: "one", width: 390 }, async (page) => {
+    await enter(page, "one");
+    const list = (await page.locator(".k2-lookup-body").boundingBox())!;
+    const last = (await page.getByRole("option").last().boundingBox())!;
+    const y = list.y + list.height + 1;
+    await page.evaluate((top) => {
+      const button = document.createElement("button");
+      button.textContent = "Move";
+      button.style.cssText = `position:fixed;z-index:9;left:0;top:${top}px;width:100%;height:44px`;
+      button.onclick = () => (window.__chosen = ["Move"]);
+      document.querySelector(".k2-ui")!.append(button);
+    }, y);
+    const at = { x: last.x + last.width / 2, y: last.y + last.height - 4 };
+    expect(y + 4 - at.y).toBeLessThan(24);
+    await press(page, at);
+    expect(await chosen(page)).toHaveLength(1);
+    await wait(page, 120);
+    await press(page, { x: at.x, y: y + 4 });
+    expect(await chosen(page)).toEqual(["Move"]);
+  });
+}, 30_000);
+
+test("chips: a finger that takes out two chips above each other takes out both, however near their crosses are", async () => {
+  const all = ["Ada Falk", "Ben Falk", "Ida Falk", "Edda Falk", "Finn Falk", "Greta Falk", "Henri Falk", "Clara Falk", "Dario Falk"];
+  await withPage({ part: "chips", width: 390, chosen: all }, async (page) => {
+    const boxes = await page
+      .locator(".k2-chip-x")
+      .evaluateAll((crosses) => crosses.map((cross) => cross.getBoundingClientRect().toJSON() as DOMRect));
+    // the lower one first: what stands before it stays where it is
+    const pairs = boxes.flatMap((low, two) =>
+      boxes.slice(0, two).flatMap((high, one) => {
+        const from = { x: low.x + low.width / 2, y: low.y + low.height * 0.2 };
+        const to = { x: high.x + high.width / 2, y: high.y + high.height * 0.8 };
+        return high.bottom <= low.top ? [{ one, two, from, to, far: Math.hypot(from.x - to.x, from.y - to.y) }] : [];
+      }),
+    );
+    const near = pairs.sort((a, b) => a.far - b.far)[0]!;
+    expect(near.far).toBeLessThan(24);
+    await press(page, near.from);
+    await wait(page, 150);
+    await press(page, near.to);
+    expect(await chosen(page)).toEqual(all.filter((_, index) => index !== near.one && index !== near.two));
+  });
+}, 30_000);
 
 // Under the finger a second tap and one that is meant for a new button look the same, so there the button waits.
 for (const width of WIDTHS)
