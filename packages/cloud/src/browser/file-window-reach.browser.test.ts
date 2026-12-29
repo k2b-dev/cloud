@@ -222,7 +222,7 @@ describe("slow applications and small windows", () => {
     const there = await page.evaluate(async () => {
       document.querySelector<HTMLButtonElement>("#attach")!.click();
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-      const files = document.querySelectorAll('dialog[open] [role="option"]').length;
+      const files = [...document.querySelectorAll('dialog[open] [role="option"]')].filter((tile) => tile.checkVisibility()).length;
       return { files, places: document.querySelectorAll("dialog[open] .fw-side-places .fw-place").length };
     });
     expect(there.files).toBeGreaterThan(10);

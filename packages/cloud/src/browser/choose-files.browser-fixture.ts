@@ -193,6 +193,8 @@ export const createStage = async (launch: typeof launchBrowser) => {
     brokenPictures: new Set<string>(),
     contents: new Map<string, string | Uint8Array<ArrayBuffer>>(),
     lists: [] as { app: string; input: ListInput; aborted: boolean }[],
+    /** Files whose size and type were asked for, before their bytes. */
+    announced: [] as string[],
     reads: [] as string[],
     pictures: [] as string[],
     peakReads: 0,
@@ -206,7 +208,7 @@ export const createStage = async (launch: typeof launchBrowser) => {
       stage.brokenPictures.clear();
       stage.contents.clear();
       Object.assign(stage, { catalog: 200, catalogGate: undefined, readGate: undefined, pictureGate: undefined, codeGate: undefined });
-      Object.assign(stage, { lists: [], reads: [], pictures: [], peakReads: 0, catalogs: 0 });
+      Object.assign(stage, { lists: [], announced: [], reads: [], pictures: [], peakReads: 0, catalogs: 0 });
       sessionUser = "person-1";
     },
   };
@@ -279,6 +281,8 @@ export const createStage = async (launch: typeof launchBrowser) => {
     }
     if (app && operation === "file.read") {
       const { input } = (await request.json()) as { input: { id: string } };
+      stage.announced.push(`${appId}:${input.id}`);
+      await stage.gates.get(`announce/${appId}:${input.id}`);
       const entry = find(app, input.id);
       const body = contentOf(appId, input.id);
       return json({

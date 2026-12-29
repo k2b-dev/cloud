@@ -1029,58 +1029,61 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     ),
   );
   const Chosen = () => (
-    <Show
-      when={state.picks().length > 0}
-      fallback={<p class="fw-hint">{[...(phone() ? [] : [t().hint({ multiple })]), ...limits()].join(" · ")}</p>}
-    >
-      <ul class="fw-strip" ref={strip} aria-label={t().selected}>
-        <For each={state.picks()}>
-          {(chosen) => {
-            const progress = () => state.progress().get(chosen.key);
-            const entry = (): WindowEntry =>
-              chosen.item?.entry ?? { kind: "file", id: chosen.key, name: chosen.name, size: chosen.size, mediaType: chosen.file?.type };
-            return (
-              <li class="fw-chip" data-failed={progress()?.state === "failed" ? "" : undefined}>
-                <button
-                  type="button"
-                  class="fw-chip-open"
-                  title={chosen.name}
-                  aria-label={t().viewNamed({ name: chosen.name })}
-                  onClick={() => openChosen(chosen.key)}
-                >
-                  <Picture entry={entry()} small atOnce />
-                  <span>{chosen.name.length > 26 ? `${chosen.name.slice(0, 13).trimEnd()}…${chosen.name.slice(-11)}` : chosen.name}</span>
-                </button>
-                <button
-                  type="button"
-                  class="fw-chip-remove"
-                  aria-label={t().remove({ name: chosen.name })}
-                  disabled={state.busy()}
-                  onClick={() => {
-                    state.setChoice(state.picks().filter((other) => other.key !== chosen.key));
-                    refocus();
-                  }}
-                >
-                  <Icon name="x" />
-                </button>
-                <Show when={state.busy() && progress()}>
-                  {(value) => <i class="fw-run" style={{ width: `${value().state === "done" ? 100 : value().share * 100}%` }} />}
-                </Show>
-              </li>
-            );
-          }}
-        </For>
-      </ul>
-      <Show when={props.options.maxTotalBytes}>
-        {(limit) => (
-          <Show when={sum() > limit() * 0.7}>
-            <span class="fw-sum" data-over={sum() > limit() ? "" : undefined}>
-              {narrow() ? state.bytes(sum()) : t().sum({ size: state.bytes(sum()), limit: state.bytes(limit()) })}
-            </span>
-          </Show>
-        )}
+    <>
+      {/* What is possible here: how to add and the limits. The chosen files take its place. */}
+      <Show when={state.picks().length === 0}>
+        <p class="fw-hint">{[...(phone() ? [] : [t().hint({ multiple })]), ...limits()].join(" · ")}</p>
       </Show>
-    </Show>
+      <Show when={state.picks().length > 0}>
+        <ul class="fw-strip" ref={strip} aria-label={t().selected}>
+          <For each={state.picks()}>
+            {(chosen) => {
+              const progress = () => state.progress().get(chosen.key);
+              const entry = (): WindowEntry =>
+                chosen.item?.entry ?? { kind: "file", id: chosen.key, name: chosen.name, size: chosen.size, mediaType: chosen.file?.type };
+              return (
+                <li class="fw-chip" data-failed={progress()?.state === "failed" ? "" : undefined}>
+                  <button
+                    type="button"
+                    class="fw-chip-open"
+                    title={chosen.name}
+                    aria-label={t().viewNamed({ name: chosen.name })}
+                    onClick={() => openChosen(chosen.key)}
+                  >
+                    <Picture entry={entry()} small atOnce />
+                    <span>{chosen.name.length > 26 ? `${chosen.name.slice(0, 13).trimEnd()}…${chosen.name.slice(-11)}` : chosen.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="fw-chip-remove"
+                    aria-label={t().remove({ name: chosen.name })}
+                    disabled={state.busy()}
+                    onClick={() => {
+                      state.setChoice(state.picks().filter((other) => other.key !== chosen.key));
+                      refocus();
+                    }}
+                  >
+                    <Icon name="x" />
+                  </button>
+                  <Show when={state.busy() && progress()}>
+                    {(value) => <i class="fw-run" style={{ width: `${value().state === "done" ? 100 : value().share * 100}%` }} />}
+                  </Show>
+                </li>
+              );
+            }}
+          </For>
+        </ul>
+        <Show when={props.options.maxTotalBytes}>
+          {(limit) => (
+            <Show when={sum() > limit() * 0.7}>
+              <span class="fw-sum" data-over={sum() > limit() ? "" : undefined}>
+                {narrow() ? state.bytes(sum()) : t().sum({ size: state.bytes(sum()), limit: state.bytes(limit()) })}
+              </span>
+            </Show>
+          )}
+        </Show>
+      </Show>
+    </>
   );
   /** Said once for assistive technology: what is chosen, or how far the transfer is. */
   const spoken = () => {

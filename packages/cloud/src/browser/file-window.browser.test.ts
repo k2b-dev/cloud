@@ -407,6 +407,7 @@ describe("many files", () => {
       await page.locator(".fw-scroll").evaluate((element) => element.scrollTo(0, element.scrollHeight));
       return (await page.getByText("Picture 999.jpg", { exact: true }).count()) === 1;
     });
+    // all-forms: the tiles the page holds, also those out of view
     expect(await page.getByRole("option").count()).toBeLessThan(80);
     // Scrolling through a thousand tiles costs what scrolling through a short folder does.
     const step = () =>

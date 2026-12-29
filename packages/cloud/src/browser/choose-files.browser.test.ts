@@ -95,7 +95,7 @@ describe("options", () => {
     const pictures = await start({ apps: [sized], query: "?accept=image/*" });
     await attach(pictures);
     await option(pictures, "picture.png").waitFor();
-    expect(await pictures.getByRole("option").count()).toBe(1);
+    expect(await pictures.getByRole("option").filter({ visible: true }).count()).toBe(1);
     await pictures.getByText("4 other files are hidden. Only pictures are possible here.").waitFor();
   }, 30_000);
 
@@ -305,21 +305,23 @@ describe("the way into the choice", () => {
   }, 30_000);
 
   for (const late of ["a", "c"])
-    test(`a file that grew over the limit for all together is the one named, also when ${late}.txt answers last`, async () => {
+    test(`a file that grew over the limit for all together is the one named, also when ${late}.txt is announced last`, async () => {
       fill();
       s.stage.contents.set("sized:a", "a".repeat(600));
       const gate = Promise.withResolvers<void>();
-      s.stage.gates.set(`read/sized:${late}`, gate.promise);
+      s.stage.gates.set(`announce/sized:${late}`, gate.promise);
       const page = await start({ apps: [sized], query: "?maxTotal=800" });
       await attach(page);
       await click(page, "c.txt");
       await click(page, "a.txt");
       await add(page, 2).click();
-      await poll(() => s.stage.reads.length === 2);
+      // The size a read announces decides, before any byte moves: both are asked for at once, and one is held back.
+      await poll(() => s.stage.announced.length === 2);
       await page.waitForTimeout(150);
       gate.resolve();
       await page.getByText("“a.txt” is larger than listed and cannot be added.").waitFor();
       expect(await chosen(page)).toEqual([]);
+      expect(s.stage.reads).toEqual(["sized:c"]);
       await page.getByRole("button", { name: "Add the others" }).click();
       expect(await answered(page)).toEqual(["c.txt"]);
     }, 30_000);
@@ -329,7 +331,7 @@ describe("the way into the choice", () => {
     const page = await start({ apps: [twice] });
     await attach(page);
     await option(page, "b.txt").waitFor();
-    expect(await page.getByRole("option").count()).toBe(2);
+    expect(await page.getByRole("option").filter({ visible: true }).count()).toBe(2);
   }, 30_000);
 });
 
@@ -409,7 +411,8 @@ describe("opening and closing", () => {
     expect(await page.getByRole("combobox").inputValue()).toBe("");
     await page.keyboard.press("Escape");
     expect(await answered(page)).toEqual([]);
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe("attach");
+    // The shared dialog answers first and gives the focus back in the frame after.
+    await page.waitForFunction(() => document.activeElement?.id === "attach");
   }, 30_000);
 
   test("over a form of a dialog and a popover, the window closes alone and the form keeps its words", async () => {
@@ -483,7 +486,7 @@ describe("what is kept for the person", () => {
     const other = await start({ apps: [many], context, userId: "person-2" });
     await attach(other);
     await other.waitForTimeout(400);
-    expect(await other.getByRole("option").count()).toBe(0);
+    expect(await other.getByRole("option").filter({ visible: true }).count()).toBe(0);
     expect(await other.getByText("Office").count()).toBe(0);
     expect(await other.getByRole("list", { name: "Last used" }).count()).toBe(0);
   }, 60_000);

@@ -133,7 +133,6 @@
   min-height: 0;
   overflow-y: auto;
   padding-inline: 8px;
-  scrollbar-width: thin;
 }
 /* the rest of a long list fades out below, so a list that goes on shows it */
 [data-port="file-window"] .fw-side-places::after {
@@ -359,7 +358,6 @@
   background: var(--k2-surface);
   transition: opacity 0.15s;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
 }
 [data-port="file-window"] .fw-scroll[data-old] {
   opacity: 0.55;
