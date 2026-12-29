@@ -100,6 +100,23 @@ test("an answer that pauses for 30 seconds in the middle arrives whole", async (
   expect(text).toContain('"type":"done"');
 });
 
+test("a long answer has room beyond the 600 tokens of Fibel's default", async () => {
+  let asked: unknown;
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_url: unknown, init?: RequestInit) => {
+        asked = JSON.parse(String(init?.body));
+        return reply(lastWords("Upgrade like this."));
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+
+  await (await ask()).text();
+
+  expect(asked).toMatchObject({ max_completion_tokens: 2000 });
+});
+
 test("a question that takes more than three turns of the model is answered", async () => {
   model((call) => (call < 4 ? search(call) : reply(lastWords("Back up the database."))));
 
