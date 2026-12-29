@@ -217,6 +217,8 @@ suiteFor(
         waiting.mockRestore();
         serving.mockRestore();
       }
+      // They would run on into the next test.
+      await waitFor(async () => (await leases.providerLeaseWaiterCount(large.resourceId, "sync-folder:")) === 0, "the folder jobs");
     }, 60_000);
 
     for (const missing of ["the common command", "CONDSTORE"])
@@ -243,7 +245,8 @@ suiteFor(
       const mailbox = await server.connect("stops", { folders: 4 });
       await onlyDue(mailbox);
       const message = server.deliver(mailbox, "Folder-2");
-      server.onStatus = () => new Promise(() => undefined);
+      // Only this mailbox: a stop waits for the folder jobs that run.
+      server.onStatus = (account) => (account === mailbox.account ? new Promise(() => undefined) : undefined);
       const cursor = await redis.get("mail:sync-due:folder-cursor");
       const run = submitDueFolderSyncs(EVERY_FOLDER).catch((error: Error) => error.message);
       await waitFor(() => lookedInto(mailbox), "the look");
