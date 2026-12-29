@@ -174,6 +174,8 @@ const germanText: Record<string, string> = {
   "Failed to delete personalization": "Personalisierung konnte nicht gelöscht werden",
   "Failed to delete skill": "Skill konnte nicht gelöscht werden",
   "Failed to import skill": "Skill konnte nicht importiert werden",
+  "Skill not imported because you left the list. Import the file again.":
+    "Skill nicht importiert, weil du die Liste verlassen hast. Importiere die Datei noch einmal.",
   "Could not load the settings.": "Die Einstellungen konnten nicht geladen werden.",
   "Failed to dismiss the suggestion": "Der Vorschlag konnte nicht verworfen werden",
   "Failed to save AI preferences": "KI-Einstellungen konnten nicht gespeichert werden",

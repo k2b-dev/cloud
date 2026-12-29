@@ -26,6 +26,7 @@ export const checkSource = (file: string, source: string): Finding[] => {
     "/chat/src/frontend/MemberPicker.tsx",
     // the same membership picker on v2: the people of a new chat or an addition, not a share of a resource
     "/chat/src/frontend/v2/ChatCreateDialogsV2.tsx",
+    "/chat/src/frontend/v2/NewChatDialogV2.tsx",
   ];
   const sharedEditor = ["/cloud/src/access/AccessDialog.tsx", "/cloud/src/access/PermissionEditor.tsx"].some((suffix) =>
     file.endsWith(suffix),

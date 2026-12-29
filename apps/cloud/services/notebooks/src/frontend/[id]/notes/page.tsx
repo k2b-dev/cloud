@@ -14,7 +14,7 @@ import { parseSidebarFilter, withSidebarFilter } from "../../../lib/sidebar-filt
 import { workspacePermissions } from "../../../permissions";
 import { notebooksPageMessages } from "../../messages";
 import RememberNotebook from "../_components/RememberNotebook.island";
-import { parseFullWidth, parseNavigationHidden, parseSettings } from "../_components/settings/NotebookSettingsStore";
+import { parseNavigationHidden, parseSettings } from "../_components/settings/NotebookSettingsStore";
 import { LISTING_HEADER, type Listing, type ListingResponse, listingContext } from "../_components/sidebar/listing-context";
 import WorkspaceEventBridge from "../_components/sidebar/WorkspaceEventBridge.island";
 import ListingWorkspace from "../ListingWorkspace.island";
@@ -127,7 +127,6 @@ export default ssr<AuthContext>(async (c) => {
     userId: user.id,
     settings,
     navigationHidden: parseNavigationHidden(cookieHeader),
-    fullWidth: parseFullWidth(cookieHeader),
     permission,
     attachmentCount,
     tags,

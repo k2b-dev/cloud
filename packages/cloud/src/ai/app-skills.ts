@@ -5,7 +5,8 @@ import { clearCatalogRemoval } from "../services/app-catalog-store";
 import { logger } from "../services/logging";
 import { AI_SKILL_CATALOG_MAX_CHARS, aiSkillCatalogChars } from "./skill-catalog";
 import { type AiSkillContent, canonicalHash, contentHash, validateSkillContent } from "./skill-content";
-import { type AiSkillExtraFrontmatter, type AiSkillReferenceInput, parseAiSkillMarkdown } from "./skill-format";
+import type { AiSkillExtraFrontmatter, AiSkillReferenceInput } from "./skill-format";
+import { parseAiSkillMarkdown } from "./skill-markdown";
 
 export type AppSkillDefinition = Readonly<{
   name: string;

@@ -323,6 +323,9 @@ such as scripts, assets, agent configuration, and nested references. Cloud does
 not run scripts. Unsafe paths still fail. A Skill without references can also
 be imported or downloaded as one bare `SKILL.md`.
 
+The list shows when an import is still under way. If the person opens another
+Skill, tab, or chat before it is ready, the import ends and a message says so.
+
 Use `cld assistant skills list`, `push <dir>`, and `pull <name-or-id> [dir]`
 to move Skills between Cloud and Agent Skills folders. Push refuses to overwrite
 a differing Cloud Skill; pull first to keep Cloud changes, or use `push <dir> --force`

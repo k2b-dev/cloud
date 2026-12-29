@@ -169,6 +169,14 @@ const LONG_TEXT =
   "4. **Wasser** vermeidest du ganz. Ein feuchter Fleck lässt einen Rand.\n" +
   "5. **Sonne** bleicht Samt aus. Stell die Stühle nicht direkt ans Fenster.\n\n" +
   "Für die Kundschaft kann ich daraus eine kurze Karte zum Ausdrucken machen. Sie passt auf A6 und liegt dann jedem Auftrag bei.";
+const STAND_TEXT =
+  "Diese Dinge packst du ein:\n\n" +
+  "1. **Stoffmuster** in allen Farben, nach Farbton sortiert\n" +
+  "2. **Werkzeug** für kleine Reparaturen am Aufbau\n" +
+  "3. **Preisliste** und Visitenkarten\n" +
+  "4. **Bürste und Tuch**, damit die Bezüge am zweiten Tag noch gut aussehen\n" +
+  "5. **Verlängerungskabel** und zwei Lampen\n\n" +
+  "Die Sitzinseln kommen getrennt mit der Spedition.";
 const STREAM_TEXT =
   "Hier ist ein Entwurf für das Angebot an die Polsterei Weber. Ich habe die Maße aus der Mail vom Montag genommen und den Stoff aus deinem Foto erkannt: **Samt „Moos 14“**.\n\n" +
   "| Posten | Menge | Preis |\n|---|---:|---:|\n| Stühle neu beziehen | 12 | 1.140 € |\n| Stoff Samt Moos 14 | 9 m | 486 € |\n| Abholen und Liefern | 1 | 60 € |\n\n" +
@@ -250,6 +258,61 @@ const CODE_VERSION_FULL = {
   database: true,
 };
 type Detail = NonNullable<AssistantPwaProps["initialDetail"]>;
+/** A map as its route in Cloud answers it. */
+const mapSource = {
+  provider: "geoapify",
+  computedAt: NOW,
+  attribution: {
+    text: "Geoapify · OpenStreetMap",
+    links: ["https://www.geoapify.com/", "https://www.openstreetmap.org/copyright"],
+  },
+};
+const MAP = {
+  id: "cb03d253-b2d7-46e1-8a7a-1389c7354d35",
+  conversationId: "messe",
+  revision: 1,
+  title: "Museen in Ulm",
+  kind: "places",
+  timeZone: "Europe/Berlin",
+  availability: {
+    configured: true,
+    person: { exhausted: false, resetsAt: "2026-11-05T00:00:00.000Z" },
+    cloud: { exhausted: false, resetsAt: "2026-12-01T00:00:00.000Z" },
+  },
+  groups: [
+    {
+      title: "Museen",
+      places: ["Museum am Marktplatz", "Kunsthalle am Münster", "Galerie im Hof"].map((name, index) => {
+        const point = { lat: 48.398 + index * 0.0015, lon: 9.989 + index * 0.002 };
+        return {
+          id: `museum-${index}`,
+          name,
+          categories: ["entertainment.museum"],
+          point,
+          address: {
+            line1: `${index + 1} Beispielgasse`,
+            postalCode: "89073",
+            city: "Ulm",
+            stateRegion: "BW",
+            countryCode: "DE",
+            formatted: `${index + 1} Beispielgasse, Ulm`,
+            point,
+            confidence: 1,
+            buildingConfidence: 1,
+            provenance: mapSource,
+          },
+          openingHours: "Mo-Su 10:00-17:00",
+          provenance: mapSource,
+        };
+      }),
+    },
+  ],
+  web: [],
+};
+const MAP_RESULT = {
+  anchor: true,
+  map: { reference: true, id: MAP.id, conversationId: MAP.conversationId, revision: MAP.revision, title: MAP.title, kind: MAP.kind },
+};
 const detailOf = (id: string): Detail | null => {
   const conversation = CHATS.find((entry) => entry.id === id);
   if (!conversation) return null;
@@ -317,6 +380,23 @@ const detailOf = (id: string): Detail | null => {
           },
         ],
       },
+    };
+  // `map=1`: the chat holds a map, as the server stores it: a reference, whose places the browser reads. The answers
+  // before it make the chat more than two phone screens long, so its first message and its end never show together.
+  if (id === "messe" && params.get("map"))
+    return {
+      ...base,
+      messages: [
+        stored(id, 1, { role: "user", content: [{ type: "text", text: "Wie pflege ich die Samtbezüge am Stand?" }] }),
+        stored(id, 2, { role: "assistant", content: [{ type: "text", text: LONG_TEXT }] }),
+        stored(id, 3, { role: "user", content: [{ type: "text", text: "Was gehört in die Kiste für den Stand?" }] }),
+        stored(id, 4, { role: "assistant", content: [{ type: "text", text: STAND_TEXT }] }),
+        stored(id, 5, { role: "user", content: [{ type: "text", text: "Welche Museen gibt es dort?" }] }),
+        stored(id, 6, { role: "assistant", content: [{ type: "tool_call", id: "map", name: "map", args: {} }] }),
+        stored(id, 7, { role: "tool_result", callId: "map", name: "map", result: MAP_RESULT }),
+        stored(id, 8, { role: "assistant", content: [{ type: "text", text: "Drei Museen liegen nah beieinander." }] }),
+      ],
+      activeTurn: null,
     };
   if (id === "pflege")
     return {
@@ -694,6 +774,10 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     created += 1;
     return json(chat(`neu-${created}`, "Neuer Chat", 0));
   }
+  if (url.pathname === `/api/ai/conversations/messe/maps/${MAP.id}`) return json({ map: MAP });
+  // The background map of the dialog: one plain colour.
+  if (url.pathname === "/api/geo/style")
+    return json({ version: 8, sources: {}, layers: [{ id: "land", type: "background", paint: { "background-color": "#e8eddf" } }] });
   const detail = /^\/api\/ai\/conversations\/([^/]+)$/.exec(url.pathname);
   if (detail) {
     const found = detailOf(decodeURIComponent(detail[1]!));

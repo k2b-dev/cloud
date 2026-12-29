@@ -1248,6 +1248,106 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
+  // The file of an import arrives late, as its code does on a slow line. What the person does meanwhile stays.
+  for (const view of [wide, phone])
+    for (const meanwhile of [
+      "waits",
+      "writes in another Skill",
+      "opens another tab",
+      ...(view === wide ? (["goes to a chat"] as const) : []),
+    ] as const)
+      test(`${view.name}: a slow Skill import while the person ${meanwhile}`, async () => {
+        const { context, page, errors } = await open(view, "/app/assistant?prefs=skills", {});
+        try {
+          await page.evaluate(() => {
+            const read = File.prototype.arrayBuffer;
+            const gate = new Promise<void>((resolve) => Object.assign(window, { fileArrives: resolve }));
+            File.prototype.arrayBuffer = async function () {
+              await gate;
+              return read.call(this);
+            };
+          });
+          await page.getByRole("button", { name: "Hinzufügen" }).click();
+          const chooser = page.waitForEvent("filechooser");
+          await page.getByRole("menuitem", { name: "Skill importieren" }).click();
+          await (await chooser).setFiles({
+            name: "SKILL.md",
+            mimeType: "text/markdown",
+            buffer: Buffer.from("---\nname: wochenbericht\ndescription: Fasst die Woche zusammen.\n---\n\nNenne Erfolge.\n"),
+          });
+          const waiting = page.getByRole("button", { name: "Skill importieren" });
+          await waiting.waitFor();
+          expect(await waiting.getAttribute("aria-busy")).toBe("true");
+          await settled(page);
+          await shoot(page, `${view.name}-skill-import-waits`);
+          const named = (name: string) =>
+            page.waitForFunction((value) => [...document.querySelectorAll("input")].some((field) => field.value === value), name);
+          const arrive = () => page.evaluate(() => Reflect.get(window, "fileArrives")());
+          if (meanwhile === "waits") {
+            await arrive();
+            await page.waitForURL((url) => url.searchParams.get("skill") === "new");
+            await named("wochenbericht");
+          } else {
+            const notice = page.getByText("Skill nicht importiert, weil du die Liste verlassen hast.");
+            if (meanwhile === "opens another tab") {
+              await page.getByRole("link", { name: "System-Prompt" }).click();
+              await page.waitForURL((url) => url.searchParams.get("prefs") === "system-prompt");
+              await arrive();
+              await notice.first().waitFor();
+              expect(new URL(page.url()).searchParams.get("prefs")).toBe("system-prompt");
+            } else if (meanwhile === "goes to a chat") {
+              await page.locator('[data-k2-part="Nav"]').getByText("Urlaubsplanung Dezember", { exact: true }).click();
+              await page.waitForURL(/conversation=Yes001/);
+              await page.locator(".k2b-chat-composer").waitFor();
+              await arrive();
+              await notice.first().waitFor();
+              expect(new URL(page.url()).searchParams.get("conversation")).toBe("Yes001");
+              await page.locator(".k2b-chat-composer").waitFor({ state: "visible" });
+            } else {
+              await page.getByRole("button", { name: "angebote-pruefen", exact: true }).click();
+              await named("angebote-pruefen");
+              await page.locator("textarea").first().fill("Noch nicht gespeichert.");
+              await arrive();
+              await notice.first().waitFor();
+              expect(new URL(page.url()).searchParams.get("skill")).toBe("skill-0");
+              expect(await page.locator("textarea").first().inputValue()).toBe("Noch nicht gespeichert.");
+              await settled(page);
+              await shoot(page, `${view.name}-skill-import-left`);
+            }
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+  test("1440: a Skill's download shows in its menu that it waits, and is asked for once", async () => {
+    const { context, page, errors } = await open(wide, "/app/assistant?prefs=skills", {});
+    try {
+      const gate = Promise.withResolvers<void>();
+      let reads = 0;
+      await page.route(`${ORIGIN}/api/ai/skills/skill-0`, async (route) => {
+        reads++;
+        await gate.promise;
+        return route.fallback();
+      });
+      await page.getByRole("button", { name: /Aktionen für angebote-pruefen/ }).click();
+      const entry = page.getByRole("menuitem", { name: "SKILL.md herunterladen" });
+      await entry.click();
+      await page.locator(".k2-mi[data-pending]").waitFor();
+      await settled(page);
+      await shoot(page, "1440-skill-download-waits");
+      // The person presses the waiting entry again.
+      await entry.click({ force: true });
+      const saved = page.waitForEvent("download");
+      gate.resolve();
+      expect((await saved).suggestedFilename()).toBe("SKILL.md");
+      await entry.waitFor({ state: "hidden" });
+      expect(reads).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
   test("1440 and 390: a chat with nothing to show has no panel and no row above it", async () => {
     for (const view of [wide, phone]) {
       const { context, page } = await open(view, "/app/assistant", {});

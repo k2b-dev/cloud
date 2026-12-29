@@ -26,7 +26,7 @@ import { apiClient } from "@/api/client";
 import type { CalendarItem, Recurrence, SpaceColumn, SpaceItem, SpaceItemTemplate } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import { openDialog } from "../../../lib/open-dialog";
-import { readResponseError } from "../../../lib/response";
+import { ChangedMeanwhileError, readResponseError, readSaveError } from "../../../lib/response";
 import { spaceMessages, useSpaceMessages } from "../../messages";
 import { openTemplateDialog } from "../edit/TemplateDialog";
 import { resolveCompletionClaim } from "../shared/claim/claim";
@@ -111,7 +111,7 @@ type TimeUndo = {
   title: string;
   change: "move" | "resize";
   previous:
-    | { startsAt: string | null; endsAt: string | null; allDay: boolean }
+    | { startsAt: string | null; endsAt: string | null; allDay: boolean; expectedRecurrence: Recurrence | null }
     | { deadline: string; startsAt: null; endsAt: null; allDay: boolean };
   /** The reason a refused Undo shows when the server gives none. */
   failure: string;
@@ -433,15 +433,18 @@ export default function Calendar(props: CalendarProps) {
     });
     if (!res.ok) throw new Error(await readResponseError(res, t.eventCreateFailed));
   };
+  /** Why a new time was not saved. The entry goes back to its place, and the calendar reads the current repetition. */
+  const timeError = (response: Parameters<typeof readSaveError>[0], failed: string) =>
+    readSaveError(response, { changed: { RECURRENCE_CONFLICT: t.repetitionChangedNotMoved }, failed });
   const patchItemTime = async (
     itemId: string,
-    data: { startsAt?: string; endsAt?: string; allDay?: boolean; recurrence?: Recurrence | null },
+    data: { startsAt?: string; endsAt?: string; allDay?: boolean; expectedRecurrence?: Recurrence | null },
   ) => {
     const res = await apiClient[":id"].items[":itemId"].$patch({
       param: { id: props.space.id, itemId },
       json: data,
     });
-    if (!res.ok) throw new Error(await readResponseError(res, t.eventUpdateFailed));
+    if (!res.ok) throw await timeError(res, t.eventUpdateFailed);
   };
   const updateRecurringOccurrence = async (
     event: CalendarEvent,
@@ -477,7 +480,25 @@ export default function Calendar(props: CalendarProps) {
     });
     if (!res.ok) throw new Error(await readResponseError(res, t.recurringEventUpdateFailed));
   };
-  const updateRecurringSeries = async (event: CalendarEvent, parent: SpaceItem, next: CalendarEventTimeChange) => {
+  /**
+   * How the series of an entry repeats in the calendar the person looks at. An event changed on its own does not say
+   * it, so another one of its series does.
+   */
+  const shownRecurrence = (entry: CalendarItem | undefined): Recurrence | null =>
+    entry?.recurrence ??
+    (entry?.recurringEventId
+      ? props.items.find((item) => item.recurringEventId === entry.recurringEventId && item.recurrence)?.recurrence
+      : undefined) ??
+    null;
+  const updateRecurringSeries = async (
+    event: CalendarEvent,
+    parent: SpaceItem,
+    next: CalendarEventTimeChange,
+    shown: Recurrence | null,
+  ) => {
+    // With no other event of the series in view, only the series itself says whether it still repeats.
+    const expectedRecurrence = shown ?? parent.recurrence;
+    if (!expectedRecurrence) throw new Error(t.repetitionChangedNotMoved);
     const sourceStart = new Date(event.start);
     const sourceEnd = new Date(event.end ?? event.start);
     if (Number.isNaN(sourceStart.getTime()) || Number.isNaN(sourceEnd.getTime())) throw new Error(t.invalidRecurringTime);
@@ -487,6 +508,7 @@ export default function Calendar(props: CalendarProps) {
       startsAt,
       endsAt,
       allDay: next.allDay ?? false,
+      expectedRecurrence,
     });
   };
   const applyRecurringTimeChange = async (
@@ -494,6 +516,7 @@ export default function Calendar(props: CalendarProps) {
     parent: SpaceItem,
     next: CalendarEventTimeChange,
     scope: RecurringEditScope,
+    shown: Recurrence | null,
   ) => {
     const recurrenceId = recurrenceIdFromEvent(event);
     if (!recurrenceId) return false;
@@ -508,7 +531,7 @@ export default function Calendar(props: CalendarProps) {
       return true;
     }
 
-    await updateRecurringSeries(event, parent, next);
+    await updateRecurringSeries(event, parent, next, shown);
     return true;
   };
   /**
@@ -554,9 +577,16 @@ export default function Calendar(props: CalendarProps) {
           param: { id: props.space.id, itemId: undo.itemId },
           json: undo.previous,
         });
-        if (!res.ok) throw new Error(await readResponseError(res, undo.failure));
+        if (!res.ok) throw await timeError(res, undo.failure);
         reconcileAfterWrite();
       } catch (error) {
+        if (error instanceof ChangedMeanwhileError) {
+          // It is a series by now, which Undo of a single entry must not move. Trying again would not change that.
+          clearOptimisticTime(undo.eventId);
+          toast(error.message, { status: "bad" });
+          reconcileAfterWrite();
+          return;
+        }
         showTimes(undo.eventId, undo.moved);
         toast(error instanceof Error ? error.message : String(error), { status: "bad", retry: () => void run() });
       } finally {
@@ -575,6 +605,7 @@ export default function Calendar(props: CalendarProps) {
       next: CalendarEventTimeChange;
       change: TimeUndo["change"];
       recurringScope?: RecurringEditScope;
+      shown: Recurrence | null;
     },
     { eventId: string; undo?: TimeUndo }
   >({
@@ -597,7 +628,12 @@ export default function Calendar(props: CalendarProps) {
               previous:
                 sourceItem.deadline && !sourceItem.startsAt
                   ? { deadline: sourceItem.deadline, startsAt: null, endsAt: null, allDay: sourceItem.allDay }
-                  : { startsAt: sourceItem.startsAt, endsAt: sourceItem.endsAt, allDay: sourceItem.allDay },
+                  : {
+                      startsAt: sourceItem.startsAt,
+                      endsAt: sourceItem.endsAt,
+                      allDay: sourceItem.allDay,
+                      expectedRecurrence: sourceItem.recurrence,
+                    },
               failure: deadline ? t.deadlineUpdateFailed : t.eventTimeUpdateFailed,
               shown: { start: new Date(event.start), end: new Date(event.end ?? event.start), allDay: event.allDay ?? false },
               moved: optimistic,
@@ -605,7 +641,7 @@ export default function Calendar(props: CalendarProps) {
           : undefined;
       return { eventId: event.id, undo };
     },
-    mutation: async ({ event, sourceItem, parent, next, recurringScope }) => {
+    mutation: async ({ event, sourceItem, parent, next, recurringScope, shown }) => {
       if (sourceItem?.deadline && !sourceItem.startsAt) {
         const itemId = event.data?.spaceItemId ?? event.id;
         const res = await apiClient[":id"].items[":itemId"].$patch({
@@ -617,7 +653,7 @@ export default function Calendar(props: CalendarProps) {
       }
       if (isRecurringCalendarEvent(event)) {
         if (!recurringScope || !parent) return false;
-        return applyRecurringTimeChange(event, parent, next, recurringScope);
+        return applyRecurringTimeChange(event, parent, next, recurringScope, shown);
       }
       // A task planned into a time slot keeps its deadline when its slot moves.
       const itemId = event.data?.spaceItemId ?? event.id;
@@ -627,9 +663,11 @@ export default function Calendar(props: CalendarProps) {
           startsAt: next.start.toISOString(),
           endsAt: next.end.toISOString(),
           allDay: next.allDay ?? false,
+          // Moving a single entry must not move a series that someone made of it meanwhile.
+          ...(sourceItem ? { expectedRecurrence: sourceItem.recurrence } : {}),
         },
       });
-      if (!res.ok) throw new Error(await readResponseError(res, t.eventTimeUpdateFailed));
+      if (!res.ok) throw await timeError(res, t.eventTimeUpdateFailed);
       return true;
     },
     onSuccess: (changed, context) => {
@@ -657,6 +695,7 @@ export default function Calendar(props: CalendarProps) {
       let recurringScope: RecurringEditScope | undefined;
       let parent: SpaceItem | undefined;
       const sourceItem = props.items.find((item) => item.id === event.id);
+      const shown = shownRecurrence(sourceItem);
       if (isRecurringCalendarEvent(event)) {
         const scope = await chooseRecurringEditScope(t);
         if (!scope) return;
@@ -664,7 +703,7 @@ export default function Calendar(props: CalendarProps) {
         const seriesItemId = sourceItem?.recurringEventId ?? event.data?.spaceItemId ?? event.id;
         parent = await loadSeriesItem(seriesItemId);
       }
-      await updateEventTime.mutate({ event, sourceItem, parent, next, change, recurringScope });
+      await updateEventTime.mutate({ event, sourceItem, parent, next, change, recurringScope, shown });
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), { status: "bad" });
     } finally {
