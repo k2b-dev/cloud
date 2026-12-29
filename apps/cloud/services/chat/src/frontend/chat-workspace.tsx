@@ -3060,8 +3060,10 @@ export function ChatWorkspaceView(
    * show in the list's rows and the picker, so the app has no thread column.
    */
   const appView = (): JSX.Element => (
+    // As on the full page: a view transition would hold the click, and the last known messages, until the server answers.
     <div
       class="chat-app"
+      data-nav-transition="none"
       data-open={openChat() || noAccess() || route().channels ? "" : undefined}
       data-info={panel() === "info" ? "" : undefined}
     >
