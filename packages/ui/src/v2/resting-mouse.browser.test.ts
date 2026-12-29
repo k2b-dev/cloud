@@ -541,6 +541,87 @@ test("the page was zoomed: a mouse at rest leaves the choice, and its first move
     });
 }, 30_000);
 
+// While somebody pulls, the browser may report every move to what is pulled and send the leave only at the end, at the
+// very place of the last move. No events by hand here.
+type Pull = { open: Way; marked: string; grab: (page: Page) => Promise<Point>; path: Point[]; after?: number };
+const middleOf = async (page: Page, words: string): Promise<Point> => {
+  const box = (await page.locator('[role="menu"]').getByText(words, { exact: true }).boundingBox())!;
+  return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+};
+const grips: [name: string, grip: Omit<Pull, "path">][] = [
+  [
+    "its title",
+    {
+      open: async (page) => {
+        const box = (await row(page).boundingBox())!;
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+      },
+      marked: "Zeile 5",
+      grab: (page) => middleOf(page, "Auftrag"),
+    },
+  ],
+  ["the heading of a group", { open: button("Gruppen"), marked: "Art b", grab: (page) => middleOf(page, "Ablage") }],
+  [
+    "its upper edge",
+    {
+      open: button("Taten"),
+      marked: "Tat 5",
+      grab: async (page) => {
+        const box = (await page.locator('[role="menu"]').boundingBox())!;
+        return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + 3) };
+      },
+    },
+  ],
+];
+const up = { x: 0, y: -260 };
+const heading = grips[1]![1];
+const pulls: [name: string, width: number, pull: Pull][] = [
+  ...grips.flatMap(([name, grip]) =>
+    [390, 320].flatMap((width): [string, number, Pull][] => [
+      [`a sheet pulled up by ${name} at ${width} px`, width, { ...grip, path: [up] }],
+      [`a sheet pulled down and then up by ${name} at ${width} px`, width, { ...grip, path: [{ x: 0, y: 12 }, up] }],
+    ]),
+  ),
+  ["words selected from the heading of a menu to outside", 1440, { ...heading, path: [{ x: 500, y: 40 }] }],
+  ["a button held down on the way out of the window", 1440, { ...heading, path: [{ x: 0, y: -100 }] }],
+  [
+    "a link dragged out of a menu",
+    1440,
+    // WebKit says nothing of the mouse after a drag until it moves again
+    { open: button("Verweise"), marked: "Seite 3", grab: (page) => middleOf(page, "Seite 3"), path: [{ x: 500, y: 40 }], after: 1 },
+  ],
+];
+for (const [name, width, { open, marked, grab, path, after = 0 }] of pulls)
+  test(`${name}: the choice goes with the mouse, and Enter does nothing`, async () => {
+    await withPage(
+      async (page) => {
+        await open(page, { x: 0, y: 0 });
+        await page.locator('[role="menu"]:focus-within').waitFor();
+        await settled(page);
+        const entry = await middleOf(page, marked);
+        const from = await grab(page);
+        await page.mouse.move(entry.x, entry.y);
+        expect(await chosen(page)).toBe(marked);
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        let to = from;
+        for (const by of path) {
+          to = { x: from.x + by.x, y: from.y + by.y };
+          await page.mouse.move(to.x, to.y, { steps: 40 });
+        }
+        await page.mouse.up();
+        if (after) await page.mouse.move(to.x + after, to.y);
+        expect(await page.locator('[role="menu"]').count()).toBe(1);
+        expect(await chosen(page)).toBe("none");
+        await page.keyboard.press("Enter");
+        await settled(page);
+        expect(await did(page)).toEqual([]);
+      },
+      // a sheet follows a mouse only on a computer without a touch screen
+      { width, touch: false },
+    );
+  }, 30_000);
+
 // the menu makes room for a submenu below its last entry, and goes back down as that closes (#6489)
 test("a menu that goes back down from under a mouse at rest keeps the entry whose submenu closed", async () => {
   await withPage(

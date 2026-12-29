@@ -45,6 +45,15 @@ render(() => {
               Gruppen
             </Menu>
             <Menu items={[{ label: "Verschieben nach", items: deeds("Ziel", 8) }, ...deeds("Rest", 5)]}>Seitlich</Menu>
+            <Menu
+              items={Array.from({ length: 6 }, (_, index) => ({
+                label: `Seite ${index + 1}`,
+                href: `#${index + 1}`,
+                onNavigate: () => void did(`Seite ${index + 1}`),
+              }))}
+            >
+              Verweise
+            </Menu>
             <Menu items={[...deeds("Vorher", 6), { label: "Exportieren", submenuBelow: true, items: deeds("Format", 6) }]}>Darunter</Menu>
           </div>
           <Field label="Lager">
