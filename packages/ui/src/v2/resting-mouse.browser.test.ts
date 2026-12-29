@@ -622,6 +622,77 @@ for (const [name, width, { open, marked, grab, path, after = 0 }] of pulls)
     );
   }, 30_000);
 
+// The way back ends at the very pixel of the press. A button let go in the menu is let go on its upper edge, where it does
+// nothing.
+type Hold = { from: (page: Page) => Promise<Point>; button: "left" | "right"; into: string[]; letGo?: boolean };
+const lowerEdge = (name: string) => async (page: Page) => {
+  const box = (await page.getByRole("button", { name, exact: true }).boundingBox())!;
+  return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height - 4) };
+};
+const onRow = async (page: Page) => {
+  const box = (await row(page).boundingBox())!;
+  return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+};
+const goOnto = async (page: Page, words: string) => {
+  const entry = page.locator('[role="menu"]').getByText(words, { exact: true });
+  await entry.waitFor();
+  await settled(page);
+  const box = (await entry.boundingBox())!;
+  const spot = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  await page.mouse.move(spot.x, spot.y);
+  await page.waitForFunction(
+    (words) => [...document.querySelectorAll("[data-highlighted]")].some((entry) => entry.textContent?.trim() === words),
+    words,
+  );
+  return spot;
+};
+const holds: [name: string, hold: Hold][] = [
+  ["a button, held all the way", { from: lowerEdge("Taten"), button: "left", into: ["Tat 1"] }],
+  [
+    "a button, held all the way through a submenu",
+    { from: lowerEdge("Seitlich"), button: "left", into: ["Verschieben nach", "Ziel 2", "Rest 2"] },
+  ],
+  ["a row, held all the way", { from: onRow, button: "right", into: ["Zeile 3"] }],
+  ["a row, let go in the menu", { from: onRow, button: "right", into: ["Zeile 3"], letGo: true }],
+];
+for (const [name, { from, button: which, into, letGo }] of holds)
+  test(`the ${which} button pressed on ${name}, and back to where it was pressed: the choice goes, and Enter does nothing`, async () => {
+    await withPage(async (page) => {
+      const start = await from(page);
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down({ button: which });
+      for (const words of into) await goOnto(page, words);
+      if (letGo) {
+        const box = (await page.locator('[role="menu"]').boundingBox())!;
+        await page.mouse.move(box.x + 30, box.y + 2);
+        await page.mouse.up({ button: which });
+      }
+      await page.mouse.move(start.x, start.y);
+      expect(await chosen(page)).toBe("none");
+      if (!letGo) await page.mouse.up({ button: which });
+      await page.mouse.move(start.x + 400, start.y);
+      await page.keyboard.press("Enter");
+      await settled(page);
+      expect(await did(page)).toEqual([]);
+    });
+  }, 30_000);
+
+test("a press in a menu, through its submenu and back to where it was pressed: the choice in the submenu goes", async () => {
+  await withPage(async (page) => {
+    await page.getByRole("button", { name: "Seitlich", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    const start = await goOnto(page, "Verschieben nach");
+    await page.mouse.down();
+    await goOnto(page, "Ziel 2");
+    await page.mouse.move(start.x, start.y);
+    expect(await chosen(page)).toBe("Verschieben nach");
+    await page.mouse.up();
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await did(page)).toEqual([]);
+  });
+}, 30_000);
+
 // the menu makes room for a submenu below its last entry, and goes back down as that closes (#6489)
 test("a menu that goes back down from under a mouse at rest keeps the entry whose submenu closed", async () => {
   await withPage(

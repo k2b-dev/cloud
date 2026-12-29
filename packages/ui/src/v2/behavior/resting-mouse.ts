@@ -16,7 +16,7 @@
 const nowhere = { x: Number.NaN, y: Number.NaN };
 /** Where the mouse last moved to or was pressed. `undefined`: it is on the page, and nobody here heard where. */
 let place: { x: number; y: number } | undefined;
-/** Where the mouse was as the browser last said what is under it: at a report without a button down, or at the press. */
+/** Where the mouse was at the last report, or `nowhere` after a movement with a button down. */
 let seen = nowhere;
 /** The moves (and presses, which nobody asks about) of a mouse that did not move. */
 const reports = new WeakSet<Event>();
@@ -40,8 +40,9 @@ export function followMouse(): void {
       if (!event.movementX && !event.movementY && (!place || at(event, place))) reports.add(event);
       place = spot;
     }
-    // with a button down the element that is pulled may hold the mouse: it hears each move, and the leave comes at the end
-    if (event.type === "pointerdown" || !event.buttons) seen = spot;
+    // a movement with a button down leaves no place to compare with: what is pulled may hold the mouse, so that it hears
+    // each move and the leave comes at the end, at the place of the last one
+    seen = event.type === "pointerdown" || !event.buttons || at(event, seen) ? spot : nowhere;
   };
   for (const type of ["pointermove", "pointerdown", "pointerover"] as const) window.addEventListener(type, hear, true);
   // zooming the page gives a resting mouse other coordinates
@@ -50,6 +51,5 @@ export function followMouse(): void {
 
 /** Whether this `pointermove` or `pointerleave` came to a mouse that stands still. */
 export const mouseRests = (event: Event): boolean =>
-  // the browser sends a leave before the `pointerover` and the move of the same step, so `seen` is still the place
-  // before, and after a pull it is the place of the press
+  // the browser sends a leave before the `pointerover` and the move of the same step, so `seen` is still the place before
   event.type === "pointermove" ? reports.has(event) : isMouse(event) && at(event, seen);
