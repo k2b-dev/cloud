@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
 import { Chip, Empty, Failed, Icon, Illustration, Loading, Notice, Row, Section, useLocale, VirtualList } from "@k2b/ui/v2";
-import { createMemo, createSignal, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
 import { insideMobileApp } from "../../browser/app-session";
 import type { CloudResourceRef } from "../../contracts/capabilities";
 import { accountImage, accountLine, accountMark } from "./account-words";
@@ -27,12 +27,15 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
   const locale = useLocale();
   const t = () => serviceAccountMessages.resolve([locale()]).t;
   const context = () => ({ t: t(), locale: locale() });
-  const object = (): CloudResourceRef => ({ type: props.type, id: props.id });
+  const sameObject = (left: CloudResourceRef, right: CloudResourceRef) => left.type === right.type && left.id === right.id;
+  const object = createMemo((): CloudResourceRef => ({ type: props.type, id: props.id }), undefined, {
+    equals: sameObject,
+  });
 
   // client-only: a page shows its object without the accounts. They come from routes that Cloud adds, so no page reads them.
   const list = query.createInfinite<CloudResourceRef, AccountPage & { levels: Level[] }, number>({
     source: object,
-    isSameSource: (left, right) => left.type === right.type && left.id === right.id,
+    isSameSource: sameObject,
     loadPage: async (ref, { cursor = 1, abortSignal }) => {
       const { routes, param, levels } = await serviceAccountsOf(ref);
       const response = await accepted(
@@ -55,13 +58,16 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
     return error.status === 403 || error.code === "SERVICE_ACCOUNTS_NOT_OFFERED" ? refusalText(error, t()) : null;
   };
 
-  const [opened, setOpened] = createSignal<{ account: Account | null } | null>(null);
+  /** A dialog belongs to the object it was opened for: it keeps that one, and goes when the section shows another. */
+  const [opened, setOpened] = createSignal<{ object: CloudResourceRef; account: Account | null } | null>(null);
+  const open = (account: Account | null) => setOpened({ object: object(), account });
+  createEffect(on(object, () => setOpened(null), { defer: true }));
   const inApp = insideMobileApp();
   const refresh = async (id: string | undefined) => {
     await list.refresh();
     return accounts().find((account) => account.id === id);
   };
-  const add = () => setOpened({ account: null });
+  const add = () => open(null);
   const empty = () => known() && accounts().length === 0;
 
   return (
@@ -109,7 +115,7 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
                       <Icon name="chevron-right" tone="subtle" />
                     </>
                   }
-                  onOpen={() => setOpened({ account: account() })}
+                  onOpen={() => open(account())}
                 />
               )}
             />
@@ -117,15 +123,16 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
         </Switch>
       </Section>
       <Show when={opened()} keyed>
-        {({ account }) => (
+        {(shown) => (
           <ServiceAccountDialog
-            object={object()}
+            object={shown.object}
             levels={levels()}
-            account={account}
+            account={shown.account}
             t={t()}
             locale={locale()}
             refresh={refresh}
-            close={() => setOpened(null)}
+            // An answer that comes late never closes the dialog that somebody opened since.
+            close={() => setOpened((now) => (now === shown ? null : now))}
           />
         )}
       </Show>

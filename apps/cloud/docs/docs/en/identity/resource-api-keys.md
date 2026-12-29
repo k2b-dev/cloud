@@ -169,7 +169,7 @@ list before you try again, and replace a key that nobody has seen.
 `managedBy.lastRunAt` names the last run of its Code. It is `null` for every other
 account and also while Cloud has no run on record, because it deletes old runs. So `null`
 does not mean "never used". An application with a database role of its own needs
-[read access to `code.runs`](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
+[read access to four columns of `code.runs`](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 
 Only a person who has `admin` at the object right now can use these routes:
 
@@ -230,11 +230,17 @@ People can do all of this in the section:
 - Copy a new key. The section shows it once, and asks before somebody closes it or goes
   Back in the browser without a copy.
 - Change the name, the robot and the level, replace or delete the key, and delete the
-  account.
+  account. If somebody took the access of an account away elsewhere, or if the type does
+  not offer its level, the dialog says so and lets the person choose an offered level.
 
 Show the section only to people with `admin` at the object. For everybody else the routes
 answer `403`, and the section then says who can see the accounts. If an administrator
 blocks an account, the section shows that, and only an administrator can unblock it.
+
+The `id` may change while the page is open. The section then shows the accounts of the new
+object, and an open dialog closes, because it belongs to the object it was opened at. Keep
+the chosen object in the address and change it with `navigate()` or `listenPopState()` from
+`@k2b/ssr/nav`. Then Back asks first if a new key or something typed would be lost.
 
 Texts, dates and times follow the language and the time zone of the person.
 

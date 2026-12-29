@@ -7,29 +7,39 @@ import { ServiceAccounts } from "../v2";
 
 /**
  * The section where an application puts it: in a pane, below something of its own. The test answers its requests.
- * `<html data-object>` is the ID of the object. With `?view=` the page has two views in one address, as tabs have.
+ * `<html data-object>` is the ID of the object. With `?view=` the page has two views in one address, as tabs have. With
+ * `?object=` it shows one of several objects and keeps the chosen one in the address.
  */
 const { lang, dataset } = document.documentElement;
 const viewOf = (url: URL) => url.searchParams.get("view");
+const objectOf = (url: URL) => url.searchParams.get("object") ?? dataset.object ?? "";
 const [view, setView] = createSignal(viewOf(new URL(window.location.href)));
-const open = (next: string) => {
-  navigate(`?view=${next}`, { scroll: "manual", viewTransition: false });
-  setView(next);
+const [object, setObject] = createSignal(objectOf(new URL(window.location.href)));
+const show = (url: URL) => {
+  setView(viewOf(url));
+  setObject(objectOf(url));
 };
+const open = (search: string) => {
+  navigate(search, { scroll: "manual", viewTransition: false });
+  show(new URL(window.location.href));
+};
+// For the test: a step to another address of the page, and an app that shows another object without one.
+Object.assign(window, { openAddress: open, showObject: setObject });
+const chosen = new URL(window.location.href).searchParams.has("object");
 const Page = () => {
-  onCleanup(listenPopState(({ url }) => setView(viewOf(url))));
+  onCleanup(listenPopState(({ url }) => show(url)));
   return (
     <LocaleProvider locale={lang}>
       <Workspace sidebar={<Nav title="Shelves" icon="books" groups={[]} />}>
-        <Pane label="Shelf" head={<Bar start={<Text type="lead">Harbour shelf</Text>} />}>
+        <Pane label="Shelf" head={<Bar start={<Text type="lead">{chosen ? `Shelf ${object()}` : "Harbour shelf"}</Text>} />}>
           <Section title="Shelf">
             <Text>12 boxes</Text>
             <Show when={view()}>
-              <Button onClick={() => open("accounts")}>Show the accounts</Button>
+              <Button onClick={() => open("?view=accounts")}>Show the accounts</Button>
             </Show>
           </Section>
           <Show when={view() !== "boxes"}>
-            <ServiceAccounts type="shelves.shelf" id={dataset.object ?? ""} />
+            <ServiceAccounts type="shelves.shelf" id={object()} />
           </Show>
         </Pane>
       </Workspace>
@@ -38,7 +48,7 @@ const Page = () => {
 };
 const root = document.createElement("div");
 root.className = "k2-ui";
-if (view()) {
+if (view() || chosen) {
   // Inside the one part of the page that a page swap replaces, as Cloud renders it.
   const shell = document.createElement("div");
   shell.dataset.navShell = "shelves";

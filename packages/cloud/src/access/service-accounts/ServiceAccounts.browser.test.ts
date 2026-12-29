@@ -218,12 +218,20 @@ class Server {
 type View = { width: number; height: number; name: string };
 const desktop: View = { width: 1440, height: 900, name: "1440" };
 const phone: View = { width: 390, height: 844, name: "390" };
-type Options = { view?: View; locale?: "en" | "de"; dark?: boolean; timeZone?: string; clipboard?: "refuses"; views?: true };
+type Options = {
+  view?: View;
+  locale?: "en" | "de";
+  dark?: boolean;
+  timeZone?: string;
+  clipboard?: "refuses";
+  views?: true;
+  second?: Server;
+};
 
 /** Opens the page, runs `run`, and fails for every error of the page. */
 const withPage = async (
   server: Server,
-  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views }: Options,
+  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views, second }: Options,
   run: (tab: Page) => Promise<void>,
 ) => {
   const phoneView = view.width < 1024;
@@ -274,10 +282,11 @@ const withPage = async (
       if (pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
       if (pathname.startsWith("/api/accounts/users/"))
         return route.fulfill({ contentType: "image/svg+xml", body: robot(pathname.split("/")[4] ?? "") });
-      return server.answer(route, request);
+      const ofSecond = second && pathname.startsWith(`${second.path}/${encodeURIComponent(second.objectId)}`);
+      return (ofSecond ? second : server).answer(route, request);
     });
     // With views the section stands behind one of them, so the page has an entry in the history to go back to.
-    await tab.goto(`${origin}/shelf${views ? "?view=boxes" : ""}`);
+    await tab.goto(`${origin}/shelf${second ? `?object=${server.objectId}` : views ? "?view=boxes" : ""}`);
     if (views) await tab.getByRole("button", { name: "Show the accounts" }).click();
     await tab.getByRole("heading", { name: locale === "de" ? "Dienstkonten" : "Service accounts" }).waitFor();
     await run(tab);
@@ -313,6 +322,9 @@ const titleFits = (frame: Locator) =>
     const end = bar ? own.right - Number.parseFloat(getComputedStyle(bar).paddingRight) : 0;
     return text.left >= own.left && text.right <= (close ? close.left : end);
   });
+/** The page goes to another address of its own, or shows another object without a step in the history. */
+const openAddress = (tab: Page, search: string) => tab.evaluate((next) => Reflect.get(window, "openAddress")(next), search);
+const showObject = (tab: Page, id: string) => tab.evaluate((next) => Reflect.get(window, "showObject")(next), id);
 const copied = (tab: Page) => tab.evaluate(() => Reflect.get(window, "copied") as string[]);
 const selected = (tab: Page) => tab.evaluate(() => document.getSelection()?.toString());
 /** No fault of the design system, nothing wider than the page, and no violation of WCAG 2.2 AA. */
@@ -866,6 +878,281 @@ describe("a new account", () => {
   });
 });
 
+// The page keeps the chosen object in its address, as an app with a list beside the open object does.
+describe("the page shows another object", () => {
+  const typed = async (tab: Page) => {
+    const create = dialog(tab, "New service account");
+    await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+    return create;
+  };
+  const objects = async (view: View, run: (tab: Page, one: Server, two: Server) => Promise<void>) => {
+    const [one, two] = [new Server([account(1, "Of one")], "one"), new Server([account(2, "Of two"), account(3, "Printer")], "two")];
+    await withPage(one, { view, second: two }, async (tab) => {
+      await row(tab, "Of one").waitFor();
+      await openAddress(tab, "?object=two");
+      await row(tab, "Of two").waitFor();
+      await run(tab, one, two);
+      expect(one.changes()).toEqual([]);
+    });
+  };
+  /** The page shows object one, and nothing stands over it. */
+  const onlyOne = async (tab: Page) => {
+    await tab.waitForURL(/object=one/);
+    await row(tab, "Of one").waitFor();
+    for (const role of ["dialog", "alertdialog"] as const) await tab.getByRole(role).first().waitFor({ state: "detached" });
+  };
+  const add = (tab: Page) => section(tab).getByRole("button", { name: "New service account" }).click();
+  const openTwo = async (tab: Page) => {
+    await row(tab, "Of two").click();
+    const opened = dialog(tab, "Service account");
+    await opened.waitFor();
+    return opened;
+  };
+
+  for (const view of [desktop, phone]) {
+    describe(view.name, () => {
+      test("Back closes an empty dialog, and the next one works for the object of the page", async () => {
+        const [one, two] = [new Server([account(1, "Of one")], "one"), new Server([account(2, "Of two")], "two")];
+        await withPage(one, { view, second: two }, async (tab) => {
+          await row(tab, "Of one").waitFor();
+          await openAddress(tab, "?object=two");
+          await row(tab, "Of two").waitFor();
+          await add(tab);
+          await dialog(tab, "New service account").waitFor();
+          await tab.goBack();
+          await onlyOne(tab);
+          await add(tab);
+          await (await typed(tab)).getByRole("button", { name: "Create", exact: true }).click();
+          await dialog(tab, "Harbour scale is ready").waitFor();
+          expect(one.changes().map(({ path }) => path)).toEqual([`${one.path}/one`]);
+          expect(two.changes()).toEqual([]);
+        });
+      });
+
+      test("Back asks before a key is lost, and then the dialog is gone", async () => {
+        await objects(view, async (tab, _, two) => {
+          await add(tab);
+          await (await typed(tab)).getByRole("button", { name: "Create", exact: true }).click();
+          const ready = dialog(tab, "Harbour scale is ready");
+          await ready.waitFor();
+          await tab.goBack();
+          await question(tab).getByRole("button", { name: "Back to the key" }).click();
+          await question(tab).waitFor({ state: "detached" });
+          await tab.waitForURL(/object=two/);
+          expect(await ready.getByText("a1b2c3d4", { exact: false }).count()).toBe(1);
+          await tab.goBack();
+          await question(tab).getByRole("button", { name: "Close without the key" }).click();
+          await onlyOne(tab);
+          expect(two.changes().map(({ path }) => path)).toEqual([`${two.path}/two`]);
+        });
+      });
+
+      test("Back asks before typed input is lost", async () => {
+        await objects(view, async (tab) => {
+          await add(tab);
+          await typed(tab);
+          await tab.goBack();
+          await question(tab).getByText("Discard your changes?").waitFor();
+          await question(tab).getByRole("button", { name: "Discard" }).click();
+          await onlyOne(tab);
+        });
+      });
+
+      test("Back closes an opened account, the step to a new key, and the questions before deleting", async () => {
+        await objects(view, async (tab, _, two) => {
+          const steps: ((opened: Locator) => Promise<void>)[] = [
+            async () => {},
+            async (opened) => {
+              await opened.getByRole("button", { name: "Replace" }).click();
+              await dialog(tab, "Replace the API key?").waitFor();
+            },
+            async (opened) => {
+              await opened.getByRole("button", { name: "Delete", exact: true }).first().click();
+              await question(tab).waitFor();
+            },
+            async (opened) => {
+              const name = view === phone ? "Delete" : "Delete service account";
+              await opened.getByRole("button", { name, exact: true }).last().click();
+              await question(tab).waitFor();
+            },
+          ];
+          for (const step of steps) {
+            await step(await openTwo(tab));
+            await tab.goBack();
+            await onlyOne(tab);
+            await openAddress(tab, "?object=two");
+            await row(tab, "Of two").waitFor();
+          }
+          expect(two.changes()).toEqual([]);
+        });
+      });
+
+      test("Back closes the picture dialog first, and then the account", async () => {
+        await objects(view, async (tab) => {
+          const opened = await openTwo(tab);
+          await opened.getByRole("button", { name: "Change robot" }).click();
+          const random = tab.getByRole("button", { name: "Random" });
+          await random.waitFor();
+          await tab.goBack();
+          await random.waitFor({ state: "detached" });
+          expect(await opened.count()).toBe(1);
+          await tab.goBack();
+          await onlyOne(tab);
+        });
+      });
+
+      test("an answer on its way holds the page, and its key shows at its own object", async () => {
+        await objects(view, async (tab, _, two) => {
+          await add(tab);
+          const create = await typed(tab);
+          let release = () => {};
+          two.hold = new Promise((done) => {
+            release = done;
+          });
+          await create.getByRole("button", { name: "Create", exact: true }).click();
+          await tab.goBack();
+          await settled(tab);
+          await tab.waitForURL(/object=two/);
+          release();
+          await dialog(tab, "Harbour scale is ready").getByText("a1b2c3d4", { exact: false }).waitFor();
+          expect(two.changes().map(({ path }) => path)).toEqual([`${two.path}/two`]);
+        });
+      });
+    });
+  }
+
+  test("the same object at another address: Back closes the dialog that the person gave up", async () => {
+    await objects(desktop, async (tab) => {
+      await openAddress(tab, "?object=two&part=accounts");
+      await add(tab);
+      await (await typed(tab)).getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.waitFor();
+      await tab.goBack();
+      await question(tab).getByRole("button", { name: "Close without the key" }).click();
+      await ready.waitFor({ state: "detached" });
+      await tab.waitForURL(/object=two$/);
+      await row(tab, "Harbour scale").waitFor();
+    });
+  });
+
+  test("a page without page swaps asks nothing before Back, so a key that nobody copied stays", async () => {
+    await withPage(new Server(usual()), {}, async (tab) => {
+      await row(tab, "Website form").waitFor();
+      await openAddress(tab, "?part=accounts");
+      await add(tab);
+      await (await typed(tab)).getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.waitFor();
+      await tab.goBack();
+      await settled(tab);
+      expect(await ready.getByText("a1b2c3d4", { exact: false }).count()).toBe(1);
+    });
+  });
+
+  // An app can change the object without a step in the history. Nothing can ask then, so only the safe part is left.
+  test("without a step in the history the dialog goes too, and a late answer shows nothing at the other object", async () => {
+    await objects(desktop, async (tab, _, two) => {
+      await add(tab);
+      const create = await typed(tab);
+      let release = () => {};
+      two.hold = new Promise((done) => {
+        release = done;
+      });
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await showObject(tab, "one");
+      await create.waitFor({ state: "detached" });
+      await row(tab, "Of one").click();
+      const other = dialog(tab, "Service account");
+      await other.waitFor();
+      await settled(tab);
+      const focused = () => tab.evaluate(() => document.activeElement?.outerHTML);
+      const before = await focused();
+      const answered = tab.waitForResponse((response) => response.request().method() === "POST");
+      release();
+      await (await answered).finished();
+      await settled(tab);
+      expect(await focused()).toBe(before);
+      expect(await other.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Of one");
+      expect(await tab.getByText("a1b2c3d4", { exact: false }).count()).toBe(0);
+      expect(two.changes().map(({ path }) => path)).toEqual([`${two.path}/two`]);
+    });
+  });
+
+  test("without a step in the history a question and the picture dialog go too", async () => {
+    await objects(desktop, async (tab) => {
+      const opened = await openTwo(tab);
+      await opened.getByRole("button", { name: "Delete service account" }).click();
+      await question(tab).waitFor();
+      await showObject(tab, "one");
+      await question(tab).waitFor({ state: "detached" });
+      await opened.waitFor({ state: "detached" });
+      await showObject(tab, "two");
+      await openTwo(tab);
+      await opened.getByRole("button", { name: "Change robot" }).click();
+      await tab.getByRole("button", { name: "Random" }).waitFor();
+      await showObject(tab, "one");
+      await tab.getByRole("button", { name: "Random" }).waitFor({ state: "detached" });
+    });
+  });
+
+  test("the picture dialog does not open when the page shows another object while it loads", async () => {
+    await objects(desktop, async (tab) => {
+      const opened = await openTwo(tab);
+      await opened.getByRole("button", { name: "Change robot" }).evaluate((button: HTMLElement) => {
+        button.click();
+        Reflect.get(window, "showObject")("one");
+      });
+      await row(tab, "Of one").waitFor();
+      await settled(tab);
+      expect(await tab.getByRole("button", { name: "Random" }).count()).toBe(0);
+    });
+  });
+});
+
+describe("a level that the type does not offer", () => {
+  test.each([
+    ["one level, No access", ["write"], null, "No access"],
+    ["one level, Can manage", ["write"], "admin", "Can manage"],
+    ["two levels, No access", ["read", "write"], null, "No access"],
+    ["two levels, Can manage", ["read", "write"], "admin", "Can manage"],
+  ] as const)("%s: the dialog says so and offers what the type has", async (_, levels, level, words) => {
+    for (const view of [desktop, phone]) {
+      const server = new Server([account(1, "Website form", { level })]);
+      server.levels = [...levels];
+      await withPage(server, { view }, async (tab) => {
+        await row(tab, "Website form").click();
+        const opened = dialog(tab, "Service account");
+        const now = opened.locator(".k2-row").filter({ hasText: "Current access. Choose one that is offered here." });
+        expect(await now.innerText()).toContain(words);
+        expect(await opened.getByRole("radio").count()).toBe(levels.length);
+        expect(await opened.getByRole("radio", { checked: true }).count()).toBe(0);
+        const save = opened.getByRole("button", { name: "Save" });
+        expect(await save.isDisabled()).toBe(true);
+        await clean(tab);
+        await picture(tab, `level-${levels.length}-${level ?? "none"}-${view.name}`);
+        await opened.getByRole("radio", { name: /Edit/ }).check();
+        await save.click();
+        await opened.waitFor({ state: "detached" });
+        expect(server.changes().map(({ body }) => body)).toEqual([{ level: "write" }]);
+        await section(tab).getByText("Can edit", { exact: false }).waitFor();
+      });
+    }
+  });
+
+  test("an account with the only level of its type has nothing to choose", async () => {
+    const server = new Server([account(1, "Website form")]);
+    server.levels = ["write"];
+    await withPage(server, {}, async (tab) => {
+      await row(tab, "Website form").click();
+      const opened = dialog(tab, "Service account");
+      await opened.getByText("Can edit").waitFor();
+      expect(await opened.getByRole("radio").count()).toBe(0);
+      expect(await opened.getByText("Current access", { exact: false }).count()).toBe(0);
+    });
+  });
+});
+
 describe("an account", () => {
   const openAccount = async (tab: Page, name: string) => {
     await row(tab, name).first().click();
@@ -1010,6 +1297,24 @@ describe("an account", () => {
       await tab.getByText("Somebody changed this at the same time.", { exact: false }).waitFor();
       await dialog(tab, "Replace the API key?").getByRole("button", { name: "Back" }).click();
       await opened.getByText("Key until Dec 24, 2027").waitFor();
+    });
+  });
+
+  test("a refusal brings the level that somebody else set, and saving the name leaves it alone", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await opened.getByRole("textbox", { name: "Name" }).fill("Order form");
+      server.accounts = server.accounts.map((entry) => (entry.id === uuid(1) ? { ...entry, level: "read" } : entry));
+      server.refuse = (method) => (method === "PATCH" ? { status: 409 } : undefined);
+      await opened.getByRole("button", { name: "Save" }).click();
+      await opened.getByText("Somebody changed this at the same time.", { exact: false }).waitFor();
+      await opened.getByRole("radio", { name: /View/, checked: true }).waitFor();
+      expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Order form");
+      server.refuse = undefined;
+      await opened.getByRole("button", { name: "Save" }).click();
+      await opened.waitFor({ state: "detached" });
+      expect(server.changes().at(-1)?.body).toEqual({ name: "Order form" });
     });
   });
 

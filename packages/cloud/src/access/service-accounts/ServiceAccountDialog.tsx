@@ -1,4 +1,4 @@
-import { protectUnsavedInput } from "@k2b/ssr/nav";
+import { listenPopState, protectUnsavedInput } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Band,
@@ -6,6 +6,7 @@ import {
   Canvas,
   Check,
   Choice,
+  type ConfirmOptions,
   confirm,
   DangerZone,
   Dialog,
@@ -18,7 +19,7 @@ import {
   usePhone,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, Match, Show, Switch } from "solid-js";
+import { createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 import type { ProfilePictureChange, ProfilePictureState } from "../../account/ProfilePictureDialog";
 import { insideMobileApp } from "../../browser/app-session";
 import { randomRobotAvatar } from "../../contracts/avatar";
@@ -65,6 +66,7 @@ type Step = "form" | "validity" | "key" | "ready";
  * A step takes the place of the one before, so the focus never has to find its way between two dialogs.
  */
 export function ServiceAccountDialog(props: {
+  /** The object it was opened for. It never changes while the dialog is there. */
   object: CloudResourceRef;
   levels: readonly Level[];
   /** Null for a new account. */
@@ -91,6 +93,9 @@ export function ServiceAccountDialog(props: {
   const [tried, setTried] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   let nameInput: HTMLElement | undefined;
+  /** Aborted when the dialog goes, also because the section shows another object: what it opened goes with it. */
+  const gone = new AbortController();
+  onCleanup(() => gone.abort());
 
   /** The mobile app may change an account, but it creates and deletes neither accounts nor keys. */
   const inApp = insideMobileApp();
@@ -109,6 +114,8 @@ export function ServiceAccountDialog(props: {
 
   /** The step that a press started from leaves the page, and the focus with it: it goes to the first control of the next. */
   const goTo = (next: Step) => {
+    // An answer that comes late moves no focus in the dialog that somebody opened since.
+    if (gone.signal.aborted) return;
     const frame = document.activeElement?.closest("[data-k2-part='Dialog']");
     setError(null);
     setStep(next);
@@ -125,11 +132,19 @@ export function ServiceAccountDialog(props: {
     goTo("key");
   };
 
+  /** What the account is now. A field that the person left alone follows it, so Save never takes back somebody else's change. */
+  const follow = (now: Account) => {
+    const before = account();
+    if (before && name() === before.name) setName(now.name);
+    if (before && level() === before.level) setLevel(now.level);
+    setAccount(now);
+  };
+
   /** Shows the refusal, and what is true now: after an answer that got lost the change may have happened. */
   const refused = async (cause: Error) => {
     setError(refusalText(cause, props.t));
     const now = await props.refresh(account()?.id);
-    if (now) setAccount(now);
+    if (now) follow(now);
   };
   function act<V = void>(run: (vars: V) => Promise<void>) {
     return mutation.create<void, V>({
@@ -192,13 +207,13 @@ export function ServiceAccountDialog(props: {
       : await changed(props.t.lostKey, async () =>
           (await accepted(routes[":accountId"].key.$post({ param: at, json: { expiresAt: endOf(chosen) } }))).json(),
         );
-    setAccount(made.account);
+    follow(made.account);
     goToKey({ token: made.key.token, from: key ? "replaced" : "added" });
     void props.refresh(known.id);
   });
   const deleteKey = act(async (key: { accountId: string; keyId: string }) => {
     const { routes, param } = await serviceAccountsOf(props.object);
-    setAccount(
+    follow(
       await changed(props.t.lostChange, async () =>
         (await accepted(routes[":accountId"].key[":keyId"].$delete({ param: { ...param, ...key } }))).json(),
       ),
@@ -231,7 +246,7 @@ export function ServiceAccountDialog(props: {
   const askToDeleteKey = async () => {
     const known = account();
     if (!known?.key) return;
-    const agreed = await confirm({
+    const agreed = await ask({
       title: props.t.deleteKeyTitle,
       description: props.t.deleteKeyText({ name: known.name }),
       confirm: props.t.deleteKeyConfirm,
@@ -243,7 +258,7 @@ export function ServiceAccountDialog(props: {
   const askToRemove = async () => {
     const known = account();
     if (!known) return;
-    const agreed = await confirm({
+    const agreed = await ask({
       title: props.t.removeTitle({ name: known.name }),
       description: props.t.removeText,
       confirm: props.t.remove,
@@ -267,6 +282,7 @@ export function ServiceAccountDialog(props: {
         await openProfilePictureDialog({
           subject: "agent",
           name: shownName(),
+          signal: gone.signal,
           load: () => Promise.resolve(picture()),
           save: (change) => next(withChange(picture(), change)),
           deletePhoto: () => next({ ...picture(), kind: "built", hasPhoto: false, photo: null }),
@@ -279,6 +295,7 @@ export function ServiceAccountDialog(props: {
       const changed = await openProfilePictureDialog({
         subject: "agent",
         name: known.name,
+        signal: gone.signal,
         load: async () => (await accepted(route.$get(at))).json(),
         save: async (change) => {
           const json = pictureInput(change);
@@ -291,38 +308,53 @@ export function ServiceAccountDialog(props: {
       setAccount((now) => now && { ...now, avatarHash: changed.avatarHash });
       void props.refresh(known.id);
     } catch {
-      toast(props.t.robotFailed, { status: "bad" });
+      if (!gone.signal.aborted) toast(props.t.robotFailed, { status: "bad" });
     }
   };
 
-  /** One question at a time, whichever way out asked it. */
+  /** One question at a time, whoever asks it. While one is open the answer to another is no. */
   let asking = false;
+  const ask = async (question: ConfirmOptions): Promise<boolean> => {
+    if (asking) return false;
+    asking = true;
+    try {
+      return await confirm({ ...question, signal: gone.signal });
+    } finally {
+      asking = false;
+    }
+  };
   const mayLeave = async (): Promise<boolean> => {
     // The answer on its way may hold a new key.
     if (busy()) return false;
     const losesKey = step() === "key" && !copied();
     if (!losesKey && !dirty()) return true;
-    if (asking) return false;
-    asking = true;
-    try {
-      return await confirm(
-        losesKey
-          ? { title: props.t.loseTitle, description: props.t.loseText, confirm: props.t.lose, cancel: props.t.stay, danger: true }
-          : { title: props.t.discardTitle, confirm: props.t.discard, cancel: props.t.back, danger: true },
-      );
-    } finally {
-      asking = false;
-    }
+    return ask(
+      losesKey
+        ? { title: props.t.loseTitle, description: props.t.loseText, confirm: props.t.lose, cancel: props.t.stay, danger: true }
+        : { title: props.t.discardTitle, confirm: props.t.discard, cancel: props.t.back, danger: true },
+    );
   };
   /** The dialog covers the page, so its address does not change until the person goes Back or Forward. */
   const openedAt = window.location.href;
+  const losing = () => busy() || (step() === "key" ? !copied() : dirty());
+  let agreed = false;
   protectUnsavedInput({
-    dirty: () => busy() || (step() === "key" ? !copied() : dirty()),
+    dirty: losing,
     // Another tab or view of the same page takes the section away, and the dialog with it. The section cannot know which
     // address keeps it. The entry of the picture dialog has the same address and leaves nothing.
     leaves: (url) => url.href !== openedAt,
-    confirm: mayLeave,
+    confirm: async () => {
+      agreed = await mayLeave();
+      return agreed;
+    },
   });
+  // Back and Forward close the dialog, also when the page shows the same object at the other address. A page without page
+  // swaps asks nothing before them, so there the dialog stays as long as it has something to lose.
+  onCleanup(
+    listenPopState(({ url }) => {
+      if (url.href !== openedAt && (agreed || !losing())) props.close();
+    }),
+  );
   const leave = async () => {
     if (await mayLeave()) props.close();
   };
@@ -361,9 +393,15 @@ export function ServiceAccountDialog(props: {
       ),
     }));
   };
-  const accessRow = (value: Level | null) => (
-    <Row icon={value ? LEVEL_ICONS[value] : "lock"} lines={[levelWords(value, props.t), props.t.access]} />
+  const accessRow = (value: Level | null, meta = props.t.access) => (
+    <Row icon={value ? LEVEL_ICONS[value] : "lock"} lines={[levelWords(value, props.t), meta]} />
   );
+  const offered = (value: string | null) => props.levels.find((known) => known === value);
+  /** The access was taken away elsewhere, or the type does not offer this level: the person gives it one that it offers. */
+  const levelMissing = () => {
+    const known = account();
+    return known !== null && !offered(known.level);
+  };
 
   const keyRow = () => {
     const key = account()?.key;
@@ -430,15 +468,16 @@ export function ServiceAccountDialog(props: {
           }}
         />
       </Canvas>
-      <Show when={props.levels.length > 1} fallback={accessRow(level())}>
+      <Show when={levelMissing()}>{accessRow(account()?.level ?? null, props.t.levelMissing)}</Show>
+      <Show when={props.levels.length > 1 || levelMissing()} fallback={accessRow(level())}>
         <Field label={props.t.access}>
           <Choice
             cards
             name="service-account-level"
             label={props.t.access}
-            value={level() ?? undefined}
+            value={offered(level())}
             disabled={busy()}
-            onChange={(value) => setLevel(props.levels.find((known) => known === value) ?? null)}
+            onChange={(value) => setLevel(offered(value) ?? null)}
             options={levels()}
           />
         </Field>
