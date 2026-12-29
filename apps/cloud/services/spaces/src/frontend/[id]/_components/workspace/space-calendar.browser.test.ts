@@ -73,7 +73,7 @@ const series = (day: string): CalendarItem => ({
   recurringEventId: "Weekly",
   recurrenceId: `${day}T13:00:00.000Z`,
   isRecurringInstance: true,
-  recurrence: { rrule: "FREQ=WEEKLY;BYDAY=TU", dtstart: `${day}T13:00:00.000Z` },
+  recurrence: { rrule: "FREQ=WEEKLY;BYDAY=TU", dtstart: `${day}T13:00:00.000Z`, exdate: [] },
 });
 
 describe("changing entries", () => {

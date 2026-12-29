@@ -25,10 +25,7 @@ const scene = (rest: CalendarScene = {}): CalendarScene => ({
   createKinds: ["event", "task"],
   ...rest,
 });
-const run = async (page: Page, id: string) => {
-  await page.evaluate((id) => window.calendarPage.commands.find((command) => command.id === id)!.run(), id);
-  await settled(page);
-};
+const run = (page: Page, id: string) => page.evaluate((id) => window.calendarPage.commands.find((command) => command.id === id)!.run(), id);
 const ids = (page: Page) => page.evaluate(() => window.calendarPage.commands.map(({ id }) => id));
 /** The page hears of a place once the calendar stands there. */
 const reaches = (page: Page, step: string, date?: string) =>
@@ -51,7 +48,8 @@ test("a command does what a click does: the next days, a step, the step beside i
     await run(page, "calendar.zoom-out");
     await reaches(page, "month");
     await run(page, "calendar.next");
-    await reaches(page, "month", "2027-04-10");
+    // Another month stands on its first day.
+    await reaches(page, "month", "2027-04-01");
     await run(page, "calendar.today");
     await reaches(page, "month", "2027-03-10");
   });
@@ -68,7 +66,6 @@ test("Go to reads a date as people write it, says which day it found, and goes t
     await dialog.getByText("Wednesday, March 15, 2028").waitFor();
     await page.keyboard.press("Enter");
     await dialog.waitFor({ state: "hidden" });
-    await settled(page);
     await reaches(page, "week", "2028-03-15");
   });
 }, 30_000);
@@ -80,6 +77,7 @@ test("while a title is typed no command has a key, and who may only read gets no
     const before = await keys(page);
     expect(before).toBeGreaterThan(0);
     await run(page, "calendar.new.task");
+    await settled(page);
     expect((await newWindow(page))?.typing).toBe(true);
     expect(await keys(page)).toBe(0);
     await page.keyboard.press("Escape");
