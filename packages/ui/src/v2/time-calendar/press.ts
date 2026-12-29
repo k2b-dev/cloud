@@ -76,6 +76,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     const ended = state;
     state = undefined;
     ended?.stop();
+    ended?.target?.removeEventListener("touchmove", held);
     if (ended && root.hasPointerCapture(ended.id)) root.releasePointerCapture(ended.id);
     return ended;
   };
@@ -109,6 +110,9 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     } catch {
       // the pointer is gone already; its cancel follows
     }
+    // What the finger touched can leave the page now, with the list that closes or with new data. From then on only that
+    // element hears of the finger, and the browser would scroll and take the pointer away.
+    if (current.finger) current.target?.addEventListener("touchmove", held, { passive: false });
     carried.move(current.at, { time: current.time, ms: 0 });
     if (state === current) frame(current);
   };

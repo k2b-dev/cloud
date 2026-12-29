@@ -27,6 +27,7 @@ const CARRIES = new Set(["weeks", "hours", "phone"]);
 const CURSORS: Readonly<Record<string, string>> = { move: "grabbing", width: "ew-resize", height: "ns-resize" };
 
 type Box = { left: number; top: number; right: number; bottom: number };
+const isIn = ({ left, top, right, bottom }: Box, { x, y }: Point) => x >= left && x <= right && y >= top && y <= bottom;
 
 /** Something small that hangs at the pointer, above everything on the page. */
 const float = (root: HTMLElement, made: HTMLElement): HTMLElement => {
@@ -104,17 +105,22 @@ export const createCarry = (options: CarryOptions) => {
     flying();
     // An open zoom would come to rest under what is held, and the day below the pointer would be another one.
     calendar.begin();
+    // The view may still count the wait of the last drag, which ended at an edge.
+    calendar.handle()?.rollAt(undefined, { time: calendar.clock.now(), ms: 0 });
     let { hold } = held;
     let entry = held.entry;
     const copies = () => entry !== undefined && hold.kind === "move" && calendar.props.onCopy !== undefined;
-    const known = entry !== undefined && calendar.index().get(entry.id) !== undefined;
+    /** The calendar has the entry. One that only the list of a day knows can still arrive while it is held. */
+    let known = false;
     const moving = hold.kind === "move" || hold.kind === "incoming";
     const byMinutes = hold.kind !== "incoming" && hold.by === "minutes";
     /** What is held is there and open to this person. The newest times count, because others may have changed them. */
     const stillHeld = (): boolean => {
       // Nobody holds anything in a calendar that the page hides, and there nothing has a place.
       if (calendar.isHidden()) return false;
-      const now = entry && known ? calendar.index().get(entry.id) : entry;
+      const found = entry && calendar.index().get(entry.id);
+      if (found) known = true;
+      const now = known ? found : entry;
       if ((entry && !now) || !held.may(now)) return false;
       if (!entry || !now || now === entry) return true;
       // Whole days and hours are held in different ways, so one that turned into the other is let go.
@@ -132,13 +138,30 @@ export const createCarry = (options: CarryOptions) => {
     const unwatch = calendar.moves(() => {
       if (!rolling) jumpedAt = last;
     });
+    /** The calendar changed its place or size and left the pointer beside it. No edge counts until the pointer is back. */
+    let isLeft = false;
+    /** Where the calendar stood in the last picture. */
+    let stood: string | undefined;
+    /** Whether an edge of the calendar can mean this point. What comes from outside has to be over the picture for it. */
+    const isAtCalendar = (at: Point): boolean => {
+      const box = (held.item ? area : root).getBoundingClientRect();
+      const now = [box.left, box.top, box.right, box.bottom].join(" ");
+      if (isIn(box, at)) isLeft = false;
+      else if (stood !== undefined && stood !== now) isLeft = true;
+      stood = now;
+      if (isIn(box, at)) return true;
+      if (isLeft || held.item) return false;
+      // Past the edge of the window there is nothing else to point at, so there it counts as being at that edge.
+      const { clientWidth, clientHeight } = document.documentElement;
+      return isIn(box, { x: clamp(at.x, 0, clientWidth), y: clamp(at.y, 0, clientHeight) });
+    };
     /** Rolls on at the edge, which is a jump itself where it turns the page. */
     const rollOn = (at: Point, frame: { time: number; ms: number }) => {
       last = at;
       if (jumpedAt && Math.hypot(at.x - jumpedAt.x, at.y - jumpedAt.y) > OFF_EDGE) jumpedAt = undefined;
-      if (jumpedAt) return;
+      const counts = isAtCalendar(at) && !jumpedAt;
       rolling = true;
-      roll(at, byMinutes, moving, frame);
+      roll(counts ? at : undefined, byMinutes, moving, frame);
       rolling = false;
     };
     const stop = new AbortController();
@@ -368,12 +391,12 @@ export const createCarry = (options: CarryOptions) => {
   };
   let flying = () => {};
 
-  /** Rolls the picture on while something is held at its edge. */
-  const roll = (at: Point, byMinutes: boolean, moving: boolean, frame: { time: number; ms: number }) => {
+  /** Rolls the picture on while something is held at its edge, or says that it is at none. */
+  const roll = (at: Point | undefined, byMinutes: boolean, moving: boolean, frame: { time: number; ms: number }) => {
     const handle = calendar.handle();
     if (!handle) return;
     let point = at;
-    if (inHours()) {
+    if (at && inHours()) {
       const box = area.getBoundingClientRect();
       const middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
       // What counts in days has no hour to roll to, and a length in minutes stays in its day.

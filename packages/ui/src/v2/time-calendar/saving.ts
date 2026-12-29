@@ -59,9 +59,9 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
     });
   };
   /** Shows `next` until the application answers; true once it stands. */
-  const send = async (next: TimeCalendarEvent, ask: () => TimeCalendarAnswer): Promise<boolean> => {
+  const send = async (next: TimeCalendarEvent, ask: () => TimeCalendarAnswer, listed?: TimeCalendarEvent): Promise<boolean> => {
     let left: DOMRect | undefined;
-    const outcome = await save(next, async () => {
+    const asked = async () => {
       try {
         const answer = await inTurn(next.id, ask);
         if (answer === false) left = find(next.id)?.getBoundingClientRect();
@@ -70,7 +70,8 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
         left = find(next.id)?.getBoundingClientRect();
         throw error;
       }
-    });
+    };
+    const outcome = await save(next, asked, undefined, listed);
     if (outcome !== "saved") glideBack(next.id, left);
     return outcome === "saved";
   };
@@ -111,7 +112,7 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
       lengths.unshift({ id: next.id, from, to: end, length: kind === "size" ? end - from : lengthOf(entry) });
       dismiss();
       calendar.setMoved(next.id);
-      const sent = send(next, () => ask(event, times));
+      const sent = send(next, () => ask(event, times), kind === "copy" ? undefined : event);
       // The application asks what to do with a series, and takes a copy back by itself. So nothing is offered there.
       if (event.repeats || kind === "copy") {
         if (await sent) toast(text);
