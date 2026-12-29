@@ -1,6 +1,53 @@
+import { usesOwnerRights } from "../../access/service-account-facts";
 import { signedInScopes } from "../../server/credential-scope";
-import type { RequestAuthority } from "../../server/middleware/auth";
+import type { RequestAuthority, SignInLimit } from "../../server/middleware/auth";
+import type { ServiceAccount } from "../service-accounts";
 import type { CloudInvocationClaims, InvocationAuthority } from "./invocation-token";
+
+/**
+ * Only for Core: an account that has all rights of its person acts for this person, under the person's own sign-in in
+ * the browser or the mobile app. The account decides nothing here: Core at signing and the application at admission
+ * read from the database whose it is.
+ */
+export const delegateSessionToAccount = (authority: RequestAuthority, account: ServiceAccount): RequestAuthority => {
+  const { actor, accessSubject, credentialKind } = authority;
+  if (
+    credentialKind !== "session" ||
+    actor.kind !== "user" ||
+    actor.delegation ||
+    accessSubject.type !== "user" ||
+    accessSubject.userId !== actor.user.id
+  )
+    throw new Error("Only a person's own session can stand beside an account");
+  if (!usesOwnerRights(account) || account.delegatedUserId !== actor.user.id)
+    throw new Error("Only an account that acts for this person can stand beside their session");
+  return {
+    ...authority,
+    actor: {
+      kind: "service_account",
+      serviceAccount: account,
+      delegatedUser: actor.user,
+      scopes: [...SESSION_ACCOUNT_SCOPES],
+      credentialExpiresAt: originalSignIn(authority).expiresAt ?? null,
+      ...(actor.sessionKind ? { sessionKind: actor.sessionKind } : {}),
+    },
+    accessSubject: { type: "user", userId: actor.user.id, delegatedByServiceAccountId: account.id },
+  };
+};
+
+/** What older readers of `actor.scopes` see for an account beside a session, which itself has no scopes and no limit. */
+export const SESSION_ACCOUNT_SCOPES = ["read", "write", "admin"] as const;
+
+/**
+ * Only for Core: puts the limit of the sign-in from which an order came beside its mandate. `null` is a sign-in without
+ * a limit: the browser, or a key without scopes of its own.
+ */
+export const withSignInLimit = (authority: InvocationAuthority, limit: SignInLimit | null): InvocationAuthority => {
+  if (!limit) return authority;
+  if (authority.credential_kind !== "mandate" || authority.sign_in_limit)
+    throw new Error("A limit stands only beside a mandate, and only once");
+  return { ...authority, sign_in_limit: { kind: limit.kind, scopes: [...new Set(limit.scopes)].sort() } };
+};
 
 /**
  * The OAuth client and the end of the original sign-in, the same at every hop. After an invocation only its provenance
@@ -62,6 +109,7 @@ export const invocationAuthorityFromRequest = (authority: RequestAuthority): Inv
       access_subject_id: actor.delegatedUser.id,
       delegated_user_id: actor.delegatedUser.id,
       credential_kind: authority.credentialKind,
+      ...(authority.credentialKind === "session" && actor.sessionKind ? { session_kind: actor.sessionKind } : {}),
       ...(actor.credentialId ? { credential_id: actor.credentialId } : {}),
       ...(actor.oauthClientId ? { oauth_client_id: actor.oauthClientId } : {}),
       ...(actor.credentialExpiresAt ? { credential_expires_at: actor.credentialExpiresAt } : {}),
@@ -110,6 +158,7 @@ export const authorityFromParentInvocation = (parent: CloudInvocationClaims): In
   ...(parent.oauth_client_id ? { oauth_client_id: parent.oauth_client_id } : {}),
   ...(parent.credential_expires_at ? { credential_expires_at: parent.credential_expires_at } : {}),
   scopes: parent.scopes && [...parent.scopes],
+  ...(parent.sign_in_limit ? { sign_in_limit: { kind: parent.sign_in_limit.kind, scopes: [...parent.sign_in_limit.scopes] } } : {}),
   ...(parent.mandate_id
     ? {
         mandate_id: parent.mandate_id,

@@ -365,6 +365,7 @@ suiteFor(
       credential: { kind: "oauth", id: clientId, scopes: ["read"], expiresAt: endOf(token) },
       relayedBy: null,
       mandate: null,
+      signInLimit: null,
     });
     expectNoPerson(start);
   });
@@ -395,6 +396,7 @@ suiteFor(
       credential: { kind: "api_key", id: created.data.credential.id, scopes: ["read"], expiresAt: null },
       relayedBy: null,
       mandate: null,
+      signInLimit: null,
     });
     for (const step of [start, seen.first!, seen.second!]) expectNoPerson(step);
   });
@@ -418,6 +420,7 @@ suiteFor(
       credential: { kind: "api_key", id: created.data.credential.id, scopes, expiresAt: null },
       relayedBy: null,
       mandate: null,
+      signInLimit: null,
     });
     for (const step of [start, seen.first!, seen.second!]) expectNoPerson(step);
   });
@@ -549,6 +552,7 @@ suiteFor(
       credential: null,
       relayedBy: "core",
       mandate: { id: order.id, revision: order.revision },
+      signInLimit: null,
     });
     expectNoPerson(seen.first!);
     // A history saves the id. Named from it, the account does not tell the title to people who do not manage the object.

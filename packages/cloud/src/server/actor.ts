@@ -29,7 +29,7 @@ export const userFromActor = (actor: RequestActor | undefined): ActingUser | nul
  * in an Assistant turn started there). Such an actor must not create authority that outlives the
  * phone: sign-in methods, API keys or background mandates.
  */
-export const isAppSessionActor = (actor: RequestActor | undefined): boolean => actor?.kind === "user" && actor.sessionKind === "app";
+export const isAppSessionActor = (actor: RequestActor | undefined): boolean => actor?.sessionKind === "app";
 
 /**
  * The durable work behind an actor, for a domain's own history: the resource `<owning app>.<workload type>` that the

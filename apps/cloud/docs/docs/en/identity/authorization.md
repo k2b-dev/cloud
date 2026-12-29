@@ -5,7 +5,7 @@ section: Identity and access
 order: 320
 description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Resource authorization
@@ -410,6 +410,51 @@ not user-backed. Authentication alone must not expose every item.
 
 See [Resource API keys](/en/docs/identity/resource-api-keys) for service-account
 and credential creation.
+
+## Rights in a passed-on call
+
+Core signs every call that it passes on to your application. The call names who acts
+and whose rights apply. Two forms of it need a word, because more than one account or
+more than one limit is involved. Your application needs no code for either. The
+checks on this page and `auth.getCaller(c)` already include both.
+
+**An account that acts for a person.** While a person is signed in, a service account can
+do something for them, such as an agent in a chat. The call names this account as the one
+that acts, and the person as the one whose rights apply. The sign-in is the one of the
+person, in the browser or in the Cloud app. No built-in feature uses this form yet.
+
+- `accessSubject` is the person. So the account may do what the person may do. A share
+  that only the account has does not count.
+- Only an active account that has all rights of exactly this person can stand there.
+  Core checks this when it signs, and your application checks it again when it admits
+  the call. Both ask the database. An account with rights of its own is refused beside
+  a person's session.
+- A history shows "Anna Berger via Gustav", see
+  [Show who acted in a history](/en/docs/identity/service-accounts#show-who-acted-in-a-history).
+- The call can never agree to an approval, create or change a key, or get a sign-in or
+  a token. Nothing that asks for a sign-in of the person opens, also when the person is
+  an administrator. Beside the Cloud app the administrator role is missing altogether.
+
+**The limit of the sign-in that gave an order.** A program with OAuth or a key can start
+work that goes on later under a [mandate](/en/docs/identity/background-mandates). Nobody
+is signed in then, but the work may do no more than the program or the key could do. So
+the call carries the scopes of that sign-in as a limit.
+
+- The limit allows exactly what the sign-in itself would allow. It counts when your
+  application opens, for administration, for changing routes, for queries, Actions and
+  streams of capabilities, and for the level at an object.
+- An empty list allows nothing. A call without a limit has none.
+- If a caller has two limits, the lower one wins. The two are never added up.
+- The limit stays the same when your application calls another one. No application can
+  widen it, drop it or name one.
+
+Do not compare the names of scopes yourself, because a list in `actor.scopes` does not
+show this limit in every case. Ask a permission context, `hasCredentialScope()` or
+`actorCredentialScopeCeiling()`.
+
+If an application is older than Core, it refuses both forms. The caller then gets
+`APP_UPDATE_REQUIRED` with the name of the application, and Core writes the same into
+its log. Update Core and all applications together.
 
 ## Repeat the check for SSR
 

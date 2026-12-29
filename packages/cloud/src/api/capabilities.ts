@@ -79,7 +79,7 @@ import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLeve
 import { type CodeHttpRequest, CodeHttpRequestSchema } from "../contracts/code-secrets";
 import { CommandLinkSchema, CommandRequestSchema } from "../contracts/commands";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
-import { actorCredentialScopeCeiling, hasCredentialScope } from "../server/credential-scope";
+import { actorCredentialScopeCeiling, credentialScopeCeiling, hasCredentialScope, signInLimitAllows } from "../server/credential-scope";
 import { getLocale, LOCALE_HEADER, preferredLocale } from "../server/locale";
 import {
   type AuthContext,
@@ -88,6 +88,7 @@ import {
   type RequestAuthority,
   rejectReservedWorkloadCredential,
   requiresAuth,
+  type SignInLimit,
   v,
 } from "../server/middleware";
 import { AppAccessDeniedError, appAccessDeniedBody } from "../server/middleware/app-access";
@@ -95,10 +96,11 @@ import { oauthScopeByOperation } from "../server/middleware/auth";
 import { noTransform } from "../server/middleware/no-transform";
 import { ratelimit } from "../server/ratelimit";
 import { REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "../server/request-timeout";
-import { AppAccessUnavailableError, appAccessAuthority, canUseApp } from "../services/app-access";
+import { AppAccessUnavailableError, AppUpdateRequiredError, appAccessAuthority, canUseApp } from "../services/app-access";
 import { bootstrapRateLimit } from "../services/app-bootstrap";
 import { discoverableApps } from "../services/app-discovery";
-import { authorityFromParentInvocation, invocationAuthorityFromRequest } from "../services/identity/invocation-authority";
+import { authorityFromParentInvocation, invocationAuthorityFromRequest, withSignInLimit } from "../services/identity/invocation-authority";
+import { refusedAsUnknownForm } from "../services/identity/invocation-forms";
 import { invocationAuthorityFromMandate } from "../services/identity/invocation-mandate";
 import { capabilityInvocationOperation } from "../services/identity/invocation-operations";
 import type { CloudInvocationClaims } from "../services/identity/invocation-token";
@@ -204,6 +206,8 @@ type MandatedCapabilityAuthority = {
   ownerAppId: string;
   /** Internal proof from a completed approval flow. Public broker input cannot set this. */
   actionApproval?: "approved";
+  /** Core only: the limit of the sign-in from which the order came. Public broker input cannot set it. */
+  signInLimit?: SignInLimit;
 };
 
 export const loadCapabilityCatalogPage = async (
@@ -622,6 +626,7 @@ const runCapabilityDispatch = async (
   };
   let headers: Headers;
   let codeBridgeRequired = false;
+  let updateRequired: AppUpdateRequiredError | undefined;
   try {
     headers = mandate
       ? await (async () => {
@@ -660,11 +665,14 @@ const runCapabilityDispatch = async (
                         schemaHash: operation.schemaHash,
                         authority: params.parentInvocation
                           ? authorityFromParentInvocation(params.parentInvocation)
-                          : {
-                              ...invocationAuthorityFromMandate(mandateAuthority),
-                              ...(params.workloadRun ? { workload_run: params.workloadRun } : {}),
-                              ...(params.workloadGeneration ? { workload_generation: params.workloadGeneration } : {}),
-                            },
+                          : withSignInLimit(
+                              {
+                                ...invocationAuthorityFromMandate(mandateAuthority),
+                                ...(params.workloadRun ? { workload_run: params.workloadRun } : {}),
+                                ...(params.workloadGeneration ? { workload_generation: params.workloadGeneration } : {}),
+                              },
+                              mandate.signInLimit ?? null,
+                            ),
                         parent: params.parentInvocation,
                         expiresAt: params.parentInvocation
                           ? Math.floor((params.deadline ?? params.parentInvocation.exp * 1000) / 1000)
@@ -674,7 +682,10 @@ const runCapabilityDispatch = async (
                         issuer: signer.issuer,
                       },
                       { db },
-                    ).then(observeSigned);
+                    ).then(observeSigned, (error) => {
+                      if (error instanceof AppUpdateRequiredError) updateRequired = error;
+                      throw error;
+                    });
                   },
                   { db },
                 );
@@ -684,6 +695,7 @@ const runCapabilityDispatch = async (
           );
           if (!issued.ok) {
             if (codeBridgeRequired) throw new MandateDispatchError(403);
+            if (updateRequired) throw updateRequired;
             if (issued.error.code === "INTERNAL") throw new Error("Mandate invocation issuance failed");
             throw new MandateDispatchError(issued.error.code === "CONFLICT" ? 409 : 403);
           }
@@ -789,6 +801,7 @@ const runCapabilityDispatch = async (
         })();
   } catch (error) {
     if (error instanceof AppAccessDeniedError) return { body: appAccessDeniedBody(error.app), status: 403 };
+    if (error instanceof AppUpdateRequiredError) return errorResponse(error.code, messages.appUpdateRequired({ appId: error.app.id }), 502);
     if (error instanceof AppAccessUnavailableError)
       return { body: { code: error.code, app: error.app.id, message: error.message }, status: 503 };
     if (error instanceof MandateDispatchError) {
@@ -890,7 +903,11 @@ const runCapabilityDispatch = async (
       claim = await claimCapabilityIdempotency(
         claimScope,
         boundCall ? capabilityCallDigest(call) : capabilityRequestHash(input.data),
-        params.authority && !params.appCaller ? actorCredentialScopeCeiling(params.authority, params.appId) : "admin",
+        params.authority && !params.appCaller
+          ? actorCredentialScopeCeiling(params.authority, params.appId)
+          : mandate?.signInLimit
+            ? credentialScopeCeiling({ credentialKind: mandate.signInLimit.kind, scopes: mandate.signInLimit.scopes }, params.appId)
+            : "admin",
         // Earlier, a claim had the name of an account, and the browser had its own.
         others,
       );
@@ -1053,6 +1070,11 @@ const runCapabilityDispatch = async (
     return settle(invalid, "uncertain");
   }
 
+  if (leaseClaims && refusedAsUnknownForm(leaseClaims, response)) {
+    log.warn(capabilityMessages().appUpdateRequired({ appId: params.appId }), { appId: params.appId, requestId });
+    const { appUpdateRequired: code } = CAPABILITY_FRAMEWORK_ERROR_CODES;
+    return settle(errorResponse(code, messages.appUpdateRequired({ appId: params.appId }), 502), "nothing_happened");
+  }
   if (!response.ok) {
     const parsed = CapabilityErrorSchema.safeParse(upstreamBody.data);
     if (parsed.success && response.status >= 400 && response.status <= 599) {
@@ -1297,9 +1319,12 @@ export const dispatchCapability = async (params: CapabilityDispatchParams): Prom
     const startedAt = new Date();
     let outcome: CapabilityDispatchOutcome;
     try {
-      outcome = hasCredentialScope(params.authority, params.appId, params.review || params.kind === "queries" ? "read" : "write", "admin")
-        ? await runCapabilityDispatch(params, requestId, observed, deadline)
-        : errorResponse("FORBIDDEN", "Insufficient credential scope", 403);
+      const required = [params.review || params.kind === "queries" ? "read" : "write", "admin"] as const;
+      outcome =
+        hasCredentialScope(params.authority, params.appId, ...required) &&
+        signInLimitAllows(params.mandate?.signInLimit, params.appId, ...required)
+          ? await runCapabilityDispatch(params, requestId, observed, deadline)
+          : errorResponse("FORBIDDEN", "Insufficient credential scope", 403);
     } catch (error) {
       if (!deadline.signal.aborted) throw error;
       const cancelled = params.request.signal.aborted;

@@ -9,6 +9,7 @@ import { CapabilityStreamSizeError, exactStream } from "../capabilities/stream-b
 import { CodeBridgeRefusal } from "../code/bridge-contract";
 import type { CapabilityStream } from "../contracts/capabilities";
 import {
+  CAPABILITY_FRAMEWORK_ERROR_CODES,
   CAPABILITY_MAX_REQUEST_BYTES,
   CAPABILITY_MAX_RESULT_BYTES,
   CAPABILITY_ORIGIN_HEADER,
@@ -23,8 +24,11 @@ import {
 import { redis } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
 import { hasCredentialScope } from "../server/credential-scope";
+import { preferredLocale } from "../server/locale";
 import { AppAccessDeniedError, appAccessDeniedBody } from "../server/middleware/app-access";
-import { invocationAuthorityFromRequest } from "../services/identity/invocation-authority";
+import { AppUpdateRequiredError } from "../services/app-access";
+import { invocationAuthorityFromRequest, withSignInLimit } from "../services/identity/invocation-authority";
+import { refusedAsUnknownForm } from "../services/identity/invocation-forms";
 import { invocationAuthorityFromMandate } from "../services/identity/invocation-mandate";
 import { capabilityInvocationOperation } from "../services/identity/invocation-operations";
 import type { InvocationAuthority } from "../services/identity/invocation-token";
@@ -32,6 +36,7 @@ import { issueInvocationToken as signInvocationToken } from "../services/identit
 import { withActiveIdentitySigner } from "../services/identity/key-ring";
 import { logger } from "../services/logging";
 import { decryptSecret, encryptSecret } from "../services/secrets";
+import { capabilityMessages } from "../shared/capability-messages";
 import { LOCALE_HEADER } from "../shared/locale";
 import type { CapabilityDispatchDependencies } from "./capabilities";
 
@@ -85,7 +90,7 @@ async function openGrant(id: string, options: { allowExpiredCode?: boolean } = {
 /** A person's renewed session or OAuth token is the same caller: a stream they opened before stays readable. */
 const binding = (authority: RequestAuthority) => {
   const identity = invocationAuthorityFromRequest(authority);
-  if (identity.principal_type === "service_account") return JSON.stringify(identity);
+  if (identity.principal_type === "service_account" && identity.credential_kind !== "session") return JSON.stringify(identity);
   const { oauth_client_id: _client, credential_expires_at: _end, ...person } = identity;
   return JSON.stringify(person);
 };
@@ -267,6 +272,14 @@ export async function dispatchCapabilityStream(
       completedAt: new Date(),
     }).catch(() => log.error("Stream execution could not be recorded", { requestId: grant.requestId }));
   };
+  /** The application is older than Core. Nothing was transferred, and only its update helps. */
+  const updateRequired = async () => {
+    const code = CAPABILITY_FRAMEWORK_ERROR_CODES.appUpdateRequired;
+    await record(502, code);
+    const message = capabilityMessages(preferredLocale(request.headers)).appUpdateRequired({ appId: grant.appId });
+    return Response.json({ code, message }, { status: 502 });
+  };
+  let outdated = false;
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]);
   try {
     const entry = await (dependencies.getCapability ?? getCapability)(grant.appId);
@@ -301,7 +314,10 @@ export async function dispatchCapabilityStream(
               issuer: signer.issuer,
             },
             { db },
-          );
+          ).catch((error) => {
+            outdated = error instanceof AppUpdateRequiredError;
+            throw error;
+          });
         };
         const code = dependencies.code;
         if (code && grant.codeCall) {
@@ -320,7 +336,10 @@ export async function dispatchCapabilityStream(
               requestId: grant.requestId,
               codeRun: true,
             },
-            async (current) => sign({ ...invocationAuthorityFromMandate(current), workload_run: code.runId }),
+            (current) =>
+              sign(
+                withSignInLimit({ ...invocationAuthorityFromMandate(current), workload_run: code.runId }, code.mandate.signInLimit ?? null),
+              ),
             { db },
           );
           if (!issued.ok) throw new Error("Code stream mandate unavailable");
@@ -412,6 +431,11 @@ export async function dispatchCapabilityStream(
         },
       );
     }
+    if (issuedAuthority && refusedAsUnknownForm(issuedAuthority, response)) {
+      await response.body?.cancel();
+      log.warn(capabilityMessages().appUpdateRequired({ appId: grant.appId }), { appId: grant.appId, requestId: grant.requestId });
+      return updateRequired();
+    }
     const receipt = await readBoundedJson(response, CAPABILITY_MAX_RESULT_BYTES);
     if (!receipt.ok) {
       await record(502, "STREAM_FAILED");
@@ -454,6 +478,7 @@ export async function dispatchCapabilityStream(
     } else await record(response.status);
     return Response.json(receipt.data, { status: response.status, headers: { "cache-control": "no-store" } });
   } catch (error) {
+    if (outdated) return updateRequired();
     if (error instanceof AppAccessDeniedError) {
       await record(403, error.code);
       return Response.json(appAccessDeniedBody(error.app), { status: 403 });

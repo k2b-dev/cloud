@@ -2,7 +2,7 @@ import type { User } from "../contracts/shared";
 import { originalSignIn } from "../services/identity/invocation-authority";
 import { serviceAccountAccess } from "../services/service-accounts";
 import { signedInScopes } from "./credential-scope";
-import type { RequestAuthority } from "./middleware/auth";
+import type { RequestAuthority, SignInLimit } from "./middleware/auth";
 
 /**
  * Who calls, in separate facts: which account acts, whose rights apply, and how the request signed in.
@@ -58,6 +58,11 @@ export type RequestCaller = {
   relayedBy: string | null;
   /** The lasting order behind the call, such as an approved version of Code. */
   mandate: { id: string; revision: number } | null;
+  /**
+   * How much the sign-in allowed that gave this order, a program (`oauth`) or a key (`api_key`). Only beside a `mandate`,
+   * and null when there is no limit. Cloud applies it wherever it asks about scopes, so an application only shows it.
+   */
+  signInLimit: SignInLimit | null;
 };
 
 /** The only place that derives these facts, so they cannot contradict the authority that the request was admitted with. */
@@ -73,7 +78,7 @@ export const requestCaller = (authority: RequestAuthority): RequestCaller => {
   let credential: RequestCaller["credential"] = null;
   if (signedInWith !== "mandate" && signedInWith !== "invocation") {
     const signIn = originalSignIn(authority);
-    const mobile = signedInWith === "session" && actor.kind === "user" && actor.sessionKind === "app";
+    const mobile = signedInWith === "session" && actor.sessionKind === "app";
     const keyId = actor.kind === "service_account" ? actor.credentialId : null;
     const unlimited = signedInWith === "session" || signedInScopes(authority) === null;
     credential = {
@@ -99,5 +104,6 @@ export const requestCaller = (authority: RequestAuthority): RequestCaller => {
     credential,
     relayedBy: relay?.callingAppId ?? null,
     mandate: relay?.mandateId && relay.mandateRevision ? { id: relay.mandateId, revision: relay.mandateRevision } : null,
+    signInLimit: relay?.signInLimit ? { kind: relay.signInLimit.kind, scopes: [...relay.signInLimit.scopes] } : null,
   };
 };

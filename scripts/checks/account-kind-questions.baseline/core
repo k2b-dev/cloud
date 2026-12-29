@@ -2,7 +2,6 @@
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
 apps/cloud/services/core/scripts/count-service-accounts.ts | 5
-apps/cloud/services/core/src/ai-capability-attribution.ts | 1
 apps/cloud/services/core/src/ai-chat-budget.ts | 2
 apps/cloud/services/core/src/ai-chat-queue.ts | 1
 apps/cloud/services/core/src/ai-code-chat.ts | 4

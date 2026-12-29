@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import type { Context } from "hono";
 import {
+  AppOlderThanCoreError,
   RESOURCE_ACCESS_ENTRY_TIMEOUT_MS,
   RESOURCE_ACCESS_PROBE_TIMEOUT_MS,
   RESOURCE_ACCESS_TIMEOUT_MS,
@@ -11,18 +12,32 @@ import { isCodeAccount, isOwnAccountOfPerson } from "../access/service-account-f
 import { startBounded } from "../api/fanout";
 import type { AppMeta } from "../contracts/app";
 import { AppAccessRuleSchema, type FixedAppAccessRule } from "../contracts/app-access";
+import { CAPABILITY_FRAMEWORK_ERROR_CODES } from "../contracts/capability-calls";
 import { sql } from "../runtime/clients";
 import { userFromActor } from "../server/actor";
 import { isUnlimitedApiKey } from "../server/credential-scope";
 import { type AuthContext, auth, type RequestAuthority } from "../server/middleware/auth";
 import { buildAccessPrincipalCondition } from "../server/services/access";
+import { capabilityMessages } from "../shared/capability-messages";
 import { logger } from "./logging";
 import { toPgTextArray } from "./postgres";
 
-const confirmedCodeInvocation = (authority: RequestAuthority | null): boolean => {
+/** Scopes that open an application at all; what they allow there is checked where it happens. */
+const scopesOpen = (scopes: readonly string[], appId: string): boolean =>
+  scopes.some((scope) => ["read", "write", "admin", `${appId}:read`, `${appId}:write`, `${appId}:admin`, `${appId}:*`].includes(scope));
+
+/** The sign-in from which an order came must open the application too, also for Code. */
+const signInLimitOpens = ({ actor }: RequestAuthority, appId: string): boolean => {
+  const limit = actor.delegation?.signInLimit;
+  return !limit || (!limit.scopes.includes("ai:inference") && scopesOpen(limit.scopes, appId));
+};
+
+const confirmedCodeInvocation = (authority: RequestAuthority | null, appId: string): boolean => {
   const actor = authority?.actor;
   return (
-    authority?.credentialKind === "invocation" &&
+    !!authority &&
+    signInLimitOpens(authority, appId) &&
+    authority.credentialKind === "invocation" &&
     actor?.kind === "service_account" &&
     isCodeAccount(actor.serviceAccount) &&
     actor.serviceAccount.status === "active" &&
@@ -54,14 +69,12 @@ export const credentialAllows = (authority: RequestAuthority, appId: string): bo
     if (actor.credentialExpiresAt && !(new Date(actor.credentialExpiresAt).getTime() > Date.now())) return false;
   }
   const credentialKind = authority.credentialKind === "invocation" ? actor.delegation?.credentialKind : authority.credentialKind;
-  if (authority.scopes.includes("ai:inference")) return false;
+  if (authority.scopes.includes("ai:inference") || !signInLimitOpens(authority, appId)) return false;
   // Keys with scopes retain their caps; app-prefixed scopes are already used by applications.
   if (credentialKind === "session" || credentialKind === "mandate") return true;
   // Without scopes only the access of the account decides, also for the account of an object in another application.
   if (isUnlimitedApiKey(authority)) return true;
-  return authority.scopes.some((scope) =>
-    ["read", "write", "admin", `${appId}:read`, `${appId}:write`, `${appId}:admin`, `${appId}:*`].includes(scope),
-  );
+  return scopesOpen(authority.scopes, appId);
 };
 
 const fixedAllows = (authority: RequestAuthority, rule: FixedAppAccessRule): boolean => {
@@ -85,7 +98,7 @@ const fixedAllows = (authority: RequestAuthority, rule: FixedAppAccessRule): boo
 /** Pure decision shared by single-app and batched reads. Missing grant state means unconfigured, not an implicit grant. */
 export const evaluateAppAccess = (authority: RequestAuthority | null, app: AccessApp, state?: GrantState): boolean => {
   if (authority?.actor.kind === "service_account" && isCodeAccount(authority.actor.serviceAccount))
-    return confirmedCodeInvocation(authority);
+    return confirmedCodeInvocation(authority, app.id);
   if (app.access === undefined) return true; // Step 1 compatibility; no inferred entry rule.
   if (!authority || !credentialAllows(authority, app.id)) return false;
   const parsed = AppAccessRuleSchema.safeParse(app.access);
@@ -135,7 +148,8 @@ export const usableAppIds = async (
   const db = options.db ?? sql;
   // Code enters only through a verified, current version mandate. Human app-entry
   // rules do not grant it authority; the capability's live resource grant remains required.
-  if (confirmedCodeInvocation(authority)) return new Set(apps.map((app) => app.id));
+  if (authority?.actor.kind === "service_account" && isCodeAccount(authority.actor.serviceAccount))
+    return new Set(apps.filter((app) => confirmedCodeInvocation(authority, app.id)).map((app) => app.id));
   const allowed = new Set(apps.filter((app) => app.access?.kind !== "grants" && evaluateAppAccess(authority, app)).map((app) => app.id));
   if (!authority) return allowed;
   const resources = apps.filter((app) => app.access?.kind === "resources" && credentialAllows(authority, app.id));
@@ -199,9 +213,20 @@ export const usableAppIds = async (
 };
 
 export class AppAccessUnavailableError extends Error {
-  readonly code = "app_access_unavailable";
-  constructor(readonly app: AccessApp) {
-    super("Application access is temporarily unavailable. Please try again.");
+  readonly code: string = "app_access_unavailable";
+  constructor(
+    readonly app: AccessApp,
+    message = "Application access is temporarily unavailable. Please try again.",
+  ) {
+    super(message);
+  }
+}
+
+/** The application is older than Core, so it cannot say whether it may be used. Only an update helps. */
+export class AppUpdateRequiredError extends AppAccessUnavailableError {
+  override readonly code = CAPABILITY_FRAMEWORK_ERROR_CODES.appUpdateRequired;
+  constructor(app: AccessApp) {
+    super(app, capabilityMessages().appUpdateRequired({ appId: app.id }));
   }
 }
 
@@ -210,14 +235,19 @@ export const canUseApp = async (
   app: AccessApp,
   options: { db?: SQL; signal?: AbortSignal } = {},
 ): Promise<boolean> => {
-  if (confirmedCodeInvocation(authority)) return true;
+  if (confirmedCodeInvocation(authority, app.id)) return true;
   if (app.access?.kind !== "resources") return (await usableAppIds(authority, [app], options)).has(app.id);
   if (!authority || !credentialAllows(authority, app.id)) return false;
   const signal = resourceAccessSignal(authority, RESOURCE_ACCESS_ENTRY_TIMEOUT_MS, options.signal);
   try {
     return await resourceAppAccess(authority, app, { ...options, signal });
-  } catch {
+  } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
+    if (error instanceof AppOlderThanCoreError) {
+      const outdated = new AppUpdateRequiredError(app);
+      logger("app-access").warn(outdated.message, { appId: app.id });
+      throw outdated;
+    }
     reportResourceFailure(app.id);
     throw new AppAccessUnavailableError(app);
   }

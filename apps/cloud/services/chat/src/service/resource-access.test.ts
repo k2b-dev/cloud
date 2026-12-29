@@ -265,6 +265,29 @@ test("credential scopes partition HTTP and live decisions without storing creden
   expect(await cachedResource(contextPrincipal(write), ref)).toMatchObject({ permission: "write" });
 });
 
+test("what an order with a limit may read does not answer for the person without it, and the other way round", async () => {
+  const underMandate = (scopes?: string[]): ChatContext => ({
+    ...context(),
+    actor: {
+      kind: "user",
+      user,
+      delegation: {
+        kind: "invocation",
+        callingAppId: "core",
+        credentialKind: "mandate",
+        invocationId: "limited",
+        ...(scopes ? { signInLimit: { kind: "api_key" as const, scopes } } : {}),
+      },
+    },
+  });
+  expect(contextPrincipal(underMandate())).toBe(contextPrincipal(context()));
+  const principals = [undefined, [], ["read"], ["read", "write"]].map((scopes) => contextPrincipal(underMandate(scopes)));
+  expect(new Set(principals).size).toBe(4);
+  expect(contextPrincipal(underMandate(["write", "read"]))).toBe(principals[3]!);
+  await readResource(context(), ref, { invoke: async () => envelope() });
+  expect(await cachedResource(contextPrincipal(underMandate(["read"])), ref)).toBeNull();
+});
+
 test("distinguishes explicit denials from unavailable or malformed readers", async () => {
   let unavailable = 0;
   const mark = () => {

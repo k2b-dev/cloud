@@ -294,7 +294,10 @@ suite("nested invocation authority on shared infrastructure", () => {
       principal_type: "service_account" as const,
       access_subject_type: "service_account" as const,
       access_subject_id: accountId,
+      // No account with rights of its own stands beside a session.
+      credential_kind: "oauth" as const,
     };
+    expect(await resolveInvocationAuthority({ ...claims, credential_kind: "session" }, sql)).toBeNull();
     expect((await resolveInvocationAuthority(claims, sql))?.accessSubject.type).toBe("service_account");
     try {
       await sql`UPDATE auth.service_accounts SET kind = 'user_delegated', delegated_user_id = ${userId} WHERE id = ${accountId}`;

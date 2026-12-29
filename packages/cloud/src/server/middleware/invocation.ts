@@ -6,6 +6,7 @@ import type { AppMeta } from "../../contracts/app";
 import { AppAccessUnavailableError, canUseApp } from "../../services/app-access";
 import { recordAppAccessDenied } from "../../services/app-access-metrics";
 import { type ResolvedInvocationAuthority, resolveInvocationAuthority } from "../../services/identity/invocation-actor";
+import { INVOCATION_FORMS, INVOCATION_FORMS_HEADER } from "../../services/identity/invocation-forms";
 import { type CloudInvocationClaims, isInvocationJwtCandidate, verifyInvocationToken } from "../../services/identity/invocation-token";
 import { appAccessDeniedBody } from "./app-access";
 import { type AuthContext, noteRequestAccount, requireOAuthMutationScope } from "./auth";
@@ -31,6 +32,9 @@ const bearerToken = (c: Context): string | null => {
 const reject = (c: Context<AuthContext>): Response =>
   c.json({ code: "UNAUTHORIZED", message: "A valid Cloud invocation is required" }, 401);
 
+/** Every answer says that this application knows the current forms of a call, so its own 401 never looks like an old one. */
+const markForms = (c: Context<AuthContext>): void => c.header(INVOCATION_FORMS_HEADER, INVOCATION_FORMS);
+
 const installAuthority = (c: Context<AuthContext>, claims: CloudInvocationClaims, authority: ResolvedInvocationAuthority): void => {
   c.set("actor", authority.actor);
   c.set("accessSubject", authority.accessSubject);
@@ -39,6 +43,7 @@ const installAuthority = (c: Context<AuthContext>, claims: CloudInvocationClaims
   if (authority.actor.kind === "user") c.set("user", authority.actor.user);
   else if (authority.actor.delegatedUser) c.set("user", authority.actor.delegatedUser);
   if (claims.credential_kind === "oauth") c.set("oauthScopes", authority.scopes);
+  else if (claims.sign_in_limit?.kind === "oauth") c.set("oauthScopes", claims.sign_in_limit.scopes);
   noteRequestAccount(authority);
 };
 
@@ -47,6 +52,7 @@ export const requireInvocation = (
   dependencies: InvocationMiddlewareDependencies = {},
 ): MiddlewareHandler<AuthContext> =>
   createMiddleware<AuthContext>(async (c, next) => {
+    markForms(c);
     const token = bearerToken(c);
     const expectation = expected(c);
     if (!token || !expectation || !isInvocationJwtCandidate(token)) return reject(c);
@@ -74,5 +80,9 @@ export const requireInvocation = (
       return c.json({ code: "SCHEMA_MISMATCH", message: "The invocation schema no longer matches the target" }, 409);
     }
     installAuthority(c, claims, authority);
-    return requireOAuthMutationScope(c, next);
+    return requireOAuthMutationScope(c, async () => {
+      await next();
+      // A handler that returns its own `Response` drops the headers set before it.
+      markForms(c);
+    });
   });
