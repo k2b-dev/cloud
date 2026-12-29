@@ -93,9 +93,13 @@ export const previewReadingPosition = (preview: HTMLElement): ReadingPlace => {
 export const editorReadingPosition = (view: EditorView, scroller: HTMLElement): ReadingPlace => {
   if (scroller.scrollTop < 1) return "top";
   const portTop = scroller.getBoundingClientRect().top;
-  const row = [...view.contentDOM.children].find((row) => row.getBoundingClientRect().bottom > portTop);
-  if (!row) return "top";
-  return { line: view.state.doc.lineAt(view.posAtDOM(row)).number, into: portTop - row.getBoundingClientRect().top };
+  const lineOf = (row: Element) => view.state.doc.lineAt(view.posAtDOM(row)).number;
+  let first = [...view.contentDOM.children].find((row) => row.getBoundingClientRect().bottom > portTop);
+  if (!first) return "top";
+  const line = lineOf(first);
+  // The contents under the title belong to its line, as in the early view.
+  for (let above = first.previousElementSibling; above && lineOf(above) === line; above = above.previousElementSibling) first = above;
+  return { line, into: portTop - first.getBoundingClientRect().top };
 };
 
 /** Parsing the screen takes a few milliseconds; a slow phone gets more time before it shows the text unformatted. */
