@@ -1,14 +1,12 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { type Accessor, createComputed, createEffect, createSignal, on, onCleanup, onMount, Show, useContext } from "solid-js";
+import { useLocale } from "../intl/locale";
 import { announce } from "./announce";
-import { usePopover } from "./behavior/overlays";
+import { BarsCount, BarsFailed, barsChars, barsNumber, barsRoom } from "./bars-count";
 import { Button } from "./button";
-import { Text } from "./content";
 import type { Draft } from "./draft";
-import { Dot } from "./marks";
 import { confirm } from "./overlays";
 import { PaneFloatContext } from "./pane-float";
-import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { useUnsavedMessages } from "./unsaved-messages";
 
@@ -20,6 +18,12 @@ export type UnsavedChanges = {
   count: Accessor<number>;
   discard: () => void;
   save: () => Promise<unknown>;
+  /**
+   * The reason of a save that the caller made itself, such as one that runs after each change, and that failed: the bar
+   * shows it as it shows the reason of its own save. Set it at every failed try and clear it once the changes are
+   * stored or discarded; say it here alone, with no toast beside it.
+   */
+  failure?: Accessor<string | undefined>;
 };
 
 export type UnsavedBarProps<T extends object> = {
@@ -52,17 +56,16 @@ export type UnsavedBarProps<T extends object> = {
 const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
 
 /**
- * The floating bar of a settings form with unsaved changes (look rule 12): "1 Änderung nicht gespeichert · Verwerfen ·
- * Speichern", light with a warning dot, at
- * the bottom of its pane, in the middle; on the phone across the pane, above the safe area. It is there while the
+ * The floating bar of a settings form with unsaved changes: the number in a blue circle, "changes open · Discard ·
+ * Save", a small white pill at the bottom of its pane, in the middle; on the phone above the safe area. It is there while the
  * draft differs from what is stored and renders nothing otherwise (also on the server). While it shows, the pane keeps
  * a room of its own at its bottom and its column ends above it, so the bar covers no field, scrolled or not, and
  * nothing moves when it comes. Put it last in the `Pane` of the form.
  *
- * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar with the reason in the room of
- *   the count (cut there, whole in the alert, and a press or tap on it shows it whole): Speichern turns Erneut versuchen
- *   around the pointer that pressed it, and Verwerfen never comes under it. The reason stays while a retry runs, so a
- *   retry moves neither button.
+ * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar, with a red sign in the
+ *   number's place and the reason on a line above the buttons; the bar keeps its width, so Speichern turns Erneut
+ *   versuchen around the pointer that pressed it and Verwerfen never comes under it. The reason stays while a retry
+ *   runs, so a retry moves neither button.
  * - Verwerfen and Escape go back to the stored values; Escape asks first when more than one change would go.
  * - Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a document load with the browser's
  *   own question.
@@ -72,7 +75,9 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   const props = safeProps(incoming);
   const t = useUnsavedMessages();
   const [saving, setSaving] = createSignal(false);
-  const [failure, setFailure] = createSignal<string>();
+  // the reason of the bar's own save; the caller's, where it reports one, is the one shown
+  const [own, setFailure] = createSignal<string>();
+  const failure = () => props.changes?.failure?.() || own();
   const failed = () => {
     const reason = failure();
     return reason ? t().failed({ reason }) : undefined;
@@ -80,10 +85,10 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   const count = () => (props.changes ? props.changes.count() : (props.draft?.changes() ?? 0));
   const dirty = () => (props.changes ? props.changes.count() > 0 : props.draft?.dirty() === true);
   const shown = () => dirty() || saving();
-  // the whole reason behind its cut words, also where no pointer can rest on them: a panel above them, on the phone a
-  // sheet
-  const phone = usePhone();
-  const reason = usePopover(() => ({ presentation: phone() ? "sheet" : "popover" }));
+  const locale = useLocale();
+  // the width the bar had when its save failed: it keeps it, so the reason takes more lines, never more width, and
+  // "Discard" does not come under the pointer that pressed "Save" (#6199)
+  const [width, setWidth] = createSignal<number>();
   let bar: HTMLElement | undefined;
   /** Where the focus was before it reached the bar, to take it back there when the bar leaves. */
   let before: HTMLElement | undefined;
@@ -100,6 +105,25 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
       else props.draft?.discard();
       setFailure(undefined);
     });
+  // the width is kept for a reason the caller reports too, read before the bar is drawn with it
+  createComputed(
+    on(
+      () => Boolean(failure()),
+      (now, was) => {
+        if (now && !was && bar?.isConnected) setWidth(bar.getBoundingClientRect().width);
+        else if (now && !was) setWidth(undefined);
+      },
+    ),
+  );
+  // and what the bar said itself goes when the caller takes its reason back
+  createEffect(
+    on(
+      () => props.changes?.failure?.(),
+      (now, was) => {
+        if (!now && was) setFailure(undefined);
+      },
+    ),
+  );
   // The failure stays while a retry runs, so "Erneut versuchen" keeps its words and both buttons their place (#6199).
   // A retry that fails again says so again: the alert comes anew.
   const fail = (error: unknown) => {
@@ -111,11 +135,16 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     const changes = props.changes;
     if (changes) {
       setSaving(true);
+      const reported = changes.failure?.();
       try {
         await changes.save();
+        setFailure(undefined);
         leaving(() => setSaving(false));
       } catch (error) {
         fail(error);
+        // the caller's reason stands unchanged, so its alert says nothing new: the press is answered here
+        const reason = changes.failure?.();
+        if (reason && reason === reported) announce(t().failed({ reason }));
       } finally {
         setSaving(false);
       }
@@ -127,6 +156,8 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     setSaving(true);
     try {
       const stored = await props.onSave?.(sent);
+      // the reason belongs to the save before; what is still open was typed while this one ran
+      setFailure(undefined);
       // the person stepped back from the step before the save: nothing was stored
       if (stored === false) return;
       leaving(() => {
@@ -147,9 +178,9 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     if (shown() && float) onCleanup(float.holdUnsaved());
   });
 
-  // what was said goes with the changes that caused it
+  // what was said goes with the bar: also when the change was typed back while the save that then failed ran
   createEffect(() => {
-    if (!dirty()) setFailure(undefined);
+    if (!shown()) setFailure(undefined);
   });
   // the bar comes without taking the focus: a screen reader hears it once
   createEffect(
@@ -157,6 +188,11 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
       if (now && !was) announce(t().unsaved({ count: count() }));
     }),
   );
+
+  // the room around the bar follows its real height, while it is there
+  createEffect(() => {
+    if (shown() && bar) onCleanup(barsRoom(bar));
+  });
 
   onMount(() => {
     const remember = (event: FocusEvent) => {
@@ -183,41 +219,62 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     });
   });
 
+  // the number as the bar shows it; without one (an app that only says "changed") the words stand alone
+  const number = () => (count() > 0 ? barsNumber(count(), locale()) : "");
+  /** More than the circle shows: a screen reader reads the exact number. */
+  const exact = () => (count() > 9999 ? new Intl.NumberFormat(locale()).format(count()) : "");
+
   return (
     <Show when={shown()}>
-      <section ref={bar} class="k2-unsaved" data-k2-part="UnsavedBar" aria-label={t().region} data-failed={failure() ? "" : undefined}>
-        {/* a warning dot, red once a save failed */}
-        <Dot status={failure() ? "bad" : "warn"} />
-        {/* The count holds the bar's width also under a failure: the reason takes its room and is cut there, so
-            Verwerfen never comes under the pointer that pressed Speichern (#6199, v2.css). Its cut words open the whole
-            reason, by a press or a tap, as plain words without a frame in the place they stand. */}
-        <span class="k2-unsaved-text">
-          <b>{t().changes({ count: count() })}</b>
-          {/* where it does not fit beside the count, the bar shows the count alone (v2.css) */}
-          <span class="k2-unsaved-more"> {t().notSaved}</span>
-          <Show when={failed()}>
-            {(text) => (
-              // the alert holds the button (an alert inside it would leave the button without its name), the panel
-              // stands beside it, so opening it says nothing twice
-              <>
-                <span class="k2-unsaved-why" role="alert">
-                  <reason.Trigger class="k2-unsaved-reason">{text()}</reason.Trigger>
+      <section
+        ref={bar}
+        class="k2-unsaved"
+        data-k2-part="UnsavedBar"
+        aria-label={t().region}
+        data-failed={failure() ? "" : undefined}
+        style={{
+          ...barsChars(number()),
+          // a bar that comes failed has no width to keep: it takes one that leaves the reason room
+          ...(failure() ? (width() ? { width: `${width()}px` } : { "min-width": "min(400px, calc(100% - 24px))" }) : {}),
+        }}
+      >
+        <Show
+          when={failed()}
+          fallback={
+            <>
+              <Show when={number()}>
+                <BarsCount value={number()} hidden={exact() !== ""} />
+                <Show when={exact()}>
+                  <span class="k2-hidden-text">{exact()}</span>
+                </Show>
+              </Show>{" "}
+              <span class="k2-unsaved-text">
+                <span>{t().open({ count: count() })}</span>
+                {/* the room of the longer words, so no button moves from one change to two (v2.css) */}
+                <span data-room aria-hidden="true">
+                  {t().open({ count: 2 })}
                 </span>
-                <reason.Popup class="k2-pop" data-k2-part="Popover" side="top" sideOffset={8} collisionPadding={8}>
-                  <div class="k2-pop-body">
-                    <Text>{text()}</Text>
-                  </div>
-                </reason.Popup>
-              </>
-            )}
-          </Show>
+              </span>
+            </>
+          }
+        >
+          {(reason) => (
+            <>
+              <BarsFailed />
+              <span class="k2-unsaved-why" role="alert">
+                {reason()}
+              </span>
+            </>
+          )}
+        </Show>
+        <span class="k2-unsaved-acts">
+          <Button variant="ghost" disabled={saving()} onClick={discard}>
+            {t().discard}
+          </Button>
+          <Button variant="primary" icon={failure() ? "refresh" : "check"} busy={saving()} onClick={() => void save()}>
+            {failure() ? t().retry : (props.saveLabel ?? t().save)}
+          </Button>
         </span>
-        <Button variant="ghost" disabled={saving()} onClick={discard}>
-          {t().discard}
-        </Button>
-        <Button variant="primary" busy={saving()} onClick={() => void save()}>
-          {failure() ? t().retry : (props.saveLabel ?? t().save)}
-        </Button>
       </section>
     </Show>
   );

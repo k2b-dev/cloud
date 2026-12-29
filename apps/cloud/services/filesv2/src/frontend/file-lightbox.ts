@@ -1,8 +1,10 @@
 import { text } from "@k2b/stdlib";
 import { fileKindLabel, toast } from "@k2b/ui";
-import type { LightboxAction, LightboxItem } from "@k2b/ui/v2";
-import type { FileEntry } from "../contracts";
+import type { LightboxAction, LightboxFact, LightboxItem } from "@k2b/ui/v2";
+import type { BaseSummary, FileEntry } from "../contracts";
+import { baseLabel } from "./base-label";
 import { contentLease, inlinePdfHref, previewFile, previewKind, readContent } from "./file-preview";
+import { folderPath } from "./folder-path";
 import { loadPreview, previewSource, previewUrl } from "./preview-client";
 
 /** What a file in the Lightbox can do in Files; each command keeps the place it had in the preview dialog. */
@@ -23,6 +25,44 @@ export type FileLightboxMessages = {
   copied: string;
   share: string;
   failed: string;
+};
+
+/** The day of a change and the words that stand below it. */
+export type FileChange = { day: string; label: string };
+
+/**
+ * Writes when a file changed in the person's language and time zone, without `timeZone` in the browser's. One writer
+ * serves a whole folder; an unreadable date writes nothing.
+ */
+export const changeDates = (locale: string, timeZone: string | undefined, changedOn: (at: { weekday: string; time: string }) => string) => {
+  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...options, timeZone });
+  const [day, weekday, time] = [format({ dateStyle: "long" }), format({ weekday: "long" }), format({ hour: "2-digit", minute: "2-digit" })];
+  return (iso: string): FileChange => {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return { day: "", label: "" };
+    return { day: day.format(date), label: changedOn({ weekday: weekday.format(date), time: time.format(date) }) };
+  };
+};
+
+/**
+ * What Files says about a file in the details of the Lightbox: the day of its last change as the heading, who changed
+ * it, and its folder at the lower edge. The name stands only where the listing gave it, which is where this reader may
+ * see it.
+ */
+export const fileFacts = (
+  base: BaseSummary,
+  entry: FileEntry,
+  changed: (iso: string) => FileChange,
+  t: { modifiedBy: string; location: string; personal: string },
+  locale: string,
+): LightboxFact[] => {
+  const { day, label } = changed(entry.modified);
+  const folder = [baseLabel(base, t, locale), ...entry.path.split("/").slice(0, -1)];
+  return [
+    { label, value: day, place: "heading" },
+    { label: t.modifiedBy, value: entry.facts?.author?.name, icon: "ti ti-pencil" },
+    { label: t.location, value: () => folderPath(folder), icon: "ti ti-folder", place: "foot" },
+  ];
 };
 
 const TEXT_KINDS = new Set(["markdown", "json", "delimited-text", "text"]);
@@ -54,8 +94,7 @@ function fileSource(
   const content = (signal: AbortSignal) => readContent(baseId, entry.path, signal, failed, intent);
   const readAddress = async (signal: AbortSignal) => heldAddress(await (await content(signal)).blob(), signal);
   return {
-    // A video streams through range requests, so its size never bounds the preview.
-    file: kind === "video" ? { path: entry.path, mediaType: previewFile(entry).mediaType } : previewFile(entry),
+    file: previewFile(entry),
     src: table
       ? readAddress
       : kind === "pdf"

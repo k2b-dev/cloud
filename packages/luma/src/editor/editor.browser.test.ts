@@ -54,7 +54,6 @@ const middle = ({ x, y, width, height }: { x: number; y: number; width: number; 
 });
 const save = async (page: Page) => {
   const before = await page.evaluate(() => window.host.saved.length);
-  await button(page, "Export").click();
   await button(page, "Save").click();
   await page.waitForFunction((before) => window.host.saved.length > before, before);
   return page.evaluate(() => {
@@ -79,7 +78,7 @@ describe(`the photo editor (${browserName})`, () => {
     const values: Record<string, string> = {};
     const names = [...new Set(source.match(/(?<=var\()--[\w-]+/g))];
     // The strip, the row of looks, the frame of a mark and the field for text have variables of their own.
-    for (const keys of [["2"], ["3"], ["r", "Enter"], ["t", "Enter"]]) {
+    for (const keys of [["2"], ["3"], ["s", "Enter"], ["t", "Enter"]]) {
       for (const key of keys) await page.keyboard.press(key);
       await settled(page);
       const found = await page.evaluate((names) => {
@@ -346,25 +345,41 @@ describe(`the photo editor (${browserName})`, () => {
     await page.close();
   });
 
-  test("the output has the chosen format, quality and size, and a lossless format has no quality", async () => {
-    const { page, errors } = await open();
-    const original = await save(page);
-    expect(original).toMatchObject({ width: 1600, height: 1067, type: "image/jpeg" });
+  test("an export has the chosen format, quality and size, and a lossless format has no quality", async () => {
+    const { page, errors } = await open({ file: "photo", picker: "yes" });
+    let count = 0;
+    const exported = async () => {
+      await page.locator(".luma-out button").click();
+      await page.waitForFunction((count) => window.host.files.length === count, ++count);
+      return page.evaluate(() => {
+        const { name, width, height, blob } = window.host.files.at(-1)!;
+        return { name, width, height, type: blob.type, size: blob.size };
+      });
+    };
+    await button(page, "Export").click();
+    const original = await exported();
+    expect(original).toMatchObject({ name: "photo.jpg", width: 1600, height: 1067, type: "image/jpeg" });
     await slider(page, "Quality").press("Home");
     await page.getByRole("combobox", { name: "Size" }).click();
     await page.getByRole("option", { name: "Long edge" }).click();
     const edge = page.getByRole("textbox", { name: "Long edge" });
     await edge.fill("800");
     await edge.press("Enter");
-    await page.getByText("The saved picture has 800 × 534 px.").waitFor();
-    const small = await save(page);
+    await page.getByText("The file has 800 × 534 px.").waitFor();
+    const small = await exported();
     expect(small).toMatchObject({ width: 800, height: 534, type: "image/jpeg" });
     expect(small.size).toBeLessThan(original.size / 4);
     await page.getByRole("combobox", { name: "Format" }).click();
     await page.getByRole("option", { name: "PNG" }).click();
     expect(await slider(page, "Quality").count()).toBe(0);
     await page.getByText("A PNG keeps every pixel").waitFor();
-    expect(await save(page)).toMatchObject({ width: 800, height: 534, type: "image/png" });
+    expect(await exported()).toMatchObject({ name: "photo.png", width: 800, height: 534, type: "image/png" });
+    // None of it reaches the caller. It gets the whole photo in its own format.
+    await button(page, "Crop").click();
+    await button(page, "Mirror").click();
+    const stored = await save(page);
+    expect(stored).toMatchObject({ width: 1600, height: 1067, type: "image/jpeg" });
+    expect(stored.size).toBeGreaterThan(small.size * 4);
     expect(errors).toEqual([]);
     await page.close();
   });

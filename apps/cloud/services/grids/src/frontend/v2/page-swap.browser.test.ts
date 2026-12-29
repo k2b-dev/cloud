@@ -173,7 +173,7 @@ for (const [kind, day, time] of [
           await beginn(page).day.fill(day);
           await beginn(page).time.fill(time);
           await beginn(page).time.press("Tab");
-          await unsavedBar(page).getByText("1 change").waitFor();
+          await unsavedBar(page).filter({ hasText: "1 change" }).waitFor();
         };
         const question = page.getByRole("alertdialog", { name: "Leave without saving?" });
         for (const leave of [() => page.evaluate(() => history.back()), () => follow(page, first)]) {
@@ -269,7 +269,7 @@ test("Grids: a change of someone else waits while a record's date has only its d
     expect(await title.inputValue()).toBe("Bremse vorn");
 
     // once the text is gone, the page shows what is stored now
-    await unsavedBar(page).getByText("1 change").waitFor();
+    await unsavedBar(page).filter({ hasText: "1 change" }).waitFor();
     await unsavedBar(page).getByRole("button", { name: "Discard" }).click();
     await showsTitle("Bremse links");
     expect(await shown()).toEqual(["", ""]);

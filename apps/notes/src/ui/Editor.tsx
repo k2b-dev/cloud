@@ -1,7 +1,7 @@
 import { type Extension, Prec } from "@codemirror/state";
 import { tooltips } from "@codemirror/view";
 import { BubbleMenu, createEditor, Editor, type EditorAction, markdownActions, SlashMenu } from "@k2b/editor";
-import { collab } from "@k2b/editor/collab";
+import { collab, groupUndoSteps } from "@k2b/editor/collab";
 import type { MarkdownUrlOptions } from "@k2b/editor/markdown";
 import { createNotebookTablePresentation } from "@k2b/editor/markdown/shared-tables";
 import { files as browserFiles } from "@k2b/stdlib/browser";
@@ -86,7 +86,7 @@ export function NoteEditor(props: {
     ({ md, charts }) =>
       runWithOwner(owner, () => {
         // Charts in a note are drawn from its own tables and `:::chart` blocks, in the browser; nothing goes to a server.
-        const options = { maxBlocks: 20, maxSeries: 8, maxValues: 480, schema: charts.chartSchema() };
+        const options = { maxBlocks: 20, maxSeries: 8, maxValues: 480, schema: charts.chartSchema(), renderInline };
         const previews = md.createBlockPreviews({
           source: () => "note",
           readOnly: props.readOnly ?? false,
@@ -174,7 +174,9 @@ export function NoteEditor(props: {
           undo: () => undoManager.undo() !== null,
           redo: () => undoManager.redo() !== null,
           boundary: () => undoManager.stopCapturing(),
+          groupUndo: () => groupUndoSteps(undoManager),
           renderCell: tablePresentation.renderCell,
+          formulas: tablePresentation.formulas,
         }}
         extensions={collab({ text: props.text, undoManager, awareness: props.awareness })}
         onReady={(controller, controls) => {

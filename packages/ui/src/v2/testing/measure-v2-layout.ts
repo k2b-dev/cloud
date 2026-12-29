@@ -272,7 +272,9 @@ function measureInPage(options: InPage): DomResult {
   const insert = (plan: (typeof planned)[number]) => {
     const { owner, which, values, text } = plan;
     const standIn = document.createElement("k2-stand-in");
-    for (const [property, value] of values) (standIn as HTMLElement).style.setProperty(property, value);
+    // All properties in one write: with its custom properties a computed style has over a thousand, and WebKit takes
+    // longer for each one the inline style already holds, about 200 ms for one stand-in set property by property (#6799).
+    (standIn as HTMLElement).style.cssText = values.map(([property, value]) => `${property}:${value}`).join(";");
     standIn.textContent = text;
     standIn.setAttribute("data-k2-stand-in", `${name(owner)}::${which}`);
     owner.setAttribute(`data-k2-hide-${which}`, "");
@@ -586,7 +588,7 @@ function measureInPage(options: InPage): DomResult {
       .map((column) => column.getBoundingClientRect());
     // A non-overlay scrollbar occupies part of the column. Use the actual track
     // on either side, never a fixed allowance that would hide a short divider.
-    for (const scroll of root.querySelectorAll<HTMLElement>(".k2-scroll")) {
+    for (const scroll of root.querySelectorAll<HTMLElement>(".k2-scroll, .k2-fswap-version[data-scroll]")) {
       if (scroll.offsetWidth === scroll.clientWidth || !visible(scroll)) continue;
       const style = getComputedStyle(scroll);
       const left = parseFloat(style.borderLeftWidth);
@@ -662,7 +664,8 @@ function measureInPage(options: InPage): DomResult {
     };
     const control = (element: Element) =>
       !!element.closest(
-        "button, a, input, textarea, select, [role=button], [role=tab], [role=option], [role=menuitem], [role=separator], [contenteditable=true], [data-k2-grip]",
+        // a card of a Choice is a <label> around its radio button, with the ground of its picture in it
+        "button, a, input, textarea, select, label.k2-tile-button, [role=button], [role=tab], [role=option], [role=menuitem], [role=separator], [contenteditable=true], [data-k2-grip]",
       );
     let bands = 0;
     for (const element of elements) {
@@ -1199,7 +1202,9 @@ function measureInPage(options: InPage): DomResult {
       const weight = Number(style.fontWeight);
       // Settings give the resource, its subtitle, the page and its groups distinct type.
       // Match only the four owning elements, including their line heights.
+      // The number of a `Pending` tile is a step heavier than its label, as the approved tile draws it.
       if (
+        (weight === 650 && size === (parent.closest(".k2-ws[data-k2-touch]") ? 16 : 13) && parent.matches(".k2-pending-label > b")) ||
         (weight === 600 && size === 19 && lineHeight === 25 && parent.matches(".k2-settings-panel > .k2-settings-title")) ||
         (weight === 500 &&
           size === 12 &&

@@ -1,7 +1,7 @@
 import type { Calendar } from "./calendar";
 import { DAY_MINUTES, type Day, startOfWeek } from "./days";
 import { type Entry, partOnDay, spanDays } from "./entries";
-import { contentOf, spotStyle } from "./hours-plan";
+import { contentOf, isAbove, spotStyle } from "./hours-plan";
 import type { Times } from "./target";
 import { eventTone, toneOf, toneStyle } from "./tones";
 
@@ -67,14 +67,16 @@ export const createMarks = (calendar: Calendar) => {
     shown = [];
     last = "";
   };
-  /** The row of days that a day belongs to, and how many it has. */
+  /** The rows of days that are in the picture, or may be while it is on its way, and how many days each has. */
   const rows = (first: Day, until: Day): [start: Day, days: number][] => {
     const { from, to } = calendar.visible();
-    if (calendar.view() === "hours") return [[from, to - from]];
     const found: [Day, number][] = [];
-    // One more on both sides, because the band can be on its way.
-    const begin = startOfWeek(Math.max(first, from - 7), calendar.weekStart());
-    for (let week = begin; week <= Math.min(until, to + 7); week += 7) found.push([week, 7]);
+    const hours = calendar.view() === "hours";
+    const days = hours ? to - from : 7;
+    // The band has one more on both sides, and a glide of the hours begins up to two pages away.
+    const beside = hours ? 2 * days : 7;
+    const begin = hours ? from - beside : startOfWeek(Math.max(first, from - beside), calendar.weekStart());
+    for (let row = begin; row <= Math.min(until, to + beside); row += days) if (row + days > first) found.push([row, days]);
     return found;
   };
   return {
@@ -130,11 +132,13 @@ export const createMarks = (calendar: Calendar) => {
           });
         }
       } else {
-        const hour = (handle?.rectOf({ day: calendar.from(), from: 0, to: DAY_MINUTES })?.height ?? 0) / 24;
-        for (let day = Math.max(first, calendar.from()); day <= Math.min(until, calendar.visible().to - 1); day++) {
+        const shown = rows(first, until).flatMap(([start, days]) => Array.from({ length: days }, (_, column) => start + column));
+        for (const day of shown.filter((one) => one >= first && one <= until)) {
           const { from, to } = partOnDay(times, day);
-          const layer = handle?.layerOf?.({ day, from, to });
-          if (!layer) continue;
+          const rect = handle?.rectOf({ day, from: 0, to: DAY_MINUTES });
+          const layer = rect && handle?.layerOf?.({ day, from, to });
+          if (!rect || !layer) continue;
+          const hour = rect.height / 24;
           const [before, after] = [times.from < day * DAY_MINUTES, times.to > (day + 1) * DAY_MINUTES];
           made.push({
             layer,
@@ -150,7 +154,8 @@ export const createMarks = (calendar: Calendar) => {
               }
               if (before) mark.dataset.before = "";
               if (after) mark.dataset.after = "";
-              for (const [name, value] of Object.entries(spotStyle({ from, to, column: 0, span: 1, columns: 1 }, task))) {
+              const spot = { from, to, column: 0, span: 1, columns: 1, above: task && isAbove(from, hour) };
+              for (const [name, value] of Object.entries(spotStyle(spot, task))) {
                 mark.style.setProperty(name, value);
               }
               return [mark];

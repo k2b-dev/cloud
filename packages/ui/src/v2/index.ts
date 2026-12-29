@@ -223,7 +223,14 @@ export {
   type WorkspaceProps,
 } from "./layout";
 // the large view of files: a shell whose frame loads when one opens (#6121)
-export { Lightbox, type LightboxAction, type LightboxItem, type LightboxProps, type LightboxRenderers } from "./lightbox";
+export {
+  Lightbox,
+  type LightboxAction,
+  type LightboxFact,
+  type LightboxItem,
+  type LightboxProps,
+  type LightboxRenderers,
+} from "./lightbox";
 // groups inside one list ("Heute · 20"): a module of its own, so a list without groups loads none of it
 export { ListGroup, type ListGroupProps } from "./list-group";
 // rows on their way, and the parts of an own drawing on its way: a module of its own, so an island without them loads none
@@ -301,6 +308,7 @@ export { PeriodPanel, type PeriodPanelProps, PeriodPicker, type PeriodPickerProp
 // whether the window is the v2 phone (below 1024 px), for the few deeds that differ there; layout belongs to v2.css
 export { phoneQuery, usePhone } from "./phone";
 export { Picker, type PickerProps } from "./picker";
+export { Picture } from "./picture";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // Work that runs on while the person goes on (an upload): a floating card with its progress and the pieces worth a look.
 export { ProgressTray, type ProgressTrayProps, type ProgressTrayRow } from "./progress-tray";
@@ -338,23 +346,6 @@ export type { TableEditor, TableSaveResult } from "./table-draft";
 export { createTableLayout, type LayoutColumn, readTableLayout, type TableLayout, type TableLayoutValue } from "./table-layout";
 export { tableOrder } from "./table-order";
 export { TileButton, type TileButtonProps } from "./tile-button";
-// The calendar whose time stretches: a module of its own, so a page without one loads none of it.
-export { TimeCalendar } from "./time-calendar/TimeCalendar";
-export type {
-  TimeCalendarAnswer,
-  TimeCalendarCommand,
-  TimeCalendarController,
-  TimeCalendarDraft,
-  TimeCalendarEvent,
-  TimeCalendarIncoming,
-  TimeCalendarLoad,
-  TimeCalendarPlace,
-  TimeCalendarPlaceChange,
-  TimeCalendarProps,
-  TimeCalendarRange,
-  TimeCalendarStep,
-  TimeCalendarTimes,
-} from "./time-calendar/types";
 export { tipText } from "./tips";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";

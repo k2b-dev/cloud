@@ -20,6 +20,7 @@ const catalogs = {
   Install: (await import("../feedback/install-messages")).checkInstallMessages,
   Qr: (await import("../inputs/qr-messages")).checkQrMessages,
   Button: (await import("../v2/button-messages")).checkButtonMessages,
+  Pending: (await import("../v2/pending-messages")).checkPendingMessages,
   Emoji: (await import("../inputs/emoji/emoji-messages")).checkEmojiMessages,
   Signature: (await import("../inputs/signature-messages")).checkSignatureMessages,
   FileBrowser: (await import("../content/file-browser-messages")).checkFileBrowserMessages,
@@ -102,11 +103,10 @@ const catalogs = {
   V2Reveal: (await import("../v2/reveal-messages")).checkRevealMessages,
   V2TimeCalendar: (await import("../v2/time-calendar/messages")).checkTimeCalendarMessages,
   TimeCalendarEntry: (await import("../v2/time-calendar/entry-messages")).checkEntryMessages,
-  TimeCalendarEdit: (await import("../v2/time-calendar/edit-messages")).checkEditMessages,
-  TimeCalendarCommands: (await import("../v2/time-calendar/command-messages")).checkCommandMessages,
-  TimeCalendarHours: (await import("../v2/time-calendar/hours-messages")).checkHoursMessages,
   TimeCalendarList: (await import("../v2/time-calendar/views/list-messages")).checkListMessages,
   TimeCalendarYear: (await import("../v2/time-calendar/views/year-messages")).checkYearMessages,
+  TimeCalendarEdit: (await import("../v2/time-calendar/edit-messages")).checkEditMessages,
+  TimeCalendarHours: (await import("../v2/time-calendar/hours-messages")).checkHoursMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {

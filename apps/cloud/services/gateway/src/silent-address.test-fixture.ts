@@ -1,5 +1,31 @@
-import { dlopen, ptr } from "bun:ffi";
 import { connect } from "node:net";
+import { bind } from "../../../../../scripts/fixtures/held-address";
+
+/**
+ * Opens two things under one port number, one on each of two addresses. The
+ * first takes any free number, and nothing promises that it is free on the
+ * other address too, so this tries other numbers. A rejected first stays open
+ * until the end, so the same number does not come back.
+ */
+export const onOnePort = async <First extends { port?: number; stop: () => unknown }, Second>(
+  first: () => First | Promise<First>,
+  second: (port: number) => Second | Promise<Second>,
+): Promise<[First, Second]> => {
+  const rejected: First[] = [];
+  try {
+    for (;;) {
+      const one = await first();
+      try {
+        return [one, await second(one.port!)];
+      } catch (error) {
+        rejected.push(one);
+        if (rejected.length === 10) throw error;
+      }
+    }
+  } finally {
+    await Promise.all(rejected.map((one) => one.stop()));
+  }
+};
 
 /**
  * An address that accepts no connection and refuses none, like the address of a
@@ -13,21 +39,8 @@ import { connect } from "node:net";
  * an app that has one request and is too busy to take another.
  */
 export const openSilentAddress = async (hostname: string, port: number, { room = false } = {}) => {
-  const libc = dlopen("libc.so.6", {
-    socket: { args: ["i32", "i32", "i32"], returns: "i32" },
-    bind: { args: ["i32", "ptr", "u32"], returns: "i32" },
-    listen: { args: ["i32", "i32"], returns: "i32" },
-    close: { args: ["i32"], returns: "i32" },
-  });
-  const [AF_INET, SOCK_STREAM, SOCK_CLOEXEC] = [2, 1, 0o2000000];
-  const fd = libc.symbols.socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-  const address = new Uint8Array(16);
-  new DataView(address.buffer).setUint16(0, AF_INET, true);
-  new DataView(address.buffer).setUint16(2, port);
-  address.set(hostname.split(".").map(Number), 4);
-  if (fd < 0 || libc.symbols.bind(fd, ptr(address), address.length) !== 0 || libc.symbols.listen(fd, 0) !== 0)
-    throw new Error(`Cannot listen on ${hostname}:${port}`);
-  const silent = { close: () => void libc.symbols.close(fd) };
+  const silent = bind(hostname, port);
+  silent.listen(0);
   if (room) return silent;
   // Fill the queue, then close this end: the connection keeps its place in the queue.
   await new Promise<void>((resolve, reject) => {

@@ -5,7 +5,7 @@ section: Frontend
 order: 885
 description: Place an editor, a toolbar, a bubble menu, and a slash menu on one shared editor state with @k2b/editor.
 tags: [editor, markdown, toolbar, slash-menu]
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 # Write with the editor package
@@ -359,8 +359,14 @@ fields.
 
 The transport stays in the application: the WebSocket or another provider,
 reconnecting, and confirming updates. The parts are also exported alone:
-`isolateYjsHistory(undoManager)` for a host that binds Yjs itself, and
-`remoteCursors(text, awareness)`.
+`isolateYjsHistory(undoManager)` for a host that binds Yjs itself,
+`remoteCursors(text, awareness)`, and `steadyPress`.
+
+`steadyPress` keeps a click a click when the text moves below the pressed mouse
+button, such as when somebody adds a line above. Without it, one more pixel
+would select everything in between, and the next letter would replace it.
+`createEditor()` and `collab()` include it. Add it yourself to a `TextEditor`
+from `@k2b/ui` that uses neither.
 
 ## Locale
 
@@ -418,7 +424,8 @@ and draws selection handles. Other selections keep their editor highlights.
 | `listCommandsExtension` | The same `excludedRanges`, plus `isRemoteTransaction(transaction)` to prevent automatic number repairs on collaboration updates. Supply the same range callback to lists and commands. |
 | `imageExtension`, `linksExtension` | `resolveUrl(kind, ref)` resolves application schemes. `openImage(image, url, label)` and `openLink(url, ref, label)` keep previews and navigation in the host. Without callbacks, links use document navigation and images open their URL in a new tab. Unresolved custom schemes stay source. For an image, `resolveUrl` may return a `blob:` URL, such as one for an image stored in the browser; a `blob:` URL written into the text itself stays source. |
 | `imageExtension` | `foreignImagesAsLinks: true` renders images from other origins as links without fetching them. The default renders images as before. |
-| `mermaidExtension` | Required `configuration({ dark })` returns a Mermaid configuration. Optional `title(markdown)` names fullscreen views and exports; `locale` sets the detached preview's locale. Rendering is serialized, and cached SVGs are separated by configuration callback and theme. |
+| `imageExtension` | `loadedImage(url)` returns an `<img>` element that the host has already loaded from this resolved URL, or found missing. The editor shows that element, so the image stands in its first frame. Return each element once. |
+| `mermaidExtension` | Required `configuration({ dark })` returns a Mermaid configuration. Optional `title(markdown)` names fullscreen views and exports; `locale` sets the detached preview's locale. Rendering is serialized, and cached results are separated by configuration callback and theme. |
 | `infoBlocksExtension` | Pass the current locale for untitled notice labels. An optional second argument `(body, source, from) => void` can decorate the rendered body. The trimmed Markdown in `source` starts at offset `from` in the document. |
 | `namedBlocksExtension` | No options. The anchor line `@name` above a table, list, or other named block reads as a quiet label `name` until the caret enters that line. Data block anchors stay with `dataBlocksExtension` when the host adds it; without it they get the same label. |
 
@@ -440,6 +447,34 @@ The preview helpers `inline-syntax`, `math-syntax`, `fade-scroll-margins`,
 `mermaid-render`, `mermaid-viewport`, and `urls` also have direct imports
 under `@k2b/editor/markdown/` to keep read-only previews and print independent
 of the full extension set.
+
+### Draw the first view on the server
+
+`renderStaticRows(state, end)` from `@k2b/editor/markdown` draws a CodeMirror
+state as HTML without a browser. It uses the same decorations as the editor, so
+the text does not move when the editor takes its place. Each row carries its
+source line in `data-line`. The result ends before the first widget that only a
+browser can draw.
+
+Build the state with the same extensions as the editor. View plugins draw
+nothing on a server, so add `staticHighlighting(classes)`, `staticLigatures()`
+and `staticTables(options)` in their place. A widget of the application extends
+`HtmlWidget`: its `html()` returns one element as a string, and `connect()` adds
+the handlers in the browser. Pass every value from the text through
+`escapeHtml()`.
+
+Bound the text before you draw it. The first screens are enough, however long
+the document is.
+
+### Draw diagrams ahead of an editor
+
+An editor that replaces another one should show its diagrams from its first
+frame. Call `drawDiagramsAhead(text, options)` from `@k2b/editor/markdown` with
+the same `configuration` as `mermaidExtension()`, and mount the editor when the
+promise settles. For a long text, pass the lines that show first as a third
+argument, `{ from, to }`, counted from 1. For a diagram that cannot be drawn, the
+editor shows the error from its first frame. Load the colors of code in the same way with
+`loadCodeLanguages(text)`.
 
 ## Keep a note in context
 
@@ -488,6 +523,43 @@ A cell that holds a number the evaluator cannot read for certain gives a
 text, column name and body row. `formulaErrorText(source, error)` is the text
 for the failed cell; put the full message into its title.
 
+A formula names columns by title and cells by address, such as `B4`, `D2:D5`,
+`E` and `E:E`. A title wins over an address. The first row below the header is
+row 2. A formula has limits for its length, its depth, the size of a range and
+the amount of reading in one table. Beyond a limit the result is an error.
+
+The operator `&` and the function `JOIN` write what the page shows for a value.
+Pass two fields in the context, so that the text matches your page: `locale`
+is the language of calculated numbers, and `showCell(typed, isTitle)` returns
+the text a person reads in a typed cell or title, such as `Oak` for `**Oak**`.
+`textOfHtml(html)` returns that text from the HTML you draw. Pass one
+`showCell` function per table, because the results are kept for it. Without the
+two fields, numbers have a decimal point and a typed cell counts as typed. Show
+a result with `formatValue(value, locale)`. `evaluatePrettyTable`,
+`renderPrettyTableHtml` and the editor extensions do all of this themselves;
+if your `renderInline` returns HTML with placeholders, also pass `textOf`,
+which returns the text of that HTML.
+
+`@k2b/editor/formula-references` keeps formulas on their cells while a table
+changes. It has no user interface and runs in the browser and on the server.
+`moveTableFormulas(table, step)` takes a parsed table from
+`@k2b/ui/text-editor/model` and one `TableStep`: an insertion, a removal, a
+move or a sorting of rows or columns. It returns the edits in the text before
+the step. `renameTableColumn(table, column, { title, start, shown })` returns
+the edits after one person has changed the title of a column: `title` is what it
+was before, `start` the table at that moment, and `shown` every title since.
+
+An editor with formulas passes the `formulas` of
+`createNotebookTablePresentation` to its table host, next to `renderCell`. The
+grid then calls them for its own actions, and formulas take over a new title
+when the person who changed it leaves the cell. Pass `groupUndo` too when the
+undo steps are in Yjs: it opens an undo step and returns the function that
+closes it, so one undo takes back the title and the formulas. For a plain
+`UndoManager` that is `groupUndoSteps(undoManager)` from `@k2b/editor/collab`.
+Without `formulas`, as in Mail, the text of the other cells stays as it is. A server that plans table actions for a
+shared document passes the same function, see
+[formulas in shared tables](/en/docs/data/shared-text-table-actions#keep-formulas-on-their-cells).
+
 `@k2b/editor/chart-schema` exports the same portable chart schemas and types
 without loading renderers. Use it for server validation and generated contracts.
 
@@ -518,4 +590,6 @@ to screen readers. Supply
 uses a host `load` callback for previews; `localChartPreviews` can implement that
 callback for charts over named tables in the same document, including formulas,
 without a server. Pass the chart schema, limits, locale, and diagnostic messages
-from the host. Cross-document queries and subscriptions remain host-owned.
+from the host. If your tables have their own `renderInline` or `textOf`, pass
+them in the chart options too: a chart then shows the text that `&` and `JOIN`
+write in the table. Cross-document queries and subscriptions remain host-owned.

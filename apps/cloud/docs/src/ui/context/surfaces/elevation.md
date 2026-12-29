@@ -38,10 +38,13 @@ fill and an edge, never as a shadow:
 - text lists and rows: the mail list, file rows, table rows, sidebar items,
   calendar events, chat bubbles.
 
-**Controls never cast a shadow.** Buttons, fields, chips, tabs, segments,
-switches, and toggles have the 1 px edge and change only colour and fill; the
-focus ring outside a field is a flat band, not depth
-([Colors and selection](/en/ui/surfaces/color#field-edge)).
+**Controls are flat, with one exception.** Buttons, fields, chips, tabs,
+switches, and toggles change only colour, fill, and edge; the focus ring
+outside a field is a flat band, not depth
+([Colors and selection](/en/ui/surfaces/color#field-edge)). The exception is
+the chosen value of a [segmented control](/en/ui/actions/segmented-control):
+it lies raised on its track with the small shadow `--k2-seg-shadow`. No other
+control reads this token.
 
 **Columns, panels, sheets, dialogs, and menus are flat inside:** a header,
 space, and at most a hairline. A `DetailPanel` is a docked column (layer 0),
@@ -82,6 +85,7 @@ shadow with a blur in packages and apps; rings and hairlines (blur 0, such as
 | `--k2b-shadow-frame` | unchanged | unchanged | The app card on the canvas; standalone pages (`Paper elevated`). |
 | `--k2b-shadow-side`, `--k2b-shadow-sheet` | unchanged | unchanged | Drawers, sheets, `PanelDialog`. |
 | `--k2b-shadow-float`, `--k2b-shadow-toast` | unchanged | unchanged | Menus, popovers, dialogs, hover previews, toasts, drag previews. |
+| `--k2-seg-shadow` | `0 0 0 .5px rgb(27 30 36 / .08), 0 1px 2px rgb(27 30 36 / .14)` | `0 0 0 .5px rgb(255 255 255 / .08), 0 1px 2px rgb(0 0 0 / .4)` | Only the chosen value of a segmented control. |
 
 A floating toolbar that stays open is softer than a menu that opens for a
 moment, so pills never share `--k2b-shadow-float`.
@@ -99,9 +103,14 @@ reads as one plane.
 
 ## Glass
 
-Glass (`k2b-overlay-surface`) stays the one exception, for a floating layer
-over a picture, video, or map. It uses `--k2b-overlay-lift`. A toolbar over a
-document is solid, so text that scrolls beneath it never shows through.
+Glass stays the one exception, for a floating layer over a picture, video, or
+map. Use `k2-overlay-surface` inside a v2 page (`k2-ui`), which has it without
+the v1 styles, and `k2b-overlay-surface` everywhere else. The v1 class uses
+`--k2b-overlay-lift`. A toolbar over a document is solid, so text that scrolls
+beneath it never shows through.
+
+The floating bars of the `Lightbox` are glass over every file, also over pages.
+Their own ground is dense enough to read the controls without the blur.
 
 ## Floating pills
 

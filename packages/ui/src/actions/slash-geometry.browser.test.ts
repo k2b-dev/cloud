@@ -30,8 +30,11 @@ const entries = () => names.map((name) => ({ label: name, onSelect: (context) =>
   globalThis.assigned.push({ name, path: context.path.map((item) => item.label), text: context.text });
   if (report) context.success(name + " zugewiesen");
 } }));
-// "#slow" answers each search after a while, as a server would.
-const people = location.hash === "#slow" ? () => new Promise((resolve) => setTimeout(() => resolve(entries()), 400)) : entries();
+// "#slow" keeps each search waiting until the test answers it, as a slow server would.
+globalThis.searches = [];
+const people = location.hash === "#slow"
+  ? (context) => new Promise((resolve) => globalThis.searches.push({ query: context.query, answer: () => resolve(entries()) }))
+  : entries();
 const [textarea, setTextarea] = createSignal();
 render(
   () => [
@@ -74,6 +77,8 @@ if (!build.success) throw new AggregateError(build.logs, "Could not bundle the c
 const script = await build.outputs[0]!.text();
 const logo = (color: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${color}"/></svg>`;
+
+type Searches = { searches: { query: string; answer: () => void }[] };
 
 let browser: Browser;
 beforeAll(async () => {
@@ -186,6 +191,12 @@ describe("keyboard flow: /zuw ⏎ val ⏎", () => {
     expect(await text.inputValue()).toBe("Guten Tag, ");
     await page.keyboard.type("val");
     await page.keyboard.press("Enter");
+    // The slow server answers only now, after the Enter.
+    if (new URL(page.url()).hash === "#slow") {
+      await page.waitForFunction(() => (globalThis as unknown as Searches).searches.some((search) => search.query === "val"));
+      expect(await page.evaluate(() => (globalThis as unknown as { assigned: unknown[] }).assigned)).toEqual([]);
+      await page.evaluate(() => (globalThis as unknown as Searches).searches.forEach((search) => search.answer()));
+    }
     await page.waitForFunction(() => (globalThis as unknown as { assigned: unknown[] }).assigned.length > 0);
     return {
       assigned: await page.evaluate(() => (globalThis as unknown as { assigned: unknown[] }).assigned),
@@ -255,6 +266,16 @@ describe("command outcomes", () => {
       await page.keyboard.press("Enter");
       await page.locator(".k2b-dropdown__search > input:focus").waitFor();
       await page.keyboard.type("val");
+      // A confirmation goes by itself, and typing clears one that has shown for a while: the test holds the time,
+      // while the page keeps the browser's real animation frames.
+      await page.clock.install({ time: new Date("2026-12-06T09:00:00Z") });
+      await page.clock.pauseAt(new Date("2026-12-06T09:00:01Z"));
+      await page.evaluate(() => {
+        const builtins: unknown = Reflect.get(globalThis, "__pwClock")?.builtins;
+        if (!builtins || typeof builtins !== "object") throw new Error("slash: Playwright's clock keeps no builtins");
+        window.requestAnimationFrame = Reflect.get(builtins, "requestAnimationFrame");
+        window.cancelAnimationFrame = Reflect.get(builtins, "cancelAnimationFrame");
+      });
       await page.keyboard.press("Enter");
       const line = page.locator(".k2b-command-outcome[data-state='success']");
       await line.waitFor();
@@ -270,9 +291,13 @@ describe("command outcomes", () => {
       expect(state.line.bottom).toBe(state.composer.top - 6);
       expect(state.composer.top).toBe(before);
       expect(state.focus).toBe("TEXTAREA");
+      // It stays while the person does nothing, and typing early only shortens that to 1.2 s from when it appeared.
+      await page.clock.runFor(500);
+      expect(await line.count()).toBe(1);
       await page.keyboard.type("D");
+      await page.clock.runFor(600);
       expect(await line.isVisible()).toBe(true);
-      // The exact least time is covered with a frozen clock in command-context.behavior.test.tsx.
+      await page.clock.runFor(100);
       await line.waitFor({ state: "detached" });
       expect(await text.inputValue()).toBe("Guten Tag, D");
       expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("TEXTAREA");

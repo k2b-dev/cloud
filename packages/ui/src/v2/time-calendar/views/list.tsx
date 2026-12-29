@@ -1,16 +1,19 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createBrake } from "../brake";
 import type { Calendar } from "../calendar";
-import { type Day, dayOfKey, keyOfDay, partsOfDay, weekdayOf } from "../days";
+import { clamp, type Day, dayOfKey, keyOfDay, partsOfDay, weekdayOf } from "../days";
 import type { Entry } from "../entries";
-import { EntryRows } from "../entry-rows";
-import { isStill } from "../glide";
-import { LIST_BLOCK, LIST_PATIENCE, listDays } from "../list-days";
+import { EntryRows, timeWidths } from "../entry-rows";
+import { createGlide, GLIDE, isStill } from "../glide";
+import { countedDays, LIST_BLOCK, LIST_PATIENCE, listDays } from "../list-days";
 import type { ViewEntry, ViewProps } from "../view";
 import { dayWhen } from "../words";
 import { listMessages } from "./list-messages";
 
 /** Days that are drawn at once. */
 const CHUNK = 12;
+/** Scrolled down this far, in px, it no longer stands at its first day. */
+const AWAY = 4;
 const NONE: readonly Entry[] = [];
 
 /** What is planned from today on, day by day without an end. Days without entries are left out. */
@@ -22,16 +25,24 @@ const List = (props: ViewProps) => {
   const [count, setCount] = createSignal(CHUNK);
   /** The list looks this far by itself, and further when someone asks. */
   const [patience, setPatience] = createSignal(LIST_PATIENCE);
-  const end = () => calendar.visible().to;
-  const days = createMemo(() => listDays(calendar.index(), calendar.from(), end()));
-  const shown = createMemo(() => [...days().keys()].slice(0, count()), undefined, {
-    equals: (a, b) => a.length === b.length && a.every((day, at) => day === b[at]),
-  });
+  const counted = createMemo(() => countedDays(calendar.props.omitted));
   /** The last day with an entry, where the application knows it: it says so, or its events are everything there is. */
   const lastDay = createMemo(() => {
     const told = calendar.props.lastDay;
-    if (told !== undefined) return dayOfKey(told);
-    return calendar.props.load ? undefined : calendar.index().all.reduce((last, entry) => Math.max(last, entry.first), calendar.from());
+    if (told === undefined && calendar.props.load) return undefined;
+    let last = Math.max(calendar.from(), told === undefined ? 0 : dayOfKey(told));
+    for (const entry of calendar.index().all) last = Math.max(last, entry.first);
+    for (const day of counted()) last = Math.max(last, day);
+    return last;
+  });
+  /** With `load` it reaches as far as it asked. Without it everything is there, so no gap is too long to look past. */
+  const end = () => {
+    const { to } = calendar.visible();
+    return calendar.props.load ? to : Math.max(to, lastDay()! + 1);
+  };
+  const days = createMemo(() => listDays(calendar.index(), calendar.from(), end(), counted()));
+  const shown = createMemo(() => [...days().keys()].slice(0, count()), undefined, {
+    equals: (a, b) => a.length === b.length && a.every((day, at) => day === b[at]),
   });
   const complete = () => lastDay() !== undefined && end() > lastDay()!;
   /** Nothing came for a long time, so the list asks before it looks any further. */
@@ -40,28 +51,107 @@ const List = (props: ViewProps) => {
   onMount(() => {
     /** Draws and loads on for as long as less than a screen is left below. */
     const more = () => {
+      // Without a height there would never be enough.
+      if (calendar.isHidden()) return;
       while (scroller.scrollHeight < scroller.scrollTop + 2 * scroller.clientHeight + 200) {
         if (count() < days().size) setCount(count() + CHUNK);
         else {
-          if (!complete() && !waits() && calendar.loading() === "loaded") calendar.setListEnd(end() + LIST_BLOCK);
+          if (!calendar.props.load) {
+            // Nothing to ask for: this only says how far the picture reaches now.
+            if (calendar.visible().to < end()) calendar.setListEnd(end());
+          } else if (!complete() && !waits() && calendar.loading() === "loaded") calendar.setListEnd(end() + LIST_BLOCK);
           return;
         }
       }
     };
-    createEffect(on([days, patience, calendar.loading, calendar.size, lastDay], more));
+    createEffect(on([days, patience, calendar.loading, calendar.size, lastDay, calendar.appeared], more));
+    /** On the way to the first day. A hidden list cannot scroll and drops its glide, so it goes there once it shows. */
+    let toFirst = false;
+    createEffect(
+      on(
+        calendar.appeared,
+        () => {
+          if (calendar.isHidden()) return;
+          if (toFirst) scroller.scrollTo({ top: 0, behavior: "instant" });
+          toFirst = false;
+          calendar.setListAway(scroller.scrollTop >= AWAY);
+        },
+        { defer: true },
+      ),
+    );
+    /** Where it belongs while the brake is on. */
+    let put = 0;
+    const brake = createBrake(calendar.clock, scroller, { place: () => ({ left: 0, top: put }), onLetGo: () => {} });
+    const putTo = (top: number) => {
+      put = top;
+      scroller.scrollTop = top;
+    };
+    const unwatch = calendar.moves(() => {
+      if (brake.pull()) put = scroller.scrollTop;
+    });
+    /** For the time that the brake is on, because the browser then finishes its own way before it glides anywhere else. */
+    const glide = createGlide(calendar.clock, isStill);
+    /**
+     * Another size or other events: the browser then moves the list by itself, so that the same day stays, and says so with
+     * the next frame. Nobody has rolled, but whatever scrolls after that is someone again.
+     */
+    let settles = false;
+    let cancelSettles = () => {};
+    createEffect(
+      on(
+        [calendar.size, days],
+        () => {
+          settles = true;
+          cancelSettles();
+          cancelSettles = calendar.clock.frame(() => {
+            cancelSettles = calendar.clock.frame(() => {
+              settles = false;
+            });
+          });
+        },
+        { defer: true },
+      ),
+    );
     let cancel: (() => void) | undefined;
+    let rolls = false;
     const scrolled = () => {
+      if (!settles && !calendar.isResizing()) rolls = true;
       cancel ??= calendar.clock.frame(() => {
         cancel = undefined;
-        calendar.rolled();
+        const rolled = rolls;
+        rolls = false;
+        if (calendar.isHidden()) return;
+        if (scroller.scrollTop <= 0) toFirst = false;
+        calendar.setListAway(scroller.scrollTop >= AWAY);
+        if (rolled) calendar.rolled();
         calendar.placeWindow();
         more();
       });
     };
     scroller.addEventListener("scroll", scrolled, { passive: true });
+    // Someone takes over in the middle of the glide.
+    const takeOver = () => {
+      toFirst = settles = false;
+      glide.stop();
+    };
+    const takes = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const type of takes) scroller.addEventListener(type, takeOver, { passive: true });
     const sectionOf = (day: Day) => scroller.querySelector<HTMLElement>(`[data-list-day="${keyOfDay(day)}"]`) ?? undefined;
     props.ready({
-      show: (how) => scroller.scrollTo({ top: 0, behavior: how === "glide" && !isStill() ? "smooth" : "instant" }),
+      show(how) {
+        const hidden = calendar.isHidden();
+        // Back at the first day the next key counts for it, and not for one further down.
+        if (scroller.contains(document.activeElement)) {
+          scroller.querySelector<HTMLElement>("[data-open-day]")?.focus({ preventScroll: true });
+        }
+        toFirst = hidden || scroller.scrollTop > 0;
+        if (hidden) return;
+        glide.stop();
+        const [glides, from] = [how === "glide" && !isStill(), scroller.scrollTop];
+        if (glides && brake.pulled()) return glide.run(GLIDE.page, (share) => putTo(from * (1 - share)));
+        put = 0;
+        scroller.scrollTo({ top: 0, behavior: glides ? "smooth" : "instant" });
+      },
       spotAt(at, exact) {
         const under = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>("[data-list-day]");
         if (under && scroller.contains(under)) return { day: dayOfKey(under.dataset.listDay!) };
@@ -71,11 +161,27 @@ const List = (props: ViewProps) => {
       rollAt: () => false,
       reveal: ({ day }) => sectionOf(day)?.scrollIntoView({ block: "nearest" }),
       finish: () => {},
+      wheel: {
+        rolls(by) {
+          if (!brake.pulled()) {
+            brake.wheeled();
+            return false;
+          }
+          putTo(clamp(scroller.scrollTop + by, 0, scroller.scrollHeight - scroller.clientHeight));
+          return true;
+        },
+      },
     });
     onCleanup(() => {
       cancel?.();
+      cancelSettles();
+      unwatch();
+      glide.stop();
+      brake.dispose();
       scroller.removeEventListener("scroll", scrolled);
+      for (const type of takes) scroller.removeEventListener(type, takeOver);
       calendar.setListEnd(undefined);
+      calendar.setListAway(false);
     });
   });
 
@@ -85,7 +191,7 @@ const List = (props: ViewProps) => {
     return days().size > 0 ? t().endUntil({ day: until() }) : t().nothingUntil({ day: until() });
   };
   return (
-    <div ref={scroller} class="k2-tcal-list">
+    <div ref={scroller} class="k2-tcal-list" style={timeWidths(words())}>
       <For each={shown()}>{(day) => <ListDay calendar={calendar} day={day} entries={days().get(day) ?? NONE} />}</For>
       <Show when={shown().length === days().size}>
         <Show

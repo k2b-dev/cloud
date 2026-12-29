@@ -66,7 +66,11 @@ export const saveItemFormData = async (params: {
     { init: { signal: params.signal } },
   );
   if (res.ok) return;
-  const changed = { TITLE_CONFLICT: t.titleChanged, DESCRIPTION_CONFLICT: t.descriptionChanged };
+  const changed = {
+    TITLE_CONFLICT: t.titleChanged,
+    DESCRIPTION_CONFLICT: t.descriptionChanged,
+    RECURRENCE_CONFLICT: t.repetitionChanged,
+  };
   throw await readSaveError(res, { changed, failed: t.itemUpdateFailed });
 };
 

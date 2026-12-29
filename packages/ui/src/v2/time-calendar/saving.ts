@@ -18,8 +18,6 @@ export const eventAt = (event: TimeCalendarEvent, times: TimeCalendarTimes, size
   ...((sized || event.end !== undefined) && { end: times.end }),
 });
 
-let copies = 0;
-
 /**
  * Sends a change to the application: it shows at once, a message offers to take it back, and a refused one glides to
  * where it was. Changes of one entry reach the application one after the other, those of others do not wait for them.
@@ -29,6 +27,15 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
   /** The last request for each entry, so that Undo and a quick second change do not overtake it. */
   const waiting = new Map<string, Promise<unknown>>();
   let message: string | undefined;
+  /**
+   * How long an entry was meant to be on the clock where a change put it, the last change first. The application knows only
+   * its times, so one whose end fell into a missing hour would stay longer on every other day.
+   */
+  const lengths: (Pick<Entry, "id" | "from" | "to"> & { readonly length: number })[] = [];
+  /** How long an entry is on the clock wherever that has all of its hours. */
+  const lengthOf = ({ id, from, to }: Entry): number =>
+    // A copy got its own id from the application meanwhile.
+    lengths.find((known) => known.from === from && known.to === to && calendar.entry(known.id)?.id === id)?.length ?? to - from;
 
   const inTurn = (id: string, ask: () => TimeCalendarAnswer): TimeCalendarAnswer => {
     const before = waiting.get(id);
@@ -52,9 +59,9 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
     });
   };
   /** Shows `next` until the application answers; true once it stands. */
-  const send = async (next: TimeCalendarEvent, ask: () => TimeCalendarAnswer): Promise<boolean> => {
+  const send = async (next: TimeCalendarEvent, ask: () => TimeCalendarAnswer, listed?: TimeCalendarEvent): Promise<boolean> => {
     let left: DOMRect | undefined;
-    const outcome = await save(next, async () => {
+    const asked = async () => {
       try {
         const answer = await inTurn(next.id, ask);
         if (answer === false) left = find(next.id)?.getBoundingClientRect();
@@ -63,7 +70,8 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
         left = find(next.id)?.getBoundingClientRect();
         throw error;
       }
-    });
+    };
+    const outcome = await save(next, asked, undefined, listed);
     if (outcome !== "saved") glideBack(next.id, left);
     return outcome === "saved";
   };
@@ -83,6 +91,7 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
   };
 
   return {
+    lengthOf,
     /** Moves an entry, changes its length or puts a copy somewhere. Its old place means that nothing happens. */
     async change(entry: Entry, to: Times, kind: EditKind): Promise<void> {
       if (kind !== "copy" && sameTimes(entry, to)) return;
@@ -97,10 +106,13 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
       };
       const times = timesAt(to);
       const shown = eventAt(event, times, kind === "size");
-      const next = kind === "copy" ? { ...shown, id: `${event.id} copy ${++copies}`, href: undefined } : shown;
+      const next = kind === "copy" ? { ...shown, id: calendar.makeId(`${event.id} copy`), href: undefined } : shown;
       const text = said(kind, next);
+      const { from, to: end } = to;
+      lengths.unshift({ id: next.id, from, to: end, length: kind === "size" ? end - from : lengthOf(entry) });
       dismiss();
-      const sent = send(next, () => ask(event, times));
+      calendar.setMoved(next.id);
+      const sent = send(next, () => ask(event, times), kind === "copy" ? undefined : event);
       // The application asks what to do with a series, and takes a copy back by itself. So nothing is offered there.
       if (event.repeats || kind === "copy") {
         if (await sent) toast(text);

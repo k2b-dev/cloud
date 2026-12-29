@@ -30,6 +30,17 @@ const outline = (markup: string) => {
 const fixture = (name: keyof typeof fixtures) => outline(renderToString(() => createComponent(fixtures[name], {})));
 
 describe("describeV2", () => {
+  test("names the tiles of a Pending, the one whose filter is set, and one that loads", async () => {
+    const { Pending } = await import("./index");
+    const items = [
+      { label: "Angebote", count: 3, amount: "120,00 €", due: { label: "Heute" }, href: "#alle", current: true },
+      { label: "Klebeband", detail: "Lager", href: "#lager" },
+    ];
+    const text = (props: Parameters<typeof Pending>[0]) => outline(renderToString(() => createComponent(Pending, props)));
+    expect(text({ label: "Anstehend", items })).toContain('Pending "Anstehend": 3 Angebote · 120,00 € · Heute ✓, Klebeband');
+    expect(text({ label: "Anstehend", items: [], loading: true })).toContain('Pending "Anstehend" loading');
+  });
+
   test("names the tinted chips of a status row's statement", async () => {
     const { Chip, StatusRow } = await import("./index");
     const text = outline(
@@ -229,6 +240,17 @@ describe("describeV2", () => {
         `</div></section>`,
     );
     expect(text).not.toContain("stands alone");
+  });
+
+  test("an ErrorScreen's ways out stand in its actions, but a button elsewhere in the screen stands alone", () => {
+    const button = (label: string) => `<button class="k2-btn" data-k2-part="Button">${label}</button>`;
+    const text = outline(
+      `<section class="k2-pane" data-k2-part="Pane" aria-label="404"><section class="k2-errorscreen" data-k2-part="ErrorScreen">` +
+        `<div class="k2-es-stack" data-slot="screen-words"><div class="k2-es-actions" data-slot="screen-actions">${button("Zur Startseite")}</div></div>` +
+        `<div class="k2-es-foot" data-slot="screen-foot">${button("Verirrt")}</div></section></section>`,
+    );
+    expect(text).not.toContain('Button "Zur Startseite" stands alone');
+    expect(text).toContain('- Button "Verirrt" stands alone in ErrorScreen');
   });
 
   test("a column menu in the search line belongs to its filter bar", () => {

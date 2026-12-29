@@ -170,8 +170,22 @@ remain; correct the marked names or permissions before trying again.
 Uploads show transferred bytes and progress. **Finishing…** means the bytes
 have arrived but publication is still being confirmed. An approximate time
 remaining appears once enough data has transferred; it is hidden while waiting
-or finishing. Name conflicts ask once per batch whether to replace existing
-files or upload only new ones.
+or finishing.
+
+If some of the files are already in the folder, Files says how many before it
+uploads them. **Only the new ones** leaves the existing files as they are.
+**All** also replaces the ones the question counted. If every file is already
+there, choose **Skip** or **Replace**. With versions switched on for the storage,
+the old content of a replaced file usually stays as a version; without versions
+it is gone. A file that someone else adds while the question is open is not
+replaced: Files asks again.
+
+A folder is never replaced by a file with its name, and a file is never replaced
+by a folder. Files does not count such an upload as new, and reports it as not
+possible. Rename the folder or file that is already in Files, then choose
+**Try again**. Or rename the one on your computer and choose it again:
+**Try again** alone still uses the old name. An empty folder is not in the list
+of the upload, so add it again after either change.
 
 Temporary connection failures retain the upload session. The current file
 waits while offline; pending files stay pending. Returning online triggers a
@@ -246,6 +260,13 @@ at publication. Unmanaged roots check timestamp and size with no atomic
 protection against external writers. Resolve an editor conflict before saving
 over another person's work.
 
+The document takes the whole workspace of Files. To come back to the folder,
+with your place in the list and the file selected, use the editor's close
+button, **Back to folder** while it loads or after it failed, or Back in your
+browser. On a phone, choose the folder's name at the top; the editor's own arrow
+below it closes too, and its check mark while you edit only ends editing. Escape
+does not close a document.
+
 The editor opens in the Cloud language and theme. Close and reopen it after
 a theme change; Files never reloads an active editor just to change its theme.
 If the editor does not open within a minute, choose **Try again** or **Back to
@@ -294,16 +315,21 @@ from ordinary browsing and downloads.
 ## Public shares
 
 Choose **Share** in the details of an entry, or choose several entries and use
-the share button of the bar at the bottom, to create a download link. A download share
+the share button of the bar at the bottom. For a single folder that you may
+change, choose what people may do with the link: **Download** or **Upload**.
+Everything else gets a download link. A download share
 contains entries from one storage location and shows their current contents,
 including later additions to shared folders. Visitors can browse shared
 folders, download files, or request a ZIP. **Back**, **Forward**, and reload keep
 the open folder.
 
-An upload inbox receives files in one folder without granting download access.
-Public uploads never replace existing files. Uploaded names are hidden by
+With **Upload**, the folder becomes an upload inbox: it receives files without
+granting download access. You set how large one file and all files together may
+be. Public uploads never replace existing files. Uploaded names are hidden by
 default; you can choose to show names of successful uploads through that inbox.
-This never reveals pre-existing folder contents.
+Visitors never get a list of the other files in the folder. If a file they
+upload has a name that is already taken, it gets a new name, which they see. So
+they can find out that the name is taken.
 
 Before sharing, check the selected content and expiry. Choose 1, 7, 30, or
 90 days, or **No expiry**; the default is 30 days. An internal note stays
@@ -420,6 +446,10 @@ versions. You can comment on a version, download it, restore it in place, or
 restore it as a new file. Restoring as a new file preserves the original and
 its history. Use it when an in-place restore has no current revision to guard
 against newer content.
+
+A line above the list says which versions of this file stay. An administrator
+decides that for object storage; for a file on a file server, the server
+decides.
 
 A failed version refresh keeps the last list and offers **Try again**; actions
 stay disabled until refresh succeeds. A comment's author is the person who

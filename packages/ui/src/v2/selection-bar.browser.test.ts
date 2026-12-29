@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-selection-bar.client";
@@ -25,7 +25,13 @@ afterAll(async () => {
 });
 
 /** `before`: the fixture's settings on `window` before it mounts (`__selNested`, `__selHead`, `__selStart`). */
-type Before = { __selNested?: boolean; __selHead?: boolean; __selStart?: { chosen: number; unsaved: boolean } };
+type Before = {
+  __selNested?: boolean;
+  __selSplit?: boolean;
+  __selDeep?: "split" | "pane";
+  __selHead?: boolean;
+  __selStart?: { chosen: number; unsaved: boolean };
+};
 const withPage = async (width: number, run: (page: Page) => Promise<void>, height = 900, before: Before = {}) => {
   const phone = width < 1024;
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
@@ -83,15 +89,13 @@ for (const width of [1440, 390])
       expect(after.still).toEqual(before.still);
       const [left, top, barWidth, barHeight] = after.bar!;
       const [paneLeft, paneTop, paneWidth, paneHeight] = after.pane!;
-      if (width < 1024) {
-        expect([left! - paneLeft!, paneLeft! + paneWidth! - (left! + barWidth!), barHeight, after.radius]).toEqual([12, 12, 56, "14px"]);
-        expect(paneTop! + paneHeight! - (top! + barHeight!)).toBe(16);
-        // the floating main action gives way
-        await page.locator(".k2-fab").waitFor({ state: "hidden" });
-      } else {
-        expect(Math.abs(left! + barWidth! / 2 - (paneLeft! + paneWidth! / 2))).toBeLessThanOrEqual(1);
-        expect([barHeight, after.radius, paneTop! + paneHeight! - (top! + barHeight!)]).toEqual([44, "16px", 22]);
-      }
+      // a small pill in the middle: 48 px and 22 above the bottom, on the phone 52 and 16
+      expect(Math.abs(left! + barWidth! / 2 - (paneLeft! + paneWidth! / 2))).toBeLessThanOrEqual(1);
+      expect([barHeight, after.radius, paneTop! + paneHeight! - (top! + barHeight!)]).toEqual(
+        width < 1024 ? [52, "26px", 16] : [48, "26px", 22],
+      );
+      // the floating main action gives way
+      if (width < 1024) await page.locator(".k2-fab").waitFor({ state: "hidden" });
       await page.getByText("12 ausgewählt", { exact: true }).waitFor();
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
       // the bar may stand over the rows, but its own parts may not lie over each other
@@ -205,8 +209,8 @@ test("1440: a list in a split inside a column rests the filters of that column t
   );
 }, 30_000);
 
-test("1024 and 390: actions without room go into “…” from the end; in a narrow pane they keep their symbols", async () => {
-  for (const width of [1024, 390])
+test("1024 and 320: actions without room go into “…” from the end; the main action keeps its words", async () => {
+  for (const width of [1024, 320])
     await withPage(width, async (page) => {
       await act(page, "window.__sel.words(true)");
       await act(page, "window.__sel.choose(12)");
@@ -221,15 +225,17 @@ test("1024 and 390: actions without room go into “…” from the end; in a na
         .evaluateAll((buttons) =>
           buttons.map((button) => [button.getAttribute("aria-label"), getComputedStyle(button.querySelector(".k2-btn-label")!).display]),
         );
-      if (width < 1024) for (const [, display] of shown) expect(display).toBe("none");
+      // the main action keeps its words, every other one is its symbol
+      expect(shown[0]).toEqual(["In ein anderes Lager umbuchen", expect.not.stringMatching("none")]);
+      for (const [, display] of shown.slice(1)) expect(display).toBe("none");
       await page.getByRole("button", { name: "Weitere Aktionen" }).click();
       const entries = await page.getByRole("menuitem").allTextContents();
       const folded = 4 - shown.length;
-      // at 1024 the words do not all fit; on the phone the symbols do
-      if (width >= 1024) expect(folded).toBeGreaterThan(0);
+      // at 1024 the symbols all fit; on the phone "Alle 312 wählen" and four of them do not
+      if (width < 1024) expect(folded).toBeGreaterThan(0);
       // the folded actions first, in their order, then the rare deeds
       expect(entries.at(-1)).toContain("Löschen");
-      expect(entries.length).toBe(folded + 2);
+      expect(entries.length).toBe(folded + 2 + (await page.locator(".k2-selbar-all[data-folded]").count()));
       await page.keyboard.press("Escape");
       // Escape closed the menu, the selection stays
       await page.getByRole("menuitem").first().waitFor({ state: "hidden" });
@@ -237,38 +243,41 @@ test("1024 and 390: actions without room go into “…” from the end; in a na
     });
 }, 60_000);
 
-test("390 and 1440: a line in the bar stands right beside what it parts, never before an empty room", async () => {
+// The number is the only thing that grows: a circle to two digits, a pill from three, on the bar's left. The bar keeps
+// its right end, so nothing beside the number moves from 9 to 10, from 99 to 100 or from 1 to 12,345.
+test("390 and 1440: the number grows to the left of the bar, nothing beside it moves", async () => {
   for (const width of [390, 1440])
     await withPage(width, async (page) => {
-      // every row chosen: "Alle 312 wählen" takes the room, and on the phone every action goes into "…"
-      await act(page, "window.__sel.choose(9999)");
-      const bar = await page.evaluate(() => {
-        const seen = (element: Element) => element.getClientRects().length > 0 && element.getBoundingClientRect().width > 0;
-        const parts = [
-          ...document.querySelectorAll(
-            ".k2-selbar-count, .k2-selbar > .k2-btn, .k2-selbar-item:not([data-folded]) .k2-btn, .k2-selbar-more .k2-btn, .k2-selbar-clear .k2-btn, .k2-selbar-sep",
-          ),
-        ]
-          .filter(seen)
-          .map((element) => ({ line: element.classList.contains("k2-selbar-sep"), box: element.getBoundingClientRect() }))
-          .sort((a, b) => a.box.left - b.box.left);
-        return {
-          lines: parts.filter((part) => part.line).length,
-          // the room on each side of a line, to what stands beside it
-          rooms: parts.flatMap((part, index) =>
-            part.line
-              ? [Math.round(part.box.left - parts[index - 1]!.box.right), Math.round(parts[index + 1]!.box.left - part.box.right)]
-              : [],
-          ),
-        };
-      });
-      const actions = await page.locator(".k2-selbar-acts .k2-btn:visible").count();
-      if (width === 390) expect(actions).toBe(0);
-      else expect(actions).toBeGreaterThan(0);
-      // no action in sight: only the line before the way out; else also the one before the actions
-      expect({ width, lines: bar.lines }).toEqual({ width, lines: actions ? 2 : 1 });
-      // 6 px of the line's margin and 2 px of the bar's gap: no empty room beside a line
-      for (const room of bar.rooms) expect({ width, room: room <= 8 }).toEqual({ width, room: true });
+      const read = async (count: number) => {
+        await act(page, `window.__sel.count(${count})`);
+        await settled(page);
+        return page.locator(".k2-selbar").evaluate((bar) => {
+          const number = bar.querySelector(".k2-bars-count")!.getBoundingClientRect();
+          return {
+            number: [Math.round(number.width), Math.round(number.height)],
+            end: Math.round(bar.getBoundingClientRect().right),
+            beside: [...bar.querySelectorAll(".k2-btn")]
+              .filter((button) => button.getClientRects().length > 0)
+              .map((button) => [button.getAttribute("aria-label"), Math.round(button.getBoundingClientRect().left)]),
+            said: bar.querySelector("[aria-live]")!.querySelector(".k2-hidden-text")!.textContent,
+          };
+        });
+      };
+      const one = await read(1);
+      expect(one.number).toEqual([28, 28]);
+      expect(one.said).toBe("1 ausgewählt");
+      for (const [count, wide] of [
+        [2, 28],
+        [9, 28],
+        [10, 28],
+        [99, 28],
+        [100, 36],
+        [12345, 52],
+      ] as const) {
+        const found = await read(count);
+        expect({ width, count, number: found.number }).toEqual({ width, count, number: [wide, 28] });
+        expect({ width, count, end: found.end, beside: found.beside }).toEqual({ width, count, end: one.end, beside: one.beside });
+      }
     });
 }, 60_000);
 
@@ -528,4 +537,57 @@ for (const [width, folded] of [
         expect([await entry.getAttribute("aria-disabled"), await entry.locator(".k2-mi-desc").innerText()]).toEqual(["true", why]);
       }
     });
+  }, 30_000);
+
+/** The painted colour one pixel inside a bar's upper and lower edge, left of its words, and the bar's own colour. */
+const edgeColours = async (page: Page, bar: Locator) => {
+  const box = (await bar.boundingBox())!;
+  const strip = await page.screenshot({ clip: { x: box.x + 24, y: box.y, width: 1, height: box.height } });
+  const edges = await page.evaluate(async (png) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const pixels = canvas.getContext("2d")!;
+    pixels.drawImage(image, 0, 0);
+    return [3, image.height - 4].map((y) => [...pixels.getImageData(0, y, 1, 1).data].join());
+  }, strip.toString("base64"));
+  const own = await bar.evaluate((element) => getComputedStyle(element).backgroundColor);
+  return { edges, own: `${own.match(/\d+/g)!.join()},255` };
+};
+
+// the column that scrolls holds the bar itself, or the split or pane that holds the list
+for (const [layout, before] of [
+  ["a column of a split", { __selSplit: true }],
+  ["a split inside a column of a split", { __selDeep: "split" }],
+  ["a pane inside a column of a split", { __selDeep: "pane" }],
+] as const)
+  test(`1440: in ${layout} with more rows below, the bar has one colour from its upper to its lower edge`, async () => {
+    await withPage(
+      1440,
+      async (page) => {
+        const column = page.locator(".k2-split > .k2-pane > .k2-scroll").first();
+        const bar = page.locator(".k2-selbar");
+        const fade = () => column.evaluate((element) => getComputedStyle(element).maskImage);
+        // the column fades its end while nothing is chosen
+        expect(await fade()).toContain("linear-gradient");
+        await act(page, "window.__sel.choose(3)");
+        for (const place of [0, 0.5, 1]) {
+          const below = await column.evaluate((element, place) => {
+            element.scrollTop = (element.scrollHeight - element.clientHeight) * place;
+            return element.scrollHeight - element.clientHeight - element.scrollTop;
+          }, place);
+          await settled(page);
+          expect(below > 40).toBe(place < 1);
+          const { edges, own } = await edgeColours(page, bar);
+          expect({ place, edges }).toEqual({ place, edges: [own, own] });
+        }
+        await act(page, "window.__sel.choose(0)");
+        expect(await fade()).toContain("linear-gradient");
+      },
+      900,
+      before,
+    );
   }, 30_000);

@@ -7,6 +7,7 @@ import type { Availability } from "./availability";
 import type { ClientAddress } from "./client-address";
 import { defaultFraming } from "./framing";
 import { bypassesMaintenance, bypassLinkAnswer, splitBypassParam, takeBypassCookie } from "./maintenance-bypass";
+import { gameScriptAnswer, isGameScriptRequest } from "./maintenance-scripts";
 import { boundTemplateCardinality, derivePathTemplate } from "./path-template";
 import { type ProxyAvailability, type ProxyStats, proxyRequest } from "./proxy";
 import { checkPublicRate, publicResponseHeaders, rejectPublicOrigin, stripPublicHeaders } from "./public-protections";
@@ -158,6 +159,7 @@ const decide =
           }),
         );
       if (availability && isStatusRequest(req, url)) return respond(statusAnswer(req, url, availability));
+      if (availability && isGameScriptRequest(req, url)) return respond(gameScriptAnswer(req, url));
       if (isInternalPath(url.pathname, true) && !isDomainCheckPath(url.pathname))
         return respond(new Response("Not found", { status: 404 }));
       if (domain.redirectTo)
@@ -188,6 +190,8 @@ const decide =
       const publicAvailability: ProxyAvailability | undefined = availability && {
         vanishedOwner: () => null,
         isLive: availability.isLive,
+        // An app's own domain serves that app alone; no address on it is another app's page.
+        isUnknownApp: () => false,
         upstreamFailed: availability.upstreamFailed,
         upstreamAnswered: availability.upstreamAnswered,
         answer: (req, appId, reason) => {
@@ -229,6 +233,7 @@ const decide =
     // Pages rendered for it say that only this person sees the Cloud.
     if (bypassed) req.headers.set(MAINTENANCE_BYPASS_HEADER, "1");
     if (availability && isStatusRequest(req, url)) return statusAnswer(req, url, availability, { bypass: bypassed });
+    if (availability && isGameScriptRequest(req, url)) return gameScriptAnswer(req, url);
     if (isInternalPath(url.pathname)) return new Response("Not found", { status: 404 });
     if (availability && maintenance && !bypassed) {
       if (url.pathname === "/health" && !websocket) return dependencies.health();
@@ -237,6 +242,7 @@ const decide =
     const cloudAvailability: ProxyAvailability | undefined = availability && {
       vanishedOwner: availability.vanishedOwner,
       isLive: availability.isLive,
+      isUnknownApp: availability.isUnknownApp,
       upstreamFailed: availability.upstreamFailed,
       upstreamAnswered: availability.upstreamAnswered,
       answer: (req, appId, reason) => appUnavailableAnswer(req, availability, appId, { reason, cloudHost: true }),

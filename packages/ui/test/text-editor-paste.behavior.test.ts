@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown } from "../src/text-editor/language";
@@ -200,6 +200,19 @@ describe("code clipboard fidelity", () => {
     const doc = `${"Paragraph\n\n".repeat(1000)}\`\`\`python\n\n\`\`\``;
     const at = doc.length - 4;
     expect(paste({ doc, at, text: source, html: editorHtml }).text).toBe(doc.slice(0, at) + source + doc.slice(at));
+  });
+
+  test("a slow computer also reads as far as the code and pastes raw", () => {
+    const doc = `${"Paragraph\n\n".repeat(1000)}\`\`\`python\n\n\`\`\``;
+    const at = doc.length - 4;
+    // Every look at the clock is a second later, so any time limit of the parser is over at once.
+    let now = 0;
+    const clock = spyOn(Date, "now").mockImplementation(() => (now += 1000));
+    try {
+      expect(paste({ doc, at, text: source, html: editorHtml }).text).toBe(doc.slice(0, at) + source + doc.slice(at));
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test("native code paste keeps tabs and table-looking text raw", () => {

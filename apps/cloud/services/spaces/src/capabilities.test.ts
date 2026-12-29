@@ -722,6 +722,65 @@ test("checklist delete review resolves the label within the current task", async
   expect((await action.review({ itemId, entryId: "Chk002" }, userContext)).ok).toBeFalse();
 });
 
+describe("deleting an event of a series", () => {
+  const series: SpaceItem = { ...event, recurrence: { rrule: "FREQ=WEEKLY", dtstart: event.startsAt!, exdate: [] } };
+  const changed: SpaceItem = {
+    ...event,
+    startsAt: "2026-08-09T12:00:00.000Z",
+    endsAt: "2026-08-09T13:00:00.000Z",
+    recurringEventId: blockerUuid,
+    recurrenceId: "2026-08-09T10:00:00.000Z",
+  };
+  const action = spacesCapabilities.actions["item.delete"];
+  const prepare = (item: SpaceItem) => {
+    spyOn(spacesService.space, "get").mockResolvedValue(space);
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
+    spyOn(spacesService.item, "get").mockResolvedValue(item);
+    spyOn(spacesService.item, "getRecurringOverride").mockResolvedValue(null);
+    spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
+    return {
+      remove: spyOn(spacesService.item, "remove").mockResolvedValue({ ok: true, data: undefined }),
+      removeRecurrence: spyOn(spacesService.item, "removeRecurrence").mockResolvedValue({
+        ok: true,
+        data: { removed: true, seriesDeleted: false },
+      }),
+    };
+  };
+  const message = async (input: Parameters<typeof action.review>[0], context = userContext) => {
+    const review = await action.review(input, context);
+    return review.ok ? review.data.message : null;
+  };
+  const occurrence = { recurrenceId: "2026-08-09T10:00:00.000Z", scope: "this" as const };
+
+  test("says that all events go away for a series, and only one for a changed event", async () => {
+    prepare(series);
+    expect(await message({ itemId })).toContain("with all its events, also the ones that were changed on their own");
+    expect(await message({ itemId }, { ...userContext, locale: "de" })).toContain("mit allen Terminen endgültig löschen");
+    expect(await message({ itemId, occurrence })).toContain("Permanently delete only the event “");
+    expect(await message({ itemId, occurrence: { ...occurrence, scope: "following" } })).toContain("and all following events");
+    prepare(changed);
+    expect(await message({ itemId })).toContain("Permanently delete only the event “");
+  });
+
+  test("deletes only the named events of the series", async () => {
+    const calls = prepare(series);
+    const result = await action.run(action.input.parse({ itemId, occurrence }), userContext);
+    expect(result).toMatchObject({ ok: true, data: { summary: expect.stringContaining("from its series") } });
+    expect(calls.removeRecurrence).toHaveBeenCalledWith(expect.objectContaining({ id: itemUuid, data: occurrence }));
+    expect(calls.remove).not.toHaveBeenCalled();
+    const whole = await action.run(action.input.parse({ itemId }), userContext);
+    expect(whole).toMatchObject({ ok: true, data: { summary: expect.stringContaining("with all its events") } });
+  });
+
+  test("refuses an occurrence for an item that is not part of a series", async () => {
+    const calls = prepare(event);
+    expect((await action.review({ itemId, occurrence }, userContext)).ok).toBeFalse();
+    expect((await action.run(action.input.parse({ itemId, occurrence }), userContext)).ok).toBeFalse();
+    expect(calls.removeRecurrence).not.toHaveBeenCalled();
+    expect(calls.remove).not.toHaveBeenCalled();
+  });
+});
+
 test("Space list and browse retain every row under escaped description budgets", async () => {
   spyOn(spacesService.space, "listWithPermission").mockResolvedValue({
     items: Array.from({ length: 100 }, () => ({
@@ -3140,6 +3199,33 @@ test("task edits carry deltas and title preconditions and preserve the conflict 
   expect(
     await spacesCapabilities.actions["task.update"].review({ itemId, title: "Next", expectedTitle: "Stale" }, userContext),
   ).toMatchObject({ ok: false, error: { code: "TITLE_CONFLICT" } });
+});
+
+test("event edits carry the repetition that was read and preserve the conflict code", async () => {
+  const series: SpaceItem = { ...event, recurrence: { rrule: "FREQ=WEEKLY;COUNT=5", dtstart: event.startsAt!, exdate: [] } };
+  spyOn(spacesService.item, "get").mockResolvedValue(series);
+  spyOn(spacesService.space, "get").mockResolvedValue(space);
+  spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
+  spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
+  const update = spyOn(spacesService.item, "update").mockResolvedValue({
+    ok: false,
+    error: "Repetition changed; reload and review the current repetition",
+    code: "RECURRENCE_CONFLICT",
+    status: 409,
+  });
+  const action = spacesCapabilities.actions["event.update"];
+  const input = action.input.parse({ itemId, recurrence: null, expectedRecurrence: { rrule: "COUNT=5;FREQ=WEEKLY" } });
+  expect(await action.run(input, userContext)).toMatchObject({ ok: false, error: { code: "RECURRENCE_CONFLICT", status: 409 } });
+  expect(update).toHaveBeenCalledWith(
+    expect.objectContaining({ data: { recurrence: null, expectedRecurrence: { rrule: "COUNT=5;FREQ=WEEKLY", exdate: [] } } }),
+  );
+  // The review says so before anybody approves.
+  expect((await action.review(input, userContext)).ok).toBe(true);
+  for (const expectedRecurrence of [null, { rrule: "FREQ=WEEKLY" }])
+    expect(await action.review({ ...input, expectedRecurrence }, userContext)).toMatchObject({
+      ok: false,
+      error: { code: "RECURRENCE_CONFLICT" },
+    });
 });
 
 test("task and event create keep separate capability idempotency scopes", async () => {

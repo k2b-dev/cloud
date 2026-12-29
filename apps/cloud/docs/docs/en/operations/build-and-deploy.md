@@ -240,7 +240,7 @@ The build precompresses supported static files with Brotli and gzip.
 
 The application's `app.css` and `favicon.svg` URLs carry `?v=<content hash>`.
 Core minifies the workspace-wide `global.css` during the production build. The template
-preloads the three regular text faces; Tabler icons request their font through CSS when
+preloads the three regular text faces, and the bold and mono faces for a page that opens with such text; Tabler icons request their font through CSS when
 used.
 
 The shared stylesheets (`fonts.css`, `tabler-icons.css`, and `global.css`)
@@ -567,7 +567,14 @@ Disable it to remove discovery through the “all signed-in accounts” audience
 existing subscriptions keep their membership. This audience includes guests
 and service accounts. No new database migration is required for channels.
 
-To create a channel, include `discovery` in `POST /api/chat/conversations`:
+In Chat, **New chat** asks first whether to start a chat or create a channel, and a picture shows the difference: only
+its members see a chat, others find a channel and read everything in it. A chat takes people, groups and service
+accounts from one field. A channel needs a name, a purpose and at least one group (or everyone with a Cloud account),
+and has one permission for everyone who joins: **Read** unless its creator chooses **Read and write**. To give one group
+another permission, change it later under **Discoverability**. The installed Cloud app keeps its own form, with a
+permission for each entry, and starts with **Read** as well.
+
+To create a channel through the API, include `discovery` in `POST /api/chat/conversations`:
 an array of `{ principal, permission }` entries. A principal is
 `{ type: "group", groupId }` or `{ type: "authenticated" }`; permission is
 `read` or `write`. The audience supports up to 100 distinct entries.

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, type BrowserContextOptions, devices } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, missedByFinger, offLook, pageErrors, settled } from "../../test/browser";
 import type {} from "../../test/text-editor-component-harness";
 
 let browser: Browser;
@@ -62,6 +62,35 @@ afterAll(async () => {
 });
 const { defaultBrowserType: _, ...phone } = devices[browserName === "webkit" ? "iPhone 15" : "Pixel 7"];
 const profiles: Record<string, BrowserContextOptions> = { desktop: { viewport: { width: 1440, height: 900 } }, phone };
+
+// on a narrow screen the menu is a sheet, whose entries are buttons with a fill of their own
+for (const [place, options] of [
+  ["the sheet at 390 px with touch", { ...phone, viewport: { width: 390, height: 844 } }],
+  ["the menu at 1440 px with a mouse", profiles.desktop!],
+] as const)
+  test(`the alignment of a column has the quiet look of a segmented control in ${place}`, async () => {
+    const context = await browser.newContext(options);
+    try {
+      const page = await context.newPage();
+      const errors = pageErrors(page);
+      await page.goto(server.url.href);
+      await page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]').click();
+      await page.keyboard.press("Shift+F10");
+      const choices = page.getByRole("menuitemradio").filter({ visible: true });
+      await choices.nth(2).waitFor();
+      expect(await page.locator(".k2b-gesture-menu__sheet-menu").filter({ visible: true }).count()).toBe(options.hasTouch ? 1 : 0);
+      await settled(page);
+      if (process.env.TEXT_EDITOR_SHOTS)
+        await page.screenshot({ path: `${process.env.TEXT_EDITOR_SHOTS}/table-${page.viewportSize()!.width}.png` });
+      expect(await choices.count()).toBe(3);
+      expect(await offLook(choices)).toEqual([]);
+      if (options.hasTouch) expect(await missedByFinger(choices)).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
 for (const [name, options] of Object.entries(profiles))
   describe(name, () => {
     test("phone toolbar clearance belongs only to an editor with its own toolbar", async () => {
@@ -415,13 +444,13 @@ for (const [name, options] of Object.entries(profiles))
           await openMenu.waitFor();
           expect(await openMenu.locator(".k2b-dropdown__label").first().textContent()).toBe("Zeile 2 · Spalte „Wer“");
           expect(await page.evaluate(() => document.activeElement?.closest(".k2b-ste-table-menu") !== null)).toBe(true);
-          expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Zeile darüber einfügen");
+          await openMenu.locator('[role="menuitem"]:focus', { hasText: "Zeile darüber einfügen" }).waitFor();
           // The key opens the menu at the cell, not at a button.
           const menu = await openMenu.boundingBox();
           const anchor = await cell(2, 1).boundingBox();
           expect(Math.abs(menu!.x - anchor!.x)).toBeLessThan(1);
           await page.keyboard.press("ArrowDown");
-          expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Zeile darunter einfügen");
+          await openMenu.locator('[role="menuitem"]:focus', { hasText: "Zeile darunter einfügen" }).waitFor();
           await page.keyboard.press("Escape");
           await openMenu.waitFor({ state: "detached" }).catch(() => {});
           expect(await openMenu.count()).toBe(0);

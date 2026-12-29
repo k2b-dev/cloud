@@ -5,7 +5,7 @@ section: Contributing
 order: 1307
 description: Run Chromium and WebKit suites, diagnose browser failures, and verify page swaps.
 tags: [contributing, testing, ci]
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 # Browser testing
@@ -118,6 +118,17 @@ against about 1 s on a normal runner: such a runner makes the tests fail one by
 one at their limit, and they read as hangs in the code they cover
 ([#3526](https://github.com/k2b-dev/cloud/issues/3526)).
 
+When a test fails with `did not arrive (net::ERR_NETWORK_CHANGED)`, the
+machine is the cause and not the change: Chromium ends requests that are on
+their way when a network address comes or goes, for example with a new Docker network, and
+`launchBrowser()` fails the running test on the spot instead of letting it go on
+with a page that lacks a file.
+
+A test that waits for the focus names the element, such as
+`button.and(page.locator(":focus")).waitFor()`, because
+`document.activeElement?.textContent?.includes(…)` is already true while the
+focus is on `body`, which holds every text of the page.
+
 Open each URL state that a test checks in its own page. Navigate a loaded page
 in place only when the test checks navigation itself: reload, Back, Forward,
 or a link. In [#1367](https://github.com/k2b-dev/cloud/issues/1367), an in-place
@@ -186,6 +197,10 @@ WebKit then sends a `pointermove` without any mouse movement, up to about
 100 ms later. Do not mix clicks into a keyboard flow that scrolls: press the
 control by keyboard instead. See `showFirst` and the repeated enhancement case
 in `apps/cloud/services/notebooks/src/frontend/lib/notebook-charts.browser.test.ts`.
+The menus and lists of `@k2b/ui/v2` ignore that event. A list of your own that
+marks the row under the mouse has to tell it from a movement. To test that, send
+the event as `reportAgain` does in
+`packages/ui/src/v2/resting-mouse.browser.test.ts`.
 
 WebKit sends no `pointerleave` when the element under the pointer leaves the
 document, as when a row drops a line while the pointer rests on it. A state
@@ -246,7 +261,18 @@ destroyed context
 condition in the page, use `waitInPage(page, what, condition, reported)` from
 `packages/ui/test/browser.ts`. A miss then fails with `what`, Playwright's
 reason, and what `reported()` returns, such as the page's errors. The
-`test-error-causes` check enforces this rule.
+`test-error-causes` check enforces this rule. A condition that returns a
+promise needs `waitInPageAsync(page, what, condition, { arg })` from the same
+file: `waitForFunction` calls its condition once per try and takes the promise
+for a yes, also when it resolves to `false`. On the pages of `launchBrowser()`
+a condition has to answer with a plain value: a promise, a function, a class or
+a generator fails the wait at once and names the line of the test, whether the
+condition is `async`, a browser call such as `caches.has()`, a function passed
+by name, or a text. A text has to be one expression, with a semicolon at its
+very end at most, that begins with no comment, `{`, `function`, `async
+function`, `class` or `let`; write anything else as a function. A function given
+to `waitForURL` answers with a plain value too. A script that starts its own browser, such as the steps of
+the `verify-cloud` skill, has no such guard.
 
 Every page from `launchBrowser()` answers Cloud's own capability catalog read
 (`GET /api/capabilities/v1/catalog`) with an empty catalog, in the page and
@@ -266,6 +292,9 @@ again after the navigation cancelled it. It logs the refusal as
 `Fetch API cannot load <url> due to access control checks.`, also for a
 same-origin request whose promise is handled
 ([playwright#43120](https://github.com/microsoft/playwright/issues/43120)).
+Reading a `Blob` that the page already holds, as `blob.text()` or
+`blob.arrayBuffer()` does, is such a load too, and WebKit logs it as
+`Cannot load blob:<url> due to access control checks.`
 Playwright reports that log as a page error, so a test that navigates fails at
 random. `pageErrors()` ignores only that report, only in WebKit, only for a URL
 with the origin of the page, and only while a `goto`, `reload`, `goBack`, or

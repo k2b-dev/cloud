@@ -12,11 +12,16 @@ on:
 permissions:
   contents: read
 
+# One group for each branch: GitHub keeps one waiting run per group, so a run for
+# a line would otherwise push out the one of main, or the other way round.
 concurrency:
-  group: nightly
+  group: nightly-${{ github.ref }}
   cancel-in-progress: false
 
 env:
+  # A fetch of the code that hardly moves is given up and started anew, see ci.yml.
+  GIT_HTTP_LOW_SPEED_LIMIT: "500000"
+  GIT_HTTP_LOW_SPEED_TIME: "20"
   BUN_VERSION: 1.4.4
 
 jobs:
@@ -99,7 +104,12 @@ jobs:
       CLOUD_TEST_S3_SECRET_ACCESS_KEY: &s3-secret-access-key 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       CLOUD_TEST_S3_REGION: &s3-region garage
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # PostgreSQL 15 initdb has no -c option. Configure every matrix version
       # after startup; reload finishes long before the integration step.
       - name: Configure disposable Postgres
@@ -194,7 +204,12 @@ jobs:
       CLOUD_TEST_S3_SECRET_ACCESS_KEY: *s3-secret-access-key
       CLOUD_TEST_S3_REGION: *s3-region
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -236,7 +251,7 @@ jobs:
   virtual-list:
     name: Virtual list scroll budget (${{ matrix.browser }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -245,7 +260,12 @@ jobs:
       TEST_BROWSER: ${{ matrix.browser }}
       TEST_BROWSER_ENDPOINT: ${{ matrix.browser == 'webkit' && 'ws://127.0.0.1:3333/' || '' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -255,7 +275,19 @@ jobs:
       - if: matrix.browser == 'chromium'
         run: ./packages/ui/node_modules/.bin/playwright install chromium
       - run: bun run --cwd packages/ui build
-      - name: Measure 2,000 real frames per mode and width
+      # The state every night is compared with, complete in its own folder: own sources, own packages, own build.
+      - name: Fetch, install and build the reference
+        env: &virtual-list-reference
+          VIRTUAL_LIST_REFERENCE: ${{ runner.temp }}/virtual-list-reference
+        run: |
+          set -euo pipefail
+          reference=$(bun -e 'console.log((await import("./packages/ui/test/virtual-list-comparison.ts")).reference)')
+          .github/retry.sh timeout 120s git fetch --no-tags --depth 1 origin "$reference"
+          git worktree add --detach "$VIRTUAL_LIST_REFERENCE" "$reference"
+          bun "$VIRTUAL_LIST_REFERENCE/scripts/ci-install.ts"
+          bun run --cwd "$VIRTUAL_LIST_REFERENCE/packages/ui" build
+      - name: Check the scroll limits and compare the time with the reference
+        env: *virtual-list-reference
         run: bun test ./packages/ui/test/virtual-list-benchmark.test-fixture.ts
       - if: always() && matrix.browser == 'webkit'
         timeout-minutes: 1
@@ -276,7 +308,12 @@ jobs:
       TEST_BROWSER: ${{ matrix.browser }}
       TEST_BROWSER_ENDPOINT: ${{ matrix.browser == 'webkit' && 'ws://127.0.0.1:3333/' || '' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -295,6 +332,42 @@ jobs:
           docker logs --tail 50 playwright 2>&1
           docker rm --force playwright
 
+  notebook-typing:
+    name: Typing in a long note (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      TEST_BROWSER: ${{ matrix.browser }}
+      TEST_BROWSER_ENDPOINT: ${{ matrix.browser == 'webkit' && 'ws://127.0.0.1:3333/' || '' }}
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - if: matrix.browser == 'webkit'
+        run: .github/start-playwright.sh
+      - uses: ./.github/actions/install
+      - if: matrix.browser == 'chromium'
+        run: ./packages/ui/node_modules/.bin/playwright install chromium
+      - run: bun run --cwd packages/ui build
+      - name: Type and click in a short and a long note
+        run: bun test "./apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/typing-budget.test-fixture.ts"
+      - if: always() && matrix.browser == 'webkit'
+        timeout-minutes: 1
+        continue-on-error: true
+        run: |
+          docker logs --tail 50 playwright 2>&1
+          docker rm --force playwright
+
   nats-cluster:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -304,7 +377,12 @@ jobs:
       CLOUD_TEST_NATS_CREDS_FILE: ${{ github.workspace }}/.local/nats-sync-test/test.creds
       CLOUD_TEST_VALKEY_URL: redis://127.0.0.1:6379
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -345,7 +423,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -371,7 +454,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -479,7 +567,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -491,13 +584,19 @@ jobs:
     name: Release versus main under load
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Up to 25 minutes of it wait for the images of a fresh landing, see scripts/gateway-load.ts.
+    timeout-minutes: 70
     env:
       CLOUD_TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/gateway_load_gate_test
       CLOUD_TEST_NATS_SERVERS: nats://127.0.0.1:4222
       CLOUD_TEST_VALKEY_URL: redis://127.0.0.1:6379
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -518,6 +617,9 @@ jobs:
             ghcr.io/k2b-dev/mirror/valkey/valkey:8-alpine@sha256:081c2f5cb575efc901aa80ff9cdbd1ec6a301682fd35e1ebb4b0990a4a4a8507
           .github/psql.sh gateway-load-gate-pg test gateway_load_gate_test -c 'SELECT 1'
       - name: Compare immutable release and main images, including five replica swaps
+        env:
+          # Reads how the workflow "Main" stands while its images are missing.
+          GH_TOKEN: ${{ github.token }}
         run: bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
       - if: always()
         timeout-minutes: 1
@@ -536,7 +638,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -549,7 +656,12 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -569,7 +681,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -584,7 +701,8 @@ jobs:
 
   test-weights:
     # scripts/test-weights.json plans the shards of ci.yml. Outdated weights load a shard with more than planned
-    # while every run stays green (#6641), so compare them with the last three merge queue runs.
+    # while every run stays green (#6641), so compare them with the last three merge queue runs of main. The queue of a
+    # line runs the same jobs, but with changes that main does not have.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -592,7 +710,12 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -605,7 +728,8 @@ jobs:
           TITLE: Test weights are stale
         run: |
           set -euo pipefail
-          runs=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=merge_group&status=success&per_page=3" --jq '.workflow_runs[].id')
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=merge_group&status=success&per_page=100" \
+            --jq '[.workflow_runs[] | select(.head_branch | startswith("gh-readonly-queue/main/")).id][:3][]')
           stale=$(bun scripts/test-weights.ts --check --run $runs)
           echo "${stale:-No shard takes more than 1.2 times its planned time.}"
           if [[ -z "$stale" ]]; then exit 0; fi
@@ -616,30 +740,23 @@ jobs:
 
   report:
     # A red run opens one issue or adds to the open one; the next green run closes it.
-    needs: [integration, grids, virtual-list, mail-v2-boot, nats-cluster, shared-text, browser-smoke, scale-acceptance, gateway-load, runtime-recovery, ubuntu-next, dependencies, test-weights]
+    needs: [integration, grids, virtual-list, mail-v2-boot, notebook-typing, nats-cluster, shared-text, browser-smoke, scale-acceptance, gateway-load, runtime-recovery, ubuntu-next, dependencies, test-weights]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       issues: write
     steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+      - name: Check out again after a failure
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Report the result of this run
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           NEEDS: ${{ toJSON(needs) }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          TITLE: Nightly is red
-        run: |
-          set -euo pipefail
-          # A job that hits its time limit counts as cancelled, and only gateway-load may skip, away from main.
-          red=$(jq -r 'to_entries[] | select(.value.result | IN("success", "skipped") | not) | "- `\(.key)`: \(.value.result)"' <<< "$NEEDS")
-          echo "${red:-Every job passed.}"
-          if [[ "$GITHUB_REF" != refs/heads/main ]]; then echo "Only a run on main changes the issue."; exit 0; fi
-          issue=$(gh issue list --state open --app github-actions --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
-          if [[ -n "$red" ]]; then
-            body=$(printf 'These jobs failed in the [nightly run](%s) of %s:\n\n%s\n' "$RUN" "${GITHUB_SHA:0:12}" "$red")
-            if [[ -n "$issue" ]]; then gh issue comment "$issue" --body "$body"; else gh issue create --title "$TITLE" --label new --label bug --body "$body"; fi
-          elif [[ -n "$issue" ]]; then
-            gh issue close "$issue" --comment "Every job passed in the [nightly run]($RUN)."
-          fi
+        run: .github/nightly-report.sh

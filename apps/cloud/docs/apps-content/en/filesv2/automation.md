@@ -5,7 +5,7 @@ section: Work
 order: 152
 description: Use the Files CLI, integrate capabilities and upload events, and administer storage safely.
 tags: [files, automation, cli, capabilities, filegate]
-updated: 2026-12-21
+updated: 2026-12-29
 ---
 
 # Automate Files
@@ -352,11 +352,15 @@ Filegate operations, without preventing external writes.
 
 Stable file IDs require `index: true` and `managed: true`, writable `user.*`
 extended attributes on the actual mount, and no hard links to indexed files.
-Backups must preserve device and inode identity: stop Filegate and back up roots,
-`.filegate`, ownership, ACLs, extended attributes, and the complete `state_dir`
-together. Copying onto new inodes or devices loses stable identities. Test a
-restore before relying on them. Turning managed mode off makes stable refs
-unresolvable until it is restored; Filegate retains the IDs.
+Turning managed mode off makes stable refs unresolvable until it is restored;
+Filegate retains the IDs.
+
+Filegate ties the ID and the saved versions of a file to its device and inode.
+For the [backup of Cloud](/en/docs/operations/back-up-and-restore), stop Filegate
+and copy the roots, `.filegate`, ownership, ACLs, extended attributes, and the
+complete `state_dir` together. After a restore, copied files are new files for
+Filegate. They have their content and access rights, but links to them by ID and
+their saved versions are lost.
 
 FreeIPA roots require execution with explicitly configured daemon privileges.
 Files supplies the caller's UID, primary GID, and supplementary groups; missing
@@ -405,7 +409,18 @@ If configuration is unreadable, restore the correct `APP_SECRET`, or replace
 it with a complete configuration and a nonempty Filegate token. Saving without
 a token returns `configuration_unreadable` (409) and preserves the row.
 **Reset configuration**, or `admin configuration reset --yes`, removes saved
-configuration and disables both areas without deleting Filegate files.
+configuration and disables both areas without deleting files. It also sets the
+numbers of the versions back to their defaults, and maintenance removes the
+versions that no longer fit.
+
+`versions` in the configuration holds how many versions of a file in object
+storage stay: `last` (1 to 100), `days` (0 to 365), `weeks` (0 to 260), and
+`months` (0 to 120). A file without `versions`, such as one that an older script
+wrote, keeps the saved numbers. `versionsBefore` holds the numbers that
+`admin configuration get` read. If other numbers are saved by the time you run
+`set`, it saves nothing and returns `versions_changed` (409). Run `get` again, or
+remove `versionsBefore` to replace the numbers in any case. See
+[Decide how many versions stay](/en/docs/operations/object-store#decide-how-many-versions-stay).
 
 ## Create and reconcile directories
 

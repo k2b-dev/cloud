@@ -1,4 +1,5 @@
 export * from "./_lib/cursor-zone-field";
+export * from "./_lib/html-widget";
 export * from "./_lib/inline-syntax";
 export * from "./_lib/link-opener";
 export * from "./_lib/list-item-line";
@@ -44,6 +45,7 @@ export * from "./note-scroller";
 export * from "./pretty-table";
 export * from "./search-theme";
 export * from "./shared-tables";
+export * from "./static-view";
 export * from "./sub-sup";
 export * from "./surface-press";
 export * from "./tab-indent";

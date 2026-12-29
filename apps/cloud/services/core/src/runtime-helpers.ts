@@ -74,6 +74,7 @@ import { migrateKnownApps } from "./migrate/core/known-apps";
 import { migrate as migrateLogging } from "./migrate/core/logging";
 import { migrate as migrateNotifications } from "./migrate/core/notifications";
 import { migrate as migrateOutgoingMail } from "./migrate/core/outgoing-mail";
+import { migrate as migrateOutgoingMailAccess } from "./migrate/core/outgoing-mail-access";
 import { migrate as migratePanelContextConsent } from "./migrate/core/panel-context-consent";
 import { migratePasskeyRpIds } from "./migrate/core/passkey-rp";
 import { migratePersonalGroupHistory, startPersonalGroupHistory } from "./migrate/core/personal-group-history";
@@ -192,6 +193,7 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "storage-buckets", run: migrateStorageBuckets },
     { name: "app-domains", run: migrateAppDomains },
     { name: "outgoing-mail", run: migrateOutgoingMail },
+    { name: "outgoing-mail-access", run: migrateOutgoingMailAccess },
     { name: "logging", run: migrateLogging },
     { name: "workflows", run: migrateWorkflows },
     { name: "events", run: migrateEvents },

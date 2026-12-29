@@ -71,41 +71,10 @@ for (const width of [1440, 390]) {
       await field(page, "Name").fill("Mira S.");
       await settled(page);
       await bar(page).waitFor();
-      // the one look of the floating bars (floating-bars.browser.test.ts): their surface (the app's colour made dark enough
-      // for white), white for words and dot, the count in bold
-      const look = await page.evaluate(() => {
-        const unsaved = document.querySelector(".k2-unsaved")!;
-        const dot = unsaved.querySelector(".k2-dot");
-        const probe = document.createElement("i");
-        probe.style.color = "var(--k2-bar-bg)";
-        unsaved.append(probe);
-        const surface = getComputedStyle(probe).color;
-        probe.remove();
-        return {
-          text: unsaved.querySelector(".k2-unsaved-text")?.textContent,
-          bold: unsaved.querySelector(".k2-unsaved-text > b")?.textContent,
-          background: getComputedStyle(unsaved).backgroundColor === surface,
-          ink: getComputedStyle(unsaved).color,
-          dot: dot ? getComputedStyle(dot).backgroundColor === getComputedStyle(unsaved).color : null,
-        };
-      });
-      expect(look).toEqual({
-        text: "1 Änderung nicht gespeichert",
-        bold: "1 Änderung",
-        background: true,
-        ink: "rgb(255, 255, 255)",
-        dot: true,
-      });
-      // the count is never cut; "nicht gespeichert" stands beside it where it fits (not beside both buttons at 390)
-      expect(
-        await page.evaluate(() => {
-          const text = document.querySelector(".k2-unsaved-text")!.getBoundingClientRect();
-          const count = document.querySelector(".k2-unsaved-text > b")!.getBoundingClientRect();
-          const more = document.querySelector(".k2-unsaved-more")!.getBoundingClientRect();
-          const inside = (box: DOMRect) => box.top >= text.top - 0.5 && box.bottom <= text.bottom + 0.5 && box.right <= text.right + 0.5;
-          return { count: inside(count), more: inside(more) };
-        }),
-      ).toEqual({ count: true, more: width >= 600 });
+      // the number in its circle and the words beside it, which a screen reader reads as one
+      expect(await bar(page).locator(".k2-bars-count").textContent()).toBe("1");
+      expect(await bar(page).locator(".k2-unsaved-text > span:not([data-room])").textContent()).toBe("Änderung offen");
+      expect(await bar(page).ariaSnapshot()).toContain("Änderung offen");
       expect(await fields(page)).toEqual(before);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
@@ -133,10 +102,9 @@ for (const width of [1440, 390]) {
       // at the bottom of the pane, in a room of its own: the column ends 12 px above it, so it covers nothing
       expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 16 : 22);
       expect(Math.round(unsaved.top - column.bottom)).toBeGreaterThanOrEqual(12);
-      if (width < 600) {
-        expect(Math.round(unsaved.left - pane.left)).toBe(12);
-        expect(Math.round(pane.right - unsaved.right)).toBe(12);
-      } else expect(Math.abs(unsaved.left + unsaved.width / 2 - (pane.left + pane.width / 2))).toBeLessThanOrEqual(1);
+      expect(Math.abs(unsaved.left + unsaved.width / 2 - (pane.left + pane.width / 2))).toBeLessThanOrEqual(1);
+      expect(unsaved.left - pane.left).toBeGreaterThanOrEqual(12);
+      expect(unsaved.height).toBe(width < 600 ? 52 : 48);
       if (shots) await page.screenshot({ path: `${shots}/unsaved-bar-${width}-scrolling.png` });
       // scrolled to the end, the last field stands above it
       await page.evaluate(() => {
@@ -154,15 +122,15 @@ for (const width of [1440, 390]) {
   }, 30_000);
 }
 
-// On the narrowest phones (#5498) the count did not fit beside both buttons and was cut ("1 Änderu" at 320 px). Below
-// 380 px of its pane the bar breaks into two lines: the count whole across it, the buttons whole under it at its end,
-// and the column keeps that taller room free, so the bar still covers no last row.
+// On the narrowest phones (#5498) the words did not fit beside both buttons and were cut ("1 Änderu" at 320 px). Below
+// 380 px of its pane the bar breaks into two lines: the number and its words, the buttons whole under them at the bar's
+// end, and the column keeps that taller room free, so the bar still covers no last row.
 for (const [width, changes] of [
   [320, 1],
   [360, 11],
   [390, 11],
 ] as const)
-  test(`${width} px: ${changes === 1 ? "1 Änderung" : `${changes} Änderungen`} stands whole, both buttons too, and the bar covers no last row`, async () => {
+  test(`${width} px: ${changes === 1 ? "1 Änderung offen" : `${changes} Änderungen offen`} stands whole, both buttons too, and the bar covers no last row`, async () => {
     await open(width, async (page) => {
       await field(page, "Name").fill("Mira S.");
       for (let index = 1; index < changes; index++) await field(page, `Hinweis ${index}`).fill(`Neu ${index}`);
@@ -170,25 +138,25 @@ for (const [width, changes] of [
       await bar(page).waitFor();
       const found = await page.evaluate(() => {
         const unsaved = document.querySelector<HTMLElement>(".k2-unsaved")!;
-        const count = unsaved.querySelector<HTMLElement>(".k2-unsaved-text > b")!;
+        const count = unsaved.querySelector<HTMLElement>(".k2-bars-count")!;
         const text = unsaved.querySelector<HTMLElement>(".k2-unsaved-text")!;
+        const words = text.querySelector<HTMLElement>(":scope > span:not([data-room])")!;
         const buttons = [...unsaved.querySelectorAll<HTMLElement>(".k2-btn")];
         const box = (element: Element) => element.getBoundingClientRect();
         return {
-          count: count.textContent,
-          // whole: the count's words within the place its line gives it
-          countWhole: count.scrollWidth <= text.clientWidth && box(count).right <= box(text).right + 0.5,
+          said: `${count.textContent} ${words.textContent}`,
+          whole: words.scrollWidth <= text.clientWidth && box(words).right <= box(text).right + 0.5,
           buttonsWhole: buttons.map((button) => button.scrollWidth <= button.clientWidth),
           // the lines by the middles of the count and the buttons (they differ in height)
           lines: new Set([text, ...buttons].map((element) => Math.round(box(element).top + box(element).height / 2))).size,
-          buttonsAtEnd: Math.round(box(unsaved).right - 8 - box(buttons[buttons.length - 1]!).right),
+          buttonsAtEnd: Math.round(box(unsaved).right - 4 - box(buttons[buttons.length - 1]!).right),
           pane: box(document.querySelector(".k2-pane")!),
           column: box(document.querySelector(".k2-pane > .k2-scroll")!),
           unsaved: box(unsaved),
         };
       });
-      expect(found.count).toBe(changes === 1 ? "1 Änderung" : `${changes} Änderungen`);
-      expect(found.countWhole).toBe(true);
+      expect(found.said).toBe(changes === 1 ? "1 Änderung offen" : `${changes} Änderungen offen`);
+      expect(found.whole).toBe(true);
       expect(found.buttonsWhole).toEqual([true, true]);
       // two lines below 380 px, one line at 390
       expect(found.lines).toBe(width < 380 ? 2 : 1);
@@ -256,7 +224,7 @@ test("Verwerfen and Escape go back to the stored values; Escape asks first when 
     await field(page, "Name").fill("Mira S.");
     await field(page, "Hinweis 1").fill("Montags keine Außentermine");
     await settled(page);
-    expect(await bar(page).innerText()).toContain("2 Änderungen");
+    expect(await bar(page).locator(".k2-bars-count").textContent()).toBe("2");
     await bar(page).getByRole("button", { name: "Verwerfen" }).click();
     await settled(page);
     expect(await bar(page).count()).toBe(0);
@@ -280,7 +248,7 @@ test("Verwerfen and Escape go back to the stored values; Escape asks first when 
     await question.waitFor();
     await question.getByRole("button", { name: "Abbrechen" }).click();
     await settled(page);
-    expect(await bar(page).innerText()).toContain("2 Änderungen");
+    expect(await bar(page).locator(".k2-bars-count").textContent()).toBe("2");
     await page.keyboard.press("Escape");
     await question.waitFor();
     await question.getByRole("button", { name: "Verwerfen" }).click();
@@ -301,7 +269,9 @@ test("Speichern stores the values; a failed save keeps the bar with the reason, 
     const failure = bar(page).getByRole("alert");
     await failure.waitFor();
     expect(await failure.innerText()).toBe("Nicht gespeichert: Verbindung unterbrochen.");
-    expect(await bar(page).locator(".k2-dot").getAttribute("data-status")).toBe("bad");
+    // a red sign takes the number's place
+    expect(await bar(page).locator(".k2-bars-bad").count()).toBe(1);
+    expect(await bar(page).locator(".k2-bars-count").count()).toBe(0);
     expect(await field(page, "Name").inputValue()).toBe("Mira S.");
     expect(await page.evaluate(() => window.__saves)).toEqual([]);
 
@@ -315,7 +285,38 @@ test("Speichern stores the values; a failed save keeps the bar with the reason, 
     // the saved value is the stored one now: the old name is a change
     await field(page, "Name").fill("Mira Solberg");
     await settled(page);
-    expect(await bar(page).innerText()).toContain("1 Änderung");
+    expect(await bar(page).locator(".k2-bars-count").textContent()).toBe("1");
+  });
+}, 30_000);
+
+test("the reason of a failed save goes with it: a later save and the next change do not show it", async () => {
+  await open(1440, async (page) => {
+    const save = (name: string) => bar(page).getByRole("button", { name });
+    const slow = (fails: boolean) =>
+      page.evaluate((value) => {
+        window.__saveFails = value;
+        window.__saveMs = 400;
+      }, fails);
+    // typed back while the save that fails runs: nothing is open, so the reason has no place any more
+    await slow(true);
+    await field(page, "Name").fill("Mira S.");
+    await save("Speichern").click();
+    await field(page, "Name").fill("Mira Solberg");
+    await bar(page).waitFor({ state: "detached" });
+    await field(page, "Name").fill("Mira S.");
+    await save("Speichern").waitFor();
+    expect(await bar(page).getByRole("alert").count()).toBe(0);
+
+    // a retry that succeeds while somebody types on: the new change is open, not failed
+    await save("Speichern").click();
+    await bar(page).getByRole("alert").waitFor();
+    await slow(false);
+    await save("Erneut versuchen").click();
+    await field(page, "Name").fill("Mira");
+    await save("Speichern").waitFor();
+    expect(await bar(page).getByRole("alert").count()).toBe(0);
+    expect(await field(page, "Name").inputValue()).toBe("Mira");
+    expect(await page.evaluate(() => window.__saves?.length)).toBe(1);
   });
 }, 30_000);
 
@@ -323,7 +324,7 @@ test("Speichern stores the values; a failed save keeps the bar with the reason, 
 type Box = { left: number; top: number; right: number; bottom: number };
 const buttonBoxes = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll(".k2-unsaved > .k2-btn")].map((button) => {
+    [...document.querySelectorAll(".k2-unsaved .k2-btn")].map((button) => {
       const box = button.getBoundingClientRect();
       return { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right), bottom: Math.round(box.bottom) };
     }),
@@ -333,8 +334,8 @@ const covers = (outer: Box, inner: Box) =>
 const meets = (one: Box, other: Box) =>
   one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom;
 
-// #6199: the reason of a failure is longer than the count it replaces. The bar keeps the room the count gave it (the
-// reason is cut, whole in the alert), so the pointer that pressed Speichern stays on the button, now Erneut versuchen,
+// #6199: the reason of a failure is longer than the words it replaces. The bar keeps the width it had (the reason takes
+// more lines above the buttons), so the pointer that pressed Speichern stays on the button, now Erneut versuchen,
 // and Verwerfen never comes under it; a retry that fails again moves neither button, also while it runs.
 for (const width of [1440, 390])
   test(`${width} px: a failed save keeps the pointer on its button, and a failed retry moves neither button`, async () => {
@@ -376,7 +377,7 @@ for (const width of [1440, 390])
         window.__unsavedFrames = frames;
         const record = () => {
           frames.push(
-            [...document.querySelectorAll(".k2-unsaved > .k2-btn")].map((button) => {
+            [...document.querySelectorAll(".k2-unsaved .k2-btn")].map((button) => {
               const box = button.getBoundingClientRect();
               return { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right), bottom: Math.round(box.bottom) };
             }),
@@ -406,66 +407,58 @@ for (const width of [1440, 390])
     });
   }, 30_000);
 
-// The reason is cut in the count's room. A press or a tap on it shows it whole, without a hint a finger cannot reach:
-// a panel above the bar, on the phone a sheet. Neither button moves, and Escape gives the focus back.
+// A long reason stands whole on lines of its own above the buttons: nothing is cut, the bar keeps its width, and the
+// column keeps the taller room, so the last field is never under it.
 for (const width of [1440, 390])
-  test(`${width} px: a press on the cut reason shows it whole, and neither button moves`, async () => {
+  test(`${width} px: a long reason of a failed save is read whole, the bar keeps its width and covers no field`, async () => {
+    await open(width, async (page) => {
+      const reason =
+        "Der Server nimmt gerade keine Änderungen an, weil die Verbindung zur Datenbank seit einigen Minuten unterbrochen ist.";
+      await field(page, "Name").fill("Mira S.");
+      await settled(page);
+      await bar(page).waitFor();
+      const before = (await bar(page).boundingBox())!;
+      await page.evaluate((reason) => {
+        window.__saveFails = true;
+        window.__saveReason = reason;
+      }, reason);
+      await bar(page).getByRole("button", { name: "Speichern" }).click();
+      const alert = bar(page).getByRole("alert");
+      await alert.waitFor();
+      await settled(page);
+      expect(await alert.textContent()).toBe(`Nicht gespeichert: ${reason}`);
+      expect(
+        await alert.evaluate((element) => [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight]),
+      ).toEqual([0, 0]);
+      const after = (await bar(page).boundingBox())!;
+      expect([Math.abs(after.width - before.width) < 1, after.height > before.height]).toEqual([true, true]);
+      await page.evaluate(() => {
+        const scroll = document.querySelector(".k2-pane > .k2-scroll")!;
+        scroll.scrollTop = scroll.scrollHeight;
+      });
+      await settled(page);
+      const last = await page.locator(".k2-field").last().boundingBox();
+      expect(last!.y + last!.height).toBeLessThanOrEqual((await bar(page).boundingBox())!.y);
+      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      if (shots) await page.screenshot({ path: `${shots}/unsaved-reason-${width}-long.png` });
+    });
+  }, 30_000);
+
+// The words of one change and of several stand in one place, and the number is as wide from 1 to 12.
+test("1440 and 390: no button moves while the number counts from 1 to 12", async () => {
+  for (const width of [1440, 390])
     await open(width, async (page) => {
       await field(page, "Name").fill("Mira S.");
       await settled(page);
-      await page.evaluate(() => {
-        window.__saveFails = true;
-      });
-      await bar(page).getByRole("button", { name: "Speichern" }).click();
-      await bar(page).getByRole("alert").waitFor();
+      await bar(page).waitFor();
+      const first = await buttonBoxes(page);
+      for (let index = 1; index <= 10; index++) await field(page, `Hinweis ${index}`).fill("neu");
+      await field(page, "Name").fill("Mira T.");
       await settled(page);
-      if (shots) await page.screenshot({ path: `${shots}/unsaved-reason-${width}-failed.png` });
-      const failed = await buttonBoxes(page);
-      const reason = bar(page).getByRole("button", { name: "Nicht gespeichert: Verbindung unterbrochen." });
-      // cut in its place: the words are wider than the room they have
-      expect(await reason.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-      expect(await bar(page).locator(".k2-unsaved-text").getAttribute("title")).toBeNull();
-      if (width < 1024) await reason.tap();
-      else await reason.click();
-      const panel = page.locator(".k2-pop");
-      await panel.waitFor();
-      await settled(page);
-      if (shots) await page.screenshot({ path: `${shots}/unsaved-reason-${width}-open.png` });
-      expect(await panel.innerText()).toBe("Nicht gespeichert: Verbindung unterbrochen.");
-      expect(await panel.getAttribute("data-presentation")).toBe(width < 1024 ? "sheet" : "popover");
-      // the whole words stand in the window
-      const box = (await panel.boundingBox())!;
-      expect(box.x >= 0 && box.x + box.width <= width).toBe(true);
-      // on the text edge of the panel (16 px); the sheet keeps 24 px above and below its words and covers the whole
-      // bar, so no sliver of it shows above the sheet
-      const frame = await page.evaluate(() => {
-        const element = document.querySelector<HTMLElement>(".k2-pop")!;
-        const pop = element.getBoundingClientRect();
-        const text = document.querySelector(".k2-pop .k2-text")!;
-        // the words themselves, inside the text's own edge; the line box for above and below
-        const range = document.createRange();
-        range.selectNodeContents(text);
-        const words = range.getBoundingClientRect();
-        const line = text.getBoundingClientRect();
-        const unsaved = document.querySelector(".k2-unsaved")!.getBoundingClientRect();
-        return {
-          edge: Math.round(words.left - pop.left - element.clientLeft),
-          above: Math.round(line.top - pop.top - element.clientTop),
-          below: Math.round(pop.bottom - line.bottom - element.clientTop),
-          coversBar: pop.top <= unsaved.top,
-        };
-      });
-      expect(frame.edge).toBe(16);
-      if (width < 1024) expect(frame).toEqual({ edge: 16, above: 24, below: 24, coversBar: true });
-      expect(await buttonBoxes(page)).toEqual(failed);
-      await page.keyboard.press("Escape");
-      await panel.waitFor({ state: "detached" });
-      await settled(page);
-      expect(await reason.evaluate((element) => element === document.activeElement)).toBe(true);
-      expect(await buttonBoxes(page)).toEqual(failed);
-      expect(await field(page, "Name").inputValue()).toBe("Mira S.");
+      expect({ width, count: await bar(page).locator(".k2-bars-count").textContent() }).toEqual({ width, count: "11" });
+      expect({ width, boxes: await buttonBoxes(page) }).toEqual({ width, boxes: first });
     });
-  }, 30_000);
+}, 60_000);
 
 test("a save that steps back (a preview closed) keeps the bar and the changes, with no failure", async () => {
   await open(1440, async (page) => {
@@ -478,7 +471,7 @@ test("a save that steps back (a preview closed) keeps the bar and the changes, w
     await settled(page);
     await page.waitForTimeout(120);
     expect(await bar(page).getByRole("alert").count()).toBe(0);
-    expect(await bar(page).innerText()).toContain("1 Änderung");
+    expect(await bar(page).locator(".k2-bars-count").textContent()).toBe("1");
     expect(await bar(page).getByRole("button", { name: "Speichern" }).isEnabled()).toBe(true);
     expect(await field(page, "Name").inputValue()).toBe("Mira S.");
     expect(await page.evaluate(() => window.__saves)).toEqual([]);

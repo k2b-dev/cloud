@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { DAY_MINUTES, dayOfKey, keyOfDay } from "./days";
 import { type Entry, readEntry } from "./entries";
-import { besideIn, FIRST_ROOMS, type HourDay, isLow, planFirstHours, planHours, planWholeDays, spotStyle } from "./hours-plan";
+import { besideIn, fitsIn, type HourDay, isLow, planFirstHours, planHours, planWholeDays, spotStyle } from "./hours-plan";
 import type { TimeCalendarEvent } from "./types";
 import { createZone } from "./zone";
 
@@ -78,8 +78,43 @@ test("what has no room is counted in the last column", () => {
   const four = read([at("a", "09:00", "12:00"), at("b", "09:15", "12:00"), at("c", "09:30", "10:00"), at("d", "09:45", "11:00")]);
   const plan = planHours(four, DAY, { hourHeight: 52, room: 2 });
   expect(spots(plan)).toEqual({ a: "0+1/2" });
-  expect(plan.more).toEqual([{ count: 3, from: 555, to: 720, column: 1, span: 1, columns: 2 }]);
+  expect(plan.more).toEqual([{ count: 3, flat: false, from: 555, to: 720, column: 1, span: 1, columns: 2 }]);
   expect([73, 74, 141, 142, 186].map(besideIn)).toEqual([1, 2, 2, 3, 4]);
+});
+
+test("a count stands only at the times that are too full, and the rest of the day keeps its columns", () => {
+  const day = read([
+    at("all", "09:00", "17:00"),
+    ...["b", "c", "d", "e"].map((id) => at(id, "10:00", "11:00")),
+    at("early", "09:00", "10:00"),
+    at("late", "14:00", "15:00"),
+    at("later", "14:30", "15:30"),
+  ]);
+  const plan = planHours(day, DAY, HOURS);
+  expect(plan.more.map(({ count, from, to, column }) => [count, from, to, column])).toEqual([[3, 600, 660, 2]]);
+  expect(spots(plan)).toEqual({ all: "0+1/3", early: "1+2/3", b: "1+1/3", late: "1+1/3", later: "2+1/3" });
+});
+
+test("the one that was moved last is never counted, and changes nothing where there is room", () => {
+  const full = read(["a", "b", "c", "d", "e", "f"].map((id) => at(id, "10:00", "11:00")));
+  for (const { id } of full) {
+    for (const room of [1, 2, 3, 5, 6]) {
+      const plan = planHours(full, DAY, { hourHeight: 52, room, keep: id });
+      const counted = plan.more.reduce((sum, { count }) => sum + count, 0);
+      const shown = plan.items.map(({ entry }) => entry.id);
+      expect({ id, room, stays: shown.includes(id), all: counted + shown.length }).toEqual({ id, room, stays: true, all: 6 });
+    }
+  }
+  for (const room of [6, 7]) {
+    expect(planHours(full, DAY, { hourHeight: 52, room, keep: "f" })).toEqual(planHours(full, DAY, { hourHeight: 52, room }));
+  }
+  for (let seed = 1; seed <= 40; seed++) {
+    const entries = crowded(seed, 3 + seed);
+    const here = entries.filter((entry) => !entry.bar && entry.first <= DAY && entry.until >= DAY);
+    const keep = here[seed % here.length]!.id;
+    const plan = planHours(entries, DAY, { hourHeight: 52, room: 3, keep });
+    expect({ seed, stays: plan.items.some(({ entry }) => entry.id === keep) }).toEqual({ seed, stays: true });
+  }
 });
 
 test("shown and counted are always all, nothing lies on something else, and no line of an hour is covered", () => {
@@ -139,7 +174,7 @@ test("on days on which the clocks change every entry stands at the times the clo
     { zone: "Africa/Cairo", day: "2027-04-30", start: "2027-04-29T21:30:00Z", end: "2027-04-29T23:00:00Z", from: 0, to: 120 },
     // Back from 03:00 to 02:00: across it, and one that ends on the clock before it begins
     { zone: "Europe/Berlin", day: "2027-10-31", start: "2027-10-30T23:30:00Z", end: "2027-10-31T02:30:00Z", from: 90, to: 210 },
-    { zone: "Europe/Berlin", day: "2027-10-31", start: "2027-10-31T00:45:00Z", end: "2027-10-31T01:15:00Z", from: 165, to: 195 },
+    { zone: "Europe/Berlin", day: "2027-10-31", start: "2027-10-31T00:45:00Z", end: "2027-10-31T01:15:00Z", from: 165, to: 180 },
   ];
   for (const { zone, day, start, end, from, to } of cases) {
     const entry = readEntry({ id: "x", title: "x", start, end }, createZone(zone))!;
@@ -177,9 +212,9 @@ test("the first picture is, for every room, the one that the browser draws for i
   for (let seed = 1; seed <= 20; seed++) {
     const entries = crowded(seed, 4 + seed);
     const first = planFirstHours(entries, DAY, 52);
-    for (const room of FIRST_ROOMS) {
+    for (let room = 1; room <= 30; room++) {
       const strip = ({ fits: _fits, ...item }: HourDay["items"][number] | HourDay["more"][number]) => JSON.stringify(item);
-      const seen = [...first.items, ...first.more].filter(({ fits }) => !fits || fits.split(" ").includes(String(room)));
+      const seen = [...first.items, ...first.more].filter(({ fits }) => fitsIn(fits, room));
       const later = planHours(entries, DAY, { hourHeight: 52, room });
       expect(seen.map(strip).sort()).toEqual([...later.items, ...later.more].map(strip).sort());
     }

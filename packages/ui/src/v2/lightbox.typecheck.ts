@@ -1,5 +1,5 @@
 import type { lightboxRenderers } from "../index";
-import type { Lightbox, LightboxAction, LightboxItem, LightboxProps } from "./index";
+import type { Lightbox, LightboxAction, LightboxFact, LightboxItem, LightboxProps } from "./index";
 
 declare const actions: LightboxAction[];
 declare const renderers: typeof lightboxRenderers;
@@ -16,6 +16,23 @@ export const details: LightboxProps = {
   onPageChange: (_page: number) => {},
   renderers,
 };
+/** Two states of one draft: the identity of the file, not a flag. */
+export const draft: LightboxItem[] = [1, 2].map((state) => ({ name: "Draft.pdf", src: `/draft.pdf?state=${state}`, stateOf: "draft:42" }));
+// @ts-expect-error A flag would also hold for another file, so the property takes an identity.
+export const flagged: LightboxItem = { name: "Draft.pdf", src: "/draft.pdf", stateOf: true };
+/** A fact is text, a view of its own, or not known yet; the viewer draws no line for the last. */
+const facts: LightboxFact[] = [
+  { label: "Changed", value: "12 January 2027", icon: "ti ti-calendar" },
+  { label: "Changed by", value: () => null },
+  { label: "Folder", value: undefined },
+  { label: "Changed on Friday, 09:12", value: "18 December 2026", place: "heading" },
+  { label: "Folder", value: "Projects", icon: "ti ti-folder", place: "foot" },
+];
+// @ts-expect-error A fact stands first, at the lower edge, or in a row without `place`.
+export const misplaced: LightboxFact = { label: "Folder", place: "head" };
+export const described: LightboxItem = { name: "Report.pdf", src: "/report.pdf", facts };
+// @ts-expect-error A fact needs the label that says what its value means.
+export const unnamed: LightboxFact = { value: "12 January 2027" };
 export const text: LightboxProps = { ...overlay, renderers };
 
 // @ts-expect-error The package root only provides the text renderer.

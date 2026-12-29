@@ -1,19 +1,25 @@
 /**
- * The review lock of the merge queue. A pull request lands only when the commit at its head has the successful
- * status `review`, and `approval` too when it touches a critical path. The software factory sets both.
+ * The review lock of the merge queues: the one of main, and the one of each long-lived branch `line/<name>`. A pull
+ * request lands only when the commit at its head has the successful status `review`, and `approval` too when it touches
+ * a critical path. The software factory sets both.
  *
  *   bun scripts/review-lock.ts             checks the pull request that this queue run tests
  *   bun scripts/review-lock.ts --carried   also checks those ahead of it in the queue, which its commit contains
  *
  * ci.yml runs it only in the merge queue: before the tests, and again before `gate` turns green. The queue tests a
  * commit of its own, so the statuses are on the head commit of each pull request. The critical paths come from
- * `factory.json` on main, so a pull request cannot loosen its own check. Whatever this script cannot read counts as
- * not allowed.
+ * `factory.json` on main, also for a line, so a pull request cannot loosen its own check. Whatever this script cannot
+ * read counts as not allowed.
  *
  * The workflow and this script are those of the queue entry. That lets a revert of the lock land the normal way. It
  * also means the lock is no protection against somebody who may write here and removes it on purpose.
  */
 
+/**
+ * The queue's own branch: `gh-readonly-queue/`, the branch it lands on, the pull request and the commit below it. The
+ * whole ref has to match, because the name of a branch may itself contain `/pr-12-`.
+ */
+const queueRef = /^refs\/heads\/gh-readonly-queue\/(main|line\/[a-z0-9-]+)\/pr-(\d+)-[0-9a-f]+$/;
 /** The branch that Changesets rewrites on every push to main. `check-changeset.ts` compares its content. */
 const releaseBranch = "changeset-release/main";
 /** GitHub lists at most this many files of a pull request, without a word about the rest. */
@@ -100,11 +106,11 @@ const criticalReason = async (landing: Landing, number: number, changed: number,
 };
 
 /** What keeps one pull request from landing, or nothing. */
-const finding = async (landing: Landing, number: number, critical: Bun.Glob[]): Promise<string[]> => {
+const finding = async (landing: Landing, branch: string, number: number, critical: Bun.Glob[]): Promise<string[]> => {
   const { repo } = landing;
   const { head, changed_files } = await request<Pull>(landing, `repos/${repo}/pulls/${number}`);
-  // A fork can use the same branch name, so the repository counts too.
-  const release = head.ref === releaseBranch && head.repo?.full_name === repo;
+  // Only main releases, and a fork can use the same branch name, so the target and the repository count too.
+  const release = branch === "main" && head.ref === releaseBranch && head.repo?.full_name === repo;
   const reason = release ? "it is the release pull request" : await criticalReason(landing, number, changed_files, critical);
   const { statuses } = await request<{ statuses: { context: string; state: string }[] }>(
     landing,
@@ -119,13 +125,13 @@ const finding = async (landing: Landing, number: number, critical: Bun.Glob[]): 
   return [`Pull request #${number} may not land: its commit ${head.sha.slice(0, 12)} has no successful status ${names}.${why}`];
 };
 
-/** The pull requests that the tested commit contains and main does not: this entry and those it is built on. */
-const carriedPulls = async (landing: Landing): Promise<number[]> => {
+/** The pull requests that the tested commit contains and the branch does not: this entry and those it is built on. */
+const carriedPulls = async (landing: Landing, branch: string): Promise<number[]> => {
   const [owner, name] = landing.repo.split("/");
   const { data, errors } = await request<Queue>(landing, "graphql", {
-    query: `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){mergeQueue(branch:"main"){
+    query: `query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){mergeQueue(branch:$branch){
       entries(first:100){nodes{headCommit{oid} baseCommit{oid} pullRequest{number}}}}}}`,
-    variables: { owner, name },
+    variables: { owner, name, branch },
   });
   if (errors) throw new Error(`GitHub did not show the merge queue (${errors.map(({ message }) => message).join("; ")})`);
   const byHead = new Map((data?.repository?.mergeQueue?.entries.nodes ?? []).map((entry) => [entry.headCommit?.oid, entry]));
@@ -142,11 +148,11 @@ const carriedPulls = async (landing: Landing): Promise<number[]> => {
 
 /** Every reason why this commit may not land. Throws when GitHub does not tell. */
 export const reviewLock = async (landing: Landing): Promise<string[]> => {
-  const own = /^refs\/heads\/gh-readonly-queue\/main\/pr-(\d+)-/.exec(landing.ref)?.[1];
-  if (!own) throw new Error(`${landing.ref || "this run"} is no branch of the merge queue`);
-  const numbers = new Set([Number(own), ...(landing.carried ? await carriedPulls(landing) : [])]);
+  const [, branch, own] = queueRef.exec(landing.ref) ?? [];
+  if (!branch || !own) throw new Error(`${landing.ref || "this run"} is no branch of the merge queue`);
+  const numbers = new Set([Number(own), ...(landing.carried ? await carriedPulls(landing, branch) : [])]);
   const critical = await criticalPaths(landing);
-  return (await Promise.all([...numbers].map((number) => finding(landing, number, critical)))).flat();
+  return (await Promise.all([...numbers].map((number) => finding(landing, branch, number, critical)))).flat();
 };
 
 if (import.meta.main) {

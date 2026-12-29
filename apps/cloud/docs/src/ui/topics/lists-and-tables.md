@@ -67,7 +67,7 @@ Tap a row to select it. Tap the round arrow to inspect the person. Close the dia
 
 Choose `Workspace touch` for the whole task, including landscape with a keyboard. Pass `touch={{ menu, back }}` to place navigation at the lower left and `primary` for the current action at the lower right. The workspace adjusts to the visible keyboard area. The app supplies the destinations.
 
-The touch selection bar gives each action a subtle background. Shortcut hints stay hidden even with a trackpad. Escape still clears the selection after closing any open menu or dialog.
+Shortcut hints stay hidden even with a trackpad. Escape still clears the selection after closing any open menu or dialog.
 
 Choose `select.mode="row"` separately on each `Row` or `Table`. Put the detail button in `Row.end` or `Table.rowAction`. In this mode the table uses the row for selection and ignores `open`. Use a regular list for rows with two actions. A listbox option cannot contain another interactive control.
 
@@ -349,7 +349,7 @@ A `Row` is one entry of a [`List`](/en/ui/v2/lists-and-tables/list) or a [`Virtu
 - **Long text.** Three-line rows and all rows in a `VirtualList` cut each line. Set `wrapMiddle` to let the second line of a three-line row wrap, such as a note in a history.
 - **Marks.** Keep `marks` in a three-line row to one `Chip` or `Text` beside small icons. States that people must always read in full go into `states`, below the lines.
 - **Levels.** `level` from 1 to 6 indents a row, such as the headings of a note. With `treeLines` on the list, lines connect the levels.
-- **Phone.** A one-line row, and a two-line row without `time`, puts its `action` below the text.
+- **Phone.** A one-line row, and a two-line row without `time`, puts its `action` below the text. In a list whose every row has an action of one short word, set `actionBeside` to keep it beside the text in two-line rows.
 - **Actions on hover.** `endOnHover` shows `end` only under the pointer or with the focus. Touch screens do not show it at all, so offer the same actions in a [`Menu.Context`](/en/ui/v2/actions-and-menus/menu-context) or where the entry opens.
 
 <Props of="Row" />
@@ -368,26 +368,53 @@ Put a `NowLine` between two rows of a list that is ordered by time, such as toda
 
 ### Pending
 
-Use `Pending` above a table or a list for work that needs attention first. Each item is one kind of work with its count and leads to it.
+Use `Pending` above a table or a list for work that needs attention first. Each tile is one kind of work. It leads to the work or sets the filter that shows it.
 
+- Give the section a `label`. Screen readers read it; there is no visible heading.
 - Leave out `count` for a hint without a number.
 - Without items it renders nothing, so you need no condition around it.
+- Pass `loading` while the first items load. Placeholders then hold the space. During a refresh, keep the old items.
 - Put it in the same [`Pane`](/en/ui/v2/frame/pane) as the table and do not add a second scroll area. It scrolls away, and the column headings stay in view.
 
 ```tsx
 <Pending
-  title="Coming up"
+  label="Waiting work"
   items={[
-    { label: "Confirm deliveries", count: 3, href: "/deliveries" },
-    { label: "Reorder tape", detail: "Warehouse", href: "/supplies" },
-    { label: "Review offers", count: 2, due: { label: "Tomorrow" }, href: "/offers" },
+    { mark: { icon: "truck" }, label: "Confirm deliveries", count: 3, href: "/deliveries" },
+    { mark: { icon: "package" }, label: "Reorder tape", detail: "Warehouse", href: "/supplies" },
+    { mark: { icon: "file-check" }, label: "Review offers", count: 2, due: { label: "Tomorrow", tone: "warn" }, href: "/offers" },
+  ]}
+/>
+```
+
+To use a tile as a shortcut for a filter, pass `current` while the filter is set. The tile stays highlighted and shows a ×. Its target must then take the filter away:
+
+```tsx
+<Pending
+  label="Waiting work"
+  items={[
+    {
+      mark: { icon: "bell" },
+      label: "Send reminders",
+      count: overdue(),
+      current: filter() === "overdue",
+      href: filter() === "overdue" ? "/orders" : "/orders?filter=overdue",
+      onNavigate: (event) => {
+        event.push();
+        setFilter(filter() === "overdue" ? undefined : "overdue");
+      },
+    },
   ]}
 />
 ```
 
 #### Details
 
-Three or more items stand in two columns when the section is at least 760 px wide. When an item has too little room, its `detail` is cut first.
+- The width of the section decides the columns: one below 880 px, two from 880 px, three from 1560 px and four from 2340 px. Four tiles stay in two columns until there is room for four.
+- Below 520 px, a list of five or more tiles shows the first three and "Show more". A tile with a set filter always stays visible.
+- Keep an item's `label` the same when its filter is set or its number changes. The label tells which tile keeps the focus. Put the number into `count`.
+- The color of a `mark` has no effect here. The symbol turns red when `due.tone` is `"bad"`.
+- Long labels and details are cut, and a tooltip shows the full text. `amount` and `due` are never cut, so keep them short.
 
 <Props of="Pending PendingItem" />
 
@@ -429,7 +456,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - If the rows start with a person, set `loadingShape={{ lead: "avatar" }}`.
 - Content above the table, such as a summary, goes into the same `Pane` and scrolls away. The column headings and the current group stay in view.
 
-**Rows that unfold.** `expand` shows more about a row directly below it. It needs a `rowKey`, and one row is open at a time. Escape closes it.
+**Rows that unfold.** `expand` shows more about a row directly below it. It needs a `rowKey`, and one row is open at a time. Escape closes it. An open list, or a field of yours that calls `event.preventDefault()` in its `onKeyDown`, takes the key first, in the row and in the details.
 
 - `content(row)` is built only while its row is open, and again when the row gets a new object. Keep typed text or an open menu in your own state if it must survive a refresh.
 - `when(row)` leaves out the arrow for rows without details.

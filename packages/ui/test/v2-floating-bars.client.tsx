@@ -36,7 +36,7 @@ render(
         </Pane>
         <Pane label="Vorschau">
           <Text>Angebot Küche Lindqvist</Text>
-          {/* an app's own floating toolbar: 32 px controls 6 px inside 44 px, concentric */}
+          {/* an app's own floating toolbar: the stylesheet gives it the bars' height, sizes and round ends */}
           <div
             class="k2-floatbar"
             role="toolbar"
@@ -47,10 +47,8 @@ render(
               width: "max-content",
               "align-items": "center",
               gap: "2px",
-              height: "44px",
-              padding: "0 6px",
+              padding: "0 var(--k2-bars-inset)",
               "box-sizing": "border-box",
-              "border-radius": "calc(var(--k2-r-control) + 6px)",
             }}
           >
             <Button icon="bold" label="Fett" />
@@ -63,7 +61,7 @@ render(
                   class="k2-floatbar"
                   role="toolbar"
                   aria-label="Innere Werkzeuge"
-                  style={{ display: "inline-flex", "align-items": "center", height: "44px", padding: "0 6px", "box-sizing": "border-box" }}
+                  style={{ display: "inline-flex", "align-items": "center", padding: "0 var(--k2-bars-inset)" }}
                 >
                   <Button>Innen</Button>
                 </div>
@@ -82,10 +80,8 @@ render(
                 width: "max-content",
                 "align-items": "center",
                 gap: "2px",
-                height: "44px",
-                padding: "0 6px",
+                padding: "0 var(--k2-bars-inset)",
                 "box-sizing": "border-box",
-                "border-radius": "calc(var(--k2-r-control) + 6px)",
               }}
             >
               <Button icon="italic" label="Kursiv" />

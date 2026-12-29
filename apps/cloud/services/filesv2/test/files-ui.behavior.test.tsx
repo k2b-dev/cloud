@@ -55,6 +55,7 @@ const configuration: PublicConfiguration = {
   },
   freeipa: { enabled: true, root: "freeipa", prefix: "", homes: "users", groups: "groups", archive: "archive" },
   collabora: { url: "", internalUrl: "", wopiOrigin: "", documentFormat: "odf" },
+  versions: { last: 10, days: 30, weeks: 0, months: 12 },
 };
 const directory: DirectoryResult = {
   base: {
@@ -350,7 +351,7 @@ describe("Filesv2 interactions", () => {
     const names = () =>
       [...lightbox.querySelectorAll<HTMLElement>(".k2-lightbox-actions :is(a, button)")].map((action) => action.getAttribute("aria-label"));
     const action = (name: string) => lightbox.querySelector<HTMLElement>(`.k2-lightbox-actions [aria-label="${name}"]`)!;
-    expect(names()).toEqual(["Find in document", "Open in new tab", "Print", "Download", "More actions", "Close"]);
+    expect(names()).toEqual(["Find in document", "Open in new tab", "Print", "Download", "More actions", "Details", "Close"]);
     // The tab reads the stored file from a Files page, so it reloads, signs in again, and the viewer names it after the file.
     const opened: unknown[][] = [];
     dom.window.open = ((...args: unknown[]) => {
@@ -521,6 +522,7 @@ describe("Filesv2 interactions", () => {
       "Drucken",
       "Herunterladen",
       "Weitere Aktionen",
+      "Angaben",
       "Schließen",
     ]);
   });

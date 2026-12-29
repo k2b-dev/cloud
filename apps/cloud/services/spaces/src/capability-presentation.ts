@@ -808,7 +808,8 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
         },
         "event.update": {
           title: "Ereignis aktualisieren",
-          description: "Aktualisieren Sie ausgewählte Ereignisfelder, ohne den Elementtyp zu konvertieren.",
+          description:
+            "Aktualisieren Sie ausgewählte Ereignisfelder, ohne den Elementtyp zu konvertieren. Eine neue Wiederholung oder eine neue Zeit einer Serie braucht die zuvor gelesene expectedRecurrence; bei RECURRENCE_CONFLICT neu laden und prüfen.",
           input: {
             addAssigneeIds: "Diese Personen-, Agenten- oder Dienstkonto-UUIDs hinzufügen; andere bleiben zugewiesen.",
             removeAssigneeIds: "Nur diese Personen-, Agenten- oder Dienstkonto-UUIDs entfernen.",
@@ -824,13 +825,22 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             endsAt: "Ende der Ersatzveranstaltung; zusammen mit „startsAt“ bereitstellen.",
             allDay: "Ob die Veranstaltung eine ganztägige Präsentation nutzt.",
             recurrence: "Optionale Wiederholungsserie; null entfernt Wiederholungen.",
+            expectedRecurrence:
+              "Zuvor gelesene Wiederholung, null für keine. Mit recurrence oder einer neuen Zeit einer Serie senden; bei RECURRENCE_CONFLICT neu laden und prüfen.",
+            "expectedRecurrence.rrule": "Zuvor gelesene Regel.",
+            "expectedRecurrence.dtstart": "Zuvor gelesener Beginn der Serie.",
+            "expectedRecurrence.exdate": "Ausgeschlossene Zeitstempel; sie werden nicht verglichen.",
           },
         },
         "item.delete": {
           title: "Element Space löschen",
-          description: "Löschen Sie eine Aufgabe oder ein Ereignis dauerhaft von einem beschreibbaren Space.",
+          description:
+            "Eine Aufgabe oder einen Termin eines beschreibbaren Space endgültig löschen. Die itemId einer Serie ohne occurrence löscht alle ihre Termine. Für ein Datum oder den Rest einer Serie occurrence mit der recurrenceId des Termins aus spaces.event.agenda übergeben; eine Bitte um einen Termin an einem Tag ist scope this. Ein einzeln geänderter Termin löscht nur sich selbst.",
           input: {
             itemId: "Aufgabe oder Ereignis ID, zurückgegeben durch Elementsuche/Liste/Lesen oder ein spaces.item ref.",
+            occurrence: "Termine einer Serie, die gelöscht werden. Weglassen für Aufgaben, einzelne Termine oder die ganze Serie.",
+            "occurrence.recurrenceId": "recurrenceId des Termins, wie spaces.event.agenda sie liefert.",
+            "occurrence.scope": "this löscht nur diesen Termin, following diesen und alle späteren.",
           },
         },
         "item.reference.add": {

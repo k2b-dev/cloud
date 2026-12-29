@@ -16,11 +16,14 @@ import {
   createNotebookTablePresentation,
   listCommandsExtension,
   localChartPreviews,
+  markdownEditorFocused,
   notebookSourceFormulasExtension,
+  refreshMarkdownDecorationsEffect,
 } from "@k2b/editor/markdown";
 import { encoding } from "@k2b/stdlib";
 import { AppWorkspace, Button, installAppWorkspaceController, LocaleProvider, NoticeCard, ScrollArea } from "@k2b/ui";
-import { TextEditor, type TextEditorControls } from "@k2b/ui/text-editor";
+import { type MenuAction, TextEditor, type TextEditorControls } from "@k2b/ui/text-editor";
+import * as T from "@k2b/ui/text-editor/model";
 import { createSignal, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { yCollab } from "y-codemirror.next";
@@ -30,12 +33,22 @@ import { notebookChartOptions } from "../../../../lib/chart-options";
 import type { NoteTableActionRequest } from "../../../../lib/table-actions";
 import { notebookTableOptions } from "../../../../lib/table-options";
 import { editor } from "../../../lib/editor";
-import { notebookListOptions, notebookUrlOptions } from "../../../lib/editor/notebook-options";
+import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "../../../lib/editor/notebook-options";
 import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, outsideTable, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { notebookWorkspaceMessages } from "../../messages";
+import { drawnBesideNew } from "./drawn-beside-new.browser-harness";
 import EditorToolbar, { formattingKeymap } from "./EditorToolbar";
 import { caretFormat, insertTable, sameCaretFormat, startTagAtEnd } from "./editor-actions";
+import {
+  countEditorWork,
+  type EditorWork,
+  mountBareEditor,
+  steadyClock,
+  timeKeys,
+  timeUntil,
+  watchTasks,
+} from "./editor-work.browser-harness";
 import { keepReadingPosition } from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
 import { createNotebookTableStructure, NOTE_EDITOR_MAX_LENGTH, type UnknownTableAction } from "./table-structure";
@@ -46,6 +59,7 @@ const params = new URLSearchParams(window.location.search);
 const locale = params.get("locale") ?? "en";
 const t = notebookWorkspaceMessages.resolve([locale]).t;
 const initial =
+  window.noteText ??
   params.get("doc") ??
   [
     "# Budget",
@@ -131,6 +145,23 @@ const post = async (request: NoteTableActionRequest) => {
   return respond(200, { changed: true, cursor: result.cursor, receipt: null, focus: "focus" in result ? result.focus : null });
 };
 
+/** The second person's own table actions, planned by the same server. */
+const peerStructure = createNotebookTableStructure({
+  ytext: peer.getText("codemirror"),
+  provider: {
+    canStructure: () => true,
+    restoreRevision: () => "1",
+    beginAction: () => ({ applied: Promise.resolve(), cancel() {} }),
+    setInverseHandler() {},
+  },
+  post,
+  notify: (message) => {
+    throw new Error(message);
+  },
+  fallback: () => "The second person's table action failed",
+  onUnknown() {},
+});
+
 function Harness() {
   const [view, setView] = createSignal<EditorView>();
   const [controls, setControls] = createSignal<TextEditorControls>();
@@ -145,7 +176,7 @@ function Harness() {
   const [readOnly, setReadOnly] = createSignal(false);
   const [unknown, setUnknown] = createSignal<UnknownTableAction | null>(null);
   const [format, setFormat] = createSignal(caretFormat(EditorState.create()), { equals: sameCaretFormat });
-  const decorateNotice = tagBody("Book01");
+  const decorateNotice = tagBody("Book01", () => locale);
   const presentation = createNotebookTablePresentation({ ...notebookTableOptions("Book01"), locale: () => locale });
 
   const structure = createNotebookTableStructure({
@@ -231,9 +262,10 @@ function Harness() {
           editor.ligaturesExtension(notebookListOptions),
           editor.initialMarkdownDecorationRefreshExtension(),
           editor.pointerSelectionMarkdownRefreshExtension(),
+          editor.mermaidExtension(notebookMermaidOptions),
           editor.katexExtension(),
           editor.codeFontExtension(),
-          editor.tagPillExtension("Book01"),
+          editor.tagPillExtension("Book01", locale),
         ]
       : [],
   );
@@ -276,6 +308,7 @@ function Harness() {
         mode = next;
       },
       posts: () => posts,
+      countWork: (typing) => countEditorWork(view()!, () => document.querySelector(".notebooks-editor-toolbar"), [ytext], typing),
       blockDrift() {
         const current = view();
         if (!current) throw new Error("Editor not ready");
@@ -306,6 +339,55 @@ function Harness() {
         if (at < 0) throw new Error(`Missing peer target: ${after}`);
         text.insert(at + after.length, insert);
       },
+      edit(from, to, insert, by) {
+        const release = steadyClock();
+        try {
+          if (by === "me")
+            view()!.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: "input.type" });
+          else
+            peer.transact(() => {
+              const text = peer.getText("codemirror");
+              text.delete(from, to - from);
+              text.insert(from, insert);
+            });
+        } finally {
+          release();
+        }
+      },
+      async readAgain(how) {
+        const current = view()!;
+        if (how === "click" || !current.state.field(markdownEditorFocused)) {
+          current.dispatch({ effects: refreshMarkdownDecorationsEffect.of() });
+          return;
+        }
+        // CodeMirror tells both changes of the focus a moment later.
+        const told = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
+        current.focus();
+        await told();
+        current.contentDOM.blur();
+        while (current.state.field(markdownEditorFocused)) await told();
+      },
+      besideNew: () => drawnBesideNew(view()!),
+      peerReplace(find, insert) {
+        const text = peer.getText("codemirror");
+        const at = text.toString().indexOf(find);
+        if (at < 0) throw new Error(`Missing peer target: ${find}`);
+        peer.transact(() => {
+          text.delete(at, find.length);
+          text.insert(at, insert);
+        });
+      },
+      async peerTable(action, column) {
+        const table = T.findTables(peer.getText("codemirror").toString())[0]!;
+        const line = table.lines[0]!;
+        await peerStructure.perform(action, {
+          tableFrom: table.from,
+          rowFrom: line.from,
+          columnFrom: line.cells[column]!.from,
+          row: 0,
+          column,
+        });
+      },
       peerCursor(inside, color = "#0a7f5a") {
         peerAwareness.setLocalStateField("user", { userId: "u2", name: "Paul", color });
         const text = peer.getText("codemirror");
@@ -330,6 +412,12 @@ function Harness() {
         // Record native focus in the selection transaction. Browser tests also
         // cover Enter followed immediately by typing on Android.
         current.dispatch({ selection: { anchor: from + offset, head: from + offset + selectedLength } });
+      },
+      showText(text) {
+        const current = view()!;
+        const at = current.state.doc.toString().indexOf(text);
+        if (at < 0) throw new Error(`Missing text: ${text}`);
+        current.dispatch({ effects: EditorView.scrollIntoView(at, { y: "start", yMargin: 40 }) });
       },
       async settle() {
         for (let frame = 0; frame < 4; frame++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -373,8 +461,10 @@ function Harness() {
                 void actions.redo();
               },
               boundary: () => undoManager.stopCapturing(),
+              groupUndo: () => actions.groupUndo(),
               structure,
-              renderCell: taggedCells("Book01", presentation.renderCell),
+              renderCell: taggedCells("Book01", () => locale, presentation).renderCell,
+              formulas: presentation.formulas,
             }}
             onDroppedImages={(count, files) => files.length >= count}
             onReady={(controller, next) => {
@@ -418,73 +508,91 @@ export type NoteHarness = {
   setOnline: (online: boolean) => void;
   setServer: (mode: ServerMode) => void;
   posts: () => number;
+  /** Counts the editor's work until the returned function is called. */
+  countWork: (typing: boolean) => () => EditorWork;
   /** Drawn blocks whose position or height differs from CodeMirror's height map, in whole pixels. */
   blockDrift: () => { block: string; top: number | null; height: number | null }[];
   mounts: () => number;
   uploads: () => string[];
   undo: () => Promise<void>;
   peerType: (after: string, insert: string) => void;
+  /** One edit in the text, by this person or by the second one. */
+  edit: (from: number, to: number, insert: string, by: "me" | "peer") => void;
+  /** What a click does once its button is up, or what leaving the editor does: both read the note again. */
+  readAgain: (how: "click" | "leave") => Promise<void>;
+  /** What the editor draws now, and what one shows that is built from the same text and selection. */
+  besideNew: () => { open: string[]; built: string[] };
+  /** The second person writes something else in one place. */
+  peerReplace: (find: string, insert: string) => void;
+  peerTable: (action: MenuAction, column: number) => Promise<void>;
   peerCursor: (inside: string, color?: string) => void;
   insertTable: (rows: number, cols: number) => Promise<void>;
   placeCaret: (text: string, offset: number, selectedLength?: number) => void;
+  /** Scrolls the text to the top of the page area, without moving the caret. */
+  showText: (text: string) => void;
   settle: () => Promise<void>;
 };
 
 declare global {
   interface Window {
+    /** The note's text, when it is too long for the address. */
+    noteText?: string;
+    /** Set with `?bare` instead of the Notebook editor. */
+    bareEditor?: { placeCaret: (text: string) => void };
+    editorTimes: { keys: typeof timeKeys; until: typeof timeUntil; watchTasks: typeof watchTasks };
     noteHarness: NoteHarness;
   }
 }
 
+window.editorTimes = { keys: timeKeys, until: timeUntil, watchTasks };
+
 let editorMounts = 0;
 const [navigationHidden, setNavigationHidden] = createSignal(false);
 // `workspace` puts the editor where the notebook page does: beside the resizable navigation, in the document surface.
-const dispose = params.has("workspace")
-  ? (() => {
-      const stop = installAppWorkspaceController();
-      const unmount = render(
+const dispose = params.has("bare")
+  ? mountBareEditor(document.getElementById("root")!, initial)
+  : params.has("workspace")
+    ? (() => {
+        const stop = installAppWorkspaceController();
+        const unmount = render(
+          () => (
+            <LocaleProvider locale={locale}>
+              {/* As on the note page: no head; the toolbar holds the navigation button. */}
+              <AppWorkspace mobileSurface="flush" class="notebooks-workspace flex-1 min-h-0" head={false}>
+                <AppWorkspace.Sidebar
+                  id="notebook-navigation"
+                  class="notebook-sidebar"
+                  label="Navigation"
+                  resizable
+                  defaultSize={256}
+                  hidden={navigationHidden()}
+                  onHiddenChange={setNavigationHidden}
+                >
+                  <nav class="p-3 text-sm">Budget</nav>
+                </AppWorkspace.Sidebar>
+                <AppWorkspace.Content>
+                  <AppWorkspace.Main scroll={false}>
+                    <div class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col" data-comments="">
+                      <Harness />
+                    </div>
+                  </AppWorkspace.Main>
+                </AppWorkspace.Content>
+              </AppWorkspace>
+            </LocaleProvider>
+          ),
+          document.getElementById("root")!,
+        );
+        return () => {
+          unmount();
+          stop();
+        };
+      })()
+    : render(
         () => (
-          <LocaleProvider locale={locale}>
-            {/* As on the note page: no head; the toolbar holds the navigation button. */}
-            <AppWorkspace mobileSurface="flush" class="notebooks-workspace flex-1 min-h-0" head={false}>
-              <AppWorkspace.Sidebar
-                id="notebook-navigation"
-                class="notebook-sidebar"
-                label="Navigation"
-                resizable
-                defaultSize={256}
-                hidden={navigationHidden()}
-                onHiddenChange={setNavigationHidden}
-              >
-                <nav class="p-3 text-sm">Budget</nav>
-              </AppWorkspace.Sidebar>
-              <AppWorkspace.Content>
-                <AppWorkspace.Main scroll={false}>
-                  <div
-                    class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col"
-                    data-comments=""
-                    data-full-width={params.has("fullWidth") ? "" : undefined}
-                  >
-                    <Harness />
-                  </div>
-                </AppWorkspace.Main>
-              </AppWorkspace.Content>
-            </AppWorkspace>
-          </LocaleProvider>
+          // the note page's surface, which scopes the tool pill (note.port.css)
+          <div class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col">
+            <Harness />
+          </div>
         ),
         document.getElementById("root")!,
       );
-      return () => {
-        unmount();
-        stop();
-      };
-    })()
-  : render(
-      () => (
-        // the note page's surface, which scopes the tool pill (note.port.css)
-        <div class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col">
-          <Harness />
-        </div>
-      ),
-      document.getElementById("root")!,
-    );

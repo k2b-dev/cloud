@@ -1,3 +1,4 @@
+import { createBrake } from "./brake";
 import type { Calendar } from "./calendar";
 import { clamp, type Day, firstOfMonth, monthOfDay, partsOfDay } from "./days";
 import { createGlide, GLIDE } from "./glide";
@@ -7,7 +8,7 @@ import type { Point } from "./zoom";
 
 /** Places for years below each other. Few of them are filled, and near an end all move back to the middle. */
 export const YEAR_PAGES = 41;
-export const MIDDLE_PAGE = 20;
+const MIDDLE = 20;
 /** Resting this close to an end, or turning to a page this close to it, begins from the middle again. */
 const REST_MARGIN = 4;
 const TURN_MARGIN = 2;
@@ -24,6 +25,8 @@ export type YearPagesOptions = {
   onBase: (base: number) => void;
   /** Fills the years from one to another, both included. `resting` allows some beside them. */
   draw: (from: number, to: number, resting: boolean) => void;
+  /** It rests after a movement, and everything stands where it shows. */
+  rested: () => void;
 };
 
 export const firstOfYear = (year: number): Day => firstOfMonth(year * 12);
@@ -38,14 +41,17 @@ export const createYearPages = (options: YearPagesOptions) => {
   const { clock } = calendar;
   const glide = createGlide(clock, options.still);
   const spring = createGlide(clock, options.still);
-  let base = yearOf(calendar.from()) - MIDDLE_PAGE;
+  let base = yearOf(calendar.from()) - MIDDLE;
   let size: YearSize = { columns: 4, rowHeight: 28, mark: 28, page: 1, loose: false };
   /** The height of the picture, which is the one of a page unless the years roll freely. */
   let room = 1;
   let top = 0;
   let factor = 1;
-  let finger = false;
+  /** Where a glide leads. */
+  let goal = 0;
   let cancelStill = () => {};
+  /** It has moved, and nobody has said yet that it rests. */
+  let unsettled = false;
   let cancelFrame: (() => void) | undefined;
 
   const setTop = (to: number) => {
@@ -65,11 +71,11 @@ export const createYearPages = (options: YearPagesOptions) => {
   };
   /** Puts a page into the middle, with everything beside it where it was. */
   const recentre = (page: number) => {
-    const by = MIDDLE_PAGE - page;
+    const by = MIDDLE - page;
     base -= by;
     options.onBase(base);
     setTop(top + by * size.page);
-    return MIDDLE_PAGE;
+    return MIDDLE;
   };
   /** Where the picture stands for a page. A year that rolls also shows the month of the chosen day. */
   const topOf = (page: number) => {
@@ -81,25 +87,33 @@ export const createYearPages = (options: YearPagesOptions) => {
 
   const rest = () => {
     cancelStill();
-    if (finger || glide.running() || swipe.holding()) return;
+    unsettled = false;
+    if (brake.finger() || glide.running() || swipe.holding()) return;
     const page = pageNow();
     if (!size.loose && Math.abs(top - page * size.page) > 1) return turnTo(page);
     delete scroller.dataset.free;
     calendar.arrive(firstOfYear(base + page), true);
     if (page < REST_MARGIN || page >= YEAR_PAGES - REST_MARGIN) recentre(page);
     drawFrom(top, top, true);
+    options.rested();
   };
   const waitForRest = () => {
     cancelStill();
+    unsettled = true;
     cancelStill = clock.after(STILL, rest);
+  };
+  const brake = createBrake(clock, scroller, { place: () => ({ left: 0, top }), onLetGo: waitForRest });
+  const glideTo = (target: number) => {
+    const from = top;
+    goal = target;
+    drawFrom(Math.min(from, target), Math.max(from, target));
+    glide.run(GLIDE.page, (share) => moveTo(share === 1 ? target : from + (target - from) * share), rest);
   };
   const turnTo = (to: number) => {
     glide.stop();
     const page = to < TURN_MARGIN || to >= YEAR_PAGES - TURN_MARGIN ? recentre(to) : to;
     scroller.dataset.free = "";
-    const [from, target] = [top, topOf(page)];
-    drawFrom(Math.min(from, target), Math.max(from, target));
-    glide.run(GLIDE.page, (share) => moveTo(share === 1 ? target : from + (target - from) * share), rest);
+    glideTo(topOf(page));
   };
   /** Shows a year at once. */
   const place = (year: number) => {
@@ -108,9 +122,9 @@ export const createYearPages = (options: YearPagesOptions) => {
     cancelStill();
     let page = year - base;
     if (page < REST_MARGIN || page >= YEAR_PAGES - REST_MARGIN) {
-      base = year - MIDDLE_PAGE;
+      base = year - MIDDLE;
       options.onBase(base);
-      page = MIDDLE_PAGE;
+      page = MIDDLE;
     }
     delete scroller.dataset.free;
     setTop(topOf(page));
@@ -139,6 +153,8 @@ export const createYearPages = (options: YearPagesOptions) => {
   /* ---- What the browser scrolls by itself: years that roll freely, and pages on a screen for fingers ---- */
   const scrolled = () => {
     cancelFrame = undefined;
+    // The browser says 0 for a hidden year, which stays where it was.
+    if (calendar.isHidden()) return;
     // Px that the browser rounded away are no movement.
     if (Math.abs(scroller.scrollTop - top) <= 1) return;
     top = scroller.scrollTop;
@@ -157,22 +173,8 @@ export const createYearPages = (options: YearPagesOptions) => {
     calendar.take();
     delete scroller.dataset.free;
   };
-  const onWheel = (event: WheelEvent) => {
-    if (size.loose && !event.ctrlKey && event.deltaY) takeOver();
-  };
-  const onTouch = () => {
-    finger = true;
-    takeOver();
-  };
-  const onLetGo = () => {
-    finger = false;
-    waitForRest();
-  };
   scroller.addEventListener("scroll", onScroll, { passive: true });
-  scroller.addEventListener("wheel", onWheel, { passive: true });
-  scroller.addEventListener("touchstart", onTouch, { passive: true });
-  scroller.addEventListener("touchend", onLetGo, { passive: true });
-  scroller.addEventListener("touchcancel", onLetGo, { passive: true });
+  scroller.addEventListener("touchstart", takeOver, { passive: true });
 
   const leanTo = (next: number) => {
     factor = next;
@@ -184,7 +186,8 @@ export const createYearPages = (options: YearPagesOptions) => {
     /** Another size of the calendar: the same year stays, and where it rolls the same place of it. */
     resize(next: YearSize, height: number, first: boolean) {
       const [year, share] = [base + pageNow(), (top - pageNow() * size.page) / size.page];
-      const stays = !first && size.loose && next.loose && year === yearOf(calendar.from());
+      // On its way to a year it goes there, and not to where it is just now.
+      const stays = !first && !glide.running() && size.loose && next.loose && year === yearOf(calendar.from());
       size = next;
       room = height;
       if (first) options.onBase(base);
@@ -198,13 +201,15 @@ export const createYearPages = (options: YearPagesOptions) => {
       if (how === "glide") turnTo(yearOf(calendar.from()) - base);
       else place(yearOf(calendar.from()));
     },
-    /** Rolls as little as possible until the month of a day is in the picture. */
+    /** Rolls as little as possible until the month of a day in this year is in the picture, or will be once it stands there. */
     reveal(day: Day) {
-      if (!size.loose || yearOf(day) !== base + pageNow()) return;
+      if (!size.loose) return;
+      const leads = glide.running() ? goal : top;
       const start = (yearOf(day) - base) * size.page;
       const month = looseMonth(size, monthOfDay(day) % 12);
-      const to = clamp(top, start + month.bottom + 8 - room, start + month.top - 8);
-      if (to === top) return;
+      const to = clamp(leads, start + month.bottom + 8 - room, start + month.top - 8);
+      if (to === leads) return;
+      if (glide.running()) return glideTo(to);
       setTop(to);
       drawFrom(top, top, true);
     },
@@ -212,6 +217,8 @@ export const createYearPages = (options: YearPagesOptions) => {
     stretch: {
       hold(at: Point | { day: Day }) {
         spring.stop();
+        // Still on the way to a year that was asked for: it counts, so the picture stands there before it is zoomed.
+        glide.finish();
         const box = scroller.getBoundingClientRect();
         scroller.style.transformOrigin = "x" in at ? `${at.x - box.left}px ${at.y - box.top}px` : "50% 50%";
       },
@@ -224,18 +231,43 @@ export const createYearPages = (options: YearPagesOptions) => {
         return undefined;
       },
     },
-    finish: spring.finish,
+    finish(there = false) {
+      spring.finish();
+      if (there) glide.finish();
+    },
+    /**
+     * A jump begins, and what the browser still scrolls ends here. A year that it leaves halfway glides to its place. Years
+     * that rolled freely say right now where they stand, so that a key counts for the same day as after a pause.
+     */
+    brake() {
+      const settles = unsettled && size.loose && !glide.running();
+      if (brake.pull()) waitForRest();
+      if (!settles) return;
+      unsettled = false;
+      options.rested();
+    },
+    /** The wheel goes up or down where the years roll freely. True when they have rolled with it already. */
+    rolls(by: number): boolean {
+      takeOver();
+      if (!brake.pulled()) {
+        brake.wheeled();
+        return false;
+      }
+      moveTo(clamp(top + by, 0, YEAR_PAGES * size.page - room));
+      drawFrom(top, top);
+      calendar.arrive(firstOfYear(base + pageNow()));
+      waitForRest();
+      return true;
+    },
     dispose() {
       cancelStill();
       cancelFrame?.();
       glide.stop();
       spring.stop();
       swipe.drop();
+      brake.dispose();
       scroller.removeEventListener("scroll", onScroll);
-      scroller.removeEventListener("wheel", onWheel);
-      scroller.removeEventListener("touchstart", onTouch);
-      scroller.removeEventListener("touchend", onLetGo);
-      scroller.removeEventListener("touchcancel", onLetGo);
+      scroller.removeEventListener("touchstart", takeOver);
     },
   };
 };

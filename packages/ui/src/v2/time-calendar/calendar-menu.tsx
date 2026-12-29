@@ -1,8 +1,8 @@
-import { onCleanup } from "solid-js";
+import { createEffect, on, onCleanup } from "solid-js";
 import { AreaMenu, type MenuEntry } from "../menu";
 import { useCalendar } from "./calendar";
 import type { Clicks } from "./clicks";
-import { type Creating, canCreate } from "./creating";
+import type { Creating } from "./creating";
 import { DAY_MINUTES, dayOfKey, dayOfMinute } from "./days";
 import { editMessages } from "./edit-messages";
 import { halfHour, oneHour, type Times, wholeDay } from "./target";
@@ -14,6 +14,7 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
   const t = () => editMessages(calendar.words().locale);
   let origin: (() => HTMLElement | undefined) | undefined;
   let marked: HTMLElement | undefined;
+  let close = () => {};
   /** Rolling no longer closes the menu, because it is closed already. */
   let stays = () => {};
 
@@ -26,6 +27,10 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
     stays();
     mark(undefined);
   });
+  // It would go on offering something new to someone who may not create any more.
+  createEffect(on(creating.allowed, () => close(), { defer: true }));
+  // It stands outside of the calendar, so it would stay when the page hides that.
+  createEffect(on(calendar.vanished, () => close(), { defer: true }));
 
   /** The times below a point or at the element with the focus; nothing where there is no free time. */
   const timesAt = (target: Element, event: MouseEvent): Times | undefined => {
@@ -43,7 +48,7 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
     const words = calendar.words();
     const day = dayOfMinute(times.from);
     const entries: MenuEntry[] = [];
-    if (canCreate(calendar)) {
+    if (creating.allowed()) {
       for (const kind of creating.kinds()) {
         const name = kind === "task" ? words.messages.newTask : words.messages.newEvent;
         entries.push({
@@ -76,21 +81,23 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
     const { target } = event;
     if (!(target instanceof Element) || creating.draft() || (event instanceof PointerEvent && event.pointerType === "touch"))
       return undefined;
-    const link = target.closest<HTMLElement>("[data-entry]");
+    // The ring of a task stands beside its element and belongs to it.
+    const link = target.closest<HTMLElement>("[data-entry], [data-check]");
     if (link) {
-      const id = link.dataset.entry!;
+      const id = (link.dataset.entry ?? link.dataset.check)!;
       const entry = clicks.entryOf(id);
-      const entries = entry && !entry.event.busy ? calendar.props.eventMenu?.(entry.event) : undefined;
+      const entries = entry && !entry.event.busy && !calendar.isMade(id) ? calendar.props.eventMenu?.(entry.event) : undefined;
       if (!entries?.length) return undefined;
-      origin = () => (link.isConnected ? link : (clicks.find(id) ?? clicks.anyDay()));
-      mark(link);
+      origin = () => (link.isConnected ? link : clicks.nearest(id, undefined));
+      const { previousElementSibling: before } = link;
+      mark(link.dataset.check !== undefined && before instanceof HTMLElement ? before : link);
       return entries;
     }
     if (!area.contains(target)) return undefined;
     const times = timesAt(target, event);
     if (!times) return undefined;
     const back = target.closest<HTMLElement>("[tabindex='0']");
-    origin = () => (back?.isConnected ? back : clicks.anyDay());
+    origin = () => (back?.isConnected ? back : clicks.nearest(undefined, undefined));
     mark(undefined);
     return freeEntries(times, new DOMRect(event.clientX, event.clientY, 0, 0));
   };
@@ -99,7 +106,8 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
       area={root}
       label={t().actions}
       entriesFor={entriesFor}
-      onOpenChange={(open, close) => {
+      onOpenChange={(open, shut) => {
+        close = shut;
         stays();
         stays = () => {};
         if (!open) return mark(undefined);

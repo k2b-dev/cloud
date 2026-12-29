@@ -90,6 +90,13 @@ type ButtonBase = {
    * reaches 8 px past them on both sides (the gap of a line of chips, so after a chip it covers nothing).
    */
   flush?: boolean;
+  /** Digits of one width, where the words name a day or a number that changes while the button shows: it keeps its width. */
+  evenDigits?: boolean;
+  /**
+   * The other words the button can show, such as "Create channel" and "Try again" on a dialog's "Start chat": the button
+   * is as wide as the longest from the first paint, so new words move nothing beside it.
+   */
+  reserve?: readonly string[];
   /** The deed cannot be taken now: dimmed, and pressed no time; say why in the sentence beside it, or in `reason`. */
   disabled?: boolean;
   /**
@@ -398,7 +405,13 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
           {avatar()}
         </Show>
         <Show when={!iconOnly()}>
-          <span class={props.tile ? "k2-tile-button-body" : "k2-btn-label"}>{label()}</span>
+          <span
+            class={props.tile ? "k2-tile-button-body" : `k2-btn-label${props.evenDigits ? " k2-even" : ""}`}
+            // drawn by the stylesheet, a line each, so a name or a test reads the shown words alone
+            data-words={props.reserve?.join("\n")}
+          >
+            {label()}
+          </span>
         </Show>
         <Show when={props.menu}>
           <Icon name="chevron-down" />

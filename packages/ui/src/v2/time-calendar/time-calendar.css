@@ -34,6 +34,100 @@
   outline-offset: -2px;
 }
 
+/*
+ * The first picture, whose size nobody knows yet. In each room (`phone-first.ts`) exactly one switch is on: there but empty,
+ * while the others are missing. What belongs to some rooms names their switches in `--tcal-in`, so it is empty in these
+ * rooms and missing in all others, and every value that is put together with it as well. For that it also has to know its
+ * height; later the calendar measures itself.
+ */
+.k2-ui .k2-tcal:not([data-measured]) {
+  container-type: size;
+}
+.k2-ui .k2-tcal > * {
+  --tcal-middle: ;
+  --tcal-6: ;
+  --tcal-wide-6: var(--tcal-wide) var(--tcal-6);
+  --tcal-wide-5: var(--tcal-wide) var(--tcal-5);
+  --tcal-middle-6: var(--tcal-middle) var(--tcal-6);
+  --tcal-middle-5: var(--tcal-middle) var(--tcal-5);
+  --tcal-middle-4: var(--tcal-middle) var(--tcal-4);
+  --tcal-middle-3: var(--tcal-middle) var(--tcal-3);
+  --tcal-middle-2: var(--tcal-middle) var(--tcal-2);
+  --tcal-middle-1: var(--tcal-middle) var(--tcal-1);
+  --tcal-narrow-6: var(--tcal-narrow) var(--tcal-6);
+  --tcal-narrow-5: var(--tcal-narrow) var(--tcal-5);
+  --tcal-narrow-4: var(--tcal-narrow) var(--tcal-4);
+  --tcal-narrow-3: var(--tcal-narrow) var(--tcal-3);
+  --tcal-narrow-2: var(--tcal-narrow) var(--tcal-2);
+  --tcal-narrow-1: var(--tcal-narrow) var(--tcal-1);
+  --tcal-phone-6: var(--tcal-phone) var(--tcal-6);
+  --tcal-phone-5: var(--tcal-phone) var(--tcal-5);
+  --tcal-phone-4: var(--tcal-phone) var(--tcal-4);
+  --tcal-phone-3: var(--tcal-phone) var(--tcal-3);
+  --tcal-phone-2: var(--tcal-phone) var(--tcal-2);
+  --tcal-phone-1: var(--tcal-phone) var(--tcal-1);
+}
+@container k2-tcal (width >= 720px) and (height >= 484px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-middle: initial;
+    --tcal-wide: ;
+  }
+}
+@media (pointer: coarse) {
+  @container k2-tcal (width < 960px) {
+    .k2-ui .k2-tcal > * {
+      --tcal-wide: initial;
+      --tcal-middle: ;
+    }
+  }
+}
+@container k2-tcal (width < 640px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-middle: initial;
+    --tcal-narrow: ;
+  }
+}
+@container k2-tcal (width < 560px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-narrow: initial;
+    --tcal-phone: ;
+  }
+}
+@container k2-tcal (height < 612px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-6: initial;
+    --tcal-5: ;
+  }
+}
+@container k2-tcal (height < 484px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-5: initial;
+    --tcal-4: ;
+  }
+}
+@container k2-tcal (height < 404px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-4: initial;
+    --tcal-3: ;
+  }
+}
+@container k2-tcal (height < 324px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-3: initial;
+    --tcal-2: ;
+  }
+}
+@container k2-tcal (height < 244px) {
+  .k2-ui .k2-tcal > * {
+    --tcal-2: initial;
+    --tcal-1: ;
+  }
+}
+.k2-ui .k2-tcal [data-rooms] {
+  --tcal-shown: var(--tcal-in) flex;
+  display: var(--tcal-shown, none);
+}
+
 /* The shades of an entry (`toneStyle`), light or dark like every other color of v2. */
 .k2-ui .k2-tcal-tone {
   --tcal-fill: var(--tcal-fill-light);
@@ -77,7 +171,7 @@
 .k2-ui .k2-tcal-heading[data-news] {
   flex-wrap: nowrap;
 }
-.k2-ui .k2-tcal-heading > h2 {
+.k2-ui .k2-tcal-heading :is(h2, [data-title]) {
   min-width: 0;
   margin: 0;
   overflow: hidden;
@@ -87,12 +181,51 @@
   font-weight: 600;
   letter-spacing: -0.2px;
 }
-.k2-ui .k2-tcal-heading > small {
+.k2-ui .k2-tcal-heading small {
   flex: none;
   font-size: 13px;
   color: var(--k2-subtle);
 }
-.k2-ui .k2-tcal-heading > small > button {
+/*
+ * The first title, whose room nobody knows yet. Each form stands on the line beside its shorter ones, which have no width of
+ * their own. Where it does not fit it wraps to a line out of sight, and the shorter ones get the whole line.
+ */
+.k2-ui .k2-tcal-first,
+.k2-ui .k2-tcal-forms {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+}
+.k2-ui .k2-tcal-first {
+  align-items: baseline;
+  gap: 0 10px;
+}
+.k2-ui .k2-tcal-forms {
+  flex-wrap: wrap;
+  height: 24px;
+  overflow: hidden;
+}
+.k2-ui .k2-tcal-shorter {
+  flex: 1 0 0;
+  display: flex;
+  min-width: 0;
+  height: 24px;
+  overflow: hidden;
+}
+.k2-ui .k2-tcal-form {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  min-width: 0;
+}
+/* It takes so much of what is left over that nothing remains for the shorter ones. */
+.k2-ui .k2-tcal-shorter + .k2-tcal-form {
+  flex: 9999999 0 auto;
+  flex-wrap: nowrap;
+}
+.k2-ui .k2-tcal-heading small > button {
   color: var(--k2-text);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -119,10 +252,16 @@
   font-weight: 500;
   color: var(--k2-text);
 }
-/* Today is in the picture: quiet, but there. */
-.k2-ui .k2-tcal-nav > .k2-tcal-today[data-here] {
+/* Today is in the picture: quiet, but there. Until the size is known it can be so in some rooms only. */
+.k2-ui .k2-tcal-nav > .k2-tcal-today[data-here=""] {
   background: none;
   color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-nav > .k2-tcal-today[data-here="rooms"] {
+  --tcal-here: var(--tcal-in) transparent;
+  --tcal-here-text: var(--tcal-in) var(--k2-subtle);
+  background: var(--tcal-here, var(--k2-secondary));
+  color: var(--tcal-here-text, var(--k2-text));
 }
 .k2-ui .k2-tcal-nav > button:disabled {
   opacity: 0.33;
@@ -156,61 +295,92 @@
   }
 }
 
-/* ---- The slider: always equally wide, with a white face that glides under the words ---- */
+/* ---- The slider: always equally wide, with a white face that glides under the words. It is no SegmentedControl, but it
+   looks like one: colors, corners, gap, weight and shadow are the shared `--k2-seg-*` (src/styles/segmented-tokens.css). */
 .k2-ui .k2-tcal-slider {
   position: relative;
   flex: none;
   display: flex;
   box-sizing: border-box;
   height: 30px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--k2-secondary);
+  padding: var(--k2-seg-gap);
+  border-radius: var(--k2-seg-radius);
+  background: var(--k2-seg-track);
   touch-action: none;
 }
 .k2-ui .k2-tcal-step {
   position: relative;
-  height: 26px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: var(--k2-seg-value-radius);
   text-align: center;
   white-space: nowrap;
-  color: var(--k2-muted);
+  font-weight: var(--k2-seg-weight);
+  color: var(--k2-seg-ink);
+  transition: color var(--k2-seg-change);
+  isolation: isolate;
+}
+/* The tint under the pointer. The steps touch, so that no click falls between them, and the tint leaves the gap free. */
+.k2-ui .k2-tcal-step::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 var(--k2-seg-gap);
+  border-radius: var(--k2-seg-value-radius);
+  transition: background-color var(--k2-seg-change);
+}
+/* While the face is dragged, the step that was pressed for it stays quiet. */
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):hover {
+    color: var(--k2-seg-chosen-ink);
+  }
+  .k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):hover::after {
+    background: var(--k2-seg-hover);
+  }
+}
+.k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):active {
+  color: var(--k2-seg-chosen-ink);
+}
+.k2-ui .k2-tcal-step:where(:not([aria-checked="true"], [data-dragging] *)):active::after {
+  background: var(--k2-seg-press);
 }
 .k2-ui .k2-tcal-step[aria-checked="true"] {
-  font-weight: 500;
-  color: var(--k2-text);
+  color: var(--k2-seg-chosen-ink);
 }
-/* The room of the stronger word is there from the start, so nothing moves when it is chosen. */
-.k2-ui .k2-tcal-step:not([data-point]) > span::after {
-  content: attr(data-word);
-  display: block;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  font-weight: 500;
+.k2-ui .k2-tcal-step:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--k2-seg-focus);
+  outline-offset: 0;
 }
 .k2-ui .k2-tcal-face {
   position: absolute;
-  inset: 2px 0 auto;
-  height: 26px;
-  /* shadow-tokens: allow the shadow of a shape that is cut out, as light as the one of a chosen step below */
-  filter: drop-shadow(0 1px 1px #0f172a24);
+  inset: var(--k2-seg-gap) 0;
+  /* the boxes of the shadow reach over the edge of the slider, and the head must not count that as its width */
+  contain: layout;
 }
-.k2-ui .k2-tcal-face > i {
+/* The face, and after it the two halves of its shadow. */
+.k2-ui .k2-tcal-face i {
   position: absolute;
   inset: 0;
+  transition:
+    clip-path 0.16s cubic-bezier(0.2, 0, 0, 1),
+    transform 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+.k2-ui .k2-tcal-face > i {
   visibility: hidden;
-  background: var(--k2-surface);
-  transition: clip-path 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+.k2-ui .k2-tcal-face > i:first-child {
+  background: var(--k2-seg-chosen);
+}
+.k2-ui .k2-tcal-face > i > i {
+  border-radius: var(--k2-seg-value-radius);
+  box-shadow: var(--k2-seg-shadow);
 }
 .k2-ui .k2-tcal-slider[data-placed]:not([data-listed]) > .k2-tcal-face > i {
   visibility: visible;
 }
 .k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[aria-checked="true"] {
-  background: var(--k2-surface);
-  /* shadow-tokens: allow the slider's face lies on its track, far flatter than an island */
-  box-shadow: 0 1px 2px #0f172a24;
+  background: var(--k2-seg-chosen);
+  box-shadow: var(--k2-seg-shadow);
 }
 .k2-ui .k2-tcal-points {
   position: relative;
@@ -222,10 +392,9 @@
 /* As wide as the widest word with the other points beside it, whichever of them is chosen. */
 .k2-ui .k2-tcal-points-room {
   display: grid;
-  height: 26px;
   overflow: hidden;
   visibility: hidden;
-  font-weight: 500;
+  font-weight: var(--k2-seg-weight);
   white-space: nowrap;
 }
 .k2-ui .k2-tcal-points-room > span {
@@ -233,7 +402,7 @@
 }
 .k2-ui .k2-tcal-step[data-point] {
   position: absolute;
-  top: 0;
+  inset-block: 0;
   padding: 0;
 }
 .k2-ui .k2-tcal-step[data-point] > span {
@@ -242,6 +411,8 @@
 }
 .k2-ui .k2-tcal-step[data-point][aria-checked="true"] > span {
   opacity: 1;
+  /* its own color: while the one of the step fades and is handed down, Safari begins the fade of the word again and again */
+  color: var(--k2-seg-chosen-ink);
   transition: opacity 0.1s 0.03s;
 }
 .k2-ui .k2-tcal-step[data-point]::before {
@@ -253,7 +424,7 @@
   height: 4px;
   margin: -2px;
   border-radius: 50%;
-  background: var(--k2-n400);
+  background: currentColor;
   outline: 1px solid transparent;
   transition: outline-color 0.12s;
 }
@@ -261,22 +432,20 @@
   opacity: 0;
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-tcal-step:hover {
-    color: var(--k2-text);
-  }
   .k2-ui .k2-tcal-step[data-point]:hover::before {
-    background: var(--k2-text);
-    outline-color: var(--k2-text);
+    outline-color: currentColor;
   }
 }
-.k2-ui .k2-tcal-slider[data-dragging] > .k2-tcal-face > i {
+/* The colors change at once as well: a fade for every step that the face passes would cost each frame of a drag. */
+.k2-ui .k2-tcal-slider[data-dragging] :is(.k2-tcal-face i, .k2-tcal-step),
+.k2-ui .k2-tcal-slider[data-dragging] .k2-tcal-step::after {
   transition: none;
 }
 .k2-ui .k2-tcal-slider[data-dragging],
 .k2-ui .k2-tcal-slider[data-dragging] * {
   cursor: grabbing;
 }
-.k2-ui .k2-tcal-slider[data-still] > .k2-tcal-face > i {
+.k2-ui .k2-tcal-slider[data-still] > .k2-tcal-face i {
   transition: none;
 }
 /* A point is too small for a finger: every step is a word there, and without room for all of them the words that the
@@ -284,9 +453,6 @@
 @media (pointer: coarse) {
   .k2-ui .k2-tcal-slider {
     height: 44px;
-  }
-  .k2-ui :is(.k2-tcal-step, .k2-tcal-face) {
-    height: 40px;
   }
   .k2-ui .k2-tcal-nav > button,
   .k2-ui .k2-tcal-list-button {
@@ -317,7 +483,12 @@
     }
   }
 }
-/* A slider with one step is none. The browser takes it away once it knows the width, so it must not show before that. */
+/* A slider with one step is none. The browser takes it away once it knows the size, so it must not show before that. */
+@container k2-tcal (height < 484px) {
+  .k2-ui .k2-tcal:not([data-measured]) :is(.k2-tcal-points, .k2-tcal-slider[data-alone-low]) {
+    display: none;
+  }
+}
 @container k2-tcal (width < 720px) {
   .k2-ui :is(.k2-tcal-points, .k2-tcal-slider[data-alone="720"]) {
     display: none;
@@ -330,11 +501,15 @@
   .k2-ui .k2-tcal-step[data-step="day"] {
     display: none;
   }
-  .k2-ui .k2-tcal[data-step="day"] .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-step="week"] {
-    background: var(--k2-surface);
-    /* shadow-tokens: allow the slider's face, as above */
-    box-shadow: 0 1px 2px #0f172a24;
-  }
+}
+/* The step that stands in for the chosen one where that has no room. */
+.k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-instead] {
+  --tcal-face: var(--tcal-in) var(--k2-seg-chosen);
+  --tcal-face-ink: var(--tcal-in) var(--k2-seg-chosen-ink);
+  --tcal-face-shadow: var(--tcal-in) var(--k2-seg-shadow);
+  background: var(--tcal-face, none);
+  color: var(--tcal-face-ink, var(--k2-seg-ink));
+  box-shadow: var(--tcal-face-shadow, none);
 }
 
 /* ---- The picture ---- */
@@ -345,9 +520,6 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-}
-.k2-ui .k2-tcal [data-narrow] {
-  display: none;
 }
 
 /* ---- The phone: the slider gets a line of its own under the title ---- */
@@ -375,33 +547,21 @@
   .k2-ui .k2-tcal-slider[data-alone] {
     display: none;
   }
-  .k2-ui :is(.k2-tcal-step, .k2-tcal-face) {
-    height: 30px;
-  }
   .k2-ui .k2-tcal-step {
     flex: 1 1 0;
     padding: 0;
   }
-  .k2-ui .k2-tcal-face > i {
+  .k2-ui .k2-tcal-face i {
     transition: none;
   }
   .k2-ui .k2-tcal-list-button {
     display: none;
   }
-  /* Only the calendar's own parts: a part of v2 in a small window may have a `data-wide` as well. */
-  .k2-ui .k2-tcal-heading [data-wide],
-  .k2-ui .k2-tcal-picture[data-wide] {
-    display: none;
-  }
-  .k2-ui .k2-tcal-picture[data-narrow] {
-    display: flex;
-  }
-  .k2-ui .k2-tcal-heading [data-narrow] {
-    display: inline;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .k2-ui .k2-tcal-slider :is(.k2-tcal-face > i, .k2-tcal-step::before, .k2-tcal-step > span) {
+  .k2-ui .k2-tcal-slider :is(.k2-tcal-face i, .k2-tcal-step, .k2-tcal-step[data-point][aria-checked] > span),
+  .k2-ui .k2-tcal-step[data-point]::before,
+  .k2-ui .k2-tcal-step::after {
     transition: none;
   }
 }
@@ -462,8 +622,13 @@
 .k2-ui .k2-tcal-band[data-free] {
   scroll-snap-type: none;
 }
-/* A row for every week the browser can snap to. The few weeks that are drawn stand alone in theirs, so that one that comes
-   or goes changes nothing beside it. */
+/* A jump holds what the browser still scrolls or snaps (`brake.ts`). None of these places shows a scrollbar that could go with it. */
+.k2-ui :is(.k2-tcal-band, .k2-tcal-hours-scroll, .k2-tcal-year)[data-held] {
+  overflow: hidden;
+  scroll-snap-type: none;
+}
+/* A row for every week the browser can snap to. The few weeks that are drawn stand alone in theirs, so one that comes or
+   goes changes nothing beside it. */
 .k2-ui .k2-tcal-slot {
   contain: size layout style;
   grid-column: 1;
@@ -475,9 +640,9 @@
 .k2-ui .k2-tcal-slot[data-empty] {
   border-top: 1px solid var(--k2-line);
 }
-/* Nothing snaps while the rows stretch, and laying out all of these in every frame is what takes longest then. */
-.k2-ui .k2-tcal-band[data-free] > .k2-tcal-slot[data-empty] {
-  display: none;
+/* The weeks beside the picture while the rows stretch. One with the focus stays, because it would lose it. */
+.k2-ui .k2-tcal-slot[data-far]:not(:focus-within) {
+  content-visibility: hidden;
 }
 .k2-ui .k2-tcal-week {
   position: relative;
@@ -548,7 +713,7 @@
 }
 .k2-ui .k2-tcal-day[data-today] > .k2-tcal-number {
   font-weight: 600;
-  color: var(--k2-tcal-today-ink, #fff);
+  color: #fff;
 }
 .k2-ui .k2-tcal-day[data-today] > .k2-tcal-number::before {
   content: "";
@@ -559,7 +724,7 @@
   width: 22px;
   height: 22px;
   border-radius: 11px;
-  background: var(--k2-tcal-today, var(--k2-blue));
+  background: var(--k2-blue);
   transform: translate(-50%, -50%);
 }
 .k2-ui .k2-tcal-day[data-today][data-first-of-month] > .k2-tcal-number::before {
@@ -876,6 +1041,11 @@
     --shown: 3;
   }
 }
+@container k2-tcal-weeks (height < 268px) {
+  .k2-ui .k2-tcal-weeks[data-first][data-weeks="month"] > * {
+    --shown: 2;
+  }
+}
 .k2-ui .k2-tcal-weeks[data-first] > .k2-tcal-weekdays {
   height: calc(100cqh - var(--shown) * var(--row));
 }
@@ -943,6 +1113,456 @@
 }
 .k2-ui .k2-tcal-cards .k2-tcal-place {
   height: clamp(0px, calc((var(--row) - var(--placed) + 1px) * 9999), 16px);
+}
+
+/* ---- Day and week with their hours: heads and times stick to the edges of the one scroller that holds all pages ---- */
+.k2-ui .k2-tcal-hours {
+  flex: 1;
+  min-height: 0;
+  --tcal-page: calc(var(--tcal-days) * var(--tcal-column));
+  --tcal-gap: 2px;
+  --tcal-least: 16px;
+  --tcal-now: #d5372d;
+}
+.k2-ui .k2-tcal-hours[data-scale="low"] {
+  --tcal-gap: 1px;
+  --tcal-least: 13px;
+}
+.k2-ui .k2-tcal-hours-scroll {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  /* Two fingers stretch the hours (`fingers.ts`), and never the page. */
+  touch-action: pan-x pan-y;
+  scroll-padding-left: var(--tcal-left);
+  scrollbar-width: none;
+}
+.k2-ui .k2-tcal-hours-scroll::-webkit-scrollbar {
+  display: none;
+}
+.k2-ui .k2-tcal-hours-pages {
+  position: relative;
+  width: calc(var(--tcal-left) + 61 * var(--tcal-page));
+}
+.k2-ui .k2-tcal-hours-head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+}
+.k2-ui .k2-tcal-corner {
+  position: sticky;
+  z-index: 6;
+  left: 0;
+  box-sizing: border-box;
+  width: var(--tcal-left);
+  padding: 38px 8px 0 0;
+  border-bottom: 1px solid var(--k2-line);
+  background: linear-gradient(var(--k2-line) 0 0) 0 34px / 100% 1px no-repeat var(--k2-surface);
+  font-size: 11px;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-heads {
+  position: absolute;
+  top: 0;
+  width: var(--tcal-page);
+  background: var(--k2-surface);
+}
+.k2-ui :is(.k2-tcal-names, .k2-tcal-whole-days, .k2-tcal-hour-page) {
+  display: grid;
+  grid-template-columns: repeat(var(--tcal-days), var(--tcal-column));
+}
+.k2-ui .k2-tcal-names {
+  height: 34px;
+}
+.k2-ui .k2-tcal-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin: 4px 0 0 4px;
+  padding: 0 7px;
+  border-radius: 7px;
+}
+.k2-ui .k2-tcal-name > span:first-child {
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-name > .k2-tcal-number {
+  font-size: 15px;
+  font-weight: 600;
+}
+.k2-ui [data-weekend] > .k2-tcal-name > .k2-tcal-number {
+  color: var(--k2-subtle);
+}
+.k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number {
+  margin-left: 5px;
+  color: #fff;
+}
+.k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--k2-blue);
+  transform: translate(-50%, -50%);
+}
+.k2-ui .k2-tcal-whole-days {
+  box-sizing: border-box;
+  border: solid var(--k2-line);
+  border-width: 1px 0;
+}
+.k2-ui :is(.k2-tcal-whole-day, .k2-tcal-hour-day) {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--k2-line);
+}
+.k2-ui :is(.k2-tcal-whole-day, .k2-tcal-hour-day):first-child {
+  border-left-color: transparent;
+}
+.k2-ui .k2-tcal-net {
+  position: relative;
+  isolation: isolate;
+}
+.k2-ui .k2-tcal-times {
+  position: sticky;
+  z-index: 5;
+  left: 0;
+  width: var(--tcal-left);
+  height: 100%;
+  background: var(--k2-surface);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--k2-subtle);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.k2-ui .k2-tcal-times > span {
+  position: absolute;
+  right: 8px;
+  transform: translateY(-8px);
+  transition: opacity 0.12s;
+}
+.k2-ui .k2-tcal-hours:not([data-scale="halves"]) :is(.k2-tcal-times, .k2-tcal-lines) > [data-half],
+.k2-ui .k2-tcal-hours[data-scale="low"] .k2-tcal-times > [data-odd] {
+  display: none;
+}
+.k2-ui .k2-tcal-times > span[data-yields] {
+  opacity: 0;
+}
+.k2-ui .k2-tcal-times > b {
+  position: absolute;
+  right: 3px;
+  height: 16px;
+  margin-top: -7px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--tcal-now);
+  font-weight: 600;
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.k2-ui .k2-tcal-times > b[data-shown] {
+  opacity: 1;
+}
+.k2-ui .k2-tcal-hours[data-lifting],
+.k2-ui .k2-tcal-hours[data-lifting] * {
+  cursor: ns-resize;
+}
+.k2-ui .k2-tcal-lines > i {
+  position: absolute;
+  left: var(--tcal-left);
+  right: 0;
+  height: 1px;
+  background: var(--k2-line);
+}
+.k2-ui .k2-tcal-lines > i[data-half] {
+  opacity: 0.55;
+}
+.k2-ui :is(.k2-tcal-page-snaps > div, .k2-tcal-hour-page) {
+  position: absolute;
+  top: 0;
+  width: var(--tcal-page);
+  height: 100%;
+}
+/* As high as the day, because the browser does not snap to one that is rolled out of the picture. */
+.k2-ui .k2-tcal-page-snaps > div {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+/* A finger: the browser itself rolls and snaps the pages. */
+@media (pointer: coarse) {
+  .k2-ui .k2-tcal-hours-scroll {
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+  .k2-ui .k2-tcal-hours-scroll[data-free] {
+    scroll-snap-type: none;
+  }
+}
+.k2-ui .k2-tcal-cursor-row {
+  display: contents;
+}
+.k2-ui .k2-tcal-cursor {
+  position: absolute;
+  z-index: 3;
+  width: var(--tcal-column);
+  height: calc(100% / 24);
+  border-radius: 6px;
+  outline: 0;
+  pointer-events: none;
+}
+.k2-ui .k2-tcal:not([data-pointer]) .k2-tcal-cursor:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-tcal-clock-change {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-clock-change[data-kind="missing"] {
+  background: repeating-linear-gradient(135deg, var(--k2-surface) 0 5px, var(--k2-secondary) 5px 6px);
+}
+.k2-ui .k2-tcal-clock-change > span {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--k2-surface);
+  line-height: 18px;
+}
+.k2-ui .k2-tcal-now {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px solid var(--tcal-now);
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-now::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tcal-now);
+}
+.k2-ui .k2-tcal-hour-day:first-child > .k2-tcal-now::before {
+  left: 0;
+}
+.k2-ui .k2-tcal-now-week {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--tcal-now) 38%, var(--k2-surface));
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-hours :is(.k2-tcal-entry, .k2-tcal-check) {
+  touch-action: pan-x pan-y;
+}
+/* A block: title, time and place below each other, or in one row where it is low. Only what fits shows. */
+.k2-ui .k2-tcal-entry[data-look="block"] {
+  container: k2-tcal-block / inline-size;
+  display: block;
+  overflow: hidden;
+  padding: 4px clamp(2.5px, calc((var(--tcal-breadth) - 69.5px) * 99), 7px) 0 clamp(5px, calc((var(--tcal-breadth) - 69.5px) * 99), 7px);
+  border-radius: 6px;
+  background: var(--tcal-fill);
+  line-height: 16px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-before] {
+  border-radius: 0 0 6px 6px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-after] {
+  border-radius: 6px 6px 0 0;
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-before][data-after] {
+  border-radius: 0;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--tcal-lines);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title:is([data-lines="0"], [data-lines="1"]) {
+  display: block;
+  white-space: nowrap;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > :is(.k2-tcal-time, .k2-tcal-place) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-signs {
+  float: right;
+  height: 16px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > :is(.k2-tcal-ring, .k2-icon) {
+  float: left;
+  margin: 2px 6px 0 0;
+}
+.k2-ui .k2-tcal-entry[data-flat] {
+  display: flex;
+  /* In the middle of an odd height the text goes down to the next whole px, and not up. */
+  padding-top: 0.2px;
+}
+.k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
+  overflow: visible;
+}
+.k2-ui .k2-tcal-entry[data-flat] > :is(.k2-tcal-ring, .k2-icon) {
+  margin: 0;
+}
+.k2-ui .k2-tcal-entry[data-tiny] {
+  font-size: 11px;
+}
+.k2-ui .k2-tcal-short {
+  display: none;
+}
+@container k2-tcal-block (width < 98px) {
+  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-signs {
+    display: none;
+  }
+}
+@container k2-tcal-block (width < 96.5px) {
+  .k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
+    display: none;
+  }
+}
+@container k2-tcal-block (width < 77.5px) {
+  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-place,
+  .k2-ui .k2-tcal-long {
+    display: none;
+  }
+  .k2-ui .k2-tcal-short {
+    display: inline;
+  }
+  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title {
+    -webkit-line-clamp: var(--tcal-narrow-lines);
+  }
+}
+.k2-ui .k2-tcal-hour-more {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: hidden;
+  padding: 4px 2px 0;
+  border-radius: 6px;
+  background: var(--k2-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--k2-muted);
+}
+/* Its number stands where the title of an entry of the same height does. */
+.k2-ui .k2-tcal-hour-more[data-flat] {
+  align-items: center;
+  padding-top: 0.2px;
+}
+/* A task takes no time: a fine line exactly at its hour, with its ring and title below, or above it when the day ends. */
+.k2-ui .k2-tcal-entry[data-look="due"] {
+  container: k2-tcal-block / inline-size;
+  padding: 0 4px;
+  border: 0 solid var(--tcal-dot);
+  border-top-width: 1px;
+  border-radius: 0 0 5px 5px;
+  background: var(--k2-surface);
+  line-height: 18px;
+  color: var(--k2-text);
+}
+.k2-ui .k2-tcal-entry[data-look="due"][data-above] {
+  border-width: 0 0 1px;
+  border-radius: 5px 5px 0 0;
+}
+.k2-ui .k2-tcal-entry[data-look="due"][data-overdue] {
+  border-color: var(--k2-bad);
+}
+.k2-ui .k2-tcal-entry[data-look="due"][data-done] > .k2-tcal-title {
+  color: var(--k2-subtle);
+}
+@container k2-tcal-block (width < 98px) {
+  .k2-ui .k2-tcal-entry[data-look="due"] > .k2-tcal-signs {
+    display: none;
+  }
+}
+.k2-ui .k2-tcal-entry[data-look="block"]:is(:focus-visible, [data-open]) {
+  background: var(--tcal-hover);
+}
+.k2-ui .k2-tcal-entry[data-look="due"]:is(:focus-visible, [data-open]) {
+  background: var(--k2-secondary);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-entry[data-look="block"]:hover {
+    background: var(--tcal-hover);
+  }
+  .k2-ui button.k2-tcal-name:hover > span:first-child {
+    color: var(--k2-muted);
+  }
+  .k2-ui button.k2-tcal-name:hover,
+  .k2-ui .k2-tcal-entry[data-look="due"]:hover {
+    background: var(--k2-secondary);
+  }
+  .k2-ui .k2-tcal-hour-more:hover {
+    background: var(--k2-secondary-hover);
+  }
+}
+
+/* The first picture of the hours: the same whole px as later, and pushed up instead of scrolled to where they open. */
+.k2-ui .k2-tcal-hours[data-first] {
+  container: k2-tcal-hours / size;
+  --tcal-column: round(down, calc((100cqw - 80px) / var(--tcal-days)), 1px);
+  --tcal-left: calc(100cqw - var(--tcal-days) * var(--tcal-column));
+}
+.k2-ui .k2-tcal-hours[data-first] > .k2-tcal-hours-scroll {
+  overflow: hidden;
+  --tcal-room: calc(100cqh - var(--tcal-head));
+  --tcal-hour: clamp(max(16px, round(down, calc(var(--tcal-room) / 24), 1px)), var(--tcal-wanted), 168px);
+  --tcal-gap: clamp(1px, var(--tcal-hour) - 28px, 2px);
+  --tcal-least: clamp(13px, 13px + (var(--tcal-hour) - 29px) * 99, 16px);
+}
+/* The height that was asked for can be less than the whole day needs here, and then more labels and lines have room. */
+.k2-ui .k2-tcal-hours[data-first][data-scale="low"] .k2-tcal-times > [data-odd]:not([data-half]) {
+  display: block;
+  overflow: hidden;
+  height: clamp(0px, (var(--tcal-hour) - 29px) * 99, 16px);
+}
+.k2-ui .k2-tcal-hours[data-first] .k2-tcal-entry[data-look="due"] {
+  border-width: calc(1px - var(--tcal-over)) 0 var(--tcal-over);
+  border-radius: calc(5 * var(--tcal-over)) calc(5 * var(--tcal-over)) calc(5px - 5 * var(--tcal-over)) calc(5px - 5 * var(--tcal-over));
+}
+.k2-ui .k2-tcal-hours[data-first] .k2-tcal-hours-head {
+  height: var(--tcal-head);
+}
+.k2-ui .k2-tcal-hours[data-first] .k2-tcal-net {
+  height: calc(24 * var(--tcal-hour));
+  transform: translateY(calc(-1 * round(clamp(0px, var(--tcal-opens), 24 * var(--tcal-hour) - var(--tcal-room)), 1px)));
+}
+/* A day with more beside each other than there is room for is drawn for every room, and the width chooses (`fitsStyle`). */
+.k2-ui .k2-tcal-hours[data-first] [data-fits] {
+  translate: calc((1px - var(--tcal-fits)) * 99999);
 }
 
 /* ---- The phone: a small month with dots, and the chosen day below it ---- */
@@ -1028,45 +1648,13 @@
   margin-top: 6px;
   border-top: 1px solid var(--k2-line);
 }
-.k2-ui .k2-tcal-chosen-head {
+.k2-ui .k2-tcal-chosen > h3 {
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 50px;
-  padding: 10px 16px 6px;
-}
-.k2-ui .k2-tcal-chosen-head > h3 {
   margin: 0;
+  padding: 16px 16px 12px;
   font-size: 15px;
   line-height: 22px;
   font-weight: 600;
-}
-.k2-ui .k2-tcal-chosen-head > button {
-  position: relative;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 34px;
-  padding: 0 12px 0 9px;
-  border-radius: 8px;
-  background: var(--k2-secondary);
-  font-size: 13px;
-  font-weight: 500;
-}
-/* 44 px for a finger */
-.k2-ui .k2-tcal-chosen-head > button::after {
-  content: "";
-  position: absolute;
-  inset: -5px 0;
-}
-/* The page's own floating button gives way to the one in the list. */
-@media (width < 560px) {
-  .k2-ui .k2-ws:has(.k2-tcal-chosen-head > button) > .k2-fab {
-    display: none;
-  }
 }
 .k2-ui .k2-tcal-chosen-list {
   flex: 1;
@@ -1120,8 +1708,33 @@
   white-space: nowrap;
   color: var(--k2-muted);
 }
+.k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time {
+  font-variant-numeric: tabular-nums;
+}
+/* Nobody sees or hears it: a wide time gives every one its width, so that all titles begin at the same place. */
+.k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time::after {
+  content: var(--tcal-widest-time, "");
+  display: block;
+  height: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  visibility: hidden;
+}
+@container k2-tcal (width < 560px) {
+  .k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time {
+    width: min-content;
+    white-space: normal;
+  }
+  .k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time::after {
+    content: var(--tcal-usual-time, "");
+  }
+}
 .k2-ui .k2-tcal-entry[data-look="row"] > :is(.k2-tcal-dot, .k2-tcal-ring, .k2-tcal-signs) {
   align-self: center;
+}
+/* It takes the place of a dot, which is smaller, so that the time beside it stands below the others. */
+.k2-ui .k2-tcal-entry[data-look="row"] > .k2-tcal-ring {
+  margin-inline: -2.5px;
 }
 .k2-ui .k2-tcal-entry[data-look="row"][data-bar] {
   background: var(--tcal-fill);
@@ -1210,16 +1823,13 @@
   grid-column: 1;
   min-height: 0;
 }
-/* A place for every year the browser can snap to. The few that are drawn stand alone in theirs. */
-.k2-ui .k2-tcal-year-place {
-  contain: size layout style;
-  display: grid;
-  grid-template: 100% / 100%;
+/* A place for every year the browser can snap to. The few that are drawn stand on top of theirs. */
+.k2-ui .k2-tcal-year > :not(.k2-tcal-year-page) {
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
 @media (pointer: coarse) {
-  .k2-ui .k2-tcal-year:not([data-free], [data-loose]) {
+  .k2-ui .k2-tcal-year:not([data-free], [data-held], [data-loose]) {
     scroll-snap-type: y mandatory;
   }
 }
@@ -1232,7 +1842,7 @@
   box-sizing: border-box;
   padding: 4px 20px 16px;
 }
-.k2-ui .k2-tcal-year[data-loose] .k2-tcal-year-page {
+.k2-ui .k2-tcal-year[data-loose] > .k2-tcal-year-page {
   row-gap: 22px;
   padding-bottom: 22px;
 }
@@ -1312,14 +1922,14 @@
 }
 .k2-ui .k2-tcal-date[aria-current="date"] {
   font-weight: 600;
-  color: var(--k2-tcal-today-ink, #fff);
+  color: #fff;
 }
 .k2-ui .k2-tcal-date[aria-current="date"]::before {
   border-radius: 50%;
-  background: var(--k2-tcal-today, var(--k2-blue));
+  background: var(--k2-blue);
 }
 .k2-ui .k2-tcal-date[aria-current="date"]::after {
-  background: var(--k2-tcal-today-ink, #fff);
+  background: #fff;
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tcal-date:hover:not([aria-current="date"])::before,
@@ -1450,6 +2060,11 @@
   border-top: 1px solid var(--k2-line);
   padding: 0 20px 24px;
 }
+/* A jump holds it as it does the band. A scrollbar that goes with that keeps its room. */
+.k2-ui .k2-tcal-list[data-held] {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
 .k2-ui .k2-tcal-list-day {
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr);
@@ -1482,9 +2097,9 @@
 }
 .k2-ui [data-today] > .k2-tcal-list-date {
   border-radius: 50%;
-  background: var(--k2-tcal-today, var(--k2-blue));
+  background: var(--k2-blue);
   font-size: 17px;
-  color: var(--k2-tcal-today-ink, #fff);
+  color: #fff;
 }
 .k2-ui .k2-tcal-list-day > h3 :is(b, small) {
   display: block;
@@ -1525,10 +2140,12 @@
 }
 .k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-time {
   min-width: 88px;
-  font-variant-numeric: tabular-nums;
 }
+/* It only takes the room that the title leaves, so no title breaks because of a long place. */
 .k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-place {
+  flex: 1 1 0;
   min-width: 0;
+  max-width: max-content;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1575,465 +2192,6 @@
   }
 }
 
-/* ---- Day and week with their hours: heads and times stick to the edges of the one scroller that holds all pages ---- */
-.k2-ui .k2-tcal-hours {
-  flex: 1;
-  min-height: 0;
-  --tcal-page: calc(var(--tcal-days) * var(--tcal-column));
-  --tcal-gap: 2px;
-  --tcal-least: 16px;
-  --tcal-now: #d5372d;
-}
-.k2-ui .k2-tcal-hours[data-scale="low"] {
-  --tcal-gap: 1px;
-  --tcal-least: 13px;
-}
-.k2-ui .k2-tcal-hours-scroll {
-  position: relative;
-  box-sizing: border-box;
-  height: 100%;
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-  scroll-padding-left: var(--tcal-left);
-  scrollbar-width: none;
-}
-.k2-ui .k2-tcal-hours-scroll::-webkit-scrollbar {
-  display: none;
-}
-.k2-ui .k2-tcal-hours-pages {
-  position: relative;
-  width: calc(var(--tcal-left) + 61 * var(--tcal-page));
-}
-.k2-ui .k2-tcal-hours-head {
-  position: sticky;
-  z-index: 2;
-  top: 0;
-}
-.k2-ui .k2-tcal-corner {
-  position: sticky;
-  z-index: 6;
-  left: 0;
-  box-sizing: border-box;
-  width: var(--tcal-left);
-  padding: 38px 8px 0 0;
-  border-bottom: 1px solid var(--k2-line);
-  background: linear-gradient(var(--k2-line) 0 0) 0 34px / 100% 1px no-repeat var(--k2-surface);
-  font-size: 11px;
-  text-align: right;
-  white-space: nowrap;
-  color: var(--k2-subtle);
-}
-.k2-ui .k2-tcal-heads {
-  position: absolute;
-  top: 0;
-  width: var(--tcal-page);
-  background: var(--k2-surface);
-}
-.k2-ui :is(.k2-tcal-names, .k2-tcal-whole-days, .k2-tcal-hour-page) {
-  display: grid;
-  grid-template-columns: repeat(var(--tcal-days), var(--tcal-column));
-}
-.k2-ui .k2-tcal-names {
-  height: 34px;
-}
-.k2-ui .k2-tcal-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  margin: 4px 0 0 4px;
-  padding: 0 7px;
-  border-radius: 7px;
-}
-.k2-ui .k2-tcal-name > span:first-child {
-  font-size: 12px;
-  color: var(--k2-subtle);
-}
-.k2-ui .k2-tcal-name > .k2-tcal-number {
-  font-size: 15px;
-  font-weight: 600;
-}
-.k2-ui [data-weekend] > .k2-tcal-name > .k2-tcal-number {
-  color: var(--k2-subtle);
-}
-.k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number {
-  margin-left: 5px;
-  color: var(--k2-tcal-today-ink, #fff);
-}
-.k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  left: 50%;
-  top: 50%;
-  width: 24px;
-  height: 24px;
-  border-radius: 12px;
-  background: var(--k2-tcal-today, var(--k2-blue));
-  transform: translate(-50%, -50%);
-}
-.k2-ui .k2-tcal-whole-days {
-  box-sizing: border-box;
-  border: solid var(--k2-line);
-  border-width: 1px 0;
-}
-.k2-ui :is(.k2-tcal-whole-day, .k2-tcal-hour-day) {
-  position: relative;
-  min-width: 0;
-  border-left: 1px solid var(--k2-line);
-}
-.k2-ui :is(.k2-tcal-whole-day, .k2-tcal-hour-day):first-child {
-  border-left-color: transparent;
-}
-.k2-ui .k2-tcal-net {
-  position: relative;
-  isolation: isolate;
-}
-.k2-ui .k2-tcal-times {
-  position: sticky;
-  z-index: 5;
-  left: 0;
-  width: var(--tcal-left);
-  height: 100%;
-  background: var(--k2-surface);
-  font-size: 11px;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  color: var(--k2-subtle);
-  cursor: ns-resize;
-  touch-action: none;
-}
-.k2-ui .k2-tcal-times > span {
-  position: absolute;
-  right: 8px;
-  transform: translateY(-8px);
-  transition: opacity 0.12s;
-}
-.k2-ui .k2-tcal-hours:not([data-scale="halves"]) :is(.k2-tcal-times, .k2-tcal-lines) > [data-half],
-.k2-ui .k2-tcal-hours[data-scale="low"] .k2-tcal-times > [data-odd] {
-  display: none;
-}
-.k2-ui .k2-tcal-times > span[data-yields] {
-  opacity: 0;
-}
-.k2-ui .k2-tcal-times > b {
-  position: absolute;
-  right: 3px;
-  height: 16px;
-  margin-top: -7px;
-  padding: 0 5px;
-  border-radius: 8px;
-  background: var(--tcal-now);
-  font-weight: 600;
-  color: #fff;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.k2-ui .k2-tcal-times > b[data-shown] {
-  opacity: 1;
-}
-.k2-ui .k2-tcal-hours[data-lifting],
-.k2-ui .k2-tcal-hours[data-lifting] * {
-  cursor: ns-resize;
-}
-.k2-ui .k2-tcal-lines > i {
-  position: absolute;
-  left: var(--tcal-left);
-  right: 0;
-  height: 1px;
-  background: var(--k2-line);
-}
-.k2-ui .k2-tcal-lines > i[data-half] {
-  opacity: 0.55;
-}
-.k2-ui :is(.k2-tcal-page-snaps > div, .k2-tcal-hour-page) {
-  position: absolute;
-  top: 0;
-  width: var(--tcal-page);
-  height: 100%;
-}
-.k2-ui .k2-tcal-page-snaps > div {
-  height: 1px;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
-}
-/* A finger: the browser itself rolls and snaps the pages. */
-@media (pointer: coarse) {
-  .k2-ui .k2-tcal-hours-scroll {
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-  }
-  .k2-ui .k2-tcal-hours-scroll[data-free] {
-    scroll-snap-type: none;
-  }
-}
-.k2-ui .k2-tcal-cursor-row {
-  display: contents;
-}
-.k2-ui .k2-tcal-cursor {
-  position: absolute;
-  z-index: 3;
-  width: var(--tcal-column);
-  height: calc(100% / 24);
-  border-radius: 6px;
-  outline: 0;
-  pointer-events: none;
-}
-.k2-ui .k2-tcal:not([data-pointer]) .k2-tcal-cursor:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--k2-blue);
-}
-.k2-ui .k2-tcal-clock-change {
-  position: absolute;
-  left: 0;
-  right: 0;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  font-size: 11px;
-  color: var(--k2-subtle);
-}
-.k2-ui .k2-tcal-clock-change[data-kind="missing"] {
-  background: repeating-linear-gradient(135deg, var(--k2-surface) 0 5px, var(--k2-secondary) 5px 6px);
-}
-.k2-ui .k2-tcal-clock-change > span {
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--k2-surface);
-  line-height: 18px;
-}
-.k2-ui .k2-tcal-now {
-  position: absolute;
-  z-index: 3;
-  left: 0;
-  right: 0;
-  height: 0;
-  border-top: 2px solid var(--tcal-now);
-  pointer-events: none;
-}
-.k2-ui .k2-tcal-now::before {
-  content: "";
-  position: absolute;
-  left: -4px;
-  top: -5px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--tcal-now);
-}
-.k2-ui .k2-tcal-hour-day:first-child > .k2-tcal-now::before {
-  left: 0;
-}
-.k2-ui .k2-tcal-now-week {
-  position: absolute;
-  z-index: 1;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: color-mix(in srgb, var(--tcal-now) 38%, var(--k2-surface));
-  pointer-events: none;
-}
-.k2-ui .k2-tcal-hours :is(.k2-tcal-entry, .k2-tcal-check) {
-  touch-action: pan-x pan-y;
-}
-/* A block: title, time and place below each other, or in one row where it is low. Only what fits shows. */
-.k2-ui .k2-tcal-entry[data-look="block"] {
-  container: k2-tcal-block / inline-size;
-  display: block;
-  overflow: hidden;
-  padding: 4px clamp(2.5px, calc((var(--tcal-wide) - 69.5px) * 99), 7px) 0 clamp(5px, calc((var(--tcal-wide) - 69.5px) * 99), 7px);
-  border-radius: 6px;
-  background: var(--tcal-fill);
-  line-height: 16px;
-}
-.k2-ui .k2-tcal-entry[data-look="block"][data-before] {
-  border-radius: 0 0 6px 6px;
-}
-.k2-ui .k2-tcal-entry[data-look="block"][data-after] {
-  border-radius: 6px 6px 0 0;
-}
-.k2-ui .k2-tcal-entry[data-look="block"][data-before][data-after] {
-  border-radius: 0;
-}
-.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--tcal-lines);
-  white-space: normal;
-  overflow-wrap: anywhere;
-  hyphens: auto;
-  font-weight: 500;
-}
-.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title:is([data-lines="0"], [data-lines="1"]) {
-  display: block;
-  white-space: nowrap;
-}
-.k2-ui .k2-tcal-entry[data-look="block"] > :is(.k2-tcal-time, .k2-tcal-place) {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-signs {
-  float: right;
-  height: 16px;
-}
-.k2-ui .k2-tcal-entry[data-look="block"] > :is(.k2-tcal-ring, .k2-icon) {
-  float: left;
-  margin: 2px 6px 0 0;
-}
-.k2-ui .k2-tcal-entry[data-flat] {
-  display: flex;
-  /* In the middle of an odd height the text goes down to the next whole px, and not up. */
-  padding-top: 0.2px;
-}
-.k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
-  overflow: visible;
-}
-.k2-ui .k2-tcal-entry[data-flat] > :is(.k2-tcal-ring, .k2-icon) {
-  margin: 0;
-}
-.k2-ui .k2-tcal-entry[data-tiny] {
-  font-size: 11px;
-}
-.k2-ui .k2-tcal-short {
-  display: none;
-}
-@container k2-tcal-block (width < 98px) {
-  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-signs {
-    display: none;
-  }
-}
-@container k2-tcal-block (width < 96.5px) {
-  .k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
-    display: none;
-  }
-}
-@container k2-tcal-block (width < 77.5px) {
-  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-place,
-  .k2-ui .k2-tcal-long {
-    display: none;
-  }
-  .k2-ui .k2-tcal-short {
-    display: inline;
-  }
-  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title {
-    -webkit-line-clamp: var(--tcal-narrow-lines);
-  }
-}
-.k2-ui .k2-tcal-hour-more {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  overflow: hidden;
-  padding: 4px 2px 0;
-  border-radius: 6px;
-  background: var(--k2-secondary);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  color: var(--k2-muted);
-}
-.k2-ui .k2-tcal-hours[data-scale="low"] .k2-tcal-hour-more {
-  padding-top: 0;
-}
-/* A task takes no time: a fine line exactly at its hour, with its ring and title below. */
-.k2-ui .k2-tcal-entry[data-look="due"] {
-  container: k2-tcal-block / inline-size;
-  padding: 0 4px;
-  border-top: 1px solid var(--tcal-dot);
-  border-radius: 0 0 5px 5px;
-  background: var(--k2-surface);
-  line-height: 18px;
-  color: var(--k2-text);
-}
-.k2-ui .k2-tcal-entry[data-look="due"][data-overdue] {
-  border-top-color: var(--k2-bad);
-}
-.k2-ui .k2-tcal-entry[data-look="due"][data-done] > .k2-tcal-title {
-  color: var(--k2-subtle);
-}
-@container k2-tcal-block (width < 98px) {
-  .k2-ui .k2-tcal-entry[data-look="due"] > .k2-tcal-signs {
-    display: none;
-  }
-}
-.k2-ui .k2-tcal-entry[data-look="block"]:is(:focus-visible, [data-open]) {
-  background: var(--tcal-hover);
-}
-.k2-ui .k2-tcal-entry[data-look="due"]:is(:focus-visible, [data-open]) {
-  background: var(--k2-secondary);
-}
-@media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-tcal-entry[data-look="block"]:hover {
-    background: var(--tcal-hover);
-  }
-  .k2-ui button.k2-tcal-name:hover > span:first-child {
-    color: var(--k2-muted);
-  }
-  .k2-ui button.k2-tcal-name:hover,
-  .k2-ui .k2-tcal-entry[data-look="due"]:hover {
-    background: var(--k2-secondary);
-  }
-  .k2-ui .k2-tcal-hour-more:hover {
-    background: var(--k2-secondary-hover);
-  }
-}
-
-/* The first picture of the hours: the same whole px as later, and pushed up instead of scrolled to where they open. */
-.k2-ui .k2-tcal-hours[data-first] {
-  container: k2-tcal-hours / size;
-  --tcal-column: round(down, calc((100cqw - 80px) / var(--tcal-days)), 1px);
-  --tcal-left: calc(100cqw - var(--tcal-days) * var(--tcal-column));
-}
-.k2-ui .k2-tcal-hours[data-first] > .k2-tcal-hours-scroll {
-  overflow: hidden;
-  --tcal-room: calc(100cqh - var(--tcal-head));
-  --tcal-hour: clamp(max(16px, round(down, calc(var(--tcal-room) / 24), 1px)), var(--tcal-wanted), 168px);
-}
-.k2-ui .k2-tcal-hours[data-first] .k2-tcal-hours-head {
-  height: var(--tcal-head);
-}
-.k2-ui .k2-tcal-hours[data-first] .k2-tcal-net {
-  height: calc(24 * var(--tcal-hour));
-  transform: translateY(calc(-1 * round(clamp(0px, var(--tcal-opens), 24 * var(--tcal-hour) - var(--tcal-room)), 1px)));
-}
-/* A day with more beside each other than there is room for is drawn for every room, and the width chooses. */
-.k2-ui .k2-tcal-hours[data-first][data-days="1"] [data-fits]:not([data-fits~="6"]) {
-  display: none;
-}
-@container k2-tcal-hours (width < 598px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="1"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (598px <= width < 1074px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="2"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (1074px <= width < 1382px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="3"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (1382px <= width < 1690px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="4"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (1690px <= width < 1998px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="5"]) {
-    display: none;
-  }
-}
-@container k2-tcal-hours (width >= 1998px) {
-  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="6"]) {
-    display: none;
-  }
-}
-
 /* ---- A small window on the picture: the card of an entry, and the list of a day ---- */
 .k2-ui .k2-tcal-window {
   position: fixed;
@@ -2066,6 +2224,7 @@
   max-height: 126px;
   margin: 0 0 6px;
   overflow: auto;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
   font-size: 15px;
   line-height: 21px;
@@ -2150,18 +2309,22 @@
 .k2-ui .k2-tcal-entry[data-carried="move"] {
   opacity: 0.35;
 }
+/* A new one that the application has not given yet. Only a slow answer shows it, so that a quick one does not flicker. */
+.k2-ui .k2-tcal-entry[data-saving] {
+  cursor: progress;
+}
+.k2-ui .k2-tcal-entry[data-saving]:not(:focus-visible) {
+  outline: 1px dashed transparent;
+  outline-offset: -1px;
+  animation: k2-tcal-saving 1ms 0.4s forwards;
+}
+@keyframes k2-tcal-saving {
+  to {
+    outline-color: var(--tcal-dot);
+  }
+}
 .k2-ui .k2-tcal-entry[data-carried="size"] {
   visibility: hidden;
-}
-.k2-ui .k2-tcal[data-carrying="move"],
-.k2-ui .k2-tcal[data-carrying="move"] .k2-tcal-entry {
-  cursor: grabbing;
-}
-.k2-ui .k2-tcal[data-carrying="width"] {
-  cursor: ew-resize;
-}
-.k2-ui .k2-tcal[data-carrying="height"] {
-  cursor: ns-resize;
 }
 .k2-ui .k2-tcal-mark {
   position: absolute;
@@ -2258,8 +2421,7 @@
   }
 }
 
-/* The ends of an entry that can be pulled. */
-/* The one part of an entry that a press begins at. */
+/* The ends of an entry that can be pulled, and the only parts of it that a press begins at. */
 .k2-ui .k2-tcal-entry > .k2-tcal-grip {
   pointer-events: auto;
 }
@@ -2288,22 +2450,33 @@
   opacity: 0;
 }
 .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip {
+  /* Together at most a third of the height, so that taking hold of an entry moves it. Below 30 px there is only the end.
+     Whole px, and one less than the share: an entry lies between them, and the browser counts a px that is only touched. */
+  --tcal-start: clamp(0px, calc((100% - 29.99px) * 999), min(7px, round(down, calc(100% / 6 - 1px), 1px)));
   inset: 0 0 auto;
+  overflow: hidden;
   width: auto;
-  height: min(7px, 28.5%);
+  height: var(--tcal-start);
   cursor: ns-resize;
 }
 .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip[data-grip="end"] {
   inset: auto 0 0;
+  /* The lowest entries have no end to pull either, because nobody could hit it. */
+  height: max(
+    var(--tcal-start),
+    clamp(0px, calc((29.99px - 100%) * 999), clamp(0px, calc((100% - 14.99px) * 999), min(7px, round(down, calc(100% / 3 - 1px), 1px))))
+  );
 }
 .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip::after {
-  inset: 2px auto auto 50%;
+  /* The lowest grip still shows its whole mark. */
+  --tcal-in: min(2px, calc(100% - 3px));
+  inset: var(--tcal-in) auto auto 50%;
   width: 22px;
   height: 3px;
   margin-left: -11px;
 }
 .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip[data-grip="end"]::after {
-  inset: auto auto 2px 50%;
+  inset: auto auto var(--tcal-in) 50%;
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tcal-entry:hover > .k2-tcal-grip::after {
@@ -2402,19 +2575,4 @@
 }
 .k2-ui .k2-tcal-window[data-kind="new"] > .k2-tcal-window-foot > :first-child:not(:last-child) {
   margin-right: auto;
-}
-
-/* ---- The help with the shortcuts, in a dialog of the page ---- */
-.k2-ui .k2-tcal-keys {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-}
-.k2-ui .k2-tcal-keys > div {
-  display: grid;
-  grid-template-columns: 88px 1fr;
-  align-items: baseline;
-}
-.k2-ui .k2-tcal-keys dd {
-  margin: 0;
 }

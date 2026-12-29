@@ -1,16 +1,15 @@
 import { files } from "@k2b/stdlib/browser";
 import Papa from "papaparse";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { useLocale } from "../intl/locale";
 import { useLightboxMessages } from "./lightbox-frame-messages";
-import type { Menu } from "./menu";
+import { auto, type CsvFormat, encodings, separators, TableFormat, TableSheets } from "./lightbox-table-panel";
+import type { ActionMenu, MenuEntry } from "./menu";
+import { tipText } from "./tips";
 import { VirtualTableBody } from "./virtual-table-body";
 
 type Sheet = { sheet: string; data: readonly (readonly unknown[])[] };
 const storageKey = "cloud.csv.v1";
-const auto = "auto";
-const encodings = [auto, "utf-8", "windows-1252", "utf-16le", "utf-16be"];
-const separators = [auto, ";", ",", "\t", "|"];
 /** The least and the most a column takes, the padding of its cells included; a longer value ends in "…". */
 const COLUMN = { least: 120, most: 480, padding: 28, letter: 9 };
 const ROW = 31;
@@ -18,7 +17,7 @@ const ROW = 31;
 const NUMERIC = /^-?(?:\d+(?:[.,]\d+)?|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)$/;
 const column = (n: number): string => (n < 26 ? "" : column(Math.floor(n / 26) - 1)) + String.fromCharCode(65 + (n % 26));
 
-function preferences() {
+function preferences(): CsvFormat {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
     if (value && typeof value === "object")
@@ -43,6 +42,18 @@ function detect(data: Uint8Array) {
     return "windows-1252";
   }
 }
+
+const columnsOf = (data: Sheet["data"]) => data.reduce<number>((most, row) => Math.max(most, row.length), 0);
+
+/** The rows and columns of a CSV file, or the sheets of a workbook. */
+export type TableMeasure = { rows: number; columns: number } | { sheets: number };
+/** What the viewer offers for a table outside of it; `onChosen` runs once a person has chosen a sheet. */
+export type TableControls = {
+  /** The sheets of a workbook or the settings of a CSV file, for the panel. */
+  Settings: (props: { onChosen?: () => void }) => JSX.Element;
+  /** The open sheet of a workbook, and the choice of all of them; a workbook with one sheet has none. */
+  sheets?: () => { name: string; entries: MenuEntry[] };
+};
 
 /** The width each column needs: of its longest values and its heading row, measured with the page's own type. */
 function measureColumns(data: Sheet["data"], count: number, display: (value: unknown, column: number) => string) {
@@ -79,16 +90,23 @@ function measureColumns(data: Sheet["data"], count: number, display: (value: unk
 }
 
 export default function TablePreview(props: {
-  menu: typeof Menu;
+  menu: typeof ActionMenu;
+  /** The small viewer has no panel for the settings. */
+  compact?: boolean;
   workbook: boolean;
   name: string;
+  /** Another one is a newer state of the table: the shown rows stay until it is read. */
   data: Blob;
   onReady: () => void;
   onError: () => void;
+  /** The size of the table, also after another separator or a newer state changed it. */
+  onMeasure: (measure: TableMeasure) => void;
+  onSettings: (controls: TableControls | undefined) => void;
 }) {
   const t = useLightboxMessages(),
     locale = useLocale();
   const [format, setFormat] = createSignal(preferences());
+  const [asText, setAsText] = createSignal(false);
   const [status, setStatus] = createSignal("");
   let noted: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(noted));
@@ -103,13 +121,22 @@ export default function TablePreview(props: {
   const [active, setActive] = createSignal(0);
   /** The marked cell, counted from the first; its column and row are marked with it. */
   const [selected, setSelected] = createSignal({ column: 0, row: 0 });
-  const first = () => setSelected({ column: 0, row: 0 });
-  const csv = createMemo(() => {
+  const first = () => {
+    place = { left: 0, top: 0 };
+    setSelected({ column: 0, row: 0 });
+  };
+  const text = createMemo(() => {
     const data = file();
     if (!data) return;
-    const { charset, separator } = format();
+    const { charset } = format();
     const encoding = charset === auto ? detect(data) : charset;
-    const result = Papa.parse<string[]>(new TextDecoder(encoding).decode(data), {
+    return { encoding, content: new TextDecoder(encoding).decode(data) };
+  });
+  const csv = createMemo(() => {
+    const read = text();
+    if (!read) return;
+    const { separator } = format();
+    const result = Papa.parse<string[]>(read.content, {
       delimiter: separator === auto ? "" : separator,
       delimitersToGuess: [";", ",", "\t", "|"],
       skipEmptyLines: true,
@@ -118,44 +145,82 @@ export default function TablePreview(props: {
       sheet: props.name,
       data: result.data,
       delimiter: result.meta.delimiter,
-      encoding,
       warning: result.errors.some((error) => error.type === "Quotes"),
     };
   });
   const sheet = createMemo(() => csv() ?? sheets()[active()]);
-  let gone = false;
-  onCleanup(() => {
-    gone = true;
+  createEffect(() => {
+    const table = csv();
+    if (table) props.onMeasure({ rows: table.data.length, columns: columnsOf(table.data) });
+    else if (sheets().length) props.onMeasure({ sheets: sheets().length });
   });
-  onMount(() => {
-    const load = async () => {
-      if (props.workbook) {
-        const [{ default: read }, buffer] = await Promise.all([import("read-excel-file/browser"), props.data.arrayBuffer()]);
-        if (gone) return;
-        // Match the workbook reader's expanded XML budget before constructing the sheet data.
-        await files.extractZip(new Uint8Array(buffer), { maxBytes: 128 * 1024 * 1024 });
-        if (gone) return;
-        const book = await read(buffer);
-        if (!book.length) throw new Error("No sheets");
-        if (!gone) setSheets(book);
-      } else {
-        const buffer = await props.data.arrayBuffer();
-        if (!gone) setFile(new Uint8Array(buffer));
-      }
-    };
-    void load().then(
-      () => {
-        if (!gone) props.onReady();
+  let frame!: HTMLDivElement;
+  /** Where the shown sheet is scrolled to, for its newer state. */
+  let place = { left: 0, top: 0 };
+  const restore = () => frame.querySelector(".k2-lightbox-grid")?.scrollTo(place.left, place.top);
+  let shown: Blob | undefined;
+  /** Shows a table that was read; a newer state keeps the sheet, the marked cell and the place if they still exist. */
+  const show = (data: Blob, found: Uint8Array | readonly Sheet[]) => {
+    const newer = shown !== undefined;
+    const name = sheets()[active()]?.sheet;
+    const held = frame.contains(document.activeElement);
+    shown = data;
+    batch(() => {
+      const table = found instanceof Uint8Array ? undefined : found;
+      const same = table?.findIndex((entry) => entry.sheet === name) ?? 0;
+      if (newer && same < 0) first();
+      setFile(found instanceof Uint8Array ? found : undefined);
+      setSheets(table ?? []);
+      setActive(Math.max(0, same));
+      props.onReady();
+    });
+    if (newer) restore();
+    if (!held || document.activeElement !== document.body) return;
+    const { column, row } = selected();
+    const cell = frame.querySelector<HTMLElement>(`[data-cell="${column}:${row}"]`) ?? frame.closest<HTMLElement>(".k2-lightbox-stage");
+    cell?.focus({ preventScroll: true });
+  };
+  createEffect(
+    on(
+      () => props.data,
+      (data) => {
+        if (data === shown) return;
+        let left = false;
+        onCleanup(() => {
+          left = true;
+        });
+        const load = async () => {
+          if (!props.workbook) return new Uint8Array(await data.arrayBuffer());
+          const [{ default: read }, buffer] = await Promise.all([import("read-excel-file/browser"), data.arrayBuffer()]);
+          if (left) return;
+          // Match the workbook reader's expanded XML budget before constructing the sheet data.
+          await files.extractZip(new Uint8Array(buffer), { maxBytes: 128 * 1024 * 1024 });
+          if (left) return;
+          const book = await read(buffer);
+          if (!book.length) throw new Error("No sheets");
+          return book;
+        };
+        load().then(
+          (found) => {
+            if (found && !left) show(data, found);
+          },
+          () => {
+            if (!left) props.onError();
+          },
+        );
       },
-      () => {
-        if (!gone) props.onError();
-      },
-    );
-  });
-  const change = (key: "separator" | "charset", value: string) => {
-    const next = { ...format(), [key]: value };
-    setFormat(next);
-    first();
+    ),
+  );
+  /** The same file cut or decoded in another way keeps its place, and the marked cell if it still exists. */
+  const change = (next: CsvFormat) => {
+    const kept = place;
+    batch(() => {
+      setFormat(next);
+      const { column, row } = selected();
+      if (column >= (csv()?.data[row]?.length ?? 0)) setSelected({ column: 0, row: 0 });
+    });
+    place = kept;
+    restore();
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
       note(t().saved);
@@ -163,6 +228,68 @@ export default function TablePreview(props: {
       note(t().onlyHere);
     }
   };
+  /** Another sheet starts at its first cell, whether a person chose it in the panel or below the table. */
+  const open = (index: number) => {
+    if (index === active()) return;
+    setActive(index);
+    first();
+    frame.querySelector(`.k2-lightbox-tabs > button:nth-child(${index + 1})`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  const settings = (table: NonNullable<ReturnType<typeof csv>>) => ({
+    menu: props.menu,
+    format: format(),
+    found: { separator: table.delimiter, charset: text()?.encoding ?? "" },
+    onFormat: change,
+  });
+  /** Once the found format did not fit, the small viewer keeps both settings for this file: nothing jumps after a choice. */
+  const offered = createMemo<boolean>((before) => before || Boolean(props.compact && csv()?.warning), false);
+  const Settings: TableControls["Settings"] = (own) => (
+    <Show
+      when={csv()}
+      fallback={
+        <TableSheets
+          sheets={sheets()}
+          active={active()}
+          onOpen={(index) => {
+            open(index);
+            own.onChosen?.();
+          }}
+        />
+      }
+    >
+      {(table) => (
+        <TableFormat
+          {...settings(table())}
+          text={asText()}
+          status={status()}
+          onText={(text) => {
+            setAsText(text);
+            restore();
+          }}
+        />
+      )}
+    </Show>
+  );
+  const sheetList = () => ({
+    name: sheets()[active()]?.sheet ?? "",
+    entries:
+      sheets().length > 1
+        ? [
+            {
+              title: "",
+              choice: String(active()),
+              onChoose: (value: string) => open(Number(value)),
+              items: sheets().map(({ sheet, data }, index) => ({
+                label: sheet,
+                value: String(index),
+                meta: t().rows({ count: data.length }),
+              })),
+            },
+          ]
+        : [],
+  });
+  onMount(() => props.onSettings({ Settings, sheets: props.workbook ? sheetList : undefined }));
+  onCleanup(() => props.onSettings(undefined));
   const dates = createMemo(() => new Intl.DateTimeFormat(locale(), { timeZone: "UTC" }));
   const number = createMemo(() => new Intl.NumberFormat(locale(), { maximumFractionDigits: 15 }));
   // an amount has at least two decimals and never fewer than the file: copying takes what stands in the cell
@@ -174,55 +301,22 @@ export default function TablePreview(props: {
         ? (amount ? money() : number()).format(value)
         : String(value ?? "");
   const numeric = (value: unknown) => typeof value === "number" || (typeof value === "string" && NUMERIC.test(value));
-  const label = (key: string) =>
-    key === auto
-      ? t().auto
-      : key === ";"
-        ? t().semi
-        : key === ","
-          ? t().comma
-          : key === "\t"
-            ? t().tab
-            : key === "|"
-              ? t().pipe
-              : key.toUpperCase();
-  const selector = (key: "separator" | "charset", options: string[], detected: string) => (
-    <div class="k2-lightbox-field">
-      <span aria-hidden="true">{key === "separator" ? t().delimiter : t().encoding}</span>
-      <props.menu
-        name={key === "separator" ? t().delimiter : t().encoding}
-        items={[
-          {
-            title: "",
-            choice: format()[key],
-            onChoose: (value) => change(key, value),
-            items: options.map((value) => ({ label: label(value), value })),
-          },
-        ]}
-      >
-        {format()[key] === auto ? t().detected({ value: label(detected) }) : label(format()[key])}
-      </props.menu>
-    </div>
-  );
   const rowCount = () => <span class="k2-lightbox-rows">{t().rows({ count: sheet()?.data.length ?? 0 })}</span>;
   return (
-    <div class="k2-lightbox-table">
-      <Show when={csv()}>
-        {(result) => (
-          <div class="k2-lightbox-format">
-            {selector("separator", separators, result().delimiter)}
-            {selector("charset", encodings, result().encoding)}
-            <Show when={result().warning} fallback={rowCount()}>
-              <span class="k2-lightbox-rows" role="status">
-                {t().formatProblem}
-              </span>
-            </Show>
-          </div>
+    <div ref={frame} class="k2-lightbox-table">
+      <Show when={offered() && csv()}>
+        {(table) => <TableFormat {...settings(table())} status={status() || (table().warning ? t().formatProblem : "")} />}
+      </Show>
+      <Show when={asText() && text()}>
+        {(read) => (
+          <pre class="k2-lightbox-source" tabIndex={0} role="document" aria-label={props.name}>
+            {read().content}
+          </pre>
         )}
       </Show>
-      <Show keyed when={sheet()}>
+      <Show keyed when={!asText() && sheet()}>
         {(current) => {
-          const count = current.data.reduce<number>((max, row) => Math.max(max, row.length), 0);
+          const count = columnsOf(current.data);
           const amounts = (current.data[0] ?? []).map((cell) => typeof cell === "string" && /[€$£]/.test(cell));
           const amount = (i: number) => amounts[i] ?? false;
           // The widths come from the longest values once, so a column keeps its place while the rows scroll.
@@ -264,7 +358,15 @@ export default function TablePreview(props: {
           const rows = current.data.map((cells, index) => ({ id: String(index + 1), index, cells }));
           return (
             <Show when={rows.length} fallback={<p class="k2-lightbox-blank">{t().blank}</p>}>
-              <div ref={measure} class="k2-lightbox-grid" onScroll={(e) => setLeft(e.currentTarget.scrollLeft)}>
+              <div
+                ref={measure}
+                class="k2-lightbox-grid"
+                onScroll={(e) => {
+                  const { scrollLeft: left, scrollTop: top } = e.currentTarget;
+                  place = { left, top };
+                  setLeft(left);
+                }}
+              >
                 <table
                   aria-label={current.sheet}
                   aria-rowcount={rows.length + 1}
@@ -317,8 +419,11 @@ export default function TablePreview(props: {
                                   title={value}
                                   tabIndex={marked() ? 0 : -1}
                                   onFocus={() => setSelected({ column: i, row: row.index })}
-                                  // Safari gives a pressed button no focus
-                                  onClick={() => setSelected({ column: i, row: row.index })}
+                                  onClick={(e) => {
+                                    // Safari gives a pressed button no focus, and the arrow keys go on from here
+                                    e.currentTarget.focus({ preventScroll: true });
+                                    setSelected({ column: i, row: row.index });
+                                  }}
                                   onKeyDown={(e) => {
                                     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
                                       e.preventDefault();
@@ -360,17 +465,10 @@ export default function TablePreview(props: {
         }}
       </Show>
       <Show when={sheets().length}>
-        <div class="k2-lightbox-tabs">
+        <div class="k2-lightbox-tabs" data-sheets="">
           <For each={sheets()}>
             {(entry, index) => (
-              <button
-                type="button"
-                aria-pressed={index() === active()}
-                onClick={() => {
-                  setActive(index());
-                  first();
-                }}
-              >
+              <button type="button" data-k2-tip={tipText(entry.sheet)} aria-pressed={index() === active()} onClick={() => open(index())}>
                 {entry.sheet}
               </button>
             )}
@@ -378,10 +476,13 @@ export default function TablePreview(props: {
           {rowCount()}
         </div>
       </Show>
-      <Show when={status()}>
-        <span class="k2-lightbox-status" role="status">
-          {status()}
-        </span>
+      {/* the settings that help stand in the panel, which can be closed */}
+      <Show when={!props.compact && !asText() && csv()?.warning}>
+        <div class="k2-lightbox-tabs">
+          <span class="k2-lightbox-rows" role="status">
+            {t().formatProblem}
+          </span>
+        </div>
       </Show>
     </div>
   );

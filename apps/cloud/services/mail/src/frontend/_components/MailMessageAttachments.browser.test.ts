@@ -69,8 +69,8 @@ const harness = await buildHarness();
 const css =
   (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
-/** Milliseconds the attachment endpoint waits before it answers. */
-let delay = 0;
+/** While set, the attachment endpoint answers only once the test lets it. */
+let held: Promise<void> | undefined;
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -80,7 +80,7 @@ const server = Bun.serve({
     if (pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     const file = files[/^\/api\/mail\/mailboxes\/Box001\/messages\/Msg001\/attachments\/(\w+)$/u.exec(pathname)?.[1] ?? ""];
     if (file) {
-      if (delay) await Bun.sleep(delay);
+      await held;
       return new Response(file.body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
     }
     return new Response(
@@ -150,18 +150,21 @@ describe("Mail attachment tiles", () => {
 
 describe("Mail attachment preview in the Lightbox", () => {
   test("a document shows a placeholder while it loads, then its text under its own name", async () => {
-    delay = 400;
+    const answer = Promise.withResolvers<void>();
+    held = answer.promise;
     const page = await (await browser.newContext(desktop)).newPage();
     try {
       await page.goto(server.url.href);
       await page.evaluate((list) => window.mountAttachments(list), attachments);
       await page.locator(".mail-attachment-tile__open").first().click();
       await page.locator('dialog.k2-lightbox[open] .k2-lightbox-placeholder[role="status"]').waitFor();
+      answer.resolve();
       await page.locator("dialog.k2-lightbox[open] .k2b-content-markdown").waitFor();
       expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe("Summer_party.md");
       expect(await page.locator(".k2b-content-markdown h1").textContent()).toBe("Summer party 2026");
     } finally {
-      delay = 0;
+      held = undefined;
+      answer.resolve();
       await page.context().close();
     }
   }, 30_000);
@@ -174,19 +177,23 @@ describe("Mail attachment preview in the Lightbox", () => {
       const page = await openPreview(context, 1);
       try {
         // A long name stays on one line beside the commands, inside the fixed header.
-        const layout = await page.evaluate(() => {
-          const dialog = document.querySelector<HTMLElement>("dialog.k2-lightbox")!;
-          const name = dialog.querySelector<HTMLElement>(".k2-lightbox-name")!.getBoundingClientRect();
-          const title = dialog.querySelector<HTMLElement>(".k2-lightbox-name b")!;
-          const actions = dialog.querySelector<HTMLElement>(".k2-lightbox-actions")!.getBoundingClientRect();
-          const head = dialog.querySelector<HTMLElement>(".k2-lightbox-head")!.getBoundingClientRect();
-          return {
-            nameHeight: name.height === 34 && title.offsetHeight <= 24 && name.top >= head.top && name.bottom <= head.bottom,
-            actionsHeight: actions.height === name.height,
-            clear: name.right <= actions.left,
-            overflow: document.documentElement.scrollWidth > window.innerWidth,
-          };
-        });
+        const layout = await page.evaluate(
+          (height) => {
+            const dialog = document.querySelector<HTMLElement>("dialog.k2-lightbox")!;
+            const name = dialog.querySelector<HTMLElement>(".k2-lightbox-name")!.getBoundingClientRect();
+            const title = dialog.querySelector<HTMLElement>(".k2-lightbox-name b")!;
+            const actions = dialog.querySelector<HTMLElement>(".k2-lightbox-actions")!.getBoundingClientRect();
+            const head = dialog.querySelector<HTMLElement>(".k2-lightbox-head")!.getBoundingClientRect();
+            return {
+              nameHeight: name.height === height && title.offsetHeight <= 24 && name.top >= head.top && name.bottom <= head.bottom,
+              actionsHeight: actions.height === name.height,
+              clear: name.right <= actions.left,
+              overflow: document.documentElement.scrollWidth > window.innerWidth,
+            };
+            // the floating bars of a wide window, the flat head of a phone
+          },
+          name === "desktop" ? 44 : 34,
+        );
         // the file's own name, not the first heading of its text
         expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe(
           "Quarterly planning notes for the summer party organising committee 2026 final version.md",

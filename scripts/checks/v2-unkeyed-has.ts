@@ -1,5 +1,5 @@
 /**
- * The shipped v2.css (v2.css with every relation also through an island wrapper, then chart.css: V2_SHEET_SOURCES)
+ * The shipped v2.css (v2.css with every relation also through an island wrapper, then segmented-tokens.css and chart.css: V2_SHEET_SOURCES)
  * adds no `:has()` argument that WebKit cannot key, in a rule or an `@scope` prelude.
  * WebKit asks such an argument again for every element any page inserts or removes, and the anchors it reaches restyle;
  * these arguments cost half of the sheet's style time when a page inserts nodes (#4860, #5652). Name a class, id,
@@ -13,7 +13,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { transparentIslands, V2_SHEET_SOURCES } from "../../packages/ui/scripts/v2-island-css";
+import { shippedV2Css, V2_SHEET_SOURCES } from "../../packages/ui/scripts/v2-island-css";
 import { v2Parts } from "../../packages/ui/scripts/v2-parts";
 import { placedSibling, selectorNodes, type UnkeyedHas, unkeyedHas } from "../../packages/ui/scripts/v2-unkeyed-has";
 import type { Finding, Rule } from "./rule";
@@ -71,7 +71,7 @@ export const rule: Rule = {
       try {
         results = [
           ...unkeyedHas(
-            islands ? transparentIslands(css, parts) : css,
+            islands ? shippedV2Css(css, parts) : css,
             selectorNodes(css).map((node) => node.source?.start?.line ?? 0),
           ),
           // as written: the island transform's own `:where(:first-child)` copies do not count

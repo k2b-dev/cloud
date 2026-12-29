@@ -1,5 +1,108 @@
 # Changelog
 
+## 0.102.0
+
+### Minor Changes
+
+- 8cfac9f: Notebooks: formulas in tables can name cells as in a spreadsheet, for example `B4`, `D2:D5`, `E` or `E:E`, beside the titles of columns. The addresses follow their cells when you insert, delete or move rows and columns, and a renamed column keeps its formulas. `=` and `<>` compare, `^` is a power, and a decimal comma works outside the parentheses of a function. New functions: PRODUCT, IFS, ROUNDUP, ROUNDDOWN, DATEADD, YEAR, MONTH, DAY, WEEKDAY and WEEK. Existing formulas calculate as before. Undo and redo of table changes lead back to exactly the text from before, in notes and in mail drafts.
+- 9a83476: An option of a `Choice` with `cards` and a `TileButton` can show a picture above its words, drawn from the new shapes in `Picture`. The cards stand beside each other when there is room and below each other on a phone. `Field.Swap` keeps the fields that depend on a choice in one place, so a dialog does not change its height. The hidden fields are not part of the form. `Field.Row` keeps two short fields side by side on a phone with `pair`. A `wide` dialog and the sheet on a phone keep a place of two lines for `status`, so no field moves when its words come or go. Cards without a symbol now keep the same distance to the edge as cards with one.
+- 9a83476: "New source" in Pulse shows with two pictures who takes the first step: your system sends, or Pulse fetches. How often data comes is chosen from a few values, nothing moves while you choose or when something goes wrong, and a refused source keeps everything you entered. If you were signed out meanwhile, the dialog says so and leads to the sign-in. The metric filter is now set in the settings of the source.
+- 2c7ea47: A document that is made again while people look at it no longer sends them back to its first page. An application gives every version of a file the same `stateOf`, a new optional property of `LightboxItem`. The `Lightbox` and the small viewer then keep the shown version, with its page, place, scale and rotation, until the newer one is drawn. The Markdown to PDF tool uses it: people can read, zoom and keep the large preview open while they create the PDF again. If that fails, the preview shows the error with **Try again** in place of the old PDF. A new optional callback of the `Lightbox`, `onShown`, tells which item it shows now.
+- 041b3f8: Administrators now choose how many versions of a file stay. The settings of Files have a new group "Versions" with four numbers: the last versions, days, weeks and months. A sentence below them says what the numbers mean together. They apply to every file in object storage, also to archived storage and to files in the trash. An installation that changes nothing keeps 10, 30, 0 and 12. When you save lower numbers, maintenance also removes versions of files that nobody edits, in small steps; removed versions leave the bucket after the days in "Keep deleted objects". The numbers work the same with `cld filesv2 admin configuration`, a change appears in the audit log with the old and the new numbers, and scripts that do not know them leave them as they are. If two administrators change the numbers at the same time, the second save is refused and shows the new numbers first. A person sees in the details of a file which versions stay. Resetting the configuration of Files also sets these numbers back.
+
+### Patch Changes
+
+- 7e75f24: OAuth programs need the scope `read` or `admin` to read administration. This covers every administration page and API, also for people who manage a group, and for WebSockets and event streams. Without one of these scopes, the administrator role has no effect on other pages and APIs either; for example, `GET /api/me` then omits the role `admin`. A program with `write` alone still changes administration. The browser, the mobile app, API keys, `cld`, and programs that already have `read` or `admin` work as before. The ID token, `/oauth/userinfo`, and `groups` do not change.
+- 3826391: Dragging a selection or an entry to the top or bottom edge of the calendar scrolls it on, also when the drag is quick.
+- b790e64: On a touch screen, the buttons of a page head and the button that opens the sidebar react to a finger on an area of 44 px. They look as before.
+- b790e64: A long file name or other long word in a notice breaks into a further line. Before, it could run out of the screen on a phone.
+- c4353f9: The speed test now moves calmly. The gauge, its number, the curve, and the two terminal commands show the speed averaged over about a second, so an upload that a browser sends in large blocks no longer jumps between a far too high value and "0". The arc glides on one fixed scale up to 10 Gbit/s and does not glide with reduced motion. Each phase starts at zero, and at the end the gauge goes back to zero and says "Done". While the ping runs, the gauge shows it in milliseconds, changing at most twice a second, and keeps the finished ping until the download has a speed. The command for Node and Bun is one line, so a paste cannot break it. The time left reads as an upper limit, such as "<14s left". Without `--json`, the downloaded script and `cld tools speedtest` print short readable lines; scripts need `--json` to get JSON. The results and the fields of `--json` are unchanged.
+- e0d5e5a: Until now, `reorderPages` and `rotatePages` of `@k2b/stdlib/pdf` could lose things without a notice, although each result promises to list what it could not keep. One page label with a wrong start number, or at a position between two pages, removed the page labels of the whole file. Now the other labels stay, and a value that no label can have is left out and reported.
+  
+  A field that a form lists below another field which does not know it disappeared. Such a file is now refused with `UNSUPPORTED`.
+  
+  Pages with layers now also stay visible in every viewer when the file has no list of these layers.
+- 63599a4: Tiles and single controls such as buttons, chips, tabs or a code input that stand directly in a dialog, in its form or in a popover no longer touch the sides: they keep the same edge as a field. Selects without a field, icon inputs, row editors and lookups no longer stick out or lose that edge there.
+- ed82091: An open menu, list of options, or popover now stays on its side of the button while the page around it moves a little. Before, it could jump from above the button to below it at the moment you pressed an entry. The choice was lost, and the menu covered what was below. In Chat, the dialog for a new channel no longer moves while it counts the audience.
+- 7e75f24: Cloud keeps the content of its own mail that gives access to an account only until that mail is sent. This covers email sign-in links and codes, password resets, and the welcome mail with a temporary FreeIPA password. The send log, `cld admin outgoing-mail log show --content`, and the admin API show the entry and the reason, and never the text, also while the mail waits. The content is removed when the mail is sent, fails for good, or is cancelled. Of the mail server's answers, the entry of such a mail keeps the status codes. The update also removes the text, HTML, and headers of such mail from the send log, logs how many entries it found, and keeps the entries. Upgrade Core before the other applications. All other mail keeps its content until content retention, as before.
+- 041b3f8: The bar of unsaved changes no longer shows the reason of an earlier save. It goes when a later save succeeds, and also when somebody typed the old value back while the save that then failed was running.
+- Updated dependencies [5f6076d]
+- Updated dependencies [28844dd]
+- Updated dependencies [8cfac9f]
+- Updated dependencies [2bee526]
+- Updated dependencies [bbfa32a]
+- Updated dependencies [9a83476]
+- Updated dependencies [7e75f24]
+- Updated dependencies [3826391]
+- Updated dependencies [b790e64]
+- Updated dependencies [b790e64]
+- Updated dependencies [e0d5e5a]
+- Updated dependencies [63599a4]
+- Updated dependencies [01fdb45]
+- Updated dependencies [2c7ea47]
+- Updated dependencies [ed82091]
+- Updated dependencies [ae804f9]
+- Updated dependencies [7e75f24]
+- Updated dependencies [52e274c]
+- Updated dependencies [041b3f8]
+- Updated dependencies [5b2e77c]
+  - @k2b/ui@0.83.0
+  - @k2b/editor@0.23.0
+  - @k2b/cloud@0.91.0
+  - @k2b/stdlib@0.44.0
+  - @k2b/ssr@0.26.3
+
+## 0.101.0
+
+### Minor Changes
+
+- e17ff7e: The whole top line of the search window on the Tools website is now the text field, as in the global search. The arrow keys move the marked tool, Enter opens it, and the found words are highlighted. The window shows tools with the words in their name first. On the website and in the Tools application, a search still finds a tool after a small typing mistake, and no longer lists tools that merely contain the typed letters somewhere.
+  
+  For applications, `@k2b/ui/v2` offers this head as `SearchHead` and marks the results of such a field with `List results`. `fuzzySearch` in `@k2b/stdlib` searches things with a name and a text word by word.
+- 169bf1e: Segmented controls, such as Day, Week and Month in a calendar, now look the same in all of Cloud: a quiet grey track with the chosen value raised in white, as high as the button and the field beside it, and 44 px high on a touch screen. A value that is too long ends with "…" and shows its full text in a tooltip.
+  
+  Three choices whose words did not fit on a phone are now lists you open: how long a public link in Files stays valid, whether a search in Mail has to match all filters or any, and the kind of a section on a public page in Venue.
+- 0dd9f6c: A new mini game waits on the maintenance page, on the page of an app that takes long to restart, and on the generic "not found" and error pages. A small robot drives through the mountains on three lanes, with the keyboard, the mouse, or a finger. It finds things on the road that help for a while, among them a pocket watch, an umbrella, a snowball, a horn, and a magic hat. It replaces the old game. Nothing of it loads before someone starts it, so these pages open as fast as before. If the update finishes during a round, the page says so and waits until the person is done.
+- 3d0be51: The address of a Spaces calendar and the server behind it know more steps: `2weeks`, `3weeks`, `4weeks`, and `list`, beside day, week, month, and year. `GET /api/spaces/workspace/view` answers them with their own days. The pages do not offer these steps yet. An address that names one opens the month, except for the list of the calendar across all Spaces, which stays as it is.
+
+### Patch Changes
+
+- e3752ee: Logs, traces, failed jobs, and the console now name the code, the table, and the constraint of a database error, and no longer the values of the row. A PostgreSQL message that can quote a value is replaced by the name of its condition, such as `invalid_text_representation`. Applications pass the error itself to `logger()`; `errorText(error)` and `errorStack(error)` from `@k2b/cloud/services` return the same as text, and `databaseFailure(error)` adds only database errors to a log entry. Failure texts that people read stay as they were. The trace of a failed Sync pump also keeps its text, which can quote a value. Container output can still hold values, because the runtime prints some errors by itself, such as one that ends a streamed answer in development mode.
+- 36d0fb8: On a touch screen the actions and deeds of a `Notice`, and a button that is the only element among its words, now take taps in an area at least 44 px high. A message with such a button under a title or with deeds under it is a little higher there.
+- 5f7cafd: An app that starts while NATS does not answer waits up to two minutes and tries again, instead of ending after a few seconds. It reports ready only after it is registered, and logs each failed attempt once. If the wait was in vain, one line says what it waited for.
+- 636641e: A press on a select with search that is still loading its list now opens the list. Before, the list sometimes stayed closed and you had to press again.
+- 73055e1: A video in the large view or the video player now plays on where it stopped when its address was renewed. Before, it could stand still while its controls offered Pause. If the browser refuses to play on, the video waits there paused, and one press plays it.
+- dceb3fc: The copy button beside a value, and a button at the end of a field of several lines, stand on the first line of the text,
+  also on a phone, and have a 44 px touch area that covers no other control.
+- 1b7841f: Dialog buttons with long labels now stand below each other instead of being cut off, also in `prompts.*`, with the main action last.
+- 87c666f: `Table` and `DataTable` warn once for each column in development when a render replaces the input a person is typing in. The input loses the focus and the text, and Chrome can save a half-typed value. The documentation of both tables names the three causes and shows a cell that keeps its input. Production builds do not contain the check.
+- 8ed0256: Cloud's shared stylesheet is now built directly from `packages/cloud/src/styles/global.css`. The file `styles.css` at the top of the repository, which only pointed there, is gone. Cloud looks the same as before. If you build Cloud from the repository with a Dockerfile of your own, remove the line that copies `styles.css`, and copy `tests/fixtures/*/package.json` instead of `fixtures/*/package.json`.
+- 36d0fb8: A `Slider` with 0 between its `min` and `max` now fills its track from 0 to the thumb, so it looks different from before: at 0 nothing is filled.
+- 987da27: A `Slider` with 0 between its `min` and `max` now draws its fill from 0 to the thumb on built pages too, such as every page of Cloud. There, a person would have seen the blue part stuck at the start of the track, away from the handle.
+- 6c6d4fe: A tooltip closes in the same moment as its button disappears, for example when you turn a phone or make the window smaller. It no longer stands alone on the page for a moment, and the browser no longer reports an error about it.
+- 3c31973: Escape closes only what is on top: what opened last closes first, with up to three things above each other. In a floating window, such as a mail you are writing, the first Escape closes the open menu, picker, or popover, also after a click on its edge or on a disabled entry. The window and its text stay. A window that you opened from a popover closes before that popover. In a dialog, Escape puts back a row that you move with the keyboard, empties a search, or ends a rename, and the dialog stays open with your input. In an unfolded table row or timeline entry, an open list or your own field takes the first Escape, the next one folds the row or the entry, and only then the dialog closes. The focus returns to where it was. Escape that ends the composition of an input method no longer closes a floating window.
+- ebdb77d: Spaces: a title, description or subtask that you have just typed is now saved however you leave the item: with the browser's Back button, a link to another app, a reload, or by closing the tab.
+- Updated dependencies [e17ff7e]
+- Updated dependencies [e3752ee]
+- Updated dependencies [36d0fb8]
+- Updated dependencies [5f7cafd]
+- Updated dependencies [636641e]
+- Updated dependencies [73055e1]
+- Updated dependencies [169bf1e]
+- Updated dependencies [0dd9f6c]
+- Updated dependencies [dceb3fc]
+- Updated dependencies [1b7841f]
+- Updated dependencies [87c666f]
+- Updated dependencies [8ed0256]
+- Updated dependencies [36d0fb8]
+- Updated dependencies [987da27]
+- Updated dependencies [6c6d4fe]
+- Updated dependencies [3c31973]
+  - @k2b/ui@0.82.0
+  - @k2b/stdlib@0.43.0
+  - @k2b/cloud@0.90.4
+  - @k2b/editor@0.22.8
+
 ## 0.100.0
 
 ### Minor Changes

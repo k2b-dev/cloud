@@ -51,6 +51,7 @@ import {
   type ValidComponent,
 } from "solid-js";
 import { Dynamic, isServer, Portal, Properties } from "solid-js/web";
+import { followMouse, mouseRests } from "./resting-mouse";
 
 export type Props = Record<string, unknown>;
 
@@ -91,6 +92,7 @@ export const toSolidAttrs = (attrs: Props): Props => {
  * `items`) are snapshotted, so a store array changed in place still reaches the instance.
  */
 export function usePrimitive<P extends Primitive>(primitive: P, given: () => Props = () => ({})): Handle<P> {
+  if (!isServer) followMouse();
   const id = `ui-sdk-${createUniqueId()}`;
   const owner = getOwner();
   const snapshot = createListSnapshots(primitive, <V,>(compute: () => V) => runWithOwner(owner, () => createMemo(compute)) ?? compute);
@@ -213,6 +215,7 @@ export function part<P extends Primitive>(
 
   // Handlers go on the element as native listeners (`on:type`), so core sees the same event order as on a plain
   // element. The author's handler for the same type runs first; `preventDefault` there skips core's.
+  // Core never hears of a mouse that WebKit reports again without a movement: it would choose what slid under it.
   const handlers: Props = {};
   const taken = new Set<string>(["children", "ref", "valueText"]);
   for (const type of Object.keys(partHandlers(record))) {
@@ -220,7 +223,8 @@ export function part<P extends Primitive>(
     if (authorKey) taken.add(authorKey);
     handlers[`on:${type}`] = (event: Event) => {
       if (authorKey) callUser(user[authorKey], event);
-      if (!event.defaultPrevented) partHandlers(current())[type as keyof HTMLElementEventMap]?.(event);
+      if (event.defaultPrevented || (type === "pointermove" && mouseRests(event))) return;
+      partHandlers(current())[type as keyof HTMLElementEventMap]?.(event);
     };
   }
 
@@ -390,18 +394,94 @@ export function slotComponent<P extends Primitive>(
   };
 }
 
+/**
+ * The side an open popup stands on, for core to keep. Core turns a popup to its preferred side again as soon as there is
+ * room, so a menu above its button jumped below it when the page moved by a few pixels under it: away from the pointer
+ * about to press an entry, and onto whatever stood there (#6799). A popup finds its side until it has come to rest, also
+ * when it opens in a sheet that still slides in, or until the pointer is on it, and then leaves it only when it no longer
+ * fits there. A getter, because core reads the side on every check.
+ */
+const STILL_FRAMES = 3;
+const standingSide = (anchor: () => unknown) => {
+  let element: HTMLElement | undefined;
+  let finding = 0;
+  let at: unknown;
+  const find = () => {
+    cancelAnimationFrame(finding);
+    let last = "";
+    let still = 0;
+    const look = () => {
+      const box = element?.getBoundingClientRect();
+      const now = box ? `${box.y} ${box.height}` : "";
+      still = now === last ? still + 1 : 0;
+      last = now;
+      finding = still < STILL_FRAMES ? requestAnimationFrame(look) : 0;
+    };
+    finding = requestAnimationFrame(look);
+  };
+  const found = () => {
+    cancelAnimationFrame(finding);
+    finding = 0;
+  };
+  return {
+    bind: (opened: HTMLElement) => {
+      element = opened;
+      find();
+      // the person is about to press what is under the pointer; a finger enters as it touches
+      opened.addEventListener("pointerenter", found);
+      // opened again before it was gone, perhaps at another place (a second right-click)
+      const reopened = new MutationObserver(() => opened.hasAttribute("data-closed") || find());
+      reopened.observe(opened, { attributeFilter: ["data-closed"] });
+      onCleanup(() => {
+        reopened.disconnect();
+        found();
+        element = undefined;
+      });
+    },
+    side: (asked: unknown) => {
+      // a second right-click while the menu is open moves it to a new place
+      const now = anchor();
+      if (now !== at) {
+        at = now;
+        find();
+      }
+      return (finding === 0 && element?.getAttribute("data-side")) || asked;
+    },
+  };
+};
+
 /** A popup slot (content) as a component: present only while open, in the top layer or a portal, in its viewport. */
-export function popupComponent<P extends Primitive>(handle: Handle<P>, slot: SlotName<P>, fixed: () => Props = () => ({})): SlotComponent {
+export function popupComponent<P extends Primitive>(
+  handle: Handle<P>,
+  slot: SlotName<P>,
+  fixed: () => Props = () => ({}),
+  /** What an open popup stands at now, for one that can move to another place while it is open. */
+  anchor: () => unknown = () => undefined,
+): SlotComponent {
   const spec = schemaOf(handle.primitive).slots[slot] ?? {};
   const own = Object.keys(spec).filter((name) => name !== "id");
+  // A tooltip has no viewport slot: it never turns into a sheet. Nothing in it is pressed, and one tip goes from button
+  // to button, so it finds its side anew for each.
+  const tip = !("viewport" in schemaOf(handle.primitive).slots);
+  const holds = !tip && own.includes("side");
   return (props) => {
     const [, element] = splitProps(props, own);
+    const standing = holds ? standingSide(anchor) : undefined;
     const partProps = () => {
       const named: Props = { ...fixed() };
       for (const name of own) if (props[name] !== undefined) named[name] = props[name];
-      return named;
+      if (!standing) return named;
+      const asked = named.side;
+      return Object.defineProperty(named, "side", { enumerable: true, get: () => standing.side(asked) });
     };
-    // A tooltip has no viewport slot: it never turns into a sheet.
-    return popupPart(handle, slot, partProps, element, "viewport" in schemaOf(handle.primitive).slots ? viewport(handle) : undefined);
+    const user = standing
+      ? mergeProps(element, {
+          ref: (opened: HTMLElement) => {
+            standing.bind(opened);
+            props.ref?.(opened);
+          },
+        })
+      : element;
+    return popupPart(handle, slot, partProps, user, tip ? undefined : viewport(handle));
   };
 }

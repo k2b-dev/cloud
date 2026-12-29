@@ -115,8 +115,8 @@ const css =
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 /** The displays the page stored, in order. */
 let stored: { folderId: string; display: FolderDisplay }[] = [];
-/** How long the server takes to answer a display change. */
-let patchDelayMs = 0;
+/** While set, the server holds its answer to a display change until this resolves. */
+let patchHeld: Promise<void> | undefined;
 const uiDist = new URL("../../../../../../../packages/ui/dist/", import.meta.url).pathname;
 const server = Bun.serve({
   port: 0,
@@ -130,7 +130,7 @@ const server = Bun.serve({
     const match = /^\/api\/mail\/mailboxes\/Box001\/folders\/([^/]+)$/u.exec(pathname);
     if (match?.[1] && request.method === "PATCH") {
       const { display } = (await request.json()) as { display: FolderDisplay };
-      await Bun.sleep(patchDelayMs);
+      await patchHeld;
       stored.push({ folderId: match[1], display });
       return Response.json({ folderId: match[1], display, effectiveDisplay: display, displayInheritedFromFolderId: null });
     }
@@ -157,10 +157,10 @@ const desktop: BrowserContextOptions = { viewport: { width: 1440, height: 900 } 
 const phone: BrowserContextOptions = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 
 const load = async (
-  options: { context?: BrowserContextOptions; theme?: "light" | "dark"; locale?: "en" | "de"; reloadMs?: number } = {},
+  options: { context?: BrowserContextOptions; theme?: "light" | "dark"; locale?: "en" | "de"; holdReload?: boolean } = {},
 ) => {
   stored = [];
-  patchDelayMs = 0;
+  patchHeld = undefined;
   const page = await (await browser.newContext(options.context ?? desktop)).newPage();
   const errors = pageErrors(page);
   await page.goto(server.url.href);
@@ -168,7 +168,7 @@ const load = async (
   await page.evaluate((harnessOptions: FolderSettingsHarnessOptions) => window.mountFolderSettings(harnessOptions), {
     locale: options.locale ?? "en",
     folders,
-    reloadMs: options.reloadMs,
+    holdReload: options.holdReload,
   } satisfies FolderSettingsHarnessOptions);
   await page.waitForSelector(".mail-folder-tree");
   await page.evaluate(() => document.fonts.ready);
@@ -416,7 +416,7 @@ describe("Mail folder settings", () => {
       await page.keyboard.press("Enter");
       expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("menuitemradio");
       await page.keyboard.press("ArrowDown");
-      expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Only in the folder");
+      await page.locator('[role^="menuitem"]:focus', { hasText: "Only in the folder" }).waitFor();
       await page.keyboard.press("Escape");
       expect(await menuText(page)).toBeNull();
       expect(await page.evaluate(() => document.activeElement?.querySelector(".k2b-sr-only")?.textContent)).toBe(
@@ -440,9 +440,10 @@ describe("Mail folder settings", () => {
   }, 30_000);
 
   test("keeps focus on the row and every row at full strength while a change saves and the folders reload", async () => {
-    const page = await load({ reloadMs: 600 });
+    const page = await load({ holdReload: true });
+    const patch = Promise.withResolvers<void>();
     try {
-      patchDelayMs = 600;
+      patchHeld = patch.promise;
       const projects = "Projects, Shared by provider, Everywhere";
       await trigger(page, "Projects").focus();
       await page.keyboard.press("Enter");
@@ -460,7 +461,8 @@ describe("Mail folder settings", () => {
         }));
 
       // While the change saves: only the changed row is busy, and no row dims or loses its focus.
-      await Bun.sleep(300);
+      await page.waitForFunction(() => document.querySelector(".mail-folder-tree__item[aria-busy]"));
+      await layoutSettled(page);
       expect(await snapshot()).toEqual({ focused: projects, busy: "Projects", disabled: 0, dimmed: 0 });
       // A second choice waits for the first.
       await page.keyboard.press("Enter");
@@ -471,21 +473,25 @@ describe("Mail folder settings", () => {
       await page.keyboard.press("Escape");
 
       // While the folders reload.
+      patch.resolve();
+      await page.waitForFunction(() => !!window.finishReload);
       await settled(page, 1);
-      await Bun.sleep(300);
+      await layoutSettled(page);
       expect(await snapshot()).toEqual({
         focused: "Projects, Shared by provider, Only in the folder",
         busy: null,
         disabled: 0,
         dimmed: 0,
       });
-      await Bun.sleep(500);
+      await page.evaluate(() => window.finishReload?.());
+      await layoutSettled(page);
       expect(stored).toEqual([{ folderId: "Proj01", display: "folder_only" }]);
       expect(await page.evaluate(() => document.activeElement?.querySelector(".k2b-sr-only")?.textContent)).toBe(
         "Projects, Shared by provider, Only in the folder",
       );
       expect(page.errors).toEqual([]);
     } finally {
+      patch.resolve();
       await close(page);
     }
   }, 30_000);

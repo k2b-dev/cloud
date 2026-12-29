@@ -1,19 +1,21 @@
 # Media preview
 
-`Lightbox` previews files and existing views in a pane or over the whole page. `VideoPlayer` plays one video with the browser's own controls. `PdfViewer` shows a PDF, from its bytes, its address, or a request, with pdf.js. `ZoomPanViewport` makes any content, such as a diagram, zoomable, pannable, and viewable fullscreen. The caller owns media access, URLs, and generation.
+`Lightbox` previews files and existing views in a pane or over the whole page. `VideoPlayer` plays one video with the browser's own controls. `PdfViewer` draws a single PDF without the tools of the `Lightbox`. `ZoomPanViewport` makes any content, such as a diagram, zoomable, pannable, and viewable fullscreen. The caller owns media access, URLs, and generation.
 
 ## Use media preview
 
 Use [`Lightbox`](#lightbox) for attachments, stored files, and images in text. Put file commands in the viewer so they stay available in full screen. Cloud's `file-previews` check flags custom file dialogs. The same viewer can expand a chart or table that the page already shows.
 
-Use `VideoPlayer` wherever a stored video should play in place on the page. Use `PdfViewer` wherever a PDF is read in place on a page or inside a working flow, such as a document a user action generates. Use a normal download link when inline inspection is not part of the task.
+Use the `Lightbox` for PDFs too, also in place on a page and for a document that a user action generates and [generates again](#preview-a-draft). Do not use `PdfViewer` in an application: people then find the same tools, keys, and error recovery for every file.
+
+Use `VideoPlayer` wherever a stored video should play in place on the page. Use a normal download link when inline inspection is not part of the task.
 
 Use `ZoomPanViewport` when content has detail that does not fit its box, such as a diagram, plan, or large SVG. Do not use it for photos that already open in a `Lightbox`, or for content that should scroll.
 
 ## Import
 
 ```tsx
-import { Lightbox, type LightboxAction, type LightboxItem, type LightboxProps } from "@k2b/ui/v2";
+import { Lightbox, type LightboxAction, type LightboxFact, type LightboxItem, type LightboxProps } from "@k2b/ui/v2";
 import {
   type LightboxRenderers,
   lightboxRenderers,
@@ -36,7 +38,7 @@ import {
 
 ## Lightbox
 
-Import the viewer and its props, item, and action types from `@k2b/ui/v2`. When migrating from the package root, add the v2 stylesheet and choose `renderers` explicitly.
+Import the viewer and its props, item, fact, and action types from `@k2b/ui/v2`. When migrating from the package root, add the v2 stylesheet and choose `renderers` explicitly.
 
 For pictures, PDFs, video, audio, spreadsheets, or an existing view, pass `renderers={null}`. Include the icons and the v2 styles in the page stylesheet.
 
@@ -84,6 +86,16 @@ export function ReportPreview() {
 
 **For an overlay**, mount the viewer when someone opens a file. Pass a zero-based `index`, update it in `onIndexChange`, and remove the viewer in `onClose`. The [attachment example](#example) keeps the last selection when the viewer closes.
 
+The controls depend on the width of the viewer:
+
+- **Over a window wider than 880 px** they float over the file as separate bars. At the top left are **Close** and the file name with the file list. At the top right are the search of a PDF, **Download**, **More actions**, and **Details**. At the bottom left are the page, zoom, fit, and rotation, or the sheet of a workbook, with the file strip beside them. An arrow at each side goes to the previous or next file. A PDF, a picture, or a text can pass below the bars. A table stands between them.
+- **Over a window up to 880 px wide**, such as a phone, the name and the commands form one flat line, and the file strip is the only bar at the bottom. The page, zoom, fit, and rotation, or the sheets of a workbook, stand first in **More actions**. While someone scrolls a PDF, a small sign such as "2 / 3" shows the page.
+- **In a pane**, `embedded` keeps one flat line of controls until someone chooses **Full screen**.
+
+When the window changes its size, the file, page, zoom, rotation, search, and panel tab stay as they are. Every button names itself and its key in a tooltip.
+
+Two fingers on a touch screen or a trackpad, and Ctrl or ⌘ with the mouse wheel, zoom a picture, a PDF or a text around the point under them; over any other part of the viewer they do nothing, and they never zoom the browser page.
+
 Keep each `LightboxItem` object stable while switching files so the viewer can restore the reading position, zoom, and rotation. Give each item a `name`. If the name alone does not identify the format, supply `file` with its path, media type, and size.
 
 | Source | What to provide |
@@ -95,9 +107,89 @@ Keep each `LightboxItem` object stable while switching files so the viewer can r
 
 Forward the loader's `AbortSignal` to `fetch`. Switching files, closing, and retrying cancel the previous request. A failed load offers **Try again**. If conversion fails, the viewer shows **Preview not possible**. Supply `open`, `downloadUrl`, or `onDownload` so people can still access the original.
 
-Use the item's `actions` for commands such as **Save to Files**. Each action needs a label, a Tabler icon class such as `ti ti-download`, and an `onClick` handler. The **More actions** menu of the viewer lists them at any width. The menu closes when someone chooses an action, so confirm its result with a toast. Set `danger: true` on an action that destroys something, such as **Delete attachment**: it stands in red at the end of the menu, after a line. The viewer's `actions` callback returns an extra control such as **Select** in a file chooser.
+Use the item's `actions` for commands such as **Save to Files**. Each action needs a label, a Tabler icon class such as `ti ti-download`, and an `onClick` handler. The **More actions** menu of the viewer lists them at any width, together with **Open in new tab** and **Print**. The menu closes when someone chooses an action, so confirm its result with a toast. Set `danger: true` on an action that destroys something, such as **Delete attachment**: it stands in red at the end of the menu, after a line. The viewer's `actions` callback returns an extra control such as **Select** in a file chooser.
 
-With several files a strip at the bottom shows them in order and wraps from the last file to the first. The file name and the counter open the complete file list. A single file has no strip. The page column of a PDF navigates within the current file. **Open in new tab** requests a fresh URL when `src` is a function. A video whose URL expires does the same and plays on where it stopped. If the browser refuses that, the video waits there paused, and its controls offer Play. Set `newTab: false` on a file that your server offers only as a download. The name shows the item's `meta` as its hint, so keep facts there that people do not need at a glance. See the [Lightbox reference](/en/ui/v2/content#lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
+With several files a strip at the bottom shows them in order. The arrow keys and a swipe wrap from the last file to the first. The arrows beside the file stop at both ends. The file name and the counter open the complete file list. A single file has no strip. The small pages of a PDF in the [panel](#panel) navigate within the current file. **Open in new tab** requests a fresh URL when `src` is a function. A video whose URL expires does the same and plays on where it stopped. If the browser refuses that, the video waits there paused, and its controls offer Play. Set `newTab: false` on a file that your server offers only as a download. Set `print: false` on a file that should have no **Print** command, such as a contract version with its own print command. The command then leaves the header and the menu, and for Ctrl+P or ⌘P the browser prints the page as it is. This only removes a command: a person who can see a file can still save or print it, so it does not replace a permission check. The name shows the item's `meta` as its hint, so keep facts there that people do not need at a glance. See the [Lightbox reference](/en/ui/v2/content#lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
+
+### Panel
+
+One panel on the right shows what fits the file. It has the same width and place for every file, also while a file loads or after it failed.
+
+| File | The panel shows |
+| --- | --- |
+| PDF with several pages | The tabs **Pages**, with small pictures of the pages, and **Details** |
+| Workbook | The sheets with their number of rows |
+| CSV, TSV | The delimiter, the encoding, and the view as a table or as text |
+| Every file | Its kind, its size, and its pages, pixels, length, or rows and columns, and the facts you add |
+
+The **Details** button at the top right and the key `i` open and close it. In a viewer wider than 1120 px it is open at first. Set `initialPages` to `"open"` or `"closed"` to change that. An `embedded` viewer starts with it closed. Once a person opens or closes it, that choice holds for all files until the viewer closes. In a viewer up to 880 px wide the same content comes from below. A `compact` viewer has no panel. When a CSV file does not read well, it offers the delimiter and the encoding above the table.
+
+Add what your application knows about a file with `facts`, such as who changed it, when, and its folder. They stand before the facts of the viewer, in your order.
+
+```tsx
+const item: LightboxItem = {
+  name: file.name,
+  src: file.url,
+  facts: [
+    { label: `Changed on ${weekdayAndTime(file.changedAt)}`, value: formatDay(file.changedAt), place: "heading" },
+    { label: "Changed by", value: file.author?.name, icon: "ti ti-pencil" },
+    { label: "Project", value: () => <Text href={project.href}>{project.name}</Text>, icon: "ti ti-folder", place: "foot" },
+  ],
+};
+```
+
+- Write the values in the person's language and time zone, and pass only what this person may see. On a public page that is usually neither a name nor a folder.
+- For a link, draw the value with [Text](/en/ui/v2/content/text) and its `href`.
+- A fact without a `value` gets no line, so leave out what you do not know. A getter can supply a value that arrives later.
+- `place: "heading"` puts a fact first: its value large, its label below it, and no icon. Use it for one value that people look for first, such as the day of the last change. While its value is on the way, the heading keeps its lines empty.
+- `place: "foot"` puts a fact at the lower edge of the panel, below a line, outside what scrolls, with its icon and value. A screen reader also hears its label. Use it for where the file is. The tab **Pages** has no foot.
+- One fact of a file can take each place. If two ask for one, the first stands there and the others stay rows, and development warns in the console. The viewer never guesses which fact is a date or a folder.
+- When you show a picture made of the file, such as one from a preview service, add its ending to the name in `file.path`: `Plan.pdf.webp` for `Plan.pdf`. Pass the size of the file itself. The details then leave out the pixels of the picture.
+- Do not repeat the kind, the size, or the number of pages. The viewer shows them itself.
+
+### Preview a draft
+
+Some documents are made again while people look at them, such as an invoice beside its form. Give every version a new item with the same `stateOf`, an identity of your own that no other file has. The shown version then stays until the new one is drawn, and the page, the place on it, the scale, and the rotation stay as they are.
+
+```tsx
+import { Lightbox, type LightboxItem } from "@k2b/ui/v2";
+import { createMemo } from "solid-js";
+
+export function InvoicePreview(props: { id: string; draft: string }) {
+  const item = createMemo((): LightboxItem => {
+    const body = props.draft;
+    return {
+      name: "Invoice.pdf",
+      stateOf: `invoice:${props.id}`,
+      src: async (signal) => {
+        const response = await fetch("/api/invoices/preview", { method: "POST", body, signal });
+        if (!response.ok) throw new Error("The preview failed");
+        const address = URL.createObjectURL(await response.blob());
+        // the viewer ends the signal when it no longer shows this version
+        signal.addEventListener("abort", () => URL.revokeObjectURL(address), { once: true });
+        return address;
+      },
+    };
+  });
+
+  return (
+    <div style={{ height: "70dvh" }}>
+      <Lightbox embedded items={[item()]} renderers={null} />
+    </div>
+  );
+}
+```
+
+- Create a new item only when the document changes. Each new item starts a request. When the next item arrives, the signal of the older request stops it.
+- If your page makes the document itself, for example after someone presses a button, pass the new item as soon as the work starts, not once the file is there. Its `src` waits for that work and rejects if it fails. Otherwise the viewer can show neither the wait nor the failure. To drop the new version, pass the item that still shows again. The viewer does not load it a second time.
+- After 400 ms a thin line at the top edge shows that a newer version loads. If it fails, the error with **Try again** replaces the old pages. The next version shows at the old place again.
+- If the new document is shorter, the viewer shows its last page. An open search stays open and searches the new text. The change waits until the text of all pages is read.
+- Download, print, and **Open in new tab** always take the shown version. Give each item the `downloadUrl` or `onDownload` of its own version.
+- Pictures, tables, and text also stay until the new version is there. Give each version of a picture its own address, because a browser may reuse the picture it already has. Video, audio, and `content` start again.
+- `onShown` tells you which item stands in the viewer now, for example so that a second view can start with it. It names items of every kind, also one with `content`, and a file without a preview, which shows its details. It passes `undefined` when a version could not be shown. It also does so while another file or a version of another kind loads, because the old one is gone by then.
+- Without `stateOf`, or with an empty one, a new item is another file, even with the same name and address. The next item in a list is always another file.
+
+In Cloud, `createSmallViewer` follows the same rule, and its large view stays open. See [Preview files](/en/docs/platform/file-providers#preview-files).
 
 ## Thumbnail strip
 
@@ -147,7 +239,7 @@ Pass `error` to show the host's own content in the frame instead of the video, f
 
 ## PDF viewer
 
-`PdfViewer` is the one component for PDFs. Pass the document in one of three ways:
+`PdfViewer` draws one PDF with a small pill for page and zoom. Applications preview PDFs with the [`Lightbox`](#lightbox). Pass the document in one of three ways:
 
 - `data` as a `Blob` or `ArrayBuffer` when the page already holds the bytes; it shows at once.
 - `data` as the address of a PDF on this site; the viewer fetches it with the page's cookies and stops the request when the viewer goes or the address changes.
@@ -262,9 +354,9 @@ Omitted labels use localized defaults; without `autoLoad`, `request` runs only a
 
 ## Accessibility
 
-The full-screen dialog takes its accessible name from the file. Focus moves to the preview and returns to the opener on close. Escape closes an overlay or restores an expanded pane. It first closes an open menu, and in a PDF then the search field or, on a narrow screen, the page list. An embedded viewer handles keys only while the focus is inside it.
+The full-screen dialog takes its accessible name from the file. Focus moves to the preview and returns to the opener on close. Escape closes an overlay or restores an expanded pane. It first closes an open menu, and in a PDF then the search field or, in a narrow viewer, the panel. An embedded viewer handles keys only while the focus is inside it.
 
-With focus on the preview, use the left and right arrow keys to switch files. Use `+` and `-` to zoom and `0` to return to actual size. For audio and video, the arrows seek and Space pauses or resumes the recording. Use the file strip to switch files during playback. Text fields keep their editing keys.
+With focus on the preview, use the left and right arrow keys to switch files. Use `+` and `-` to zoom and `0` to return to actual size. For audio and video, the arrows seek and Space pauses or resumes the recording. `i` opens and closes the panel with the details. In the small pages of a PDF, the arrow keys, Home and End go through its pages. Use the file strip to switch files during playback. Text fields keep their editing keys.
 
 `PdfViewer` names its page area with `title`. The pill's icons carry their names as tooltips and accessible names; the state actions are native buttons named by their visible labels. Keep `loadLabel` specific when several documents appear on one page. The loading state is a polite status and the error state an alert; when a document turns out not to be drawable, the viewer announces that politely. While a new document loads behind the shown pages, the viewer carries `aria-busy="true"`; the top line is decorative. While a placeholder shows, the viewer itself holds keyboard focus that would otherwise drop; once the first page is drawn, focus moves on to the pages.
 
@@ -326,16 +418,6 @@ export function Attachments() {
 ```
 
 ```tsx
-<PdfViewer
-  title="Generated report"
-  request={() => fetch("/api/reports/42/pdf")}
-  disabled={reportMutation.loading()}
-  open
-/>
-```
-
-
-```tsx
 <PanelDialog.Body scrollFade={false}>
   <VideoPlayer
     src={leaseUrl()}
@@ -365,7 +447,9 @@ export function Attachments() {
 <PanelDialog>
   <PanelDialog.Header title="Report preview" close={close} />
   <PanelDialog.Body scrollFade={false}>
-    <PdfViewer autoLoad open title="Report" request={() => fetch("/api/reports/42/pdf", { signal })} />
+    <div style={{ height: "70dvh" }}>
+      <Lightbox embedded compact items={[{ name: "Report.pdf", src: "/api/reports/42/pdf" }]} renderers={null} />
+    </div>
   </PanelDialog.Body>
 </PanelDialog>
 ```

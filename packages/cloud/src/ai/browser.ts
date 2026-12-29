@@ -135,11 +135,9 @@ export {
   type AiSkillReferenceInput,
   isAiSkillManualOnly,
   mountAiSkillInstructionLinks,
-  parseAiSkillMarkdown,
-  serializeAiSkillMarkdown,
-  splitAiSkillMarkdown,
   validateAiSkillReferences,
 } from "./skill-format";
+export { parseAiSkillMarkdown, serializeAiSkillMarkdown, splitAiSkillMarkdown } from "./skill-markdown";
 export { type AiMessageTimelineItem, buildAiMessageTimeline } from "./timeline";
 export { isAiImageMediaType } from "./types";
 

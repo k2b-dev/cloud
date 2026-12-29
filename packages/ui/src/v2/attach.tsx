@@ -77,10 +77,6 @@ const placeAll = () => {
 const schedule = () => {
   frame ||= requestAnimationFrame(placeAll);
 };
-/** Only what stands above a line moves it. A list or a calendar beside it scrolls in every frame, and measuring lays out the page. */
-const scrolled = ({ target }: Event) => {
-  if (target instanceof Node && [...grips.keys()].some((grip) => target.contains(grip))) schedule();
-};
 
 /** Keeps one grip in the middle of its line in sight until the returned function stops it (internal). */
 export const trackGrip = (grip: HTMLElement, width?: () => number | undefined): (() => void) => {
@@ -92,7 +88,7 @@ export const trackGrip = (grip: HTMLElement, width?: () => number | undefined): 
   if (!grips.size) {
     sizes = new ResizeObserver(schedule);
     // a scroll anywhere above moves the part in sight; capture hears the scrollers, which do not bubble it
-    document.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    document.addEventListener("scroll", schedule, { capture: true, passive: true });
     window.addEventListener("resize", schedule, { passive: true });
   }
   grips.set(grip, { clips, width });
@@ -106,7 +102,7 @@ export const trackGrip = (grip: HTMLElement, width?: () => number | undefined): 
     frame = 0;
     sizes?.disconnect();
     sizes = undefined;
-    document.removeEventListener("scroll", scrolled, { capture: true });
+    document.removeEventListener("scroll", schedule, { capture: true });
     window.removeEventListener("resize", schedule);
   };
 };

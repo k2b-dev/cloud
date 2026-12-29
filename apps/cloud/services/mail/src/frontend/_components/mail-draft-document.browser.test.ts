@@ -6,7 +6,7 @@ import type { ServerWebSocket } from "bun";
 import type { Browser, Page } from "playwright";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { launchBrowser, pageErrors, settled, waitInPageAsync } from "../../../../../../../packages/ui/test/browser";
 import type { DraftEditableContent, MailDraft } from "../../contracts";
 import { createDraftDocument, DRAFT_BODY, readDraftDocument, writeLocalDraftHeaders } from "../../lib/draft-document";
 import { mailDraftDocumentMessages, mailDraftDocumentRequestSchema } from "../../lib/draft-document-protocol";
@@ -307,8 +307,10 @@ const open = async (width = 1440) => {
   return { page, context, errors };
 };
 const waitStored = async (page: Page, target: number) => {
-  await page.waitForFunction(
-    (expected) =>
+  await waitInPageAsync(
+    page,
+    `IndexedDB holds ${target} shared drafts`,
+    (expected: number) =>
       new Promise<boolean>((resolve, reject) => {
         const request = indexedDB.open("cloud-shared-text-offline");
         request.onerror = () => reject(request.error);
@@ -320,11 +322,43 @@ const waitStored = async (page: Page, target: number) => {
           tx.oncomplete = () => db.close();
         };
       }),
-    target,
+    // The same limit as the page: this wait does not know its default.
+    { arg: target, timeout: 10_000 },
   );
 };
 // Real Yjs, real provider, real WebSocket and IndexedDB, real Mail session and shared editor.
 // The fixture replaces authorization/domain persistence; it does not claim server admission coverage.
+test("a click stays a click when a peer writes above while the button is down", async () => {
+  const { page, context, errors } = await open();
+  try {
+    const at = await page
+      .locator(".cm-line", { hasText: "Hello" })
+      .first()
+      .evaluate((line) => {
+        const range = globalThis.document.createRange();
+        const text = globalThis.document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode()!;
+        range.setStart(text, 3);
+        range.setEnd(text, 4);
+        const box = range.getBoundingClientRect();
+        return { x: box.left, y: (box.top + box.bottom) / 2 };
+      });
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    const vector = Y.encodeStateVector(document);
+    document.getText(DRAFT_BODY).insert(0, "Dear Ada,\n\n");
+    publish(Y.encodeStateAsUpdate(document, vector));
+    await page.locator(".cm-line", { hasText: "Dear Ada," }).waitFor();
+    await page.mouse.move(at.x + 2, at.y);
+    await page.mouse.up();
+    await page.keyboard.type("!");
+    await page.waitForFunction(() => window.mailSharedFixture.content().body.includes("!"));
+    expect(await page.evaluate(() => window.mailSharedFixture.content().body)).toBe(`Dear Ada,\n\n${base.body.replace("Hello", "Hel!lo")}`);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 20_000);
+
 for (const width of [1440, 390])
   test(`remote body/header merge and durable save, width=${width}`, async () => {
     const { page, context, errors } = await open(width);

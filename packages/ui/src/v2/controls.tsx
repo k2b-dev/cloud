@@ -124,10 +124,15 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
   Row: (props: {
     /** A trailing action aligned with the controls, such as removing this row. */
     end?: JSX.Element;
+    /**
+     * Two fields whose values are short, such as a name and an interval: they stay side by side on the phone too, so a
+     * dialog is not longer than its sheet. Not with `end`.
+     */
+    pair?: boolean;
     /** The `Field`s side by side. */
     children: JSX.Element;
   }) => (
-    <div class="k2-frow" data-k2-part="Field.Row">
+    <div class="k2-frow" data-k2-part="Field.Row" data-pair={props.pair ? "" : undefined}>
       <Show when={props.end} fallback={props.children}>
         {(end) => (
           <>
@@ -152,6 +157,37 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
       {props.children}
     </div>
   ),
+  /**
+   * Fields that depend on a choice share one place: every version is laid out and the tallest gives the height, so a
+   * dialog and its buttons stay where they are when the choice changes. Only the version shown is seen, reached by Tab,
+   * heard and part of the form: a required field in another one holds nothing up, and its value is not sent. The others
+   * keep what was typed in them. Stands in a form or as a cell of a `Field.Row`. Not with `end`: put `Field.Swap` below
+   * that row, or the button in a row of its own.
+   */
+  Swap: <Version extends string>(props: {
+    /** The version that shows, usually the value of the `Choice` above. */
+    shown: NoInfer<Version>;
+    /** Each version with its `Field`s, `Field.Row`s or `Text`. */
+    versions: Record<Version, JSX.Element>;
+    /** The version whose length is not known before, such as a `List` of what was found: it scrolls in the room of the others. */
+    scroll?: NoInfer<Version>;
+  }) => {
+    const versions = createMemo(() => Object.entries<JSX.Element>(props.versions));
+    return (
+      <div class="k2-fswap" data-k2-part="Field.Swap">
+        <For each={versions()}>
+          {([version, content]) => (
+            // a disabled group takes its fields out of the form (`inert` does not), and v2.css hides the version in it
+            <fieldset role="none" disabled={version !== props.shown}>
+              <div class="k2-fswap-version" data-scroll={version === props.scroll ? "" : undefined}>
+                {content}
+              </div>
+            </fieldset>
+          )}
+        </For>
+      </div>
+    );
+  },
 });
 
 export type SettingProps = Omit<FieldProps, "optional" | "label"> & {
@@ -314,7 +350,7 @@ const FieldFrame = (frame: {
   );
   const was = frame.was;
   // A group of choices is named by its label line; one control is labelled by it.
-  return grouped ? (
+  return grouped || named ? (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: only labelled fields carry a group role and its accessible name.
     <div
       class="k2-field"
@@ -324,32 +360,12 @@ const FieldFrame = (frame: {
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
-      role={hasLabel() ? "group" : undefined}
-      aria-labelledby={hasLabel() ? label : undefined}
-    >
-      <Show when={hasLabel()}>
-        <span class="k2-field-label" id={label} title={labelText()}>
-          {labelLine()}
-        </span>
-      </Show>
-      {deed}
-      {content}
-      {was}
-      {messageLine}
-    </div>
-  ) : named ? (
-    <div
-      class="k2-field"
-      data-k2-part={part}
-      data-setting={setting}
-      data-compact={frame.setting && props.compact ? "" : undefined}
-      data-action={hasLabel() && props.action ? "" : undefined}
-      data-unlabelled={hasLabel() ? undefined : ""}
-      data-was={props.was ? "" : undefined}
+      role={grouped && hasLabel() ? "group" : undefined}
+      aria-labelledby={grouped && hasLabel() ? label : undefined}
     >
       <Show when={hasLabel()}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
-        <span class="k2-field-label" id={label} title={labelText()} onClick={() => named?.()}>
+        <span class="k2-field-label" id={label} title={labelText()} onClick={() => grouped || named?.()}>
           {labelLine()}
         </span>
       </Show>
@@ -435,6 +451,11 @@ type InputBase = {
   multiline?: boolean;
   /** The lines a multi-line field shows at least; 3 (80 px) when not set. */
   rows?: number;
+  /**
+   * With `multiline`: the field keeps its `rows` and scrolls inside instead of growing, so nothing below it moves while
+   * a person writes, such as a short note in a dialog.
+   */
+  still?: boolean;
   /** The smallest number a `number` field takes. */
   min?: number;
   /** The largest number a `number` field takes. */
@@ -699,6 +720,7 @@ export const Input = (incoming: InputProps) => {
       data-invalid={invalid() ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
       data-multiline={props.multiline ? (props.rows ?? 3) : undefined}
+      data-still={props.multiline && props.still ? "" : undefined}
       data-align={props.amount && !props.multiline ? "end" : props.align}
       data-amount={props.amount && !props.multiline ? "" : undefined}
       data-search={props.type === "search" ? "" : undefined}
@@ -724,7 +746,8 @@ export const Input = (incoming: InputProps) => {
             max={props.max}
             onInput={(event) => props.onInput?.(event.currentTarget.value)}
             onChange={(event) => props.onCommit?.(event.currentTarget.value)}
-            onKeyDown={(event) => {
+            // on the field itself, not delegated: an overlay hears Escape on its own element, before the document
+            on:keydown={(event) => {
               props.onKeyDown?.(event);
               const input = event.currentTarget;
               if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && input.value && send()?.clearOnEscape) {
@@ -752,7 +775,7 @@ export const Input = (incoming: InputProps) => {
           }}
           onInput={(event) => props.onInput?.(event.currentTarget.value)}
           onChange={(event) => props.onCommit?.(event.currentTarget.value)}
-          onKeyDown={(event) => props.onKeyDown?.(event)}
+          on:keydown={(event) => props.onKeyDown?.(event)}
         >
           {isServer ? `\n${props.value ?? ""}` : undefined}
         </textarea>
@@ -2887,6 +2910,17 @@ export type ChoiceOption =
       mark?: Pick<MarkProps, "icon" | "color">;
       /** One quiet line under the words in a `cards` choice: what the option holds, such as a template's tables. */
       meta?: string;
+      /**
+       * The other line `meta` can show, such as when an option below changes what the choice does: the card keeps the
+       * height of the longer one, so nothing below it moves. Only the line shown is heard.
+       */
+      reserve?: string;
+      /**
+       * A picture above the words in a `cards` choice, drawn from `Picture`: for a difference that people have to
+       * understand before they choose, such as who sees something. Screen readers do not hear it, so the words say the
+       * same. Every option has one, or none has; it takes the place of `mark`.
+       */
+      picture?: JSX.Element;
     };
 
 export type ChoiceProps = {
@@ -2896,7 +2930,10 @@ export type ChoiceProps = {
   name: string;
   /** The few options, all visible: words, or a value with its words (and a `person` whose face leads them). */
   options: readonly ChoiceOption[];
-  /** The question of the choice when it stands without a Field: shown as the label line of a field of its own. */
+  /**
+   * The question of the choice when it stands without a Field: shown as the label line of a field of its own. In a
+   * `Field` without a label it is only heard, such as in a dialog whose title already asks it.
+   */
   label?: string;
   /** The choice cannot be changed now: every option dimmed, the chosen one still shown. */
   disabled?: boolean;
@@ -2915,7 +2952,9 @@ export type ChoiceProps = {
   | {
       multiple?: false;
       /**
-       * Presents the options as radio tiles in a two-column group, one per row on a phone.
+       * Presents the options as radio tiles in a two-column group, three in one line where they have the room, one per
+       * row on a phone. With a `picture` each, two
+       * stand side by side, three and four as soon as their column has the room.
        * Use individual TileButtons for other arrangements.
        */
       cards?: boolean;
@@ -2960,7 +2999,9 @@ const ChoiceGroup = (props: ChoiceProps) => {
   const cards = () => props.multiple !== true && props.cards === true;
   /** A row of chips instead of a column of points or boxes. */
   const inline = () => props.inline === true && !cards();
-  const options = () => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
+  // read once: an option may bring JSX, its picture
+  const options = createMemo(() => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option)));
+  const pictures = () => cards() && options().some((option) => "picture" in option && option.picture !== undefined);
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
   const initial = untrack(given);
@@ -3012,7 +3053,8 @@ const ChoiceGroup = (props: ChoiceProps) => {
       aria-disabled={props.disabled ? "true" : undefined}
       data-inline={inline() ? "" : undefined}
       data-wide={inline() && props.wide ? "" : undefined}
-      data-cards={cards() ? "" : undefined}
+      data-cards={cards() ? String(options().length) : undefined}
+      data-pictures={pictures() ? String(options().length) : undefined}
     >
       <For each={options()}>
         {(option, index) => {
@@ -3044,19 +3086,21 @@ const ChoiceGroup = (props: ChoiceProps) => {
               onChange={(event) => choose(option.value, event.currentTarget.checked)}
             />
           );
-          if (cards())
-            return (
-              <TileOption
-                checked={on()}
-                content={{
-                  label: option.label,
-                  description: "meta" in option ? option.meta : undefined,
-                  disabled: props.disabled,
-                  visual: <Show when={"mark" in option && option.mark}>{(mark) => <Mark {...mark()} />}</Show>,
-                }}
-                input={box}
-              />
-            );
+          if (cards()) {
+            const mark = "mark" in option ? option.mark : undefined;
+            const picture = "picture" in option ? option.picture : undefined;
+            const content = {
+              // a card without a sign brings no empty place for one, so its words keep the distance to the edge
+              ...(picture !== undefined ? { picture } : mark ? { visual: <Mark {...mark} /> } : {}),
+              label: option.label,
+              description: "meta" in option ? option.meta : undefined,
+              reserve: "reserve" in option ? option.reserve : undefined,
+              get disabled() {
+                return props.disabled;
+              },
+            };
+            return <TileOption checked={on()} content={content} input={box} />;
+          }
           return (
             <Show
               when={inline()}

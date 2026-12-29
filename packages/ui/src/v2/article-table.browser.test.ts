@@ -1,15 +1,18 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import type { states } from "../../skills/k2b-ui/recipes/article-table";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle } from "../../test/v2-behavior/harness";
 import { describeV2Page, measureV2Layout } from "./testing";
 
-const css = await Bun.file(`${import.meta.dir}/v2.css`).text();
+const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 declare global {
   interface Window {
     axe?: typeof axeCore;
+    __furtherPages?: (() => void)[];
   }
 }
 let browser: Browser;
@@ -343,6 +346,61 @@ test(
     }),
   15000,
 );
+
+/**
+ * Keeps the recipe's further pages back until the test lets one go: it answers a request for one after 420 ms, and
+ * with this the test says when. To be called before the page mounts.
+ */
+const holdFurtherPages = () => {
+  const answers: (() => void)[] = [];
+  const timeout = window.setTimeout.bind(window);
+  window.setTimeout = Object.assign((handler: TimerHandler, delay?: number) => {
+    if (delay !== 420 || typeof handler !== "function") return timeout(handler, delay);
+    answers.push(() => handler());
+    return 0;
+  }, window.setTimeout);
+  window.__furtherPages = answers;
+};
+
+const orFail = (wait: Promise<unknown>, missing: string) =>
+  wait.catch((cause) => {
+    throw new Error(missing, { cause });
+  });
+
+for (const form of ["table", "tiles", "phone"])
+  test(
+    `the link of a group head keeps the keyboard focus when the next page arrives, in the ${form}`,
+    () =>
+      example(
+        "returns",
+        async (page) => {
+          await page.addInitScript(holdFurtherPages);
+          await page.reload();
+          await mount(page);
+          const link = page.getByRole("link", { name: "Anton Keller" });
+          // Folding his group leaves nothing but its head in view, so the list asks for the next page.
+          await button(page, "Anton Keller").press("Enter");
+          if (form === "tiles") await button(page, "Tiles").click();
+          await link.focus();
+          const held = await link.elementHandle();
+          await orFail(
+            page.waitForFunction(() => window.__furtherPages?.length),
+            "The list asked for no further page",
+          );
+          await page.evaluate(() => window.__furtherPages!.shift()!());
+          // The head is drawn anew while its link has the focus. Without that this would prove nothing.
+          await orFail(
+            page.waitForFunction((node) => !node!.isConnected, held),
+            "The page arrived and the head kept its link",
+          );
+          expect(await link.evaluate((node) => node === document.activeElement)).toBe(true);
+          await page.keyboard.press("Enter");
+          await detail(page, "Returns to Anton Keller").waitFor();
+        },
+        form === "phone" ? 390 : 1440,
+      ),
+    15000,
+  );
 
 test(
   "a failed continuation retries the same cursor across a group of 19 with one heading",

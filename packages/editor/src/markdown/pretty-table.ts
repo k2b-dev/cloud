@@ -12,7 +12,10 @@ import {
   isTotalRow,
   type ProgressValue,
   parseProgressValue,
+  textOfHtml,
 } from "../formula";
+import { applyLigatures } from "./_lib/apply-ligatures";
+import { escapeHtml } from "./_lib/escape-html";
 import { parseNoteLink } from "./lib/heading-anchors";
 import { prettyTableMessages } from "./pretty-table-messages";
 
@@ -25,25 +28,14 @@ export type PrettyTableData = {
   align?: PrettyTableAlign[];
 };
 
-/** The table and its charts consume the same values, including formula failures. */
-export const evaluatePrettyTable = (data: PrettyTableData) =>
-  data.rows.map((row, currentRow) => ({
-    isTotalRow: isTotalRow(row),
-    cells: data.headers.map((_, currentCol) => {
-      const raw = row[currentCol] ?? "";
-      const ctx = { headers: data.headers, rows: data.rows, currentRow, currentCol };
-      return { raw, result: isFormula(raw) ? evaluateFormula(raw, ctx) : evaluateTableCell(currentRow, currentCol, ctx) };
-    }),
-  }));
-
 const TAG_RE = /(^|\s)#([a-zA-Z][\w-]*(?:\/[\w-]+)*)/g;
 const NOTE_LINK_RE = /\[([^\]]+)\]\((note:\/\/[0-9a-zA-Z]{6}(?:#[^)\s]*)?)\)/g;
 // Web and mail links, and relative links to Cloud, which are references as in Book.
 const MARKDOWN_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+|tel:[^)\s]+|(?![a-zA-Z][a-zA-Z\d+.-]*:|\/\/)[^)\s]+)\)/g;
 const INLINE_CODE_RE = /`([^`\n]+)`/g;
 const ISO_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-export const escapeHtml = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+export { escapeHtml };
 
 const alignClass = (align: PrettyTableAlign): string => {
   if (align === "right") return " md-align-right";
@@ -106,21 +98,12 @@ const renderInlineMarkdown = (raw: string, options: PrettyTableOptions, locale?:
   return restoreHtml(withTags, placeholders);
 };
 
-const localizeProgressLabel = (label: string, locale: string): string => {
-  const values = label.match(/^(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)$/);
-  if (!values) return label;
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 6, useGrouping: false }).format(Number(values[1]))}/${new Intl.NumberFormat(locale, { maximumFractionDigits: 6, useGrouping: false }).format(Number(values[2]))}`;
-};
-
-const renderProgressCell = (progress: ProgressValue, alignCls: string, title: string, locale: string): string => {
+const renderProgressCell = (progress: ProgressValue, label: string, alignCls: string, title: string): string => {
   const pct = Math.round(progress.ratio * 100);
-  return `<span class="md-table-cell md-table-progress${alignCls}" title="${escapeHtml(title)}"><span class="md-table-progress-track" aria-hidden="true"><span class="md-table-progress-fill" style="width:${pct}%"></span></span><span>${escapeHtml(localizeProgressLabel(progress.label, locale))}</span></span>`;
+  return `<span class="md-table-cell md-table-progress${alignCls}" title="${escapeHtml(title)}"><span class="md-table-progress-track" aria-hidden="true"><span class="md-table-progress-fill" style="width:${pct}%"></span></span><span>${escapeHtml(label)}</span></span>`;
 };
 
-export const formatFormulaValue = (value: EvalValue, locale?: string): string => {
-  if (typeof value !== "number" || !Number.isFinite(value)) return formatValue(value);
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 6, useGrouping: false }).format(value);
-};
+export const formatFormulaValue = (value: EvalValue, locale = "en"): string => formatValue(value, locale);
 
 const errorSubject = (error: EvalError): string | undefined => {
   const quoted = error.message.match(/["“]([^"”]+)["”]/)?.[1];
@@ -157,9 +140,49 @@ export const formatFormulaError = (error: EvalError, locale?: string): string =>
         return t.circularReference({ name });
       case "PARSE_ERROR":
         return t.parseError;
+      case "NEEDS_FUNCTION":
+        return t.needsFunction({ name });
+      case "OWN_CELL":
+        return t.ownCell({ name });
+      case "OUT_OF_TABLE":
+        return t.outOfTable({ name });
+      case "REF_GONE":
+        return t.referenceGone;
+      case "SIZE_MISMATCH":
+        return t.sizeMismatch({ name });
+      case "NOT_FOUND":
+        return t.notFound({ name });
+      case "EMPTY_SEARCH":
+        return t.emptySearch;
+      case "EMPTY_LIMIT":
+        return t.emptyLimit({ sign: name });
+      case "UNKNOWN_SIGN":
+        return t.unknownSign({ sign: name });
+      case "NOT_A_DATE":
+        // A message without a quoted text is about a result outside the calendar.
+        return error.message.includes('"') ? t.notADate({ name }) : t.dateOutOfRange;
+      case "EMPTY_DATE":
+        return t.emptyDate;
+      case "TOO_LONG":
+        return t.tooLong;
+      case "TOO_DEEP":
+        return t.tooDeep;
+      case "RANGE_TOO_LARGE":
+        return t.rangeTooLarge({ name });
+      case "RESULT_TOO_LONG":
+        return t.resultTooLong;
+      case "TOO_COMPLEX":
+        return t.tooComplex({ name });
     }
   })();
   return error.suggestion ? `${message}\n→ ${t.suggestion({ value: error.suggestion })}` : message;
+};
+
+/** A typed text as the page draws it, in a cell or as the title of a column. */
+const typedHtml = (raw: string, isTitle: boolean, options: PrettyTableOptions, locale?: string): string => {
+  const { renderInline } = options;
+  if (isTitle) return renderInline?.(raw) ?? escapeHtml(raw);
+  return renderInline ? (renderIsoDateTime(raw, locale) ?? renderInline(raw)) : renderInlineMarkdown(raw, options, locale);
 };
 
 const renderBodyCellContent = (
@@ -168,15 +191,12 @@ const renderBodyCellContent = (
   result: EvalResult,
   options: PrettyTableOptions,
   locale?: string,
-  renderInline?: (raw: string) => string,
 ): string => {
-  if (!isFormula(cell) || (renderInline && /^==[^=\n]+==$/.test(cell))) {
-    const content = renderInline ? (renderIsoDateTime(cell, locale) ?? renderInline(cell)) : renderInlineMarkdown(cell, options, locale);
-    return `<span class="md-table-cell${alignCls}">${content}</span>`;
-  }
+  if (!isFormula(cell) || (options.renderInline && /^==[^=\n]+==$/.test(cell)))
+    return `<span class="md-table-cell${alignCls}">${typedHtml(cell, false, options, locale)}</span>`;
   if (result.kind === "ok") {
     const progress = parseProgressValue(result.value);
-    if (progress) return renderProgressCell(progress, alignCls, cell, locale ?? "en");
+    if (progress) return renderProgressCell(progress, formatFormulaValue(result.value, locale), alignCls, cell);
     return `<span class="md-table-cell md-formula-ok${alignCls}" title="${escapeHtml(cell)}"><i class="ti ti-math-function"></i>${escapeHtml(formatFormulaValue(result.value, locale))}</span>`;
   }
   const tooltip = formatFormulaError(result, locale);
@@ -186,8 +206,26 @@ const renderBodyCellContent = (
 export type PrettyTableOptions = {
   locale?: string;
   renderInline?: (raw: string) => string;
+  /** The text a person reads in the HTML of `renderInline`, when that HTML is not finished yet. */
+  textOf?: (html: string) => string;
   /** Note references and lower-case tags belong to the host's routing. */
   resolveUrl?: (kind: "note" | "tag", ref: string) => string;
+};
+
+/** The table and its charts consume the same values, including formula failures. */
+export const evaluatePrettyTable = (data: PrettyTableData, options: PrettyTableOptions = {}) => {
+  const { locale } = options;
+  // Rendered HTML of this package has no ligatures yet; its hosts add them when they draw it.
+  const textOf = options.textOf ?? ((html: string) => textOfHtml(applyLigatures(html)));
+  const showCell = (typed: string, isTitle: boolean) => textOf(typedHtml(typed, isTitle, options, locale));
+  return data.rows.map((row, currentRow) => ({
+    isTotalRow: isTotalRow(row),
+    cells: data.headers.map((_, currentCol) => {
+      const raw = row[currentCol] ?? "";
+      const ctx = { headers: data.headers, rows: data.rows, currentRow, currentCol, locale, showCell };
+      return { raw, result: isFormula(raw) ? evaluateFormula(raw, ctx) : evaluateTableCell(currentRow, currentCol, ctx) };
+    }),
+  }));
 };
 
 /** One evaluated snapshot shared by full-table and editable-grid presentation.
@@ -195,18 +233,16 @@ export type PrettyTableOptions = {
 export const createPrettyTablePresentation = (data: PrettyTableData, options: PrettyTableOptions = {}) => {
   const locale = options.locale ?? (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
   const align = data.align ?? [];
-  const rows = evaluatePrettyTable(data);
+  const rows = evaluatePrettyTable(data, { ...options, locale });
   return {
     rows,
     headerHtml: (column: number): string => {
       const raw = data.headers[column] ?? "";
-      return `<span class="md-table-cell${alignClass(align[column] ?? null)}">${options.renderInline?.(raw) ?? escapeHtml(raw)}</span>`;
+      return `<span class="md-table-cell${alignClass(align[column] ?? null)}">${typedHtml(raw, true, options, locale)}</span>`;
     },
     cellHtml: (row: number, column: number): string => {
       const cell = rows[row]?.cells[column];
-      return cell
-        ? renderBodyCellContent(cell.raw, alignClass(align[column] ?? null), cell.result, options, locale, options.renderInline)
-        : "";
+      return cell ? renderBodyCellContent(cell.raw, alignClass(align[column] ?? null), cell.result, options, locale) : "";
     },
   };
 };

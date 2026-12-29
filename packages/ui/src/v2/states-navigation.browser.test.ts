@@ -38,6 +38,10 @@ afterAll(async () => {
 /** The test page's own origin: links are same-origin, as in an app, and a new tab loads the same page. */
 const origin = "http://k2.test";
 
+/** A document of the page-swap shell. A page swap takes over only one with the same `<html>` and head. */
+const shellDocument = (content: string) =>
+  `<!doctype html><html lang="de"><head><meta charset="utf-8">${server.script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div data-nav-shell="" data-nav-scope="/"><div data-nav-root="">${content}</div></div></body></html>`;
+
 /**
  * The page as the server sent it, inside a page-swap shell; with `live` (the default) hydrated, as an island would
  * be. `/app/…` answers only when the test lets it (`hold`).
@@ -55,7 +59,7 @@ const withPage = async (run: (page: Page, hold: { requests: Route[] }) => Promis
     }
     await route.fulfill({
       contentType: "text/html; charset=utf-8",
-      body: `<!doctype html><html lang="de"><head><meta charset="utf-8">${server.script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div data-nav-shell="" data-nav-scope="/"><div data-nav-root=""><div id="root">${server.html}</div></div></div></body></html>`,
+      body: shellDocument(`<div id="root">${server.html}</div>`),
     });
   });
   const page = await context.newPage();
@@ -348,7 +352,12 @@ describe("navigation: real links that may open their page in place", () => {
               route.fulfill({ contentType: "text/html", body: '<!doctype html><img src="/popup-pending" alt="">' }),
             );
           // Each gesture has its own test budget; arm the real page event before delivering the click.
-          const [opened] = await Promise.all([page.context().waitForEvent("page"), target.click({ modifiers: [modifier] })]);
+          const [opened] = await Promise.all([
+            // Playwright reports the window once the browser has made it, which on a busy machine takes longer than
+            // this page's 2 s. That speed is not what this checks: only the test's own time limit bounds the wait.
+            page.context().waitForEvent("page", { timeout: 0 }),
+            target.click({ modifiers: [modifier] }),
+          ]);
           try {
             // Playwright's WebKit on Linux creates a native-link popup but never loads it (also on a bare anchor).
             // The row opens its address itself. Its commit proves navigation; waiting for load adds no evidence.
@@ -406,7 +415,7 @@ describe("navigation: real links that may open their page in place", () => {
       // the server answers late; the swap was cancelled when the link took the click, so nothing of it lands
       await hold.requests[0]!.fulfill({
         contentType: "text/html; charset=utf-8",
-        body: '<!doctype html><html><head></head><body><div data-nav-shell="" data-nav-scope="/"><div data-nav-root="">Neu</div></div></body></html>',
+        body: shellDocument("Neu"),
       }).catch(() => undefined);
       await settled(page);
       expect(page.url()).toBe(`${origin}/`);

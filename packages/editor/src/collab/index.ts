@@ -2,10 +2,12 @@ import type { Extension } from "@codemirror/state";
 import { yCollab } from "y-codemirror.next";
 import type { Awareness } from "y-protocols/awareness";
 import type * as Y from "yjs";
+import { steadyPress } from "../steady-press";
 import { isolateYjsHistory } from "./history";
 import { remoteCursors } from "./remote-cursors";
 
-export { isolateYjsHistory } from "./history";
+export { steadyPress } from "../steady-press";
+export { groupUndoSteps, isolateYjsHistory } from "./history";
 export { resolveTextCursor } from "./relative-cursor";
 export { REMOTE_CARET_IDLE_CLASS, REMOTE_CARET_LABEL_IDLE_MS, remoteCursors } from "./remote-cursors";
 
@@ -27,6 +29,7 @@ export type CollabOptions = {
  */
 export const collab = (options: CollabOptions): Extension => [
   yCollab(options.text, null, { undoManager: options.undoManager ?? false }),
+  steadyPress,
   options.undoManager ? isolateYjsHistory(options.undoManager) : [],
   options.awareness ? remoteCursors(options.text, options.awareness) : [],
 ];

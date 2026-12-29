@@ -15,11 +15,11 @@ The members of a space. "Invite" opens a dialog with its fields and its own one 
 Everything above the page keeps these rules:
 
 - **Focus on open.** A dialog puts the focus on its first field, else on the first action of its foot. On the phone's sheet it skips text fields, so the keyboard does not cover the sheet. `Dialog.confirm` starts on the button that says no.
-- **Escape closes.** Escape closes a dialog, a menu and a popover, also a dialog with `dismissible={false}`. The one exception is a dialog that is `busy`: while its main action runs (a base being made, an invitation sent), nothing closes it, not Escape, its close button, a press outside or a swipe, so its result has a place to show; the screen keeps its Cancel disabled as long. In `Dialog.confirm`, Escape answers no.
+- **Escape closes.** Escape closes a dialog, a menu and a popover, also a dialog with `dismissible={false}`. A dialog with `dismissible="buttons"` stays open, and so does one that is `busy`: while its main action runs (a base being made, an invitation sent), nothing closes it, not Escape, its close button, a press outside or a swipe, so its result has a place to show; the screen keeps its Cancel disabled as long. In `Dialog.confirm`, Escape answers no.
 - **What a person works in stays.** From the first press or key in a dialog, it keeps its top: content that grows or shrinks after that, such as the part a choice shows, does not centre it again, so what stands above the change stays where it is and the dialog grows down, as far as its air allows, and only then up. Content that arrives before anyone works in it (it loads) still centres it. A sheet stands on the window's bottom and a `stage` has one size, so neither moves.
 - **Taking away is red.** A question that deletes, removes, revokes, disconnects or discards passes `danger: true` to `Dialog.confirm`, also when a trash can bring the thing back: its agreeing button is red. The primary button of a dialog that does the same takes `danger`, and so do the entry of a menu, the action and the quiet button that ask the question. A question that only leaves, pauses, resets a view or publishes stays blue. In this repository the `confirm-danger` check finds a question, a button, an entry or an action without it.
 - **The focus returns.** When it closes, the focus goes back to the button that opened it.
-- **Dismissible.** A press outside and a swipe down on the sheet close a dialog. With `dismissible={false}` they do not, so nothing is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still close it. `Dialog.confirm` never closes on a press outside.
+- **Dismissible.** A press outside and a swipe down on the sheet close a dialog. With `dismissible={false}` they do not, so nothing is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still close it. With `dismissible="buttons"` Escape does not close it either; use it while work is under way in the dialog, such as an event made for a mail. `Dialog.confirm` never closes on a press outside.
 - **Stacking.** One dialog opens at a time. Up to three toasts stack above it at the bottom right, newest closest to the bottom. The page stays in place. On a wide screen the stack rests 16 px above the bottom and moves up to clear the foot of a pane, a `SelectionBar` or an `UnsavedBar` by 8 px when they overlap. A bar beside the stack leaves it in place. When there is too little height for both, the stack stays over the bar. On phones the stack makes room for floating controls, the keyboard and the safe area.
 
 ## Inside a dialog
@@ -36,6 +36,22 @@ Write a dialog with as few words as it needs:
 - **No head that repeats the reason.** A head, band or notice that only says why the dialog is open, such as "Permission to dispose of 214 items is missing", goes. The title and the button that opened it say that already.
 - **A state is a sentence.** "Can be disposed of from 16 Mar 2027." is a state. A list of fields with bare values, such as "Permission: none" and "Disposal: allowed", is not.
 - **Say it once.** What a button already shows is not written again above it.
+
+## Escape in an element of your own
+
+Escape closes only what is on top: what opened last closes first. This holds for up to three things above each other, such as a popover in a dialog that was opened from an unfolded row. An element of yours inside a dialog, drawer, or popover can use the key first, such as a search that empties. Listen with `on:keydown` and call `event.preventDefault()`:
+
+```tsx
+<div
+  on:keydown={(event) => {
+    if (event.key !== "Escape" || isComposingKey(event) || !preview()) return;
+    event.preventDefault();
+    setPreview();
+  }}
+>
+```
+
+Solid runs `onKeyDown` on an element of your own at the document. The dialog has heard the key by then and closes with what was typed in it. The `onKeyDown` of `Input` runs in time, so a search there needs nothing else. `isComposingKey` comes from `@k2b/stdlib/browser` and leaves the keys of an input method alone.
 
 ## Settings in one window
 
@@ -144,12 +160,12 @@ Use a dialog for one short task that belongs to the page behind it, such as invi
 
 #### Details
 
-- **Focus.** It starts on the first field, or on the first button in `foot` when there is none. On a phone it skips text fields, so the keyboard does not cover the dialog. When the dialog closes, the focus returns to what opened it.
+- **Focus.** It starts on the first field, or on the first button in `foot` when there is none. `firstFocus` names another field, such as the name below a question that is answered already. On a phone it skips text fields, so the keyboard does not cover the dialog. When the dialog closes, the focus returns to what opened it.
 - **Closing.** Escape, the close button, a press outside and a swipe down on a phone all call `onOpenChange(false)`. With `dismissible={false}` a press outside and a swipe do nothing; use it when something would be lost, such as a secret shown once.
 - **While `busy`.** The close button is disabled for you. Disable your own Cancel button yourself.
 - **Width.** The default fits a form. Take `wide` for a list or a table, and `stage` for a task in several columns, such as choosing files. A stage keeps one size, and its columns scroll on their own.
 - **Phone.** Below 1024 px the dialog comes up from the bottom. `footStart` is not shown there, so offer that action in another place as well.
-- **Status.** Screen readers announce it whenever its words change. Write a failure as `<Text tone="bad">…</Text>`. While `status` has words, it takes the place of `footStart`.
+- **Status.** Screen readers announce it whenever its words change. Write a failure as `<Text tone="bad">…</Text>`. While `status` has words, it takes the place of `footStart`. Keep it to two lines: in a `wide` dialog and on a phone they have their place from the start, so no field moves when the words come or go. Pass `undefined` while there is nothing to say.
 - **Headings.** The title is a level 2 heading, and a `Section` inside starts at level 3.
 - **Spacing.** The dialog pads its content. Do not add margins of your own.
 
@@ -193,7 +209,7 @@ The dialog is only the frame. Put a [`SearchHead`](/en/ui/v2/dialogs-and-overlay
 
 - **Focus.** It starts in the first text field and returns to the opener when the dialog closes.
 - **Closing.** Escape and a press outside close it. On a phone it fills the screen, so nobody can press outside: “Cancel” in the head is the way out.
-- **A step inside.** If a result opens a preview in the dialog, handle Escape there and call `event.preventDefault()`. The first Escape then returns to the results, the next one closes the dialog.
+- **A step inside.** If a result opens a preview in the dialog, handle Escape there with [`on:keydown`](#escape-in-an-element-of-your-own) and call `event.preventDefault()`. The first Escape then returns to the results, the next one closes the dialog.
 - **Name.** The dialog has no title of its own. `label` is what screen readers say.
 
 <Props of="SearchDialog" />

@@ -15,13 +15,21 @@ import {
 } from "@codemirror/view";
 import { SPECIAL_CHAR_REGEX } from "./_lib/inline-syntax";
 
+// CodeMirror colors the selection in everything below a focused element. When the focus leaves the text for a table cell,
+// the browser therefore styles the whole note again. Only the source of a table has elements below its focus.
+const selection = drawSelection();
+for (const module of EditorState.create({ extensions: selection }).facet(EditorView.styleModule)) {
+  const rules = module.getRules().replace(":focus ::selection", ".k2b-ste-table-source ::selection");
+  module.getRules = () => rules;
+}
+
 /**
  * Slightly modified version of the basic extensions provided by CodeMirror.
  * @see https://github.com/codemirror/basic-setup/blob/main/src/codemirror.ts
  */
 export const basicExtensions: () => Extension = () => [
   highlightSpecialChars({ specialChars: SPECIAL_CHAR_REGEX }),
-  drawSelection(),
+  selection,
   dropCursor(),
   EditorView.lineWrapping,
   EditorState.allowMultipleSelections.of(true),

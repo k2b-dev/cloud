@@ -25,6 +25,7 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { cellRenders, holdsCell } from "../internal/cell-input-watch";
+import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -1027,8 +1028,14 @@ export type RowProps = {
    * cut, on the phone too; the row grows only when they are there (40, 52 and 72 px stay as they are without them).
    */
   states?: JSX.Element;
-  /** The one deed of this entry. Two-line rows with a time and three-line rows keep its own column; other phone rows put it under the text. */
+  /** The one deed of this entry. Two-line rows with a time and three-line rows keep its own column; other phone rows put it under the text (see `actionBeside`). */
   action?: Action;
+  /**
+   * The deed of a two-line row stands beside both lines at every width, in a column of its own, as in a row with a time;
+   * without it the phone puts the deed under the text. For a list whose every row has a deed of one short word, such as
+   * "Take": more rows fit, and a long text wraps beside the button.
+   */
+  actionBeside?: boolean;
   /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
   end?: JSX.Element;
   /** The id of the row's title, so a control in `end` can take the row's name with it (`aria-labelledby`). */
@@ -1291,6 +1298,7 @@ export const Row = (incoming: RowProps) => {
       data-end-hover={props.endOnHover ? "" : undefined}
       data-time={time() !== undefined ? "" : undefined}
       data-action={props.action ? (props.action.items ? "menu" : "direct") : undefined}
+      data-beside={props.action && props.actionBeside ? "" : undefined}
       data-marks={marks() !== undefined ? "" : undefined}
       data-states={states() !== undefined ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
@@ -2439,14 +2447,21 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const toggleDetail = (rowKey: string) => setOpenKey(openKey() === rowKey ? undefined : rowKey);
   /**
    * Escape in the open row or in its details closes them, and the focus goes back to the row's chevron. A control in
-   * the details that takes Escape itself (an open menu, a field that clears) keeps it.
+   * the row or its details that takes Escape itself (an open menu, a field that clears) keeps it.
    */
-  const closeOnEscape = (event: KeyboardEvent, phone = false) => {
+  const inOpenRow = ({ target }: Event) =>
+    openKey() !== undefined &&
+    target instanceof Element &&
+    (target.closest(".k2-row-detail") ?? target.closest("tr, .k2-row")?.querySelector(".k2-row-expand[aria-expanded='true']")) != null;
+  createEffect(() => {
+    if (openKey() !== undefined) for (const rows of [body, phoneBody]) if (rows) noteOpened(rows);
+  });
+  const holdInOpenRow = (event: KeyboardEvent & { currentTarget: HTMLElement }) => {
+    if (event.key === "Escape" && inOpenRow(event)) holdEscape(event.currentTarget);
+  };
+  const closeOnEscape = (event: KeyboardEvent & { currentTarget: HTMLElement }, phone = false) => {
     const open = openKey();
-    if (event.key !== "Escape" || open === undefined || event.defaultPrevented || !(event.target instanceof Element)) return;
-    const inDetail = event.target.closest(".k2-row-detail") !== null;
-    const chevron = event.target.closest("tr, .k2-row")?.querySelector<HTMLElement>(".k2-row-expand[aria-expanded='true']");
-    if (!inDetail && !chevron) return;
+    if (open === undefined || !inOpenRow(event) || !escapeLeft(event, event.currentTarget)) return;
     event.preventDefault();
     setOpenKey(undefined);
     focusStayingRow(open, phone);
@@ -3766,6 +3781,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 }
               });
             }}
+            on:keydown={holdInOpenRow}
             onKeyDown={(event) => {
               closeOnEscape(event);
               virtualKey(event);
@@ -4056,6 +4072,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           // biome-ignore lint/a11y/noStaticElementInteractions: delegates linear navigation from the nested list row controls.
           <div
             class={retainingRows() ? "k2-table-phone k2-loading" : "k2-table-phone"}
+            on:keydown={holdInOpenRow}
             onKeyDown={(event) => {
               closeOnEscape(event, true);
               virtualKey(event, true);

@@ -36,6 +36,7 @@ import type { FilesFilegate, FilesRoot } from "./filegate-facade";
 import { basePath, joinPath, relativePath, strictName } from "./paths";
 import { rootSummary as summary } from "./root-summary";
 import { newLocalRoot, S3_ROOT, storageLocationKey, storageServer } from "./s3-root";
+import { versionRule } from "./version-numbers";
 
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
 type Dependencies = {
@@ -974,6 +975,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       return {
         locationKey: loc.locationKey,
         versioningEnabled,
+        ...(versioningEnabled ? { versionRule: await versionRule(loc.root) } : {}),
         area: input.area,
         kind: loc.kind,
         name: loc.name,

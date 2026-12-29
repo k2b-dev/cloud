@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss from "postcss";
-import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
+import selectorParser, { type Node, type Pseudo, type Selector } from "postcss-selector-parser";
 import { v2Parts } from "./v2-parts";
 
 // An island (`<solid-island>`, `<solid-client>` from @k2b/ssr) is a `display: contents` wrapper: boxes ignore it, but
@@ -45,14 +45,22 @@ import { v2Parts } from "./v2-parts";
 // and a redraw of 300 nodes still fits into a frame; leaving out the ways an inner part never needs saves a fifth of
 // that. `src/v2/island-css-cost.browser.test.ts` holds it there (its comment has the measured ratios). So a `:has()`
 // whose last-child question is about the app's content, not about parts of one primitive, asks it outside the
-// `:has()` (the last but phone forms of a table). A form this cannot make transparent
+// `:has()` (the last but phone forms of a table).
+// An app that inserts elements one at a time paid most for a place asked inside `:has()` (#7048). WebKit files every
+// compound there that asks a place under its class or tag, also inside `:where()` and `:not()`, and looks up only what a
+// new element has. `:where(:last-child)` and `W:first-child`, whose tags stand in a `:where()`, name neither, so it
+// asked them again for every new element of any page, and a match (every last child) restyled below each anchor. The
+// shipped sheet asks the same places by the wrappers' tags and the element's own class (`TAGGED`), which match the
+// same elements (`src/v2/island-css-match.browser.test.ts`).
+// A form this cannot make transparent
 // (`:nth-*`, `:*-of-type`, `:empty`, a sibling relation inside `:has()` after its first step, also inside `:is()`,
 // a `:has()` before a sibling relation unless it stands on an inner part, two sibling relations in a row, an escaped
 // pseudo-class)
 // fails the build;
 // `:nth-*` is allowed on placeholders (`.k2-skel`), which never sit in an island.
 
-const WRAPPER = ":where(solid-island,solid-client)";
+const WRAPPERS = ["solid-island", "solid-client"];
+const WRAPPER = `:where(${WRAPPERS})`;
 const NOT_WRAPPER = ":where(:not(solid-island):not(solid-client))";
 const EMPTY = ":where(solid-island:empty,solid-client:empty)";
 // A structural pseudo-class that skips empty wrappers. `:nth-child(1 of S)` weighs one pseudo-class plus S, and S is
@@ -62,14 +70,39 @@ const PLACE: Record<string, string> = {
   ":last-child": `:nth-last-child(1 of :not(${EMPTY}))`,
   ":only-child": `:nth-child(1 of :not(${EMPTY})):where(:nth-last-child(1 of :not(${EMPTY})))`,
 };
+/** How a selector asks for places in a wrapper: that an element has a place in one, or that it stands in none or in one with a place. */
+type Places = { of: (place: string, key: string) => string; around: (place: string) => string };
+const PLACES: Places = {
+  of: (place) => `:where(${place})`,
+  around: (place) => `:where(:not(${WRAPPER}>*),${WRAPPER}${place}>*)`,
+};
+/**
+ * The same, with each wrapper by its tag. `of` holds only for an element that the relation before it puts in a wrapper,
+ * and names the element's own class again (`key`): WebKit files each compound in the `:where()` by itself.
+ */
+const TAGGED: Places = {
+  of: (place, key) => `:where(solid-island>${key}${place},solid-client>${key}${place})`,
+  around: (place) => `:where(:not(solid-island>*):not(solid-client>*),solid-island${place}>*,solid-client${place}>*)`,
+};
 const STRUCTURAL = new Set(Object.keys(PLACE));
 const LOGICAL = new Set([":is", ":where", ":not", ":matches", ":-webkit-any", ":-moz-any"]);
 const PSEUDO_ELEMENTS = new Set([":before", ":after", ":first-line", ":first-letter"]);
 
-/** `internal`: the comment before the rule begins `one primitive:`, so its `+` relates two parts of one primitive. */
-type Context = { inHas: boolean; placeholder: boolean; internal: boolean; rule: string; parts: ReadonlySet<string> };
+/**
+ * `internal`: the comment before the rule begins `one primitive:`, so its `+` relates two parts of one primitive.
+ * `shipped`: `:has()` in the form that costs WebKit least (`TAGGED`).
+ */
+type Context = {
+  inHas: boolean;
+  placeholder: boolean;
+  internal: boolean;
+  rule: string;
+  parts: ReadonlySet<string>;
+  shipped: boolean;
+};
+const placesInHas = (context: Context): Places => (context.shipped ? TAGGED : PLACES);
 /** `part`: the compound names an inner part of a primitive (`parts`), which no wrapper ever holds. */
-type Compound = { body: string; hasSubjects: string[]; pseudoElement: string; hasHas: boolean; part: boolean };
+type Compound = { body: string; key: string; hasSubjects: string[]; pseudoElement: string; hasHas: boolean; part: boolean };
 type Relation = " " | ">" | "+" | "~";
 type Variant = "direct" | "wrapped" | "left" | "both";
 /** How one relation crosses wrappers; `gap`: the empty wrappers a `+` steps over. */
@@ -116,7 +149,7 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
       (node.nodes[0] as Selector).nodes.every((inner) => inner.type !== "combinator") &&
       (node.nodes[0] as Selector).nodes.some(names));
   const part = nodes.some(names);
-  const inWrapper = (place: string) => (part ? "" : `:where(:not(${WRAPPER}>*),${WRAPPER}${place}>*)`);
+  const inWrapper = (place: string) => (part ? "" : (context.inHas ? placesInHas(context) : PLACES).around(place));
   for (const node of nodes) {
     if (node.type === "comment") continue;
     if (pseudoElement) {
@@ -187,7 +220,8 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
   // even when both siblings have alternatives. A suffix such as :hover must stay attached to the whole list.
   const choices = nodes.length === 1 ? classChoices(nodes[0]) : undefined;
   const hasSubjects = choices?.map((choice) => String(choice).trim()) ?? [body];
-  return { body, hasSubjects, pseudoElement, hasHas: body.includes(":has("), part };
+  const key = nodes.find((node) => node.type === "class") ?? nodes.find((node) => node.type === "attribute");
+  return { body, key: String(key ?? "").trim(), hasSubjects, pseudoElement, hasHas: body.includes(":has("), part };
 };
 
 type Parsed = { lead?: Relation; compounds: Node[][]; combinators: Relation[] };
@@ -285,11 +319,13 @@ const run = (compounds: Compound[], relations: Relation[], context: Context, lea
         const relation = before === "+" ? `+${`${EMPTY}+`.repeat(step.gap)}` : before;
         chain += entered && !leaves ? `${relation}${WRAPPER}>` : relation;
       }
-      const first = before === "+" && entered ? ":where(:first-child)" : "";
-      const last = after === "+" && leaves ? ":where(:last-child)" : "";
+      // a side that leaves its wrapper stands in the wrapper's own `:has()`
+      const places = context.inHas || leaves ? placesInHas(context) : PLACES;
+      const first = (key: string) => (before === "+" && entered ? places.of(":first-child", key) : "");
+      const last = (key: string) => (after === "+" && leaves ? places.of(":last-child", key) : "");
       chain += leaves
-        ? `${WRAPPER}:has(${part.hasSubjects.map((subject) => `>${subject}${first}${last}`).join(",")})`
-        : `${part.body}${first}`;
+        ? `${WRAPPER}:has(${part.hasSubjects.map((subject) => `>${subject}${first(part.key || subject)}${last(part.key || subject)}`).join(",")})`
+        : `${part.body}${first(part.key)}`;
     });
     return chain.trim();
   });
@@ -360,15 +396,87 @@ const paths = (parsed: Parsed, context: Context): string[] => {
   );
 };
 
-/** v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none. */
-export const shippedV2Css = (css: string): string => transparentIslands(css, v2Parts());
+/** The pseudo-class whose argument holds `node`. */
+const pseudoAround = (node: Node): Pseudo => (node.parent as Selector).parent as Pseudo;
+/** The nodes between two combinators around `node`. */
+const compoundAround = (node: Node): Node[] => {
+  const { nodes } = node.parent as Selector;
+  const at = nodes.indexOf(node as Selector["nodes"][number]);
+  const end = nodes.findIndex((each, index) => index > at && each.type === "combinator");
+  return nodes.slice(nodes.findLastIndex((each, index) => index < at && each.type === "combinator") + 1, end < 0 ? undefined : end);
+};
+/**
+ * What names the element that `node` asks: a class, attribute or tag beside it, the classes of an `:is()` there, or what
+ * names the compound around. Nothing does in `:has(> :last-child)`, which the check `v2-unkeyed-has` reports.
+ */
+const namesAround = (node: Node): string[] => {
+  const beside = compoundAround(node);
+  for (const type of ["class", "attribute", "tag"]) {
+    const name = beside.find((each) => each.type === type);
+    if (name) return [String(name).trim()];
+  }
+  const choices = beside.filter((each) => each !== node).flatMap((each) => classChoices(each) || []);
+  if (choices.length) return choices.map((choice) => String(choice).trim());
+  const around = pseudoAround(node);
+  return around.value === ":has" ? ["*"] : namesAround(around);
+};
+
+/** Asks the parent of `name`. `:not(*)` stands first: a browser reads a selector from its end and must come to the `:has()`. */
+const besideItself = (name: string): string => `:not(*)>:has(>${name}+${name})>${name}`;
 
 /**
- * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then the
- * stylesheets of the chart and of the time calendar as written, so both style themselves in a page that loads only v2.css.
+ * A rule that matches nothing and keeps WebKit's look up to date. When an element comes or goes, WebKit asks
+ * `.a:has(> .b:last-child)` again for the neighbour that was or becomes last, but only below a parent that carries a mark.
+ * The mark "my children ask for the last place" does not last: `:has()` sets it while WebKit styles the anchor, and WebKit
+ * clears it when it goes on to the children, so the anchor kept an outdated look, also with v2.css as written. The mark "a
+ * `:has()` asks for siblings here" lasts, and below it WebKit asks both neighbours of a change again. So for each element
+ * that a `:has()` of the sheet asks for a place, the rule asks its parent for two of them side by side. A wrapper is
+ * asked for its place on behalf of the element in it, so only a wrapper that holds such an element is marked: one around
+ * a whole app costs nothing.
+ *
+ * It never asks an element for its place. That would set the lost mark too, but the browser then styles the element
+ * again, with everything in it, whenever something comes or goes beside it: a table, a pane or a whole app.
+ *
+ * Only WebKit gets the rule. Chromium keeps no outdated look, and there the same marks make every change restyle all
+ * elements beside it. `-webkit-nbsp-mode` is a property that only WebKit knows.
+ */
+export const placeMarks = (css: string): string => {
+  const marks = new Set<string>();
+  postcss.parse(css).walkRules((rule) => {
+    if (!rule.selector.includes(":has(") || !rule.selector.includes("-child")) return;
+    selectorParser((root) =>
+      root.walkPseudos((has) => {
+        if (has.value !== ":has") return;
+        has.walkPseudos((asked) => {
+          if (!STRUCTURAL.has(asked.value)) return;
+          const wrapper = compoundAround(asked).find((each) => WRAPPERS.includes(String(each).trim()));
+          const held = wrapper && pseudoAround(asked).value !== ":has";
+          for (const name of namesAround(held ? pseudoAround(asked) : asked))
+            marks.add(held ? `${besideItself(String(wrapper).trim())}>${name}` : besideItself(name));
+        });
+      }),
+    ).processSync(rule.selector);
+  });
+  return marks.size ? `@supports (-webkit-nbsp-mode:normal){${[...marks].sort().join(",")}{color:inherit}}` : "";
+};
+
+/**
+ * v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none,
+ * `:has()` stands in the form that costs WebKit least, and `placeMarks` ends the sheet.
+ */
+export const shippedV2Css = (css: string, parts = v2Parts()): string => {
+  const sheet = transparentIslands(css, parts, true);
+  return `${sheet}\n${placeMarks(sheet)}\n`;
+};
+
+/**
+ * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then as written
+ * the look of a segmented control, which v1 reads too, and the stylesheets of the chart and of the time calendar, so all
+ * three also stand in a page that loads only v2.css.
  */
 export const V2_SHEET_SOURCES = [
   { path: "src/v2/v2.css", islands: true },
+  { path: "src/styles/segmented-tokens.css", islands: false },
   { path: "src/styles/chart.css", islands: false },
   { path: "src/v2/time-calendar/time-calendar.css", islands: false },
 ] as const;
@@ -381,12 +489,19 @@ export const shippedV2Sheet = (uiRoot: string): string =>
   }).join("\n");
 
 /** A list of selectors as whole selectors that also hold through one island wrapper (see `ruleSelectors`). */
-const throughIslands = (list: string, parts: ReadonlySet<string>): string =>
+const throughIslands = (list: string, parts: ReadonlySet<string>, shipped: boolean): string =>
   selectorParser()
     .astSync(list)
     .nodes.flatMap((selector) => {
       const text = String(selector).trim();
-      return ruleSelectors(selector, { inHas: false, placeholder: text.includes(".k2-skel"), internal: false, rule: text, parts });
+      return ruleSelectors(selector, {
+        inHas: false,
+        placeholder: text.includes(".k2-skel"),
+        internal: false,
+        rule: text,
+        parts,
+        shipped,
+      });
     })
     .join(", ");
 
@@ -394,11 +509,11 @@ const throughIslands = (list: string, parts: ReadonlySet<string>): string =>
  * The prelude of `@scope (roots) to (limits)` with its roots and limits through island wrappers, as a rule's selector:
  * a bar whose root crosses a wrapper (`.k2-scroll > solid-island > .k2-unsaved`) still starts its scope.
  */
-const scopePrelude = (params: string, parts: ReadonlySet<string>): string => {
+const scopePrelude = (params: string, parts: ReadonlySet<string>, shipped: boolean): string => {
   const { roots, limits } = scopeLists(params);
   return [
-    roots === undefined ? "" : `(${throughIslands(roots, parts)})`,
-    limits === undefined ? "" : `to (${throughIslands(limits, parts)})`,
+    roots === undefined ? "" : `(${throughIslands(roots, parts, shipped)})`,
+    limits === undefined ? "" : `to (${throughIslands(limits, parts, shipped)})`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -451,11 +566,14 @@ export const scopeLists = (params: string): { roots?: string; limits?: string } 
   return { roots, limits };
 };
 
-/** `css` with every relation also through one island wrapper; `parts`: the inner parts of primitives, which need none. */
-export const transparentIslands = (css: string, parts: ReadonlySet<string> = new Set()): string => {
+/**
+ * `css` with every relation also through one island wrapper; `parts`: the inner parts of primitives, which need none.
+ * `shipped` changes what a browser pays and never what matches; `shippedV2Css` is the sheet as it ships.
+ */
+export const transparentIslands = (css: string, parts: ReadonlySet<string> = new Set(), shipped = false): string => {
   const root = postcss.parse(css);
   root.walkAtRules("scope", (scope) => {
-    scope.params = scopePrelude(scope.params, parts);
+    scope.params = scopePrelude(scope.params, parts, shipped);
   });
   root.walkRules((rule) => {
     if (rule.parent?.type === "atrule" && /keyframes$/i.test((rule.parent as postcss.AtRule).name)) return;
@@ -465,7 +583,7 @@ export const transparentIslands = (css: string, parts: ReadonlySet<string> = new
     rule.selector = selectors.nodes
       .flatMap((selector) => {
         const text = String(selector).trim();
-        return ruleSelectors(selector, { inHas: false, placeholder: text.includes(".k2-skel"), internal, rule: text, parts });
+        return ruleSelectors(selector, { inHas: false, placeholder: text.includes(".k2-skel"), internal, rule: text, parts, shipped });
       })
       .join(",\n");
   });

@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.23.0
+
+### Minor Changes
+
+- 8cfac9f: Notebooks: formulas in tables can name cells as in a spreadsheet, for example `B4`, `D2:D5`, `E` or `E:E`, beside the titles of columns. The addresses follow their cells when you insert, delete or move rows and columns, and a renamed column keeps its formulas. `=` and `<>` compare, `^` is a power, and a decimal comma works outside the parentheses of a function. New functions: PRODUCT, IFS, ROUNDUP, ROUNDDOWN, DATEADD, YEAR, MONTH, DAY, WEEKDAY and WEEK. Existing formulas calculate as before. Undo and redo of table changes lead back to exactly the text from before, in notes and in mail drafts.
+
+### Patch Changes
+
+- Updated dependencies [5f6076d]
+- Updated dependencies [28844dd]
+- Updated dependencies [8cfac9f]
+- Updated dependencies [2bee526]
+- Updated dependencies [bbfa32a]
+- Updated dependencies [9a83476]
+- Updated dependencies [3826391]
+- Updated dependencies [b790e64]
+- Updated dependencies [b790e64]
+- Updated dependencies [e0d5e5a]
+- Updated dependencies [63599a4]
+- Updated dependencies [01fdb45]
+- Updated dependencies [2c7ea47]
+- Updated dependencies [ed82091]
+- Updated dependencies [52e274c]
+- Updated dependencies [041b3f8]
+- Updated dependencies [5b2e77c]
+  - @k2b/ui@0.83.0
+  - @k2b/stdlib@0.44.0
+
+## 0.22.8
+
+### Patch Changes
+
+- Updated dependencies [e17ff7e]
+- Updated dependencies [36d0fb8]
+- Updated dependencies [636641e]
+- Updated dependencies [73055e1]
+- Updated dependencies [169bf1e]
+- Updated dependencies [0dd9f6c]
+- Updated dependencies [dceb3fc]
+- Updated dependencies [1b7841f]
+- Updated dependencies [87c666f]
+- Updated dependencies [36d0fb8]
+- Updated dependencies [987da27]
+- Updated dependencies [6c6d4fe]
+- Updated dependencies [3c31973]
+  - @k2b/ui@0.82.0
+  - @k2b/stdlib@0.43.0
+
 ## 0.22.7
 
 ### Patch Changes

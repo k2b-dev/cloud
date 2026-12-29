@@ -52,6 +52,9 @@ const faults = (page: Page) =>
       return range.getBoundingClientRect();
     };
 
+    // In a small place, a sign stands for "Save" and for some words about it, which are then there for a screen reader only.
+    const hasSign = (part: Element) => [...part.children].some((word) => getComputedStyle(word).position === "absolute");
+
     // The parts over the photo stay inside the editor and clear of each other.
     const parts = all(".luma-top > *, .luma-view, .luma-pane, .luma-strip-beside");
     for (const part of parts) {
@@ -79,9 +82,11 @@ const faults = (page: Page) =>
       if (!disabled && !(top && (control.contains(top) || top.contains(control))))
         wrong.push(`${name(control)} is covered by ${top ? name(top) : "nothing"}`);
       // The scale of a ruler runs on, a busy button has a word for screen readers only, and the button of a row has none. The
-      // name of a picture ends with "…", so its box counts. A small picture that is still being made has nothing in it.
-      const words = control.querySelector(".luma-names")?.getBoundingClientRect() ?? text(control);
-      if (!control.matches("input, .luma-ruler, [aria-busy], .k2-row-open") && words.width > 0 && !inside(words, box))
+      // name of a picture ends with "…", so its box counts, and so does that of a word beside one for screen readers only. A
+      // small picture that is still being made has nothing in it.
+      const words =
+        control.querySelector(".luma-names, .luma-mark-tool, .luma-mark-paint, .luma-font")?.getBoundingClientRect() ?? text(control);
+      if (!control.matches("input, .luma-ruler, [aria-busy], .k2-row-open") && words.width > 0 && !hasSign(control) && !inside(words, box))
         wrong.push(`${name(control)} is longer than its button`);
       for (const other of control.parentElement!.children)
         if (other !== control && other.matches("button") && meet(box, other.getBoundingClientRect()))
@@ -112,8 +117,6 @@ const faults = (page: Page) =>
       if (!inside(text(look), look.parentElement!.getBoundingClientRect())) wrong.push(`${look.textContent} leaves its tile`);
       if (look.scrollWidth > look.clientWidth) wrong.push(`${look.textContent} is cut off`);
     }
-    // On a phone, a sign stands for some words about the save, which are then there for a screen reader only.
-    const hasSign = (part: Element) => [...part.children].some((word) => getComputedStyle(word).position === "absolute");
     // A part of a pixel is enough to lose the last word.
     for (const part of all(".luma-size, .luma-state, .luma-field-head > *, .luma-head > *"))
       if (!hasSign(part) && text(part).width > part.getBoundingClientRect().width + 0.02) wrong.push(`${name(part)} is cut off`);
@@ -137,8 +140,13 @@ describe(`the place of the editor (${browserName})`, () => {
    * The place is the window of a phone, or a box that the caller has in a wide window, where only the box says how much room
    * there is. Not every phone has the font of this machine, so the phone writes a sixth wider.
    */
-  const open = async (lang: "en" | "de", by: "phone" | "box", files: Record<string, Uint8Array> = { photo }) => {
-    const query = { file: Object.keys(files).join() };
+  const open = async (
+    lang: "en" | "de",
+    by: "phone" | "box",
+    files: Record<string, Uint8Array> = { photo },
+    more: Record<string, string> = {},
+  ) => {
+    const query = { file: Object.keys(files).join(), ...more };
     const { page, errors } = await host.open(
       browser,
       by === "box" ? { ...query, place: "1200x800" } : query,
@@ -151,13 +159,12 @@ describe(`the place of the editor (${browserName})`, () => {
     await page.keyboard.press("Shift+Digit0");
     // Three marks, one of them hidden, so that the list, its buttons and the notice before saving are there.
     await page.keyboard.press("3");
+    await page.keyboard.press("a");
     for (let mark = 0; mark < 3; mark++) {
       await page.keyboard.press("Enter");
       await page.keyboard.press("Escape");
     }
     await page.getByRole("button", { name: words[lang].hide }).click();
-    // A tooltip that opens in the frame of the first new size would be reported as a "ResizeObserver loop" in WebKit.
-    await page.mouse.move(0, 0);
     await settled(page);
     const resize = async ([width, height]: readonly [number, number]) => {
       if (by === "phone") return page.setViewportSize({ width, height });
@@ -172,6 +179,26 @@ describe(`the place of the editor (${browserName})`, () => {
     };
     return { page, errors, found, resize, look };
   };
+
+  test("a tooltip goes with its button when the place gets too narrow for it, and the page reports nothing", async () => {
+    const { page, errors } = await host.open(browser, { file: "photo" }, { viewport: { width: 500, height: 390 } });
+    await page.locator(".luma-picture canvas").first().waitFor();
+    const zoom = page.locator(".luma-view").getByRole("button", { name: "Zoom out", exact: true });
+    await zoom.hover();
+    await page.locator(".k2-tip:visible").waitFor();
+    await settled(page);
+    // Playwright hands on this message only from WebKit, and there only the first one of a page.
+    await page.evaluate(() => {
+      window.addEventListener("error", (event) => document.body.setAttribute("data-reported", event.message));
+    });
+    await page.setViewportSize({ width: 360, height: 460 });
+    await zoom.waitFor({ state: "detached" });
+    await settled(page);
+    expect(await page.locator(".k2-tip:visible").count()).toBe(0);
+    expect(await page.locator("body").getAttribute("data-reported")).toBeNull();
+    expect(errors).toEqual([]);
+    await page.close();
+  });
 
   for (const lang of ["en", "de"] as const)
     for (const by of ["phone", "box"] as const) {
@@ -189,6 +216,11 @@ describe(`the place of the editor (${browserName})`, () => {
             for (const area of [t.crop, t.adjust, t.mark]) {
               await page.getByRole("button", { name: area, exact: true }).click();
               await look(place, area);
+            }
+            // A shape has two colors, and a text has a font.
+            for (const key of ["s", "t"]) {
+              await page.keyboard.press(key);
+              await look(place, `tool ${key}`);
             }
             await page.getByRole("button", { name: t.export, exact: true }).click();
             await look(place, t.export);
@@ -236,8 +268,8 @@ describe(`the place of the editor (${browserName})`, () => {
     });
 
   for (const lang of ["en", "de"] as const)
-    test(`the size stays whole beside every word about the save (${lang})`, async () => {
-      const { page, errors, found, resize, look } = await open(lang, "phone");
+    test(`without a way to save, the size stays whole beside every word about an export (${lang})`, async () => {
+      const { page, errors, found, resize, look } = await open(lang, "phone", { photo }, { exports: "yes", picker: "yes" });
       await page.keyboard.press("1");
       for (const place of [
         [320, 700],
@@ -247,13 +279,13 @@ describe(`the place of the editor (${browserName})`, () => {
       ] as const) {
         await resize(place);
         await page.evaluate(() => {
-          window.host.answer = "wait";
-          window.host.saved = [];
+          window.host.picks = "wait";
+          window.host.files = [];
         });
         await page.keyboard.press("Control+s");
-        await page.waitForFunction(() => window.host.saved.length === 1);
+        await page.waitForFunction(() => window.host.files.length === 1);
         await look(place, "saving");
-        await page.evaluate(() => window.host.release());
+        await page.evaluate(() => window.host.goOn());
         await page.locator(".luma-state", { hasText: lang === "de" ? /^Gespeichert$/ : /^Saved$/ }).waitFor();
         await look(place, "saved");
         // A turn, so that the next place has something to save again.

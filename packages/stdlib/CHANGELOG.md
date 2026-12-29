@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.44.0
+
+### Minor Changes
+
+- 5b2e77c: New entry point `@k2b/stdlib/pdf`: check a PDF file, change the order of its pages and rotate them. Every result lists what it could not keep, such as signatures or bookmarks. It needs the optional package `@cantoo/pdf-lib`.
+
+### Patch Changes
+
+- e0d5e5a: Until now, `reorderPages` and `rotatePages` of `@k2b/stdlib/pdf` could lose things without a notice, although each result promises to list what it could not keep. One page label with a wrong start number, or at a position between two pages, removed the page labels of the whole file. Now the other labels stay, and a value that no label can have is left out and reported.
+  
+  A field that a form lists below another field which does not know it disappeared. Such a file is now refused with `UNSUPPORTED`.
+  
+  Pages with layers now also stay visible in every viewer when the file has no list of these layers.
+
+## 0.43.0
+
+### Minor Changes
+
+- e17ff7e: The whole top line of the search window on the Tools website is now the text field, as in the global search. The arrow keys move the marked tool, Enter opens it, and the found words are highlighted. The window shows tools with the words in their name first. On the website and in the Tools application, a search still finds a tool after a small typing mistake, and no longer lists tools that merely contain the typed letters somewhere.
+  
+  For applications, `@k2b/ui/v2` offers this head as `SearchHead` and marks the results of such a field with `List results`. `fuzzySearch` in `@k2b/stdlib` searches things with a name and a text word by word.
+
 ## 0.42.1
 
 ### Patch Changes

@@ -205,6 +205,16 @@ services:
       - ./services/grids/src:/app/apps/cloud/services/grids/src
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/grids/src/index.ts
 
+  app-files:
+    <<: *app
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-files
+    profiles: [extra]
+    volumes:
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/files/src:/app/apps/cloud/services/files/src
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/files/src/index.ts
+
   app-filesv2:
     <<: *app
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-filesv2

@@ -40,7 +40,7 @@ import BottomSheet, { bottomSheetAdaptiveOptions } from "../layout/BottomSheet";
 import { codeMirrorDictationTarget, dictationExtension } from "./dictation";
 import { createTextEditor, type TextEditorController, type TextEditorMode, type TextEditorOptions } from "./engine";
 import { commands, formatLabels, type InlineFormat } from "./format";
-import { findTables, inspectTableStructure } from "./markdown-table";
+import { inspectTableStructure } from "./markdown-table";
 import { textEditorMessages } from "./messages";
 import {
   copyTable,
@@ -51,6 +51,8 @@ import {
   runTableAction,
   type TableHost,
   tableActionEnabled,
+  tableIssuesIn,
+  tablesIn,
 } from "./table";
 
 export type TextEditorProps = {
@@ -72,8 +74,8 @@ export type TextEditorProps = {
   /** `false` when the host renders its own formatting toolbar and mode control; place `controls.TableMenu` in it. */
   toolbar?: boolean;
   /** Collaboration supplies history and server-owned structure here. */
-  host?: Pick<TableHost, "structure" | "renderCell" | "onCellSelection" | "tabMovesFocus"> &
-    Partial<Pick<TableHost, "undo" | "redo" | "boundary">>;
+  host?: Pick<TableHost, "structure" | "renderCell" | "formulas" | "onCellSelection" | "tabMovesFocus" | "settling"> &
+    Partial<Pick<TableHost, "undo" | "redo" | "boundary" | "groupUndo">>;
   maxLength: number;
   maxPasteCells?: number;
   onChange?: (text: string) => void;
@@ -423,7 +425,9 @@ export function TextEditor(props: TextEditorProps) {
     const issue =
       mode() === "plain"
         ? { extraCells: false, missingSeparator: false }
-        : inspectTableStructure(editor?.view.state.doc.toString() ?? props.initialValue ?? "");
+        : editor
+          ? tableIssuesIn(editor.view.state)
+          : inspectTableStructure(props.initialValue ?? "");
     const needsCheck = issue.extraCells || issue.missingSeparator;
     setMissingSeparator(issue.missingSeparator);
     setCheck(needsCheck);
@@ -897,7 +901,11 @@ export function TextEditor(props: TextEditorProps) {
         }),
         EditorView.updateListener.of((update) => {
           schedulePosition();
-          if (update.docChanged) queueMicrotask(() => setDocumentRevision((revision) => revision + 1));
+          if (!update.docChanged) return;
+          queueMicrotask(() => setDocumentRevision((revision) => revision + 1));
+          // Without a listener nobody needs the whole text on every key.
+          props.onChange?.(update.state.doc.toString());
+          queueMicrotask(updateCheck);
         }),
         // The caret never moves under a toolbar that stays at the top of a scrolling host.
         EditorView.scrollMargins.of(() => {
@@ -937,10 +945,6 @@ export function TextEditor(props: TextEditorProps) {
           else setRecovery((previous) => (previous === undefined ? text : `${previous}\n\n${text}`));
         },
         onError: (code) => setNotice({ message: t()[code] }),
-      },
-      onChange: (text) => {
-        props.onChange?.(text);
-        queueMicrotask(updateCheck);
       },
       onDroppedImages: (count, files) => {
         if (props.onDroppedImages?.(count, files) !== true) setNotice({ message: t().imageHint, images: true });
@@ -1118,7 +1122,8 @@ export function TextEditor(props: TextEditorProps) {
               size="sm"
               variant="ghost"
               disabled={blocked() || (!missingSeparator() && unavailable())}
-              hidden={props.readOnly}
+              // While the document still opens, the button already has its room.
+              hidden={props.readOnly && !props.host?.settling?.()}
               tooltip={missingSeparator() ? t().checkSeparatorDetail : unavailable() ? t().structureUnavailable : t().checkTableDetail}
               onMouseDown={preserveSelection}
               onClick={() => {
@@ -1128,9 +1133,7 @@ export function TextEditor(props: TextEditorProps) {
                   queueMicrotask(() => editor?.view.focus());
                   return;
                 }
-                const table = findTables(editor.view.state.doc.toString()).find((table) =>
-                  table.lines.some((row) => row.cells.length > table.columns),
-                );
+                const table = tablesIn(editor.view.state).find((table) => table.lines.some((row) => row.cells.length > table.columns));
                 if (table) runTableAction(editor.view, table.from, 0, 0, "completeColumns");
               }}
             >

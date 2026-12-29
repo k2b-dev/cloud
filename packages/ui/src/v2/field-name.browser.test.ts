@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-field-name-hydrate.client";
@@ -11,7 +12,7 @@ import type {} from "../../test/v2-field-name-hydrate.client";
 // gives an error or a hint takes no name away. The same as the server sent it, once hydrated, and once a Select's
 // behaviour took its trigger's place (the live trigger lost its own name inside any Field). A labelled Field names its
 // control alone: the control's own label does not stand beside it.
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 let browser: Browser;
 let client: string;
 let server: { html: string; script: string };
@@ -55,6 +56,7 @@ const expected = [
   { part: "Select", labelledBy: "Farbe", label: null, described: null },
   { part: "SegmentedControl", labelledBy: "Sicht", label: null, described: null },
   { part: "SegmentedControl", labelledBy: "Teil", label: null, described: null },
+  { part: "Select", labelledBy: "Rückmeldung", label: null, described: null },
 ];
 
 test("controls keep their own name in a field without a label, and take a labelled field's name alone, through hydration and the live select", async () => {
@@ -85,6 +87,31 @@ test("controls keep their own name in a field without a label, and take a labell
       expect(await page.getByRole("combobox", { name, exact: true }).evaluate((element) => element.id !== "")).toBe(true);
     }
     expect(await names(page)).toEqual(expected);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a press on a field's label focuses its control, on the label of a group of choices it moves and chooses nothing", async () => {
+  const page = await browser.newPage({ viewport: { width: 800, height: 800 } });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8">${server.script}<style>${css}</style></head><body class="k2-ui"><div id="root">${server.html}</div></body></html>`,
+    );
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Hydrated === true);
+    await settled(page);
+    const label = (words: string) => page.locator(".k2-field-label").filter({ hasText: words });
+    await label("Rückmeldung").click();
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    const chosen = ["Anruf", "E-Mail"].map((name) => page.getByRole("radio", { name, exact: true }).isChecked());
+    expect(await Promise.all(chosen)).toEqual([false, false]);
+    await label("Farbe").click();
+    const farbe = page.getByRole("combobox", { name: "Farbe", exact: true });
+    expect(await farbe.evaluate((element) => element === document.activeElement)).toBe(true);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

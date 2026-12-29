@@ -6,7 +6,7 @@ import { bandSteps } from "./measures";
 import { createRolls } from "./rolls";
 import { SCALE, type ScaleStep } from "./steps";
 import { beginsStroke, createSwipe, freshStroke } from "./swipe";
-import { createWheel, type WheelStep } from "./wheel";
+import { createWheel, type WheelCover, type WheelStep } from "./wheel";
 import { createZoom, placeOfWeeks, restingStep, type Stretch } from "./zoom";
 
 /** Numbers in a fixed order that look random: the same on every run. */
@@ -254,7 +254,7 @@ test("a glide ends at once when asked, stays where it is when taken, and never b
 const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
   const calls: string[] = [];
   let locked = false;
-  const listen = createWheel({
+  const { step: listen, drop } = createWheel({
     use,
     zoom: { by: (factor, _at, whole) => calls.push(`zoom ${factor.toFixed(2)}${whole ? " whole" : ""}`), end: () => {} },
     turn: (by, what) => calls.push(`${what} ${by}`),
@@ -262,7 +262,7 @@ const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
     locked: () => locked,
   });
   let time = 1000;
-  const send = (after: number, step: Partial<WheelStep>, covered = false) => {
+  const send = (after: number, step: Partial<WheelStep>, cover?: WheelCover) => {
     time += after;
     let prevented = false;
     const event = {
@@ -279,10 +279,10 @@ const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
         prevented = true;
       },
     };
-    listen(event, covered);
+    listen(event, cover);
     return prevented;
   };
-  return { calls, send, lock: () => (locked = true) };
+  return { calls, send, drop, lock: () => (locked = true) };
 };
 
 test("a notch of a wheel turns a page or a tall week, and a trackpad stays a trackpad for the whole movement", () => {
@@ -347,19 +347,28 @@ test("a pinch never reaches the page, and typed text keeps the zoom and the page
   expect(steps).toEqual([40, 30]);
 });
 
-test("over a small window on the picture, swiping and zooming go to the picture and nothing scrolls", () => {
+test("over a small window on the picture, swiping and zooming go to the picture, and only the window scrolls", () => {
+  const cover = { scrolls: false };
   const steps: number[] = [];
   const swipe = { step: (along: number) => steps.push(along) > 1, drop: () => {}, holding: () => false };
   const hours = wheel(() => ({ pages: { axis: "x", swipe } }));
-  expect(hours.send(200, { deltaX: 30 }, true)).toBe(true);
-  expect(hours.send(200, { deltaY: 100, wheelDeltaY: -120, shiftKey: true }, true)).toBe(true);
-  expect(hours.send(200, { deltaY: -7.5, ctrlKey: true }, true)).toBe(true);
+  expect(hours.send(200, { deltaX: 30 }, cover)).toBe(true);
+  expect(hours.send(200, { deltaY: 100, wheelDeltaY: -120, shiftKey: true }, cover)).toBe(true);
+  expect(hours.send(200, { deltaY: -7.5, ctrlKey: true }, cover)).toBe(true);
   expect([steps, hours.calls]).toEqual([[30], ["page 1", "zoom 1.11"]]);
   const band = wheel(() => ({ tallRows: () => true }));
-  expect(band.send(200, { deltaY: 100, wheelDeltaY: -120 }, true)).toBe(true);
+  expect(band.send(200, { deltaY: 100, wheelDeltaY: -120 }, cover)).toBe(true);
   const year = wheel(() => ({ pages: { axis: "y", swipe } }));
-  expect(year.send(200, { deltaY: 40 }, true)).toBe(true);
-  expect([steps, band.calls]).toEqual([[30], []]);
+  expect(year.send(200, { deltaY: 40 }, cover)).toBe(true);
+  // What is longer than its place in the window scrolls there, and sideways nothing does.
+  const list = { scrolls: true };
+  for (const view of [hours, band, year]) {
+    expect(view.send(200, { deltaY: 100, wheelDeltaY: -120 }, list)).toBe(false);
+    expect(view.send(200, { deltaY: 100, wheelDeltaY: -120, shiftKey: true }, list)).toBe(true);
+    expect(view.send(200, { deltaY: -7.5, ctrlKey: true }, list)).toBe(true);
+  }
+  expect(steps).toEqual([30]);
+  expect(band.calls).toEqual(["zoom 1.11"]);
 });
 
 /** A calendar of 700 px whose views only remember their size. */
@@ -568,6 +577,25 @@ test("a window that opens while the picture rolls goes along until it stands, an
   expect(closed).toEqual(["in the middle", "just before"]);
 });
 
+test("a window also goes along when a busy page shows the movement before it only much later", () => {
+  const clock = manualClock();
+  const rolls = createRolls(clock);
+  const closed: string[] = [];
+  clock.run(1000);
+  const since = clock.now();
+  clock.run(20);
+  rolls.closeOnRoll(() => closed.push("card"));
+  clock.run(600);
+  rolls.rolled(since);
+  // It hangs once more on the way.
+  clock.run(400);
+  rolls.rolled(since);
+  expect(closed).toEqual([]);
+  clock.run(400);
+  rolls.rolled(clock.now());
+  expect(closed).toEqual(["card"]);
+});
+
 test("near an edge the picture goes on after a moment, then faster, and starts over when the pointer turns", () => {
   const edge = createEdgeSteps(WEEK_PACE);
   const times: number[] = [];
@@ -576,4 +604,89 @@ test("near an edge the picture goes on after a moment, then faster, and starts o
   expect([edge.due(-1, 2400), edge.due(-1, 2800), edge.due(-1, 2840), edge.due(0, 2850)]).toEqual([false, false, true, false]);
   expect([edgeOf(10, 0, 500, 26), edgeOf(250, 0, 500, 26), edgeOf(490, 0, 500, 26)]).toEqual([-1, 0, 1]);
   expect([edgeScroll(250, 0, 500, 16), edgeScroll(490, 0, 500, 16) > 0, edgeScroll(-300, 0, 500, 400)]).toEqual([0, true, -32]);
+});
+
+test("a jump ends a pinch: what still comes of it does nothing until its steps pause, and a notch counts at once", () => {
+  const { zoom, clock, pinch, step, size, holds } = zoomed("week");
+  pinch(1.3);
+  zoom.drop();
+  const stood = size();
+  expect([stood > 60, holds()]).toEqual([true, 0]);
+  pinch(1.3);
+  expect([size(), holds()]).toEqual([stood, 0]);
+  // a second jump in the middle of what is left changes nothing about that
+  zoom.drop();
+  pinch(1.3);
+  expect(size()).toBe(stood);
+  zoom.by(1.2, { x: 0, y: 0 }, true);
+  clock.run(16);
+  expect(size()).toBeCloseTo(stood * 1.2);
+  zoom.drop();
+  clock.run(250);
+  pinch(0.8);
+  clock.run(250);
+  expect([size() < stood * 1.1, holds(), step()]).toEqual([true, 0, "week"]);
+});
+
+test("a jump ends a roll of the trackpad: the rest of it is held back, and a new one or a notch counts at once", () => {
+  const rolled: number[] = [];
+  let takes = false;
+  const band = wheel(() => ({ rolls: (by) => rolled.push(by) > 0 && takes }));
+  for (const deltaY of [4, 12, 30]) expect(band.send(8, { deltaY })).toBe(false);
+  band.drop();
+  for (const deltaY of [28, 20, 12, 6, 3]) expect(band.send(8, { deltaY })).toBe(true);
+  expect(rolled).toEqual([4, 12, 30]);
+  // the fingers begin anew while the last one rolls out, then to the side, then after a pause
+  expect(band.send(8, { deltaY: 30 })).toBe(false);
+  band.drop();
+  expect(band.send(8, { deltaY: 28 })).toBe(true);
+  expect(band.send(8, { deltaX: 20 })).toBe(false);
+  band.drop();
+  expect(band.send(200, { deltaY: 5 })).toBe(false);
+  band.drop();
+  expect(band.send(200, { deltaY: 100, wheelDeltaY: -120 })).toBe(false);
+  band.drop();
+  expect(band.send(20, { deltaY: 100, wheelDeltaY: -120 })).toBe(false);
+  expect(rolled).toEqual([4, 12, 30, 30, 5, 100, 100]);
+  // the view has rolled by itself, so the browser must not do it again
+  takes = true;
+  expect(band.send(200, { deltaY: 5 })).toBe(true);
+});
+
+/**
+ * Every jump ends whatever moves the calendar (`Calendar.begin`): a hand says how in `calendar.moves`, and a glide ends in
+ * its view. This list names all that can set it in motion. What stands here for the first time has to end with a jump as
+ * well, with a case in `hours-jumps.browser.test.ts` or `year-list-phone-jumps.browser.test.ts` that shows it.
+ */
+test("nothing new moves the calendar without a jump that ends it", async () => {
+  const moves =
+    /\b(create(?:Glide|Swipe|Zoom|Wheel|Brake)|watchFingers|calendar\.moves)\(|(?:addEventListener\(|listen\(scroller, |on\()"(touchstart|gesturestart|wheel|pointermove)"|(onPointerMove|behavior: "smooth")/g;
+  const found: Record<string, string[]> = {};
+  for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(import.meta.dir)) {
+    if (file.includes(".test.")) continue;
+    const code = await Bun.file(`${import.meta.dir}/${file}`).text();
+    const all = [...code.matchAll(moves)].map(([, made, heard, other]) => made ?? heard ?? other!);
+    if (all.length > 0) found[file] = all.sort();
+  }
+  expect(found).toEqual({
+    "TimeCalendar.tsx": ["calendar.moves", "calendar.moves", "createWheel", "createZoom", "gesturestart", "watchFingers", "wheel"],
+    "band.ts": ['behavior: "smooth"', "createBrake", "createGlide", "createGlide", "touchstart", "wheel"],
+    "brake.ts": ["touchstart", "wheel"],
+    "carry.ts": ["calendar.moves", "pointermove"],
+    // only learns there that a press ended
+    "create-window.tsx": ["pointermove"],
+    "fingers.ts": ["touchstart"],
+    "hour-pages.ts": ["createBrake", "createGlide", "createGlide", "createSwipe", "touchstart"],
+    "keys.ts": ["pointermove"],
+    // only stands below the pointer
+    "plus.ts": ["pointermove"],
+    "press.ts": ["pointermove"],
+    "slider.tsx": ["calendar.moves", "onPointerMove"],
+    "views/hours.tsx": ["calendar.moves", "calendar.moves", "pointermove"],
+    "views/list.tsx": ["calendar.moves", "createBrake", "createGlide"],
+    "views/phone.tsx": ["calendar.moves", "touchstart"],
+    "views/weeks.tsx": ["calendar.moves", "touchstart"],
+    "views/year.tsx": ["calendar.moves"],
+    "year-pages.ts": ["createBrake", "createGlide", "createGlide", "createSwipe", "touchstart"],
+  });
 });

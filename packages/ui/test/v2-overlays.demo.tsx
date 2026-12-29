@@ -113,7 +113,7 @@ function Order() {
         wide={document.documentElement.dataset.wide !== undefined}
         // `<html data-stage>`: a whole task in columns (choosing files), with a status line in its foot
         stage={document.documentElement.dataset.stage !== undefined}
-        status={document.documentElement.dataset.stage !== undefined ? "3 Dateien · 1,5 von 25 MB" : undefined}
+        {...(document.documentElement.dataset.stage !== undefined && { status: "3 Dateien · 1,5 von 25 MB" })}
         open={open()}
         onOpenChange={setOpen}
         foot={
@@ -162,6 +162,7 @@ function Order() {
         </For>
       </Dialog>
       {/* a secret shown once: a stray press outside must not lose it; title and foot change once it is made */}
+      {/* `<html data-buttons-only>`: Escape does not close it either */}
       {/* `<html data-sign>`: the dialog is about one thing and carries its sign and one line of facts in its head */}
       <Dialog
         title={
@@ -178,7 +179,7 @@ function Order() {
           setSecret(next);
           if (!next) setMade(false);
         }}
-        dismissible={false}
+        dismissible={document.documentElement.dataset.buttonsOnly !== undefined ? "buttons" : false}
         foot={
           <Show
             when={made()}

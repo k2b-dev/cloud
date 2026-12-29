@@ -60,6 +60,7 @@ import {
   applyNoteEdits,
   type NoteEditBlockSummary,
   type NoteEditOperation,
+  noteBlockHash,
   noteContentHash,
   summarizeNoteEditBlocks,
 } from "./lib/note-edit";
@@ -923,7 +924,7 @@ function notebooksCommands(locale?: string) {
                 index: flags.index ?? 0,
                 startLine: offset + block.startLine + 1,
                 endLine: offset + block.endLine + 1,
-                hash: noteContentHash(body),
+                hash: noteBlockHash(content, block),
                 content: body,
               },
             };

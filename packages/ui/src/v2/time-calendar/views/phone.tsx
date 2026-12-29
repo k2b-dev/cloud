@@ -1,16 +1,14 @@
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { Icon } from "../../icon";
 import { BAND_ROWS, type Band, createBand, MIDDLE_ROW } from "../band";
 import type { Calendar } from "../calendar";
-import { canCreate } from "../creating";
 import { type Day, firstOfMonth, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf } from "../days";
 import type { Entry } from "../entries";
 import { entryMessages } from "../entry-messages";
-import { EntryRows } from "../entry-rows";
+import { EntryRows, timeWidths } from "../entry-rows";
 import { isStill } from "../glide";
 import { focusMonth, PHONE_WEEKDAYS_HEIGHT } from "../measures";
 import { createPlaces } from "../places";
-import { eventTone, toneStyle } from "../tones";
+import { eventTone, toneOf, toneStyle } from "../tones";
 import type { ViewEntry, ViewProps } from "../view";
 import { dayWhen } from "../words";
 
@@ -52,9 +50,11 @@ const Phone = (props: ViewProps) => {
 
   onMount(() => {
     let band: Band | undefined;
-    /** The first row's week. */
+    /** The week of the first row. */
     let base = 0;
     let cancelStock = () => {};
+    /** Whether the calendar was hidden when the band last drew. Every row then reads as the first one of all. */
+    let hidden = false;
     /** What is in the picture at once, and the weeks around it in the next frame. */
     const fill = (stock: number) => {
       if (!band) return;
@@ -63,6 +63,9 @@ const Phone = (props: ViewProps) => {
       const near = weeks.filter((week) => week >= from - 7 * KEEP && week <= from + 7 * (count + KEEP));
       const all = new Set(near);
       for (let week = least; week < most; week += 7) all.add(week);
+      // The chosen day as well, so that the keyboard can stand on it before the band has glided there.
+      const chosen = startOfWeek(calendar.day(), calendar.weekStart());
+      if (chosen >= from - 7 * KEEP && chosen <= from + 7 * (count + KEEP)) all.add(chosen);
       weeks = [...all];
       places.lay(base, weeks);
     };
@@ -80,24 +83,33 @@ const Phone = (props: ViewProps) => {
           base = next;
         },
         draw({ top, weeks: count }) {
+          cancelStock();
+          hidden = calendar.isHidden();
+          if (hidden) return;
           const from = band!.weekAt(top);
           batch(() => {
             setShown({ from, weeks: count });
             fill(1);
           });
-          cancelStock();
-          cancelStock = calendar.clock.frame(() => fill(STOCK));
+          cancelStock = calendar.clock.frame(() => {
+            if (calendar.isHidden()) return;
+            places.complete();
+            fill(STOCK);
+          });
         },
-        arrive: calendar.arrive,
+        arrive(week, resting) {
+          if (resting ? !calendar.isHidden() : !hidden) calendar.arrive(week, resting);
+        },
         onMoved(rolled) {
-          if (rolled) calendar.rolled();
+          if (rolled) calendar.rolled(band?.began());
           calendar.placeWindow();
         },
       });
       return band;
     };
+    // Hidden it draws nothing and the browser scrolls nowhere, so it finds its place again once it shows.
     createEffect(
-      on([calendar.measured, calendar.band], ([measured, size]) => {
+      on([calendar.measured, calendar.band, calendar.appeared], ([measured, size]) => {
         if (measured) (band ?? start()).resize(size, calendar.from());
       }),
     );
@@ -105,12 +117,16 @@ const Phone = (props: ViewProps) => {
     const takeOver = () => {
       if (band?.take()) calendar.take();
     };
-    scroller.addEventListener("wheel", takeOver, { passive: true });
+    const unwatch = calendar.moves(() => band?.brake());
     scroller.addEventListener("touchstart", takeOver, { passive: true });
     props.ready({
       show(how) {
-        if (how === "glide") band?.rollTo(calendar.from());
-        else band?.place(calendar.from());
+        if (how === "glide") {
+          // The browser glides no further than there are places, and right after the view has opened only a few stand.
+          places.complete();
+          band?.rollTo(calendar.from());
+          fill(1);
+        } else band?.place(calendar.from());
       },
       spotAt(at, exact) {
         if (!band) return undefined;
@@ -132,12 +148,17 @@ const Phone = (props: ViewProps) => {
         const width = Math.min(7 - inRow, day + days - begin) * column;
         return new DOMRect(band.box().left + left + inRow * column, band.edgeOfRow(row), width, band.rowHeight());
       },
+      layerOf: ({ day }) =>
+        scroller.querySelector<HTMLElement>(`[data-week="${keyOfDay(startOfWeek(day, calendar.weekStart()))}"]`) ?? undefined,
       rollAt(at, { time }) {
-        const by = band?.rollAt(at, time, calendar.columns().left) ?? 0;
+        // Below the month stands the list of the day, where nothing can be put down.
+        const isBelow = band !== undefined && at !== undefined && at.y > band.box().bottom;
+        const by = band?.rollAt(isBelow ? undefined : at, time, calendar.columns().left) ?? 0;
         if (by) calendar.roll(by);
         return by !== 0;
       },
       reveal({ day }) {
+        calendar.begin();
         if (!band) return;
         const week = startOfWeek(day, calendar.weekStart());
         const [top, count] = [band.leadsTo(), calendar.weeks()];
@@ -146,10 +167,17 @@ const Phone = (props: ViewProps) => {
         band.place(to);
         calendar.arrive(to, true);
       },
-      finish: () => band?.finish(),
+      finish: (there) => band?.finish(there),
+      wheel: {
+        rolls(by) {
+          takeOver();
+          return band?.rolls(by) ?? false;
+        },
+      },
     });
     onCleanup(() => {
       cancelStock();
+      unwatch();
       band?.dispose();
     });
   });
@@ -201,7 +229,13 @@ const SmallWeek = (props: SmallWeekProps) => {
           const today = () => day === calendar.today();
           const own = createMemo(() => entries().filter((entry) => isOn(entry, day)));
           const count = () => own().length + (calendar.props.omitted?.[key] ?? 0);
-          const dots = () => [...new Set(own().map((entry) => eventTone(entry.event)))].slice(0, MOST_DOTS);
+          /** Events that are only counted have the color of one without a color, as in the year. */
+          const dots = () =>
+            own().length > 0
+              ? [...new Set(own().map((entry) => eventTone(entry.event)))].slice(0, MOST_DOTS)
+              : count() > 0
+                ? [toneOf(undefined)]
+                : [];
           const name = () =>
             [
               words().date(day, { weekday: "long" }),
@@ -224,7 +258,7 @@ const SmallWeek = (props: SmallWeekProps) => {
               tabindex={props.tabDay === day ? 0 : -1}
             >
               <span class="k2-tcal-number">{partsOfDay(day)[2]}</span>
-              <Show when={own().length > 0}>
+              <Show when={count() > 0}>
                 <span class="k2-tcal-dots">
                   <For each={dots()}>{(tone) => <i class="k2-tcal-dot k2-tcal-tone" style={toneStyle(tone)} />}</For>
                 </span>
@@ -246,19 +280,23 @@ const DayEntries = (props: { calendar: Calendar }) => {
   const entries = createMemo(() => calendar.index().day(calendar.day()));
   const omitted = () => calendar.props.omitted?.[keyOfDay(calendar.day())] ?? 0;
   const loaded = () => calendar.isLoaded(calendar.day());
-  createEffect(on(calendar.day, () => list.scrollTo({ top: 0, behavior: "instant" }), { defer: true }));
+  /** The day whose list stands there. A hidden one cannot scroll, so another day begins at its top once it shows. */
+  let listed = calendar.day();
+  createEffect(
+    on(
+      [calendar.day, calendar.appeared],
+      ([day]) => {
+        if (day === listed || calendar.isHidden()) return;
+        listed = day;
+        list.scrollTo({ top: 0, behavior: "instant" });
+      },
+      { defer: true },
+    ),
+  );
   return (
     <section class="k2-tcal-chosen" aria-label={words().date(calendar.day(), { weekday: "long", year: false })}>
-      <div class="k2-tcal-chosen-head">
-        <h3>{words().date(calendar.day(), { weekday: "long", year: false })}</h3>
-        <Show when={canCreate(calendar)}>
-          <button type="button" data-new-on={keyOfDay(calendar.day())}>
-            <Icon name="plus" />
-            {words().messages.newEvent}
-          </button>
-        </Show>
-      </div>
-      <div ref={list} class="k2-tcal-chosen-list">
+      <h3>{words().date(calendar.day(), { weekday: "long", year: false })}</h3>
+      <div ref={list} class="k2-tcal-chosen-list" style={timeWidths(words())}>
         <EntryRows entries={entries()} when={(entry) => dayWhen(words(), entry, calendar.day())} />
         <Show when={omitted() > 0}>
           <button type="button" class="k2-tcal-rest" data-more={keyOfDay(calendar.day())}>

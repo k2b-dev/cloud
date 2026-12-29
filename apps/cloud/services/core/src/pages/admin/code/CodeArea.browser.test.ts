@@ -1,7 +1,8 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, test as bunTest, expect, setDefaultTimeout } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, missedByFinger, offLook, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { codeAreaBrowserFixture } from "./CodeArea.browser-fixture";
 import { FIXTURE_NOW, FIXTURE_VERSIONS, fixtureApprovalDetail, fixtureHistory } from "./CodeArea.fixture-data";
@@ -14,23 +15,37 @@ let browser: Browser;
 let fixture: Awaited<ReturnType<typeof codeAreaBrowserFixture>>;
 let page: Page;
 let errors: string[] = [];
-const goto = async (query: string, viewport = { width: 1440, height: 900 }, locale = "de") => {
-  if (page) {
+let endedTests = 0;
+/** The test a call belongs to, as the number of tests that had ended when it began. It stays with the test's own chain. */
+const running = new AsyncLocalStorage<number>();
+const test = (name: string, body: () => Promise<void>, limit?: number) => bunTest(name, () => running.run(endedTests, body), limit);
+const goto = async (query: string, viewport = { width: 1440, height: 900 }, locale = "de", hasTouch = false) => {
+  const own = running.getStore();
+  // A test that ran into its limit goes on running: it must not close, replace, or navigate the page of a later test.
+  const refuseEndedTest = () => {
+    if (own !== endedTests) throw new Error(`goto("${query}"): its test has ended`);
+  };
+  refuseEndedTest();
+  if (page && !page.isClosed()) {
     expect(errors).toEqual([]);
     await page.close();
   }
-  page = await browser.newPage({ viewport });
-  page.setDefaultTimeout(8000);
-  await page.addInitScript((at) => {
+  const opened = await browser.newPage({ viewport, hasTouch });
+  // Its limit can also end while the page opens.
+  if (own !== endedTests) await opened.close();
+  refuseEndedTest();
+  page = opened;
+  opened.setDefaultTimeout(8000);
+  await opened.addInitScript((at) => {
     globalThis.Date = new Proxy(Date, {
       construct: (target, args) => Reflect.construct(target, args.length ? args : [at]),
       apply: (target) => new target(at).toString(),
       get: (target, key, receiver) => (key === "now" ? () => at : Reflect.get(target, key, receiver)),
     });
   }, FIXTURE_NOW);
-  errors = pageErrors(page);
-  await page.goto(`${fixture.url}?locale=${locale}&${query}`);
-  await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+  errors = pageErrors(opened);
+  await opened.goto(`${fixture.url}?locale=${locale}&${query}`);
+  await opened.locator('main.k2-ui[data-ready="true"]').waitFor();
 };
 const reload = async () => {
   await page.waitForLoadState("load");
@@ -55,41 +70,48 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, 120_000);
 beforeEach(() => fixture.reset());
-afterEach(() => expect(errors).toEqual([]));
-afterAll(async () => {
+// Each test's page closes with it. A test that ran into its limit keeps running: its next step then fails on the closed
+// page, and goto() refuses it, so it closes, replaces, and navigates no later page (#6799). Its steps still read the
+// shared `page`: one that waited on something other than its own page while the next test opened one could act there.
+// That is rare, as every wait in this file is on the page and ends when it closes.
+afterEach(async () => {
+  endedTests++;
   await page?.close();
+  expect(errors).toEqual([]);
+});
+afterAll(async () => {
   await browser?.close();
   fixture?.close();
 });
 
-test("every section keeps the v2 rules at every width, the worst case included, with no loader in the first picture", async () => {
-  const paths = [
-    "sec=approvals",
-    review,
-    `${review}&tab=code`,
-    "sec=approvals&tab=decided",
-    "sec=code",
-    "sec=code&id=c_rechn",
-    "sec=code&id=c_portal",
-    "sec=policy",
-    "sec=groups",
-    "sec=groups&id=66666666-6666-4666-8666-666666666666",
-    "sec=effective&id=33333333-3333-4333-8333-333333333333",
-    "sec=history",
-    "sec=cleanup",
-    "sec=databases",
-    "sec=limits",
-    "sec=runners",
-    "sec=approvals&state=worst",
-    `${review}&state=worst`,
-    "sec=code&state=worst",
-    "sec=code&id=c_anfrag&state=worst",
-    "sec=groups&state=worst",
-    "sec=databases&state=worst",
-    "sec=runners&state=worst",
-    "sec=code&state=huge",
-  ];
-  for (const path of paths)
+// One case for each section, so a slow one names itself and runs into a limit of its own.
+for (const path of [
+  "sec=approvals",
+  review,
+  `${review}&tab=code`,
+  "sec=approvals&tab=decided",
+  "sec=code",
+  "sec=code&id=c_rechn",
+  "sec=code&id=c_portal",
+  "sec=policy",
+  "sec=groups",
+  "sec=groups&id=66666666-6666-4666-8666-666666666666",
+  "sec=effective&id=33333333-3333-4333-8333-333333333333",
+  "sec=history",
+  "sec=cleanup",
+  "sec=databases",
+  "sec=limits",
+  "sec=runners",
+  "sec=approvals&state=worst",
+  `${review}&state=worst`,
+  "sec=code&state=worst",
+  "sec=code&id=c_anfrag&state=worst",
+  "sec=groups&state=worst",
+  "sec=databases&state=worst",
+  "sec=runners&state=worst",
+  "sec=code&state=huge",
+])
+  test(`${path}: keeps the v2 rules at every width, with no loader in the first picture`, async () => {
     for (const width of [1440, 1024, 390]) {
       await goto(path, { width, height: 900 });
       // The code field, the line threads and the Code page's refusal notice are @k2b/ui v1 inside a Canvas (k2b-ui gaps).
@@ -101,7 +123,7 @@ test("every section keeps the v2 rules at every width, the worst case included, 
       if (/sec=(code|approvals|cleanup|databases|runners|limits|effective|history)/.test(path))
         expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
-}, 240_000);
+  });
 
 test("one automation list searches, sorts, filters reports and opens the right version", async () => {
   await goto("sec=code");
@@ -427,6 +449,30 @@ test("the policy preview and full history keep the same author and dates while t
   }
 }, 60_000);
 
+test("a finger gets 44 × 44 px on every value of the policy", async () => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await goto("sec=policy", viewport, "de", true);
+    const values = main().locator(".cpo-choice input").filter({ visible: true });
+    expect({ ...viewport, missed: await missedByFinger(values) }).toEqual({ ...viewport, missed: [] });
+  }
+});
+
+test("the values of the policy have the quiet look of a segmented control, with a mouse and with a finger", async () => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await goto("sec=policy", viewport, "de", viewport.width === 390);
+    await settled(page);
+    const choices = await main().locator(".cpo-choice").filter({ visible: true }).all();
+    expect(choices.length).toBeGreaterThan(0);
+    for (const choice of choices) expect({ ...viewport, off: await offLook(choice.locator("label")) }).toEqual({ ...viewport, off: [] });
+  }
+}, 30_000);
+
 test("a policy change names what changes and what pauses before saving, and saves at the read revision", async () => {
   await goto("sec=policy");
   await settled(page);
@@ -434,7 +480,7 @@ test("a policy change names what changes and what pauses before saving, and save
   await main().getByText("3 Automationen werden pausiert, bis du ihre Version freigibst:", { exact: false }).waitFor();
   await main().getByText("vorher Admin gibt frei", { exact: true }).waitFor();
   await button("Speichern und 3 pausieren").click();
-  await page.getByText("Gespeichert.").waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Gespeichert.").waitFor();
   const update = fixture.requests.find((request) => request.path === "policy/update");
   expect(update?.body).toMatchObject({ revision: 7, definition: { preset: "custom" } });
   expect(JSON.stringify(update?.body)).toContain('{"groupId":null,"row":"silent_shared","value":"automatic"}');
@@ -446,7 +492,7 @@ test("a concurrent policy change keeps my change and rechecks it on the newer re
   await main().getByText("Ein anderer Admin hat die Richtlinie inzwischen geändert.").waitFor();
   await button("Meine Änderung neu prüfen").click();
   await button("Speichern und 3 pausieren").click();
-  await page.getByText("Gespeichert.").waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Gespeichert.").waitFor();
   const saved = JSON.stringify(fixture.requests.find((request) => request.path === "policy/update")?.body);
   expect(saved).toContain('"revision":9');
   expect(saved).toContain('{"groupId":null,"row":"internet","value":"automatic"}');
@@ -458,7 +504,7 @@ test("a refused policy save keeps the change; a lost answer only offers Check st
   await button("Speichern und 3 pausieren").click();
   await main().getByText("Cloud hat die Änderung abgelehnt.").waitFor();
   await button("Erneut speichern").click();
-  await page.getByText("Gespeichert.").waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Gespeichert.").waitFor();
   await goto("sec=policy&state=lost");
   await allowSharedWithoutAsking();
   await button("Speichern und 3 pausieren").click();

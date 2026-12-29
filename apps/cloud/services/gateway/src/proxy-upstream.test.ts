@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { connect } from "node:net";
 import * as services from "@k2b/cloud/services";
+import { holdAddress } from "../../../../../scripts/fixtures/held-address";
 import { kernelConnections } from "./kernel-connections";
 import { createProxyStats, proxyRequest } from "./proxy";
-import { openSilentAddress } from "./silent-address.test-fixture";
+import { onOnePort, openSilentAddress } from "./silent-address.test-fixture";
 import { buildRouteTable } from "./trie";
 
 test.each([false, true])("resolves only the registered baseUrl despite request-controlled hosts (public: %s)", async (publicHost) => {
@@ -38,8 +39,11 @@ test.each([false, true])("resolves only the registered baseUrl despite request-c
 
 describe("gateway replica replacement", () => {
   test("distributes requests and switches after a replica stops, including a connect refusal racing DNS", async () => {
-    const first = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("first") });
-    const second = Bun.serve({ hostname: "127.0.0.2", port: first.port, fetch: () => new Response("second") });
+    const [first, second] = await onOnePort(
+      () => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("first") }),
+      (port) => Bun.serve({ hostname: "127.0.0.2", port, fetch: () => new Response("second") }),
+    );
+    let stopped: ReturnType<typeof holdAddress> | undefined;
     const firstAddress: Bun.DNSLookup = { address: "127.0.0.1", family: 4, ttl: 0 };
     const secondAddress: Bun.DNSLookup = { address: "127.0.0.2", family: 4, ttl: 0 };
     const resolve = spyOn(Bun.dns, "lookup").mockResolvedValue([firstAddress, secondAddress]);
@@ -61,7 +65,10 @@ describe("gateway replica replacement", () => {
       for (let i = 0; i < 6; i++) answers.push(await request());
       expect(answers.filter((value) => value === "first")).toHaveLength(3);
       expect(answers.filter((value) => value === "second")).toHaveLength(3);
+      const port = first.port!;
       await first.stop(true);
+      // Keep the number, so no other program can answer at the stopped address.
+      stopped = holdAddress("127.0.0.1", port, { reuse: true });
       // The first resolution raced removal: the old address now refuses TCP.
       // A fresh resolution on the one permitted retry contains only the survivor.
       resolve.mockResolvedValueOnce([firstAddress, secondAddress]).mockResolvedValue([secondAddress]);
@@ -73,6 +80,7 @@ describe("gateway replica replacement", () => {
       await gateway.stop(true);
       await first.stop(true);
       await second.stop(true);
+      stopped?.stop();
       resolve.mockRestore();
       telemetry.mockRestore();
     }
@@ -84,8 +92,10 @@ describe.skipIf(process.platform !== "linux")("a replica that accepts no connect
   const readyAddress: Bun.DNSLookup = { address: "127.0.0.1", family: 4, ttl: 0 };
 
   test("the test address neither connects nor fails", async () => {
-    const holder = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
-    const silent = await openSilentAddress("127.0.0.2", holder.port!);
+    const [holder, silent] = await onOnePort(
+      () => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() }),
+      (port) => openSilentAddress("127.0.0.2", port),
+    );
     const events: string[] = [];
     const sockets = Array.from({ length: 5 }, () =>
       connect(holder.port!, "127.0.0.2")
@@ -106,9 +116,28 @@ describe.skipIf(process.platform !== "linux")("a replica that accepts no connect
     }
   });
 
+  test("the number of a stopped server stays refused to others, and asking without that number fails", async () => {
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+    const port = server.port!;
+    // A served request leaves a closed connection on the number.
+    await (await fetch(server.url, { keepalive: false })).text();
+    await server.stop(true);
+    const held = holdAddress("127.0.0.1", port, { reuse: true });
+    try {
+      expect(held.port).toBe(port);
+      expect(() => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() })).toThrow();
+    } finally {
+      held.stop();
+    }
+    // A stopped Bun server says 0, which would hold some other number.
+    expect(() => holdAddress("127.0.0.1", server.port, { reuse: true })).toThrow("got 0");
+  });
+
   test.each(["GET", "HEAD"])("%s is answered by the ready replica", async (method) => {
-    const ready = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ready", { headers: { "X-Replica": "ready" } }) });
-    const silent = await openSilentAddress("127.0.0.2", ready.port!);
+    const [ready, silent] = await onOnePort(
+      () => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ready", { headers: { "X-Replica": "ready" } }) }),
+      (port) => openSilentAddress("127.0.0.2", port),
+    );
     const resolve = spyOn(Bun.dns, "lookup").mockResolvedValue([silentAddress, readyAddress]);
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
     const stats = createProxyStats();

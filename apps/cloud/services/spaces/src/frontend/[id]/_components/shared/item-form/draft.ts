@@ -1,7 +1,7 @@
 import { dates } from "@k2b/stdlib";
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
-import type { SpaceItemAssignee, UpdateItem } from "@/contracts";
+import type { SpaceItem, SpaceItemAssignee, UpdateItem } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import { instantFromLocalDateTime } from "./date";
 import { createEventTime, type EventTime, type FormDateContext, nextFullHour } from "./event-time";
@@ -45,8 +45,20 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
       ? { startsAt: given.startsAt, endsAt: given.endsAt, allDay: given.allDay ?? false }
       : nextFullHour(new Date(), dateConfig);
   const time = createEventTime(openedAt, dateConfig);
-  const openedRepeat = repeatDraft(given?.recurrence, dateConfig);
-  const [repeat, setRepeat] = createStore<RepeatDraft>({ ...openedRepeat });
+  const firstDay = time.firstDay();
+  /** The repetition the person's changes start from: the one the form opened with, or the one its status named since. */
+  const [knownRepeat, setKnownRepeat] = createSignal(given?.recurrence ?? null);
+  const [repeat, setRepeat] = createStore<RepeatDraft>(repeatDraft(knownRepeat(), dateConfig));
+  const repeatChanged = () => !sameRepeat(repeat, repeatDraft(knownRepeat(), dateConfig), dateConfig);
+  /**
+   * The person read that the event repeats like this by now. Their own repetition stays; without one the form takes the
+   * new one, so the next save never puts the old one back.
+   */
+  const readRepeat = (current: SpaceItem["recurrence"]) =>
+    batch(() => {
+      if (!repeatChanged()) setRepeat(repeatDraft(current, dateConfig));
+      setKnownRepeat(current);
+    });
 
   /** The first thing that keeps the item from being saved, in the order of the form. */
   const check = (): FieldErrors => {
@@ -86,7 +98,7 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
       location: fields.place.trim() || (item ? null : undefined),
       url: fields.link.trim() || (item ? null : undefined),
       ...when,
-      recurrence: savedRepeat(repeat, when.startsAt, dateConfig, item),
+      recurrence: savedRepeat(repeat, when.startsAt, dateConfig),
     };
   };
   const dueData = () => {
@@ -131,14 +143,18 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
     if (kind() === "event") {
       if (fields.place.trim() !== (item.location ?? "").trim()) changed.location = now.location;
       if (fields.link.trim() !== (item.url ?? "").trim()) changed.url = now.url;
-      // Start, end, whole days and repetition are one entry: sent one by one, they could combine with someone else's
-      // change into an event nobody wanted.
-      if (time.changed() || !sameRepeat(repeat, openedRepeat, dateConfig)) {
+      // Start, end and whole days are one entry, and a new repetition brings them along: sent one by one, they could
+      // combine with someone else's change into an event nobody wanted.
+      const known = knownRepeat();
+      if (time.changed() || repeatChanged()) {
         changed.startsAt = now.startsAt;
         changed.endsAt = now.endsAt;
         changed.allDay = now.allDay;
-        changed.recurrence = now.recurrence;
+        changed.expectedRecurrence = known && { rrule: known.rrule, dtstart: known.dtstart };
       }
+      // On another day a series gets the weekday and keeps the last day that the form shows, which the server cannot
+      // know. Any other new time moves the series as it repeats.
+      if (repeatChanged() || (known && time.firstDay() !== firstDay)) changed.recurrence = now.recurrence;
     } else {
       if (fields.due !== dueOf(item.deadline)) changed.deadline = now.deadline ?? null;
       if (fields.estimate !== item.estimatedDurationMinutes) changed.estimatedDurationMinutes = fields.estimate;
@@ -152,7 +168,25 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
     return changed;
   };
 
-  return { kind, setKind, fields, setFields, people, setPeople, time, repeat, setRepeat, dueOf, check, data, textChanged, changes };
+  return {
+    kind,
+    setKind,
+    fields,
+    setFields,
+    people,
+    setPeople,
+    time,
+    repeat,
+    setRepeat,
+    knownRepeat,
+    repeatChanged,
+    readRepeat,
+    dueOf,
+    check,
+    data,
+    textChanged,
+    changes,
+  };
 };
 
 export type ItemDraft = ReturnType<typeof createItemDraft>;

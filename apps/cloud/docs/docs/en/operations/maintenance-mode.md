@@ -5,7 +5,7 @@ section: Operations
 order: 1151
 description: Switch maintenance mode on and off with cld or the admin settings, get past it as an administrator, and know what browsers, API clients, sockets and probes see while it is on or while one app restarts.
 tags: [maintenance, gateway, cli, operations]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 
 # Put Cloud into maintenance mode
@@ -96,6 +96,9 @@ maintenance off.
 
 - The link only lets your browser past the maintenance page. It is not a
   sign-in: you sign in as usual, and every permission check stays the same.
+  In stage „Ruhe“ no mail goes out, so a sign-in link by mail does not arrive.
+  Sign in before you start it, or
+  [without mail](/en/docs/operations/account-categories#recover-administrator-access).
 - It works on the Cloud address only. App domains show the maintenance page
   to everyone.
 - It ends with this maintenance, and after 12 hours at the latest; the
@@ -141,7 +144,8 @@ from every incoming request, so no browser can set it itself.
 
 Maintenance mode alone only closes the Cloud to people. Background work keeps
 running: mail is fetched and sent, notifications go out, schedules and
-workflows run. For a database migration or a backup that needs a still Cloud,
+workflows run. For a database migration or a
+[backup](/en/docs/operations/back-up-and-restore), which need a still Cloud,
 add stage „Ruhe“:
 
 ```bash
@@ -313,21 +317,30 @@ apps alike. See
 [Browser clients and mutations](/en/docs/frontend/browser-clients-and-mutations#maintenance-and-app-restarts)
 for what this means for application code.
 
-## The waiting game
+## The mini game
 
-Below the status line a small robot waits on a pale road, with "Leertaste:
-losfahren" ("Space: start") or, on touch screens, "Tippen: losfahren" below
-it. A round never starts on its own: Space, a tap on the road, or a click on
-the maintenance symbol starts one. Arrow keys or swipes dodge, jump and slide.
-Escape or "Spiel beenden", shown only during a round, returns to the waiting
-robot; the focus stays on the game, so Space starts the next round. The game
-makes no sound and loads nothing: it is part of the page, under the same
-content security policy. The record stays in this browser only. With "reduce
-motion" the game runs slower and dims the screen instead of shaking it.
+At the foot of the page a small robot stands on a button with "Leertaste
+spielen" ("Space to play") or, on touch screens, "Tippen zum Spielen" ("Tap to
+play"). A round never starts on its own: Space, the button, the robot, or a
+click on the maintenance symbol starts one. The robot then drives through the
+mountains on three lanes. Arrow keys or swipes change the lane and duck; Space
+or a tap jumps. Escape or the button at the top right ends the round and brings
+the page back.
+
+The game pauses when the window or the tab loses the focus. Its sound is off
+until someone turns it on. With "reduce motion" nothing moves until someone
+starts it. The record, the known controls, and the sound setting stay in this
+browser.
+
+The page itself is one document that needs nothing else. Only a start loads the
+game, as one script from the gateway: `/_cloud/gateway/game-<checksum>.js`,
+under the same content security policy as the page. If that fails, the page says
+so and offers the game again. A reverse proxy in front of Cloud that passes the
+[status endpoint](#status-endpoint) must pass this address too.
 
 If maintenance ends during a round, the page shows "Wartung beendet" with
 "Weiter" and reloads only after the round or that click. When nobody plays, it
-reloads as before. An app page shows the game only once the restart takes
+reloads as before. An app page offers the game only once the restart takes
 longer than usual.
 
 ## When one app restarts

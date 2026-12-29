@@ -31,8 +31,12 @@ export const bandSize = (step: TimeCalendarStep, room: number, phone: boolean): 
   return { weeks, rowHeight, rest: room - weeks * rowHeight };
 };
 
-/** Cards instead of rows: when at most three weeks show. */
-export const showsCards = (rowHeight: number, room: number): boolean => rowHeight * 3.4 >= room;
+/**
+ * Cards instead of rows: when at most three weeks show. A month has rows also where it is so low that no more weeks fit,
+ * because the first picture of the server, which does not know the height, draws it that way.
+ */
+export const showsCards = (rowHeight: number, room: number): boolean =>
+  rowHeight * Math.min(3.4, bandSize("month", room, false).weeks - 0.6) >= room;
 
 /** Browsers round a row to 1/64 px; without the same rounding here, the place under the pointer drifts over many rows. */
 export const wholeRow = (height: number): number => Math.round(height * 64) / 64;

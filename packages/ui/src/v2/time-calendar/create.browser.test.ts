@@ -1,11 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import type axeCore from "axe-core";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../test/browser";
+import { browserName, launchHookMs } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import {
-  type At,
   atRest,
   atTime,
   boxes,
@@ -13,28 +10,15 @@ import {
   drag,
   finger,
   inDay,
-  inside,
   leftovers,
   marked,
   newWindow,
   nextFrames,
-  pageOfHours,
   pieces,
   pinchAt,
-  pull,
-  runClock,
-  soon,
 } from "../../../test/time-calendar-hand";
-import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
+import { axeFaults, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
-
-declare global {
-  interface Window {
-    axe?: typeof axeCore;
-  }
-}
-
-const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 
 /** Creating an entry, in every way there is, and that nothing typed gets lost. */
 
@@ -122,43 +106,14 @@ test("a double click opens it too, Escape throws it away, and a click beside it 
   });
 }, 30_000);
 
-test("days are drawn in both directions and over the edge of a week", async () => {
-  await pages.open(scene(), WIDE, async (page) => {
-    const [friday, tuesday] = [await inDay(page, "2027-03-19"), await inDay(page, "2027-03-23")];
-    await pull(page, friday, tuesday);
-    expect(await marked(page)).toEqual(["2027-03-19 – 2027-03-21", "2027-03-22 – 2027-03-23"]);
-    expect(await page.locator(".k2-tcal-note").innerText()).toBe("5 Tage");
-    await page.mouse.up();
-    await page.locator(".k2-tcal-window").waitFor();
-    // the browser's own click after letting go must not close it
-    await page.waitForTimeout(100);
-    expect((await newWindow(page))?.when).toBe("19.–23. März · 5 Tage");
-    await page.keyboard.type("Umzug");
-    await page.locator(".k2-tcal-window button[type='submit']").click();
-    await nextFrames(page);
-    expect(await changes(page)).toEqual(["create Umzug 2027-03-18T23:00 2027-03-23T23:00 all day"]);
-    await drag(page, await inDay(page, "2027-03-31"), await inDay(page, "2027-03-29"));
-    await page.locator(".k2-tcal-window").waitFor();
-    await page.keyboard.type("Rückwärts");
-    await page.keyboard.press("Enter");
-    // the clocks change in the night before
-    expect((await changes(page)).at(-1)).toBe("create Rückwärts 2027-03-28T22:00 2027-03-31T22:00 all day");
-    await pull(page, friday, tuesday);
-    await page.keyboard.press("Escape");
-    await page.mouse.up();
-    await page.waitForTimeout(80);
-    expect(await soon(() => leftovers(page), [])).toEqual([]);
-    expect([await newWindow(page), (await changes(page)).length]).toEqual([undefined, 2]);
-  });
-}, 30_000);
-
-test("the hours offer a time by drawing, with a double click, with the + and on their heads", async () => {
+test("the hours offer a time with a double click, with the + and on their heads", async () => {
   await pages.open(week(), WIDE, async (page) => {
-    await pull(page, await atTime(page, "2027-03-13", 14.55), await atTime(page, "2027-03-13", 17.05));
-    expect(await marked(page)).toEqual(["14:30–17:00"]);
-    await page.mouse.up();
-    await page.locator(".k2-tcal-window").waitFor();
-    expect((await newWindow(page))?.when).toBe("Sa, 13. März, 14:30–17:00");
+    const at = await atTime(page, "2027-03-08", 11.7);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(350);
+    expect([await newWindow(page), await changes(page)]).toEqual([undefined, []]);
+    await page.mouse.dblclick(at.x, at.y);
+    expect([(await newWindow(page))?.when, await marked(page)]).toEqual(["Mo, 8. März, 11:30–12:30", ["11:30–12:30"]]);
     // next to the block, not on it
     const [block] = await boxes(page, ".k2-tcal-entry[data-drawn]");
     const [form] = await boxes(page, ".k2-tcal-window");
@@ -166,14 +121,7 @@ test("the hours offer a time by drawing, with a double click, with the + and on 
     await page.keyboard.type("Probe");
     await page.keyboard.press("Enter");
     await nextFrames(page);
-    expect(await changes(page)).toEqual(["create Probe 2027-03-13T13:30 2027-03-13T16:00"]);
-    const at = await atTime(page, "2027-03-08", 11.7);
-    await page.mouse.click(at.x, at.y);
-    await page.waitForTimeout(350);
-    expect([await newWindow(page), (await changes(page)).length]).toEqual([undefined, 1]);
-    await page.mouse.dblclick(at.x, at.y);
-    expect((await newWindow(page))?.when).toBe("Mo, 8. März, 11:30–12:30");
-    await page.keyboard.press("Escape");
+    expect(await changes(page)).toEqual(["create Probe 2027-03-08T10:30 2027-03-08T11:30"]);
     const lower = await atTime(page, "2027-03-08", 13.2);
     await page.mouse.move(lower.x, lower.y);
     await plus(page).click();
@@ -188,39 +136,6 @@ test("the hours offer a time by drawing, with a double click, with the + and on 
     await nextFrames(page);
     expect((await changes(page)).at(-1)).toBe("create Ganzer Tag 2027-03-07T23:00 2027-03-08T23:00 all day");
     expect(await leftovers(page)).toEqual([]);
-  });
-}, 30_000);
-
-test("drawing over the edges of the hours stays in its week, and that week is what gets saved", async () => {
-  // The pages only turn when the clock runs, so what goes sideways here is the browser's own scrolling of a selection.
-  await pages.open(week({ manual: true }), WIDE, async (page) => {
-    const before = await pageOfHours(page);
-    const draw = async (from: At, to: At, when: string, title: string) => {
-      await page.mouse.move(from.x, from.y);
-      await page.mouse.down();
-      await page.mouse.move(to.x, to.y, { steps: 12 });
-      await runClock(page, 50);
-      await page.waitForTimeout(400);
-      await runClock(page, 50);
-      expect({ title, ...(await pageOfHours(page)) }).toEqual({ title, ...before });
-      await page.mouse.up();
-      await runClock(page, 50);
-      expect((await newWindow(page))?.when).toBe(when);
-      await page.keyboard.type(title);
-      await page.keyboard.press("Enter");
-      await nextFrames(page);
-      expect({ title, ...(await pageOfHours(page)) }).toEqual({ title, ...before });
-    };
-    const free = await atTime(page, "2027-03-10", 12.1);
-    const times = await atTime(page, "2027-03-10", 14.05);
-    await draw(free, { x: 40, y: times.y }, "Mi, 10. März, 12:00–14:00", "Über die Leiste");
-    const [head] = await boxes(page, '.k2-tcal-heads[data-front] [data-day="2027-03-08"]');
-    const y = head!.bottom - 8;
-    await draw({ x: head!.left + 60, y }, { x: WIDE.width + 60, y }, "8.–14. März · 7 Tage", "Über den Rand");
-    expect(await changes(page)).toEqual([
-      "create Über die Leiste 2027-03-10T11:00 2027-03-10T13:00",
-      "create Über den Rand 2027-03-07T23:00 2027-03-14T23:00 all day",
-    ]);
   });
 }, 30_000);
 
@@ -380,42 +295,6 @@ test("an application adds tasks and more details, and its page can open the wind
   });
 }, 30_000);
 
-test("the page creates on the day someone tapped, also when no click of the browser follows the tap", async () => {
-  await pages.open(scene(), { ...WIDE, touch: true }, async (page) => {
-    const at = await inDay(page, "2027-03-23");
-    await finger(page, "pointerdown", at);
-    await finger(page, "pointerup", at);
-    await page.locator('[data-day="2027-03-23"][aria-selected="true"]').waitFor();
-    await page.evaluate(() => window.calendarPage.controller!.create());
-    expect((await newWindow(page))?.when).toBe("Di, 23. März");
-  });
-}, 20_000);
-
-test("on a phone the list of the chosen day has a button for something new, and only where something can be created", async () => {
-  const phone = { width: 390, height: 844, touch: true };
-  await pages.open(scene(), phone, async (page) => {
-    await page.locator('[data-day="2027-03-23"]').tap();
-    const button = page.getByRole("button", { name: "Neuer Termin" });
-    await settled(page);
-    const { width, height } = await button.evaluate((one) => {
-      const [box, more] = [one.getBoundingClientRect(), Number.parseFloat(getComputedStyle(one, "::after").top)];
-      return { width: box.width, height: box.height - 2 * more };
-    });
-    expect(width).toBeGreaterThanOrEqual(44);
-    expect(height).toBeGreaterThanOrEqual(44);
-    await button.tap();
-    expect(await newWindow(page)).toEqual({ text: "", when: "Di, 23. März", ready: false, typing: true });
-    await page.keyboard.type("Chorprobe");
-    await page.keyboard.press("Enter");
-    await nextFrames(page);
-    expect(await changes(page)).toEqual(["create Chorprobe 2027-03-22T23:00 2027-03-23T23:00 all day"]);
-  });
-  await pages.open(scene({ edits: undefined }), phone, async (page) => {
-    await page.locator(".k2-tcal-chosen h3").waitFor();
-    expect(await page.getByRole("button", { name: "Neuer Termin" }).count()).toBe(0);
-  });
-}, 30_000);
-
 test("the keyboard creates on the chosen day and hour, and gets the focus back", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     await page.locator('[data-day="2027-03-17"]').focus();
@@ -445,49 +324,84 @@ test("the keyboard creates on the chosen day and hour, and gets the focus back",
   });
 }, 30_000);
 
-test("a finger creates by holding, and rolls when it moves on before", async () => {
+test("a finger that holds still marks a day or a time and creates there, and one that moves on before creates nothing", async () => {
+  for (const step of ["month", "week"] as const) {
+    await pages.open(scene({ step }), { ...WIDE, touch: true }, async (page) => {
+      const from = step === "month" ? await inDay(page, "2027-03-23") : await atTime(page, "2027-03-10", 12.3);
+      const nothing = async (what: string) =>
+        expect({ step, what, open: await newWindow(page), left: await leftovers(page), changes: await changes(page) }).toEqual({
+          step,
+          what,
+          open: undefined,
+          left: [],
+          changes: [],
+        });
+      await finger(page, "pointerdown", from);
+      await finger(page, "pointermove", { x: from.x + 12, y: from.y });
+      await page.waitForTimeout(450);
+      await finger(page, "pointerup", from);
+      await nextFrames(page);
+      await nothing("it rolled");
+      await finger(page, "pointerdown", from);
+      await page.waitForTimeout(450);
+      const times = step === "month" ? "2027-03-23" : "12:15";
+      expect([await marked(page), await newWindow(page)]).toEqual([[times], undefined]);
+      await finger(page, "pointercancel", from);
+      await nextFrames(page);
+      await nothing("the browser took it");
+      await finger(page, "pointerdown", from);
+      await page.waitForTimeout(450);
+      await finger(page, "pointermove", { x: from.x + 5, y: from.y + 5 });
+      await finger(page, "pointerup", { x: from.x + 5, y: from.y + 5 });
+      await page.locator(".k2-tcal-window").waitFor();
+      const when = step === "month" ? "Di, 23. März" : "Mi, 10. März, 12:15–12:30";
+      expect([await newWindow(page), await marked(page)]).toEqual([{ text: "", when, ready: false, typing: true }, [times]]);
+      await page.keyboard.type("Gehalten");
+      await page.keyboard.press("Enter");
+      await nextFrames(page);
+      const saved = step === "month" ? "2027-03-22T23:00 2027-03-23T23:00 all day" : "2027-03-10T11:15 2027-03-10T11:30";
+      expect([await changes(page), await leftovers(page)]).toEqual([[`create Gehalten ${saved}`], []]);
+    });
+  }
+}, 40_000);
+
+test.skipIf(browserName === "webkit")(
+  "a held finger leaves the focus in the window, also when the browser takes it for a tap",
+  async () => {
+    await pages.open(scene(), { ...WIDE, touch: true }, async (page) => {
+      const { x, y } = await inDay(page, "2027-03-23");
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await page.locator(".k2-tcal-mark").waitFor();
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.locator(".k2-tcal-window").waitFor();
+      await page.waitForTimeout(400);
+      expect(await newWindow(page)).toEqual({ text: "", when: "Di, 23. März", ready: false, typing: true });
+    });
+  },
+  20_000,
+);
+
+test("the page creates on the day someone tapped, also when no click of the browser follows the tap", async () => {
   await pages.open(scene(), { ...WIDE, touch: true }, async (page) => {
-    const [from, to] = [await inDay(page, "2027-03-23"), await inDay(page, "2027-03-24")];
-    await finger(page, "pointerdown", from);
-    await finger(page, "pointermove", { x: from.x + 12, y: from.y });
-    await page.waitForTimeout(450);
-    expect(await leftovers(page)).toEqual([]);
-    await finger(page, "pointerup", from);
-    await finger(page, "pointerdown", from);
-    await page.waitForTimeout(450);
-    expect(await marked(page)).toEqual(["2027-03-23"]);
-    await finger(page, "pointermove", to);
-    await nextFrames(page);
-    expect(await marked(page)).toEqual(["2027-03-23 – 2027-03-24"]);
-    await finger(page, "pointerup", to);
-    await page.locator(".k2-tcal-window").waitFor();
-    expect((await newWindow(page))?.when).toBe("23.–24. März · 2 Tage");
+    const at = await inDay(page, "2027-03-23");
+    await finger(page, "pointerdown", at);
+    await finger(page, "pointerup", at);
+    await page.locator('[data-day="2027-03-23"][aria-selected="true"]').waitFor();
+    await page.evaluate(() => window.calendarPage.controller!.create());
+    expect((await newWindow(page))?.when).toBe("Di, 23. März");
   });
 }, 20_000);
 
-test("the window for something new, the menu and a movement pass axe, light and dark", async () => {
+test("the window for something new and the menu pass axe, light and dark", async () => {
   await pages.open(week({ createKinds: ["event", "task"] }), WIDE, async (page) => {
-    await page.addScriptTag({ content: axeSource });
     const check = async (state: string) => {
       await nextFrames(page);
       await page.waitForFunction(() =>
         document.getAnimations().every((animation) => animation.timeline !== document.timeline || animation.playState !== "running"),
       );
-      const found = await page.evaluate(async () => {
-        const result = await window.axe!.run(document.body, {
-          elementRef: true,
-          rules: { "label-content-name-mismatch": { enabled: false } },
-          resultTypes: ["violations"],
-          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-        });
-        // The entry in the hand stands back on purpose, and a short event is as low as its time.
-        const meant = "[data-carried], .k2-tcal-hours .k2-tcal-entry";
-        return result.violations.flatMap(({ id, nodes }) =>
-          nodes
-            .filter(({ element }) => !element?.closest(meant))
-            .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
-        );
-      });
+      // A short event is as low as its time.
+      const found = await axeFaults(page, ".k2-tcal-hours .k2-tcal-entry, .k2-tcal-more");
       expect({ state, found }).toEqual({ state, found: [] });
     };
     for (const theme of ["light", "dark"]) {
@@ -504,10 +418,6 @@ test("the window for something new, the menu and a movement pass axe, light and 
       await page.getByRole("menu").waitFor();
       await check(`${theme}, menu`);
       await page.keyboard.press("Escape");
-      await pull(page, await inside(page, "costs"), await atTime(page, "2027-03-12", 14));
-      await check(`${theme}, moving`);
-      await page.keyboard.press("Escape");
-      await page.mouse.up();
     }
   });
 }, 60_000);

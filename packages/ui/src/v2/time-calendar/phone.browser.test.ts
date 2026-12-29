@@ -2,7 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
-import { axeFindings, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
+import { changes, drag, inside, leftovers } from "../../../test/time-calendar-hand";
+import { axeFaultsInBothThemes, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, monthOfDay } from "./days";
 import { wordsFor } from "./words";
@@ -117,6 +118,20 @@ test("days carry up to three dots of different colors, and the chosen day lists 
     // the application hears of it once the picture rests, on a slow machine also of the day before
     await page.waitForFunction(() => window.calendarPage.places.at(-1)?.[0].date === "2027-03-21");
     expect(await page.evaluate(() => window.calendarPage.places.at(-1))).toEqual([{ step: "month", date: "2027-03-21" }, "replace"]);
+  });
+}, 20_000);
+
+test("a day whose events are only counted has a dot too", async () => {
+  await pages.open(scene({ events: [], omitted: { "2027-03-17": 4 } }), PHONE, async (page) => {
+    const dots = page.locator(".k2-tcal-dots > i");
+    expect(await dots.evaluateAll((all) => all.map((dot) => dot.closest<HTMLElement>("[data-day]")!.dataset.day))).toEqual(["2027-03-17"]);
+    expect(await day(page, "2027-03-17").getAttribute("aria-label")).toBe("Mittwoch, 17. März 2027, 4 Termine");
+    // the color of an event without a color
+    await page.evaluate(() =>
+      window.calendarPage.setEvents([{ id: "plain", title: "Ohne Farbe", start: "2027-03-18T10:00", end: "2027-03-18T11:00" }]),
+    );
+    const colors = await dots.evaluateAll((all) => all.map((dot) => getComputedStyle(dot).backgroundColor));
+    expect([colors.length, new Set(colors).size]).toEqual([2, 1]);
   });
 }, 20_000);
 
@@ -320,6 +335,58 @@ test("the keyboard goes from day to day and into the list", async () => {
   });
 }, 20_000);
 
+test("after every jump the keyboard goes on from the chosen day in the picture, and rolling away never loses it", async () => {
+  await pages.open(scene({ date: "2027-04-20" }), PHONE, async (page) => {
+    const press = async (keys: string) => {
+      for (const key of keys.split(" ")) await page.keyboard.press(key);
+    };
+    const stands = async () => [await title(page), await page.evaluate(() => (document.activeElement as HTMLElement).dataset.day)];
+    await day(page, "2027-04-20").focus();
+    await press("h");
+    expect(await stands()).toEqual(["März 2027", "2027-03-10"]);
+    await press("ArrowRight");
+    expect(await stands()).toEqual(["März 2027", "2027-03-11"]);
+    await press("j");
+    expect(await stands()).toEqual(["April 2027", "2027-04-01"]);
+    await rested(page);
+    await press("ArrowRight");
+    expect(await stands()).toEqual(["April 2027", "2027-04-02"]);
+    // ten quick months, and back over all of them
+    await press("j j j j j j j j j j");
+    expect(await stands()).toEqual(["Februar 2028", "2028-02-01"]);
+    await press("h k k");
+    expect(await stands()).toEqual(["Januar 2027", "2027-01-01"]);
+    // the wheel takes the week with the focus out of the band, and the next key still counts
+    await rested(page);
+    const box = (await page.locator(".k2-tcal-band").boundingBox())!;
+    await page.mouse.move(box.x + 100, box.y + 100);
+    for (let at = 0; at < 24; at++) {
+      await page.mouse.wheel(0, 120);
+      await page.waitForTimeout(40);
+    }
+    await rested(page);
+    expect(await day(page, "2027-01-01").count()).toBe(0);
+    await press("h");
+    expect(await stands()).toEqual(["März 2027", "2027-03-10"]);
+  });
+  await pages.open(scene({ step: "week", date: "2027-04-20" }), PHONE, async (page) => {
+    const focused = () => page.evaluate(() => (document.activeElement as HTMLElement).dataset.day);
+    await day(page, "2027-04-20").focus();
+    const seen: unknown[] = [];
+    for (const key of ["h", "ArrowRight", "j", "ArrowLeft", "k"]) {
+      await page.keyboard.press(key);
+      seen.push([key, await focused(), await page.locator(".k2-tcal-chosen h3").innerText()]);
+    }
+    expect(seen).toEqual([
+      ["h", "2027-03-10", "Mittwoch, 10. März"],
+      ["ArrowRight", "2027-03-11", "Donnerstag, 11. März"],
+      ["j", "2027-03-18", "Donnerstag, 18. März"],
+      ["ArrowLeft", "2027-03-17", "Mittwoch, 17. März"],
+      ["k", "2027-03-10", "Mittwoch, 10. März"],
+    ]);
+  });
+}, 40_000);
+
 test("two fingers never zoom the page", async () => {
   await pages.open(scene(), { ...PHONE, touch: true }, async (page) => {
     // Browsers take what every element up to the page allows, and none here allows a pinch.
@@ -347,7 +414,253 @@ test("the phone passes axe, light and dark", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true }), PHONE, async (page) => {
     for (const key of ["2027-03-10", "2027-03-11"]) {
       await day(page, key).click();
-      expect(await axeFindings(page)).toEqual([]);
+      expect(await axeFaultsInBothThemes(page)).toEqual([]);
     }
   });
 }, 40_000);
+
+const DAY = "2027-03-10";
+/** The open small window, whether it has the focus, whether it is inside of the page, and how far it is from what it belongs to. */
+const standing = (page: Page, belongs: string) =>
+  page.evaluate((belongs) => {
+    const open = document.querySelector<HTMLElement>(".k2-tcal-window");
+    if (!open) return "closed";
+    const box = open.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    // The first that shows: the event or "+n more", else the day.
+    const anchor = belongs
+      .split(", ")
+      .flatMap((one) => [...document.querySelectorAll<HTMLElement>(`.k2-tcal-area ${one}`)])
+      .map((one) => one.getBoundingClientRect())
+      .find(({ width, right, left }) => width > 0 && right > 0 && left < clientWidth);
+    if (!anchor) return "nothing that it belongs to";
+    const way = Math.hypot(
+      Math.max(0, anchor.left - box.right, box.left - anchor.right),
+      Math.max(0, anchor.top - box.bottom, box.top - anchor.bottom),
+    );
+    return {
+      focus: open.contains(document.activeElement),
+      inside: box.left >= 0 && box.top >= 0 && box.right <= clientWidth && box.bottom <= clientHeight,
+      near: way <= 8 || way,
+    };
+  }, belongs);
+const inCalendar = (page: Page) => page.evaluate(() => !!document.activeElement?.closest(".k2-tcal-area"));
+const widen = async (page: Page, width: number) => {
+  await page.setViewportSize({ width, height: 820 });
+  await page.waitForFunction((width) => window.calendarPage.calendar!.size().width === width, width);
+  // the picture comes in, and what it draws a frame later is there
+  await page.waitForTimeout(300);
+  await settled(page);
+};
+const THINGS = {
+  card: { opens: '[data-entry="costs"]', belongs: `[data-entry="costs"], [data-day="${DAY}"]` },
+  "list of a day": { opens: `[data-more="${DAY}"]`, belongs: `[data-more="${DAY}"]:not([data-day] *), [data-day="${DAY}"]` },
+};
+for (const step of ["month", "2weeks", "week", "day", "list"] as const) {
+  test(`a card and the list of a day stay open at their place when the calendar gets narrow or wide: ${step}`, async () => {
+    const wrong: string[] = [];
+    for (const [thing, { opens, belongs }] of Object.entries(THINGS)) {
+      for (const widths of [
+        [1126, 500, 1126],
+        [540, 600, 540],
+      ]) {
+        await pages.open(scene({ step, opens: true, omitted: { [DAY]: 3 } }), { width: widths[0]!, height: 820 }, async (page) => {
+          await page.locator(`.k2-tcal-area ${opens}`).first().click();
+          // later than what a movement that is still under way would take along
+          await page.waitForTimeout(300);
+          for (const [at, width] of widths.entries()) {
+            if (at > 0) await widen(page, width);
+            const seen = JSON.stringify(await standing(page, belongs));
+            if (seen !== '{"focus":true,"inside":true,"near":true}') wrong.push(`${thing} ${widths.slice(0, at + 1).join("→")}: ${seen}`);
+          }
+          await page.keyboard.press("Escape");
+          if ((await page.locator(".k2-tcal-window").count()) || !(await inCalendar(page))) wrong.push(`${thing} ${widths}: Escape`);
+        });
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 60_000);
+}
+
+test("a list that someone scrolled down keeps its place and its card when the calendar gets narrow or wide", async () => {
+  await pages.open(scene({ step: "list", opens: true, events: manyEvents(600) }), { width: 1126, height: 820 }, async (page) => {
+    await page.locator(".k2-tcal-list").evaluate((list) => list.scrollTo(0, 900));
+    await page.waitForTimeout(400);
+    const id = await page.locator(".k2-tcal-list").evaluate((list) => {
+      const { top } = list.getBoundingClientRect();
+      const shows = [...list.querySelectorAll<HTMLElement>("[data-entry]")].filter((one) => one.getBoundingClientRect().top > top + 40);
+      shows[0]!.click();
+      return shows[0]!.dataset.entry!;
+    });
+    await page.waitForTimeout(300);
+    for (const width of [500, 1126, 540]) {
+      await widen(page, width);
+      expect([width, await standing(page, `[data-entry="${id}"]`)]).toEqual([width, { focus: true, inside: true, near: true }]);
+      expect(await page.locator(".k2-tcal-list").evaluate((list) => list.scrollTop)).toBeGreaterThan(300);
+    }
+  });
+}, 30_000);
+
+test("the list of a day whose button is gone stays inside of a page that gets narrow, and gives the focus back", async () => {
+  await pages.open(scene({ step: "list", opens: true, omitted: { [DAY]: 3 } }), { width: 1126, height: 820 }, async (page) => {
+    const button = page.locator(`.k2-tcal-list [data-more="${DAY}"]`);
+    await button.click();
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.calendarPage.setOmitted(undefined));
+    await button.waitFor({ state: "detached" });
+    await widen(page, 320);
+    const box = (await page.locator(".k2-tcal-window").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    await page.keyboard.press("Escape");
+    expect(await inCalendar(page)).toBe(true);
+  });
+}, 20_000);
+
+/** One notch of the wheel over the picture, and not over the window. */
+const turnWheel = async (page: Page) => {
+  await settled(page);
+  const at = await page.locator(".k2-tcal-area :is(.k2-tcal-band, .k2-tcal-hours-scroll, .k2-tcal-list)").evaluate((one) => {
+    const { left, right, top, bottom } = one.getBoundingClientRect();
+    for (let y = bottom - 12; y > top; y -= 12)
+      for (let x = right - 24; x > left; x -= 24) if (one.contains(document.elementFromPoint(x, y))) return { x, y };
+    throw new Error("the window covers everything");
+  });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.wheel(0, 120);
+};
+const closes = (page: Page) =>
+  page
+    .locator(".k2-tcal-window")
+    .waitFor({ state: "detached", timeout: 1500 })
+    .then(
+      () => true,
+      () => false,
+    );
+const resized = async (page: Page, size: { width: number; height: number }) => {
+  await page.setViewportSize(size);
+  await page.waitForFunction(({ width, height }) => {
+    const known = window.calendarPage.calendar!.size();
+    return known.width === width && known.height === height;
+  }, size);
+  await page.waitForTimeout(400);
+};
+for (const step of ["month", "week", "day", "list"] as const) {
+  for (const [thing, { opens }] of Object.entries(THINGS)) {
+    test(`the first notch of the wheel after another size closes the ${thing}: ${step}`, async () => {
+      const wrong: string[] = [];
+      const events = [...shopEvents(), ...manyEvents(400)];
+      for (const [width, height] of [
+        [1000, 820],
+        [500, 820],
+        [1126, 760],
+      ] as const) {
+        for (const when of ["before", "after"]) {
+          await pages.open(scene({ step, opens: true, events, omitted: { [DAY]: 3 } }), { width: 1126, height: 820 }, async (page) => {
+            const open = page.locator(`.k2-tcal-area ${opens}`).first();
+            if (when === "after") await resized(page, { width, height });
+            // in a full month or a small one the event stands behind "+n more" or is a dot
+            if (!(await open.count())) return;
+            await open.click();
+            await page.locator(".k2-tcal-window").waitFor();
+            await page.waitForTimeout(300);
+            if (when === "before") await resized(page, { width, height });
+            const name = `opened ${when} ${width}x${height}`;
+            if (!(await page.locator(".k2-tcal-window").count())) wrong.push(`${name}: closed too early`);
+            await turnWheel(page);
+            if (!(await closes(page))) wrong.push(`${name}: still open`);
+          });
+        }
+      }
+      expect(wrong).toEqual([]);
+    }, 60_000);
+  }
+}
+
+/** The list or the hours scrolled down to `to`, with the card of the first event that shows. */
+const cardFurtherDown = async (page: Page, to: number, scrolls = ".k2-tcal-list") => {
+  const list = page.locator(scrolls);
+  await list.evaluate((one, top) => one.scrollTo({ top }), to);
+  await page.waitForTimeout(400);
+  await list.evaluate((one) => {
+    const { top } = one.getBoundingClientRect();
+    [...one.querySelectorAll<HTMLElement>("[data-entry]")].find((entry) => entry.getBoundingClientRect().top > top + 40)!.click();
+  });
+  await page.locator(".k2-tcal-window").waitFor();
+  await page.waitForTimeout(300);
+};
+test("new events above the picture of a list leave its card open, and the next scroll closes it", async () => {
+  await pages.open(scene({ step: "list", opens: true, events: manyEvents(600) }), { width: 1126, height: 820 }, async (page) => {
+    await cardFurtherDown(page, 900);
+    const early = Array.from({ length: 5 }, (_, at) => ({ id: `new${at}`, title: "Neu", start: `${DAY}T06:00`, end: `${DAY}T07:00` }));
+    await page.evaluate((events) => window.calendarPage.setEvents(events), [...manyEvents(600), ...early]);
+    await page.waitForTimeout(400);
+    expect(await page.locator(".k2-tcal-window").count()).toBe(1);
+    // a single scroll in every browser, as from someone who pulls the scrollbar
+    await page.locator(".k2-tcal-list").evaluate((one) => one.scrollBy(0, 120));
+    expect(await closes(page)).toBe(true);
+  });
+}, 20_000);
+
+const LATE = { id: "late", title: "Spätschicht", start: `${DAY}T21:30`, end: `${DAY}T22:30` };
+// The browser rolls these back then, and WebKit says so before the calendar has heard of its new size.
+for (const [step, events, scrolls] of [
+  ["list", manyEvents(100), ".k2-tcal-list"],
+  ["week", [LATE], ".k2-tcal-hours-scroll"],
+  ["day", [LATE], ".k2-tcal-hours-scroll"],
+] as const) {
+  test(`at its end the picture gets higher, its card stays open, and the next scroll closes it: ${step}`, async () => {
+    await pages.open(scene({ step, opens: true, events: [...events] }), { width: 1126, height: 500 }, async (page) => {
+      await cardFurtherDown(page, 100_000, scrolls);
+      const top = () => page.locator(scrolls).evaluate((one) => one.scrollTop);
+      const before = await top();
+      await resized(page, { width: 1126, height: 640 });
+      await settled(page);
+      expect(await top()).toBeLessThan(before);
+      expect(await page.locator(".k2-tcal-window").count()).toBe(1);
+      await page.locator(scrolls).evaluate((one) => one.scrollBy(0, -120));
+      expect(await closes(page)).toBe(true);
+    });
+  }, 20_000);
+}
+
+test("an event from the list of a phone goes to the day where it is put down, also from the middle of several days", async () => {
+  const trip = { id: "trip", title: "Messe", start: "2027-03-09", end: "2027-03-12", allDay: true };
+  const one = { id: "one", title: "Termin", start: `${DAY}T09:00`, end: `${DAY}T10:00` };
+  for (const [id, days] of [
+    ["one", ["2027-03-17"]],
+    // The list is the one of its second day, so its second day goes there.
+    ["trip", ["2027-03-16", "2027-03-17", "2027-03-18"]],
+  ] as const) {
+    await pages.open(scene({ events: [trip, one], edits: "apply" }), PHONE, async (page) => {
+      const { x, y, width, height } = (await day(page, "2027-03-17").boundingBox())!;
+      await drag(page, await inside(page, id, 60), { x: x + width / 2, y: y + height / 2 });
+      const seen: string[] = [];
+      for (let date = 8; date <= 21; date++) {
+        const key = `2027-03-${String(date).padStart(2, "0")}`;
+        await day(page, key).click();
+        await settled(page);
+        if (await entry(page, id).count()) seen.push(key);
+      }
+      expect(seen).toEqual([...days]);
+    });
+  }
+}, 30_000);
+
+test("nothing in the list and in the year looks as if it could be picked up, and nothing can", async () => {
+  await pages.open(scene({ step: "list", edits: "wait" }), { width: 1126, height: 820 }, async (page) => {
+    const signs = () => page.locator(".k2-tcal-area :is([data-movable], [data-grip])").count();
+    expect(await signs()).toBe(0);
+    const from = await inside(page, "costs", 60);
+    await drag(page, from, { x: from.x, y: from.y + 120 });
+    expect([await changes(page), await leftovers(page)]).toEqual([[], []]);
+    await page.evaluate(() => window.calendarPage.setPlace({ step: "year", date: "2027-03-10" }));
+    await page.locator(".k2-tcal-year").waitFor();
+    expect(await signs()).toBe(0);
+    // the same events in a month can
+    await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-10" }));
+    // The month opens bare, and its events come in the frames after that.
+    await page.locator(".k2-tcal-weeks .k2-tcal-entry").first().waitFor();
+    expect(await signs()).toBeGreaterThan(0);
+  });
+}, 20_000);

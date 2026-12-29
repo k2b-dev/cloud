@@ -722,16 +722,17 @@ test("a setting stands with its value beside its name, and an unsaved change say
 test("the settings page keeps its change count and both actions in view across the split", async () => {
   await withPage("settings", async (page) => {
     const bar = page.getByRole("region", { name: "Unsaved changes" });
-    await bar.getByText("1 change", { exact: true }).waitFor();
+    await bar.filter({ hasText: "1 change open" }).waitFor();
     for (const width of [1440, 1024, 800, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
       const visible = await bar.evaluate((bar) => {
         const bounds = bar.getBoundingClientRect();
-        const count = bar.querySelector("b")!;
+        const count = bar.querySelector<HTMLElement>(".k2-bars-count")!;
+        const words = bar.querySelector<HTMLElement>(".k2-unsaved-text > span:not([data-room])")!;
         return {
           inside: bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight,
-          whole: count.offsetWidth <= count.parentElement!.clientWidth,
+          whole: count.scrollWidth <= count.clientWidth && words.scrollWidth <= words.parentElement!.clientWidth,
           actions: [...bar.querySelectorAll("button")]
             .filter((button) => {
               const box = button.getBoundingClientRect();
@@ -765,7 +766,7 @@ test("the settings page keeps the same draft when the account switches move betw
       await bar.waitFor({ state: "detached" });
       const guests = page.getByRole("switch", { name: "Guests" });
       await guests.locator("..").tap();
-      await bar.getByText("1 change", { exact: true }).waitFor();
+      await bar.filter({ hasText: "1 change open" }).waitFor();
       expect(await guests.isChecked()).toBe(false);
       await page.setViewportSize({ width: 1440, height: 900 });
       await settled(page);
@@ -774,6 +775,48 @@ test("the settings page keeps the same draft when the account switches move betw
       await guests.press("Space");
       await bar.waitFor({ state: "detached" });
       expect(await guests.isChecked()).toBe(true);
+    },
+    390,
+    true,
+  );
+});
+
+test("on the phone the sidebar's button that floats alone takes no press from what stands beside and under it", async () => {
+  await withPage(
+    "settings",
+    async (page) => {
+      const found = await page.evaluate(() => {
+        const toggle = document.querySelector<HTMLElement>(".k2-ws-toggle")!;
+        const taken: string[] = [];
+        const parts = [...document.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, label")];
+        for (const part of parts) {
+          // a switch's box stands for its hidden input
+          const shown = part.matches("input") ? part.parentElement! : part;
+          if (part === toggle || !shown.checkVisibility({ visibilityProperty: true })) continue;
+          shown.scrollIntoView({ block: "start" });
+          const box = shown.getBoundingClientRect();
+          const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+          const own = toggle.getBoundingClientRect();
+          // what lies under the button itself is covered, as before
+          if (x >= own.left && x <= own.right && y >= own.top && y <= own.bottom) continue;
+          if (toggle.contains(document.elementFromPoint(x, y))) taken.push(shown.outerHTML.slice(0, 120));
+        }
+        window.scrollTo(0, 0);
+        for (const scroller of document.querySelectorAll(".k2-scroll")) scroller.scrollTop = 0;
+        const own = toggle.getBoundingClientRect();
+        const [x, y] = [own.left + own.width / 2, own.top + own.height / 2];
+        const beyond = [
+          [own.left - 2, y],
+          [own.right + 2, y],
+          [x, own.top - 2],
+          [x, own.bottom + 2],
+        ].filter(([left, top]) => toggle.contains(document.elementFromPoint(left!, top!))).length;
+        return { alone: toggle.parentElement!.hasAttribute("data-toggle-only"), checked: parts.length, taken, beyond };
+      });
+      expect(found.alone).toBe(true);
+      expect(found.checked).toBeGreaterThan(3);
+      expect(found.taken).toEqual([]);
+      expect(found.beyond).toBe(0);
     },
     390,
     true,

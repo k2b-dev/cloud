@@ -5,7 +5,7 @@ section: Operations
 order: 1143
 description: Configure the default S3 bucket, further buckets and public image delivery.
 tags: [operations, storage, s3, configuration]
-updated: 2026-12-23
+updated: 2026-12-29
 ---
 
 # Object store operations
@@ -13,7 +13,8 @@ updated: 2026-12-23
 Applications can use the platform object store after an administrator saves a
 Garage connection in **Administration > Storage**. Storage is an
 optional runtime dependency: applications that do not use it need no S3
-configuration. Existing Grids, Notebooks, and Spaces storage does not move.
+configuration. Existing Notebooks and Spaces storage does not move. Grids moves the
+attachments of a base when it [opens an old base](/en/docs/operations/grids-base-files).
 
 ## Files storage for local accounts
 
@@ -65,7 +66,7 @@ without Filegate:
    downloaded one by one, but not in a ZIP or as a preview.
 2. **Back up both parts together.** File names, folders, versions, and trash are
    in the Files tables in PostgreSQL; the contents are in the bucket. See
-   [Back up and restore with the database](#back-up-and-restore-with-the-database).
+   [Keep deleted objects for a restore](#keep-deleted-objects-for-a-restore).
 3. **Keep Filegate connected** while it holds directories. With a Filegate
    connection, Files asks it before it creates storage in the bucket. If
    Filegate does not answer, or if it has an unassigned directory at that path,
@@ -96,6 +97,50 @@ hours after the last part. Maintenance then ends it and removes its parts. If th
 bucket does not confirm the end of an upload, maintenance tries again until it
 does. Deleted files leave the bucket after the number of days in
 **Keep deleted objects (days)**.
+
+### Decide how many versions stay
+
+When somebody replaces the content of a file in the bucket, Files keeps the
+earlier content as a version. An administrator decides how many versions stay:
+open the Files administration, select **Settings**, and change the four numbers
+under **Versions**.
+
+| Number | Keeps | Default | Allowed |
+| --- | --- | --- | --- |
+| **Last versions** | The newest versions, however close together they were saved | 10 | 1 to 100 |
+| **Days** | The newest version of each day | 30 | 0 to 365 |
+| **Weeks** | The newest version of each week | 0 | 0 to 260 |
+| **Months** | The newest version of each month | 12 | 0 to 120 |
+
+A version stays if one of the numbers keeps it. Files counts only days, weeks,
+and months that have a version, from the newest back. A day begins at midnight
+UTC, and a week begins on Monday. Pinned versions always stay and are not
+counted. The last version always stays, so versions cannot be turned off.
+
+The numbers apply to every file in the bucket. This includes archived storage
+and files in the trash. You cannot set other numbers for one storage or one
+person. For files on Filegate, the versioning policy of the Filegate root
+decides instead.
+
+Maintenance applies changed numbers to all files, also to files that nobody
+edits. It starts within a minute, works in small steps, and continues after a
+restart. If you save lower numbers, it removes the versions that no longer fit,
+and you cannot get them back in Files. If you save higher numbers again, only
+versions that still exist stay. Removed versions leave the bucket after the
+number of days in **Keep deleted objects (days)**.
+
+Files removes no version while it cannot read its settings, for example because
+`APP_SECRET` is wrong. Maintenance catches up when the settings are readable
+again.
+
+If somebody else saves other numbers while you change them, your save is
+refused, and the page shows what is saved together with your open changes. Check
+the numbers, and save. If your numbers are already saved by then, the page says
+that there is nothing left to save.
+
+With the CLI, change `versions` in the
+[Files configuration](/en/apps/filesv2/automation#configure-storage).
+Each change is in the audit log with the old and the new numbers.
 
 ## Configure Garage
 
@@ -212,9 +257,10 @@ minutes, and public answers stay in caches for up to 5 minutes. **Restore**
 connects the same target again; enter the keys again for **Own server or
 keys**. The default bucket cannot be removed.
 
-Back up every bucket separately. A database backup holds the bucket
-configuration, not objects. The gateway serves public files of every bucket
-itself, so it must reach every bucket's endpoint.
+Every bucket belongs to the [backup of Cloud](/en/docs/operations/back-up-and-restore):
+the database holds the bucket configuration, not the objects. The gateway
+serves public files of every bucket itself, so it must reach every bucket's
+endpoint.
 
 ### Database grants for further buckets
 
@@ -303,14 +349,15 @@ Remove those with Garage's supported administration tools, for example
 `garage bucket cleanup-incomplete-uploads --older-than 8d <bucket>` on a
 schedule. Keep the age above any resumable-upload window an app documents.
 
-Back up bucket data with the application's Postgres records. A database backup
-alone cannot restore documents.
+## Keep deleted objects for a restore
 
-## Back up and restore with the database
+[Back up and restore Cloud](/en/docs/operations/back-up-and-restore) has the
+order of a backup and a restore for all stores, buckets included. This section
+says only what is special about a bucket.
 
 Apps keep object keys in Postgres and the bytes in S3. The two have no shared
-transaction and no shared backup. Cloud defines one contract for apps that
-lets you restore them separately:
+transaction. Cloud defines one contract for apps, so that a restored database
+finds its objects also in a bucket that is newer:
 
 - Apps write an object before they commit the record that names it. A
   committed record never names an object that was not written.
@@ -319,37 +366,27 @@ lets you restore them separately:
   delete an unused object. Every object that a database backup of that age
   names is then still in the bucket.
 
-[Mail](/en/docs/operations/mail-object-storage) applies this delay to
-retired files. Check each application's retention policy before relying on
-the delay. Immediate deletion can leave a restored database with references
-to missing objects.
+Files, [Mail](/en/docs/operations/mail-object-storage), and the photos in
+Contacts apply this delay. Venue deletes a menu picture soon after the change
+that drops it, and Grids removes attachments that no base uses without this
+delay. A database restored without a matching bucket can then name objects that
+are gone.
 
-Set the delay at least to the age of the oldest database backup you might
-restore. Space for deleted objects comes back only after the delay. Apps fix
-an object's deletion date when they delete it, so a changed delay applies to
-later deletions only.
+Set the delay at least to the age of the oldest backup you might restore. Space
+for deleted objects comes back only after the delay. Apps fix an object's
+deletion date when they delete it, so a changed delay applies to later
+deletions only.
 
-**Back up:** back up Postgres as usual. Back up each bucket on its own
-schedule; a bucket backup must be taken after the database backup it belongs
-to, and no later than the delay after it.
+After a restore, two things can differ between the database and a newer bucket:
 
-**Restore:**
-
-1. Restore Postgres.
-2. If the bucket is intact, keep it. Otherwise restore a bucket backup taken
-   between the database backup and the end of the delay after it.
-3. Start Cloud. If an app offers an object probe, run it: it reports objects
-   that are missing and objects with another size. The report lists the first
-   findings up to the probe's limit and counts all of them.
-4. Objects written after the database backup have no record. They are
-   harmless, but no app removes them today; they keep using space.
-
-A probe that reports missing objects means the restore broke the contract,
-for example a database backup older than the delay or a bucket backup taken
-before the database backup. Restore a matching pair instead. An object with
-another size was overwritten or cut short in the bucket: restore that object
-from a bucket backup that matches the database backup, or restore a matching
-pair.
+- **Objects without a record.** They were written after the backup. They are
+  harmless, but no app removes them today; they keep using space.
+- **Records without their object.** If an app offers an object probe, run it: it
+  reports objects that are missing and objects with another size. The report
+  lists the first findings up to the probe's limit and counts all of them. A
+  missing object was deleted after the backup, and an object with another size
+  was overwritten or cut short. Restore these objects from the bucket copy of
+  the same backup.
 
 ## Public delivery and caching
 

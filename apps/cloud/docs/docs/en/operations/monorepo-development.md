@@ -497,6 +497,21 @@ this way; in development it is an optional application, so start it with
 unreleased the same way but starts with the default development stack. The
 pull request that releases the application removes the profile line.
 
+An application that no installation should get before a switch, not even a test
+installation, goes on the list `unreleasedWorkspaces` in `scripts/workspace.ts`
+instead. It runs in development only: the generator leaves its service and its
+key out of the production Compose file, no image is built for it, and the
+public API reference does not show it. Its ID is not reserved either, so an
+operator's own app that uses the name keeps running. The `app-set` check fails
+while such an application is missing in development, or appears in production,
+among the release images, or in the list of reserved IDs.
+
+Its service stays in both templates. The pull request that releases it takes it
+off the list, runs the generator again, and runs
+`bun scripts/check.ts app-set --fix`, which reserves the ID. From then on, another
+app with this package name no longer starts, so that pull request is a
+[breaking change](/en/docs/contributing/release-process#describe-the-change).
+
 A worker without HTTP routes should be a separate service. It should not
 register application routes.
 

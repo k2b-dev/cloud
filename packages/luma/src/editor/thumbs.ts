@@ -7,7 +7,8 @@ const side = 44;
 
 /**
  * The small pictures of the strip. Each one needs the full photo for a moment, so they are made one after another, only for
- * photos whose place a person has in sight, and only while no photo is being opened, which the person waits for.
+ * photos whose place a person has in sight, and only while the page does not work on a photo that the person waits for.
+ * A photo that arrives waits for the one small picture on its way, because two full photos may be too much for the memory.
  */
 export const createThumbs = (free: () => boolean) => {
   const made = new WeakMap<Blob, HTMLCanvasElement | "failed">();
@@ -45,11 +46,13 @@ export const createThumbs = (free: () => boolean) => {
       version();
       return made.get(source);
     },
-    /** Says whether a person has the place of this photo in sight. One that failed gets another try each time. */
+    /** Says that a person has a place of this photo in sight, or no longer. One that failed gets another try each time. */
     see: (source: Blob, inSight: boolean) =>
       setWanted((wanted) => {
-        const others = wanted.filter((other) => other !== source);
-        return inSight && !(made.get(source) instanceof HTMLCanvasElement) ? [...others, source] : others;
+        if (inSight) return made.get(source) instanceof HTMLCanvasElement ? wanted : [...wanted, source];
+        // The question before leaving shows the same photo as the strip, and only its own place goes.
+        const at = wanted.lastIndexOf(source);
+        return at < 0 ? wanted : wanted.toSpliced(at, 1);
       }),
   };
 };

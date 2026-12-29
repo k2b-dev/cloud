@@ -74,10 +74,21 @@ export type TimeCalendarPlace = {
   date: string;
   /** The first day in the picture. Leave it out to open where `date` belongs, such as a month at its first week. */
   from?: string;
+  /**
+   * Whether `date` lay outside of the picture, because the person had rolled on. The calendar tells it only where `step`,
+   * `date` and `from` do not say it, as on a low page. Give it back with them: it decides whether a smaller page moves on
+   * to the day.
+   */
+  away?: boolean;
   /** Day and week: height of an hour in px. Worth remembering per device; the calendar keeps it within its limits. */
   hourHeight?: number;
   /** Day and week: the time at the upper edge, in minutes since midnight. */
   minute?: number;
+  /**
+   * Only from the application, and never told: the calendar goes to this place when the number is higher than every one it
+   * got before. A counter does.
+   */
+  go?: number;
 };
 
 export type TimeCalendarPlaceChange = {
@@ -88,7 +99,10 @@ export type TimeCalendarPlaceChange = {
   history: "push" | "replace";
 };
 
-/** The state of loading for some days. Days that no entry names were not asked for yet. */
+/**
+ * The state of loading for some days. Days that no entry names were not asked for yet. Days that are asked for again after
+ * a failure need `loading`, which counts before `failed`: whoever only names them as failed says that they failed again.
+ */
 export type TimeCalendarLoad = TimeCalendarRange & { state: "loaded" | "loading" | "failed" };
 
 /**
@@ -99,6 +113,15 @@ export type TimeCalendarLoad = TimeCalendarRange & { state: "loaded" | "loading"
  * - rejected: it goes back, and the calendar says so with the message of the error.
  */
 export type TimeCalendarAnswer = Promise<unknown>;
+
+/**
+ * The answer to a new event or a copy, as `TimeCalendarAnswer`. Resolve with the event you made, or only its `id`: what the
+ * calendar shows stays until `events` holds this id. Without an id it looks for a new event with the same title and time.
+ *
+ * An event that `events` never holds, such as one behind a filter, does not stay for good: 30 seconds after the answer it
+ * goes, once other events have come.
+ */
+export type TimeCalendarNewAnswer = Promise<{ readonly id: string } | boolean | void>;
 
 /** What the small window for creating sends. */
 export type TimeCalendarDraft = TimeCalendarTimes & {
@@ -146,15 +169,13 @@ export type TimeCalendarController = {
 export type TimeCalendarProps = {
   /** The name of the calendar for a screen reader. Defaults to "Calendar". */
   label?: string;
-  /** The hex color of what the calendar belongs to, for the mark of today. Defaults to blue. */
-  accent?: string;
   /**
    * Entries of the loaded days, in any order. A new array with the same contents draws nothing again.
    *
-   * Every change needs a new object for its event, also when only one of its lists changed. An event that is changed in
-   * place, as a store of Solid does, keeps its old title and time in the picture: looking for such a change would cost
-   * more than a frame with some thousand events. From a store, pass copies:
-   * `events={store.events.map((event) => ({ ...event }))}`.
+   * Every change needs a new object for its event, and a new list or `Date` where one of those changed. An event that is
+   * changed in place, as a store of Solid does, keeps its old title and time in the picture: looking for such a change
+   * would cost more than a frame with some thousand events. From a store, pass copies, also of the lists and objects in an
+   * event that you use: `events={store.events.map((event) => ({ ...event, lines: [...(event.lines ?? [])] }))}`.
    */
   events: readonly TimeCalendarEvent[];
 
@@ -162,7 +183,7 @@ export type TimeCalendarProps = {
   timeZone: string;
   /** Sunday (0) or Monday (1). Defaults to Monday. */
   weekStart?: 0 | 1;
-  /** The server's clock when it rendered, so that server and browser draw the same today. The calendar goes on from it, and from a newer one. */
+  /** The server's clock when it rendered, so that server and browser draw the same today. The calendar goes on from it, and from a newer one, with the time that passes. */
   now: Date | string;
 
   /**
@@ -173,8 +194,9 @@ export type TimeCalendarProps = {
   /** `false` for entries that only have days: no step "day", and the week shows days instead of hours. */
   times?: boolean;
   /**
-   * Where the calendar opens. It moves by itself from there. A later value that differs from the last one given or
-   * reported moves it, such as after Back.
+   * Where the calendar opens. From there it moves by itself and tells `onPlaceChange` where it stands. Afterwards only a
+   * place with a higher `go` moves it, also to the very same place. So Back, a link and a button of the application need a
+   * new `go`. Any other place changes nothing, neither the days nor the height of an hour nor the time.
    */
   place: TimeCalendarPlace;
   onPlaceChange?: (place: TimeCalendarPlace, change: TimeCalendarPlaceChange) => void;
@@ -188,7 +210,8 @@ export type TimeCalendarProps = {
   load?: readonly TimeCalendarLoad[];
   /**
    * Asks for days that are not loaded, once the picture rests, and again when the person presses "Retry". The signal
-   * aborts when the person has moved on. The answer arrives through `events` and `load`.
+   * aborts when the person has moved on. The answer arrives through `events` and `load`. Each call names days that are not
+   * on their way yet. Where some between them are, it calls once for the days before and once for those after.
    */
   onNeed?: (range: TimeCalendarRange, signal: AbortSignal) => void;
   /**
@@ -198,7 +221,11 @@ export type TimeCalendarProps = {
   lastDay?: string;
   /** Entries per day that the first picture left out of `events`; "+n more" counts them. */
   omitted?: Readonly<Record<string, number>>;
-  /** All entries of one day, for the list behind "+n more" while `omitted` names that day. */
+  /**
+   * All entries of one day, for the list behind "+n more" while `omitted` names that day. An open list asks again when that
+   * number changes, when an event of that day changes in `events`, and when any event comes or goes there. It shows the
+   * answer to its last request and gives up the ones before.
+   */
   loadDay?: (date: string, signal: AbortSignal) => Promise<readonly TimeCalendarEvent[]>;
 
   /** The id of the open entry, which is marked and kept in the picture. */
@@ -209,14 +236,14 @@ export type TimeCalendarProps = {
   card?: boolean;
 
   /** Without it there is no way to create anything here. */
-  onCreate?: (draft: TimeCalendarDraft) => TimeCalendarAnswer;
+  onCreate?: (draft: TimeCalendarDraft) => TimeCalendarNewAnswer;
   /** What the window for creating can make. Defaults to events only. */
   createKinds?: readonly ("event" | "task")[];
   /** "More details" in the window for creating: the page goes on with what was typed. */
   onCreateMore?: (draft: TimeCalendarDraft) => void;
   onMove?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarAnswer;
   /** Alt held while letting go: the entry stays, and a copy goes to `next`. */
-  onCopy?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarAnswer;
+  onCopy?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarNewAnswer;
   onResize?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarAnswer;
   onCheck?: (event: TimeCalendarEvent, done: boolean) => TimeCalendarAnswer;
 

@@ -126,6 +126,12 @@ const event = {
   endsAt: "2026-10-14T09:00:00Z",
 };
 const blocker = item("Block1", "Approve scope");
+const series = {
+  ...event,
+  id: "Serie1",
+  title: "Standup",
+  recurrence: { rrule: "FREQ=WEEKLY", dtstart: "2026-10-14T08:00:00Z", exdate: [] },
+};
 const attachment = {
   id: "File01",
   filename: "broken-dialog.webp",
@@ -197,6 +203,9 @@ beforeAll(async () => {
       if (path === "/api/spaces/items/Item01") return json(task);
       if (path === "/api/spaces/items/Event1") return json(event);
       if (path === "/api/spaces/items/Block1") return json(blocker);
+      if (path === "/api/spaces/items/Serie1") return json(series);
+      if (path === "/api/spaces/Space1/items/Serie1/recurrence/remove") return json({ removed: true, seriesDeleted: false });
+      if (path === "/api/spaces/Space1/items/Serie1") return json({ message: "Item deleted" });
       if (path.startsWith("/api/spaces/items/")) return Response.json({ message: "Item not found" }, { status: 404 });
       if (path === "/api/spaces/Space1") return json(spaceDetail);
       if (path === "/api/spaces/Space1/assignable-users")
@@ -570,10 +579,37 @@ describe("changes", () => {
 
     const refused = await failing(["rm", "Item01"]);
     expect(refused.stderr).toContain("--yes");
-    expect(refused.requests).toEqual([]);
+    expect(writes(refused.requests)).toEqual([]);
     const removed = await run(["rm", "Item01", "--yes"]);
     expect(removed.json).toEqual({ deleted: { id: "Item01", spaceId: "Space1", title: "Ship release" } });
     expect(writes(removed.requests)).toEqual([{ method: "DELETE", path: "/api/spaces/Space1/items/Item01", body: undefined }]);
+  });
+
+  test("new times carry the repetition they move, as read now or as passed, and other changes carry none", async () => {
+    const times = ["--starts-at", "2026-10-15T08:00:00Z", "--ends-at", "2026-10-15T09:00:00Z"];
+    const expected = async (...args: string[]) =>
+      (writes((await run(["set", "Serie1", ...args])).requests)[0]?.body as { expectedRecurrence?: unknown }).expectedRecurrence;
+    expect(await expected(...times)).toEqual({ rrule: "FREQ=WEEKLY", dtstart: "2026-10-14T08:00:00Z", exdate: [] });
+    expect(await expected(...times, "--expected-recurrence", "FREQ=WEEKLY;COUNT=5")).toEqual({ rrule: "FREQ=WEEKLY;COUNT=5" });
+    expect(await expected(...times, "--expected-recurrence", "none")).toBeNull();
+    expect(await expected("--priority", "high")).toBeUndefined();
+  });
+
+  test("rm names what a series loses and can delete single events of it", async () => {
+    const refused = await failing(["rm", "Serie1"]);
+    expect(refused.stderr).toContain("the series with all its events");
+    expect(writes(refused.requests)).toEqual([]);
+    const occurrence = ["--occurrence", "2026-10-21T08:00:00Z"];
+    expect((await failing(["rm", "Serie1", "--following", "--yes"])).requests).toEqual([]);
+    expect((await failing(["rm", "Serie1", ...occurrence])).stderr).toContain("one event of the series");
+    const removed = await run(["rm", "Serie1", ...occurrence, "--following", "--yes"]);
+    expect(writes(removed.requests)).toEqual([
+      {
+        method: "POST",
+        path: "/api/spaces/Space1/items/Serie1/recurrence/remove",
+        body: { recurrenceId: "2026-10-21T08:00:00.000Z", scope: "following" },
+      },
+    ]);
   });
 
   test("quick actions complete, reopen, assign and set deadlines", async () => {
@@ -652,7 +688,11 @@ describe("changes", () => {
     expect(writes(timed.requests)[0]?.body).not.toHaveProperty("allDay");
     // ISO bounds keep the stored all-day setting, so passing back an all-day event's instants cannot make it timed.
     const moved = await run(["set", "Item01", "--starts-at", "2026-10-23T22:00:00Z", "--ends-at", "2026-10-25T23:00:00Z"]);
-    expect(writes(moved.requests)[0]?.body).toEqual({ startsAt: "2026-10-23T22:00:00.000Z", endsAt: "2026-10-25T23:00:00.000Z" });
+    expect(writes(moved.requests)[0]?.body).toEqual({
+      startsAt: "2026-10-23T22:00:00.000Z",
+      endsAt: "2026-10-25T23:00:00.000Z",
+      expectedRecurrence: null,
+    });
     const exact = await run(["set", "Item01", "--deadline", "2026-10-20T10:00:00+02:00"]);
     expect(writes(exact.requests)[0]?.body).toEqual({ deadline: "2026-10-20T08:00:00.000Z" });
 
@@ -1039,14 +1079,15 @@ test("add shares field flags with set and documents create-only and update-only 
     [...(await cld(["spaces", command, "--help"])).stdout.matchAll(/^ {2}(--[a-z-]+)/gm)].map((match) => match[1]);
   const reference = await readFile(new URL("./cli-references/index.md", import.meta.url), "utf8");
   expect(reference).toContain(
-    "`add` takes the field flags of `set` except `--title`, `--expected-title`, the assignee delta flags and `--clear-*`",
+    "`add` takes the field flags of `set` except `--title`, `--expected-title`, `--expected-recurrence`, the assignee delta flags and `--clear-*`",
   );
   const add = await flags("add");
   expect(add).toContain("--from");
   expect(add.filter((flag) => !["--column", "--template", "--kind", "--date", "--no-date", "--request-key"].includes(flag ?? ""))).toEqual(
     (await flags("set")).filter(
       (flag) =>
-        !["--title", "--expected-title", "--add-assignee", "--remove-assignee"].includes(flag ?? "") && !flag?.startsWith("--clear-"),
+        !["--title", "--expected-title", "--expected-recurrence", "--add-assignee", "--remove-assignee"].includes(flag ?? "") &&
+        !flag?.startsWith("--clear-"),
     ),
   );
 });

@@ -12,7 +12,7 @@ Long `Field` and `Setting` labels wrap to at most two lines, including a name wi
 
 Put `Field` and `Field.Row` directly in a `Section` when a detail form has a topic heading. Use `Band` for fields without a section title; the fields keep their labels, hints and errors in either container. A short form directly in a pane's column, such as an entry beside its list, needs no container: each field and field row keeps 12 px from what stands above it, as in a section or a dialog, so a hint never sits on the next field's label.
 
-Use `<Input variant="subtle" value="25,90" align="end" end="€" inputMode="decimal" />` for a suggested price people usually keep. The value or placeholder reads as plain text, without a line or a frame. Under the pointer it gets a light surface and a pencil; on touch the pencil always shows. Focus brings the ordinary frame without moving the text. For a longer note, add `multiline`. Empty fields without a placeholder, errors and disabled fields keep their ordinary appearance. Use the default `Input` when entering a value is the main task.
+Use `<Input variant="subtle" value="25,90" align="end" end="€" inputMode="decimal" />` for a suggested price people usually keep. The value or placeholder reads as plain text, without a line or a frame. Under the pointer it gets a light surface and a pencil; on touch the pencil always shows. Focus brings the ordinary frame without moving the text. For a longer note, add `multiline`. The field grows with its words; in a dialog, `still` with `rows` keeps its height, so nothing below it moves while a person writes. Empty fields without a placeholder, errors and disabled fields keep their ordinary appearance. Use the default `Input` when entering a value is the main task.
 
 Use `<Select variant="subtle" options={states} value={state()} />` for a choice in the same record. Its value reads as plain text beside its arrow until the list opens or the field receives focus. A single-line subtle `Input` placed directly in a table cell fits a dense row; there the cell's tint takes the place of the pencil.
 
@@ -78,7 +78,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - **Required and optional:** `required` keeps the form from being sent empty; it adds no visible mark automatically. A field that may stay empty says "optional", or its unit, in `optional`.
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the action that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.
-- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (across the pane on the phone, above the safe area), and shows only while something changed, in the one look of the floating bars (the page's primary blue with white words, in light and dark): a dot, "**1 change** not saved", a quiet "Discard" and "Save". While it shows, the pane keeps a room of its own at its bottom and the column ends above that room, so it covers no field, scrolled or not, also where a `Canvas` draws the form; nothing moves when it comes. A save that throws keeps it with the reason and "Try again": the reason takes the room of the count (cut there; a press or a tap on it shows it whole in a panel, on the phone a sheet), so "Discard" never comes under the pointer that pressed "Save", and a retry moves neither button. A save that takes a step first names it with `saveLabel` ("Preview" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
+- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (above the safe area on the phone), and shows only while something changed, in the one look of the floating bars: a small white pill with a fine edge, a soft shadow and round ends. The number of changes stands in a blue circle, the only blue area, followed by "changes open", a quiet "Discard" and "Save" in blue words. While it shows, the pane keeps a room of its own at its bottom and the column ends above that room, so it covers no field, scrolled or not, also where a `Canvas` draws the form; nothing moves when it comes. A save that throws keeps it with the reason and "Try again": a red sign takes the place of the number and the reason stands whole on a line above the buttons. The bar keeps its width, so "Discard" never comes under the pointer that pressed "Save", and a retry moves neither button. A save that takes a step first names it with `saveLabel` ("Preview" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
 - **One primary:** a form that makes something new has "Save" as its one primary in its pane's `foot`, the main action last. On a wide screen the foot is a bar at the end of the content, its buttons at the end of the form's column. Marked `footFixed`, it stands fixed on the phone at the bottom of the window across the whole width, its buttons 48 px high, whatever scrolls; the page keeps 24 px and the bar free under its end and a focused field scrolls above the bar, so the bar covers no field, and toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar. A form whose foot saves needs no `UnsavedBar`; where a pane has both, the `UnsavedBar` stands 8 px above the foot on the phone. While the marked foot shows, `Workspace primary` does not float, so the page has one main action. The author marks at most one foot a page shows; a marked foot beside an open detail, under `hidden` or in a `wideOnly` pane does not count, so a list and its detail may both mark theirs. In development a second one that shows is a console warning. The author decides which form takes a foot; nothing counts fields. A page whose main action stands at the top right of its head on a wide screen gives the head's buttons `wideOnly` and the foot `footPhoneOnly` and `footFixed`: the foot is not drawn from 1024 px on, so each width shows the action once (recipe `form-head-action`). Settings with the `UnsavedBar` have no foot.
 
 ## Choice or select?
@@ -131,7 +131,23 @@ Put every control of a form in a field. It connects the label, the hint and the 
 
 **Form data.** Set `name` on the field and the control sends its value under it. A [Choice](/en/ui/v2/forms-and-input/choice) needs a `name` of its own.
 
-**Side by side.** `Field.Row` keeps the controls on one line, also when only one label wraps. Below 1024 px the fields stand below each other. Use `end` for a button that belongs to the row, such as removing it.
+**Side by side.** `Field.Row` keeps the controls on one line, also when only one label wraps. Below 1024 px the fields stand below each other. Use `end` for a button that belongs to the row, such as removing it. Two fields with short values, such as a name and an interval, stay side by side on the phone with `pair`.
+
+**Fields that depend on a choice.** `Field.Swap` puts them in one place, so the dialog keeps its height and its buttons stay where they are when the choice changes. Give it every version and name the one that shows. The others keep what was typed in them, but they are out of reach and not part of the form: a required field in them does not stop the form, and their values are not sent. Give a field that can show an error a `hint`, because the error takes its room. Name a version whose length you do not know before, such as a list of matches, in `scroll`: it then scrolls in the room of the others. Do not put `Field.Swap` in a `Field.Row` with `end`: put it below that row, or give the button a row of its own.
+
+```tsx
+<Field.Swap
+  shown={kind()}
+  versions={{
+    send: <Text>You get a key and an example.</Text>,
+    fetch: (
+      <Field label="Address" hint="In Prometheus format" error={error()}>
+        <Input type="url" value={address()} onInput={setAddress} />
+      </Field>
+    ),
+  }}
+/>
+```
 
 **Labels on the left.** Wrap the fields of a short form in `Field.Beside`. When the form is narrower than 428 px, the labels move above their controls. A [Dialog](/en/ui/v2/dialogs-and-overlays/dialog) becomes wider for it by itself.
 
@@ -146,7 +162,7 @@ Put every control of a form in a field. It connects the label, the hint and the 
 </Field.Beside>
 ```
 
-<Props of="Field Field.Row Field.Beside" />
+<Props of="Field Field.Row Field.Beside Field.Swap" />
 
 ### Setting
 
@@ -192,7 +208,7 @@ What people change while a save is running stays in the draft as a new change.
 
 **Discarding and leaving.** Escape discards too, and asks first when there is more than one change. Leaving the page, reloading and closing the tab ask as well, so you need no `beforeunload` handler.
 
-**Other changes.** For something that is no form, such as a list of permissions, pass `changes` with `count`, `discard` and `save` instead of `draft` and `onSave`.
+**Other changes.** For something that is no form, such as a list of permissions, pass `changes` with `count`, `discard` and `save` instead of `draft` and `onSave`. A page that saves such changes by itself reports a failed save through `changes.failure`, not with a toast beside the bar: the bar shows the reason as it shows its own.
 
 **Typed dates and times.** The draft does not know text that a date or time field refused, or a day without its time. Count that with `pending` of `createTypedFields`, as in a [DateInput](/en/ui/v2/forms-and-input/date-input).
 
@@ -738,9 +754,26 @@ Use a choice when people should see and compare all options, usually two to four
 - **Several.** `value` and `onChange` use arrays, in the order of the options. A form gets one entry for each value. With `required` on the `Field`, at least one has to be chosen.
 - **Short words.** In a row of chips, `short` is what people see (“Mon”) and `label` what assistive technology reads (“Monday”).
 - **A full line.** `wide` keeps the chips on one line and makes them all as wide as each other. Use it for the seven days of a week, not for words of different length.
-- **Cards.** `cards` shows two tiles beside each other and one per row below 1024 px. Each can have a `mark` and a line in `meta`. For a picture in a tile or a layout of your own, use one [TileButton](/en/ui/v2/actions-and-menus/tile-button) with `type="radio"` per option.
+- **Cards.** `cards` shows two tiles beside each other, three where they have the room, such as in a `wide` dialog, and one per row below 1024 px. Each can have a `mark` and a line in `meta`. If that line can change while the choice stands there, pass the other line as `reserve`, and the card keeps the height of the longer one. For a layout of your own, use one [TileButton](/en/ui/v2/actions-and-menus/tile-button) with `type="radio"` per option.
+- **Cards with a picture.** Give every option a `picture` when people have to understand the difference before they choose, such as who sees something or which way data goes. Draw it from the shapes of [Picture](/en/ui/v2/forms-and-input/picture). Screen readers do not hear it, so the words say the same. In a dialog with `wide`, two or three cards stand beside each other and four in two rows. On a phone they stand below each other.
 
 <Props of="Choice" />
+
+### Picture
+
+Use these shapes to draw the picture above an option of a [Choice](/en/ui/v2/forms-and-input/choice) with `cards`, or above the words of a [TileButton](/en/ui/v2/actions-and-menus/tile-button). Write them one after the other; they bring their size, their place and their colors, also in dark mode. They need no CSS.
+
+All pictures of one question show the same scene, and only the difference changes. Use at most three things and one color for what changes. Leave out words and decoration, and show only what the feature does today.
+
+#### Shapes
+
+- **Who takes part.** `Picture.Sign` is a system, an app or a feature. Without a `color` it is a system outside; `color="var(--k2-app)"` is this app. A `corner` holds a small shape. `Picture.Faces` shows `people`, or two unknown people without them. `Picture.House` holds what stays with you.
+- **What happens between them.** `Picture.Arrow` starts at the side that takes the first step (`from`) and can carry a shape. `Picture.Gap` is empty room, or a dotted line when one reaches the other.
+- **What it is about.** `Picture.Value` is a measured value, `Picture.Sheet` a document, `Picture.Lines` some writing. `Picture.Bubble` is a conversation with its contents. `Picture.Seal` is a small round symbol for a corner, such as a clock or a shield.
+- **Several of a kind.** `Picture.Row` keeps signs, days or files close together. `Picture.Day` is one day of a series: `this` is the one a person took hold of, `included` changes with it. `Picture.File` stays as it is, is `new` or is `replaced`.
+- **Where it appears.** `Picture.Page` shows a window or a banner on a page, `Picture.Phone` a page on a phone, `Picture.Monitor` a display on a wall. `Picture.View` is a list, a board, a calendar or a table.
+
+<Props of="Picture.Sign Picture.Arrow Picture.Gap Picture.Faces Picture.Seal Picture.Page Picture.Day Picture.File Picture.View" />
 
 ### SegmentedControl
 
@@ -755,6 +788,8 @@ In a toolbar without a `Field`, name it with `label` and set `compact`.
 
 - **Keyboard.** It is one stop for the Tab key. The arrow keys move and choose at once, so `onChange` must not start anything slow or final.
 - **Icons.** With `iconOnly`, the `label` of an option remains its name and its tooltip.
+- **Long words.** An option too long for its place ends with "…", and its tooltip shows it in full. Prefer short words: a phone shows no tooltip. If a value is still cut at 390 px, in any language, use [Select](/en/ui/v2/forms-and-input/select).
+- **Height.** It is as high as the button and the field beside it: 36 px, with `compact` 32 px, and 44 px on the phone. In a bar it keeps the height of the bar. Every option takes a finger on at least 44 × 44 px.
 - **In the address.** When the choice decides what the page shows, give every option an `href`. The options then are links, and reload and back keep the choice. Set `value` from the address. This works only if all options have one.
 
 <Props of="SegmentedControl" />

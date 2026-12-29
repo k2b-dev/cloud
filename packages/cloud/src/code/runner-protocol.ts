@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CodeInternetOriginSchema } from "../contracts/code-internet";
 import { ChatRunReplySchema } from "./chat-run";
 import { CodeCheckResultSchema } from "./checker-contract";
+import { CodeFilePiecesSchema } from "./file-pieces";
 import { CodeOutputBatchSchema } from "./output";
 import { CodeRouteResponseSchema } from "./request-contract";
 import { CODE_REQUEST_LIMITS } from "./request-limits";
@@ -19,6 +20,7 @@ export const RUNNER_PATHS = {
   call: "/_internal/code/runner/call",
   output: "/_internal/code/runner/output",
   file: "/_internal/code/runner/file",
+  pieces: "/_internal/code/runner/pieces",
   jobInput: "/_internal/code/runner/job-input",
   jobCall: "/_internal/code/runner/job-call",
 } as const;
@@ -164,6 +166,11 @@ export const RunnerFileRequestSchema = RunnerLeaseProofSchema.extend({
   end: z.literal(true).optional(),
 }).strict();
 export type RunnerFileRequest = z.infer<typeof RunnerFileRequestSchema>;
+/** One step of a file that a script writes in pieces. The proof is the one of the run or of the chat job, never both. */
+export const RunnerFilePiecesRequestSchema = z
+  .object({ proof: z.union([RunnerLeaseProofSchema.strict(), RunnerJobProofSchema]), step: CodeFilePiecesSchema })
+  .strict();
+export type RunnerFilePiecesRequest = z.infer<typeof RunnerFilePiecesRequestSchema>;
 /** Stable codes and validated metadata; Core may add its own translated refusal, never raw exception text. */
 export const RunnerCallErrorSchema = z
   .object({
@@ -202,6 +209,7 @@ export class RunnerCallError extends Error {
 /** Transport-neutral seam used by C13 and the C14/C17 mock bridge. No database or queue client belongs here. */
 export interface RunnerBridge {
   file?(request: RunnerFileRequest, signal: AbortSignal): Promise<void>;
+  pieces?(request: RunnerFilePiecesRequest, signal: AbortSignal): Promise<RunnerCallResponse>;
   output?(request: RunnerOutputRequest, signal: AbortSignal): Promise<void>;
   configure(signal: AbortSignal): Promise<RunnerConfig>;
   fetch(request: RunnerFetchRequest, signal: AbortSignal): Promise<RunnerFetchResponse>;

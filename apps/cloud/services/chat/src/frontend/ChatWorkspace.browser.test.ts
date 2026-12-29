@@ -3,7 +3,9 @@ import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import {
   hoverInPlace,
   launchBrowser,
+  marksOnceOver,
   pageErrors,
+  recordMarks,
   settled,
   viewTransitionEnded,
   waitInPage,
@@ -97,6 +99,8 @@ const load = async (
   try {
     await context.addInitScript(pinPageClock, harness.now().getTime());
     await context.addInitScript(recordReadStarts);
+    // A deep link's highlight starts while the page is still being opened and ends by itself.
+    await context.addInitScript(recordMarks, { selector: ".k2b-virtual-feed__item[data-highlighted]", name: "data-key" });
     const page = await context.newPage();
     page.setDefaultTimeout(5_000);
     const errors = pageErrors(page);
@@ -292,11 +296,8 @@ describe("ChatWorkspace browser full view", () => {
       const message = harness.messageId(chat, 60);
       const { page, errors } = await load(options, { chat, message }, true);
       try {
-        const selector = `[data-key="${message}"]`;
-        await page.locator(`${selector}[data-highlighted]`).waitFor();
-        await inFeed(page, selector);
-        expect(await page.evaluate(() => window.chatShifts)).toBe(0);
-        await page.locator(`${selector}[data-highlighted]`).waitFor({ state: "detached" });
+        expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual([message]);
+        await inFeed(page, `[data-key="${message}"]`);
         await settled(page);
         expect(await page.evaluate(() => window.chatShifts)).toBe(0);
         expect(errors).toEqual([]);
@@ -412,14 +413,13 @@ describe("ChatWorkspace browser full view", () => {
     const { page, errors } = await load(viewports[0]!.options, { chat, message });
     try {
       const selector = `[data-key="${message}"]`;
-      await page.locator(`${selector}[data-highlighted]`).waitFor();
-      await page.locator(`${selector}[data-highlighted]`).waitFor({ state: "detached" });
+      expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual([message]);
       await page.locator(`.k2b-app-workspace__sidebar a[href="/app/chat/c/${chat}"]`).click();
       await page.waitForURL(`**/app/chat/c/${chat}`);
       await page.locator(selector).waitFor({ state: "detached" });
       await page.goBack();
       await page.waitForURL(`**/app/chat/c/${chat}/m/${message}`);
-      await page.locator(`${selector}[data-highlighted]`).waitFor();
+      expect(await marksOnceOver(page, { lasting: 1_000, count: 2 })).toEqual([message, message]);
       await inFeed(page, selector);
       expect(errors).toEqual([]);
     } finally {
@@ -1007,13 +1007,12 @@ describe("ChatWorkspace browser read state", () => {
       const message = harness.messageId(chat, 120);
       const { page, errors } = await load(options, { chat, message });
       try {
-        await page.locator(`[data-key="${message}"][data-highlighted]`).waitFor();
+        // The highlight fades out on its own; scrolling starts once it has, so the fade is no motion the steps wait for.
+        expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual([message]);
         await inFeed(page, `[data-key="${message}"]`);
         await noReportsForBatch(page, chat, 0);
         expect(await marker(page).count()).toBe(0);
         expect(await page.getByRole("button", { name: "New messages", exact: true }).count()).toBe(0);
-        // The highlight fades out on its own; scrolling starts once it has, so the fade is no motion the steps wait for.
-        await page.locator(`[data-key="${message}"][data-highlighted]`).waitFor({ state: "detached" });
         await settled(page);
         // Read back through the gap in overlapping half-screen steps, including paged older history.
         for (let i = 0; i < 45 && chatReads(chat).length === 0; i++) await scrollFeed(page, -1);

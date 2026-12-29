@@ -1,6 +1,6 @@
 {
   "name": "@k2b/editor",
-  "version": "0.22.7",
+  "version": "0.23.0",
   "description": "Configurable Markdown editor for SolidJS: editor, toolbar, bubble menu, and slash menu on one shared state.",
   "type": "module",
   "sideEffects": [
@@ -23,6 +23,7 @@
     "./markdown/fade-scroll-margins": "./src/markdown/fade-scroll-margins.ts",
     "./collab": "./src/collab/index.ts",
     "./formula": "./src/formula.ts",
+    "./formula-references": "./src/formula-references.ts",
     "./charts": "./src/charts.ts",
     "./chart-schema": "./src/chart-schema.ts",
     "./markdown/pretty-table": "./src/markdown/pretty-table.ts",
@@ -30,6 +31,12 @@
     "./markdown/pretty-table-messages": "./src/markdown/pretty-table-messages.ts",
     "./markdown/chart-copy": "./src/markdown/chart-copy.ts",
     "./markdown/notebook-charts": "./src/markdown/notebook-charts.tsx"
+  },
+  "imports": {
+    "#characters": {
+      "browser": "./src/characters.browser.ts",
+      "default": "./src/characters.ts"
+    }
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false"
@@ -74,12 +81,13 @@
     "@codemirror/search": "6.7.2",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.15",
-    "@k2b/stdlib": "0.42.1",
-    "@k2b/ui": "0.81.1",
+    "@k2b/stdlib": "0.44.0",
+    "@k2b/ui": "0.83.0",
     "@lezer/common": "1.5.5",
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.1",
     "@uiw/codemirror-themes": "4.25.12",
+    "entities": "8.0.0",
     "katex": "0.19.1",
     "marked": "18.1.3",
     "mermaid": "12.3.0"

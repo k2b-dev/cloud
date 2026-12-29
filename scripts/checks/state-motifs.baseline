@@ -268,7 +268,6 @@ apps/cloud/services/spaces/src/frontend/[id]/_components/detail/EventInvitations
 apps/cloud/services/spaces/src/frontend/[id]/_components/detail/ItemDetailPane.tsx | state | it-quiet
 apps/cloud/services/spaces/src/frontend/[id]/_components/detail/TaskChecklistSection.port.tsx | line | fallback p
 apps/cloud/services/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.port.tsx | state | spaces-kanban-column-empty
-apps/cloud/services/spaces/src/frontend/calendar/AgendaList.tsx | line | fallback p
 apps/cloud/services/spaces/src/pwa/SpaceList.tsx | icon | Placeholder icon
 apps/cloud/services/spaces/src/pwa/SpaceList.tsx | icon | Placeholder icon
 apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx | icon | Placeholder icon

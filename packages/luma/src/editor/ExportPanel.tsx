@@ -1,10 +1,11 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Field, Icon, Input, Select, Slider, Text } from "@k2b/ui/v2";
 import { createEffect, createResource, For, onCleanup, Show } from "solid-js";
 import { type SaveFormat, saveFormats, supportedFormats } from "../save";
-import { useMessages } from "./messages";
+import { useMessages, wordsOf } from "./messages";
 import { useModel } from "./model";
 import type { SizeChoice, SizeField } from "./outputSettings";
-import { SaveButton } from "./SaveButton";
+import { ExportButton } from "./SaveButton";
 import { formatName } from "./values";
 
 /** The focus brings only a field into sight. What belongs to it stands below, where a small place ends. */
@@ -80,7 +81,33 @@ const Sizes = () => {
   );
 };
 
-/** Format, quality and size of the file. The size stands at the top as well, beside the name. */
+/** The name of the file. Its ending follows the format, so it stands beside the field and nobody can write another one. */
+const FileName = () => {
+  const t = useMessages();
+  const { name } = useModel().output;
+  return (
+    <div class="luma-file-name">
+      <Field label={t().fileName}>
+        <Input
+          value={name.text()}
+          end={name.ending()}
+          spellcheck={false}
+          autocomplete="off"
+          onInput={name.type}
+          onCommit={name.finish}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || isComposingKey(event) || !name.takeBack()) return;
+            // The key took back the name, so it closes nothing around the field.
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        />
+      </Field>
+    </div>
+  );
+};
+
+/** Format, quality, size and name of the file. */
 const Settings = () => {
   const t = useMessages();
   const { photo, output } = useModel();
@@ -119,20 +146,21 @@ const Settings = () => {
         </Field>
       </Show>
       <Sizes />
+      <FileName />
     </>
   );
 };
 
-/** What the file will be, what it will not have, and the way to save. The button stays in sight while the settings scroll. */
+/** What the file will be, what it will not have, and the way to it. The button stays in sight while the settings scroll. */
 export const ExportPanel = () => {
   const t = useMessages();
-  const { lacksMarks, view } = useModel();
+  const { lacksMarks, view, exporting } = useModel();
   const Metadata = () => <span class="luma-hint">{t().metadata}</span>;
   const Hidden = () => (
     <Show when={lacksMarks()}>
       <span class="luma-hidden">
         <Icon name="eye-off" />
-        {t().notInFile}
+        {wordsOf(t(), exporting.isSave()).notInFile}
       </span>
     </Show>
   );
@@ -153,7 +181,7 @@ export const ExportPanel = () => {
         <Show when={!view.low()}>
           <Hidden />
         </Show>
-        <SaveButton />
+        <ExportButton />
         <Show when={!isSmall()}>
           <Metadata />
         </Show>

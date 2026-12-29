@@ -8,7 +8,7 @@ Search, filters, order and grouping share one query. A link, reload or history s
 
 ## A table people filter
 
-The two starting filters match three of 34 orders. Remove both to see the full list, search for “Winter”, or select several rows to calculate their sum. Switch to Three columns and hide the active sort column to see how to bring it back. Pending adds work above the table.
+The two starting filters match three of 34 orders. Remove both to see the full list, search for “Winter”, or select several rows to calculate their sum. Switch to Three columns and hide the active sort column to see how to bring it back. Pending adds work above the table: press a tile to filter by it, and press it again to clear the filter.
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
 
@@ -40,7 +40,7 @@ In this file browser, search opens from a button in the header. The second row c
 - **Statements.** Each filter is a sentence in the app's tint: "Status is Received or Checked", "and", "Price from €500". More than three values read "A, B or 2 more". Pressing the words opens the field's editor; the small × removes the filter, and the focus moves to the next statement.
 - **Filter** opens the fields with common ones first. A field without a value stays a draft until the person confirms it.
 - **Two rows when needed.** With `statements="below"`, the list starts directly below the search row until a condition is active. The filter button stays beside the input.
-- **A quick filter** (`quick`) is a pressable chip for a state that matters now, such as "● 2 failed". It stands at the start of the bar's end, beside "+ Filter" while nothing is set, and stays on the phone.
+- **A quick filter** (`quick`) is a pressable chip for a state that matters now, such as "● 2 failed". To keep it in sight on a phone, see [FilterBar](#filterbar).
 - **A note about the list** (`note`) is a quiet line that is no filter, such as where a document's numbers come from. It follows the filters: in the head's row while nothing is set, after the statements once one is, cut with "…" where the row is short and gone where fewer than ten signs have room. The phone leaves it out. It holds words only; a link that belongs to it, such as "Edit template", stands whole at the bar's `end`.
 - **Nothing to filter.** While the list could not be loaded, or there is none to show (a folder the person may not read), `off` keeps the bar's place in the head without any control, so the head does not move when the list comes and the bar shows again.
 - **A scope instead of a filter.** A field with `required` and `quiet: true` is the list's scope at that value, such as a space's active cards: no statement, and the count names it ("41 open"). Another value is a filter like any other; its × returns to the scope.
@@ -151,8 +151,12 @@ Use a `FilterBar` when people narrow a list by several fields. It shows every ac
 
 - **History.** Without `history`, each change replaces the current entry in the browser history. `"push"` adds one, so Back undoes the last filter.
 - **Narrow panes.** Below 768 px of its own width, the bar shows a filter button that opens everything in one place, including the order and the grouping. `end` is not shown there. Pass choices such as the layout or the period as `display`, so they appear there as well.
-- **Number of results.** `results` is a finished text such as “12 orders”, also for zero. If the number is already on a tab or in a [`StatusRow`](/en/ui/v2/lists-and-tables/status-row), use `sheetResults` instead. Set `resultsState` while rows load or after an error, so no old number is shown.
-- **Quick filter.** `quick` is for one filter that matters now, such as a button “2 failed”. It stays visible on the phone.
+- **Number of results.** `results` is a finished text such as “12 orders”, also for zero. If the number is already on a tab or in a [`StatusRow`](/en/ui/v2/lists-and-tables/status-row), use `sheetResults` instead. Set `resultsState` while rows load or after an error, so no old number is shown. With `statements="below"` the bar shows no number outside the sheet behind the filter button, so this state is not visible in the bar either. Let the list show that new rows are loading, with `loading` on its [`Table`](/en/ui/v2/lists-and-tables/table) and on its [`StatusRow`](/en/ui/v2/lists-and-tables/status-row).
+- **Quick filter.** `quick` is for one filter that matters now, such as a pressable [`Chip`](/en/ui/v2/identity/chip) “2 failed”. With `search` and `statements="below"` it is in sight at every width. In every other layout it can be hidden, depending on the width of the window, so use this one when it must stay in sight on a phone. Where it stands:
+  - With `search` and `statements="below"`, in the search line. Below 768 px of the bar's own width it follows the filter button. There the search field gets shorter first, then the words of the quick filter are cut with “…”. Screen readers still hear them in full.
+  - With `search` alone or with `fields`, after the search field. On a wide window, active filters stand in a row below it.
+  - Without `search`, at the start of the bar's end.
+  - In a toolbar, in front of the other controls.
 - **Order.** Sort a table by its column headings with `tableOrder`. For tiles or a list, put a [`ListOrder`](/en/ui/v2/filter-sort-group/list-order) into `end`.
 - **With a summary.** Put a `StatusRow` and the bar into the same `status`. The summary stands above the search.
 - **In a toolbar of your own.** `variant="toolbar"` leaves out the frame and the padding. It has no search. Add `compact` when the toolbar stands in a narrow column on a wide screen.

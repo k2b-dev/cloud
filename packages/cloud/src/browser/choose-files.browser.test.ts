@@ -646,6 +646,25 @@ describe("choosing files in a browser", () => {
     }
   }, 30_000);
 
+  test("on a phone, a row with a checkbox slot gives its name the width of the row", async () => {
+    catalogApps = [drive];
+    const { page, close } = await open(phone);
+    try {
+      await attach(page);
+      await source(page, "Drive").click();
+      await row(page, "Home").click();
+      // A folder, files, and one that is switched off.
+      await row(page, "huge.zip").waitFor();
+      const shares = await rows(page).evaluateAll((items) =>
+        items.map((item) => item.querySelector(".k2b-file-grid__name")!.getBoundingClientRect().width / item.getBoundingClientRect().width),
+      );
+      expect(shares).toHaveLength(5);
+      for (const share of shares) expect(share).toBeGreaterThan(0.6);
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   test("a picked provider file uses the opener app's ink and keeps its row geometry, in light and dark", async () => {
     catalogApps = [drive];
     for (const dark of [false, true]) {

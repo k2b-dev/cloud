@@ -1,53 +1,122 @@
-import { type EditorState, type Extension, RangeSetBuilder, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import { TITLE_LINE } from "../title-meta";
+import { type EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, type Transaction } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import { drawnByPage, HtmlWidget } from "@k2b/editor/markdown";
+import { titleLines } from "../../../../lib/note-insights";
+import { patchHead } from "../head/patch-head";
 
-class TitleMetaWidget extends WidgetType {
+/** Room of the line, and of the contents with their head, their rows and the room below them (note-head.port.css). */
+const LINE_HEIGHT = 48;
+const CONTENTS_HEIGHT = 56;
+const ROW_HEIGHT = 30;
+
+class NoteHeadWidget extends HtmlWidget {
   constructor(
-    readonly html: string,
+    readonly head: string,
     readonly blankAfter: boolean,
+    readonly above: boolean,
   ) {
     super();
   }
-  override eq(other: TitleMetaWidget) {
-    return other.html === this.html && other.blankAfter === this.blankAfter;
+  override eq(other: NoteHeadWidget) {
+    return other.head === this.head && other.blankAfter === this.blankAfter && other.above === this.above;
   }
-  toDOM() {
-    const wrap = document.createElement("div");
-    wrap.className = "nb-title-meta-block";
-    wrap.contentEditable = "false";
+  override html() {
     // A blank line under the title holds the gap to the text itself (`nb-title-gap`, note.port.css).
-    if (this.blankAfter) wrap.dataset.blankAfter = "";
-    // The string comes from `titleMetaHtml`, which escapes every name and word it holds.
-    wrap.innerHTML = this.html;
-    return wrap;
+    // The string comes from `noteHeadHtml`, which escapes every name and word it holds.
+    return `<div class="nb-title-meta-block" contenteditable="false"${this.blankAfter ? ' data-blank-after=""' : ""}${this.above ? ' data-above=""' : ""}>${this.head}</div>`;
+  }
+  /** A save or a new heading changes the words in place: the focused button and an open panel's button stay. */
+  override updateDOM(dom: HTMLElement) {
+    const head = dom.firstElementChild;
+    if (!head || !dom.classList.contains("nb-title-meta-block")) return false;
+    patchHead(head, this.head);
+    dom.toggleAttribute("data-blank-after", this.blankAfter);
+    dom.toggleAttribute("data-above", this.above);
+    return true;
+  }
+  /** Before it is drawn, such as in a note opened further down, so the text above keeps about its height. */
+  override get estimatedHeight() {
+    const rows = this.head.match(/<li /g)?.length ?? 0;
+    return LINE_HEIGHT + (rows > 0 ? CONTENTS_HEIGHT + rows * ROW_HEIGHT : 0);
   }
   override ignoreEvent() {
     return true;
   }
 }
 
-const decorate = (state: EditorState, meta: string | null): DecorationSet => {
+/** Under the title; above the text of a note that begins without one; nowhere while a note is still empty. */
+type Place = "title" | "above" | "none";
+/** `held`: the person writes in the first line, so the line keeps its place until their caret leaves it. */
+type Head = { html: string | null; place: Place; held: boolean; decorations: DecorationSet };
+
+const setNoteHead = StateEffect.define<string | null>();
+const leaveNote = StateEffect.define<null>();
+
+const titleOf = ({ doc }: EditorState) => titleLines(doc.line(1).text, doc.lines > 1 ? doc.line(2).text : undefined);
+
+const placeOf = (state: EditorState): Place => (titleOf(state) ? "title" : state.doc.length > 0 ? "above" : "none");
+
+const decorate = (state: EditorState, html: string | null, place: Place, rich: boolean): DecorationSet => {
   const builder = new RangeSetBuilder<Decoration>();
+  const title = titleOf(state);
   const first = state.doc.line(1);
-  if (!TITLE_LINE.test(first.text)) return builder.finish();
-  builder.add(first.from, first.from, Decoration.line({ class: "nb-title-line" }));
-  if (!meta) return builder.finish();
-  const second = state.doc.lines > 1 ? state.doc.line(2) : null;
-  const blankAfter = second?.text.trim() === "";
-  builder.add(first.to, first.to, Decoration.widget({ widget: new TitleMetaWidget(meta, blankAfter), block: true, side: 1 }));
-  if (second && blankAfter) builder.add(second.from, second.from, Decoration.line({ class: "nb-title-gap" }));
+  /** The line above the head: the title's last one, or the first line of a note whose title is still being written. */
+  const last = state.doc.line(title || 1);
+  const next = state.doc.lines > last.number ? state.doc.line(last.number + 1) : null;
+  const blankAfter = rich && title > 0 && next?.text.trim() === "";
+  if (html && place === "above")
+    builder.add(0, 0, Decoration.widget({ widget: new NoteHeadWidget(html, false, true), block: true, side: -1 }));
+  // With "===" under it, too: that line stays the note's own Markdown.
+  if (rich && title > 0) builder.add(first.from, first.from, Decoration.line({ class: "nb-title-line" }));
+  if (!html || place !== "title") return builder.finish();
+  builder.add(last.to, last.to, Decoration.widget({ widget: new NoteHeadWidget(html, blankAfter, false), block: true, side: 1 }));
+  if (next && blankAfter) builder.add(next.from, next.from, Decoration.line({ class: "nb-title-gap" }));
   return builder.finish();
+};
+
+/** Whether the change leaves the title and the line below it, and with them everything drawn here, as they are. */
+const touchesTitle = ({ doc }: EditorState, changes: { touchesRange(from: number, to: number): boolean | "cover" }) =>
+  changes.touchesRange(0, doc.line(Math.min(3, doc.lines)).to) !== false;
+
+/** The person writes in the first line, or goes on doing so. */
+const holds = (held: boolean, transaction: Transaction): boolean => {
+  if (transaction.effects.some((effect) => effect.is(leaveNote))) return false;
+  const { state } = transaction;
+  const writes = transaction.docChanged && (transaction.isUserEvent("input") || transaction.isUserEvent("delete"));
+  return (held || writes) && state.doc.lineAt(state.selection.main.head).number <= (titleOf(state) || 1);
 };
 
 /**
  * The note's title as the editor draws it (cloud-dev/notebooks-lesen v3, C): its first line in the title's type, and
- * under it the quiet line of who changed the note last (`titleMetaHtml`), as the server's preview and Book draw them,
- * so nothing moves when the editor takes over and the title stands where Book has it. The line is no text of the note.
+ * under it what stands there (`noteHeadHtml`), as the server's preview and Book draw it, so nothing moves when the
+ * editor takes over. It is no text of the note. Markdown shows the same line and contents, without the title's type.
+ *
+ * The place follows the text. While the person writes in the first line it waits, so their row does not move: in an empty
+ * note the line comes in below that row, and once the caret is in another line it goes above a first line that is no
+ * title. Both places are equally high, so then only the first line moves, and the row with the caret stays.
  */
-export const titleLineExtension = (meta: string | null): Extension =>
-  StateField.define<DecorationSet>({
-    create: (state) => decorate(state, meta),
-    update: (decorations, transaction) => (transaction.docChanged ? decorate(transaction.state, meta) : decorations),
-    provide: (field) => EditorView.decorations.from(field),
-  });
+export const titleLineExtension = (head: string | null, options: { rich: boolean }): Extension => [
+  StateField.define<Head>({
+    create: (state) => {
+      const place = placeOf(state);
+      return { html: head, place, held: false, decorations: decorate(state, head, place, options.rich) };
+    },
+    update: (value, transaction) => {
+      let html = value.html;
+      for (const effect of transaction.effects) if (effect.is(setNoteHead)) html = effect.value;
+      const held = holds(value.held, transaction);
+      const touched = transaction.docChanged && touchesTitle(transaction.startState, transaction.changes);
+      if (html === value.html && held === value.held && !touched)
+        return transaction.docChanged ? { ...value, decorations: value.decorations.map(transaction.changes) } : value;
+      const wanted = placeOf(transaction.state);
+      const place = !held ? wanted : value.place === "none" && wanted !== "none" ? "title" : value.place;
+      return { html, place, held, decorations: decorate(transaction.state, html, place, options.rich) };
+    },
+    provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
+  }),
+  EditorView.focusChangeEffect.of((_state, focusing) => (focusing ? null : leaveNote.of(null))),
+];
+
+/** Brings the line and the contents up to date without a new extension, so nothing else of the note is drawn anew. */
+export const showNoteHead = (view: EditorView, head: string | null): void =>
+  view.dispatch({ effects: setNoteHead.of(head), annotations: drawnByPage.of(true) });

@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # API surface
@@ -57,6 +57,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/stdlib` | Supported, portable | Headless utilities, including [exact quantities and money](/en/docs/data/exact-numbers) with `decimal` and `money` |
 | `@k2b/stdlib/solid` | Supported, SolidJS | Owner-local queries, mutations, and browser interaction primitives |
 | `@k2b/stdlib/finance` | Supported, portable; optional peers | DATEV booking batches, master data and account labels, DATEV XML, SEPA, CAMT and E-Invoices; [standalone finance contract](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/finance.md#write-and-read-datev-master-data) |
+| `@k2b/stdlib/pdf` | Supported, portable; optional peer | [Check PDF files, take out, split, reorder and rotate their pages](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/pdf.md) |
 | `@k2b/cloud/ssr` | Supported, server-only | Authenticated, anonymous, minimal, panel, and admin layouts; runtime context; request path; URL filters; `hintOpen` and `markHintSeen` for [one-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths); `loadCodeOwnerPages` for [a resource's Code pages](/en/docs/platform/code-page#list-a-resources-code-pages) |
 | `@k2b/cloud/workflows` | Supported | Workflow definitions and authoring contracts |
 | `@k2b/cloud/ai` | Supported, server-only | AI APIs named by the AI guides |
@@ -491,7 +492,9 @@ Markdown that can contain math in a reactive scope.
 Import `evaluateTableCell(row, column, context)` and `EvalResult` from
 `@k2b/cloud/shared` when a chart or another derived view must use the same
 values as a Markdown table. Row and column indices are zero-based. The context
-contains `headers`, raw `rows`, `currentRow`, and `currentCol`.
+contains `headers`, raw `rows`, `currentRow`, and `currentCol`. For formulas
+that join text with `&` or `JOIN`, it can also contain `locale` and `showCell`,
+see [formulas and charts](/en/docs/frontend/editor#formulas-and-charts).
 These exports use the formula engine from `@k2b/editor/formula`.
 
 ```ts
@@ -574,7 +577,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/ai/live` | Supported, server-only | `aiLive`: the cursor of AI live updates for server-rendered state; Core mounts its socket | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates) |
 | `@k2b/cloud/ai/live-events` | Supported, browser and server | `AiInvalidationSchema` and `AI_INVALIDATION_DOMAINS`, the data of AI live updates | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates) |
 | `@k2b/cloud/ai/question-text` | Platform-owned, browser and server | The plain-text form of an Assistant question (`approvalCard`, `actionCardText`, `actionQuestionLines`) that `cld`, notifications, and Cloud Login show | [Tools and approvals](/en/docs/ai/tools-and-approvals) |
-| `@k2b/cloud/maintenance-game` | Platform-owned, browser source | The waiting game the gateway maintenance page inlines and the generic 404 and 5xx pages load, with its message catalog and the rule which error pages may offer it | [Maintenance mode](/en/docs/operations/maintenance-mode) |
+| `@k2b/cloud/maintenance-game` | Platform-owned, browser source | The mini game that the maintenance page of the gateway and the generic 404 and 5xx pages offer: its invitation, its message catalog, and the rule which error pages may offer it. The game itself loads only when someone starts it | [Maintenance mode](/en/docs/operations/maintenance-mode) |
 | `@k2b/cloud/ai/app-frame` | Platform-owned, browser/runner | Lightweight chart, native-view and text-AI contracts for the chat SDK, without the full `ai/browser` entrypoint | [Studio retirement](/en/docs/operations/studio-retirement) |
 | `@k2b/cloud/ai/runtime` | Platform-owned, server-only | Core-owned conversation runtime, turn submission and transactional background message delivery | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming) |
 | `@k2b/cloud/ai/server` | Supported, server-only | Load place state with `loadPlaceAssistant(c, scope)` and `PlaceAssistantState`; read current resource summaries/routes with `readAiResourcePresentations`, `AI_RESOURCE_PRESENTATION_LIMIT`, `AI_RESOURCE_PRESENTATION_TIMEOUT_MS` and `CloudAiPresentedResource` | [Assistant at a place](/en/docs/ai/assistant-places) |

@@ -14,6 +14,9 @@ export const PHONE_WIDTH = 560;
 /** Below this width there is no room for a slider of words only, which fingers need. */
 const TOUCH_WIDTH = 960;
 
+/** Below this height of the calendar the steps between week and month have no room. The style sheet knows it as well. */
+export const LOW_HEIGHT = 484;
+
 export type Room = {
   readonly width: number;
   readonly height: number;
@@ -27,7 +30,7 @@ export type ViewName = "hours" | "weeks" | "year" | "list" | "phone";
 const fits = (step: ScaleStep, room: Room, times: boolean): boolean => {
   if (room.width < PHONE_WIDTH) return step === "week" || step === "month" || step === "year";
   if (step === "day") return times && room.width >= 640;
-  return !WEEKS_OF[step] || (room.width >= (room.touch ? TOUCH_WIDTH : 720) && room.height >= 484);
+  return !WEEKS_OF[step] || (room.width >= (room.touch ? TOUCH_WIDTH : 720) && room.height >= LOW_HEIGHT);
 };
 
 /** The steps of the slider: what the application offers and there is room for, in the order of the axis. */
@@ -44,6 +47,15 @@ export const shownStep = (chosen: TimeCalendarStep, offered: readonly ScaleStep[
   if (offered.includes(instead) || offered.length === 0) return instead;
   const at = SCALE.indexOf(chosen);
   return offered.reduce((best, step) => (Math.abs(SCALE.indexOf(step) - at) < Math.abs(SCALE.indexOf(best) - at) ? step : best));
+};
+
+/**
+ * The step whose picture a told place most likely comes from: the one a page with room for all of them shows. The year
+ * never says anything else than its own beginning, so where it would stand in, the place comes from the chosen step.
+ */
+export const toldStep = (chosen: TimeCalendarStep, options: { steps?: readonly TimeCalendarStep[]; times: boolean }): TimeCalendarStep => {
+  const shown = shownStep(chosen, offeredSteps({ width: Infinity, height: Infinity }, options));
+  return shown === "year" ? chosen : shown;
 };
 
 export const viewOf = (step: TimeCalendarStep, options: { phone: boolean; times: boolean }): ViewName => {
@@ -66,11 +78,9 @@ export type SliderWords = Readonly<Record<"day" | "week" | "month" | "year" | "p
 export type SliderForm = "points" | "words" | { readonly equal: number };
 export type SliderSlot = { readonly step: ScaleStep; readonly left: number; readonly width: number };
 
-const RIM = 2;
-
 /**
- * Where each step stands. All points together take the same room whether one of them is chosen or not, so the slider
- * never changes its width and nothing beside it moves.
+ * Where each step stands, from the left edge of the first one. All points together take the same room whether one of them
+ * is chosen or not, so the slider never changes its width and nothing beside it moves.
  */
 export const sliderSlots = (
   steps: readonly ScaleStep[],
@@ -79,8 +89,8 @@ export const sliderSlots = (
   form: SliderForm = "points",
 ): SliderSlot[] => {
   if (typeof form === "object") {
-    const width = Math.floor((form.equal - 2 * RIM) / steps.length);
-    return steps.map((step, index) => ({ step, left: RIM + index * width, width }));
+    const width = Math.floor(form.equal / steps.length);
+    return steps.map((step, index) => ({ step, left: index * width, width }));
   }
   const wide = words.point + 20;
   const points = steps.filter((step) => WEEKS_OF[step]).length;
@@ -88,7 +98,7 @@ export const sliderSlots = (
   const small = 15;
   const all = wide + (points - 1) * small;
   const between = chosen && WEEKS_OF[chosen] && steps.includes(chosen);
-  let left = RIM;
+  let left = 0;
   return steps.map((step) => {
     const width = !WEEKS_OF[step]
       ? words[step as "day"] + 24
@@ -107,7 +117,7 @@ export const sliderSlots = (
 
 export const sliderWidth = (slots: readonly SliderSlot[]): number => {
   const last = slots.at(-1);
-  return last ? last.left + last.width + RIM : 0;
+  return last ? last.left + last.width : 0;
 };
 
 /** The white face at a place on the axis, also between two steps: 1.5 lies halfway from the second to the third. */

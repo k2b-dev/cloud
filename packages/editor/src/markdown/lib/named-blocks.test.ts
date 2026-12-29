@@ -3,6 +3,7 @@ import {
   extractDataBlocks,
   extractNamedBlocks,
   extractNamedDataProperties,
+  namedBlockBody,
   parseNamedDataBlockResult,
   renderNamedBlockHandlesMarkdown,
 } from "./named-blocks";
@@ -39,6 +40,38 @@ Wood
       ["shopping", "list"],
       ["recipe", "data"],
       ["materials", "section"],
+    ]);
+  });
+
+  test("returns every line of a block, and only the content of a data block", () => {
+    const source = `@ideas
+| Idea | Tag |
+|---|---|
+| Treehouse | garden |
+
+@shopping
+- nails
+- paint
+
+@recipe
+:::data
+flour: 40
+:::
+
+@materials
+## Materials
+
+@wood
+- oak
+
+`;
+
+    expect(extractNamedBlocks(source).map((block) => [block.name, namedBlockBody(source, block)])).toEqual([
+      ["ideas", "| Idea | Tag |\n|---|---|\n| Treehouse | garden |"],
+      ["shopping", "- nails\n- paint"],
+      ["recipe", "flour: 40"],
+      ["materials", "## Materials\n\n@wood\n- oak"],
+      ["wood", "- oak"],
     ]);
   });
 

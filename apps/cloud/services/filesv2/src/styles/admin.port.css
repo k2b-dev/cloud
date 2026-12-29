@@ -573,6 +573,20 @@ button.fa-open.fa-ttl {
   gap: 6px;
   min-width: 0;
 }
+.fa-ctl > .fa-small[data-invalid] {
+  color: var(--k2-bad);
+}
+/* what the numbers above mean together, and what saving them does */
+.fa-rule {
+  display: grid;
+  gap: 8px;
+  max-width: 680px;
+  padding: 14px 0 8px;
+  color: var(--k2-n800);
+}
+.fa-rule-warn {
+  color: var(--k2-warn-ink);
+}
 .fa-stline {
   display: flex;
   align-items: center;

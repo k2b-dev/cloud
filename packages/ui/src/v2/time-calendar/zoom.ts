@@ -70,6 +70,8 @@ export type Zoom = {
   by: (factor: number, at: Point, whole?: boolean) => void;
   /** The fingers let go, or something else begins. */
   end: () => void;
+  /** A jump: the picture comes to rest at once, and what still comes of this gesture does nothing. A notch is a new one. */
+  drop: () => void;
   active: () => boolean;
 };
 
@@ -101,6 +103,8 @@ type Gesture = {
   /** It ends after this long without a step, but not before a view that it opened stands in the picture. */
   pause: number;
   opening: boolean;
+  /** A jump ended it, and it has come to rest already. */
+  dropped: boolean;
   release: () => void;
   cancelEnd: () => void;
   cancelFrame?: () => void;
@@ -112,8 +116,16 @@ type Gesture = {
  */
 export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
   let gesture: Gesture | undefined;
+  /** A step that the gesture itself opens does not end it. */
+  let opening = false;
+  const open = (step: ScaleStep, at: Point) => {
+    opening = true;
+    options.open(step, at);
+    opening = false;
+  };
 
   const waitForEnd = (g: Gesture) => {
+    if (g.opening) return;
     g.cancelEnd();
     // On a busy page the time can run out while more steps wait. They come before the next frame, so it ends only then.
     g.cancelEnd = clock.after(g.pause, () => {
@@ -141,7 +153,7 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
     const next = from && stepBeside(from, options.offered(), by);
     if (!next) return false;
     g.done = true;
-    options.open(next, g.at);
+    open(next, g.at);
     if (gesture === g) opened(g);
     return true;
   };
@@ -175,7 +187,7 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
       if (g.factor === 1 || !now) return;
       const step = restingStep(steps, options.offered(), { room, rowHeight: stretch.size(), factor: g.factor, step: now });
       if (steps.some((other) => other.step === step)) options.rest(step);
-      else options.open(step, g.at);
+      else open(step, g.at);
       return;
     }
     const { least, most } = stretch.limits();
@@ -186,17 +198,31 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
 
   const end = () => {
     const g = gesture;
-    if (!g) return;
-    if (g.cancelFrame) draw(g);
+    if (!g || opening) return;
     g.cancelEnd();
     gesture = undefined;
+    if (g.dropped) return;
+    if (g.cancelFrame) draw(g);
     comeToRest(g);
     g.release();
+  };
+  const drop = () => {
+    const g = gesture;
+    if (!g || opening || g.dropped) return;
+    end();
+    // It stays until its steps pause, so that they do not begin a new one.
+    gesture = { ...g, pause: PAUSE, dropped: true, cancelEnd: () => {} };
+    if (g.opening) opened(gesture);
+    else waitForEnd(gesture);
   };
 
   return {
     by(factor, at, whole = false) {
       const picture = options.picture();
+      if (gesture?.dropped) {
+        if (!whole) return waitForEnd(gesture);
+        end();
+      }
       if (!gesture) {
         if (!picture?.stretch || !RULES[picture.view]) return;
         picture.stretch.hold(at);
@@ -209,13 +235,14 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
           done: false,
           pause: PAUSE,
           opening: false,
+          dropped: false,
           release: options.hold(),
           cancelEnd: () => {},
         };
       }
       const g = gesture;
       g.pause = whole ? PAUSE_NOTCH : PAUSE;
-      if (!g.opening) waitForEnd(g);
+      waitForEnd(g);
       if (g.done || !picture?.stretch) return;
       if (whole) {
         const { least, most } = picture.stretch.limits();
@@ -224,7 +251,7 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
           const now = options.step();
           const next = now && stepBeside(now, options.offered(), factor > 1 ? -1 : 1);
           if (!next) return;
-          options.open(next, at);
+          open(next, at);
           if (options.picture()?.id !== g.id) opened(g);
           return;
         }
@@ -235,6 +262,7 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
       });
     },
     end,
+    drop,
     active: () => gesture !== undefined,
   };
 };

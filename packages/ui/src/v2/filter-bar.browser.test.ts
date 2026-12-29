@@ -389,6 +389,7 @@ test("a value an app takes in late keeps its statement, and Escape right after t
     await page.locator(".k2-fpop").waitFor({ state: "detached" });
     expect(await page.locator(".k2-stmt").count()).toBe(4);
     // once the state comes, the editor stays shut and the statement says its value
+    await page.evaluate(() => window.__arrive!());
     await page.getByRole("button", { name: "Filter Lagerort ist Halle B bearbeiten" }).waitFor();
     await page.waitForTimeout(400);
     expect(await page.locator(".k2-fpop").count()).toBe(0);
@@ -808,7 +809,7 @@ test("a view that fails to update says so and offers to try again", async () => 
     });
     await page.getByRole("button", { name: "Ansicht" }).click();
     await page.getByRole("menuitem", { name: /„Teure Möbel“ aktualisieren/ }).click();
-    await page.getByText("Ansicht nicht gespeichert").waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Ansicht nicht gespeichert").waitFor();
     await page.evaluate(() => {
       window.__failStore = false;
     });
@@ -844,10 +845,9 @@ test("lookup: Arrow up from the second entry goes to the first, and from the fir
     await page.getByRole("option", { name: /Haus Bergmann/ }).waitFor();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
-    const focused = () => page.evaluate(() => document.activeElement?.textContent ?? "");
-    expect(await focused()).toContain("Haus Bergmann");
+    await page.locator('[role="option"]:focus', { hasText: "Haus Bergmann" }).waitFor();
     await page.keyboard.press("ArrowUp");
-    expect(await focused()).toContain("Nachlass Kessler");
+    await page.locator('[role="option"]:focus', { hasText: "Nachlass Kessler" }).waitFor();
     await page.keyboard.press("ArrowUp");
     expect(await page.evaluate(() => document.activeElement?.getAttribute("type"))).toBe("search");
   });
@@ -858,11 +858,13 @@ test("lookup: Arrow up from the second entry goes to the first, and from the fir
 /**
  * Opens the calendar of "Von" (0) or "Bis" (1) of the open editor with the keys of a submenu. Keys, not clicks: in
  * WebKit each pointer action right after a popover opened or closed waits up to 1.7 s for Playwright's stable check.
+ * The calendar moves the focus to its chosen day only after the popup has opened, so the helper waits for it: a key
+ * pressed earlier elsewhere in the popup would lose its place to that late focus.
  */
 const openBound = async (page: Page, index: number) => {
   await page.locator(".k2-fpop .k2-fed-bounds .k2-mi").nth(index).focus();
   await page.keyboard.press("ArrowRight");
-  await page.locator(".k2-dpop").waitFor();
+  await page.locator(".k2-dpop .k2-cal-day[data-selected]:focus").waitFor();
 };
 
 /** The time a bound's calendar shows, as `HH:MM` from its hour and minute segments. */

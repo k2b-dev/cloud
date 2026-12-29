@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 # Continuous integration checks
@@ -53,10 +53,25 @@ runs plus 5 minutes, and at least 5 minutes. Test shards are described under
 [What CI runs](#what-ci-runs). When a job grows toward its limit, make it faster
 or raise the limit with new measurements.
 
+Sometimes the code of the repository arrives slowly: a download that stays
+below 500 kB/s for 20 seconds is given up, and `actions/checkout` starts it
+again in the same job, with three attempts in all. When all three are too slow,
+a second step of the job checks out once more, again with three attempts. It has
+the same version, inputs, `env` and condition as the first one. If it fails too,
+the job is red. The first step then still looks green, because it may fail, so
+read the log of both steps. Every workflow that checks out the repository sets
+`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME` for this and has the
+second step behind each checkout. Only `git fetch` is retried: the one of
+`actions/checkout`, and one through `.github/retry.sh`. A job that loads
+contents later, for example with `filter`, a sparse checkout, or a script
+that uses Git over the network, must load them in the fetch instead, or set
+both variables to `0` for that step. The `ci-checkout` rule checks the
+workflows.
+
 ### When a job may be started again
 
 Sometimes the machine fails, not the change. A job may be started again only in
-these two cases:
+these four cases:
 
 - **GitHub lost the machine.** The job ran past its limit, it has no log at all,
   and every step that finished is green.
@@ -65,11 +80,50 @@ these two cases:
 - **The machine is too slow for browser tests.** The job stops during the browser
   warm-up with the message `This runner is too slow for browser tests, so no
   suite runs`, and no suite ran.
+- **The machine was too slow, and nothing is red.** The job ran into its limit
+  and has a log, one step took many times as long as in green runs, and no test
+  and no check of the job had failed by then.
 
-Start such a job again once, on the same commit. If it fails a second time, find
-out why before you start anything. A job that ran into its limit but has a log is
-not a lost machine: the log says where it stopped. A red test is never repeated.
-Nothing starts a job again by itself.
+  Prove this case first, with a comment in
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685). Without this comment,
+  start nothing. It names:
+
+  - the run and the step;
+  - the measured time and the usual time. The usual time is what the same step
+    took in recent green runs, not an estimate;
+  - the calculation that without the lost time the job would have ended in time:
+    the usual time of the whole job plus the lost time is more than the limit of
+    the job.
+
+  Only time lost in steps that the change cannot affect counts, such as the
+  download of the repository. A slow step that runs code, tests or checks of the
+  repository does not prove the case alone, and its time does not go into the
+  calculation: the change may have made it slow or made it hang. If the
+  calculation does not work out, look for a hang in the change first. A job in
+  which something is red never counts, however slow the machine was.
+
+  In [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
+  the download of the repository took 13 min 39 s instead of less than 25 s, so
+  more than 13 minutes were lost. The whole job takes about 9 to 15 minutes in
+  green runs. Even 9 minutes plus the 13 lost minutes are more than its limit of
+  21 minutes. All 131 checks that had run were green.
+- **The code never arrived.** Every attempt of the checkout, in both of its
+  steps, ended with `Operation too slow`. Every step that runs code or tests was
+  skipped. Nothing else in the run is red except `gate`.
+
+  Prove this case first too, with a comment in
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685) that names the run, the
+  job and the attempts. Then start the job again, once for the whole run. If it
+  happens a second time, start nothing more and tell the project lead. A nightly
+  run that becomes green this way counts for a release, because no test of the
+  job had run before.
+
+In all four cases, start the job again once, on the same commit. Putting the
+pull request into the merge queue again after such a run is this one start; there
+is no second one behind it. If the job fails a second time, find out why before
+you start anything. A job that ran into its limit but has a log is not a lost
+machine: the log says where it stopped, and only the third case can fit it. A red
+test is never repeated. Nothing starts a job again by itself.
 
 ### Only reviewed commits land
 
@@ -96,6 +150,41 @@ revert lands without the two statuses.
 For the same reason, the lock does not stop somebody with write access who
 removes it on purpose. The `ci-gate` check fails when a change drops the lock
 from the workflow by accident.
+
+### A line beside main
+
+A line is a branch `line/<name>` for a long piece of work that is not ready for
+`main`. The name holds only lowercase letters, digits, and hyphens. The settings
+on GitHub decide which line has a merge queue. That queue runs the same jobs as
+the one of `main` and asks for the same statuses, with the critical paths from
+`factory.json` on `main`. The review lock refuses the queue of any other branch.
+Pull requests land on a line with a merge commit, so the commits of `main` keep
+their identity there. The queue compares each entry with the state right before it.
+
+To bring `main` into a line, merge it on a branch and open a pull request to the
+line:
+
+```bash
+git fetch origin
+git switch --create next-main origin/line/next
+git merge origin/main
+bun scripts/check-changeset.ts --base origin/line/next --target line/next
+```
+
+What comes from `main` needs no release entry again, also after a release. If you
+change more than a conflict requires, that change needs an entry. Versions change
+only on `main`: on a line, every version, and the changelog of each changed one,
+must be those of the newest commit of `main` that the pull request contains. In a
+conflict, take both from `main`.
+
+Start the nightly run for a line by hand:
+
+```bash
+gh workflow run nightly.yml --ref line/next
+```
+
+It does not wait for the nightly run of `main` or replace it. It skips
+`gateway-load` and changes no issue, so read its result on the page of the run.
 
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
@@ -353,7 +442,7 @@ only 480 seconds of weights.
 ### Outdated weights
 
 The nightly `test-weights` job takes the median time of every suite over the
-last three successful merge queue runs and sums it for each shard of the full
+last three successful merge queue runs of `main` and sums it for each shard of the full
 set. When a shard takes more than 1.2 times its weights, the job opens the issue
 "Test weights are stale", or adds to the open one, with the shards and their
 most grown suites. It compares shards, not whole tables: one grown suite hardly
@@ -655,9 +744,16 @@ The nightly `gateway-load` job compares the latest Cloud release recorded in
 `apps/cloud/package.json` with the exact main commit selected by the
 workflow. It pulls immutable `vX.Y.Z` and `sha-<12>` gateway and Core images
 and records their resolved image identities in `.local/gateway-load-report.json`.
-Image pulls have five attempts with five- to twenty-second backoffs and a
-one-minute limit per attempt. An unavailable image then fails clearly; the
-job never substitutes an older main image.
+Every pull has a one-minute limit, and the job never substitutes another image.
+
+The workflow "Main" publishes the images of a commit some minutes after it
+lands. The job therefore waits up to 25 minutes for the images of its own
+commit, says in its log what it waits for, and asks GitHub how "Main" stands.
+It fails at once when that workflow failed or was cancelled, and after five
+pulls when it succeeded and the image still does not arrive. While GitHub does
+not answer, the job keeps waiting. The release images exist already and have
+five attempts with five- to twenty-second backoffs. The time to wait comes on
+top of the 25 minutes of the comparison, within the job's 70 minutes.
 
 Five pairs run in alternating order against separate, disposable stacks.
 Each round sends 80 requests to Core's login page through the gateway with one
@@ -702,6 +798,74 @@ Docker refuses to create them while another of its networks overlaps, and the
 run stops with that error. The fixture cleans up its
 containers, volumes and networks on success, failure and normal interruption;
 private scratch is retained under `.local/` and excluded from the artifact.
+
+### Scroll time of long lists
+
+The nightly `virtual-list` job, "Virtual list scroll budget", runs in Chromium
+and in WebKit. It scrolls a list and a table of 10,000 rows, each at 1440 and
+390 px, and does two things:
+
+- It checks the limits of the current state in 2,000 steps for each list and
+  width: rows in the page, rows drawn in each step, no gaps while scrolling, and
+  growth of the page and of memory. The pull request gate checks the same limits
+  without real frames.
+- It compares the time of a step with the reference, one fixed commit, on the
+  same machine. The reference has its own folder with its own packages and its
+  own build. One test file scrolls both states and reads the clock.
+
+Each comparison takes six pairs. In a pair, both states scroll the same 300
+steps three times, in turns, and the order changes from pass to pass and from
+pair to pair. The 300 steps are three stretches of 100: at the top, in the middle
+and at the end of the list. The jump to the next stretch and the two steps after
+it are not timed. A step does the same work in every pass. What the list costs
+comes back at the same step, and what the machine adds does not. The job therefore
+keeps the shortest of the three times of each step. From these times it forms five
+numbers for each state:
+
+- **All steps** is the mean of every step. It shows a cost in each step.
+- **Slowest 5 %** is the mean of the slowest steps. It shows a cost that only
+  some steps have, which hardly moves the mean of all steps.
+- **Steps at the top**, **in the middle** and **at the end** are the means of the
+  three stretches. They show a cost that only some rows have.
+
+For each number, the job takes the ratio of current to reference in every pair.
+It fails when the median of these ratios is above 1.12, which means 12 % more
+time.
+
+The job finds a list that needs a quarter more time in every step, twice the time
+in every 20th step, or twice the time after the first 1,500 rows. Smaller faults
+can pass: 10 % more time in every step passes in about half of the jobs, and 25 %
+more in only every 20th step passes nearly always. The comparison also does not
+see a cost that falls on other steps in each pass, or one that only appears
+between the three stretches. The 2,000 steps of the first check go through every
+row, but their time decides nothing.
+
+A slow machine slows both states down, so it does not change the ratio. The time
+in milliseconds decides nothing.
+
+A red job of this kind means one of three things:
+
+- **A list got slower.** The summary of the job names it first, with its width
+  and the change, for example `List at 1440 px, all steps: +27.0 % per step`. Look
+  for the cause in the changes since the last green run. The fault is not always
+  in the list itself. A style rule for its rows once cost a quarter more time,
+  see `2026-12-24-neighbour-question-in-long-lists.md` in the `lessons` folder.
+- **A limit of the current state failed.** The failed test ends in "keep bounded
+  DOM, scroll work and memory", and the log shows the values.
+- **Nothing was compared, or not everything.** The reference is missing, did not
+  build, or is not the commit that is written down, both sides scrolled the same
+  state, or a list or a time is missing or comes twice. The log names the reason.
+
+Do not start the job again until it is green. The measurement repeats itself,
+and one disturbed pair does not decide.
+
+The reference and the limit are in
+`packages/ui/test/virtual-list-comparison.ts`. The reference is not the last
+release, because a small slowdown in every release would then add up unnoticed.
+Change it only when lists take more time for a good reason, or when the old
+commit no longer installs or builds. Change it in a commit of its own that
+touches nothing else, and give the reason in the pull request. After such a
+change, the numbers of earlier nights no longer compare.
 
 ### Where CI images come from
 
@@ -829,17 +993,43 @@ that stack. It runs independently of the Assistant browser suites, so a failure
 in one does not hide the other's result. A smoke that fails prints what its pages
 show, because the stack is gone when someone reads the log.
 
-The last job, `report`, keeps one issue titled "Nightly is red". A run on `main`
-with a failed or cancelled job opens the issue with the labels `new` and `bug`, or
-adds a comment to the open one, with the red jobs and a link to the run. A job that reaches its time limit counts
-as cancelled. The next run in which every job passes closes the issue. A run on
-another branch only prints its red jobs.
+The last job, `report`, keeps at most one open issue titled "Nightly is red"
+with `.github/nightly-report.sh`. A run on `main` with a failed or cancelled job
+opens the issue with the labels `new` and `bug`, or adds a comment to the open
+one, with the red jobs and a link to the run. A job that reaches its time limit
+counts as cancelled. The next run in which every job passes closes every open
+issue of the job. An issue a person wrote under the same title stays as it is.
+When GitHub does not answer the lookup, the job fails and writes nothing. A run
+on another branch only prints its red jobs.
 
 Timing budgets run nightly, not in the pull request gate, which checks
 deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state
 with the minified islands in Chromium and WebKit. For now it only reports each
 median with the runner, the browser version, and the commit. Its budget comes from
 at least five of these nightly runs: their largest median times 1.1.
+
+The `notebook-typing` job types and clicks in a short and a long made-up note, in
+the minified editor in Chromium and WebKit. It prints the median of a key in the
+text, a key in a table cell, a click into a cell, and the opening of a column menu
+and of the menu after `/`, and the tasks over 50 ms while typing. The limits at the
+top of `typing-budget.test-fixture.ts` hold two kinds of values:
+
+- The work of a key, and the time without an answer that every tenth key exceeds in the
+  calmest of three runs. Both are multiples of the work of a key in bare CodeMirror,
+  which types the same keys beside each run. A busy machine slows both down, so only a
+  slower editor changes the ratio much.
+- The steps of a click and of each menu: changes to the editor, carets set, whole
+  notes read, blocks drawn, and controls measured. Their times are printed only,
+  because a slower machine changes them as much as a slower editor does.
+
+The limits of the steps let the current editor pass and the older, slower one fail. The
+limits of a key hold what is reached so far: they notice when a key gets slower, but the
+older editor stays within them. For a new limit, measure both editors in the same run, on
+a quiet and on a busy machine, and set it between all values of the two if they do not
+overlap. The gate holds the work of a key: `typing-work.browser.test.ts`
+counts its changes to the editor, whole reads, and redrawn blocks. A key changes the
+editor once and draws no table again. The other blocks are still drawn again when they
+move, and each kind of block still reads the note.
 
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact

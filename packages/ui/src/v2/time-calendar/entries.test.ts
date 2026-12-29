@@ -56,11 +56,11 @@ test("an end before the start on the clock keeps its real length in the double h
 
 test("moving keeps the time and the length on the clock across a change of the clocks", () => {
   const entry = read({ start: "2027-03-27T09:00", end: "2027-03-27T10:30" });
-  const { start, end } = timesOf(movedBy(entry, DAY_MINUTES, berlin), berlin);
+  const { start, end } = timesOf(movedBy(entry, DAY_MINUTES, entry.to - entry.from, berlin), berlin);
   expect([start.toISOString(), end.toISOString()]).toEqual(["2027-03-28T07:00:00.000Z", "2027-03-28T08:30:00.000Z"]);
-  const early = movedBy(read({ start: "2027-03-27T02:30", end: "2027-03-27T03:30" }), DAY_MINUTES, berlin);
+  const early = movedBy(read({ start: "2027-03-27T02:30", end: "2027-03-27T03:30" }), DAY_MINUTES, 60, berlin);
   expect([early.from % DAY_MINUTES, early.to % DAY_MINUTES]).toEqual([180, 240]);
-  const whole = timesOf(movedBy(read({ start: "2027-03-27", end: "2027-03-29" }), DAY_MINUTES, berlin), berlin);
+  const whole = timesOf(movedBy(read({ start: "2027-03-27", end: "2027-03-29" }), DAY_MINUTES, 2 * DAY_MINUTES, berlin), berlin);
   expect([whole.start.toISOString(), whole.end.toISOString()]).toEqual(["2027-03-27T23:00:00.000Z", "2027-03-29T22:00:00.000Z"]);
 });
 

@@ -60,7 +60,16 @@ import FileThumbnail from "./FileThumbnail";
 import FolderPreview from "./FolderPreview";
 import { issueMessage } from "./feedback";
 import { apiFailure, contentLease } from "./file-preview";
-import { askReplace, type FilesUploads, type ReplacePolicy } from "./files-uploads";
+import {
+  askReplace,
+  type FilesUploadGroup,
+  type FilesUploads,
+  keepAnswer,
+  makeFolders,
+  namesTaken,
+  replaceQuestion,
+  toastNotFolders,
+} from "./files-uploads";
 import type { HistoryActions, HistoryEnvironment } from "./history-actions";
 import { useHistoryMessages } from "./history-messages";
 import { openDestinationDialog } from "./MoveDialog";
@@ -84,6 +93,7 @@ import {
 import { useStateMessages } from "./state-messages";
 import { systemEntry, systemEntryLabel } from "./system-files";
 import { TemplatePicker } from "./Templates";
+import { useUploadMessages } from "./upload-messages";
 import { UploadConflict, uploadFile } from "./uploads";
 import { filesUrl } from "./urls";
 import { FilesColumns } from "./v2/FilesFrame";
@@ -104,6 +114,13 @@ const nameValid = (value: string | undefined) =>
   !!value && !value.includes("/") && value.trim() === value && value !== "." && value !== "..";
 const parentPath = (path: string) => path.split("/").slice(0, -1).join("/");
 const relativeName = uploadRelativePath;
+
+/** The list's scroll position, by the folder and view it belongs to. */
+export type ListPlace = { key: string; top: number };
+/** In the history entry of a list: where it stood when a document was opened from it. */
+export const LIST_PLACE = "filesv2ListPlace";
+/** In the history entry of a document opened from a list: the list, and where it stood. */
+export const OPENED_HERE = "filesv2Document";
 
 export default function Browser(props: {
   directory: Directory;
@@ -139,11 +156,12 @@ export default function Browser(props: {
   history?: InspectorHistory;
   onBrowseChange?: (options: BrowseOptions) => void;
   onChanged?: (selectPath?: string | null) => void | Promise<void>;
-  onShare?: (paths: readonly string[]) => void;
-  onShareInbox?: (folder: string) => void;
+  onShare?: (entries: readonly FileEntry[]) => void;
   /** Collabora is configured: office files open in the editor and the plus menu offers new documents. */
   editor?: EditorInfo | null;
   onEdit?: (entry: FileEntry) => void;
+  /** Where the list was last scrolled to; it outlives this view, which an open document replaces. */
+  listPlace?: ListPlace;
   onNavigate: (event: LinkNavigateEvent) => Promise<void>;
   /** The workspace's upload queue; it outlives this view, so leaving the folder does not stop an upload. */
   uploads: FilesUploads;
@@ -151,11 +169,37 @@ export default function Browser(props: {
 }) {
   const t = useFilesMessages();
   const b = useBrowserMessages();
+  const u = useUploadMessages();
   const h = useHistoryMessages();
   const s = useStateMessages();
   const locale = useLocale();
   const assets = useAssetMessages();
   const baseId = () => props.directory.base.id;
+  const listKey = () => `filesv2:${folderKey(baseIdentity(), folder())}:${props.after ?? ""}:${view().view}`;
+  /**
+   * A list that returns from a document takes the place its history entry holds, which a reload keeps. It is set once
+   * the list is there, so a click on the way back cannot drop it; on a phone, where the file's details hide the list
+   * and a hidden list takes no scroll position, once it is shown.
+   */
+  const keepListPlace = (list: HTMLElement, key: string) => {
+    let top: number | undefined;
+    const observer = new ResizeObserver(() => {
+      if (top === undefined) {
+        // WebKit, after a reload: Back shows the list's address while the page still reports the document's entry
+        const kept: unknown = window.history.state?.[LIST_PLACE] ?? window.history.state?.[OPENED_HERE]?.place;
+        top = typeof kept === "number" ? kept : 0;
+        if (props.listPlace) Object.assign(props.listPlace, { key, top });
+        if (!top) return observer.disconnect();
+      }
+      if (!list.clientHeight) return;
+      observer.disconnect();
+      list.scrollTop = top;
+      const { [LIST_PLACE]: _used, ...rest } = window.history.state ?? {};
+      if (LIST_PLACE in (window.history.state ?? {})) window.history.replaceState(rest, "");
+    });
+    observer.observe(list);
+    onCleanup(() => observer.disconnect());
+  };
   const baseIdentity = () => JSON.stringify([baseId(), props.directory.base.locationKey]);
   const folder = () => props.directory.path;
   const searching = () => props.directory.query !== undefined;
@@ -401,10 +445,12 @@ export default function Browser(props: {
     // The target is where the files were dropped or picked; navigating while a question is open does not move it.
     const signal = questions.signal;
     const base = baseId();
+    const versioned = props.directory.base.versioningEnabled;
     const root = input.root;
     const label = folderLabel(root);
     // Names in a folder dropped onto from its parent are not listed here; the upload asks when one already exists.
-    const known = new Set(root === folder() ? props.directory.items.filter((item) => !item.directory).map((item) => item.name) : []);
+    const items = root === folder() ? props.directory.items : [];
+    const known = new Set(items.filter((item) => !item.directory).map((item) => item.name));
     let { files, directories } = input;
     const system = new Set<string>();
     for (const path of [...files.map(relativeName), ...directories]) {
@@ -420,36 +466,53 @@ export default function Browser(props: {
         directories = [...directories.filter((path) => !systemEntry(path)), ...[...system].map(parentPath)];
       }
     }
-    let policy: ReplacePolicy = "ask";
-    const conflicts = files.filter((file) => !relativeName(file).includes("/") && known.has(file.name)).length;
-    if (conflicts) {
-      const decided = await askReplace(b(), files.find((file) => known.has(file.name))?.name ?? "", conflicts, files.length, signal);
-      if (!decided || signal.aborted) return;
-      policy = decided;
-    }
     const folders = new Set<string>(directories.filter(Boolean));
     for (const file of files) {
       const parts = relativeName(file).split("/").slice(0, -1);
       for (let i = 1; i <= parts.length; i++) folders.add(parts.slice(0, i).join("/"));
+    }
+    const group: FilesUploadGroup = {
+      baseId: base,
+      root,
+      folders: [...folders].sort(),
+      notFolders: new Set(),
+      files: files.map(relativeName),
+      versioned,
+      existing: "ask",
+      replace: new Set(),
+      stored: new Set(),
+    };
+    const listed = new Set(group.files.filter((path) => known.has(path)));
+    if (listed.size) {
+      // The page may hold a part of the folder or an old state of it: the question counts what the storage holds now.
+      const shown = (paths: readonly string[]) => ({
+        files: new Set(paths.filter((path) => known.has(path))),
+        folders: new Set(items.filter((item) => item.directory && paths.includes(item.name)).map((item) => item.name)),
+      });
+      const now = (paths: readonly string[]) => namesTaken(base, root, paths, t().unavailable, signal).catch(() => shown(paths));
+      const [taken, places] = await Promise.all([now(group.files), now(group.folders)]);
+      if (signal.aborted) return;
+      group.notFolders = places.files;
+      if (taken.files.size) {
+        const decided = await askReplace(replaceQuestion(group, taken, signal));
+        if (!decided || signal.aborted) return;
+        keepAnswer(group, taken.files, decided);
+      }
     }
     if (input.hidden) toast(b().hiddenLeftOut(input.hidden), { duration: 8000 });
     // Only empty folders: nothing to transfer, so they are created like a new folder.
     if (!files.length) {
       if (folders.size)
         runAction(async () => {
-          for (const path of [...folders].sort()) {
-            const response = await apiClient.bases[":baseId"].directories.$post({
-              param: { baseId: base },
-              json: { path: root ? `${root}/${path}` : path },
-            });
-            if (!response.ok && (response.status as number) !== 409) await apiFailure(response, t().unavailable);
-          }
+          // like every action, it goes on when the person opens another folder
+          await makeFolders(group, group.folders, t().unavailable, new AbortController().signal);
+          if (group.notFolders.size) toastNotFolders([...group.notFolders], u());
           await refresh();
         });
       return;
     }
     props.uploads.add(
-      { baseId: base, root, folders: [...folders].sort(), policy, total: files.length },
+      group,
       { key: JSON.stringify([base, root]), label, href: filesUrl(base, root) },
       files.map((file) => ({ file, path: relativeName(file) })),
     );
@@ -591,6 +654,7 @@ export default function Browser(props: {
     if (!name) return;
     const base = baseId();
     const path = folder() ? `${folder()}/${name}` : name;
+    const versioned = props.directory.base.versioningEnabled;
     runAction(async () => {
       let onConflict: "error" | "overwrite" = "error";
       for (;;) {
@@ -605,7 +669,9 @@ export default function Browser(props: {
           return;
         } catch (error) {
           if (!(error instanceof UploadConflict) || onConflict === "overwrite") throw error;
-          if ((await askReplace(b(), name, 1, 1, questions.signal)) !== "overwrite") return;
+          const there = await namesTaken(base, "", [path], t().unavailable, questions.signal).catch(() => null);
+          if (there?.folders.has(path)) throw new Error(b().newFileIsFolder);
+          if ((await askReplace({ names: [name], total: 1, versioned, signal: questions.signal })) !== "overwrite") return;
           onConflict = "overwrite";
         }
       }
@@ -921,14 +987,14 @@ export default function Browser(props: {
    */
   const [viewing, setViewing] = createSignal<{
     files: readonly FileEntry[];
-    base: string;
+    base: BaseSummary;
     start?: { path: string; page: number };
   } | null>(null);
   const [viewingIndex, setViewingIndex] = createSignal(0);
   const preview = (entry: FileEntry, page?: number) => {
     const files = visibleItems().filter((row) => !row.directory);
     const index = files.findIndex((row) => row.path === entry.path);
-    setViewing({ files: index >= 0 ? files : [entry], base: baseId(), start: page ? { path: entry.path, page } : undefined });
+    setViewing({ files: index >= 0 ? files : [entry], base: props.directory.base, start: page ? { path: entry.path, page } : undefined });
     setViewingIndex(Math.max(0, index));
   };
   const showInLightbox = (index: number) => {
@@ -1006,12 +1072,9 @@ export default function Browser(props: {
       ],
       [
         ...(props.onShare && shareable(items)
-          ? [{ label: b().shareSelection, icon: "ti ti-world-share", action: () => props.onShare?.(items.map((entry) => entry.path)) }]
+          ? [{ label: b().shareSelection, icon: "ti ti-world-share", action: () => props.onShare?.(items) }]
           : []),
         ...cloudId.items(item && entryRef(item)),
-        ...(props.onShareInbox && item?.directory && item.actions?.write !== false
-          ? [{ label: b().shareInbox, icon: "ti ti-inbox", action: () => props.onShareInbox?.(item.path) }]
-          : []),
       ],
       searching()
         ? []
@@ -1633,10 +1696,7 @@ export default function Browser(props: {
       onCopy: (item) => void moveOrCopy([item], true),
       onTrash: (item) => void trashItems([item]),
       get onShare() {
-        return props.onShare ? (item: FileEntry) => props.onShare?.([item.path]) : undefined;
-      },
-      get onShareInbox() {
-        return props.onShareInbox ? (item: FileEntry) => props.onShareInbox?.(item.path) : undefined;
+        return props.onShare ? (item: FileEntry) => props.onShare?.([item]) : undefined;
       },
       onChanged: refresh,
       get onMarksChanged() {
@@ -2053,7 +2113,13 @@ export default function Browser(props: {
                 >
                   <ScrollArea
                     class="filesv2-browser__scroll h-full"
-                    scrollPreserveKey={`filesv2:${folderKey(baseIdentity(), folder())}:${props.after ?? ""}:${view().view}`}
+                    scrollPreserveKey={listKey()}
+                    ref={(element) => keepListPlace(element, listKey())}
+                    onScroll={(event) => {
+                      // a hidden list reads as scrolled to the top: its place is the one it had while shown
+                      const list = event.currentTarget;
+                      if (list.clientHeight && props.listPlace) Object.assign(props.listPlace, { key: listKey(), top: list.scrollTop });
+                    }}
                   >
                     <Show
                       when={view().view === "grid"}
@@ -2254,7 +2320,7 @@ export default function Browser(props: {
                             label={b().shareSelection}
                             icon="ti ti-world-share"
                             priority={6}
-                            onClick={() => props.onShare?.(selected().map((item) => item.path))}
+                            onClick={() => props.onShare?.(selected())}
                           />
                         </Show>
                         <Show when={!searching()}>
@@ -2301,7 +2367,8 @@ export default function Browser(props: {
       <Show when={viewing()}>
         {(folder) => (
           <FolderPreview
-            baseId={folder().base}
+            base={folder().base}
+            dates={props.history?.env}
             files={folder().files}
             start={folder().start}
             index={viewingIndex()}
@@ -2311,7 +2378,7 @@ export default function Browser(props: {
               onDownload: (file) => startDownload([file]),
               onOpen: editable(entry) ? (file) => open(file) : undefined,
               readOnly: (file) => file.actions?.write === false,
-              onShare: props.onShare && shareable([entry]) ? (file) => props.onShare!([file.path]) : undefined,
+              onShare: props.onShare && shareable([entry]) ? (file) => props.onShare!([file]) : undefined,
             })}
           />
         )}

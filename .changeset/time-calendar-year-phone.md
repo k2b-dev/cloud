@@ -1,5 +1,5 @@
 ---
-"@k2b/ui": minor
+"@k2b/ui": patch
 ---
 
-`TimeCalendar` in `@k2b/ui/v2` shows a year that fills the height, where one movement turns one year. Narrower than 560 px it becomes a small month with dots above the events of the chosen day.
+Adds the year, the list and the phone to the new calendar for v2. Nothing exports it yet, so nothing changes for an application.

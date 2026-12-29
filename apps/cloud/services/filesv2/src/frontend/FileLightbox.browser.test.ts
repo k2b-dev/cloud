@@ -232,7 +232,11 @@ const start = async (options: BrowserContextOptions): Promise<Session> => {
   await tab.waitForFunction(() => !!window.preview);
   return { tab, errors, ...session };
 };
-const show = async (tab: Page, name: string, options: { editable?: boolean; readOnly?: boolean } = {}) => {
+const show = async (
+  tab: Page,
+  name: string,
+  options: { editable?: boolean; readOnly?: boolean; author?: string; folder?: string } = {},
+) => {
   await tab.evaluate(([list, name, options]) => window.preview.open(list, name, options), [all, name, options] as const);
   await tab.locator("dialog.k2-lightbox[open]").waitFor();
 };
@@ -243,6 +247,15 @@ const actions = (tab: Page) =>
     .locator("button:visible, a:visible")
     .evaluateAll((controls) => controls.map((control) => control.getAttribute("aria-label") ?? control.textContent?.trim()));
 
+/** The words of the "…" menu, which closes again. */
+const entries = async (tab: Page) => {
+  await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
+  const words = (await tab.getByRole("menuitem").allInnerTexts()).map((entry) => entry.trim().split("\n")[0]);
+  await tab.keyboard.press("Escape");
+  await tab.getByRole("menu").waitFor({ state: "detached" });
+  return words;
+};
+
 /** Chooses a command from the viewer's "…" menu. */
 const choose = async (tab: Page, command: string) => {
   await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
@@ -250,29 +263,102 @@ const choose = async (tab: Page, command: string) => {
 };
 
 describe("Files in the Lightbox", () => {
-  test("a README keeps its heading and the head its file name; the editor opens from the head, read-only says so", async () => {
+  test("a README keeps its heading and the head its file name; the editor opens from the menu, read-only says so", async () => {
     const { tab, errors } = await start(desktop);
     try {
       await show(tab, "README.md", { editable: true });
       await tab.locator(".k2b-content-markdown h1", { hasText: "Summer party 2026" }).waitFor();
       expect(await nameShown(tab)).toBe("README.md");
-      expect(await actions(tab)).toEqual(["Open", "Print", "Download", "More actions", "Close"]);
+      expect(await actions(tab)).toEqual(["Download", "More actions", "Details"]);
       // Files' own commands stand with their words in "…".
-      await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
-      expect(await tab.getByRole("menuitem").allInnerTexts()).toEqual(["Open", "Copy text", "Share publicly", "Download"]);
-      await tab.keyboard.press("Escape");
-      await tab.getByRole("menu").waitFor({ state: "detached" });
-      await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "Open", exact: true }).click();
+      expect(await entries(tab)).toEqual(["Open", "Copy text", "Share publicly", "Print"]);
+      await choose(tab, "Open");
       expect(await tab.evaluate(() => window.preview.edits)).toEqual(["README.md"]);
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-markdown-light-1440.png` });
       await tab.keyboard.press("Escape");
       await show(tab, "README.md", { editable: true, readOnly: true });
-      await tab.getByRole("button", { name: "Open read-only" }).waitFor();
+      await tab.locator(".k2b-content-markdown h1").waitFor();
+      expect((await entries(tab))[0]).toBe("Open read-only");
       expect(errors).toEqual([]);
     } finally {
       await tab.context().close();
     }
   });
+
+  test("the details start with the day of the change and end with the folder; an unknown name has no line", async () => {
+    const { tab } = await start(desktop);
+    const facts = () => tab.locator(".k2-lightbox-panel dl > div:not([data-file])").allInnerTexts();
+    const foot = tab.locator(".k2-lightbox-panel [data-foot] dd");
+    const lines = (all: string[]) => all.map((fact) => fact.split("\n").map((line) => line.trim()));
+    try {
+      await show(tab, "Archive.zip", { author: "Mira Sample" });
+      await tab.locator(".k2-lightbox-panel [data-file]").waitFor();
+      expect(lines(await facts())).toEqual([
+        ["Changed on Monday, 12:15 PM", "September 28, 2026"],
+        ["Modified by", "Mira Sample"],
+        ["Location", "Personal / Summer party"],
+      ]);
+      await tab.keyboard.press("Escape");
+      await show(tab, "Archive.zip");
+      await tab.locator(".k2-lightbox-panel [data-file]").waitFor();
+      expect(lines(await facts()).map(([label]) => label)).toEqual(["Changed on Monday, 12:15 PM", "Location"]);
+      expect(await foot.locator("[title]").getAttribute("title")).toBe("Personal / Summer party");
+    } finally {
+      await tab.context().close();
+    }
+  });
+
+  for (const [width, options] of [
+    [1440, desktop],
+    [390, phone],
+  ] as const)
+    test(`${width} px: a long folder path gives way at its start and keeps its order, with names from the right too`, async () => {
+      const { tab, errors } = await start(options);
+      const folder = [
+        "Associations and clubs of the region",
+        "Summer festival planning and budget",
+        "\u05d0\u05e8\u05db\u05d9\u05d5\u05df",
+        "\u0627\u0644\u0635\u0648\u0631",
+        "Riverside meadow",
+      ];
+      try {
+        await show(tab, "Archive.zip", { folder: folder.join("/"), author: "Mira Sample" });
+        if (width === 390) await tab.locator(".k2-lightbox-info button").click();
+        const foot = tab.locator('[data-k2-part="Lightbox.Panel"] [data-foot] dd > span');
+        await foot.waitFor();
+        await settled(tab);
+        const all = ["Personal", ...folder];
+        expect(await foot.getAttribute("title")).toBe(all.join(" / "));
+        expect(await foot.textContent()).toBe(all.join(" / "));
+        const { box, names } = await foot.evaluate((element) => ({
+          box: element.getBoundingClientRect().toJSON(),
+          names: [...element.querySelectorAll("bdi")].map((name) => name.getBoundingClientRect().toJSON()),
+        }));
+        // one line: the last folder is whole at the right, the first ones are cut off at the left
+        expect(box.height).toBeLessThan(30);
+        const last = names.at(-1)!;
+        expect(last.left).toBeGreaterThanOrEqual(box.left);
+        expect(last.right).toBeLessThanOrEqual(box.right + 1);
+        expect(names[0]!.right).toBeLessThanOrEqual(box.left);
+        // each name stands right of the one before it
+        for (const [at, name] of names.slice(1).entries()) expect(name.left).toBeGreaterThanOrEqual(names[at]!.right);
+        if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-long-path-light-${width}.png` });
+        await tab.keyboard.press("Escape");
+        if (width === 390) await tab.keyboard.press("Escape");
+        // a short path starts at the left, beside the icon
+        await show(tab, "Archive.zip");
+        if (width === 390) await tab.locator(".k2-lightbox-info button").click();
+        await foot.waitFor();
+        await settled(tab);
+        const [whole, first] = [await foot.boundingBox(), await foot.locator("bdi").first().boundingBox()];
+        expect(Math.abs(first!.x - whole!.x)).toBeLessThan(1);
+        const list = tab.locator('[data-k2-part="Lightbox.Panel"] [data-foot]');
+        expect(await list.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await tab.context().close();
+      }
+    });
 
   test("text copies its content; Download runs Files' own download", async () => {
     const { tab } = await start(desktop);
@@ -344,7 +430,8 @@ describe("Files in the Lightbox", () => {
       await show(tab, "Report.pdf");
       await tab.locator('.k2-lightbox [data-pdf-page="0"] img').waitFor();
       await tab.waitForFunction(() => document.querySelector(".k2-lightbox-page")?.textContent === "Page 1 / 3");
-      expect(await actions(tab)).toEqual(["Find in document", "Open in new tab", "Print", "Download", "More actions", "Close"]);
+      expect(await actions(tab)).toEqual(["Find in document", "Download", "More actions", "Details"]);
+      expect(await entries(tab)).toContain("Open in new tab");
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-pdf-light-1440.png` });
       await tab.locator(".k2-lightbox-stage").focus();
       await tab.keyboard.press("ArrowLeft");
@@ -435,6 +522,25 @@ describe("Files in the Lightbox", () => {
       // When an engine asks for a range is its own choice: Chromium starts with one, WebKit may read the small clip with
       // one plain GET first and asks for ranges to probe its end and to seek. Either way the lease answers part of it (#3249).
       expect(await session.ranged.promise).toMatch(/^bytes=\d+-\d*$/);
+    } finally {
+      await tab.context().close();
+    }
+  });
+
+  test("the details of a video say its size, and a large one still plays", async () => {
+    const { tab } = await start(desktop);
+    try {
+      for (const [size, words] of [
+        [files["Clip.webm"]![1].length, "20.6 KB"],
+        [70 * 1024 * 1024, "70 MB"],
+      ] as const) {
+        await tab.evaluate((size) => window.preview.open([{ name: "Clip.webm", size }], "Clip.webm", {}), size);
+        const file = tab.locator(".k2-lightbox-facts [data-file]");
+        await file.getByText("320 × 180 px").waitFor();
+        expect(await file.locator("dd").last().textContent()).toEndWith(` · ${words}`);
+        await tab.keyboard.press("Escape");
+        await tab.locator("dialog.k2-lightbox").waitFor({ state: "detached" });
+      }
     } finally {
       await tab.context().close();
     }

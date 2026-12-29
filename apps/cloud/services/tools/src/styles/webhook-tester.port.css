@@ -675,6 +675,12 @@
   align-items: center;
   gap: 4px;
 }
+/* a small button takes a finger 6 px beside itself, which must not cover the choice before it */
+@media (any-pointer: coarse) {
+  .wht-end {
+    gap: 8px;
+  }
+}
 .wht-kv {
   display: grid;
   grid-template-columns: 132px minmax(0, 1fr);

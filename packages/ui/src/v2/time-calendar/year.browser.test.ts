@@ -2,8 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents } from "../../../test/time-calendar-events";
-import { axeFindings, type CalendarPages, calendarPages, swing, swingDown } from "../../../test/time-calendar-page";
+import { axeFaultsInBothThemes, type CalendarPages, calendarPages, fingers, swing, swingDown } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
+import { keyOfDay } from "./days";
 import { yearSize } from "./year-size";
 
 let pages: CalendarPages;
@@ -361,6 +362,93 @@ test("one movement out of the year ends in the month, also when drawing the mont
   }
 }, 30_000);
 
+/**
+ * "Today" and a zoom right after each other, at a fixed moment of the glide or of the open gesture. The pointer lies on
+ * August 18 of the year in the picture. Says where the calendar rests, and whether the picture shows that place.
+ */
+const zoomAndToday = (
+  page: Page,
+  first: "today" | "zoom",
+  from: string,
+  how: "notch" | "pinch" | "key" | "slider" | number,
+  after: number,
+) =>
+  page.evaluate(
+    ({ first, from, how, after }) => {
+      const { clock, setPlace, calendar } = window.calendarPage;
+      const find = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+      // The same place twice would be no change.
+      setPlace({ step: "month", date: "2027-01-05" });
+      setPlace({ step: "year", date: from });
+      clock!.run(1000);
+      const start = `${calendar!.step()} ${find(".k2-tcal-heading h2").innerText}`;
+      const box = find(`.k2-tcal-area [data-day="${from.slice(0, 4)}-08-18"]`).getBoundingClientRect();
+      const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, bubbles: true, cancelable: true };
+      const under = () => document.elementFromPoint(at.clientX, at.clientY)!;
+      const wheel = (deltaY: number) => under().dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY, ...at }));
+      const zoom = () => {
+        if (how === "notch") wheel(-120);
+        else if (how === "slider") find('.k2-tcal-step[data-step="month"]').click();
+        else if (how === "key") {
+          under().dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", ...at }));
+          find(".k2-tcal-today").dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true, cancelable: true }));
+        } else {
+          for (let count = 0; count < 10; count++) wheel(-7.5 * Math.log(how === "pinch" ? 1.5 : how));
+        }
+      };
+      const today = () => find(".k2-tcal-today").click();
+      (first === "today" ? today : zoom)();
+      clock!.run(after);
+      (first === "today" ? zoom : today)();
+      clock!.run(1500);
+      return { start, end: `${calendar!.step()} ${find(".k2-tcal-heading h2").innerText}` };
+    },
+    { first, from, how, after },
+  );
+
+test("Today counts when a zoom or another step follows while the years still glide there", async () => {
+  await pages.open(scene({ manual: true }), WIDE, async (page) => {
+    const seen: string[] = [];
+    const right: string[] = [];
+    for (const from of ["2026-05-05", "2028-05-05"]) {
+      for (const how of ["notch", "pinch", "key", "slider"] as const) {
+        for (const after of [0, 16, 64, 112, 160, 240]) {
+          const name = `${from} ${how} ${after}:`;
+          const { start, end } = await zoomAndToday(page, "today", from, how, after);
+          seen.push(`${name} ${start}, ${end}`);
+          // With a pointer it opens the month below it, and without one the month of the chosen day, which is today.
+          right.push(`${name} year ${from.slice(0, 4)}, month ${how === "slider" ? "März" : "August"} 2027`);
+        }
+      }
+    }
+    expect(seen).toEqual(right);
+  });
+}, 60_000);
+
+test("Today also counts while a zoom out of the year has not come to rest", async () => {
+  await pages.open(scene({ manual: true }), WIDE, async (page) => {
+    const seen: string[] = [];
+    const right: string[] = [];
+    for (const from of ["2026-05-05", "2028-05-05"]) {
+      // A small pull stays in the year, a larger one opens the month on letting go, and the largest does so at once.
+      for (const [how, end] of [
+        [1.05, "year 2027"],
+        [1.2, "month März 2027"],
+        [1.5, "month März 2027"],
+        ["notch", "month März 2027"],
+      ] as const) {
+        for (const after of [0, 16, 64, 112, 160, 400]) {
+          const name = `${from} ${how} ${after}:`;
+          const found = await zoomAndToday(page, "zoom", from, how, after);
+          seen.push(`${name} ${found.start}, ${found.end}`);
+          right.push(`${name} year ${from.slice(0, 4)}, ${end}`);
+        }
+      }
+    }
+    expect(seen).toEqual(right);
+  });
+}, 60_000);
+
 test("rolling to a year that is ready and data that arrive again draw nothing", async () => {
   await pages.open(scene({ events: manyEvents(600) }), WIDE, async (page) => {
     await rested(page);
@@ -389,11 +477,9 @@ test("rolling to a year that is ready and data that arrive again draw nothing", 
       });
     };
     expect(await page.locator(".k2-tcal-year-page").evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.year))).toEqual([
-      "2025",
       "2026",
       "2027",
       "2028",
-      "2029",
     ]);
     await hoverInPlace(day(page, "2027-06-15"));
     const rolled = await work(async () => {
@@ -404,12 +490,6 @@ test("rolling to a year that is ready and data that arrive again draw nothing", 
     expect(rolled.years.filter((year) => year === "2028" || year === "2027")).toEqual([]);
     expect(rolled.changed).toEqual([]);
     await rested(page);
-    // Each stands alone in its place, and its months are there from the start: the browser styles everything beside
-    // what comes or goes again.
-    const beside = await page
-      .locator(".k2-tcal-year-page")
-      .evaluateAll((all) => all.map((one) => [one.parentElement!.childElementCount - 1, one.childElementCount]));
-    expect(beside).toEqual(beside.map(() => [0, 12]));
     const again = await work(async () => {
       await page.evaluate((events) => window.calendarPage.setEvents(events), manyEvents(600));
       await page.waitForTimeout(100);
@@ -448,6 +528,50 @@ test("the keyboard goes from day to day and year to year, and opens a month", as
     expect(await shown(page)).toEqual({ years: [2026], off: 0 });
     await page.keyboard.press("Enter");
     expect([await step(page), await title(page), await focused(page)]).toEqual(["month", "Dezember 2026", "2026-12-27"]);
+  });
+}, 20_000);
+
+test("after every jump the keyboard goes on from the chosen day in the year that shows, large and on a phone", async () => {
+  for (const width of [1126, 390]) {
+    await pages.open(scene({ date: "2026-05-05" }), { width, height: 820 }, async (page) => {
+      const press = async (keys: string) => {
+        for (const key of keys.split(" ")) await page.keyboard.press(key);
+      };
+      const stands = async () => [width, await step(page), await title(page), await focused(page)];
+      await day(page, "2026-05-05").focus();
+      await press("h");
+      expect(await stands()).toEqual([width, "year", "2027", "2027-03-10"]);
+      await press("ArrowRight");
+      expect(await stands()).toEqual([width, "year", "2027", "2027-03-11"]);
+      await press("j");
+      expect(await stands()).toEqual([width, "year", "2028", "2028-03-11"]);
+      await press("ArrowRight k k");
+      expect(await stands()).toEqual([width, "year", "2026", "2026-03-12"]);
+      // far away, faster than anything can glide, and back
+      await press("j j j j j j j j j j j j");
+      expect(await stands()).toEqual([width, "year", "2038", "2038-03-12"]);
+      await press("h ArrowLeft");
+      expect(await stands()).toEqual([width, "year", "2027", "2027-03-09"]);
+      await rested(page);
+      expect((await shown(page)).years).toContain(2027);
+      await press("k Enter");
+      expect(await stands()).toEqual([width, "month", "März 2026", "2026-03-09"]);
+    });
+  }
+}, 40_000);
+
+test("the focus goes along when the wheel or the page leads to another year, however far", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await day(page, "2027-03-10").focus();
+    await page.mouse.move(600, 400);
+    await page.mouse.wheel(0, 120);
+    await rested(page);
+    expect([await title(page), await focused(page)]).toEqual(["2028", "2028-03-10"]);
+    await page.evaluate(() => window.calendarPage.setPlace({ step: "year", date: "2060-08-15" }));
+    await rested(page);
+    expect([await title(page), await focused(page)]).toEqual(["2060", "2060-08-15"]);
+    await page.keyboard.press("Enter");
+    expect(await title(page)).toBe("August 2060");
   });
 }, 20_000);
 
@@ -501,9 +625,127 @@ test("less motion: another year is there at once", async () => {
 
 test("the year passes axe, light and dark, large and on a phone", async () => {
   await pages.open(scene(), WIDE, async (page) => {
-    expect(await axeFindings(page)).toEqual([]);
+    expect(await axeFaultsInBothThemes(page)).toEqual([]);
     await page.setViewportSize({ width: 390, height: 780 });
     await rested(page);
-    expect(await axeFindings(page)).toEqual([]);
+    expect(await axeFaultsInBothThemes(page)).toEqual([]);
   });
 }, 60_000);
+
+const PHONE = { width: 390, height: 780 };
+/** The day that someone sees as chosen, the one with the focus, and whether it is in the picture. */
+const stands = (page: Page) =>
+  page.evaluate(() => {
+    const { calendar } = window.calendarPage;
+    const cell = document.activeElement as HTMLElement;
+    const [box, view] = [cell, document.querySelector(".k2-tcal-year")!].map((one) => one.getBoundingClientRect());
+    return {
+      chosen: new Date(calendar!.day() * 86_400_000).toISOString().slice(0, 10),
+      focus: cell.dataset.day,
+      shows: box!.top >= view!.top && box!.bottom <= view!.bottom,
+    };
+  });
+/** From 31 August 2027 on. The first key leads to another year, and the next ones come while it still glides there. */
+const WALKS: readonly (readonly [keys: string, to: string])[] = [
+  ["j ArrowRight", "2028-09-01"],
+  ["k ArrowRight", "2026-09-01"],
+  ["PageDown ArrowRight", "2028-09-01"],
+  ["PageUp ArrowDown", "2026-09-07"],
+  ["j ArrowDown ArrowDown ArrowDown", "2028-09-21"],
+  ["j ArrowLeft PageUp", "2027-08-30"],
+  ["j Home", "2028-08-28"],
+  ["j End", "2028-09-03"],
+  ["k j ArrowUp", "2027-08-24"],
+  ["j PageDown End ArrowRight", "2029-09-03"],
+];
+for (const pause of [0, 60, 120, 400]) {
+  test(`where the years roll freely, the next key counts for the same day ${pause} ms after another one`, async () => {
+    await pages.open(scene({ date: "2027-08-31" }), PHONE, async (page) => {
+      const wrong: string[] = [];
+      for (const [keys, to] of WALKS) {
+        await page.evaluate(() => window.calendarPage.setPlace({ step: "year", date: "2020-01-01" }));
+        await page.evaluate(() => window.calendarPage.setPlace({ step: "year", date: "2027-08-31" }));
+        await rested(page);
+        await day(page, "2027-08-31").focus();
+        for (const [at, key] of keys.split(" ").entries()) {
+          if (at > 0 && pause) await page.waitForTimeout(pause);
+          await page.keyboard.press(key);
+        }
+        await rested(page);
+        const seen = JSON.stringify(await stands(page));
+        if (seen !== JSON.stringify({ chosen: to, focus: to, shows: true })) wrong.push(`${keys}: ${seen} instead of ${to}`);
+      }
+      expect(wrong).toEqual([]);
+      await page.keyboard.press("Enter");
+      expect(await title(page)).toBe("September 2029");
+    });
+  }, 60_000);
+}
+
+for (const key of ["ArrowRight", "ArrowDown", "Home", "PageDown", "j"]) {
+  test(`a key right after the wheel counts for the same day as after a pause where the years roll freely: ${key}`, async () => {
+    await pages.open(scene({ date: "2027-03-31" }), PHONE, async (page) => {
+      const ends: string[] = [];
+      for (const pause of [0, 60, 120, 400]) {
+        await page.evaluate(() => window.calendarPage.setPlace({ step: "year", date: "2020-01-01" }));
+        await page.evaluate(() => window.calendarPage.setPlace({ step: "year", date: "2027-03-31" }));
+        await rested(page);
+        const before = await page.locator(".k2-tcal-year").evaluate((root) => root.scrollTop);
+        await day(page, "2027-03-31").focus();
+        await page.locator(".k2-tcal-year").hover();
+        await page.mouse.wheel(0, 700);
+        // the wheel has done all of its way, and the calendar has seen it
+        await page.waitForFunction((to) => Math.abs(document.querySelector(".k2-tcal-year")!.scrollTop - to) < 1, before + 700);
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        if (pause) await page.waitForTimeout(pause);
+        await page.keyboard.press(key);
+        await rested(page);
+        const { chosen, focus, shows } = await stands(page);
+        ends.push(`${chosen} ${focus === chosen} ${shows}`);
+      }
+      expect(ends[3]).toEndWith("true true");
+      expect([...new Set(ends)]).toEqual([ends[3]!]);
+    });
+  }, 30_000);
+}
+
+test.skipIf(browserName === "webkit")(
+  "a key right after a swipe through the years stands at the day that it led to",
+  async () => {
+    for (const [key, pause] of [
+      ["ArrowRight", 0],
+      ["ArrowDown", 120],
+      ["j", 60],
+    ] as const) {
+      await pages.open(scene({ date: "2027-03-31" }), { ...PHONE, touch: true }, async (page) => {
+        await rested(page);
+        await day(page, "2027-03-31").focus();
+        await (await fingers(page))((share) => [{ x: 195, y: 700 - 500 * share }], 100);
+        if (pause) await page.waitForTimeout(pause);
+        await page.keyboard.press(key);
+        const chosen = await page.evaluate(() => window.calendarPage.calendar!.day());
+        await rested(page);
+        expect([key, await stands(page)]).toEqual([key, { chosen: keyOfDay(chosen), focus: keyOfDay(chosen), shows: true }]);
+      });
+    }
+  },
+  30_000,
+);
+
+test("a year that gets another size on its way to another one still shows the chosen day", async () => {
+  await pages.open(scene({ date: "2027-08-31" }), PHONE, async (page) => {
+    await rested(page);
+    await day(page, "2027-08-31").focus();
+    // In one task with a frame near the end of the glide, so that no pause of the machine decides what is on its way.
+    await page.evaluate(async () => {
+      const { calendar } = window.calendarPage;
+      const root = document.querySelector<HTMLElement>(".k2-tcal-year")!;
+      const from = root.scrollTop;
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+      while (root.scrollTop - from < 700) await new Promise(requestAnimationFrame);
+      document.querySelector<HTMLElement>("#root")!.style.height = `${calendar!.size().height - 60}px`;
+    });
+    await rested(page);
+    expect(await stands(page)).toEqual({ chosen: "2028-08-31", focus: "2028-08-31", shows: true });
+  });
+}, 20_000);

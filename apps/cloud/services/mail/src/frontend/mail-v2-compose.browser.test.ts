@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { marksOnceOver, missedByFinger, offLook, pageErrors, recordMarks, settled } from "../../../../../../packages/ui/test/browser";
 import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";
@@ -605,11 +605,13 @@ describe("Mail on the v2", () => {
       }, pane);
       // the line fades in over 140 ms once the head has rolled away; settled() may sample before that fade has begun
       // (a slow runner caught it at opacity 0.5), so the test waits for its own end state
-      await page.waitForFunction((pane) => {
-        const root = document.querySelector(pane);
-        const line = root?.querySelector(".k2-ohead-line");
-        return Boolean(root?.hasAttribute("data-head-rolled") && line && getComputedStyle(line).opacity === "1");
-      }, pane);
+      const lineShown = () =>
+        page.waitForFunction((pane) => {
+          const root = document.querySelector(pane);
+          const line = root?.querySelector(".k2-ohead-line");
+          return Boolean(root?.hasAttribute("data-head-rolled") && line && getComputedStyle(line).opacity === "1");
+        }, pane);
+      await lineShown();
       await settled(page);
       const line = await page.evaluate((pane) => {
         const root = document.querySelector<HTMLElement>(pane)!;
@@ -667,6 +669,8 @@ describe("Mail on the v2", () => {
           { pane, into },
         );
       const half = await place("half");
+      // this scroll rolls the head away again
+      await lineShown();
       await settled(page);
       if (shots) await page.screenshot({ path: `${shots}/head-reply-half-light-1440.png` });
       // half in sight, the foot stands whole under the line, inside its band
@@ -1125,14 +1129,18 @@ describe("Mail on the v2", () => {
       expect(await letters.last().locator(".mail-team").innerText()).toBe("Team");
       expect(await page.locator(".mail-day").last().innerText()).toBe("Heute");
       expect(await letters.last().locator(".body iframe[sandbox]").count()).toBe(1);
+      // The highlight ends by itself, so it is recorded from before each jump.
+      const highlight = { selector: "article[data-highlight]", name: "data-letter" };
+      await page.evaluate(recordMarks, highlight);
       await letters.last().locator(".mail-reference").click();
-      expect(await page.locator("article[data-highlight]").getAttribute("data-letter")).toBe("DemoMsg1");
+      expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual(["DemoMsg1"]);
       await page.getByRole("button", { name: "Klassische Ansicht" }).first().click();
       await page.locator(".mail-history summary").click();
       const jumps = page.locator(".mail-history button");
       expect(await jumps.count()).toBe(3);
+      await page.evaluate(recordMarks, highlight);
       await jumps.nth(1).click();
-      expect(await page.locator("article[data-highlight]").getAttribute("data-letter")).toBe("DemoMsg2");
+      expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual(["DemoMsg2"]);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1576,6 +1584,62 @@ describe("Mail on the v2", () => {
       await page.close();
     }
   }, 60_000);
+
+  for (const [view, width] of [
+    ["chat", 1440],
+    ["chat", 390],
+    ["mail", 390],
+    ["mail", 320],
+  ] as const)
+    test(`a finger gets 44 × 44 px on every way to answer in the ${view} view at ${width} px`, async () => {
+      const page = await mailV2Page(suite.browser, suite.server, { viewport: { width, height: 844 }, hasTouch: true });
+      errorsOf.set(page, pageErrors(page));
+      try {
+        await answerReplyApi(page);
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+        await page.goto(`${suite.server.url}${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`);
+        await waitForMailV2(page);
+        if (view === "chat") await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        else await startReply(page);
+        const ways = page.locator(view === "chat" ? ".mail-chat-method > button" : ".mail-reply-modes [role=radio]");
+        await ways.nth(2).waitFor();
+        await settled(page);
+        expect(await ways.count()).toBe(3);
+        expect(await missedByFinger(ways)).toEqual([]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const [width, hasTouch] of [
+    [390, true],
+    [1440, false],
+  ] as const)
+    test(`the ways to answer have the quiet look of a segmented control in both views at ${width} px`, async () => {
+      const page = await mailV2Page(suite.browser, suite.server, { viewport: { width, height: 844 }, hasTouch });
+      errorsOf.set(page, pageErrors(page));
+      try {
+        await answerReplyApi(page);
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+        for (const view of ["mail", "chat"]) {
+          await page.goto(`${suite.server.url}${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`);
+          await waitForMailV2(page);
+          if (view === "chat") await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+          else await startReply(page);
+          const ways = page.locator(view === "chat" ? ".mail-chat-method > button" : ".mail-reply-modes [role=radio]");
+          await ways.nth(2).waitFor();
+          // the first of the chat view's buttons is always the chosen one: it opens the menu of the ways to answer
+          if (view === "chat") await ways.first().evaluate((button) => button.setAttribute("data-chosen", ""));
+          await page.mouse.move(2, 2);
+          await settled(page);
+          expect({ view, off: await offLook(ways) }).toEqual({ view, off: [] });
+        }
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   test("internal notes match the conversation and chat composer in both themes", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`, 390);
@@ -2447,4 +2511,81 @@ describe("Mail on the v2", () => {
         await page.close();
       }
     }, 90_000);
+
+  // An invitation whose answer got lost is in the draft or not: after "Cancel" the draft is read again and the box takes
+  // no input, so it says so in words, also where it keeps the other states to their symbol.
+  // The page of a new message is measured with the real dialog in `MailComposerCalendarDialog.browser.test.ts`.
+  for (const [surface, width] of [
+    ["reply box", 1440],
+    ["reply box", 390],
+    ["window", 1440],
+    ["window", 390],
+  ] as const) {
+    test(`at ${width} px the ${surface} says in words that it reads the draft again`, async () => {
+      const reply = surface === "reply box";
+      const held = Promise.withResolvers<void>();
+      let holding = false;
+      const page = await open(
+        `${MAIL_V2_PATH}?${reply ? "conversation=Demo01" : "compose=choose"}&calendar`,
+        width,
+        undefined,
+        async (page) => {
+          await answerReplyApi(page);
+          const event = { id: "Item01", spaceId: "Space1", title: "Aufbau", startsAt: MAIL_V2_NOW, endsAt: MAIL_V2_NOW, location: null };
+          await page.route("**/api/mail/mailboxes/Box001/**", async (route) => {
+            const path = new URL(route.request().url()).pathname.replace("/api/mail/mailboxes/Box001", "");
+            if (path === "/draft-seeds/materialize") {
+              const body = route.request().postDataJSON();
+              return route.fallback({
+                postData: JSON.stringify({ ...body, draft: { ...body.draft, to: [{ name: null, address: "lea@example.org" }] } }),
+              });
+            }
+            if (path === "/calendar-destinations")
+              return route.fulfill({ json: { items: [{ id: "Space1", name: "Werkstatt", color: "#0f766e" }], selectedSpaceId: "Space1" } });
+            if (path === "/calendar-events") return route.fulfill({ json: [event] });
+            if (path === "/drafts/DrfNew/calendar-invitation") return route.fulfill({ status: 504, json: { code: "upstream_timeout" } });
+            if (path === "/drafts/DrfNew" && route.request().method() === "GET" && holding) return held.resolve();
+            return route.fallback();
+          });
+        },
+      );
+      try {
+        const box = page.locator(reply ? ".mail-write" : width < 600 ? '.k2b-floating-window[data-mobile="true"]' : ".mail-compose-window");
+        if (reply) {
+          await startReply(page);
+          const saved = page.waitForResponse((response) => response.url().endsWith("/draft-seeds/materialize"));
+          await box.locator("[contenteditable=true]").first().fill("Hallo Herr Brandt");
+          await saved;
+        }
+        // the draft's calendar command, as a link to it asks for it; an action needs the opened draft
+        await box.getByRole("button", { name: "Dateien anhängen", disabled: false }).first().waitFor();
+        await page.evaluate(() => {
+          const detail = {
+            target: { command: "mail.draft.calendar", input: { mailboxId: "Box001", draftId: "DrfNew" } },
+            handlers: new Array<() => Promise<void>>(),
+          };
+          window.dispatchEvent(new CustomEvent("cloud.command.handle", { detail }));
+          void detail.handlers[0]!();
+        });
+        const dialog = page.getByRole("dialog", { name: "Termin einladen" });
+        await dialog.getByRole("combobox", { name: "Termin", disabled: false }).waitFor();
+        await dialog.getByRole("button", { name: "An die Mail hängen" }).click();
+        await dialog.getByRole("status").getByText("Es ist nicht sicher, ob die Einladung angehängt wurde.").waitFor();
+        holding = true;
+        await dialog.getByRole("button", { name: "Abbrechen" }).click();
+        await held.promise;
+        const words = box.locator(reply ? ".mail-reply-box-status-text" : ".mail-compose-window-status-text");
+        await words.getByText("Liest den Entwurf neu …").waitFor();
+        await settled(page);
+        const size = await words.evaluate((text) => ({ shown: text.clientWidth, needed: text.scrollWidth }));
+        expect(size.shown).toBeGreaterThan(100);
+        expect(size.needed - size.shown).toBeLessThanOrEqual(0);
+        if (process.env.MAIL_V2_SCREENSHOTS)
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/reads-draft-${surface.replace(" ", "-")}-${width}.png` });
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
 });

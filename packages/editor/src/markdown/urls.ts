@@ -10,6 +10,15 @@ export type MarkdownUrlOptions = {
   openLink?: (url: string, ref: string, label: string) => void;
   /** An image opened by pointer or keyboard. */
   openImage?: (image: HTMLImageElement, url: string, label: string) => void;
+  /** Names a reference's type to screen readers; without it, the page's language does. */
+  locale?: string;
+  /** The size of the image file at this resolved URL where the host knows it: it keeps the image's place while it loads. */
+  imageSize?: (url: string) => { width: number; height: number } | undefined;
+  /**
+   * An image element that the host has already loaded from this resolved URL, or found missing. The editor takes it as its
+   * own, so the image stands in its first frame as it stays. Hand over each element once.
+   */
+  loadedImage?: (url: string) => HTMLImageElement | undefined;
   /** Show external image sources as links without fetching them. Defaults to false. */
   foreignImagesAsLinks?: boolean;
 };

@@ -239,6 +239,8 @@ Use it for the picture of the open item at the top of its details, such as the f
 
 The preview keeps its shape in every state, so the page does not move. Its icon shows while the picture loads, when it fails and when there is none, so always pass a fitting `icon`. `label` describes the picture for screen readers. `emptyText` shows only when you pass no `image`.
 
+`count` puts a number of photos on the bottom right corner, across from `kind`, such as "6 photos". Pass the finished words, so your app decides the language and the plural. Screen readers hear it with `label`. It stays while the picture loads or fails, and is left out while `emptyText` shows. The number stands in white on a dark, slightly transparent gray, the same in light and dark mode and in every app, not in `color`. While a number shows, `kind` has the same ground, so both labels match.
+
 <Props of="Preview" />
 
 ### Lightbox
@@ -246,6 +248,7 @@ The preview keeps its shape in every state, so the page does not move. Its icon 
 Use it to show files without a download: pictures, PDFs, tables, videos, audio and text. It works over the whole screen or, with `embedded`, inside a pane. It only shows files. To edit one, open your editor.
 
 - **Over the page:** render the component to open it, and remove it in `onClose`.
+  Over a window wider than 880 px the controls float over the file: the name and Close at the top left, the commands at the top right, page and zoom with the file strip at the bottom, and an arrow at each side. On a phone one flat line stays at the top and the file strip at the bottom; page, zoom and rotation are in **More actions**.
 - **In a pane:** set `embedded` and give the parent a height. People can expand it to the whole screen and return to the same place in the document. Without `index` it tracks the open file itself.
 - **In place** in a column, panel, dialog, tab or unfolded result, reserve the height and use `embedded compact`. The file fills the width with square corners and one strip of tools below. Put **Open large preview** (`arrows-maximize`) in the surrounding head. Use the same handler for `onOpen` and pass the page from `onPageChange` to the large item's `page`.
 - **Text files** need `renderers={lightboxRenderers}` from `@k2b/ui`, its full stylesheet and a `.k2b-ui` ancestor. On a page with only `v2.css` pass `renderers={null}`; text files then show their details and a download.
@@ -279,6 +282,8 @@ import { Lightbox } from "@k2b/ui/v2";
 | Text, Markdown, code | `load`, together with `renderers` |
 | A view that is already on your page | `content` |
 
+**A file that is made again:** give the item of every version the same `stateOf`, an identity of your own that no other file has. The shown version stays, with its page, place, zoom and rotation, until the newer one is drawn. After 400 ms a thin line at the top edge shows that it loads. Without `stateOf` a new item is another file. [Preview a draft](/en/ui/content/media#preview-a-draft) shows an example.
+
 **Loading:** pass the `signal` that each loader receives to your request, so that closing or switching files stops it. A failed load offers **Retry**.
 
 **Actions:** put the commands of a file in its `actions`. The **More actions** menu lists them at any width and closes when someone chooses one, so confirm its result with a toast. Mark a command that destroys something with `danger: true`: it stands in red at the end of the menu. An action with the icon `ti ti-external-link` replaces **Open in new tab**. The `actions` prop of the component adds your own buttons; use `variant="ghost"` for them.
@@ -288,13 +293,16 @@ import { Lightbox } from "@k2b/ui/v2";
 - Left and Right arrow: previous or next file. In a playing video or audio file they seek.
 - `+`, `-` and `0`: zoom in, zoom out, reset. They also change the size of a text, which has no zoom buttons.
 - Space: play or pause a video or audio file. For other files it closes the viewer, as Escape does.
+- `i`: open or close the panel with the details.
 - In a PDF: Home and End for the first and last page, Ctrl or Command with F to search and with P to print.
 
-**PDF:** `initialPages` opens or closes the page thumbnails, and `initialFit` fits the page or its width. By default the thumbnails open on a wide screen, for a single page too, and stay closed in a pane. The button at the start of the head opens and closes them. For a protected PDF the viewer offers the original in a new tab, where the browser asks for the password. A scanned image can have up to 36 million pixels, enough for an A4 page at 600 dpi. Above that the viewer offers the original file in a new tab.
+**Panel:** one panel on the right shows the pages of a PDF, the sheets of a workbook, the settings of a CSV file, and the details of every file. The **Details** button at the top right opens and closes it. By default it is open in a viewer wider than 1120 px and closed in a pane; `initialPages` changes that. Up to 880 px it comes from below, and with `compact` there is none. Pass `facts` on an item to add what your application knows, such as who changed the file and when. [Panel](/en/ui/content/media#panel) shows an example.
 
-**New tab:** the viewer opens pictures, video, audio and PDFs in a tab of their own. When `src` is a function, it runs once more for the tab, so an address that has run out does no harm. Set `newTab: false` on an item when your server offers the file only as a download. An SVG gets no such button, because it could run scripts there.
+**PDF:** the panel shows small pictures of the pages, and `initialFit` fits the page or its width. For a protected PDF the viewer offers the original in a new tab, where the browser asks for the password. A scanned image can have up to 36 million pixels, enough for an A4 page at 600 dpi. Above that the viewer offers the original file in a new tab.
 
-**Tables:** the viewer detects delimiter and encoding, and people can change both. A workbook has one tab per sheet. The limits are 2 MiB for CSV and TSV, and 64 MiB for XLSX (128 MiB unpacked).
+**New tab:** the viewer opens pictures, video, audio and PDFs in a tab of their own. When `src` is a function, it runs once more for the tab, so an address that has run out does no harm. Set `newTab: false` on an item when your server offers the file only as a download. An SVG gets no such command, because it could run scripts there.
+
+**Tables:** the viewer detects delimiter and encoding, and people can change both in the panel or read the file as text. People choose the sheet of a workbook at the bottom left, on a phone in **More actions**, and in a pane from tabs. The panel lists the sheets with their number of rows. The limits are 2 MiB for CSV and TSV, and 64 MiB for XLSX (128 MiB unpacked).
 
 <Props of="Lightbox" />
 
@@ -309,7 +317,7 @@ Put it directly in a `Section` or a `Pane`, without a plain element around it. G
 - **Height:** pass a number in pixels, or `"fill"` to take the rest of a [Pane](/en/ui/v2/frame/pane). With `"fill"` it takes one child and is at least 240 px high.
 - **States:** put `Loading`, `Empty` or `Failed` inside a `Canvas` with a `height`. It keeps that height, so the page does not move when the drawing arrives.
 - **Border:** the `Canvas` draws none. Do not add a frame around a chart.
-- **Colour:** set `appAccent` when buttons and choices inside should use the colour of the app.
+- **Colour:** set `appAccent` when primary buttons inside should use the colour of the app.
 - **Scrolling:** a drawing with a `height` scrolls itself. Without one, set `sticky` when parts of the drawing should stay in view while the page scrolls (`position: sticky`).
 
 <Props of="Canvas" />

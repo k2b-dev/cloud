@@ -3,6 +3,7 @@ import type { Page } from "playwright";
 import { launchHookMs } from "../../../test/browser";
 import { shopEvents, signEvents } from "../../../test/time-calendar-events";
 import {
+  atRest,
   atTime,
   boxes,
   changes,
@@ -10,9 +11,11 @@ import {
   inDay,
   inside,
   leftovers,
+  newWindow,
   nextFrames,
   pageOfHours,
   pieces,
+  pinchAt,
   pull,
   runClock,
   soon,
@@ -195,8 +198,9 @@ test("the ends of a bar and of a block can be pulled, never past the shortest le
   });
   await pages.open(week(), WIDE, async (page) => {
     const block = (await pieces(page, "costs"))[0]!;
-    const to = await atTime(page, "2027-03-10", 12.6);
-    await pull(page, { x: block.left + 40, y: block.bottom - 3 }, { x: to.x, y: to.y });
+    // The end goes as far as the pointer does, from wherever its handle was taken.
+    const [end, to] = [await atTime(page, "2027-03-10", 11), await atTime(page, "2027-03-10", 12.6)];
+    await pull(page, { x: block.left + 40, y: block.bottom - 3 }, { x: to.x, y: block.bottom - 3 + to.y - end.y });
     expect(await page.locator(".k2-tcal-entry[data-drawn]").innerText()).toContain("09:30–12:30");
     await page.mouse.up();
     expect(await changes(page)).toEqual(["resize costs 2027-03-10T08:30 2027-03-10T11:30"]);
@@ -205,6 +209,162 @@ test("the ends of a bar and of a block can be pulled, never past the shortest le
     expect((await changes(page)).at(-1)).toBe("resize costs 2027-03-10T11:15 2027-03-10T11:30");
     expect(await leftovers(page)).toEqual([]);
   });
+}, 30_000);
+
+test("an event beside the quarters of an hour keeps its times when it is put back or only trembles", async () => {
+  const events = [
+    { id: "call", title: "Rückruf", start: "2027-03-10T09:10", end: "2027-03-10T10:50" },
+    { id: "task", title: "Ablage", kind: "task" as const, start: "2027-03-11T09:20" },
+    { id: "night", title: "Nachtdienst", start: "2027-03-12T08:40", end: "2027-03-13T02:20" },
+  ];
+  await pages.open(week({ events }), WIDE, async (page) => {
+    const tremble = async (from: { x: number; y: number }) => {
+      for (const [dx, dy] of [
+        [5, 0],
+        [0, 5],
+        [0, -5],
+        [6, 0],
+      ] as const) {
+        await pull(page, from, { x: from.x + dx, y: from.y + dy });
+        // the last one goes away and exactly back
+        if (dx === 6) await page.mouse.move(from.x, from.y);
+        await page.mouse.up();
+        await nextFrames(page);
+      }
+    };
+    for (const id of ["call", "task", "night"]) {
+      const box = (await pieces(page, id))[0]!;
+      await tremble({ x: box.left + 30, y: box.top + Math.min(box.height / 2, 30) });
+    }
+    const call = (await pieces(page, "call"))[0]!;
+    await tremble({ x: call.left + 40, y: call.top + 3 });
+    await tremble({ x: call.left + 40, y: call.bottom - 3 });
+    expect([await changes(page), await toast(page).count(), await leftovers(page)]).toEqual([[], 0, []]);
+    // sideways it keeps its time, and up or down it goes to the quarters
+    const from = { x: call.left + 30, y: call.top + 30 };
+    const there = await atTime(page, "2027-03-09", 9, 30);
+    await drag(page, from, { x: there.x, y: from.y + 2 });
+    expect(await changes(page)).toEqual(["move call 2027-03-09T08:10 2027-03-09T09:50"]);
+    const now = (await pieces(page, "call"))[0]!;
+    const hour = (await atTime(page, "2027-03-09", 10)).y - (await atTime(page, "2027-03-09", 9)).y;
+    await drag(page, { x: now.left + 30, y: now.top + 30 }, { x: now.left + 30, y: now.top + 30 + (hour * 35) / 60 });
+    expect((await changes(page)).at(-1)).toBe("move call 2027-03-09T08:45 2027-03-09T10:25");
+  });
+}, 30_000);
+
+test("an event keeps its time when the application takes the hours away during the movement", async () => {
+  const events = [{ id: "call", title: "Rückruf", start: "2027-03-10T09:30", end: "2027-03-10T10:30" }];
+  await pages.open(week({ events }), WIDE, async (page) => {
+    const box = (await pieces(page, "call"))[0]!;
+    await pull(page, { x: box.left + 30, y: box.top + 20 }, await atTime(page, "2027-03-11", 14));
+    await page.evaluate(() => window.calendarPage.setSteps(["month"]));
+    await page.locator(".k2-tcal-band").waitFor();
+    await nextFrames(page);
+    const there = await inDay(page, "2027-03-18");
+    await page.mouse.move(there.x, there.y, { steps: 3 });
+    await nextFrames(page);
+    expect(await ghost(page).innerText()).toContain("Do, 18. März, 09:30");
+    await page.mouse.up();
+    await nextFrames(page);
+    expect([await changes(page), await leftovers(page)]).toEqual([["move call 2027-03-18T08:30 2027-03-18T09:30"], []]);
+  });
+  // the same for its length and for something new: what was reached last stays
+  await pages.open(week({ events }), WIDE, async (page) => {
+    const box = (await pieces(page, "call"))[0]!;
+    const [free, until, end] = [
+      await atTime(page, "2027-03-12", 14.1),
+      await atTime(page, "2027-03-12", 16),
+      await atTime(page, "2027-03-10", 12),
+    ];
+    const goes = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+      await page.evaluate(() => window.calendarPage.setSteps(undefined));
+      await page.evaluate(() => window.calendarPage.setPlace({ step: "week", date: "2027-03-10" }));
+      await atRest(page);
+      await pull(page, from, to);
+      await page.evaluate(() => window.calendarPage.setSteps(["month"]));
+      await page.locator(".k2-tcal-band").waitFor();
+      await nextFrames(page);
+      await page.mouse.up();
+      await nextFrames(page);
+    };
+    await goes(free, until);
+    expect((await newWindow(page))?.when).toBe("Fr, 12. März, 14:00–16:00");
+    await page.keyboard.press("Escape");
+    await goes({ x: box.left + 40, y: box.bottom - 3 }, end);
+    // a length is what the person saw last, and without hours it is the one it had
+    expect([await changes(page), await soon(() => leftovers(page), [])]).toEqual([[], []]);
+  });
+}, 30_000);
+
+test("an event can be taken again at once, while it still glides back or two fingers have just zoomed", async () => {
+  await pages.open(week(), WIDE, async (page) => {
+    const [from, to] = [await inside(page, "tour", 30), await inside(page, "lunch", 30)];
+    await pull(page, from, { x: from.x - 300, y: from.y + 200 });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    // right away, so it is still on its way back
+    await page.mouse.move(to.x, to.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y + 90, { steps: 4 });
+    await page.waitForTimeout(300);
+    expect([await ghost(page).count(), await page.locator('[data-entry="lunch"][data-carried="move"]').count()]).toEqual([1, 1]);
+    await page.mouse.up();
+    await nextFrames(page);
+    expect([(await changes(page)).length, await leftovers(page)]).toEqual([1, []]);
+  });
+  await pages.open(scene(), WIDE, async (page) => {
+    const at = await inDay(page, "2027-03-17");
+    await page.mouse.move(at.x, at.y);
+    await pinchAt(page, at, 1.4, 4);
+    const from = await inside(page, "tour");
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 12, from.y + 6, { steps: 3 });
+    await atRest(page);
+    const said = await ghost(page).innerText();
+    await page.mouse.move(from.x + 14, from.y + 6);
+    await nextFrames(page);
+    // the picture does not turn below what is held, so it says the same for as long as the hand keeps still
+    expect(await ghost(page).innerText()).toBe(said);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect([await changes(page), await soon(() => leftovers(page), [])]).toEqual([[], []]);
+  });
+}, 30_000);
+
+test("the ring of a task checks it off and never drags it, and the task itself moves", async () => {
+  await pages.open(scene({ events: signEvents(), checks: true }), WIDE, async (page) => {
+    const [ring] = await boxes(page, '.k2-tcal-area [data-check="open-task"]');
+    const at = { x: ring!.left + ring!.width / 2, y: ring!.top + ring!.height / 2 };
+    const asked = () => page.evaluate(() => window.calendarPage.checks.map(({ id }) => id));
+    await pull(page, at, await inDay(page, "2027-03-18"));
+    expect(await leftovers(page)).toEqual([]);
+    await page.mouse.up();
+    await nextFrames(page);
+    expect([await changes(page), await asked(), await newWindow(page)]).toEqual([[], [], undefined]);
+    await page.mouse.click(at.x, at.y);
+    expect(await soon(asked, ["open-task"])).toEqual(["open-task"]);
+    await drag(page, await inside(page, "open-task"), await inDay(page, "2027-03-18"));
+    expect(await changes(page)).toEqual(["move open-task 2027-03-18T13:00 2027-03-18T13:00"]);
+  });
+}, 20_000);
+
+test("the mark of a task shows the place that it gets, also just before midnight", async () => {
+  const task = { id: "late", title: "Kasse", kind: "task" as const, start: "2027-03-10T21:00" };
+  for (const hour of [21.5, 23, 23.75]) {
+    await pages.open(week({ events: [task] }), WIDE, async (page) => {
+      await page.locator(".k2-tcal-hours-scroll").evaluate((scroll) => {
+        scroll.scrollTop = scroll.scrollHeight;
+      });
+      await atRest(page);
+      const [from, to] = [await atTime(page, "2027-03-10", 21), await atTime(page, "2027-03-11", hour)];
+      await pull(page, { x: from.x, y: from.y + 6 }, { x: to.x, y: to.y + 6 });
+      const [mark] = await boxes(page, ".k2-tcal-mark");
+      await page.mouse.up();
+      await nextFrames(page);
+      expect({ hour, mark }).toEqual({ hour, mark: (await pieces(page, "late"))[0] });
+    });
+  }
 }, 30_000);
 
 test("who may not change anything sees no sign of it", async () => {
@@ -226,3 +386,61 @@ test("who may not change anything sees no sign of it", async () => {
     expect([await changes(page), await leftovers(page)]).toEqual([[], []]);
   });
 }, 30_000);
+
+test("the picture rolls on at its edges, and what is held keeps its length", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    const [band] = await boxes(page, ".k2-tcal-band");
+    const from = await inside(page, "holidays", 20);
+    await pull(page, from, { x: from.x, y: band!.bottom - 8 });
+    await page.waitForFunction(() => window.calendarPage.calendar!.from() >= 20906, undefined, { timeout: 8000 });
+    // it goes on without any movement of the pointer, and everything about it stays readable
+    const [box] = await boxes(page, ".k2-tcal-ghost");
+    expect(box!.bottom <= WIDE.height && box!.right <= WIDE.width).toBe(true);
+    await page.mouse.move(from.x, band!.top + 300);
+    // it comes to rest at the very week that it was rolling to
+    await page.waitForFunction(
+      (top) => {
+        const first = [...document.querySelectorAll<HTMLElement>(".k2-tcal-band [data-day]")].find(
+          (day) => Math.abs(day.getBoundingClientRect().top - top) < 1.5,
+        );
+        return first && Date.parse(first.dataset.day!) / 864e5 === window.calendarPage.calendar!.from();
+      },
+      band!.top,
+      { timeout: 5000 },
+    );
+    const rest = await page.locator(".k2-tcal-band").evaluate((band) => {
+      const row = Number.parseFloat(band.style.gridAutoRows);
+      return Math.abs(band.scrollTop - Math.round(band.scrollTop / row) * row);
+    });
+    expect(rest).toBeLessThan(1);
+    // where it stands now is where it lands: how far it rolled depends on the machine
+    const day = await page.evaluate(
+      ({ x, y }) =>
+        document
+          .elementsFromPoint(x, y)
+          .map((element) => element.closest<HTMLElement>("[data-day]")?.dataset.day)
+          .find(Boolean)!,
+      { x: from.x, y: band!.top + 300 },
+    );
+    await page.mouse.up();
+    const [, , start, end] = (await changes(page))[0]!.split(" ");
+    expect(Date.parse(`${end}Z`) - Date.parse(`${start}Z`)).toBeGreaterThanOrEqual(7 * 864e5 - 36e5);
+    const first = Date.parse(`${start!.slice(0, 10)}Z`);
+    expect([first <= Date.parse(`${day}Z`), Date.parse(`${end!.slice(0, 10)}Z`) >= Date.parse(`${day}Z`)]).toEqual([true, true]);
+    expect(day > "2027-03-28").toBe(true);
+    expect(await leftovers(page)).toEqual([]);
+  });
+  await pages.open(week(), WIDE, async (page) => {
+    const bar = (await pieces(page, "offers"))[0]!;
+    const to = (await boxes(page, '.k2-tcal-heads[data-front] [data-day="2027-03-10"]'))[0]!.left + 40;
+    await pull(page, { x: bar.left + 20, y: bar.top + 10 }, { x: WIDE.width - 4, y: bar.top + 10 });
+    await page.waitForFunction(() => window.calendarPage.calendar!.from() >= 20892, undefined, { timeout: 5000 });
+    await page.mouse.move(to, bar.top + 10);
+    await atRest(page);
+    await page.mouse.up();
+    // a Wednesday of a later week: how many pages it turned depends on the machine
+    const [what, id, start] = (await changes(page))[0]!.split(" ");
+    expect([what, id, new Date(`${start}Z`).getUTCDay(), start! > "2027-03-16"]).toEqual(["move", "offers", 2, true]);
+    expect(await leftovers(page)).toEqual([]);
+  });
+}, 40_000);

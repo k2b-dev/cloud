@@ -14,6 +14,7 @@ import { type Handle, keyed, type Props, part, popupComponent, present, type Slo
 import { bindSlot } from "./bind";
 import { useCoreBehaviorMessages } from "./core-messages";
 import { holdSheetOpen, type OverlayOptions } from "./overlays";
+import { mouseRests } from "./resting-mouse";
 
 export type MenuLevelParts = {
   /** Opens the menu. In a submenu it is an item of the parent menu. */
@@ -138,6 +139,28 @@ const entriesHoldStill = (element: HTMLElement) => {
 };
 
 /**
+ * Core takes the choice away as the mouse leaves the menu. A menu that moves away under a mouse at rest is left by it
+ * too, and the choice of the arrow keys stays (#7205). A choice the mouse made goes with it, also when its own movement
+ * closed a submenu and so moved the menu. A `pointerleave` cannot be cancelled, so it ends before core.
+ */
+const choiceStays = (element: HTMLElement) => {
+  /** The entry the mouse moved to last. Once the focus left it, a key chooses, also where it comes back to it. */
+  let hovered: Element | null = null;
+  const move = (event: PointerEvent) => {
+    if (event.target instanceof Element && !mouseRests(event)) hovered = event.target.closest('[role^="menuitem"]') ?? hovered;
+  };
+  const blur = (event: FocusEvent) => {
+    if (event.target === hovered) hovered = null;
+  };
+  const leave = (event: PointerEvent) => {
+    if (event.target === element && !hovered?.hasAttribute("data-highlighted") && mouseRests(event)) event.stopImmediatePropagation();
+  };
+  element.addEventListener("pointermove", move, true);
+  element.addEventListener("focusout", blur, true);
+  element.addEventListener("pointerleave", leave, true);
+};
+
+/**
  * A context area of a menu that presents as a sheet. Core keeps every menu opened from a context area a popover,
  * whatever the menu asks for (vercel-labs/ui#1947); a menu opened without a trigger presents as it asks. So the area
  * opens the menu itself, on the browser's context menu event, on Shift+F10 and the context menu key (Safari fires no
@@ -187,7 +210,13 @@ const bindSheetContext = (handle: MenuHandle, element: HTMLElement, skip?: () =>
   };
 };
 
-const levelParts = (handle: MenuHandle, choices: Choices, sheet: () => boolean = () => false): MenuLevelParts => {
+const levelParts = (
+  handle: MenuHandle,
+  choices: Choices,
+  sheet: () => boolean = () => false,
+  // a second right-click moves the open menu to a new place, and its submenus with it
+  anchor: () => unknown = () => handle.api.anchor(),
+): MenuLevelParts => {
   handle.instance.use(menuCheckable);
   // Core returns the focus to the element that had it as the menu opened, else to the menu's button. Opened by
   // `openAt`, the element it opened against is the open's payload (each open sets its own) and the focus goes there.
@@ -195,7 +224,7 @@ const levelParts = (handle: MenuHandle, choices: Choices, sheet: () => boolean =
     const anchor = handle.api.getPayload();
     return anchor instanceof HTMLElement ? anchor : undefined;
   };
-  const Content = popupComponent(handle, "content", () => ({ finalFocus: opener }));
+  const Content = popupComponent(handle, "content", () => ({ finalFocus: opener }), anchor);
   return {
     Trigger: slotComponent(handle, "trigger", "button"),
     Popup: (props) => (
@@ -204,6 +233,7 @@ const levelParts = (handle: MenuHandle, choices: Choices, sheet: () => boolean =
         ref={(element: HTMLElement) => {
           holdSheetOpen(element);
           entriesHoldStill(element);
+          choiceStays(element);
           props.ref?.(element);
         }}
       />
@@ -256,6 +286,8 @@ const levelParts = (handle: MenuHandle, choices: Choices, sheet: () => boolean =
       levelParts(
         usePrimitive(menuPrimitive, () => ({ parent: handle.api })),
         choices,
+        undefined,
+        anchor,
       ),
     onChoice: (group, choose) => {
       choices.set(group, choose);
