@@ -46,16 +46,24 @@ const COLUMN_COMMENTS = {
 };
 
 /**
- * The one form without a `kind`: the account of a person with rights of its own. None of the older kinds describes it, and
- * a reader that knows only them must find nothing, so every column from before stays empty.
+ * The first of two forms without a `kind`: the account of a person with rights of its own. None of the older kinds describes
+ * them, and a reader that knows only those must find nothing, so every column from before stays empty.
  */
 const OWN_ACCOUNT_OF_PERSON = `owned_by_user_id IS NOT NULL AND account_access IS NOT DISTINCT FROM 'own' AND num_nonnulls(
   delegated_user_id, app_id, resource_type, resource_id, owned_by_type, owned_by_id, managed_by_app, managed_for_type, managed_for_id, handle) = 0`;
 
+/**
+ * The second one: the account that Core keeps for one named thing of a person, such as an agent. It has all rights of its
+ * person. With rights of its own, a managed account of a person stays refused.
+ */
+const MANAGED_ACCOUNT_OF_PERSON = `owned_by_user_id IS NOT NULL AND account_access IS NOT DISTINCT FROM 'owner'
+  AND managed_by_app IS NOT DISTINCT FROM 'core' AND managed_for_type IS NOT NULL AND managed_for_id IS NOT NULL
+  AND num_nonnulls(delegated_user_id, app_id, resource_type, resource_id, owned_by_type, owned_by_id, handle) = 0`;
+
 /** Both descriptions of an account agree. */
 const factsCheck = () => {
   const row = factsOf("");
-  return `CASE WHEN kind IS NULL THEN ${OWN_ACCOUNT_OF_PERSON} ELSE
+  return `CASE WHEN kind IS NULL THEN (${OWN_ACCOUNT_OF_PERSON}) OR (${MANAGED_ACCOUNT_OF_PERSON}) ELSE
     owned_by_user_id IS NOT DISTINCT FROM ${row.ownerUserId}
     AND owned_by_type IS NOT DISTINCT FROM ${row.ownerType}
     AND owned_by_id IS NOT DISTINCT FROM ${row.ownerId}
@@ -67,13 +75,14 @@ const factsCheck = () => {
   END`;
 };
 
-/** A start that finds the check in this form changes nothing. */
+/** A start that finds the check in this form changes nothing. Each part of the condition stands for a form that came later. */
 const installFactsCheck = (tx: SQL) =>
   tx
     .unsafe(`DO $$ DECLARE installed text; BEGIN
       SELECT pg_get_constraintdef(oid) INTO installed FROM pg_constraint
         WHERE conrelid = 'auth.service_accounts'::regclass AND conname = 'service_accounts_facts_check';
-      IF installed LIKE '%kind IS NULL%' AND installed LIKE '%owned_by_type <> %' THEN RETURN; END IF;
+      IF installed LIKE '%kind IS NULL%' AND installed LIKE '%owned_by_type <> %'
+        AND installed LIKE '%managed_by_app IS DISTINCT FROM ''core''%' THEN RETURN; END IF;
       IF installed IS NOT NULL THEN ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_facts_check; END IF;
       ALTER TABLE auth.service_accounts ALTER COLUMN kind DROP NOT NULL,
         ADD CONSTRAINT service_accounts_facts_check CHECK (${factsCheck()});
