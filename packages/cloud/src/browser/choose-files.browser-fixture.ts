@@ -393,6 +393,7 @@ export const createStage = async (launch: typeof launchBrowser) => {
     });
     context.setDefaultTimeout(8_000);
     await context.addInitScript(pinPageClock, NOW.getTime());
+    await context.addInitScript(countQuestions);
     const page = await context.newPage();
     page.on("filechooser", () => undefined);
     await page.goto(`http://127.0.0.1:${server.port}/${next.query ?? ""}`);
@@ -409,6 +410,38 @@ export const createStage = async (launch: typeof launchBrowser) => {
   };
 };
 const script = { "content-type": "application/javascript" };
+
+/** Counts how often the page asks at this moment whose session it is, until it has taken in the answer. */
+const countQuestions = () => {
+  const real = window.fetch;
+  let out = 0;
+  Reflect.set(window, "questions", () => out);
+  const count = async (...args: Parameters<typeof fetch>): Promise<Response> => {
+    const [input] = args;
+    const url = input instanceof Request ? input.url : String(input);
+    if (!url.endsWith("/api/me")) return real(...args);
+    out++;
+    try {
+      const response = await real(...args);
+      const body: unknown = await response.json();
+      return Object.assign(new Response(null, { status: response.status }), { json: async () => body });
+    } finally {
+      // After everything that the answer sets off at once, such as the next question.
+      setTimeout(() => out--);
+    }
+  };
+  window.fetch = Object.assign(count, real);
+};
+/**
+ * Someone else signs in, once the folder that was asked for shows and every question whose session it is has its answer.
+ * Otherwise the window may start over because of an earlier step, while the test still aims at something of the old one.
+ */
+export const switchPerson = async (stage: Stage["stage"], page: Page, userId: string | null) => {
+  await page.waitForFunction(
+    () => !document.querySelector(".fw-scroll[aria-busy]") && (Reflect.get(window, "questions") as () => number)() === 0,
+  );
+  stage.signIn(userId);
+};
 
 /** Pins only `Date` and lets it flow from there; timers, frames and `performance` stay the browser's own. */
 const pinPageClock = (at: number) => {

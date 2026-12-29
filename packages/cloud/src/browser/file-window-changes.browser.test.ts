@@ -12,6 +12,7 @@ import {
   type Scene,
   type Stage,
   spots,
+  switchPerson,
   until,
 } from "./choose-files.browser-fixture";
 import { boards, drive, letters } from "./choose-files.scenes";
@@ -143,17 +144,18 @@ describe("whose files the window shows and keeps", () => {
       const before = await kept(page);
       expect(await page.locator(".fw-chip").count()).toBe(1);
       const [asked, catalogs] = [s.stage.lists.length, s.stage.catalogs];
-      s.stage.signIn("person-2");
+      await switchPerson(s.stage, page, "person-2");
       await change(page);
       gate.resolve();
       await until(page, startedOver);
+      // Asked before the test presses anything in the new window, because a pressed button has the focus for two frames. Typing still searches.
+      expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("combobox");
       expect(await page.locator(".fw-chip").count()).toBe(0);
-      // The applications are asked again, now for the person who is signed in, and typing still searches.
+      // The applications are asked again, now for the person who is signed in.
       await poll(() => s.stage.lists.length >= asked + 4);
       expect(s.stage.catalogs).toBe(catalogs + 1);
       expect(await chosen(page)).toEqual([]);
       await until(page, "Notes.txt");
-      expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("combobox");
       await click("Show as list", { where: "button" });
       await page.locator(".fw-row").first().waitFor();
       expect(await kept(page)).toEqual(before);
@@ -165,7 +167,7 @@ describe("whose files the window shows and keeps", () => {
     await click("Notes.txt");
     await until(page, "Mira Summer");
     await poll(async () => Object.keys((await kept(page))?.apps ?? {}).length === 2);
-    s.stage.signIn("person-2");
+    await switchPerson(s.stage, page, "person-2");
     const silent = Promise.withResolvers<void>();
     s.stage.gates.set("me", silent.promise);
     await click("Office", { where: "place" });
@@ -189,12 +191,35 @@ describe("whose files the window shows and keeps", () => {
     for (const next of ["person-2", null, "person-1"]) {
       await click("Notes.txt");
       expect(await page.locator(".fw-chip").count()).toBe(1);
-      s.stage.signIn(next);
+      // Every answer of an application sets off a question, so all of them have to be there before the person changes.
+      await page.waitForFunction(() => !document.querySelector(".fw-side [data-waits], .fw-turns"));
+      await until(page, "Mira Summer");
+      await switchPerson(s.stage, page, next);
       await click("Office", { where: "place" });
       await until(page, startedOver);
       expect(await page.locator(".fw-chip").count()).toBe(0);
       await click("Close", { where: "button" });
     }
+  }, 45_000);
+
+  test("someone else signs in before the first answers of a window that started over", async () => {
+    const { page, attach, click } = await start({ apps: [drive, letters] });
+    await attach();
+    await click("Notes.txt");
+    await poll(async () => Object.keys((await kept(page))?.apps ?? {}).length === 2);
+    await switchPerson(s.stage, page, "person-2");
+    const held = Promise.withResolvers<void>();
+    for (const answer of ["drive/", "drive/recent", "letters/", "letters/recent"]) s.stage.gates.set(answer, held.promise);
+    const asked = s.stage.lists.length;
+    await click("Office", { where: "place" });
+    await until(page, startedOver);
+    // One for the folder and four of the new window.
+    await poll(() => s.stage.lists.length === asked + 5);
+    await switchPerson(s.stage, page, "person-3");
+    held.resolve();
+    // The third window asks for its own person.
+    await poll(() => s.stage.lists.length === asked + 9);
+    await until(page, startedOver);
   }, 45_000);
 
   test("while the server cannot say who is signed in, nothing is handed over, and Try again does it", async () => {
@@ -227,7 +252,7 @@ describe("whose files the window shows and keeps", () => {
       localStorage.setItem("cloud:sign-out-generation", "ended");
       localStorage.removeItem("cloud:user:person-1:file-window");
     });
-    s.stage.signIn(null);
+    await switchPerson(s.stage, page, null);
     await page.bringToFront();
     await click("Show as list", { where: "button" });
     await until(page, startedOver);

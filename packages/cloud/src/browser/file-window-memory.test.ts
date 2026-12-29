@@ -143,12 +143,12 @@ describe("whose data it is", () => {
     await settle();
     expect(stored()).toBe(before);
     expect(forgotten()).toBe(1);
-    // Nothing more, also when the first person comes back meanwhile, and the server is not asked for it.
+    // Nothing more is read or written. An answer still asks once, because the person may change again.
     const asked = session.asked.length;
     window.rememberApp("letters", { recent: [file("later")] });
     expect(await window.recall()).toEqual(nothing);
     await settle();
-    expect(session.asked.length).toBe(asked);
+    expect(session.asked.length).toBe(asked + 1);
     expect(stored()).toBe(before);
     expect(forgotten()).toBe(1);
   });

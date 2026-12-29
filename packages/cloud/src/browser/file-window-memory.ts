@@ -174,7 +174,8 @@ export const createFileWindowMemory = (person: Person, caller: () => FileProvide
     writing = false;
   };
   const change = (update: Update) => {
-    if (ended) return;
+    // Nothing is kept any more, but the window still has to hear of the next person.
+    if (ended) return void (userId && samePerson());
     updates.push(update);
     void write();
   };
