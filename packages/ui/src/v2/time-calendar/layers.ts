@@ -1,4 +1,5 @@
 import { coveredForEscape, inFrontOf } from "../../internal/open-layers";
+import type { Clock } from "./clock";
 
 /** Whether someone can see and use it. What the page hides or locks takes no Escape, and takes none away from what shows. */
 export const isShown = (element: Element): boolean => element.checkVisibility({ visibilityProperty: true }) && !element.closest("[inert]");
@@ -11,3 +12,43 @@ export const isShown = (element: Element): boolean => element.checkVisibility({ 
 export const isInFront = (layer: Element): boolean =>
   !coveredForEscape(layer) &&
   ![...document.querySelectorAll(".k2-tcal-window:popover-open")].some((other) => isShown(other) && inFrontOf(layer, other));
+
+/**
+ * Runs `gone` as soon as the page hides `element` in any way, also with a style far above it, and stops then. No event tells
+ * of a style, so it asks in every frame: use it only while something small is open. What is only locked, such as below a
+ * question of the page, still shows.
+ */
+export const onceHidden = (clock: Clock, element: Element, gone: () => void): (() => void) => {
+  let cancel = () => {};
+  const look = () => {
+    if (!element.checkVisibility({ visibilityProperty: true })) return gone();
+    cancel = clock.frame(look);
+  };
+  cancel = clock.frame(look);
+  return () => cancel();
+};
+
+/**
+ * Runs `covered` whenever something around `element` comes to the front of the page: a dialog or a popover that opens
+ * again, or a full screen. The browser puts it above everything that was open before, also above what is open in it.
+ */
+export const onceCovered = (element: Element, covered: () => void): (() => void) => {
+  const stop = new AbortController();
+  const isAround = (other: EventTarget | null) => other instanceof Element && other !== element && other.contains(element);
+  const opened = (event: Event) => {
+    // A dialog says so with its attribute, because not every browser has this event for it.
+    if (event instanceof ToggleEvent && event.newState === "open" && isAround(event.target) && !(event.target instanceof HTMLDialogElement))
+      covered();
+  };
+  document.addEventListener("toggle", opened, { capture: true, signal: stop.signal });
+  document.addEventListener("fullscreenchange", () => isAround(document.fullscreenElement) && covered(), { signal: stop.signal });
+  const watch = new MutationObserver((changes) => {
+    if (changes.some(({ target }) => target instanceof Element && target.matches(":modal"))) covered();
+  });
+  for (let dialog = element.closest("dialog"); dialog; dialog = dialog.parentElement?.closest("dialog") ?? null)
+    watch.observe(dialog, { attributeFilter: ["open"] });
+  return () => {
+    stop.abort();
+    watch.disconnect();
+  };
+};

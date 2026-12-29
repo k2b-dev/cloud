@@ -8,7 +8,7 @@ import { clamp, type Day, keyOfDay } from "./days";
 import { type Entry, entryOrder, readEntry } from "./entries";
 import { EntryLink } from "./entry";
 import { entryMessages } from "./entry-messages";
-import { isInFront, isShown } from "./layers";
+import { isInFront, isShown, onceCovered, onceHidden } from "./layers";
 import { eventTone, toneStyle } from "./tones";
 import { type DayAnswer, NO_ANSWER } from "./windows";
 
@@ -101,8 +101,9 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
       root.style.left = `${at.left}px`;
       root.style.top = `${at.top}px`;
     };
+    const enter = () => (props.focus?.() ?? root).focus({ preventScroll: true });
     // First, so that a window that finds no place gives it back like any other.
-    (props.focus?.() ?? root).focus({ preventScroll: true });
+    enter();
     // Before it is placed, so that one that finds no place counts as open when it closes.
     onCleanup(calendar.followWindow(root, place));
     place();
@@ -130,6 +131,15 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
         if (event.target instanceof Node && !root.contains(event.target)) place();
       },
       { capture: true, passive: true, signal: stop.signal },
+    );
+    onCleanup(onceHidden(calendar.clock, root, () => calendar.closeWindow()));
+    onCleanup(
+      onceCovered(root, () => {
+        root.hidePopover();
+        root.showPopover();
+        enter();
+        place();
+      }),
     );
     const uncover = calendar.cover(root);
     onCleanup(() => {

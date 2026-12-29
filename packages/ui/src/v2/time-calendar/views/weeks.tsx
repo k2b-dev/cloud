@@ -17,11 +17,12 @@ import { tipText } from "../../tips";
 import { BAND_ROWS, type Band, createBand } from "../band";
 import { useCalendar } from "../calendar";
 import { rowsIn } from "../cards";
-import { type Day, firstOfMonth, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf, weekNumberOf } from "../days";
+import { type Day, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf, weekNumberOf } from "../days";
 import { EntryLink } from "../entry";
 import { entryMessages } from "../entry-messages";
 import { isStill } from "../glide";
-import { bandSize, focusMonth, showsCards, topWeekFor, WEEKDAYS_HEIGHT } from "../measures";
+import { bandSize, focusMonth, showsCards, tabDayOf, topWeekFor, WEEKDAYS_HEIGHT } from "../measures";
+import { laidOut, shownAt } from "../scale";
 import { createTextWidth, guessWidth, type TextWidth } from "../text-width";
 import type { ViewEntry, ViewProps } from "../view";
 import {
@@ -98,12 +99,7 @@ const Weeks = (props: ViewProps) => {
   /** Days of other months stand back while a whole month shows. */
   const month = createQuiet(() => (calendar.wholeMonth() ? focusMonth(shown().from, shown().weeks) : undefined));
   /** The one day where the Tab key stops. */
-  const tabDay = createQuiet(() => {
-    const { from, weeks: count } = shown();
-    const [day, inFocus] = [calendar.day(), month()];
-    if (day >= from && day < from + 7 * count) return day;
-    return inFocus === undefined ? from : Math.max(from, firstOfMonth(inFocus));
-  });
+  const tabDay = createQuiet(() => tabDayOf(calendar.day(), shown(), calendar.wholeMonth()));
 
   onMount(() => {
     text = createTextWidth(root, "500 12px");
@@ -274,9 +270,10 @@ const Weeks = (props: ViewProps) => {
         if (!band) return undefined;
         const { left, column } = calendar.columns();
         const area = band.box();
-        const inRow = Math.floor((at.x - area.left - left) / column);
+        const { x, y: below } = laidOut(scroller, at);
+        const inRow = Math.floor((x - area.left - left) / column);
         if (exact && (inRow < 0 || inRow > 6 || at.y < area.top || at.y >= area.bottom)) return undefined;
-        const y = Math.min(Math.max(at.y, area.top), area.bottom - 1);
+        const y = Math.min(Math.max(below, area.top), area.top + scroller.offsetHeight - 1);
         return { day: band.weekAt(Math.floor(band.rowAt(y))) + Math.min(6, Math.max(0, inRow)) };
       },
       rectOf({ day, days = 1 }) {
@@ -284,16 +281,12 @@ const Weeks = (props: ViewProps) => {
         const area = band.box();
         // While the band rolls, a part of one more week is in the picture.
         const first = Math.max(day, band.weekAt(Math.floor(band.rowAt(area.top) + 0.01)));
-        if (first >= Math.min(day + days, band.weekAt(Math.ceil(band.rowAt(area.bottom) - 0.01)))) return undefined;
+        if (first >= Math.min(day + days, band.weekAt(Math.ceil(band.rowAt(area.top + scroller.offsetHeight) - 0.01)))) return undefined;
         const { left, column } = calendar.columns();
         const row = band.rowOf(first);
         const inRow = first - band.weekAt(row);
-        return new DOMRect(
-          area.left + left + inRow * column,
-          band.edgeOfRow(row),
-          Math.min(7 - inRow, day + days - first) * column,
-          band.rowHeight(),
-        );
+        const width = Math.min(7 - inRow, day + days - first) * column;
+        return shownAt(scroller, new DOMRect(area.left + left + inRow * column, band.edgeOfRow(row), width, band.rowHeight()));
       },
       layerOf: ({ day }) =>
         root.querySelector<HTMLElement>(`[data-week="${keyOfDay(startOfWeek(day, calendar.weekStart()))}"]`) ?? undefined,

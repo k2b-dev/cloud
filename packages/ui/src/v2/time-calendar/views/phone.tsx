@@ -1,12 +1,13 @@
 import { batch, createComputed, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { BAND_ROWS, type Band, createBand } from "../band";
 import type { Calendar } from "../calendar";
-import { type Day, firstOfMonth, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf } from "../days";
+import { type Day, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf } from "../days";
 import type { Entry } from "../entries";
 import { entryMessages } from "../entry-messages";
 import { EntryRows, timeWidths } from "../entry-rows";
 import { isStill } from "../glide";
-import { focusMonth, PHONE_WEEKDAYS_HEIGHT } from "../measures";
+import { focusMonth, PHONE_WEEKDAYS_HEIGHT, tabDayOf } from "../measures";
+import { laidOut, shownAt } from "../scale";
 import { eventTone, toneOf, toneStyle } from "../tones";
 import type { ViewEntry, ViewProps } from "../view";
 import { dayWhen } from "../words";
@@ -37,12 +38,7 @@ const Phone = (props: ViewProps) => {
   );
   const month = createMemo(() => (calendar.wholeMonth() ? focusMonth(shown().from, shown().weeks) : undefined));
   /** The one day where the Tab key stops. */
-  const tabDay = createMemo(() => {
-    const { from, weeks: count } = shown();
-    const [day, inFocus] = [calendar.day(), month()];
-    if (day >= from && day < from + 7 * count) return day;
-    return inFocus === undefined ? from : Math.max(from, firstOfMonth(inFocus));
-  });
+  const tabDay = createMemo(() => tabDayOf(calendar.day(), shown(), calendar.wholeMonth()));
 
   onMount(() => {
     let band: Band | undefined;
@@ -137,9 +133,10 @@ const Phone = (props: ViewProps) => {
         if (!band) return undefined;
         const { left, column } = calendar.columns();
         const area = band.box();
-        const inRow = Math.floor((at.x - area.left - left) / column);
+        const { x, y: below } = laidOut(scroller, at);
+        const inRow = Math.floor((x - area.left - left) / column);
         if (exact && (inRow < 0 || inRow > 6 || at.y < area.top || at.y >= area.bottom)) return undefined;
-        const y = Math.min(Math.max(at.y, area.top), area.bottom - 1);
+        const y = Math.min(Math.max(below, area.top), area.top + scroller.offsetHeight - 1);
         return { day: band.weekAt(Math.floor(band.rowAt(y))) + Math.min(6, Math.max(0, inRow)) };
       },
       rectOf({ day, days = 1 }) {
@@ -151,7 +148,7 @@ const Phone = (props: ViewProps) => {
         const row = band.rowOf(begin);
         const inRow = begin - band.weekAt(row);
         const width = Math.min(7 - inRow, day + days - begin) * column;
-        return new DOMRect(band.box().left + left + inRow * column, band.edgeOfRow(row), width, band.rowHeight());
+        return shownAt(scroller, new DOMRect(band.box().left + left + inRow * column, band.edgeOfRow(row), width, band.rowHeight()));
       },
       layerOf: ({ day }) =>
         scroller.querySelector<HTMLElement>(`[data-week="${keyOfDay(startOfWeek(day, calendar.weekStart()))}"]`) ?? undefined,

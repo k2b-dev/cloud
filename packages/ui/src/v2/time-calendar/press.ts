@@ -38,6 +38,11 @@ export type Press = {
   /** Follows a press that something else noticed, as if it had been found below the pointer. */
   take: (event: PointerEvent, pressed: Pressed) => void;
   cancel: () => void;
+  /**
+   * The page hid all of it and shows it again. The browser may have told nobody that a finger let go meanwhile, so that
+   * press ends. What the mouse pressed still counts when the button is let go, also when its window has closed.
+   */
+  appear: () => void;
   dispose: () => void;
 };
 
@@ -54,6 +59,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     /** What lay innermost under the pointer, such as a word in an entry. */
     target: EventTarget | null;
     pressed: Pressed;
+    /** The small window that was pressed in. */
+    within: Element | null;
     carried?: Carried;
     /** Stands for what is carried in the order of all that opened. It is never in the page. */
     layer?: Element;
@@ -122,13 +129,16 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     settle();
     swallow = false;
     lifted = false;
-    // Ctrl and a click is the menu on a Mac and a new tab elsewhere
-    if (event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey) return;
-    const pressed = find();
+    if (event.button !== 0 || !event.isPrimary) return;
+    const found = find();
+    // Ctrl and a click is the menu on a Mac and a new tab elsewhere, so nothing is lifted with it.
+    const pressed = event.ctrlKey || event.metaKey ? found?.on && { on: found.on } : found;
     if (!pressed) return;
     const at = { x: event.clientX, y: event.clientY };
     const finger = event.pointerType === "touch";
-    const current: State = { id: event.pointerId, finger, start: at, at, target: event.target, pressed, time: 0, stop: () => {} };
+    const { pointerId: id, target } = event;
+    const within = target instanceof Element ? target.closest("[popover]") : null;
+    const current: State = { id, finger, start: at, at, target, pressed, within, time: 0, stop: () => {} };
     state = current;
     const { lift: take } = pressed;
     if (finger && take) {
@@ -199,6 +209,12 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     event.stopPropagation();
     cancel();
   };
+  /** Asked once everybody has heard the key: when it closed the window, it takes back what was pressed in there as well. */
+  const escaped = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !state?.within || state.within.isConnected) return;
+    cancel();
+    swallow = true;
+  };
   // A link would begin the browser's own drag, and a held finger its menu or scrolling.
   const native = (event: Event) => {
     if (state) event.preventDefault();
@@ -229,6 +245,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   root.addEventListener("touchmove", held, { passive: false });
   root.addEventListener("touchend", untouched, { passive: false });
   window.addEventListener("keydown", escape, true);
+  window.addEventListener("keydown", escaped);
   return {
     carrying: () => state?.carried !== undefined,
     take(event, pressed) {
@@ -236,6 +253,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       follow(event, () => pressed);
     },
     cancel,
+    appear: () => (state?.finger || state?.carried) && cancel(),
     dispose() {
       cancel();
       settle();
@@ -250,6 +268,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       root.removeEventListener("touchmove", held);
       root.removeEventListener("touchend", untouched);
       window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("keydown", escaped);
     },
   };
 };

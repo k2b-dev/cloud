@@ -84,8 +84,7 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
     let cancelOpen = () => {};
     let outside: Press | undefined;
     createPlus(root, area, calendar, creating);
-    // The browser may tell nobody that a finger let go of something that the page has hidden.
-    createEffect(on(calendar.appeared, () => clicks.press.cancel(), { defer: true }));
+    createEffect(on(calendar.appeared, () => clicks.press.appear(), { defer: true }));
     const unwatch = watchDoubleClicks(
       area,
       calendar.clock,

@@ -1,16 +1,21 @@
+import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { standAbove } from "../../internal/open-layers";
+import { keyboardPlatform } from "../../intl/shortcut";
 import { Button } from "../button";
+import { confirm } from "../overlays";
 import { SegmentedControl } from "../segmented";
+import { useUnsavedMessages } from "../unsaved-messages";
 import { useCalendar } from "./calendar";
 import type { Creating } from "./creating";
 import { editMessages } from "./edit-messages";
-import { isInFront, isShown } from "./layers";
+import { isInFront, isShown, onceCovered, onceHidden } from "./layers";
 import type { Marks } from "./marks";
 import { insidePage, isEscapeFor, placeOf } from "./small-windows";
 
 const MOST_LETTERS = 300;
+const FIELDS = "input, textarea, select, [contenteditable]";
 /** A second press this soon and this close to the one before belongs to the same double click. */
 const DOUBLE_CLICK = 500;
 const DOUBLE_CLICK_WAY = 4;
@@ -93,6 +98,7 @@ const Open = (props: OpenProps) => {
   const calendar = useCalendar();
   const { creating, marks } = props;
   const t = () => editMessages(calendar.words().locale);
+  const leave = useUnsavedMessages();
   const placeholder = () => (creating.kind() === "task" ? calendar.words().messages.newTask : calendar.words().messages.newEvent);
   let root!: HTMLFormElement;
   let input!: HTMLInputElement;
@@ -189,6 +195,31 @@ const Open = (props: OpenProps) => {
     };
     document.addEventListener("keydown", escape, { signal });
     window.addEventListener("blur", () => !untrack(creating.typed) && creating.close(), { signal });
+    // Alt and an arrow means "back" to the browser, and the text would be gone. On a Mac it goes from word to word in a field.
+    const back = (event: KeyboardEvent) => {
+      const { target, key } = event;
+      if (!event.altKey || !key.startsWith("Arrow") || !(target instanceof Element) || !isShown(root)) return;
+      if (keyboardPlatform() === "apple" && target.closest(FIELDS)) return;
+      if (key === "ArrowLeft" || key === "ArrowRight" || frame.contains(target)) event.preventDefault();
+    };
+    document.addEventListener("keydown", back, { signal });
+    // Every other way out of the page, such as a reload, a link or "back" of the browser itself, asks first.
+    protectUnsavedInput({
+      dirty: () => untrack(creating.typed),
+      confirm: () => confirm({ title: leave().leaveQuestion, description: leave().lost({ count: 1 }), confirm: leave().leave }),
+    });
+    // The page hides the calendar: only a text is worth waiting for.
+    createEffect(() => {
+      if (!creating.typed()) onCleanup(onceHidden(calendar.clock, root, () => creating.close()));
+    });
+    onCleanup(
+      onceCovered(root, () => {
+        root.hidePopover();
+        root.showPopover();
+        input.focus({ preventScroll: true });
+        follow();
+      }),
+    );
     const uncover = calendar.cover(root);
     onCleanup(() => {
       grown.disconnect();

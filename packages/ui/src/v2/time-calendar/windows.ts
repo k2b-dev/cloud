@@ -23,6 +23,8 @@ export type CalendarWindows = {
    * elsewhere (`back: false`) the browser gives it to what was clicked, unless that window waits behind it.
    */
   closeWindow: (options?: { back: boolean }) => void;
+  /** Where the last one gives the focus back to, for one that closed while the page hid everything. */
+  windowBack: () => HTMLElement | undefined;
   /** Puts it beside what it belongs to again, because that moved. */
   placeWindow: () => void;
   /** A window that shows says how it is placed, until the returned function runs. The one for something new can stand below another. */
@@ -72,6 +74,7 @@ export const createWindows = (opening: () => void): CalendarWindows => {
       // Another picture is only being built, or what has the focus now leaves with the old one.
       queueMicrotask(() => !shown() && document.activeElement === document.body && go());
     },
+    windowBack: () => goBack?.(),
     placeWindow() {
       for (const place of places.values()) place();
     },
