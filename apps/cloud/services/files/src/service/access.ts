@@ -143,8 +143,12 @@ const machineSignIns = (oauth: boolean) => sql`(
     WHERE granted_groups.provider = 'local'))
 )`;
 
-/** Whether this sign-in can manage a storage. The rule is the one that Cloud asks for every request. */
-const signInManages = (way: SignIn) => !isModelsOnlyApiKey(way) && credentialScopeCeiling(way, FILES_APP_ID) === "admin";
+/**
+ * Whether this sign-in can manage a storage. The rule is the one that Cloud asks for every request: a key may have its
+ * scopes for one application only, and those of an OAuth client count by their exact name.
+ */
+const signInManages = (way: SignIn) =>
+  !isModelsOnlyApiKey(way) && credentialScopeCeiling(way, way.credentialKind === "oauth" ? null : FILES_APP_ID) === "admin";
 
 let oauthInstalled = false;
 /** Whether the tables of OAuth are there. They never go away again, so only a "no" is asked anew. */

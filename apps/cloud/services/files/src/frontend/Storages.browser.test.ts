@@ -257,11 +257,11 @@ describe("A new storage", () => {
 
   test("a refusal keeps everything that was typed and picked, and can be corrected", async () => {
     const files = usual();
-    let refused = 0;
+    let count = 0;
     files.before = ({ method, path }) => {
-      if (method === "POST" && path === "/storages" && refused === 0) files.after = () => refused(refuse("de", "ACCESS_GONE"));
+      if (method === "POST" && path === "/storages" && count === 0) files.after = () => refused(refuse("de", "ACCESS_GONE"));
       else files.after = () => {};
-      if (method === "POST") refused++;
+      if (method === "POST") count++;
     };
     await inFiles(files, {}, async ({ tab }) => {
       await openNew(tab);
@@ -347,20 +347,14 @@ describe("Who has access", () => {
         path.endsWith("/access") && (method === "POST" ? grants() === 1 : !known) ? "offline" : undefined;
       await inFiles(files, { path: garden }, async ({ tab }) => {
         await press(accessButton(tab));
-        await share(tab, "Deniz Aydın");
-        await tab.keyboard.press("Escape");
+        await dialog(tab).getByRole("searchbox").fill("Deniz");
+        await press(dialog(tab).getByRole("button", { name: /Deniz Aydın/ }));
         await press(dialog(tab).getByRole("button", { name: /^Speichern/ }));
         if (known) await tab.getByText("Zugriff gespeichert").waitFor();
         else {
-          await until("the lookup", () => files.asked.includes(`GET /storages/${GARDEN}/access`));
-          await until("the dialog takes presses again", () => dialog(tab).getByRole("button", { name: "Abbrechen" }).isEnabled());
-          await press(dialog(tab).getByRole("button", { name: "Abbrechen" }));
-          const sure = tab.getByRole("button", { name: /Verwerfen/ });
-          await until(
-            "the question or the message",
-            async () => (await sure.count()) + (await tab.getByText("Prüfe, wer Zugriff").count()) > 0,
-          );
-          if (await sure.count()) await press(sure);
+          await dialog(tab).getByText("Änderung offen").first().waitFor();
+          await press(dialog(tab).getByRole("button", { name: /^Verwerfen/ }));
+          await press(dialog(tab).getByRole("button", { name: "Schließen" }).last());
           await tab.getByText("Prüfe, wer Zugriff auf „Stadtgarten“ hat.").waitFor();
         }
         expect(files.access.get(GARDEN)?.filter(({ displayName }) => displayName === "Deniz Aydın").length).toBe(1);
@@ -562,6 +556,7 @@ test("two long names without a space stay in every dialog, with the date that te
   for (const width of [1440, 390]) {
     const files = longNames();
     const [one, two] = [files.storage(idOf(301), name), files.storage(idOf(302), name, "admin", "2026-05-20T15:30:00.000Z")];
+    files.share(two, "jonas", "read");
     await inFiles(files, { path: `/app/files/${two}`, width }, async ({ tab }) => {
       // How far the title runs out of the dialog or under its close button, in pixels.
       const over = () =>
@@ -589,7 +584,8 @@ test("two long names without a space stay in every dialog, with the date that te
         expect(measured.text).toContain(name);
         expect(measured.text).toContain("20.05.2026");
       };
-      await press(accessButton(tab));
+      await press(tab.getByRole("button", { name: "Mehr", exact: true }));
+      await press(tab.getByRole("menuitem", { name: "Zugriff" }));
       await said("Die Rechte gelten für die ganze Ablage.");
       await press(dialog(tab).getByRole("button", { name: "Schließen" }).first());
       await until("no dialog", async () => (await tab.locator('[data-k2-part="Dialog"]').count()) === 0);

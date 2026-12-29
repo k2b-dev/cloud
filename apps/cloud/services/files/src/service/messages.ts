@@ -33,10 +33,11 @@ export const refusalMessages = i18n.define({
         "Sharing is not possible, because this credential may not manage storages. Create the storage without sharing it.",
       ACCESS_TWICE:
         "Every person, group and service account can be in the list once, and you are in it already. Remove what is there twice.",
-      ACCESS_GONE: "Somebody in the list has no account any more, or the group is gone. Remove the entry and try again.",
+      ACCESS_GONE: "Somebody in the list has no account any more or is locked, or the group is gone. Remove the entry and try again.",
       ACCESS_EXISTS: "This person, group or service account already has access. Change their permission instead.",
       ACCESS_BUSY: "This failed, because accounts or groups are being changed at this moment. Nothing was changed. Try again.",
-      RECIPIENT_GONE: "This is not possible, because this account or group does not exist any more. Choose somebody else.",
+      RECIPIENT_GONE:
+        "This is not possible, because this account is locked, or the account or group does not exist any more. Choose somebody else.",
       ENTRY_GONE: "This is not possible, because this access has been removed already.",
       CANNOT_MANAGE:
         "This account or group cannot manage a storage: it is locked or has ended, has no members, or its credential does not allow it. Choose somebody else.",
@@ -95,11 +96,12 @@ export const refusalMessages = i18n.define({
       ACCESS_TWICE:
         "Jede Person, jede Gruppe und jedes Dienstkonto steht nur einmal in der Liste, und du stehst schon darin. Entferne, was doppelt ist.",
       ACCESS_GONE:
-        "Jemand aus der Liste hat kein Konto mehr, oder die Gruppe gibt es nicht mehr. Entferne den Eintrag und versuche es noch einmal.",
+        "Jemand aus der Liste hat kein Konto mehr oder ist gesperrt, oder die Gruppe gibt es nicht mehr. Entferne den Eintrag und versuche es noch einmal.",
       ACCESS_EXISTS: "Diese Person, Gruppe oder dieses Dienstkonto hat schon Zugriff. Ändere stattdessen das Recht.",
       ACCESS_BUSY:
         "Das ist fehlgeschlagen, weil gerade Konten oder Gruppen geändert werden. Es wurde nichts geändert. Versuche es noch einmal.",
-      RECIPIENT_GONE: "Das ist nicht möglich, weil es dieses Konto oder diese Gruppe nicht mehr gibt. Wähle jemand anderen.",
+      RECIPIENT_GONE:
+        "Das ist nicht möglich, weil dieses Konto gesperrt ist oder es das Konto oder die Gruppe nicht mehr gibt. Wähle jemand anderen.",
       ENTRY_GONE: "Das ist nicht möglich, weil dieser Zugriff schon entfernt ist.",
       CANNOT_MANAGE:
         "Dieses Konto oder diese Gruppe kann keine Ablage verwalten: gesperrt oder abgelaufen, ohne Mitglieder, oder der Zugangsschlüssel erlaubt es nicht. Wähle jemand anderen.",

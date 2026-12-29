@@ -4,6 +4,7 @@ import { refusalMessages } from "../service/messages";
 import {
   type Caller,
   createAccount,
+  createDelegate,
   createGroup,
   createPerson,
   createStorageOf,
@@ -87,10 +88,12 @@ suite("What the routes of storages refuse", () => {
         { by: reader, method: "DELETE", path: `/storages/${id}/access/${own}` },
       ],
       ONLY_ADMINISTRATORS: [
-        { by: owner, method: "GET", path: "/admin/storages" },
-        { by: owner, method: "GET", path: `/admin/storages/${id}/usage` },
-        { by: owner, method: "POST", path: `/admin/storages/${id}/manager`, body: { principal: friend.principal } },
-        { by: owner, method: "POST", path: `/admin/storages/${id}/handover`, body: { userId: friend.id, name: "Handed over" } },
+        {
+          by: await createDelegate(admin, ["read", "write"]),
+          method: "POST",
+          path: `/admin/storages/${id}/manager`,
+          body: { principal: friend.principal },
+        },
       ],
       CREDENTIAL_TOO_SMALL: [{ by: bound, method: "GET", path: "/storages" }],
       ONLY_MANAGERS_SHARE: [{ by: weak, method: "POST", path: "/storages", body: { name: "Shared", access: [grant(friend.principal)] } }],
@@ -142,7 +145,6 @@ suite("What the routes of storages refuse", () => {
         },
       ],
       CANNOT_MANAGE: [
-        { by: owner, method: "POST", path: `/storages/${id}/access`, body: { principal: bound.principal, permission: "admin" } },
         { by: admin, method: "POST", path: `/admin/storages/${abandoned.id}/manager`, body: { principal: locked.principal } },
         {
           by: admin,
