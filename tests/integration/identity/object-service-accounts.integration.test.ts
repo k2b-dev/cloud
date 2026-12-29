@@ -1572,6 +1572,15 @@ suiteFor(
       expect(await signsIn(first.key.token)).toBe(true);
 
       await sql.unsafe(grants.replaceAll("application_role", role)).simple();
+      expect((await asApplication(() => send(managerSession, "GET", path))).status).toBe(200);
+      // What Code received and answered stays closed, also that of Code at objects of other applications.
+      for (const column of ["input", "output", "console_output"])
+        expect(
+          await application.unsafe(`SELECT ${column} FROM code.runs`).then(
+            () => "read",
+            (error) => error.errno,
+          ),
+        ).toBe("42501");
       await asApplication(() => deleteShelf(id));
       expect(await signsIn(first.key.token)).toBe(false);
       await asApplication(() => as(SHELVES, () => sql.begin((tx) => resourceRestored(tx, shelfRef(id)))));

@@ -65,7 +65,7 @@ Stop all applications for the update and start the new Core before the others. A
 application with a database role of its own also needs
 [new rights](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles),
 among them `SELECT`, `INSERT` and `DELETE` on `auth.ended_resources`, and `SELECT` on
-`code.runs`. Without the first, it cannot delete an object. Without the second, it
+four columns of `code.runs`. Without the first, it cannot delete an object. Without the second, it
 cannot show the service accounts of an object.
 
 ## A shared query names the basis of a grant

@@ -79,7 +79,7 @@ GRANT SELECT ON auth.deleted_service_accounts TO application_role;
 GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
 GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
 GRANT USAGE ON SCHEMA code TO application_role;
-GRANT SELECT ON code.runs TO application_role;
+GRANT SELECT (id, code_id, created_at, started_at) ON code.runs TO application_role;
 ```
 
 Each table is needed for something else:
@@ -110,7 +110,8 @@ Each table is needed for something else:
 - **`code.runs`** exists already. The list of the service accounts of an object names the
   last run of its Code. Without the grant, an application that
   [offers service accounts for its objects](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
-  cannot list, create or change them.
+  cannot list, create or change them. Grant only these four columns. The others hold what
+  every Code of the installation received and answered.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
