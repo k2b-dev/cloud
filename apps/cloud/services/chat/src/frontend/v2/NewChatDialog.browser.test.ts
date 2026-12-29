@@ -223,6 +223,9 @@ for (const view of [desktop, phone]) {
         await pick(page, audience, ["Team Werkstatt", t.everyone]);
         await dialog.getByText(t.readers({ count: 42 })).waitFor();
         expect(await held(audience)).toEqual(["Team Werkstatt", t.everyone]);
+        // the right beside it stays one line high, however many lines the names take
+        const right = (await dialog.getByRole("combobox", { name: t.joining }).boundingBox())!;
+        expect(Math.round(right.height)).toBe(view === desktop ? 36 : 44);
         const both = await dialogPlaces(dialog);
         await about.fill("Was wann wohin zieht");
         await createChannel.and(page.locator(":not([aria-disabled])")).waitFor();

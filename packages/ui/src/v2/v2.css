@@ -11028,6 +11028,10 @@
 .k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version > .k2-field:where(:only-child) > :is(.k2-field-label, .k2-field-action) {
   align-self: end;
 }
+/* beside a taller control, such as names in several lines, a choice keeps its height */
+.k2-ui .k2-frow .k2-field > .k2-input[data-select] {
+  align-self: start;
+}
 /* its parts stand at its top: a grid that stretches the field (a neighbour with a hint is taller) never moves its
    control down */
 .k2-ui .k2-field {
