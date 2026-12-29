@@ -5,7 +5,7 @@ section: Identity and access
 order: 310
 description: Resolve Cloud credentials into the actor and access subject used by an application.
 tags: [identity, authentication, sessions, middleware]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Request identity
@@ -75,7 +75,7 @@ invalid explicit bearer does not silently fall back to the cookie.
 | Session cookie | Browser | User |
 | App session cookie (preview) | The installed [Cloud app](#app-sessions-preview) | User |
 | Personal API key | CLI or personal automation | Service account with delegated user |
-| Resource API key | Integration of one resource; the key can enter every application that is open to all signed-in people, and gets there only what is public or shared with its account | Resource-bound service account |
+| Resource API key | Integration of one resource; the key can enter every application that is open to all signed-in people, and there only reads what is public, and gets what is shared with its account | Resource-bound service account |
 | API key of the organization | Integration or program with its own identity | Service account of the organization |
 | OAuth authorization-code token | App acting for a user | User |
 | OAuth client-credentials token | Service integration | Service account of an object or of the organization |
