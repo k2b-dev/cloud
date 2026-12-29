@@ -3,9 +3,10 @@ import { Button, createCollectionSelection, FileGrid, Format, Illustration, Plac
 import { batch, createEffect, createMemo, createSignal, createUniqueId, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { createStore } from "solid-js/store";
 import { FILE_PROVIDER_NAME_CONFLICT } from "../contracts/file-provider";
-import { EntryFacts, EntryTile, type FileProviderList } from "./FileChooser";
+import type { FileProviderList } from "./choose-files-options";
 import { fileChooserMessages } from "./file-chooser-messages";
 import { FileDialogFrame, type FileDialogSource, FileDialogSources } from "./file-dialog";
+import { EntryFacts, EntryTile } from "./file-entry";
 import {
   eachLimited,
   type FileProviderCaller,

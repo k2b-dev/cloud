@@ -1,5 +1,5 @@
 import { text } from "@k2b/stdlib";
-import type { ChooseFilesOptions } from "./FileChooser";
+import type { ChooseFilesOptions } from "./choose-files-options";
 import { fileActionMessages } from "./file-action-messages";
 
 /**

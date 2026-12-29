@@ -75,3 +75,22 @@ describe("one page's provider list", () => {
     expect(loads).toBe(1);
   });
 });
+
+test("a load stopped by its dialog is not the answer of the next one", async () => {
+  const signals: (AbortSignal | undefined)[] = [];
+  const list = createProviderList((signal) => {
+    signals.push(signal);
+    return new Promise((resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      if (signals.length === 2) resolve([]);
+    });
+  });
+  const closed = new AbortController();
+  const first = list.providers(closed.signal);
+  closed.abort();
+  const second = list.providers(new AbortController().signal);
+  await expect(first).rejects.toThrow();
+  expect(await second).toEqual([]);
+  expect(signals).toHaveLength(2);
+  expect(list.requested()).toBe(true);
+});

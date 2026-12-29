@@ -19,19 +19,27 @@ export const createProviderList = (loadProviders: (signal?: AbortSignal) => Prom
   const [known, setKnown] = createSignal<readonly FileProviderSource[] | undefined>(undefined);
   /** A `signal` stops a load this call starts, such as a dialog's that closed; a load already running continues. */
   const providers = (signal?: AbortSignal): Promise<readonly FileProviderSource[]> => {
-    request ??= loadProviders(signal).then(
+    if (request) return request;
+    // A load that its dialog stopped answers nobody else: the next dialog starts one of its own.
+    const stopped = () => {
+      if (request === started) request = undefined;
+    };
+    signal?.addEventListener("abort", stopped, { once: true });
+    const started: Promise<readonly FileProviderSource[]> = loadProviders(signal).then(
       (list) => {
+        signal?.removeEventListener("abort", stopped);
         setKnown(list);
         return list;
       },
       (error: unknown) => {
-        request = undefined;
+        stopped();
         if (!refused(error)) throw error;
         setKnown([]);
         return [];
       },
     );
-    return request;
+    request = started;
+    return started;
   };
   const refresh = (signal?: AbortSignal): Promise<readonly FileProviderSource[]> => {
     const kept = known();

@@ -45,6 +45,7 @@
 @import "./resource-search.css";
 @import "./search-dialog.port.css";
 @import "./file-chooser.css";
+@import "./file-window.port.css";
 @import "./profile-picture.css";
 @import "./panel.css";
 @import "./privacy-screen.css";

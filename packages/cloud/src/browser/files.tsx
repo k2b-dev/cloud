@@ -2,7 +2,7 @@ import { createFileChoosing } from "./choose-files";
 import { createProviderList } from "./provider-list";
 import { createFileSaving } from "./save-files";
 
-export type { ChooseFilesOptions } from "./FileChooser";
+export type { ChooseFilesOptions } from "./choose-files-options";
 export { SAVE_FILES_ICON, type SavedFile, type SaveFileSource, type SaveFilesOptions } from "./save-files";
 export { createSmallViewer, SmallViewer } from "./small-viewer";
 

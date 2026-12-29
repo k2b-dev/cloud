@@ -1,0 +1,1184 @@
+/* MOCKUP PORT: the "Add files" window, ported from the approved mockup. Values map to the v2 tokens where one exists;
+   the rest keep the mockup's number. The search line, the buttons, the states, the large view and the drop are
+   @k2b/ui's. Scope: `[data-port="file-window"]`; it names no @k2b/ui v2 class. The first rules set the size and the place
+   of the frame, which the dialog core draws: the same as the global search, and one size in every step. */
+
+.k2b-ui .k2b-dialog.k2b-panel-dialog-frame.cloud-file-window {
+  background: var(--k2b-surface);
+}
+@media (min-width: 64rem) {
+  .k2b-ui .k2b-dialog.k2b-panel-dialog-frame.cloud-file-window {
+    top: 40px;
+    width: min(1160px, calc(100vw - 48px));
+    height: min(740px, calc(100dvh - 72px));
+    max-height: none;
+    border-color: var(--k2b-border);
+    border-radius: 14px;
+    transform: translate(-50%, 0);
+  }
+}
+.fw-host {
+  display: contents;
+}
+
+[data-port="file-window"] {
+  --fw-edge: 20px;
+  --fw-place: 34px;
+  --fw-columns: 6; /* how many tiles stand side by side; the window counts them */
+  --fw-kind: var(--k2-subtle); /* the color of a kind of file */
+  --k2b-focus-offset: -2px;
+  position: relative;
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+  -webkit-font-smoothing: antialiased;
+}
+[data-port="file-window"] :is(h3, p, ul, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-port="file-window"] button {
+  font: inherit;
+}
+[data-port="file-window"] :is(.fw-clear, .fw-place, .fw-app button, .fw-path button, .fw-last button, .fw-tabs button, .fw-device button, .fw-back, .fw-newer, .fw-look, .fw-chip button, .fw-notice button, .fw-note button) {
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+[data-port="file-window"] :is(.fw-clear, .fw-place, .fw-app button, .fw-path button, .fw-last button, .fw-tabs button, .fw-device button, .fw-back, .fw-newer, .fw-chip button, .fw-notice button, .fw-note button):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+[data-port="file-window"] .fw-spoken {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-clear {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--k2-subtle);
+}
+[data-port="file-window"] .fw-clear:hover {
+  background: var(--k2-n100);
+}
+
+@media (forced-colors: none) {
+  [data-port="file-window"] mark {
+    border-radius: 3px;
+    background: var(--k2-note);
+    color: inherit;
+  }
+}
+
+/* ── what waits: grey shapes that breathe ── */
+[data-port="file-window"] :is([data-waits] i, i[data-waits]) {
+  display: block;
+  border-radius: 6px;
+  background: var(--k2-n100);
+  animation: fw-breathe 1.4s ease-in-out infinite;
+}
+@keyframes fw-breathe {
+  50% {
+    opacity: 0.5;
+  }
+}
+@keyframes fw-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* ── sidebar ── */
+[data-port="file-window"] .fw-body {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: 232px minmax(0, 1fr);
+  min-height: 0;
+  border-top: 1px solid var(--k2-line);
+}
+[data-port="file-window"][data-narrow] .fw-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-port="file-window"] .fw-side {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  border-inline-end: 1px solid var(--k2-line);
+  background: var(--k2-n50);
+}
+[data-port="file-window"] .fw-side-top {
+  display: grid;
+  gap: 4px;
+  padding: 12px 8px 4px;
+}
+[data-port="file-window"] .fw-side-places {
+  min-height: 0;
+  overflow-y: auto;
+  padding-inline: 8px;
+  scrollbar-width: thin;
+}
+/* the rest of a long list fades out below, so a list that goes on shows it */
+[data-port="file-window"] .fw-side-places::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 16px;
+  background: linear-gradient(transparent, var(--k2-n50));
+  pointer-events: none;
+}
+[data-port="file-window"] .fw-app > h3 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 10px 4px;
+  background: var(--k2-n50);
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+[data-port="file-window"] .fw-app > h3 > span {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-app > h3 > i {
+  width: 72px;
+  height: 10px;
+}
+[data-port="file-window"] .fw-app :is(h3, .fw-silent) > button {
+  flex: none;
+  margin: 0 -6px -2px 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--k2-text);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+[data-port="file-window"] .fw-app :is(h3, .fw-silent) > button:hover {
+  background: var(--k2-n200);
+}
+[data-port="file-window"] .fw-app .fw-silent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  margin-top: 2px;
+  padding: 0 10px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-app .fw-silent > button {
+  min-height: 24px;
+  margin-bottom: 0;
+}
+[data-port="file-window"] .fw-place {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  margin: 2px 0 0;
+  padding: 0 10px;
+  border-radius: var(--k2-r-control);
+  text-align: start;
+}
+[data-port="file-window"] .fw-side-top .fw-place {
+  margin: 0;
+}
+[data-port="file-window"] .fw-side-top .fw-own {
+  height: 36px;
+  border: 1px solid var(--k2-line);
+  background: var(--k2-surface);
+}
+[data-port="file-window"] .fw-place:not([data-waits]) > :first-child {
+  flex: none;
+  color: var(--k2-subtle);
+  font-size: 17px;
+}
+[data-port="file-window"] .fw-place[data-waits] > i {
+  height: 10px;
+}
+[data-port="file-window"] .fw-place-name {
+  flex: 1 1 0;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-place > small {
+  flex: none;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+[data-port="file-window"] .fw-all {
+  color: var(--k2-subtle);
+}
+[data-port="file-window"] .fw-place:not([data-waits], [aria-current]):hover {
+  background: var(--k2-n100);
+}
+[data-port="file-window"] .fw-place[aria-current] {
+  background: var(--k2-blue-tint);
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+}
+[data-port="file-window"] .fw-place[aria-current] > :first-child {
+  color: inherit;
+}
+
+/* ── path ── */
+[data-port="file-window"] .fw-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+[data-port="file-window"] .fw-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 48px;
+  min-width: 0;
+  padding: 0 12px 0 var(--fw-edge);
+}
+[data-port="file-window"] .fw-space {
+  flex: 1 1 0;
+}
+[data-port="file-window"] .fw-path {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+[data-port="file-window"] .fw-path li {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+[data-port="file-window"] .fw-path li:first-child {
+  flex: none;
+}
+[data-port="file-window"] .fw-path li:last-child {
+  flex-shrink: 0.4;
+}
+[data-port="file-window"] .fw-path li + li > :first-child {
+  flex: none;
+  color: var(--k2-n400);
+  font-size: 14px;
+}
+[data-port="file-window"] .fw-from {
+  padding-inline-end: 6px;
+  color: var(--k2-subtle);
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-path button {
+  overflow: hidden;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--k2-r-control);
+  color: var(--k2-subtle);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-path button:hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+[data-port="file-window"] .fw-here {
+  overflow: hidden;
+  min-width: 0;
+  font: var(--k2-t-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-path li + li > .fw-here {
+  padding-inline-start: 8px;
+}
+[data-port="file-window"] :is(.fw-turns, .fw-turning) > * {
+  animation: fw-turn 0.9s linear infinite;
+}
+[data-port="file-window"] .fw-turns {
+  display: grid;
+  margin-inline-start: 4px;
+  color: var(--k2-subtle);
+}
+[data-port="file-window"] .fw-newer {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--k2-blue-tint);
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+}
+
+/* ── files ── */
+[data-port="file-window"] .fw-scroll {
+  position: relative;
+  flex: 1 1 0;
+  box-sizing: border-box;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 16px;
+  outline: none;
+  /* drawn on its own ground, so the browser moves it while it scrolls instead of painting it again */
+  background: var(--k2-surface);
+  transition: opacity 0.15s;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+[data-port="file-window"] .fw-scroll[data-old] {
+  opacity: 0.55;
+}
+[data-port="file-window"] .fw-full {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+}
+[data-port="file-window"] .fw-last + .fw-full {
+  min-height: calc(100% - 72px);
+}
+[data-port="file-window"] .fw-tiles {
+  display: grid;
+  grid-template-columns: repeat(var(--fw-columns), minmax(0, 1fr));
+  gap: 0 8px;
+  padding-inline: calc(var(--fw-edge) - 6px);
+}
+[data-port="file-window"] :is(.fw-tile, .fw-row) {
+  contain: layout style;
+}
+[data-port="file-window"] .fw-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 168px;
+  margin-bottom: 4px;
+  padding: 6px 6px 0;
+  border-radius: 10px;
+  cursor: default;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-port="file-window"] .fw-tile > .fw-picture {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: 100px;
+  margin-bottom: 6px;
+}
+[data-port="file-window"] .fw-picture > * {
+  pointer-events: none;
+}
+[data-port="file-window"] .fw-sheet {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 74px;
+  height: 100px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--k2-n50);
+  box-shadow: 0 0 0 1px var(--k2-line);
+  color: var(--fw-kind);
+  font-size: 30px;
+}
+[data-port="file-window"] .fw-sheet[data-photo] {
+  width: 100%;
+  border-radius: 6px;
+}
+[data-port="file-window"] :is(.fw-sheet, .fw-small) > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  background: var(--k2-surface);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+[data-port="file-window"] :is(.fw-sheet, .fw-small)[data-photo] > img {
+  object-position: center;
+}
+[data-port="file-window"] [data-loaded] > img {
+  opacity: 1;
+}
+/* folders stay grey: colour belongs to the files and to what is chosen, never to an application */
+[data-port="file-window"] .fw-folder {
+  width: 76px;
+  height: 76px;
+  fill: var(--k2-n100);
+  stroke: var(--k2-n400);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+[data-port="file-window"] .fw-tile > .fw-words {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  text-align: center;
+}
+[data-port="file-window"] .fw-tile .fw-name {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  font-weight: 500;
+  line-height: 18px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+[data-port="file-window"] .fw-tile .fw-name[data-long] {
+  display: grid;
+}
+[data-port="file-window"] .fw-name[data-long] > span {
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+[data-port="file-window"] .fw-line > :first-child:not(:last-child) {
+  flex: none;
+  font-size: 13px;
+}
+[data-port="file-window"] .fw-line > :last-child {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-small {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--fw-kind) 10%, var(--k2-surface));
+  color: var(--fw-kind);
+  font-size: 18px;
+}
+[data-port="file-window"] [data-mark] {
+  box-shadow: inset 0 0 0 2px var(--k2-n300);
+}
+[data-port="file-window"] [data-chosen] {
+  background: var(--k2-blue-tint);
+}
+[data-port="file-window"] :is(.fw-tile[data-chosen], .fw-row[data-mark][data-chosen]) {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+/* the reason stays readable, so only the picture and the name step back */
+[data-port="file-window"] [data-blocked] :is(.fw-picture, .fw-name, .fw-changed, .fw-size) {
+  opacity: 0.42;
+}
+[data-port="file-window"] .fw-turning {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--k2-surface) 70%, transparent);
+  color: var(--k2-blue);
+  font-size: 26px;
+}
+/* the tick once it means something, the large view under the pointer */
+[data-port="file-window"] .fw-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--k2-surface) 92%, transparent);
+  box-shadow: 0 0 0 1.5px var(--k2-n400);
+  color: transparent;
+  font-size: 14px;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-port="file-window"] [data-chosen] > .fw-check {
+  background: var(--k2-blue);
+  box-shadow: 0 0 0 1.5px var(--k2-blue);
+  color: #fff;
+  opacity: 1;
+}
+[data-port="file-window"] .fw-look {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--k2-surface) 92%, transparent);
+  box-shadow: 0 0 0 1px var(--k2-line);
+  color: var(--k2-text);
+  font-size: 14px;
+  opacity: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-port="file-window"] :is(.fw-tile, .fw-row):not([data-chosen], [data-waits]):hover {
+    background: var(--k2-n100);
+  }
+  [data-port="file-window"] :is(.fw-tile, .fw-row):hover > :is(.fw-check, .fw-look) {
+    opacity: 1;
+  }
+}
+/* the marked file shows both, so the keyboard sees what space and enter do */
+[data-port="file-window"] [data-mark] > :is(.fw-check, .fw-look) {
+  opacity: 1;
+}
+
+/* ── list ── */
+[data-port="file-window"] .fw-rows {
+  padding-inline: calc(var(--fw-edge) - 8px);
+}
+[data-port="file-window"] .fw-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 24px 124px 68px 22px;
+  align-items: center;
+  gap: 0 12px;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: var(--k2-r-control);
+  cursor: default;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-port="file-window"] .fw-row > .fw-picture {
+  position: relative;
+}
+[data-port="file-window"] .fw-row .fw-turning {
+  font-size: 18px;
+}
+[data-port="file-window"] .fw-row > .fw-words {
+  display: grid;
+  min-width: 0;
+  line-height: 17px;
+}
+[data-port="file-window"] .fw-row .fw-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-row .fw-line {
+  line-height: 15px;
+}
+[data-port="file-window"] .fw-row > .fw-look {
+  position: static;
+  grid-row: 1;
+  grid-column: 3;
+  background: none;
+  box-shadow: none;
+}
+[data-port="file-window"] .fw-row > .fw-changed {
+  grid-column: 4;
+}
+[data-port="file-window"] .fw-row > .fw-size {
+  grid-column: 5;
+  text-align: end;
+}
+[data-port="file-window"] .fw-row > :is(.fw-changed, .fw-size) {
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-row > .fw-check {
+  position: relative;
+  top: auto;
+  right: auto;
+  grid-column: 6;
+}
+[data-port="file-window"] .fw-more > .fw-words {
+  grid-column: 2 / -1;
+  color: var(--k2-subtle);
+  font-weight: 500;
+}
+[data-port="file-window"] .fw-columns {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 124px 68px 22px;
+  align-items: center;
+  gap: 0 12px;
+  height: 32px;
+  padding-inline: var(--fw-edge);
+  background: var(--k2-surface);
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+[data-port="file-window"] .fw-columns > :nth-child(3) {
+  text-align: end;
+}
+[data-port="file-window"] .fw-group {
+  margin: 14px 0 2px;
+  padding-inline: var(--fw-edge);
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+[data-port="file-window"] :first-child > .fw-group {
+  margin-top: 0;
+}
+[data-port="file-window"] .fw-note {
+  margin-top: 14px;
+  padding-inline: var(--fw-edge);
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+[data-port="file-window"] .fw-note button {
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--k2-text);
+  font-weight: 500;
+}
+[data-port="file-window"] .fw-note button:hover {
+  background: var(--k2-n100);
+}
+[data-port="file-window"] .fw-last {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0 var(--fw-edge) 14px;
+}
+[data-port="file-window"] .fw-last > [data-gone] {
+  visibility: hidden;
+}
+[data-port="file-window"] .fw-last button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 48px;
+  padding: 0 10px 0 8px;
+  border-radius: 10px;
+  background: var(--k2-n50);
+  text-align: start;
+}
+[data-port="file-window"] .fw-last button:hover {
+  background: var(--k2-n100);
+}
+[data-port="file-window"] .fw-last .fw-words {
+  display: grid;
+  min-width: 0;
+  line-height: 17px;
+}
+[data-port="file-window"] .fw-last .fw-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-last .fw-line {
+  line-height: 15px;
+}
+[data-port="file-window"] [data-waits] > .fw-picture {
+  width: 100%;
+}
+[data-port="file-window"] [data-waits] > .fw-picture > i {
+  width: 100%;
+  height: 100%;
+}
+[data-port="file-window"] .fw-row[data-waits] > .fw-picture {
+  height: 32px;
+}
+[data-port="file-window"] [data-waits] > .fw-words {
+  gap: 6px;
+  width: 100%;
+}
+[data-port="file-window"] [data-waits] > .fw-words > i {
+  width: 78%;
+  height: 10px;
+}
+[data-port="file-window"] [data-waits] > .fw-words > i + i {
+  width: 46%;
+}
+
+/* ── notice: floats at one place and moves nothing ── */
+[data-port="file-window"] .fw-notice {
+  position: absolute;
+  z-index: 5;
+  right: 16px;
+  bottom: 12px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  min-height: 40px;
+  margin-inline: auto;
+  padding: 4px 4px 4px 14px;
+  border-radius: 10px;
+  background: var(--k2-n950);
+  box-shadow: var(--k2-float-large);
+  color: var(--k2-surface);
+  animation: fw-rise 0.16s ease-out;
+}
+[data-port="file-window"] .fw-notice > span {
+  margin-inline-end: 6px;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+}
+[data-port="file-window"] .fw-notice button {
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--k2-surface) 14%, transparent);
+  font-weight: 500;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-notice button:hover {
+  background: color-mix(in srgb, var(--k2-surface) 24%, transparent);
+}
+[data-port="file-window"] .fw-notice .fw-notice-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  padding: 0;
+  background: none;
+}
+@keyframes fw-rise {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+/* ── foot: always the same height ── */
+[data-port="file-window"] .fw-foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  height: 64px;
+  min-width: 0;
+  padding: 0 var(--fw-edge) 0 6px;
+  border-top: 1px solid var(--k2-line);
+}
+[data-port="file-window"] .fw-chosen {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+[data-port="file-window"] .fw-hint {
+  overflow: hidden;
+  padding-inline-start: 14px;
+  color: var(--k2-subtle);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-strip {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 4px 24px 4px 14px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, transparent, #000 14px calc(100% - 24px), transparent);
+}
+[data-port="file-window"] .fw-chip {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--k2-n100);
+}
+[data-port="file-window"] .fw-chip-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 2px 0 5px;
+}
+[data-port="file-window"] .fw-chip-open > :last-child {
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-chip .fw-small {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+}
+[data-port="file-window"] .fw-chip .fw-chip-remove {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 100%;
+  padding: 0;
+  color: var(--k2-subtle);
+  font-size: 15px;
+}
+[data-port="file-window"] .fw-chip-remove:hover {
+  color: var(--k2-text);
+}
+[data-port="file-window"] .fw-chip-remove:disabled {
+  opacity: 0.3;
+}
+[data-port="file-window"] .fw-chip[data-failed] {
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+}
+[data-port="file-window"] .fw-run {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--k2-blue);
+  transition: width 0.14s linear;
+}
+[data-port="file-window"] .fw-sum {
+  flex: none;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+[data-port="file-window"] .fw-sum[data-over] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+[data-port="file-window"] .fw-acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+[data-port="file-window"] .fw-add {
+  display: grid;
+  min-width: 132px;
+}
+
+/* ── narrow: the same parts, one below the other; the places have a tab of their own ── */
+[data-port="file-window"][data-narrow] {
+  --fw-edge: 12px;
+  --fw-place: 48px;
+}
+[data-port="file-window"] .fw-device {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 10px 12px 2px;
+}
+[data-port="file-window"] .fw-device button {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0;
+  border-radius: 10px;
+  background: var(--k2-n100);
+  font: 500 14px/1 var(--k2-font);
+}
+[data-port="file-window"] .fw-device button > :first-child {
+  color: var(--k2-subtle);
+  font-size: 19px;
+}
+[data-port="file-window"][data-narrow] .fw-bar {
+  height: 52px;
+  padding-inline: 12px 6px;
+}
+[data-port="file-window"] .fw-tabs {
+  display: flex;
+  gap: 22px;
+}
+[data-port="file-window"] .fw-tabs button {
+  height: 44px;
+  padding: 0;
+  color: var(--k2-subtle);
+  font: 500 14px/1 var(--k2-font);
+}
+[data-port="file-window"] .fw-tabs button[aria-selected="true"] {
+  box-shadow: inset 0 -2px var(--k2-blue);
+  color: var(--k2-text);
+}
+[data-port="file-window"] .fw-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-inline-start: -12px;
+  padding: 0;
+  font-size: 22px;
+}
+[data-port="file-window"] .fw-two {
+  display: grid;
+  min-width: 0;
+  line-height: 17px;
+}
+[data-port="file-window"] .fw-two > small {
+  overflow: hidden;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-port="file-window"][data-narrow] .fw-tiles {
+  gap: 0 4px;
+  padding-inline: 8px;
+}
+[data-port="file-window"][data-narrow] .fw-tile {
+  height: 156px;
+  padding: 4px 4px 0;
+}
+[data-port="file-window"][data-narrow] .fw-tile > .fw-picture {
+  height: 90px;
+}
+[data-port="file-window"][data-narrow] .fw-sheet {
+  height: 90px;
+}
+[data-port="file-window"][data-narrow] .fw-sheet:not([data-photo]) {
+  width: 66px;
+}
+[data-port="file-window"][data-narrow] .fw-row {
+  grid-template-columns: 40px minmax(0, 1fr) 24px;
+  height: 56px;
+}
+[data-port="file-window"][data-narrow] .fw-row .fw-small {
+  width: 40px;
+  height: 40px;
+}
+[data-port="file-window"][data-narrow] .fw-row > :is(.fw-changed, .fw-size) {
+  display: none;
+}
+[data-port="file-window"][data-narrow] .fw-row > .fw-check {
+  grid-row: 1;
+  grid-column: 3;
+}
+[data-port="file-window"][data-narrow] .fw-app {
+  padding-inline: 8px;
+}
+[data-port="file-window"][data-narrow] .fw-app > h3 {
+  height: 40px;
+  padding: 0 8px 6px;
+  background: var(--k2-surface);
+  font-size: 13px;
+}
+[data-port="file-window"][data-narrow] .fw-app + .fw-app {
+  margin-top: 6px;
+}
+[data-port="file-window"][data-narrow] .fw-app :is(h3, .fw-silent) > button {
+  min-height: 36px;
+  margin: 0 -4px -10px 0;
+  padding: 0 8px;
+  font-size: 13px;
+}
+[data-port="file-window"][data-narrow] .fw-app .fw-silent {
+  height: 48px;
+  margin: 0;
+  padding: 0 8px;
+  font-size: 14px;
+}
+[data-port="file-window"][data-narrow] .fw-app .fw-silent > button {
+  min-height: 44px;
+  margin-block: 0;
+}
+[data-port="file-window"][data-narrow] .fw-place {
+  gap: 14px;
+  height: 48px;
+  margin: 0;
+  padding-inline: 8px;
+  font-size: 15px;
+}
+[data-port="file-window"][data-narrow] .fw-place:not([data-waits]) > :first-child {
+  font-size: 20px;
+}
+[data-port="file-window"][data-narrow] .fw-place[aria-current] {
+  background: none;
+  color: inherit;
+  font-weight: 400;
+}
+
+@media not all and (min-width: 1024px) {
+  [data-port="file-window"] {
+    padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
+    box-sizing: border-box;
+  }
+  [data-port="file-window"] .fw-look {
+    display: none;
+  }
+  [data-port="file-window"] .fw-foot {
+    gap: 8px;
+    padding-inline: 8px 12px;
+  }
+  [data-port="file-window"] .fw-chip-open > :last-child:not(:first-child) {
+    display: none;
+  }
+  [data-port="file-window"] .fw-strip {
+    gap: 14px;
+    padding-block: 9px;
+  }
+  [data-port="file-window"] .fw-chip {
+    height: 44px;
+    overflow: visible;
+    background: none;
+  }
+  [data-port="file-window"] .fw-chip-open {
+    padding: 0;
+  }
+  [data-port="file-window"] .fw-chip .fw-small {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+  }
+  /* the cross ends before the middle of the picture, so a tap on the picture opens it */
+  [data-port="file-window"] .fw-chip .fw-chip-remove {
+    position: absolute;
+    top: -9px;
+    right: -12px;
+    width: 28px;
+    height: 28px;
+    place-items: end start;
+    padding: 0 0 3px 1px;
+  }
+  [data-port="file-window"] .fw-chip-remove > * {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--k2-n950);
+    box-shadow: 0 0 0 2px var(--k2-surface);
+    color: var(--k2-surface);
+    font-size: 12px;
+  }
+  [data-port="file-window"] .fw-notice {
+    right: 8px;
+    left: 8px;
+    flex-wrap: wrap;
+    width: auto;
+    max-width: none;
+    padding: 6px 6px 8px 14px;
+  }
+  [data-port="file-window"] .fw-notice > span {
+    flex: 1 1 calc(100% - 60px);
+  }
+  [data-port="file-window"] .fw-notice > .fw-notice-close {
+    order: 1;
+  }
+  [data-port="file-window"] .fw-notice > button:not(.fw-notice-close) {
+    order: 2;
+    height: 40px;
+  }
+}
+/* a low window, such as a phone with its keyboard open: the files keep the room */
+@media (max-height: 460px) {
+  [data-port="file-window"] .fw-device {
+    display: none;
+  }
+}
+
+/* ── the window while its code loads ── */
+[data-port="file-window-wait"] {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: 56px minmax(0, 1fr) 64px;
+  width: 100%;
+  height: 100%;
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+}
+[data-port="file-window-wait"] > span {
+  display: grid;
+  align-items: center;
+  padding-inline: 20px;
+  border-block-end: 1px solid var(--k2-line);
+  color: var(--k2-subtle);
+}
+[data-port="file-window-wait"] > div {
+  margin: 16px 20px;
+  border-radius: 10px;
+  background: var(--k2-n50);
+  animation: fw-breathe 1.4s ease-in-out infinite;
+}
+[data-port="file-window-wait"] > button {
+  justify-self: end;
+  align-self: center;
+  height: 44px;
+  margin-inline-end: 12px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-port^="file-window"],
+  [data-port^="file-window"] * {
+    animation: none;
+    transition: none;
+  }
+}

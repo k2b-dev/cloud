@@ -223,6 +223,7 @@ for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", 
         "live-dictation-browser",
         "browser/resource-picker",
         "browser/file-chooser-messages",
+        "browser/file-window",
         "yaml/",
         "contracts/capabilities.ts",
       ])

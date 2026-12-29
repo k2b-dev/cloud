@@ -1,8 +1,7 @@
 import { timed } from "@k2b/stdlib/solid";
 import { announce, Breadcrumbs, Button, createDelayedLoading, IconButton, Illustration, Placeholder, TextInput } from "@k2b/ui";
 import { batch, createEffect, createMemo, createSignal, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
-import { FILE_PROVIDER_CONTEXT_MAX_REFS, type FileProviderContext, type FileProviderEntry } from "../contracts/file-provider";
-import { CloudResourceRefSchema } from "../contracts/resource-reference";
+import type { FileProviderEntry } from "../contracts/file-provider";
 import type { fileChooserMessages } from "./file-chooser-messages";
 import { FileDialogSkeletonRows } from "./file-dialog";
 import { type FileProviderCaller, FileProviderError, type FileProviderSource, listProviderFolder } from "./file-providers";
@@ -18,11 +17,10 @@ const EMPTY_PAGES_FOLLOWED = 5;
 export const FOLDER_ENTRY_LIMIT = 500;
 
 /**
- * Browsing one provider's folders, shared by choosing and saving: the location, the name filter, the folder's pages,
- * and its load state. `settled` runs after a folder has loaded and shows, or the dialog left the provider, so the dialog
+ * Browsing one provider's folders to save into one: the location, the name filter, the folder's pages, and its load
+ * state. `settled` runs after a folder has loaded and shows, or the dialog left the provider, so the dialog
  * can move focus. When a provider's root answers 403 or 404, the provider is gone for this person: `gone` receives it
- * and the dialog leaves it, instead of showing a folder error. With `tree`, the name filter of a provider that supports
- * it searches the folders below as well.
+ * and the dialog leaves it, instead of showing a folder error.
  *
  * Placeholder rows show only when a folder takes longer than 200 ms and then stay at least 300 ms; until then a new
  * filter keeps the previous results in place, so typing never flickers.
@@ -32,10 +30,6 @@ export const createProviderFolder = (props: {
   t: () => Messages;
   settled: () => void;
   gone: (provider: FileProviderSource) => void;
-  context?: FileProviderContext | ((signal: AbortSignal) => Promise<FileProviderContext>);
-  tree?: boolean;
-  /** A deeper folder answered 403 or 404; return true when the dialog handled it, such as by opening the root instead. */
-  missing?: (provider: FileProviderSource) => boolean;
 }) => {
   const [location, setLocation] = createSignal<FolderLocation>(null);
   const [filter, setFilter] = createSignal("");
@@ -45,34 +39,10 @@ export const createProviderFolder = (props: {
   const [writable, setWritable] = createSignal(false);
   const [status, setStatus] = createSignal<"loading" | "ready" | "more" | "error">("ready");
   const [error, setError] = createSignal<FileProviderError | null>(null);
-  const [contextual, setContextual] = createSignal(false);
-  /** The search shown left out folders it could not search; the dialog says so in a line, never as an error. */
-  const [incomplete, setIncomplete] = createSignal(false);
-  let resolvedContext: FileProviderContext | undefined;
-  const contextFor = async (signal: AbortSignal): Promise<FileProviderContext> => {
-    if (resolvedContext) return resolvedContext;
-    const raw = typeof props.context === "function" ? await props.context(signal) : props.context;
-    signal.throwIfAborted();
-    const refs: FileProviderContext["refs"] = [];
-    const seen = new Set<string>();
-    for (const value of raw?.refs ?? []) {
-      const parsed = CloudResourceRefSchema.safeParse(value);
-      if (!parsed.success) continue;
-      const key = JSON.stringify([parsed.data.type, parsed.data.id]);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      refs.push(parsed.data);
-      if (refs.length === FILE_PROVIDER_CONTEXT_MAX_REFS) break;
-    }
-    resolvedContext = { refs };
-    return resolvedContext;
-  };
   let request: AbortController | undefined;
   onCleanup(() => request?.abort());
 
   const folderName = () => location()?.trail.at(-1)?.name ?? props.t().sources;
-  /** Whether the open provider searches below the folder; the filter says which it does. */
-  const searchesTree = () => props.tree === true && location()?.provider.tree === true;
   const placeholder = createDelayedLoading(() => status() === "loading");
   // Focus waits for the rows: a folder that loaded while its placeholder still holds settles once the rows show.
   const [settling, setSettling] = createSignal(false);
@@ -101,23 +71,19 @@ export const createProviderFolder = (props: {
     setStatus(more ? "more" : "loading");
     if (!more) setError(null);
     try {
-      const context = current.provider.context === true && props.context !== undefined ? await contextFor(pending.signal) : undefined;
-      if (pending.signal.aborted) return;
-      setContextual(context !== undefined);
       let cursor = more ? (next() ?? undefined) : undefined;
       let followed = 0;
       let first = !more;
       for (;;) {
         const page = await listProviderFolder(
           current.provider,
-          { parent: current.trail.at(-1)?.id, query: query() || undefined, cursor, context, tree: props.tree },
+          { parent: current.trail.at(-1)?.id, query: query() || undefined, cursor },
           props.caller(),
           pending.signal,
         );
         if (pending.signal.aborted) return;
         // Kept entries give way to the first page of the new answer, in the same update.
         const replace = first && keep;
-        const opening = first;
         first = false;
         batch(() => {
           // An ID names one entry: a repeated one, on this page or an earlier one, is left out.
@@ -133,9 +99,6 @@ export const createProviderFolder = (props: {
           });
           setNext(page.next);
           if (!more) setWritable(page.writable);
-          // A search that left out folders on any of its pages stays marked until a new search or folder starts.
-          if (opening) setIncomplete(page.incomplete);
-          else if (page.incomplete) setIncomplete(true);
         });
         if (items().length > 0 || !page.next || ++followed >= EMPTY_PAGES_FOLLOWED) break;
         cursor = page.next;
@@ -151,13 +114,10 @@ export const createProviderFolder = (props: {
       const failure =
         cause instanceof FileProviderError ? cause : new FileProviderError("INTERNAL", cause instanceof Error ? cause.message : "", 500);
       // Only a folder's own listing proves it or its provider gone; a search there can be refused for other reasons.
-      if (!more && !query() && (failure.status === 403 || failure.status === 404)) {
-        if (current.trail.length === 1) {
-          navigate(null);
-          props.gone(current.provider);
-          return;
-        }
-        if (props.missing?.(current.provider)) return;
+      if (!more && !query() && (failure.status === 403 || failure.status === 404) && current.trail.length === 1) {
+        navigate(null);
+        props.gone(current.provider);
+        return;
       }
       setError(failure);
       setStatus(more ? "ready" : "error");
@@ -193,9 +153,7 @@ export const createProviderFolder = (props: {
     batch(() => {
       setFilter("");
       setQuery("");
-      setIncomplete(false);
       setLocation(target);
-      setContextual(false);
       setItems([]);
       setNext(null);
       setWritable(false);
@@ -231,10 +189,7 @@ export const createProviderFolder = (props: {
 
   return {
     location,
-    searchesTree,
-    incomplete,
     placeholder,
-    contextual,
     filter,
     query,
     items,
@@ -258,8 +213,7 @@ export type ProviderFolder = ReturnType<typeof createProviderFolder>;
 
 /**
  * The path row and the name filter. The path starts at the provider; every level above the open folder is a link. On a
- * phone the filter hides behind a button and takes the path's place while it is open. The filter says whether it
- * searches the subfolders too.
+ * phone the filter hides behind a button and takes the path's place while it is open.
  */
 export function FolderToolbar(props: { folder: ProviderFolder; t: () => Messages; disabled: boolean }): JSX.Element {
   const [searching, setSearching] = createSignal(false);
@@ -267,8 +221,6 @@ export function FolderToolbar(props: { folder: ProviderFolder; t: () => Messages
     if (searching()) props.folder.clearFilter();
     setSearching(!searching());
   };
-  const label = () => (props.folder.searchesTree() ? props.t().searchBelow : props.t().filter);
-  const icon = () => (props.folder.searchesTree() ? "ti ti-search" : "ti ti-filter");
   return (
     <div class="cloud-file-chooser__toolbar" data-searching={searching() ? "true" : undefined}>
       <Breadcrumbs
@@ -284,9 +236,9 @@ export function FolderToolbar(props: { folder: ProviderFolder; t: () => Messages
       <TextInput
         class="cloud-file-chooser__filter"
         type="search"
-        icon={icon()}
-        aria-label={label()}
-        placeholder={label()}
+        icon="ti ti-filter"
+        aria-label={props.t().filter}
+        placeholder={props.t().filter}
         maxLength={200}
         disabled={props.disabled}
         value={props.folder.filter}
@@ -295,8 +247,8 @@ export function FolderToolbar(props: { folder: ProviderFolder; t: () => Messages
         onClear={props.folder.clearFilter}
       />
       <span class="cloud-file-chooser__filter-toggle">
-        <IconButton size="sm" variant="ghost" label={searching() ? props.t().closeFilter : label()} onClick={toggleSearch}>
-          <i class={searching() ? "ti ti-x" : icon()} aria-hidden="true" />
+        <IconButton size="sm" variant="ghost" label={searching() ? props.t().closeFilter : props.t().filter} onClick={toggleSearch}>
+          <i class={searching() ? "ti ti-x" : "ti ti-filter"} aria-hidden="true" />
         </IconButton>
       </span>
     </div>
@@ -309,14 +261,7 @@ export function FolderToolbar(props: { folder: ProviderFolder; t: () => Messages
  * filter takes the place of Load more. Before the placeholder shows, a new filter keeps the previous rows and a new
  * folder keeps its place empty.
  */
-export function FolderContents(props: {
-  folder: ProviderFolder;
-  t: () => Messages;
-  noMatchingFiles?: string;
-  /** The person pointed at or pressed a key in the list, as opposed to focus the dialog moved there. */
-  onUse?: () => void;
-  children: JSX.Element;
-}): JSX.Element {
+export function FolderContents(props: { folder: ProviderFolder; t: () => Messages; children: JSX.Element }): JSX.Element {
   const folder = props.folder;
   return (
     <Switch>
@@ -344,52 +289,25 @@ export function FolderContents(props: {
         <Show
           when={folder.query()}
           fallback={
-            <Show
-              when={folder.contextual() && folder.location()?.trail.length === 1}
-              fallback={
-                <Placeholder
-                  variant="panel"
-                  class="cloud-file-chooser__state"
-                  illustration={<Illustration name="folder" />}
-                  description={props.t().emptyFolder}
-                />
-              }
-            >
-              <Placeholder
-                variant="panel"
-                class="cloud-file-chooser__state"
-                illustration={<Illustration name="search" />}
-                description={props.noMatchingFiles ?? props.t().noMatchingFiles}
-              />
-            </Show>
+            <Placeholder
+              variant="panel"
+              class="cloud-file-chooser__state"
+              illustration={<Illustration name="folder" />}
+              description={props.t().emptyFolder}
+            />
           }
         >
           {/* The filter's own × clears it; the state needs no second action. */}
           <Placeholder
             variant="panel"
             class="cloud-file-chooser__state"
-            illustration={<Illustration name={folder.searchesTree() ? "search" : "filter"} />}
-            description={
-              folder.incomplete()
-                ? `${props.t().noMatches({ query: folder.query() })} ${props.t().subfoldersSkipped}`
-                : folder.searchesTree()
-                  ? props.t().noMatchesBelow({ query: folder.query() })
-                  : props.t().noMatches({ query: folder.query() })
-            }
+            illustration={<Illustration name="filter" />}
+            description={props.t().noMatches({ query: folder.query() })}
           />
         </Show>
       </Match>
       <Match when={true}>
-        <div
-          class="cloud-file-dialog__list"
-          aria-busy={folder.status() === "loading" ? "true" : undefined}
-          ref={(element) => {
-            // Listens only: the rows inside own every interaction, the list just notes that the person used them.
-            const use = () => props.onUse?.();
-            element.addEventListener("pointerdown", use);
-            element.addEventListener("keydown", use);
-          }}
-        >
+        <div class="cloud-file-dialog__list" aria-busy={folder.status() === "loading" ? "true" : undefined}>
           {props.children}
           <div class="cloud-file-chooser__more">
             <Show when={folder.error()}>
