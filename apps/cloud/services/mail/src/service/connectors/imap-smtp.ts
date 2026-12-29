@@ -239,9 +239,10 @@ const sharedImapSessions = new WeakMap<ProviderConnectionInput, SharedImapSessio
 
 /**
  * A connection of a shared session; `connected` settles with the connect failure instead of rejecting.
- * Until then, another login may replace the session.
+ * Until then, another login may replace the session. `end` closes the connection. ImapFlow never settles
+ * the connect of a client that is closed before its socket is connected, so `end` settles `connected` too.
  */
-type SharedImapConnection = { session: ImapSession; connected: Promise<Error | null> };
+type SharedImapConnection = { session: ImapSession; connected: Promise<Error | null>; end: (reason: Error) => void };
 
 /** `look`: a look into quiet folders, which keeps no connection and leaves a refused login to the folder jobs. */
 type ImapSessionOptions = { reuseKey?: string; keep?: () => Promise<boolean>; look?: boolean };
@@ -302,26 +303,41 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
   let current: Promise<SharedImapConnection> | undefined;
   const reused = options.reuseKey ? takeReusableImapSession(options.reuseKey) : null;
   if (reused) {
-    current = Promise.resolve({ session: reused, connected: Promise.resolve(null) });
+    current = Promise.resolve({ session: reused, connected: Promise.resolve(null), end: () => reused.client.close() });
     opened.push(current);
   }
   // The session succeeded and may hand its connection on.
   let succeeded = false;
   const open = async (): Promise<SharedImapConnection> => {
-    const connection: SharedImapConnection = { session: await createSession(), connected: Promise.resolve(null) };
+    const ended = Promise.withResolvers<Error>();
+    let end: Error | null = null;
+    const connection: SharedImapConnection = {
+      session: await createSession(),
+      connected: Promise.resolve(null),
+      end: (reason) => {
+        end = reason;
+        connection.session.client.close();
+        ended.resolve(reason);
+      },
+    };
     let refused = false;
     const connect = async (): Promise<void> => {
       if (refused) {
         await disposeImapClient(connection.session.client);
-        connection.session = await createSession();
+        const session = await createSession();
+        if (end) throw end;
+        connection.session = session;
       }
       refused = true;
       await connection.session.client.connect();
     };
-    connection.connected = (options.look ? connect() : connectPastLooks(connect)).then(
-      () => null,
-      (error: Error) => error,
-    );
+    connection.connected = Promise.race([
+      (options.look ? connect() : connectPastLooks(connect)).then(
+        () => null,
+        (error: Error) => error,
+      ),
+      ended.promise,
+    ]);
     return connection;
   };
   const usable = async (connection: Promise<SharedImapConnection>): Promise<boolean> => {
@@ -337,7 +353,10 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
       opened.push(current);
     }
     const connection = await current;
-    const abort = (): void => connection.session.client.close();
+    const abort = (): void =>
+      connection.end(
+        signal?.reason instanceof Error ? signal.reason : Object.assign(new Error("IMAP operation was aborted"), { name: "AbortError" }),
+      );
     signal?.addEventListener("abort", abort, { once: true });
     // Aborted while the server's name was resolved: the connection that just started ends at once.
     if (signal?.aborted) abort();
