@@ -55,16 +55,16 @@ these stores too, or have one of its own.
 3. Block the connections of the server to the outside, except to your stores,
    and to FreeIPA if people sign in with it. Core sends waiting system mail as
    soon as it starts. Keep the public address closed for everyone but you.
-4. Start Core. When it is ready, start OAuth and the gateway, and nothing else.
+4. Start Core. When it is ready, start only OAuth and the gateway.
 5. Put back the saved folder of `cld`. A newer sign-in does not work here. If the
-   saved one has ended, sign in to your own account as in step 7, but without the
-   first link, and run `cld login`.
+   saved one has ended, sign in as in step 7, but without the first link, and run
+   `cld login`. The start page says "Bad Gateway" until step 6.
 6. Run `cld admin maintenance on --quiesce`, also if you made the backup in
    maintenance: that ends by itself after seven days. Start the other apps and
    wait until all are quiet.
 7. Open the link from `cld admin maintenance bypass`. In the same browser, sign
-   in at `/auth/login?method=admin` with the token. This account does not see
-   your content. Open your own account in **Admin → People**, choose
+   in with the token at `/auth/login?method=admin&redirectTo=/admin/people`. Your
+   content belongs to your own account, so open it in the list. Choose
    **Create sign-in token**, copy the link, sign out, and open it. With FreeIPA,
    use your password instead. Then open a note, a file, and a table in Grids.
 8. Run `cld admin maintenance off`. Edit the note and reload it. Take the token
