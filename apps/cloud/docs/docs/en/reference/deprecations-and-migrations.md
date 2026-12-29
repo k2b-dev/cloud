@@ -155,12 +155,19 @@ it cannot delete an object.
 `columns` of `buildAccessPrincipalCondition()`, `buildAccessPrincipalPermission()`,
 and `buildAccessPrincipalTierConditions()` now requires `basisId` and
 `basisInherited`. Pass the columns `basis_id` and `basis_inherited` of the same
-`auth.access` row:
+`auth.access` row, and `permission` with them:
 
 ```ts
 basisId: sql`a.basis_id`,
 basisInherited: sql`a.basis_inherited`,
+permission: sql`a.permission`,
 ```
+
+The type does not require `permission`, and there is no error without it. But then the key
+of an object and Code no longer match a public entry; see
+[Authenticated grants apply only to people](#authenticated-grants-apply-only-to-people).
+Read a level with `buildAccessPrincipalPermission()` and not from this column, because
+these accounts only read what is public.
 
 `ServiceAccount.kind` can be `null`. This is an account that a person owns and that
 has rights of its own. Code that asks for one of the kinds treats it as none of
