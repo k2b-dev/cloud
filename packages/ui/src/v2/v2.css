@@ -10950,13 +10950,16 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  /* a space where the two parts meet belongs to the name: it stays */
+  white-space: pre;
 }
 .k2-ui .k2-ends-start {
   flex: 0 1000 auto;
 }
+/* it gives nothing away while the start has room left: a share of a pixel already costs its last letter */
 .k2-ui .k2-ends-end {
-  flex: 0 1 auto;
+  flex: none;
+  max-width: 100%;
 }
 .k2-ui .k2-input-value[data-placeholder] {
   color: var(--k2-subtle);
@@ -15282,9 +15285,12 @@
 }
 
 /* the counterpart: a menu that only the phone has, such as the order of a list without column heads there */
-@media (min-width: 1024px) {
+.k2-ui .k2-btn[data-phone-only] {
+  display: none;
+}
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-btn[data-phone-only] {
-    display: none;
+    display: inline-flex;
   }
 }
 /* A thing that opens: its own sign turns, in a row, a tile and the sidebar, so the person sees what they wait for. */

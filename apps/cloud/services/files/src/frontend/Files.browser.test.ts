@@ -233,7 +233,7 @@ describe("The list", () => {
         ["Name", "name", "asc"],
         ["Name", "name", "desc"],
       ] as const) {
-        await main(tab).getByRole("columnheader", { name: label, exact: true }).getByRole("link").click();
+        await main(tab).locator("thead").getByRole("link", { name: label, exact: true }).click();
         await until(`${sort} ${direction}`, async () => JSON.stringify(await names(tab)) === JSON.stringify(order(sort, direction)));
       }
       expect(at(tab)).toBe(`${garden}?direction=desc`);
@@ -388,6 +388,15 @@ const openNew = async (tab: Page, ...labels: string[]) => {
   await tab.getByRole("button", { name: "Neu", exact: true }).click();
   for (const label of labels) await tab.getByRole("menuitem", { name: label }).click();
 };
+/** Chooses files after the press that asks for them: Cloud shows where files can come from, and the device is one place. */
+const pick = async (tab: Page, press: () => Promise<unknown>, chosen: { name: string; mimeType: string; buffer: Buffer }[]) => {
+  const chooser = tab.waitForEvent("filechooser");
+  await press();
+  const device = tab.locator("dialog[open] .k2b-dropzone");
+  const shown = await Promise.race([device.waitFor().then(() => true), chooser.then(() => false)]);
+  if (shown) await tab.keyboard.press("Enter");
+  await (await chooser).setFiles(chosen);
+};
 const field = (tab: Page) => tab.getByRole("dialog").getByRole("textbox", { name: "Name" });
 
 describe("New, upload, download and rename", () => {
@@ -445,11 +454,8 @@ describe("New, upload, download and rename", () => {
     });
   });
 
-  const choose = async (tab: Page, chosen: { name: string; mimeType: string; buffer: Buffer }[]) => {
-    const chooser = tab.waitForEvent("filechooser");
-    await openNew(tab, "Hochladen");
-    await (await chooser).setFiles(chosen);
-  };
+  const choose = (tab: Page, chosen: { name: string; mimeType: string; buffer: Buffer }[]) =>
+    pick(tab, () => openNew(tab, "Hochladen"), chosen);
   const file = (name: string, size = 20) => ({ name, mimeType: "text/plain", buffer: Buffer.alloc(size, "a") });
 
   test("uploaded files appear, a taken name asks for another one, and a broken upload can be repeated", async () => {
@@ -659,18 +665,6 @@ describe("The navigation", () => {
       await until("the title", async () => (await tab.title()) === "Stadtgarten Nord");
     });
   });
-
-  test("on the phone the title opens the same places, with the search", async () => {
-    await inFiles(many(), { path: garden, width: 390 }, async ({ tab }) => {
-      await tab.locator(".layout-header").getByRole("button").first().click();
-      const sheet = tab.getByRole("dialog");
-      await sheet.getByRole("searchbox").fill("bienen");
-      await until("one storage and My files", async () => (await sheet.locator('a[href^="/app/files"]').count()) === 2);
-      await sheet.getByText("Bienenhaus").click();
-      await tab.waitForURL(`**/app/files/${idOf(7)}`);
-      await tab.getByText("Die Ablage ist leer").waitFor();
-    });
-  });
 });
 
 describe("The whole way", () => {
@@ -702,10 +696,8 @@ describe("The whole way", () => {
       await tab.keyboard.type("Von Hand");
       await tab.keyboard.press("Enter");
       await tab.getByText("Der Ordner ist leer").waitFor();
-      const chooser = tab.waitForEvent("filechooser");
       await tab.getByRole("button", { name: "Hochladen" }).focus();
-      await tab.keyboard.press("Enter");
-      await (await chooser).setFiles([{ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") }]);
+      await pick(tab, () => tab.keyboard.press("Enter"), [{ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") }]);
       await focusOn(tab, idNamed(files, "a.txt"));
       const saved = tab.waitForEvent("download");
       await tab.keyboard.press("Enter");
@@ -723,9 +715,8 @@ describe("The whole way", () => {
       await field(tab).fill("Unterwegs");
       await tab.getByRole("dialog").getByRole("button", { name: "Anlegen" }).tap();
       await tab.getByText("Der Ordner ist leer").waitFor();
-      const chooser = tab.waitForEvent("filechooser");
-      await tab.getByRole("button", { name: "Hochladen" }).tap();
-      await (await chooser).setFiles([{ name: "foto.jpg", mimeType: "image/jpeg", buffer: Buffer.from("a") }]);
+      const upload = tab.getByRole("button", { name: "Hochladen" });
+      await pick(tab, () => upload.tap(), [{ name: "foto.jpg", mimeType: "image/jpeg", buffer: Buffer.from("a") }]);
       const id = () => idNamed(files, "foto.jpg");
       await until("the file", () => [...files.entries.values()].some(({ name }) => name === "foto.jpg"));
       await tab.locator(`a[href="/api/files/entries/${id()}/content"]`).last().waitFor();

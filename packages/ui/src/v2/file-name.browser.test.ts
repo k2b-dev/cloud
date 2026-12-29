@@ -50,17 +50,29 @@ for (const width of [1440, 390])
           .map((name) => {
             const [start, end] = [name.querySelector<HTMLElement>(".k2-ends-start")!, name.querySelector<HTMLElement>(".k2-ends-end")!];
             const [box, last] = [name.getBoundingClientRect(), end.getBoundingClientRect()];
+            const whole = name.querySelector(".k2-hidden-text")!.textContent!;
+            const widthOf = (text: string) => {
+              const plain = document.createElement("span");
+              plain.style.cssText = "position: absolute; white-space: pre";
+              plain.textContent = text;
+              name.append(plain);
+              const { width } = plain.getBoundingClientRect();
+              plain.remove();
+              return width;
+            };
             return {
-              whole: name.querySelector(".k2-hidden-text")!.textContent!,
+              whole,
+              // what a name with room is narrower than the same words in one piece, such as by a space that got lost
+              lost: widthOf(whole) - start.getBoundingClientRect().width - last.width,
               end: end.textContent!,
-              endWhole: end.scrollWidth <= end.clientWidth + 1 && last.left >= box.left - 1 && last.right <= box.right + 1,
+              endWhole: widthOf(end.textContent!) <= last.width + 0.1 && last.left >= box.left - 1 && last.right <= box.right + 1,
               oneLine: box.height <= 24,
               cut: start.scrollWidth > start.clientWidth,
             };
           }),
       );
-      // four of the seven names are long enough to give way before an extension, once in the list and once as a tile
-      expect(names).toHaveLength(8);
+      // five of the eight names have something before their extension to give way, once in the list and once as a tile
+      expect(names).toHaveLength(10);
       for (const name of names) {
         expect(name).toMatchObject({ endWhole: true, oneLine: true });
         expect(name.whole).toEndWith(name.end);
@@ -68,6 +80,7 @@ for (const width of [1440, 390])
         // never half an emoji
         expect(name.end.isWellFormed()).toBe(true);
         expect(name.end).not.toMatch(/^\u200d/);
+        if (!name.cut) expect(name.lost).toBeLessThan(1.5);
       }
       // a wide list has room for some of the long ones, a tile for none
       for (const { whole } of names.filter(({ whole }) => whole.length > 60))

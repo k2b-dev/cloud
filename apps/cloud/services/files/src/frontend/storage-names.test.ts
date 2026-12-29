@@ -20,6 +20,6 @@ test("storages with the same name differ by the day, then the time, then the end
     "Archiv · 04.01.2027",
   ]);
   const sameDay = labels(storage("1", "Archiv", "2027-01-04T08:00:00.000Z"), storage("2", "Archiv", "2027-01-04T09:00:00.000Z"));
-  expect(sameDay).toEqual(["Archiv · 04.01.2027, 09:00:00", "Archiv · 04.01.2027, 10:00:00"]);
+  expect(sameDay).toEqual(["Archiv · 04.01.2027, 09:00", "Archiv · 04.01.2027, 10:00"]);
   expect(labels(storage("aaaaaa111111", "Archiv"), storage("aaaaaa222222", "Archiv"))).toEqual(["Archiv · 111111", "Archiv · 222222"]);
 });

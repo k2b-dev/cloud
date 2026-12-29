@@ -22,6 +22,7 @@ const names = [
   "kurz.md",
   ".env",
   "a.md",
+  "Liste 10.md",
 ];
 
 const root = document.getElementById("root");

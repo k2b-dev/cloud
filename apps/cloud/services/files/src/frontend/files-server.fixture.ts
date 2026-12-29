@@ -24,7 +24,7 @@ const nextId = () => idOf(++made + 0x100000);
 
 const extensions = { document: "docx", spreadsheet: "xlsx", presentation: "pptx", note: "md" } as const;
 const refusal = (status: number, code: string, message = code): Reply => ({ status, body: { code, message } });
-const GONE = refusal(404, "NOT_FOUND", "This file or folder does not exist, or you have no access to it.");
+const GONE = refusal(404, "NOT_FOUND", "Diese Datei oder dieser Ordner existiert nicht, oder du hast keinen Zugriff darauf.");
 
 export class FakeFiles {
   storages: Storage[] = [];

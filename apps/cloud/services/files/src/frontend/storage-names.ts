@@ -12,7 +12,7 @@ export const nameStorages = <T extends Named>(
 ): { storage: T; label: string }[] => {
   const order = new Intl.Collator(locale, { numeric: true });
   const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone });
-  const moment = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium", timeZone });
+  const moment = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone });
   const name = (storage: Named) => storage.name ?? "";
   const ways: ((storage: Named) => string)[] = [
     name,

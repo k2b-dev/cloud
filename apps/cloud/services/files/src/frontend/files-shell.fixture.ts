@@ -211,7 +211,6 @@ export const openFiles = async (
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     const content = url.pathname.match(/^\/api\/files\/entries\/([^/]+)\/content$/)?.[1];
     if (content) {
-      downloads.push(content);
       const name = files.entries.get(content)?.name ?? "missing";
       return route.fulfill({
         contentType: "application/octet-stream",
@@ -224,14 +223,33 @@ export const openFiles = async (
       if (reply === "offline") return route.abort("connectionrefused").catch(() => {});
       return route.fulfill({ status: reply.status, contentType: "application/json", body: JSON.stringify(reply.body) }).catch(() => {});
     }
+    // No other application offers files, so an upload comes from the device.
+    if (url.pathname === "/api/capabilities/v1/catalog")
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ protocolVersion: 2, apps: [], page: { hasMore: false } }),
+      });
     if (await assets.serve(route, url)) return;
     if (request.resourceType() === "script") return route.fulfill({ contentType: "text/javascript", body: "" });
     return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
   });
   const tab = await context.newPage();
   tab.setDefaultTimeout(8_000);
-  await tab.clock.setFixedTime(new Date(NOW));
+  // Only the date stands still. Playwright's own clock also takes away how the page was reached, which Files asks for.
+  await tab.addInitScript((now) => {
+    const RealDate = Date;
+    globalThis.Date = class extends RealDate {
+      constructor(...parts: unknown[]) {
+        super(...((parts.length ? parts : [now]) as [number]));
+      }
+      static override now() {
+        return now;
+      }
+    } as DateConstructor;
+  }, Date.parse(NOW));
   const errors = pageErrors(tab);
+  // A browser takes a download past the routes of the page, so it is counted where it arrives.
+  tab.on("download", (download) => void downloads.push(download.url().split("/").at(-2) ?? ""));
   const traces: string[] = [];
   tab.on("pageerror", (error) => void traces.push(error.stack ?? error.message));
   await tab.goto(`${SHELL_ORIGIN}${path}`);

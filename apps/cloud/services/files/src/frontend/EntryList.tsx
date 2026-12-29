@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { type Column, FileName, Menu, type MenuEntry, type RowsHandle, Table, type Tile, Tiles } from "@k2b/ui/v2";
+import { type Column, FileName, Menu, type MenuEntry, type RowsHandle, Table, type Tile, Tiles, Tools } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import type { FolderItem } from "../contracts";
 import { entrySign } from "./entry-sign";
@@ -51,7 +51,9 @@ export const EntryList = (props: EntryListProps) => {
   const [table, setTable] = createSignal<RowsHandle>();
 
   // The first picture is written with the server's clock; what is read later, with the reader's, so "Today" stays true.
-  const [now, setNow] = createSignal(props.now);
+  // It moves with the day and not with every change, so nothing in a row is drawn again for it.
+  const dayOf = (at: string) => new Date(at).toLocaleDateString("en", { timeZone: props.timeZone });
+  const [now, setNow] = createSignal(props.now, { equals: (a, b) => dayOf(a) === dayOf(b) });
   createEffect(
     on(
       () => props.shown,
@@ -82,8 +84,9 @@ export const EntryList = (props: EntryListProps) => {
   const nameOf = (item: FolderItem) =>
     item.type === "folder" ? <span title={item.name}>{item.name}</span> : <FileName name={item.name} />;
 
+  const listShown = createMemo(() => props.shown.key);
   const sortOf = (sort: Place["sort"]) => {
-    const [shownSort, shownDirection] = props.shown.key.split("|").slice(1);
+    const [shownSort, shownDirection] = listShown().split("|").slice(1);
     const way = (direction: string | undefined) => (direction === "desc" ? ("descending" as const) : ("ascending" as const));
     const waits = props.sort.sort !== shownSort || props.sort.direction !== shownDirection;
     return {
@@ -94,7 +97,7 @@ export const EntryList = (props: EntryListProps) => {
     };
   };
   const sorted = () => {
-    const [, sort, direction] = props.shown.key.split("|");
+    const [, sort, direction] = listShown().split("|");
     return {
       column: Math.max(
         0,
@@ -103,27 +106,42 @@ export const EntryList = (props: EntryListProps) => {
       direction: direction === "desc" ? ("descending" as const) : ("ascending" as const),
     };
   };
+  // The columns stay the same objects while the rows and their order change: a new one would draw its cells again and
+  // take the focus out of the list.
   const columns = createMemo((): Column<FolderItem>[] => [
-    { title: t().name, rest: true, width: { min: 200, default: 320 }, mark: signOf, cell: nameOf, sort: sortOf("name") },
+    {
+      title: t().name,
+      rest: true,
+      width: { min: 200, default: 320 },
+      mark: signOf,
+      cell: nameOf,
+      get sort() {
+        return sortOf("name");
+      },
+    },
     { title: t().changedBy, width: { min: 110, default: 160 }, cell: (item) => item.changedBy ?? "" },
     {
       title: t().changed,
       width: { min: 120, default: 160 },
       cell: (item) => <span title={changed(item).exact}>{changed(item).text}</span>,
-      sort: sortOf("changed"),
+      get sort() {
+        return sortOf("changed");
+      },
     },
-    { title: t().size, align: "end", width: { min: 72, default: 100 }, cell: size, sort: sortOf("size") },
+    {
+      title: t().size,
+      align: "end",
+      width: { min: 72, default: 100 },
+      cell: size,
+      get sort() {
+        return sortOf("size");
+      },
+    },
   ]);
 
   // ── Tiles: only as many as somebody has scrolled to ──
   const [drawn, setDrawn] = createSignal(TILES);
-  createEffect(
-    on(
-      () => props.shown.key,
-      () => setDrawn(TILES),
-      { defer: true },
-    ),
-  );
+  createEffect(on(listShown, () => setDrawn(TILES), { defer: true }));
   const tiles = createMemo((): Tile[] =>
     props.tiles
       ? props.shown.items.slice(0, drawn()).map((item) => ({
@@ -210,7 +228,11 @@ export const EntryList = (props: EntryListProps) => {
         phone={(item) => ({
           mark: signOf(item),
           lines: [nameOf(item), [changed(item).text, size(item)].filter(Boolean).join(" · ")],
-          marks: <Menu variant="ghost" icon="dots" label={t().actionsFor({ name: item.name })} items={menuOf(item)} />,
+          marks: (
+            <Tools>
+              <Menu variant="ghost" icon="dots" label={t().actionsFor({ name: item.name })} items={menuOf(item)} />
+            </Tools>
+          ),
         })}
       />
     </Show>

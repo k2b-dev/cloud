@@ -35,9 +35,7 @@ const endOf = (name: string): number => {
   // a name without an extension, one that is only an extension, and an "extension" too long to be one
   if (dot <= 0 || dot === name.length - 1 || name.length - dot > 12) return -1;
   const letters = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(name.slice(0, dot))];
-  const from = letters.at(-3)?.index ?? 0;
-  // a space at the start of the second part would be lost
-  return /\s/.test(name.charAt(from)) ? from + 1 : from;
+  return letters.at(-3)?.index ?? 0;
 };
 
 /**

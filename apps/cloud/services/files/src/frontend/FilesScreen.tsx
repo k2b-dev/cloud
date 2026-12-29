@@ -13,12 +13,12 @@ import {
   Failed,
   FileDropTarget,
   Illustration,
+  Inline,
   Menu,
   Notice,
   navRail,
   Pane,
   Path,
-  StatusRow,
   Text,
   useToast,
   Workspace,
@@ -138,7 +138,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
     if (now.items.some((item) => item.id === wanted.id)) {
       wantedRow = null;
       queueMicrotask(() => rows()?.reveal(wanted.id));
-    } else if (now.complete) wantedRow = null;
+    } else if (now.complete && !calm.busy()) wantedRow = null; // while the list is held still, the row may be on its way
   };
   createEffect(
     on(shown, (now, before: Shown | null | undefined) => {
@@ -396,7 +396,8 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const head = () => (
     <Bar
       start={
-        <>
+        // On the phone the path gives way to the shell's title; what stands beside it stays.
+        <Inline>
           <Show when={above()}>
             {(parent) => (
               <Button
@@ -420,7 +421,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
                 : { label: nameOf(level), href: href(level.id), onNavigate: () => go(level.id) },
             )}
           />
-        </>
+        </Inline>
       }
       end={
         <>
@@ -516,10 +517,13 @@ export const FilesScreen = (props: FilesScreenProps) => {
               </Show>
               <Show when={uploads.current()}>
                 {(now) => (
-                  <StatusRow
-                    loading
-                    lead={now().count > 1 ? t().uploadingOf(now()) : t().uploading(now())}
-                    filters={
+                  <Bar
+                    start={
+                      <Text type="row" icon="upload">
+                        {now().count > 1 ? t().uploadingOf(now()) : t().uploading(now())}
+                      </Text>
+                    }
+                    end={
                       <Button variant="text" onClick={uploads.stop}>
                         {t().stopUpload}
                       </Button>
