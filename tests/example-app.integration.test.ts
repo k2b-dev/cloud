@@ -185,11 +185,12 @@ suiteFor(
       expect(JSON.stringify(block?.result)).toContain("Tomato by the door");
       const { sources } = await aiConversations.listConversationSources({ conversationId, kinds: ["resource"], observed: true });
       const tomato = sources.find(({ ref }) => ref?.id === "plant-tomato");
-      expect(tomato).toMatchObject({
-        title: "Tomato by the door",
-        status: null,
-        href: full ? `/open/${app().id}.plant/~plant-tomato` : null,
-      });
+      expect(tomato).toMatchObject({ title: "Tomato by the door", context: full ? "South bed" : null, status: null });
+      // Only a thing with a reader can be opened from the answer.
+      const { refs } = block?.result as { refs: { id: string; title: string; href?: string }[] };
+      const ref = refs.find(({ id }) => id === "plant-tomato");
+      expect(ref?.title).toBe("Tomato by the door");
+      expect(ref?.href).toBe(full ? `/open/${app().id}.plant/~plant-tomato` : undefined);
     });
 
     test("an action asks before it runs, unless the app says that a chat may do it alone", async () => {
