@@ -6,6 +6,7 @@ import { readResponseError, readSaveError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
 import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
 import ItemForm, { type ItemFormData } from "./ItemForm";
+import { seriesMessages } from "./item-form/series-messages";
 import type { SpaceSign } from "./item-form/types";
 import { snapshotOf } from "./leaving";
 
@@ -149,7 +150,7 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
             });
           else {
             const kept = await saveItemFormData({ spaceId: params.space.id, itemId: params.item.id, changes, claim, locale, signal });
-            if (kept > 0) params.notify?.(t.keptSeriesEvents({ count: kept }));
+            if (kept > 0) params.notify?.(seriesMessages.resolve(locale ? [locale] : []).t.keptSeriesEvents({ count: kept }));
           }
           close(data);
         }}

@@ -36,6 +36,7 @@ import { OrganizeFields } from "./item-form/OrganizeFields.port";
 import { PlanFields } from "./item-form/PlanFields.port";
 import { RepeatFields } from "./item-form/RepeatFields.port";
 import { repeatRule } from "./item-form/repeat";
+import { useSeriesMessages } from "./item-form/series-messages";
 import { TimeFields } from "./item-form/TimeFields.port";
 import { createTemplateChoice } from "./item-form/template-choice";
 import { BLANK_TEMPLATE, browserTimeZone, MAX_TEMPLATE_CHIPS } from "./item-form/templates";
@@ -54,6 +55,7 @@ const REFUSED = { TITLE_CONFLICT: "title", DESCRIPTION_CONFLICT: "description" }
 export default function ItemForm(props: ItemFormProps) {
   const spaces = useSpaceMessages();
   const t = useItemFormMessages();
+  const series = useSeriesMessages();
   const locale = useLocale();
   const commands = () => spaceCommandMessages.resolve([locale()]).t;
   const timeZone = props.dateConfig?.timeZone ?? browserTimeZone();
@@ -141,7 +143,7 @@ export default function ItemForm(props: ItemFormProps) {
     return `${dates.formatDateTime(startsAt, dateConfig)} – ${end}`;
   };
   const enteredRepeat = () =>
-    draft.repeatChanged() ? repeatSentence(repeatRule(draft.repeat), time.firstDay(), locale()) || t.noRepetition : undefined;
+    draft.repeatChanged() ? repeatSentence(repeatRule(draft.repeat), time.firstDay(), locale()) || series.noRepetition : undefined;
   const failureText = (words: string) => (
     <Text tone="bad" weight="medium" icon="alert-circle">
       {words}
@@ -161,9 +163,9 @@ export default function ItemForm(props: ItemFormProps) {
   const loadCurrent = mutation.create({
     mutation: (itemId: string, { abortSignal }) => readItem(itemId, abortSignal),
     onSuccess: (now) => {
-      if (!now) return refuse(t.eventGone);
+      if (!now) return refuse(series.eventGone);
       const { startsAt, endsAt, recurrence } = now;
-      if (!startsAt || !endsAt) return refuse(t.eventIsTask);
+      if (!startsAt || !endsAt) return refuse(series.eventIsTask);
       batch(() => {
         const mine = { repetition: enteredRepeat(), time: enteredTime() };
         const same = sameRecurrence(draft.knownRepeat(), recurrence, dateConfig);
@@ -175,10 +177,10 @@ export default function ItemForm(props: ItemFormProps) {
         for (const text of GUARDED) if (!draft.textChanged(text)) setReplaced(text, now[text]);
         setErrors({});
         setOutdated(false);
-        refuse(t.repetitionLoaded({ change: !recurrence ? "removed" : same ? "moved" : "changed", start, ...mine }));
+        refuse(series.repetitionLoaded({ change: !recurrence ? "removed" : same ? "moved" : "changed", start, ...mine }));
       });
     },
-    onError: () => refuse(t.repetitionNotLoaded),
+    onError: () => refuse(series.repetitionNotLoaded),
   });
   const failed = (error: Error) =>
     batch(() => {
