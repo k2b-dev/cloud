@@ -240,7 +240,10 @@ For application authors: an app that checks its own resources with
 `@k2b/cloud`; service accounts then lose access that only an
 `authenticated` grant gave them. Align everything the app shows about access
 with it: a preview of who may do what, a count of an audience, or a copy of
-the predicate must count people only for `authenticated`. The remedy for a
+the predicate must count people only for `authenticated`. A query with
+`buildAccessPrincipalCondition` also needs the column `permission`, or the key of an
+object no longer finds what is public; see
+[Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql). The remedy for a
 machine that needs access is an explicit grant for it, or for a local group it
 belongs to; there is no setting that restores the old tier.
 

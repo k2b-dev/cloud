@@ -464,7 +464,11 @@ const rows = await sql<{ id: string; permission: PermissionLevel }[]>`
 Without the `permission` column, a public row matches no Code account, no account
 of an object, and no
 [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
-An existing query therefore cannot give them more than reading by mistake.
+An existing query therefore cannot give them more than reading by mistake. It
+reports no error either: these accounts just do not find what is public. So pass
+the column also in a query that needs no level, such as
+[`hasAnyRight()`](/en/docs/identity/app-access#derive-entry-from-existing-resource-permissions),
+unless its objects can never be public or it refuses these accounts before.
 
 `basisId` and `basisInherited` are required. An entry for an account of a person
 counts only while the entry it rests on does, and the condition checks both. If your

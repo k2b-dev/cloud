@@ -126,6 +126,8 @@ const workspace = {
         authenticatedOnly: db`a.authenticated_only`,
         basisId: db`a.basis_id`,
         basisInherited: db`a.basis_inherited`,
+        // Without it, the key of a workspace does not enter through a public grant.
+        permission: db`a.permission`,
       },
     });
     const query = db<{ allowed: boolean }[]>`

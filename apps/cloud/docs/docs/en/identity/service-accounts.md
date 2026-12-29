@@ -460,6 +460,7 @@ binding requirements. Neither predicate authorizes a request. Application
 resolvers use `buildAccessPrincipalCondition` or
 `buildAccessPrincipalTierConditions` from `@k2b/cloud/server` to retain the
 shared principal rules; batched `getEffectivePermissions` uses those same rules.
+Pass the column `permission` too, or the key of an object cannot read what is public.
 A query that takes the level from the access entry itself also uses
 `buildAccessPrincipalPermission`; see
 [Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql).
