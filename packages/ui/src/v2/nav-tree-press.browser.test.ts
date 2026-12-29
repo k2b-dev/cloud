@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
+import type {} from "../../test/v2-nav-tree-press.demo";
 
 // A tree of a `Nav` group that scrolls (test/v2-nav-tree-press.demo.tsx): a press never scrolls it, so the row under
 // the pointer is the one that opens; keys, a script and a screen reader bring the row of a place into view. Runs in
