@@ -226,7 +226,7 @@ databaseSuite()("an application with a database role of its own", () => {
       { name: "API key", permission: "write", program: true },
       { name: "Import", permission: "read", program: false },
     ]);
-    expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toBeNull();
+    expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toMatchObject({ status: "waiting" });
   });
 
   test("it adds an account of a person with rights of its own to an object, reads its level and removes it again", async () => {

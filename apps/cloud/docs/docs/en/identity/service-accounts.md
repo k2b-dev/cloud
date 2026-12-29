@@ -395,8 +395,8 @@ Administrators can
 [find the public shares that allow more](/en/docs/operations/deployment-upgrades#find-what-is-shared-publicly-with-edit-or-manage)
 before the update.
 
-An account whose object is gone or in the trash is deleted with its keys, also if a key
-still had access to another object.
+An account whose object is gone or in the trash goes on waiting. If somebody restores the
+object, the application takes the account over at its next start.
 
 Application authors find the
 [complete rules](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
@@ -735,7 +735,9 @@ the previous secret at once but leaves already issued access tokens valid until 
 An account that [waits for its application](#accounts-that-wait-for-their-application) cannot
 be made active; the answer is `409` with `SERVICE_ACCOUNT_WAITING`. One that was disabled while
 it waited waits again. A disabled account whose object no longer exists stays disabled; the answer
-is `409` with `SERVICE_ACCOUNT_OBJECT_ENDED`.
+is `409` with `SERVICE_ACCOUNT_OBJECT_ENDED`. If the application takes the account over at the
+same moment, the answer is `409` with `CONFLICT` and nothing changes: each key has an account of
+its own then, so check them and try again.
 
 Creation, status changes, API-key creation, and OAuth client operations are
 recorded as audit events with the administrator as actor and the service

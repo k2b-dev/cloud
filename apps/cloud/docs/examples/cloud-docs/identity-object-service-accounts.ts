@@ -91,7 +91,7 @@ export const takeOverItemAccounts = () =>
     type: "inventory_item",
     objects: async (tx, ids) => {
       const items = await tx<{ id: string; old_id: string }[]>`
-        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL`;
+        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
       const today = new Map(items.map((item) => [item.old_id, item.id]));
       return ids.map((before) => ({ before, id: today.get(before) ?? null }));
     },

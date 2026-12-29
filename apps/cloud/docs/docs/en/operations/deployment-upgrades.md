@@ -77,17 +77,6 @@ create a new key with **Edit**.
 Every old key can also read what is public, even if its scopes opened nothing until now.
 Revoke a key that must not do this.
 
-### Restore deleted objects whose keys you still need
-
-When an application takes over its accounts, it deletes those whose object no longer
-exists, with all their keys. An object in the trash counts as gone, too. This also ends a
-key that still had access to another object. Restoring the object later does not bring the
-keys back. The only way back is the backup.
-
-So before you update, restore the objects in the trash whose keys you still need. If a
-program uses the key of a deleted object for another object, create a new key there after
-the update.
-
 ### Find the scheduled mails that may not go out
 
 After the update, Mail refuses scheduled mails that somebody planned with an API key:
@@ -265,24 +254,26 @@ Two things are different from before:
   needs a [permission of its own](#find-what-is-shared-publicly-with-edit-or-manage).
 - Every old key can read what is public, also one whose scopes opened nothing.
 
-An account whose object is gone is deleted with its keys. See
-[deleted objects whose keys you still need](#restore-deleted-objects-whose-keys-you-still-need).
+An account whose object is gone or in the trash goes on waiting, and its keys stay refused.
+The application starts all the same. If you need such a key, restore the object and start the
+application again. If a program uses the key of a deleted object for another object, create a
+new key there.
 
 The application is not ready until it has taken over all its accounts. In our measurements
 with made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred
 keys, and up to eight and a half minutes for 20,000. Your installation can be faster or
 slower. The log says at the start how many accounts there are, then twice a minute how far
-it is. Its last line says how long it took and how many accounts were deleted because their
-object is missing (`deletedBecauseObjectIsMissing`), counted since this start. The audit log
-names each of them.
+it is. Its last line says how long it took and how many accounts still wait because their
+object is missing (`stillWaitingBecauseObjectIsMissing`). These lines come at every start as
+long as such accounts are there.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and
 start it again at any time: that does no harm, and it goes on where it stopped.
 
-You can start all applications at the same time. They take turns, a limited number of
-objects each time, so together they need about as long as one after the other: add up the
-keys of all your applications. People can already work in the applications that are ready.
+You can start all applications at the same time. None of them waits until another one is done,
+and if one hangs, the others finish all the same. Several containers of the same application
+take turns. People can already work in the applications that are ready.
 
 If the takeover fails, the application does not start, and its log names the account and the
 object. If something else blocked the accounts in the database for five minutes, the log
@@ -290,7 +281,10 @@ names the type and the reason instead. The accounts that it had already taken ov
 others still wait, and other applications are not affected. Fix the cause and start the
 application again. It goes on where it stopped.
 
-An account that you disabled stays disabled, also every account that its other keys get. An
+An account that you disabled stays disabled, also every account that its other keys get. If
+you disable an account while its application takes it over, you can get the answer that it was
+just taken over. Then nothing is disabled. Search for the keys that you want to stop, because
+each has an account of its own now, and disable these accounts. An
 account that had no valid key left is disabled too. You can still
 [show, disable and enable](#check-the-result) all of them. An account without a key
 opens nothing after you enable it. Its keys do not come back, so create a new account with

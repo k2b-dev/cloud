@@ -7,6 +7,8 @@ If your application created API keys for its objects with `createResourceApiToke
 
 An API key of an object now only reads what is public, also when the public share allows Edit or Manage. So an old key that could write only through a public share can only read after the takeover, and needs a permission of its own at the object. Every old key can read what is public, also one whose scopes opened nothing. Before you update, find the public shares that allow more than View with the query in the update notes.
 
-If an object is gone or in the trash, the takeover deletes its accounts with their keys, also if a key still had access to another object. Before you update, restore the objects in the trash whose keys you still need. The only way back is the backup. The last line in the log says how many accounts it deleted for this reason.
+If an object is gone or in the trash, its accounts go on waiting and their keys stay refused. The application starts all the same, and its log says how many such accounts there are. Once somebody restores the object, the next start of the application takes them over.
+
+If an administrator enables or disables an account at the moment when its application takes it over, the answer is now `409`. Each key then has an account of its own, so check them and try again.
 
 Before you update, look up the scheduled mails that somebody planned with an API key, also with a personal one. Mail refuses most of them after the update and puts them back into the drafts. The update notes have the query.

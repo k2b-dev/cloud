@@ -87,7 +87,9 @@ export const meters = {
 /** The table still knows the old id, as after a migration of the application. */
 const idsIn = (table: "library_shelves" | "meters_sensors") => async (tx: TransactionSQL, ids: readonly string[]) => {
   await hooks.before?.("objects", ids[0]!);
-  const rows = await tx<{ id: string; old_id: string }[]>`SELECT id, old_id FROM ${tx(table)} WHERE old_id IN ${tx(ids)}`;
+  const rows = await tx<
+    { id: string; old_id: string }[]
+  >`SELECT id, old_id FROM ${tx(table)} WHERE old_id IN ${tx(ids)} ORDER BY id FOR SHARE`;
   const today = new Map(rows.map((row) => [row.old_id, row.id]));
   return ids.map((before) => ({ before, id: today.get(before) ?? null }));
 };

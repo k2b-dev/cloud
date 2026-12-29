@@ -16,13 +16,7 @@ import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "..
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
-import {
-  type AuthContext,
-  getEffectivePermission,
-  hasPermission,
-  lockAccessMutationAuthority,
-  type PermissionLevel,
-} from "../../../packages/cloud/src/server";
+import { type AuthContext, getEffectivePermission, hasPermission, type PermissionLevel } from "../../../packages/cloud/src/server";
 import { credentialScopeCeiling } from "../../../packages/cloud/src/server/credential-scope";
 import { ensureManagedServiceAccount } from "../../../packages/cloud/src/services/object-service-accounts";
 import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
@@ -395,6 +389,33 @@ suiteFor(
     return (method: string, suffix = "", body?: unknown) =>
       browse(objectRoutes, LIBRARY, person, method, `/api/library/_cloud/service-accounts/shelf/${shelfId}${suffix}`, body);
   };
+  const adminRoutes = createAdminIdentityRoutes();
+  /** The status of an account as an administrator reads or sets it, or the code of the refusal. */
+  const status = async (id: string, to?: "active" | "disabled") => {
+    const response = await browse(
+      adminRoutes,
+      "core",
+      administrator,
+      to ? "PATCH" : "GET",
+      `/service-accounts/${id}`,
+      to && { status: to },
+    );
+    const answer = z.object({ status: z.string().optional(), code: z.string().optional() }).parse(await response.json());
+    return response.ok ? answer.status : answer.code;
+  };
+  const wait = (ids: string[]) =>
+    sql`UPDATE auth.service_accounts SET status = 'waiting', awaits_app = true WHERE id IN ${sql(ids)}`.execute();
+  /** Until somebody waits for a lock, or for one of this kind. */
+  const somebodyWaits = async (event?: "advisory") => {
+    for (let waiting = false; !waiting; await Bun.sleep(5)) {
+      const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND (${event ?? null}::text IS NULL OR wait_event = ${event ?? null})) AS waiting`;
+      waiting = row!.waiting;
+    }
+  };
+  /** Accounts of earlier tests whose object is missing go on waiting. A test that counts starts without them. */
+  const forgetWaiting = () =>
+    sql`DELETE FROM auth.service_accounts WHERE taken_over_at IS NULL AND resource_type IN ('bookcase', 'meters_probe')`.execute();
   const failure = async (run: () => Promise<unknown>): Promise<Error> => {
     try {
       await run();
@@ -660,12 +681,6 @@ suiteFor(
   });
 
   test("an administrator goes on blocking and enabling the accounts, and nobody else ends a block", async () => {
-    const routes = createAdminIdentityRoutes();
-    const status = async (id: string, to?: "active" | "disabled") => {
-      const response = await browse(routes, "core", administrator, to ? "PATCH" : "GET", `/service-accounts/${id}`, to && { status: to });
-      const answer = z.object({ status: z.string().optional(), code: z.string().optional() }).parse(await response.json());
-      return response.ok ? answer.status : answer.code;
-    };
     const id = await addShelf();
     const { id: accountId, keys } = await addShelfAccount(id, {
       grant: "write",
@@ -911,6 +926,7 @@ suiteFor(
   });
 
   test("the log says how much there is to do and when it is done, without a name or an id", async () => {
+    await forgetWaiting();
     const id = await addShelf();
     const { id: accountId } = await addShelfAccount(id, { grant: "write", keys: { Import: { scopes: ["write"] } } });
     const gone = await addShelf();
@@ -938,9 +954,17 @@ suiteFor(
     const own = lines.filter(([prefix]) => String(prefix).includes("service-account-takeover"));
     expect(own.map((line) => line.slice(1))).toEqual([
       [expect.stringMatching(/can take minutes\. A restart does no harm/), { type: "library.shelf", accounts: 3 }],
-      ["Still taking over service accounts from before", { type: "library.shelf", done: 2, accounts: 3 }],
       ["Still taking over service accounts from before", { type: "library.shelf", done: 3, accounts: 3 }],
-      ["Took over service accounts from before", { type: "library.shelf", accounts: 3, deletedBecauseObjectIsMissing: 2, seconds: 80 }],
+      [
+        "Took over service accounts from before",
+        { type: "library.shelf", accounts: 1, stillWaitingBecauseObjectIsMissing: 2, seconds: 40 },
+      ],
+      [expect.stringMatching(/can take minutes/), { type: "library.shelf", accounts: 2 }],
+      ["Still taking over service accounts from before", { type: "library.shelf", done: 2, accounts: 2 }],
+      [
+        "Took over service accounts from before",
+        { type: "library.shelf", accounts: 0, stillWaitingBecauseObjectIsMissing: 2, seconds: 40 },
+      ],
     ]);
     for (const word of [TITLE, "Import", "Export", accountId, id, shelf.old[id]!, gone, shelf.old[gone]!])
       expect(JSON.stringify(own)).not.toContain(word);
@@ -1050,28 +1074,47 @@ suiteFor(
   });
 
   describe("an object that is gone", () => {
-    test("ends its accounts for good, as if it had just been deleted", async () => {
+    test("leaves its accounts waiting, and the application starts. Once the object is back, the next start takes them over", async () => {
       const id = await addShelf();
       const { id: accountId, keys } = await addShelfAccount(id, {
         grant: "admin",
         client: true,
         keys: { Import: { scopes: ["admin"] }, Old: { scopes: [], expires: PAST } },
       });
-      const oldId = shelf.old[id]!;
-      await sql`DELETE FROM library_shelves WHERE id = ${id}`;
-      await startLibrary();
-      expect(await accountRow(accountId)).toBeUndefined();
-      expect(await keyRow(keys.Import!.id)).toBeUndefined();
+      await wait([accountId]);
+      const inTrash: ServiceAccountsBefore = {
+        ...shelvesBefore,
+        objects: async (tx, ids) =>
+          (await shelvesBefore.objects(tx, ids)).map((object) => (object.id === id ? { ...object, id: null } : object)),
+      };
+      const before = await snapshot();
+      await startLibrary(inTrash);
+      await startLibrary(inTrash);
+      expect(await snapshot()).toEqual(before);
+      expect(await accountRow(accountId)).toMatchObject({ status: "waiting", awaits: true });
       expect(await signIn(keys.Import!.token)).toBeNull();
-      expect(await sql`SELECT 1 FROM auth.access WHERE service_account_id = ${accountId}::uuid`).toHaveLength(0);
-      expect(await entriesAbout(keys.Import!.id)).toMatchObject([
-        { action: "service_account_credential.revoke", why: "The object no longer exists", service: LIBRARY },
-      ]);
-      expect(await entriesAbout(accountId)).toMatchObject([{ action: "service_account.delete", why: "The object no longer exists" }]);
-      const [kept] = await sql<{ name: string }[]>`SELECT name FROM auth.deleted_service_accounts WHERE id = ${accountId}::uuid`;
-      expect(kept?.name).not.toContain(TITLE);
-      // The old reference can belong to another object today, so nothing says that it has ended.
-      expect(await sql`SELECT 1 FROM auth.ended_resources WHERE id = ${oldId}`).toHaveLength(0);
+      await startLibrary();
+      expect(await levelAtShelf(keys.Import!.token, id)).toBe("admin");
+    });
+
+    test("does not keep the accounts of later objects from being taken over", async () => {
+      await forgetWaiting();
+      await sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id, status, awaits_app)
+        SELECT 'API key', 'resource_bound', ${LIBRARY}, 'bookcase', '!gone-' || n, 'waiting', true FROM generate_series(1, 150) n`;
+      const id = await addShelf();
+      const { keys } = await addShelfAccount(id, { grant: "write", keys: { Import: { scopes: ["write"] } } });
+      const lookups: number[] = [];
+      await startLibrary({
+        ...shelvesBefore,
+        objects: (tx, ids) => {
+          lookups.push(ids.length);
+          return shelvesBefore.objects(tx, ids);
+        },
+      });
+      expect(lookups).toEqual([100, 51]);
+      expect((await signIn(keys.Import!.token))?.scopes).toBeNull();
+      expect(await levelAtShelf(keys.Import!.token, id)).toBe("write");
+      await forgetWaiting();
     });
 
     test("also when only its end is known, or happens while the application starts", async () => {
@@ -1081,32 +1124,26 @@ suiteFor(
         grant: "write",
         keys: { Import: { scopes: ["write"] }, Export: { scopes: ["write"] } },
       });
+      await wait([first.id]);
       const end = (id: string) => as(LIBRARY, () => sql.begin((tx) => resourceEnded(tx, { type: "library.shelf", id })));
       await end(ended);
       let deletion: Promise<unknown> | undefined;
       hooks.before = async (what, id) => {
         if (what !== "write" || id !== ending || deletion) return;
         deletion = end(ending);
-        for (let waiting = 0; !waiting; await Bun.sleep(5)) {
-          const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'`;
-          waiting = row!.n;
-        }
+        await somebodyWaits("advisory");
       };
       await startLibrary();
       expect(deletion).toBeDefined();
       await deletion;
-      for (const { id, keys } of [first, second]) {
-        expect(await accountRow(id)).toBeUndefined();
-        for (const { token } of Object.values(keys)) expect(await signIn(token)).toBeNull();
-      }
+      expect(await accountRow(first.id)).toMatchObject({ status: "waiting" });
+      expect(await accountRow(second.id)).toBeUndefined();
+      for (const { keys } of [first, second]) for (const { token } of Object.values(keys)) expect(await signIn(token)).toBeNull();
       expect(await sql`SELECT 1 FROM auth.service_accounts WHERE owned_by_id IN (${ended}, ${ending})`).toHaveLength(0);
     });
   });
 
   describe("a reference from before that means something else today", () => {
-    const wait = (ids: string[]) =>
-      sql`UPDATE auth.service_accounts SET status = 'waiting', awaits_app = true WHERE id IN ${sql(ids)}`.execute();
     /** An account with a key as people create it today. */
     const createToday = async (resourceType: string, resourceId: string) => {
       const user = (await loadCurrentUser({ userId: person }))!;
@@ -1224,8 +1261,8 @@ suiteFor(
             type: "shelf",
             objects: async (_tx, ids) =>
               ids.map((id) => {
-                // Shelves of other tests, which have the same id as before.
-                if (!id.startsWith(at(""))) return { before: id, id };
+                // An account of another round, which goes on waiting.
+                if (!id.startsWith(at(""))) return { before: id, id: null };
                 const today = objects[id.slice(at("").length)];
                 const answer = { before: id, id: today ? at(today) : null };
                 answers.set(id, answer.id);
@@ -1237,14 +1274,14 @@ suiteFor(
               const opened = await levelAtShelf(made[number]!.keys.Import!.token, at(objects[number] ?? number));
               expect([number, opened]).toEqual([number, after[number]!]);
             }
-            // Whatever is gone was read here, and stood at an object that is gone.
+            // Whatever still waits stood at an object that is gone, and nothing was deleted.
             const left = new Set(await accountsOf());
-            const gone = accountsBefore.filter((id) => !left.has(id));
-            const goneObjects = numbers.filter((number) => {
+            expect(accountsBefore.filter((id) => !left.has(id))).toEqual([]);
+            for (const number of numbers) {
               const today = answers.get(at(number));
-              return today === null || ended.some((other) => at(other) === today);
-            });
-            expect(gone).toEqual(goneObjects.map((number) => made[number]!.id).sort());
+              const gone = today === null || ended.some((other) => at(other) === today);
+              expect([number, (await accountRow(made[number]!.id))?.status]).toEqual([number, gone ? "waiting" : "active"]);
+            }
             for (const id of beside) expect(left.has(id)).toBe(true);
           };
           await startLibrary(before);
@@ -1271,8 +1308,7 @@ suiteFor(
   describe("beside other work", () => {
     /** Objects of both applications, the first ones without their object, with an account from before at each of them. */
     const waitingAtBoth = async ({ missing, present }: { missing: number; present: number }) => {
-      await startLibrary();
-      await startMeters();
+      await forgetWaiting();
       const accounts = { missing: [] as Made[], present: [] as Made[] };
       const keys = { One: { scopes: ["write"] }, Two: { scopes: ["write"] } };
       for (let n = 0; n < missing + present; n++) {
@@ -1288,18 +1324,6 @@ suiteFor(
       }
       return accounts;
     };
-    /** A change of access that is not finished yet, in a connection of its own. */
-    const openChange = async () => {
-      const change = await sql.reserve();
-      await change`BEGIN`;
-      expect(await lockAccessMutationAuthority({ subject: null }, change)).toBe(true);
-      const end = async () => {
-        await change`COMMIT`;
-        change.release();
-      };
-      return { change, end };
-    };
-
     test("two applications that start at the same time both finish, and neither has to try a package again", async () => {
       const { missing, present } = await waitingAtBoth({ missing: 3, present: 2 });
       const lookups: Record<string, number[]> = { [LIBRARY]: [], [METERS]: [] };
@@ -1307,22 +1331,15 @@ suiteFor(
         ...before,
         objects: async (tx, ids) => {
           lookups[appId]!.push(ids.length);
-          // Each application goes on only when the other one is in the middle of a package too, or waits for its turn.
-          for (let met = false; !met; await Bun.sleep(5)) {
-            const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-              WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory') AS waiting`;
-            met = row!.waiting || Object.values(lookups).every((calls) => calls.length);
-          }
+          // Each application goes on only when the other one is in the middle of a package too.
+          while (!Object.values(lookups).every((calls) => calls.length)) await Bun.sleep(5);
           return before.objects(tx, ids);
         },
       });
       await Promise.all([startLibrary(together(LIBRARY, shelvesBefore)), startMeters(together(METERS, sensorsBefore))]);
-      // One package ends the accounts at the missing objects, and one takes over the others. A repeated one looks up again.
-      expect(lookups).toEqual({ [LIBRARY]: [5, 2], [METERS]: [5, 2] });
-      for (const { id, keys } of missing) {
-        expect(await accountRow(id)).toBeUndefined();
-        for (const { token } of Object.values(keys)) expect(await signIn(token)).toBeNull();
-      }
+      // A repeated package looks up again.
+      expect(lookups).toEqual({ [LIBRARY]: [5], [METERS]: [5] });
+      for (const { id } of missing) expect(await accountRow(id)).toMatchObject({ name: `${TITLE} API keys` });
       for (const { id, keys } of present) {
         expect(await accountRow(id)).toMatchObject({ status: "active" });
         for (const { token } of Object.values(keys)) expect(await signIn(token)).not.toBeNull();
@@ -1332,7 +1349,7 @@ suiteFor(
     test("people change and delete accounts, and objects end, while a package is open", async () => {
       const managed = await addShelf();
       const accounts: Made[] = [];
-      for (let n = 0; n < 3; n++)
+      for (let n = 0; n < 2; n++)
         accounts.push(await addShelfAccount(managed, { grant: "write", keys: { Import: { scopes: ["write"] } } }));
       await startLibrary();
       const send = await letPersonManage(managed);
@@ -1355,71 +1372,203 @@ suiteFor(
       };
       hooks.before = during;
       await startLibrary();
-      // The package that ends an account, and the one that takes over, also after the grant that it writes for the new account.
-      expect(seen).toEqual(["objects", "objects", "write"]);
-      expect(statuses).toEqual([200, 200, 200, 200, 200, 200]);
+      // Also after the grant that it writes for the new account.
+      expect(seen).toEqual(["objects", "write"]);
+      expect(statuses).toEqual([200, 200, 200, 200]);
       hooks.before = undefined;
       await startMeters();
     }, 30_000);
 
-    test("the deletion waits for an open change of access, which can still end access and accounts itself", async () => {
-      const { missing } = await waitingAtBoth({ missing: 1, present: 0 });
-      const managed = await addShelf();
-      const accounts = [];
-      for (const key of ["One", "Two"])
-        accounts.push(await addShelfAccount(managed, { grant: "write", keys: { [key]: { scopes: ["write"] } } }));
-      await sql`UPDATE auth.service_accounts SET taken_over_at = now() WHERE id IN ${sql(accounts.map(({ id }) => id))}`;
-      const { change, end } = await openChange();
-      const [{ pid }] = await change<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
-      let lookups = 0;
-      hooks.before = () => {
-        lookups++;
+    test("an administrator who blocks an account meanwhile is refused, because the block would reach only one key", async () => {
+      const id = await addShelf();
+      const { id: accountId, keys } = await addShelfAccount(id, {
+        grant: "write",
+        keys: { One: { scopes: ["write"], used: day(3) }, Two: { scopes: ["read"] } },
+      });
+      let block: Promise<string | undefined> | undefined;
+      hooks.before = async (what) => {
+        if (what !== "write" || block) return;
+        block = status(accountId, "disabled");
+        await somebodyWaits();
       };
-      const started = startLibrary();
-      // The first attempt waits in vain. The change goes on while the second one waits for it.
-      for (let waiting = false; lookups < 2 || !waiting; await Bun.sleep(10)) {
-        const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-          WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))) AS waiting`;
-        waiting = row!.waiting;
-      }
-      await change`DELETE FROM auth.access WHERE service_account_id = ${accounts[0]!.id}::uuid`;
-      await change`DELETE FROM auth.service_accounts WHERE id = ${accounts[1]!.id}::uuid`;
-      await end();
-      await started;
-      expect(lookups).toBe(2);
-      expect(await grantAt(managed, accounts[0]!.id)).toBeUndefined();
-      expect(await accountRow(accounts[1]!.id)).toBeUndefined();
-      expect(await accountRow(missing[0]!.id)).toBeUndefined();
-      hooks.before = undefined;
-      await startMeters();
+      await startLibrary();
+      expect(await block).toBe("CONFLICT");
+      const second = (await keyRow(keys.Two!.id))!.account;
+      expect([await status(accountId), await status(second)]).toEqual(["active", "active"]);
+      for (const account of [accountId, second]) expect(await status(account, "disabled")).toBe("disabled");
+      for (const { token } of Object.values(keys)) expect(await signIn(token)).toBeNull();
+    });
+
+    test("the deletion of an object that deletes its row first waits for the package, and the other way round", async () => {
+      const [during, first] = [await addShelf(), await addShelf()];
+      const keys = { One: { scopes: ["write"] }, Two: { scopes: ["write"] } };
+      const accounts = [];
+      for (const id of [during, first]) accounts.push(await addShelfAccount(id, { grant: "write", keys }));
+      await wait(accounts.map(({ id }) => id));
+      const lookupStarted = Promise.withResolvers<void>();
+      const remove = (id: string, meanwhile?: () => Promise<unknown>) =>
+        as(LIBRARY, () =>
+          sql.begin(async (tx) => {
+            await tx`DELETE FROM library_shelves WHERE id = ${id}`;
+            await meanwhile?.();
+            await resourceEnded(tx, { type: "library.shelf", id });
+          }),
+        );
+      const deleted = Promise.withResolvers<void>();
+      const before = remove(first, async () => {
+        deleted.resolve();
+        await lookupStarted.promise;
+        await somebodyWaits();
+      });
+      await deleted.promise;
+      let deletion: Promise<unknown> | undefined;
+      hooks.before = async (what, id) => {
+        if (what === "objects") return lookupStarted.resolve();
+        if (id !== during || deletion) return;
+        deletion = remove(during);
+        await somebodyWaits();
+      };
+      await startLibrary();
+      expect(deletion).toBeDefined();
+      await Promise.all([before, deletion]);
+      // One was taken over and then ended with its object. The other one had no object any more.
+      expect(await accountRow(accounts[0]!.id)).toBeUndefined();
+      expect(await accountRow(accounts[1]!.id)).toMatchObject({ status: "waiting" });
+      expect(await sql`SELECT 1 FROM auth.service_accounts WHERE owned_by_id IN (${during}, ${first})`).toHaveLength(0);
     }, 30_000);
 
     test("a package that stays blocked gives up, and the error says where and why", async () => {
-      const { missing } = await waitingAtBoth({ missing: 1, present: 0 });
-      const { end } = await openChange();
+      const { present } = await waitingAtBoth({ missing: 0, present: 1 });
+      const change = await sql.reserve();
+      await change`BEGIN`;
+      await change`SELECT 1 FROM auth.service_accounts WHERE id = ${present[0]!.id}::uuid FOR UPDATE`;
       const now = performance.now.bind(performance);
       let later = 0;
       const clock = spyOn(performance, "now").mockImplementation(() => now() + later);
-      hooks.before = () => {
-        later += 5 * 60_000;
-      };
       try {
-        expect((await failure(startLibrary)).message).toBe(
+        const failed = failure(startLibrary);
+        await somebodyWaits();
+        later = 5 * 60_000;
+        expect((await failed).message).toBe(
           "The service accounts of library.bookcase could not be taken over, because other transactions blocked them for 5 minutes: canceling statement due to lock timeout (55P03). The next start goes on here",
         );
       } finally {
         clock.mockRestore();
-        await end();
+        await change`COMMIT`;
+        change.release();
       }
-      hooks.before = undefined;
-      expect(await accountRow(missing[0]!.id)).toMatchObject({ status: "active", name: `${TITLE} API keys` });
+      expect(await accountRow(present[0]!.id)).toMatchObject({ status: "active", name: `${TITLE} API keys` });
       await startLibrary();
-      expect(await accountRow(missing[0]!.id)).toBeUndefined();
+      expect(await accountRow(present[0]!.id)).toMatchObject({ status: "active", owner: expect.stringMatching(/^library\.shelf/) });
       await startMeters();
     }, 30_000);
   });
 
+  /** One start of the library in a process of its own, which hangs in the middle until it is killed. */
+  const hangingAt = async (...stop: [what: string, nth: string]) => {
+    const child = Bun.spawn({
+      cmd: [process.execPath, "--no-env-file", fixture, ...stop],
+      env: {
+        ...process.env,
+        BUN_OPTIONS: "",
+        DATABASE_URL: database!.url,
+        NATS_SERVERS: requireInfraUrl("nats"),
+        REDIS_URL: requireInfraUrl("valkey"),
+      },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "inherit",
+    });
+    const kill = async () => {
+      child.kill("SIGKILL");
+      await child.exited;
+      // PostgreSQL ends the transaction when it notices.
+      for (let open = 1; open; await Bun.sleep(20)) {
+        const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%'`;
+        open = row!.n;
+      }
+    };
+    let output = "";
+    for await (const chunk of child.stdout) {
+      output += new TextDecoder().decode(chunk);
+      if (output.includes("stopped here")) return { kill };
+    }
+    await kill();
+    throw new Error(`The library did not stop where it should: ${output}`);
+  };
+
+  describe("an application that hangs in the middle of a package", () => {
+    test("holds up no other application, and a second container of it stops with an error that says so", async () => {
+      await forgetWaiting();
+      const shelfIds = [await addShelf(), await addShelf()];
+      const sensorId = await addSensor();
+      const keys = { One: { scopes: ["write"] }, Two: { scopes: ["write"] } };
+      const shelves = [];
+      for (const id of shelfIds) shelves.push(await addShelfAccount(id, { grant: "write", keys }));
+      const atSensor = await addAccount([METERS, "meters_probe", sensor.old[sensorId]!], { keys });
+      const hanging = await hangingAt("write", "2");
+      const now = performance.now.bind(performance);
+      let later = 0;
+      try {
+        let lookups = 0;
+        await startMeters({
+          ...sensorsBefore,
+          objects: (tx, ids) => {
+            lookups++;
+            return sensorsBefore.objects(tx, ids);
+          },
+        });
+        expect(lookups).toBe(1);
+        for (const { token } of Object.values(atSensor.keys)) expect(await levelAtSensor(token, sensorId)).toBe("write");
+
+        const before = await snapshot();
+        const clock = spyOn(performance, "now").mockImplementation(() => now() + later);
+        try {
+          const failed = failure(startLibrary);
+          await somebodyWaits("advisory");
+          later = 5 * 60_000;
+          expect((await failed).message).toBe(
+            "The service accounts of library.bookcase could not be taken over, because other transactions blocked them for 5 minutes: another container of library is taking them over and has not finished. The next start goes on here",
+          );
+        } finally {
+          clock.mockRestore();
+        }
+        expect(await snapshot()).toEqual(before);
+      } finally {
+        await hanging.kill();
+      }
+      await startLibrary();
+      for (const [index, account] of shelves.entries())
+        for (const { token } of Object.values(account.keys)) expect(await levelAtShelf(token, shelfIds[index]!)).toBe("write");
+    }, 60_000);
+
+    test("loses its transaction after a minute, so nothing stays locked", async () => {
+      const id = await addShelf();
+      const { id: accountId, keys } = await addShelfAccount(id, { grant: "write", keys: { One: { scopes: ["write"] } } });
+      let limit: string | undefined;
+      const hangs: ServiceAccountsBefore = {
+        ...shelvesBefore,
+        objects: async (tx, ids) => {
+          const [row] = await tx<{ value: string; pid: number }[]>`
+            SELECT current_setting('idle_in_transaction_session_timeout') AS value, pg_backend_pid() AS pid`;
+          limit = row!.value;
+          await tx`SET LOCAL idle_in_transaction_session_timeout = '100ms'`;
+          for (let open = true; open; await Bun.sleep(20))
+            open = (await sql`SELECT 1 FROM pg_stat_activity WHERE pid = ${row!.pid}::int`).length > 0;
+          return shelvesBefore.objects(tx, ids);
+        },
+      };
+      expect((await failure(() => startLibrary(hangs))).message).toBe("terminating connection due to idle-in-transaction timeout");
+      expect(limit).toBe("1min");
+      expect(await accountRow(accountId)).toMatchObject({ old: `library.bookcase/${shelf.old[id]}` });
+      await startLibrary();
+      expect(await levelAtShelf(keys.One!.token, id)).toBe("write");
+    }, 30_000);
+  });
+
   test("a killed process leaves whole packages, and the next start goes on", async () => {
+    await forgetWaiting();
     await sql`INSERT INTO library_shelves (id, old_id) SELECT 'many-' || n, 'old-' || lpad(n::text, 4, '0') FROM generate_series(1, 150) n`;
     await sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id, status, awaits_app)
       SELECT ${`${TITLE} API keys`}, 'resource_bound', ${LIBRARY}, 'bookcase', 'old-' || lpad(n::text, 4, '0'), 'waiting', true FROM generate_series(1, 150) n`;
@@ -1441,39 +1590,7 @@ suiteFor(
         FROM auth.service_accounts a WHERE a.resource_id LIKE 'old-%' OR a.resource_id LIKE 'many-%'`;
       return { ...row! };
     };
-    /** One start of the library in a process of its own, ended without a chance to clean up. */
-    const killedAt = async (...stop: [what: string, nth: string]) => {
-      const child = Bun.spawn({
-        cmd: [process.execPath, "--no-env-file", fixture, ...stop],
-        env: {
-          ...process.env,
-          BUN_OPTIONS: "",
-          DATABASE_URL: database!.url,
-          NATS_SERVERS: requireInfraUrl("nats"),
-          REDIS_URL: requireInfraUrl("valkey"),
-        },
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "inherit",
-      });
-      try {
-        let output = "";
-        for await (const chunk of child.stdout) {
-          output += new TextDecoder().decode(chunk);
-          if (output.includes("stopped here")) break;
-        }
-        expect(output).toContain("stopped here");
-      } finally {
-        child.kill("SIGKILL");
-        await child.exited;
-      }
-      // PostgreSQL ends the transaction when it notices.
-      for (let open = 1; open; await Bun.sleep(20)) {
-        const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE datname = current_database() AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%'`;
-        open = row!.n;
-      }
-    };
+    const killedAt = async (...stop: [what: string, nth: string]) => (await hangingAt(...stop)).kill();
     const untouched = { accounts: 150, taken: 0, waiting: 150, half: 0 };
     expect(await state()).toEqual(untouched);
     await killedAt("objects", "1");

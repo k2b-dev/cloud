@@ -543,9 +543,18 @@ export const getOrCreateResourceBound = async (params: ResourceBoundInput): Prom
  */
 export const setStatus = async (params: { id: string; status: "active" | "disabled" }): Promise<Result<ServiceAccountStatus>> => {
   const change = async (tx: SQL): Promise<Result<ServiceAccountStatus>> => {
-    const [account] = await tx<{ status: ServiceAccountStatus; awaits_app: boolean }[]>`
-      SELECT status, awaits_app FROM auth.service_accounts WHERE id = ${params.id}::uuid FOR UPDATE`;
+    const [seen] = await tx<{ taken_over: boolean }[]>`
+      SELECT taken_over_at IS NOT NULL AS taken_over FROM auth.service_accounts WHERE id = ${params.id}::uuid`;
+    const [account] = await tx<{ status: ServiceAccountStatus; awaits_app: boolean; taken_over: boolean }[]>`
+      SELECT status, awaits_app, taken_over_at IS NOT NULL AS taken_over FROM auth.service_accounts WHERE id = ${params.id}::uuid FOR UPDATE`;
     if (!account) return fail(err.notFound("Service account"));
+    // While this waited, its app gave the other keys accounts of their own. A block here would not reach them.
+    if (account.taken_over && !seen?.taken_over)
+      return fail(
+        err.conflict(
+          "The app of this account has just taken it over, and each of its keys now has its own account. Check them and try again.",
+        ),
+      );
     if (params.status === "active" && account.status === "waiting")
       return fail({
         code: "SERVICE_ACCOUNT_WAITING",

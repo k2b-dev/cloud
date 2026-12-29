@@ -323,7 +323,7 @@ export const takeOverItemAccounts = () =>
     type: "inventory_item",
     objects: async (tx, ids) => {
       const items = await tx<{ id: string; old_id: string }[]>`
-        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL`;
+        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
       const today = new Map(items.map((item) => [item.old_id, item.id]));
       return ids.map((before) => ({ before, id: today.get(before) ?? null }));
     },
@@ -349,8 +349,8 @@ await app.start({
 
 | Field | Required | What it says |
 | --- | --- | --- |
-| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type end |
-| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Return an entry for every ID |
+| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type go on waiting |
+| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
 | `scopes` | Without `grants` | The level that a scope of your own gave |
 
 `grants` and `levels` come from the declaration. Pass the definitions of all your types.
@@ -358,19 +358,25 @@ The function throws before it changes anything if `type` names another one of th
 because it cannot tell whose the accounts are.
 
 Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
-does in the example. This is the same rule as with
-[`resourceEnded()`](#end-the-accounts-with-the-object): an object in the trash has ended.
-Its old accounts are deleted with their keys and their access, also with the access to other
-objects. If somebody restores the object, they stay gone, and people create new keys. Never
-answer `null` for an object that you only cannot find at the moment: throw instead, and the
-next start tries again. A missing answer also stops the takeover.
-The old ID of a deleted object can be the ID of another object today: the accounts,
-the Code and new keys of that object are not affected.
+does in the example. The function does not touch its accounts. They go on waiting, their keys
+stay refused, and your application starts. Once somebody restores the object, the next start
+of your application takes them over. A missing answer stops the takeover.
 
 Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
 `<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
 scope that opened the object, and give each one the level of the declaration. All other
 keys end.
+
+### Lock the objects that you look up
+
+End the query in `objects` with `ORDER BY id FOR SHARE`, as in the example. A person can
+delete an object while your application takes over its accounts. With the lock, the deletion
+waits until the package is done and then ends the new accounts with the object.
+
+Without it, the two can block each other if you delete the row before you call
+[`resourceEnded()`](#end-the-accounts-with-the-object). PostgreSQL then stops one of them
+with the error `40P01`. It can be the deletion, and the error comes from your own statement, so
+Cloud cannot turn it into "Try again" for you.
 
 ### What happens to each account
 
@@ -386,8 +392,8 @@ keys end.
 - **An OAuth client** keeps the old account with its grants, and every key gets a new one.
 - **An account that an administrator disabled** stays disabled. An account without a
   valid key and without an OAuth client becomes disabled.
-- **An account of an object that is gone or in the trash** is deleted with its keys. The last
-  line in the log says how many there were (`deletedBecauseObjectIsMissing`).
+- **An account of an object that is gone or in the trash** stays as it is. The last line in
+  the log says how many there are (`stillWaitingBecauseObjectIsMissing`).
 
 Like every key of an object, an old key [only reads what is public](#what-a-new-key-can-enter).
 Two things can change, so say them in your release notes if your objects can have a public
@@ -428,11 +434,15 @@ fails, this package changes nothing, the function throws, and your application d
 start. The packages before stay. The next start goes on there. The error names the account
 and the object.
 
-Two containers of your application can start at the same time, and so can several
-applications. They take turns, one package at a time. If another transaction blocks a
-package, for example because somebody is changing access at that moment, the package waits
-and tries again. After five minutes the function throws, and the error names the
-application, the old type and the reason.
+Several applications can start at the same time, and none of them waits until another one
+is done. Two containers of your application take turns, one package at a time. If another
+transaction blocks a package, for example because somebody is changing access at that moment,
+the package waits and tries again. After five minutes the function throws, and the error
+names the application, the old type and the reason.
+
+If your application hangs in the middle of a package, PostgreSQL ends the transaction after
+one minute without a statement. The package then changes nothing, and what it had locked is
+free again. So read only from the database in `objects`, and do not wait for anything else.
 
 Your application is not ready until the function is done. With thousands of keys this can
 take minutes. The log shows the progress, and a restart meanwhile does no harm.
