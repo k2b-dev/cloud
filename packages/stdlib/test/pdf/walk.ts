@@ -132,6 +132,103 @@ class File {
     const stream = this.at(spec, "EF", "F") ?? this.at(spec, "EF", "UF");
     return text !== undefined && stream instanceof PDFRawStream ? { key: text, content: hashOf(stream) } : undefined;
   }
+  /** The fields of the form with their whole names. */
+  fields(value = this.at(this.document.catalog, "AcroForm", "Fields"), above = "", seen = new Set<PDFObject>()): [string, PDFDict][] {
+    return this.list(value).flatMap((item): [string, PDFDict][] => {
+      const field = this.dict(item);
+      if (!field || seen.has(field)) return [];
+      seen.add(field);
+      const own = this.at(field, "T");
+      const text = isText(own) ? `${above}${above && "."}${textOf(own)}` : above;
+      return [[text, field], ...this.fields(field.get(name("Kids")), text, seen)];
+    });
+  }
+  /**
+   * What an action finds in its document by a name, by a number or because it is the only one: pages, attached files, comments, fields
+   * and layers. Empty if it finds nothing. What it names by a reference is not here, and scripts can look for anything.
+   */
+  finds(action: PDFDict): (PDFObject | string)[] {
+    const { catalog } = this.document;
+    const [kind, d, t] = [this.at(action, "S"), action.get(name("D")), action.get(name("T"))];
+    const isOutside = this.at(action, "F") !== undefined;
+    const texts = (value: PDFObject | undefined) => this.list(value).flatMap((item) => (isText(this.get(item)) ? [this.get(item)!] : []));
+    const named = (value: PDFObject | undefined) => {
+      const names = new Set(texts(value).map((text) => textOf(text as PDFString)));
+      return this.fields().flatMap(([text, field]) => (names.has(text) ? [field] : []));
+    };
+    const pageAt = (value: PDFObject | undefined) =>
+      this.get(value) instanceof PDFNumber ? this.pages[(this.get(value) as PDFNumber).asNumber()] : this.view(value)?.page;
+    switch (kind instanceof PDFName ? keyOf(kind) : "") {
+      case "GoTo":
+        return [this.view(d)?.page ?? []].flat();
+      case "GoToR":
+        return isOutside ? [] : [this.view(d)?.page ?? []].flat();
+      case "Named": {
+        const page = { FirstPage: this.pages[0], LastPage: this.pages.at(-1) }[String(this.at(action, "N")).slice(1)];
+        return page ? [page] : [];
+      }
+      case "GoToE": {
+        if (isOutside) return [];
+        const [found, seen] = [[] as (PDFObject | string)[], new Set<PDFObject>()];
+        let depth = 0;
+        for (let step = this.dict(t); step && !seen.has(step); step = this.dict(step.get(name("T")))) {
+          seen.add(step);
+          const isUp = this.at(step, "R") === name("P");
+          if (isUp && depth === 0) return found;
+          if (!isUp && depth === 0) {
+            const [key, page] = [this.at(step, "N"), this.dict(pageAt(step.get(name("P"))))];
+            const place = this.at(step, "A");
+            const comments = this.list(page?.get(name("Annots"))).flatMap((item) => this.dict(item) ?? []);
+            const next = isText(key)
+              ? this.attached(key)?.content
+              : place instanceof PDFNumber
+                ? comments[place.asNumber()]
+                : comments.find((item) => isText(place) && String(this.at(item, "NM")) === String(place));
+            if (!next) return found;
+            found.push(next);
+          }
+          depth += isUp ? -1 : 1;
+        }
+        return depth === 0 ? [...found, this.dict(pageAt(d)) ?? []].flat() : found;
+      }
+      case "Thread": {
+        if (isOutside) return [];
+        const all = this.list(catalog.get(name("Threads"))).flatMap((item) => this.dict(item) ?? []);
+        const goal = this.get(d);
+        if (goal instanceof PDFNumber) return [all[goal.asNumber()] ?? []].flat();
+        return all.filter((thread) => isText(goal) && String(this.at(thread, "I", "Title")) === String(goal));
+      }
+      case "URI": {
+        const [start, link] = [this.at(catalog, "URI", "Base"), this.at(action, "URI")];
+        if (!isText(link)) return [];
+        const [text, base] = [textOf(link), isText(start) ? textOf(start) : ""];
+        return [
+          /^([a-z][a-z\d+.-]*:|www\.)/i.test(text) || !URL.canParse(text, base) ? `address ${text}` : `address ${new URL(text, base)}`,
+        ];
+      }
+      case "Movie": {
+        const [title, own] = [this.get(t), this.dict(action.get(name("Annotation")))];
+        if (own) return [own];
+        const all = this.pages.flatMap((page) => this.list(page.get(name("Annots"))).flatMap((item) => this.dict(item) ?? []));
+        const isSame = (text: PDFObject | undefined) => isText(text) && isText(title) && textOf(text) === textOf(title);
+        return all.filter((item) => this.at(item, "Subtype") === name("Movie") && isSame(this.at(item, "T")));
+      }
+      case "Hide":
+        return named(t);
+      case "SubmitForm":
+      case "ResetForm":
+        return this.at(action, "Fields") ? named(action.get(name("Fields"))) : this.fields().map(([, field]) => field);
+      case "ImportData":
+        return this.fields().map(([, field]) => field);
+      case "SetOCGState": {
+        const list = this.dict(this.at(catalog, "OCProperties", "D")) ? this.list(this.at(catalog, "OCProperties", "OCGs")) : [];
+        const layers = new Set(list.map((item) => this.dict(item)));
+        return this.list(action.get(name("State"))).flatMap((item) => (layers.has(this.dict(item)) && this.dict(item)) || []);
+      }
+      default:
+        return [];
+    }
+  }
   /** Everything in a list of names or numbers, as pairs. */
   tree(value: PDFObject | undefined, seen = new Set<PDFObject>()): [PDFObject, PDFObject][] {
     const node = this.dict(value);
@@ -807,10 +904,17 @@ class SideBySide {
         else if (!this.isTold(["Catalog", shown], value)) this.say(["Catalog", shown], "is gone without a notice");
         continue;
       }
-      // The same text can be written in two ways.
-      const [text, other] = [this.from.file.get(value), this.result.get(after.get(key))];
-      if (isJoined && isText(text) && isText(other) && text.decodeText() === other.decodeText()) continue;
       this.entry(before, shown, value, after.get(key), ["Catalog"]);
+    }
+    // The result has the scripts of the first file. Those of a later one say the same, or a notice names them.
+    const scripts = isJoined && !this.notices.names(["Names.JavaScript"]) ? ["Names", "JavaScript"] : undefined;
+    if (scripts) {
+      const others = this.result.tree(this.result.at(after, ...scripts));
+      for (const [key, value] of this.from.file.tree(this.from.file.at(before, ...scripts))) {
+        const other = others.find(([own]) => isText(own) && isText(key) && textOf(own) === textOf(key))?.[1];
+        if (other) this.value(value, other, scripts);
+        else if (!this.saysNothing(value)) this.say(scripts, "a script is gone without a notice");
+      }
     }
     const start = name("OpenAction");
     if (!(isJoined && this.from.document! > 0) && !before.has(start) && after.has(start)) this.say(["Catalog", "OpenAction"], "is new");
@@ -837,7 +941,7 @@ class SideBySide {
     }
     if (!isJoined) this.layers();
     this.values();
-    for (const check of this.jumps) check();
+    for (const check of this.jumps.splice(0)) check();
     if (!this.from.partial) for (const list of ["ParentTree", "IDTree"]) this.tagsBy(list);
   }
   /** These wait until it is known what became of each comment. */
@@ -860,6 +964,7 @@ class SideBySide {
    */
   jump(old: PDFDict, now: PDFDict, path: readonly string[]): boolean {
     const [before, after] = [this.from.file, this.result];
+    if (this.from.document !== undefined && before.at(old, "S") instanceof PDFName) this.same(old, now, path);
     const kind = before.at(old, "S");
     for (const key of [...(old.has(name("Dest")) ? ["Dest"] : []), ...(kind === name("GoTo") ? ["D"] : [])])
       if (after.get(now.get(name(key)))) this.leads(old.get(name(key)), now.get(name(key)), [...path, key]);
@@ -891,6 +996,22 @@ class SideBySide {
     ];
     if (comment && this.seen.get(comment) !== moved) this.say(path, "opens the file of another comment");
     return false;
+  }
+  /** An action that no entry of a page or of the document leads to. */
+  act(old: PDFDict, now: PDFDict, path: readonly string[]) {
+    this.value(old, now, path);
+    for (const check of this.jumps.splice(0)) check();
+  }
+  /** An action finds in the result what it found in its own file, and nothing else. */
+  private same(old: PDFDict, now: PDFDict, path: readonly string[]) {
+    const [was, is] = [this.from.file.finds(old), this.result.finds(now)];
+    const isSame = (one: PDFObject | string, other: PDFObject | string) =>
+      typeof one === "string" || typeof other === "string"
+        ? one === other
+        : this.seen.get(one) === other || (one instanceof PDFDict && this.isPage(one, other));
+    if (is.some((other) => !was.some((one) => isSame(one, other)))) this.say(path, "finds something that it did not find in its file");
+    const isLess = was.some((one) => !is.some((other) => isSame(one, other)));
+    if (isLess && !this.notices.has("links_removed")) this.say(path, "no longer finds what it found in its file");
   }
   /** What a reader shows for each button of a field, and as its value. The texts can stand in a list beside the buttons. */
   private values() {
@@ -1124,12 +1245,19 @@ class SideBySide {
     this.jumps.push(() => {
       if (!this.jump(old, now, path) && isNamed) this.say(path, "is another action");
     });
+    // So does an action that names its video by the title.
+    const isTitled =
+      this.from.document !== undefined && this.from.file.at(old, "S") === name("Movie") && isText(this.from.file.at(old, "T"));
     for (const [key, value] of now.entries())
-      if (isNamed && keyOf(key) === "D") continue;
+      if ((isNamed && keyOf(key) === "D") || (isTitled && keyOf(key) === "Annotation")) continue;
       else if (!this.from.file.get(old.get(key)) && !NEW.has(keyOf(key)) && !isShared(keyOf(key)) && this.result.get(value))
         this.say([...path, keyOf(key)], `is new: ${String(value).slice(0, 60)}`);
     for (const [key, value] of old.entries())
-      if (!(isNamed && ["S", "N"].includes(keyOf(key))) && (!this.from.unplaced.has(old) || OF_FIELD.has(keyOf(key))))
+      if (
+        !(isNamed && ["S", "N"].includes(keyOf(key))) &&
+        !(isTitled && keyOf(key) === "T") &&
+        (!this.from.unplaced.has(old) || OF_FIELD.has(keyOf(key)))
+      )
         this.entry(old, keyOf(key), value, now.get(key), path);
   }
   private array(old: PDFArray, now: PDFArray, path: readonly string[]) {
@@ -1327,7 +1455,7 @@ export const compareJoined = async (
       bookmarks.shift();
       const [action, other] = [file.dict(item.get(name("A"))), result.dict(copy.get(name("A")))];
       walk.jump(item, copy, ["Outlines"]);
-      if (action && other) walk.jump(action, other, ["Outlines", "A"]);
+      if (action && other) walk.act(action, other, ["Outlines", "A"]);
       else if (action && !names.has("links_removed")) problems.push(`file ${document + 1}: the action of the bookmark ${title} is gone`);
     }
     const layers = file.at(file.document.catalog, "OCProperties");

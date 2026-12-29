@@ -1,4 +1,4 @@
-import { type PDFArray, PDFBool, PDFDict, PDFName, type PDFObject, PDFRef } from "@cantoo/pdf-lib";
+import { type PDFArray, PDFBool, PDFDict, type PDFHexString, PDFName, type PDFObject, PDFRef, type PDFString } from "@cantoo/pdf-lib";
 import { Grammar } from "./grammar";
 import type { Resources } from "./resources";
 import type { Roles } from "./roles";
@@ -6,6 +6,7 @@ import { isText, name, type Pace, perSource, type Source, type SourcePage } from
 
 const ANNOTS = name("Annots");
 const P = name("P");
+const T = name("T");
 
 /** Comments, links and places of fields with the pages that list them, and the videos among them by title. */
 const onPages = perSource(async (source: Source, pages: readonly SourcePage[], pace: Pace) => {
@@ -24,7 +25,7 @@ const onPages = perSource(async (source: Source, pages: readonly SourcePage[], p
       // Known by its reference and by itself: what it says about its page can be wrong.
       const list = [page.ref];
       places.set(value, list).set(dict, list);
-      const title = source.get(dict.get(name("Subtype"))) === name("Movie") ? source.get(dict.get(name("T"))) : undefined;
+      const title = source.get(dict.get(name("Subtype"))) === name("Movie") ? source.get(dict.get(T)) : undefined;
       if (!isText(title)) continue;
       const same = videos.get(source.shown(title));
       if (same) same.push(value);
@@ -106,10 +107,20 @@ export class LeaveOut {
     // An article goes over many pages, and its parts lead from one to the next.
     return dict !== undefined && (this.grammar.roles.has(dict, "thread", "bead") || isTag(this.source, this.grammar.roles, dict));
   }
-  /** Undefined when the file has no video with this title. */
-  lostVideo(title: string): boolean | undefined {
+  /** The result has none of the videos with this title. */
+  lostVideo(title: string): boolean {
     const videos = this.found.videos.get(title);
     if (videos) this.source.spend(videos.length);
-    return videos?.every((video) => this.isGone(video));
+    return videos?.every((video) => this.isGone(video)) ?? false;
+  }
+  /** The first video with this title. One whose title only looks the same is another one. */
+  video(title: PDFString | PDFHexString): PDFRef | undefined {
+    const { source } = this;
+    const videos = this.found.videos.get(source.shown(title)) ?? [];
+    source.spend(videos.length);
+    return videos.find((video): video is PDFRef => {
+      const own = source.get(source.dict(video)?.get(T));
+      return video instanceof PDFRef && isText(own) && source.bytes(own) === source.bytes(title);
+    });
   }
 }

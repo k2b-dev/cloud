@@ -40,8 +40,7 @@ const PARENT = name("Parent");
 const ANNOTS = name("Annots");
 const A = name("A");
 const URI = name("URI");
-/** Actions of a file without a form. In the form of another file they would find something to work on. */
-const FOR_FORMS = new Set(["ResetForm", "SubmitForm", "ImportData"].map(name));
+const VIDEO = name("Annotation");
 /** The start of a whole address. Viewers also open an address that begins with `www.` as it is. */
 const WHOLE = /^(?:[a-z][a-z\d+.-]*:|www\.)/i;
 /** Numbers in the list of tags, at pages, comments and drawings. */
@@ -106,6 +105,48 @@ export const pageOf = (source: Source, pages: readonly SourcePage[], value: PDFO
   return page instanceof PDFRef ? page : undefined;
 };
 
+/** Commands of viewers. They name nothing in the document. The first four go through its pages. */
+const COMMANDS: ReadonlySet<PDFObject | undefined> = new Set(
+  "FirstPage LastPage NextPage PrevPage GoBack GoForward GoToPage Find Print SaveAs Close Quit FullScreen Presentation"
+    .split(" ")
+    .map(name),
+);
+const hasFile = (source: Source, action: PDFDict) => source.get(action.get(F)) !== undefined;
+/**
+ * Every kind of action in ISO 32000-2, with what it looks up in the document around it. Beside other files it could find something of
+ * them there. So an action goes with `links_removed` if its kind is not in this table or if its rule here does not hold. The others
+ * keep their own target: references always lead to the copy from the same file, and what stands here says how the rest does.
+ */
+const RULES: Record<string, (source: Source, action: PDFDict, isLater: boolean) => boolean> = {
+  GoTo: () => true, // A page, by a reference, a number or a name. `place` names the page itself.
+  GoToR: hasFile, // A page of a file beside this one. Without a file, some viewers take the document.
+  // A page of an attached file, whose key or place `findsFile` writes anew. A way that goes on from there could come back here.
+  GoToE: (source, action) => {
+    const target = source.dict(action.get(T));
+    const isDown = source.get(target?.get(name("R"))) === name("C") && !source.get(target?.get(T));
+    return hasFile(source, action) || (isDown && (isText(source.get(target?.get(N))) || source.get(target?.get(P)) !== undefined));
+  },
+  GoToDp: () => false, // A part of a mailing. The result has none.
+  Launch: () => true, // A program or a file beside this one.
+  Thread: hasFile, // An article of the document. The result has none.
+  URI: () => true, // The start of relative links. `wholeAddress` puts it in front.
+  Sound: () => true, // Its own sound.
+  Movie: () => true, // A video, by a reference or by its title. `ownWords` names the video itself.
+  Hide: () => true, // Comments by reference, and fields by name. `namesIn` takes the names from a file without fields.
+  Named: (source, action) => COMMANDS.has(source.get(action.get(N))), // `ownWords` names the first and the last page.
+  // The form. Only the first file has one.
+  SubmitForm: (_source, _action, isLater) => !isLater,
+  ResetForm: (_source, _action, isLater) => !isLater,
+  ImportData: (_source, _action, isLater) => !isLater,
+  SetOCGState: () => true, // The list of layers. `isIdle` takes the layers that are not in it.
+  Rendition: () => true, // Its own media, and a comment by reference.
+  Trans: () => true, // Its own look.
+  GoTo3DView: () => true, // A comment by reference, and a view in it.
+  JavaScript: () => true, // Anything. The documentation says that scripts work on the whole result.
+  RichMediaExecute: () => true, // A comment by reference, and something in it.
+};
+const JOINED = new Map(Object.entries(RULES).map(([kind, rule]) => [name(kind), rule]));
+
 /** What an action names and the result does not have. `all`: one of its entries lost everything, so it cannot do its work. */
 type Loss = { kind: "none" } | { kind: "all" } | { kind: "some"; rest: PDFDict };
 const NOTHING: Loss = { kind: "none" };
@@ -153,6 +194,8 @@ export class Copier {
   readonly strayFiles = new Set<string>();
   private readonly once = new Map<PDFObject, PDFObject>();
   private readonly losses = new Map<PDFDict, Loss>();
+  /** The layers that viewers can switch. */
+  private switched?: ReadonlySet<PDFObject>;
   private readonly comments = new Map<PDFRef, readonly (number | undefined)[]>();
 
   constructor(
@@ -532,6 +575,13 @@ export class Copier {
     if (!this.joining) return undefined;
     const address = this.wholeAddress(action);
     if (address) return [[URI, address]];
+    const title = this.source.get(action.get(S)) === name("Movie") ? this.source.get(action.get(T)) : undefined;
+    const video = isText(title) && !this.source.get(action.get(VIDEO)) && this.partial?.video(title);
+    if (video)
+      return [
+        [T, undefined],
+        [VIDEO, video],
+      ];
     if (this.source.get(action.get(S)) !== name("Named")) return undefined;
     const goal = this.source.get(action.get(N));
     const page = goal === name("FirstPage") ? this.all[0] : goal === name("LastPage") ? this.all.at(-1) : undefined;
@@ -573,9 +623,9 @@ export class Copier {
   private lossOf(action: PDFDict): Loss {
     const { source } = this;
     const kind = source.get(action.get(S));
+    if (this.joining && !(kind instanceof PDFName && JOINED.get(kind)?.(source, action, this.isLater))) return EVERYTHING;
     if (!(kind instanceof PDFName)) return NOTHING;
     if (kind === name("GoToE")) return this.findsFile(action) ? NOTHING : EVERYTHING;
-    if (this.isLater && FOR_FORMS.has(kind)) return EVERYTHING;
     if (kind === name("Thread")) return this.partial && !action.has(F) ? EVERYTHING : NOTHING;
     const place = kind === name("GoTo") ? action.get(D) : undefined;
     if (place) return this.place(place) ? NOTHING : EVERYTHING;
@@ -584,7 +634,8 @@ export class Copier {
     for (const [key, value] of source.entries(action)) {
       if (key === S || key === NEXT) continue;
       const count = { lost: 0, left: 0 };
-      const rest = this.remaining(value, this.namesIn(kind, key), count);
+      const isIdle = this.joining && key === name("State") ? (item: PDFRef) => !this.layers().has(item) : undefined;
+      const rest = this.remaining(value, { text: this.namesIn(kind, key), layer: isIdle }, count);
       if (count.lost === 0) continue;
       changes.push([key, rest]);
       if (count.left === 0) all = true;
@@ -595,28 +646,38 @@ export class Copier {
     if (all && !spares && !action.has(name("JS"))) return EVERYTHING;
     return { kind: "some", rest: altered(source, action, changes) };
   }
+  /**
+   * Viewers switch only layers in the list of the document, and only if it has a view as well. In the result, another file can bring
+   * both, and any other layer would then listen to an action that did nothing before.
+   */
+  private layers(): ReadonlySet<PDFObject> {
+    const { source } = this;
+    const all = source.dict(source.catalog.get(name("OCProperties")));
+    this.switched ??= new Set(source.dict(all?.get(D)) ? source.array(all?.get(name("OCGs"))) : []);
+    return this.switched;
+  }
   /** Tells whether a text in this entry of an action names something that is gone. Undefined when texts there are no names. */
-  private namesIn(kind: PDFName, key: PDFName): ((text: string) => boolean) | undefined {
+  private namesIn(kind: PDFName, key: PDFName): ((text: PDFString | PDFHexString) => boolean) | undefined {
     if (key !== FIELDS && key !== T) return undefined;
     const { partial } = this;
     if (!partial) return () => false;
-    // The file has no fields, and its text could now name a field or a video of another file.
-    if (this.isLater) return () => true;
     // Another file could have a video with a title that leads nowhere in this one.
-    const isIdle = this.joining !== undefined;
-    return kind === name("Movie") ? (text) => partial.lostVideo(text) ?? isIdle : (text) => partial.lostField(text);
+    if (kind === name("Movie")) return (text) => (this.joining ? !partial.video(text) : partial.lostVideo(this.source.shown(text)));
+    // The file has no fields, and its text could now name a field of another file.
+    return (text) => this.isLater || partial.lostField(this.source.shown(text));
   }
   /**
-   * A value of an action without what the result does not have. `isLost` is set when texts in it are names, for example of fields.
+   * A value of an action without what the result does not have. `isLost.text` is set when texts in it are names, for example of fields,
+   * and `isLost.layer` when references in it lead to layers.
    */
   private remaining(
     value: PDFObject,
-    isLost: ((text: string) => boolean) | undefined,
+    isLost: { text?: (text: PDFString | PDFHexString) => boolean; layer?: (value: PDFRef) => boolean },
     count: { lost: number; left: number },
     depth = 0,
   ): PDFObject | undefined {
     const found = this.source.get(value);
-    if (value instanceof PDFRef && this.leadsNowhere(value)) {
+    if (value instanceof PDFRef && (this.leadsNowhere(value) || (isLost.layer && !(found instanceof PDFArray) && isLost.layer(value)))) {
       count.lost++;
       return undefined;
     }
@@ -628,14 +689,14 @@ export class Copier {
       for (const item of items) list.push(item);
       return list;
     }
-    if (isLost && isText(found)) {
-      if (isLost(this.source.shown(found))) {
+    if (isLost.text && isText(found)) {
+      if (isLost.text(found)) {
         count.lost++;
         return undefined;
       }
       count.left++;
     } else if (found instanceof PDFDict && !(value instanceof PDFRef) && depth < 8) {
-      for (const [, item] of this.source.entries(found)) this.remaining(item, undefined, count, depth + 1);
+      for (const [, item] of this.source.entries(found)) this.remaining(item, {}, count, depth + 1);
     } else if (value instanceof PDFRef && found) count.left++;
     return value;
   }

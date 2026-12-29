@@ -443,8 +443,8 @@ describe("files of the last review", () => {
       const before = data(await pdf.append([bytes]));
       expect(before.notices.filter(({ code }) => code === "links_removed")).toEqual([]);
       const { notices } = data(await pdf.append([bytes, plain("b")]));
-      // These parts go from every file.
-      const lost = ["Thread", "GoToDp", "GoTo with a tag"].includes(kind);
+      // These parts go from every file, and nobody can follow an action of an unknown kind.
+      const lost = ["Thread", "GoToDp", "GoTo with a tag", "a kind that nobody knows"].includes(kind);
       expect(notices.some(({ code }) => code === "links_removed")).toBe(lost);
     });
 });
@@ -517,11 +517,40 @@ describe("what stands in the catalog itself or beside a list", () => {
       ["/Title [(a) (b)]", '/Title [(a" "b)]'],
       ["/Title [[(a)] (b)]", "/Title [[(a) (b)]]"],
       ["/Title /a#20b", "/Title [/a /b]"],
+      // Viewers show both of them in the same way.
+      ["/Author <FEFFD800>", "/Author <FEFFD801>"],
+      ["/Author <FEFF004100>", "/Author <FEFF004142>"],
+      ["/Author <FEFF0078>", "/Author <FEFF0078001B00530045>"],
+      ["/Author (x)", "/Author (x\\033SECRET)"],
     ];
     for (const pair of pairs)
       for (const [one, two] of [pair, pair.toReversed()])
         expect([one, two, data(await pdf.append([info(one!), info(two!)])).notices]).toEqual([one, two, removed(1, "Trailer.Info")]);
     expect(data(await pdf.append([info("/Title (a) /Author (b)"), info("/Author <62> /Title (a)")])).notices).toEqual([]);
+  });
+  test("a new name for a text with more than viewers show", async () => {
+    const draft = (key: string) => {
+      const file = new Draft("key");
+      const page = file.page();
+      const attached = file.file("a.txt", key);
+      const lists = `/Dests << /Names [${key} [${page} 0 R /Fit]] >> /EmbeddedFiles << /Names [${key} ${attached} 0 R] >>`;
+      return file.build(`/Names << ${lists} >>`);
+    };
+    for (const [seen, hidden] of [
+      ["(x)", "<FEFF0078001B00530045>"],
+      ["<FEFF007800>", "<FEFF007842>"],
+      ["<FEFFD800>", "<FEFFD801>"],
+    ] as const) {
+      expect(data(await pdf.append([draft(seen), draft(hidden)])).notices).toEqual(removed(1, "Names.EmbeddedFiles", "Names.Dests"));
+    }
+    expect(data(await pdf.append([draft("(x)"), draft("<FEFF0078>")])).notices).toEqual([]);
+  });
+  test("the first file loses a part of an entry that a later one has as well", async () => {
+    const both = (words: string) => pdf.append([small("one", { catalog: words }), small("two", { catalog: words })]);
+    const gone = ["ViewerPreferences.PrintPageRange"];
+    const range = data(await both("/ViewerPreferences << /DisplayDocTitle true /PrintPageRange [1 1] >>")).notices;
+    expect(range).toEqual([...removed(0, ...gone), ...removed(1, ...gone, "ViewerPreferences")]);
+    expect(data(await both("/ViewerPreferences << /DisplayDocTitle true >>")).notices).toEqual([]);
   });
   test("a video by a title that its file does not have", async () => {
     const draft = new Draft("video");

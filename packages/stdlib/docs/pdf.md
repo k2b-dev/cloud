@@ -241,7 +241,8 @@ all its pages stay. So the same parts go with a notice, and the same files are r
 **These parts come from the first file.** A document has them only once: title, author and other metadata, language,
 settings for viewers and for printing, color profiles of the document, the page at which it opens, and the scripts that run
 when it opens, closes or prints. They then count for all pages of the result. A notice names each of them that a
-later file had, unless it says the same as in the first file.
+later file had, unless it says the same as in the first file. An action other than a script never counts as the same,
+because the same words can lead to another page in each file.
 
 **These parts always go**, also from the first file, with a notice:
 
@@ -260,8 +261,12 @@ Some links depend on the document around them:
 
 - A link that led nowhere in its own file, such as one to an unknown name, is removed with `links_removed`. In the
   result it could lead to a page of another file.
-- An action of a later file that resets, sends or fills a form, or that names a field or a video by a text, is removed with
+- An action of a later file that resets, sends or fills a form, or that names a field by a text, is removed with
   `links_removed`. It could now act on the first file.
+- An action that switches a layer is removed with `links_removed` if the list of layers in its own file does not have this layer.
+  It did nothing there, and could do something in the result.
+- A link into an attached file works as before. One that goes on from there, to a file inside it or back to the document, is
+  removed with `links_removed`. So is an action of a kind that the PDF standard does not have.
 - A link to the first or the last page (`FirstPage`, `LastPage`) leads to that page of its own file. A link to the next or the
   previous page goes on into the file beside it.
 - Scripts work on the whole result. A page number in them counts from the first page of the result.

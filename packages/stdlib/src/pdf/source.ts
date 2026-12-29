@@ -92,8 +92,10 @@ export type Key = PDFName | PDFString | PDFHexString;
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 /** Gives each byte a letter of its own. */
 const LATIN1 = new TextDecoder("latin1");
-/** The only way here to read a text, so that the same name in different encodings means the same. */
-export const textOf = (value: PDFString | PDFHexString): string => {
+/** What an escape character starts, up to the next one: a mark of the language. It is no part of the text. */
+const ESCAPED = /\x1b[^\x1b]*(?:\x1b|$)/g;
+const isUtf16 = (bytes: Uint8Array) => (bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe);
+const decoded = (value: PDFString | PDFHexString): string => {
   const bytes = value.asBytes();
   let text: string | undefined;
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
@@ -106,11 +108,19 @@ export const textOf = (value: PDFString | PDFHexString): string => {
     text = value.decodeText();
     // Three bytes have no letter in the old encoding, and the library shows one sign for all of them. Names in plain UTF-8
     // hold such bytes, and readers keep them apart.
-    const utf16 = (bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe);
-    if (!utf16) text = text.replace(/\ufffd/g, (_, at: number) => String.fromCharCode(bytes[at]!));
+    if (!isUtf16(bytes)) text = text.replace(/\ufffd/g, (_, at: number) => String.fromCharCode(bytes[at]!));
   }
-  // A mark of the language may stand between two escape characters. It is no part of the text.
-  return text.replace(/\x1b[^\x1b]*(?:\x1b|$)/g, "");
+  return text;
+};
+/** The only way here to read a text, so that the same name in different encodings means the same. */
+export const textOf = (value: PDFString | PDFHexString): string => decoded(value).replace(ESCAPED, "");
+/** The text has bytes that nobody sees. Written anew from what it shows, it would lose them. */
+export const hidesBytes = (value: PDFString | PDFHexString): boolean => {
+  const [bytes, text] = [value.asBytes(), decoded(value)];
+  if (text.includes("\x1b") || text.includes("\ufffd")) return true;
+  // Here the library takes away what an escape character starts.
+  const low = bytes[0] === 0xfe ? 1 : 0;
+  return isUtf16(bytes) && (bytes.length % 2 === 1 || bytes.some((byte, at) => byte === 0x1b && at % 2 === low && bytes[at ^ 1] === 0));
 };
 
 /**

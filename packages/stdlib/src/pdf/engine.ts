@@ -256,7 +256,7 @@ export const append = async (files: readonly Uint8Array[], limits: Limits): Prom
     const join = new Join((document, entry) => {
       if (isNew(document, entry)) notices.push({ document, code: "document_entry_removed", entry });
     });
-    const first = new Map<string, string | undefined>();
+    const first = new Map<string, string>();
     const read: { version: Source["version"]; packed: boolean; id: ReturnType<typeof firstId> }[] = [];
     let [hasTags, hasForm, hasFields] = [false, false, false];
     let last: Source | undefined;
@@ -287,10 +287,6 @@ export const append = async (files: readonly Uint8Array[], limits: Limits): Prom
           { document: at, before, objects, parts, fileKeys, first },
         ),
       );
-      if (at === 0)
-        for (const [entry, value] of [...entriesOf(source), ["Trailer.Info", source.trailer.get(name("Info")) ?? PDFNull] as const])
-          if (entry === "Trailer.Info" || decisionOf(entry, { strict: true, partial: true, joining: true }) === "kept")
-            first.set(entry, wordsOf(source, value));
       for (const notice of [...built.notices, ...built.leftOut])
         if (notice.code === "document_entry_removed" && notice.entry === "StructTreeRoot") hasTags = true;
         else if (notice.code !== "document_entry_removed" || isNew(at, notice.entry)) notices.push({ document: at, ...notice });
@@ -318,25 +314,34 @@ export const append = async (files: readonly Uint8Array[], limits: Limits): Prom
     return refused(error.code, error.message, error.code === "ABORTED" ? undefined : (error.document ?? document));
   }
 };
-/** What a value says, if it has only words and numbers. Two files that say the same lose nothing with one of them. */
-const wordsOf = (source: Source, value: PDFObject, seen = new Set<PDFObject>()): string | undefined => {
-  const found = source.get(value);
+const isScript = (source: Source, action: PDFDict) =>
+  source.get(action.get(name("S"))) === name("JavaScript") && action.keys().every((key) => IN_SCRIPT.has(key));
+const IN_SCRIPT = new Set(["Type", "S", "JS"].map(name));
+/**
+ * What a value says, if that means the same in every file. Undefined for one that is more than words and numbers, and for an action
+ * that is more than a script: it can name something of its own file. `out` is set for a value of the result.
+ */
+const wordsOf = (copier: Copier, value: PDFObject, out?: PDFContext, seen = new Set<PDFObject>()): string | undefined => {
+  const { source } = copier;
+  const found = out ? out.lookup(value) : source.get(value);
   if (found instanceof PDFRawStream) return undefined;
-  // With its own quotes escaped, a text cannot look like two entries.
-  if (isText(found)) return JSON.stringify(source.shown(found));
-  if (!(found instanceof PDFDict || found instanceof PDFArray)) return String(found);
+  // Different bytes can look the same. With its own quotes escaped, a text cannot look like two entries.
+  if (isText(found)) return JSON.stringify(source.bytes(found));
+  if (!(found instanceof PDFDict || found instanceof PDFArray)) return String(found === PDFNull ? undefined : found);
+  if (!out && found instanceof PDFDict && source.roles.has(found, "action") && !isScript(source, found)) return undefined;
   if (seen.has(found) || seen.size > 1000) return undefined;
   seen.add(found);
   const parts: string[] = [];
   for (const [key, item] of found instanceof PDFDict ? source.entries(found) : source.array(found).entries()) {
-    const words = wordsOf(source, item, seen);
+    const words = wordsOf(copier, item, out, seen);
     if (words === undefined) return undefined;
     parts.push(found instanceof PDFDict ? `${String(key)} ${words}` : words);
   }
   return found instanceof PDFDict ? `<<${parts.sort().join(" ")}>>` : `[${parts.join(" ")}]`;
 };
 /** Nothing is lost with the entry, or another notice says it. */
-const isNoLoss = (source: Source, { document, first }: Joining, entry: string, value: PDFObject): boolean => {
+const isNoLoss = (copier: Copier, { document, first }: Joining, entry: string, value: PDFObject): boolean => {
+  const { source } = copier;
   const dict = source.dict(value);
   const parts = source.entries(dict);
   if (ENTRIES.has(entry) && isHollow(source, value)) return true;
@@ -354,7 +359,28 @@ const isNoLoss = (source: Source, { document, first }: Joining, entry: string, v
       return found === undefined || (key === name("SigFlags") && found instanceof PDFNumber) || key === name("XFA");
     });
   if (entry.startsWith("AcroForm.")) return entry !== "AcroForm.XFA";
-  return first.get(entry) !== undefined && first.get(entry) === wordsOf(source, value);
+  return first.get(entry) !== undefined && first.get(entry) === wordsOf(copier, value);
+};
+/**
+ * Notes what the result has from the first file, for the entries of which each document has one. An entry counts only if the result
+ * says the same as the file. Otherwise something in it was lost or means this file.
+ */
+const noteFirst = (copier: Copier, { first }: Joining, catalog: PDFDict, out: PDFContext) => {
+  const { source } = copier;
+  const note = (entry: string, value: PDFObject | undefined, copy: PDFObject | undefined) => {
+    const words = value && copy && wordsOf(copier, value);
+    if (words !== undefined && words === wordsOf(copier, copy!, out)) first.set(entry, words);
+  };
+  for (const [entry, value] of entriesOf(source)) {
+    if (decisionOf(entry, copier) !== "kept") continue;
+    const path = entry.startsWith("Names.") ? ["Names", entry.slice(6)] : [entry];
+    const copy = path.reduce<PDFObject | undefined>((from, key) => {
+      const dict = from && out.lookup(from);
+      return dict instanceof PDFDict ? dict.get(name(key)) : undefined;
+    }, catalog);
+    note(entry, value, copy);
+  }
+  note("Trailer.Info", source.trailer.get(name("Info")), out.trailerInfo.Info);
 };
 /** Only lists with nothing in them, for example a list of names that a program wrote before it had any. */
 const isHollow = (source: Source, value: PDFObject, seen = new Set<PDFObject>()): boolean => {
@@ -533,7 +559,7 @@ const build = async (opened: Opened, picks: readonly Pick[], joining?: Joining):
   if (source.get(source.trailer.get(name("ID"))) && !firstId(source)) copier.lostEntries.add("Trailer.ID");
   const info = source.trailer.get(name("Info"));
   if (info && joining && copier.isLater) {
-    if (!isHollow(source, info) && !isNoLoss(source, joining, "Trailer.Info", info)) copier.lostEntries.add("Trailer.Info");
+    if (!isHollow(source, info) && !isNoLoss(copier, joining, "Trailer.Info", info)) copier.lostEntries.add("Trailer.Info");
   } else if (info) {
     const copy = copier.copy(copier.item(info, "data", "Trailer.Info"), "Trailer.Info");
     out.trailerInfo.Info = copy instanceof PDFDict ? out.register(copy) : copy === PDFNull ? undefined : copy;
@@ -548,6 +574,7 @@ const build = async (opened: Opened, picks: readonly Pick[], joining?: Joining):
   await copier.drain(pace);
   out.assign(root, catalog);
   out.trailerInfo.Root = root;
+  if (joining && !copier.isLater) noteFirst(copier, joining, catalog, out);
   const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels }, source, pace);
   // The copy leaves such files out. This looks at the result itself, in case one found another way.
   const seen = [...copier.files].filter(([copy]) => written.has(copy)).map(([, file]) => file);
@@ -563,7 +590,7 @@ const build = async (opened: Opened, picks: readonly Pick[], joining?: Joining):
   if (lost.length > 0) notify({ code: "attachments_removed", count: lost.length, files: listed });
   const added = await addedEntries(source, { bookmarks: catalog.has(name("Outlines")), top: !moved }, pace);
   const gone = [...entriesOf(source)].flatMap(([entry, value]) =>
-    decisionOf(entry, copier) === "gone" && !(joining && isNoLoss(source, joining, entry, value)) ? [entry] : [],
+    decisionOf(entry, copier) === "gone" && !(joining && isNoLoss(copier, joining, entry, value)) ? [entry] : [],
   );
   for (const entry of new Set([...copier.lostEntries, ...added, ...gone]))
     notify(entry === "AcroForm.XFA" ? { code: "xfa_removed" } : { code: "document_entry_removed", entry });

@@ -1,3 +1,4 @@
+import { reviewedActs } from "./acts";
 import { Draft, invoiceXmp, type Sample } from "./collection";
 import { hex, latin1, type RawOptions } from "./raw-pdf";
 
@@ -293,4 +294,5 @@ export const joinable = (): Sample[] => [
   ...comments(),
   ...reviewed(),
   ...reviewedJoined(),
+  ...reviewedActs(),
 ];
