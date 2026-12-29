@@ -20,10 +20,10 @@ export const memoryStore = () => {
         if (!bytes) throw new Error("NoSuchKey");
         return { size: bytes.byteLength, lastModified: new Date(0), etag: "", type: "" };
       },
-      stream({ range } = {}) {
+      download({ range }) {
         const bytes = objects.get(key);
         if (!bytes) throw new Error("NoSuchKey");
-        return new Blob([bytes.slice(range?.start, range?.endExclusive)]).stream();
+        return new Blob([bytes.slice(range.start, range.endExclusive)]).stream();
       },
       async delete() {
         objects.delete(key);

@@ -201,8 +201,11 @@ export const replaceFile = async (
   });
 };
 
-/** Waits for the first bytes, so that an object storage that does not answer is an error and not half a download. */
-const started = async (stream: ReadableStream<Uint8Array>): Promise<ReadableStream<Uint8Array>> => {
+/**
+ * Waits for the first bytes, so that an object storage that does not answer is an error and not half a download. After
+ * that the answer has begun, and a failure can only break the connection; `broken` hears of it.
+ */
+const started = async (stream: ReadableStream<Uint8Array>, broken: (error: unknown) => void): Promise<ReadableStream<Uint8Array>> => {
   const reader = stream.getReader();
   const first = await reader.read();
   return new ReadableStream<Uint8Array>(
@@ -212,7 +215,10 @@ const started = async (stream: ReadableStream<Uint8Array>): Promise<ReadableStre
         else controller.enqueue(first.value);
       },
       async pull(controller) {
-        const next = await reader.read();
+        const next = await reader.read().catch((error: unknown) => {
+          broken(error);
+          throw error;
+        });
         if (next.done) controller.close();
         else controller.enqueue(next.value);
       },
@@ -234,17 +240,16 @@ export const openFile = async (caller: StorageCaller, id: string, contents = con
     versionId,
     size,
     async read(range) {
-      // Ends the wait for the first byte only. After it, the platform still limits the whole read, by the size of the range.
-      const silent = new AbortController();
-      const timer = setTimeout(() => silent.abort(noAnswer()), contents.answerMs ?? ANSWER_MS);
-      const signal = caller.signal ? AbortSignal.any([caller.signal, silent.signal]) : silent.signal;
+      const { signal } = caller;
+      const failed = (error: unknown) => {
+        if (!signal?.aborted) log.error("Reading the content of a file failed", { fileId: id, versionId, error });
+      };
       try {
-        return ok(await started(contents.file(contentKey(contentId)).stream({ range, signal })));
+        const stream = contents.file(contentKey(contentId)).download({ range, signal, silentMs: contents.answerMs ?? ANSWER_MS });
+        return ok(await started(stream, failed));
       } catch (error) {
-        if (!caller.signal?.aborted) log.error("Reading the content of a file failed", { fileId: id, versionId, error });
+        failed(error);
         return refuse(caller.locale, "CONTENT_UNAVAILABLE");
-      } finally {
-        clearTimeout(timer);
       }
     },
   });

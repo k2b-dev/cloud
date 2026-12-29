@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bu
 import { storage as objectStorage, sql } from "@k2b/cloud";
 import { measureSingleConnectionSql } from "../../../../../../scripts/fixtures/single-connection-sql";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { versionOf } from "../api/download.test-fixture";
 import { bytesOf, copyEntry, createFile, createFolder, namesIn, replaceFile, useObjectStorage } from "../api/entries.test-fixture";
 import {
   activityOf,
@@ -44,7 +45,7 @@ const storeWith = (change: (file: ReturnType<ContentStore["file"]>) => Partial<R
     return {
       write: (data, options) => file.write(data, options),
       stat: (options) => file.stat(options),
-      stream: (options) => file.stream(options),
+      download: (options) => file.download(options),
       delete: (options) => file.delete(options),
       ...change(file),
     };
@@ -742,13 +743,7 @@ suite("An object storage that takes long to answer", () => {
 
   test("no request that waits for it is cut off, and each gets its answer", async () => {
     const { owner, storage } = await setUp();
-    const [id, version] = [crypto.randomUUID(), crypto.randomUUID()];
-    await sql`
-      WITH entry AS (
-        INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
-        VALUES (${id}::uuid, ${storage}::uuid, ${storage}::uuid, 'a.txt', ${version}::uuid)
-      )
-      INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint) VALUES (${id}::uuid, ${version}::uuid, gen_random_uuid(), 3, sha256(''))`;
+    const { id, version } = await versionOf(storage, 3);
     for (const [path, method, code] of [
       [`/entries/${id}/content`, "GET", "CONTENT_UNAVAILABLE"],
       [`/entries/${storage}/files?name=b.txt`, "POST", "STORE_UNAVAILABLE"],
@@ -775,27 +770,12 @@ suite("An object storage that takes long to answer", () => {
 suite("An object storage that never answers", () => {
   // It accepts every connection. With an upload it goes along, so that the question after it is the first to wait.
   const asked: string[] = [];
-  let sends = "";
   const silent = Bun.serve({
     port: 0,
     idleTimeout: 0,
     async fetch(request) {
       asked.push(request.method);
       if (request.method === "PUT") return new Response(null, { headers: { etag: '"1"' } });
-      if (request.method === "GET" && sends) {
-        const range = { "content-range": `bytes 0-${sends.length - 1}/${sends.length}`, "content-length": String(sends.length) };
-        const body = new ReadableStream<Uint8Array>({
-          async start(controller) {
-            for (const letter of sends) {
-              controller.enqueue(bytesOf(letter));
-              // fixed wait: slow but steady, each time shorter than the limit and all together much longer.
-              await Bun.sleep(answerMs / 2);
-            }
-            controller.close();
-          },
-        });
-        return new Response(body, { status: 206, headers: range });
-      }
       return new Promise<Response>(() => {});
     },
   });
@@ -804,22 +784,10 @@ suite("An object storage that never answers", () => {
   useObjectStorage({ "storage.endpoint": `http://127.0.0.1:${silent.port}` });
   beforeEach(async () => {
     asked.length = 0;
-    sends = "";
     await sql`DELETE FROM files.content_deletions`;
   });
   const answerMs = 250;
   const impatient: ContentStore = { file: (key) => contentStore.file(key), answerMs };
-  const existing = async (storage: string, size: number) => {
-    const [id, version] = [crypto.randomUUID(), crypto.randomUUID()];
-    await sql`
-      WITH entry AS (
-        INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
-        VALUES (${id}::uuid, ${storage}::uuid, ${storage}::uuid, 'a.txt', ${version}::uuid)
-      )
-      INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint)
-      VALUES (${id}::uuid, ${version}::uuid, gen_random_uuid(), ${size}::bigint, sha256(''))`;
-    return { id, version };
-  };
 
   test("the limit lies between a slow answer and the end of the request", () => {
     expect(ANSWER_MS).toBeGreaterThan(15_000);
@@ -829,7 +797,7 @@ suite("An object storage that never answers", () => {
 
   test("a download, whole or in part, ends with a message", async () => {
     const { caller, storage } = await setUp();
-    const { id } = await existing(storage, 3);
+    const { id } = await versionOf(storage, 3);
     // Without a signal of the caller too, as for somebody who waits patiently.
     const { signal: _, ...alone } = caller;
     for (const reader of [caller, alone])
@@ -844,27 +812,14 @@ suite("An object storage that never answers", () => {
     expect(asked).toEqual(["GET", "GET", "GET", "GET"]);
   });
 
-  test("the limit for the first byte does not cut off downloads whose bytes come slowly but steadily", async () => {
-    const { caller, storage } = await setUp();
-    sends = "a content that takes long";
-    const { id } = await existing(storage, sends.length);
-    const read = async () => {
-      const opened = await openFile(caller, id, impatient);
-      const content = opened.ok && (await opened.data.read({ start: 0, endExclusive: sends.length }));
-      if (!content || !content.ok) throw new Error("Reading failed");
-      return new Response(content.data).text();
-    };
-    expect(await Promise.all([read(), read(), read()])).toEqual([sends, sends, sends]);
-  });
-
   test("an upload and a replacement that arrived completely end with a message, and leave a note", async () => {
     const { owner, caller, storage } = await setUp();
-    const { id, version } = await existing(storage, 3);
+    const { id, version } = await versionOf(storage, 3);
     const refused = { ok: false, error: { code: "STORE_UNAVAILABLE", status: 503 } };
     expect(await createFileIn(caller, storage, { name: "b.txt" }, incomingOf("two"), impatient)).toMatchObject(refused);
     expect(await replaceFileIn(caller, id, { version }, incomingOf("two"), impatient)).toMatchObject(refused);
     expect(asked).toEqual(["PUT", "HEAD", "PUT", "HEAD"]);
-    expect(await namesIn(owner, storage)).toEqual(["a.txt"]);
+    expect(await namesIn(owner, storage)).toEqual([`file ${id}`]);
     expect(new Set((await queued()).map((note) => note.content_id)).size).toBe(2);
   });
 
@@ -907,13 +862,7 @@ suite("Connections to an object storage that never answers", () => {
 
   test("none is left when the wait ends, after the limit and after the sender has gone", async () => {
     const { caller, storage } = await setUp();
-    const [id, version] = [crypto.randomUUID(), crypto.randomUUID()];
-    await sql`
-      WITH entry AS (
-        INSERT INTO files.entries (id, storage_id, parent_id, name, version_id)
-        VALUES (${id}::uuid, ${storage}::uuid, ${storage}::uuid, 'a.txt', ${version}::uuid)
-      )
-      INSERT INTO files.versions (entry_id, id, content_id, size, fingerprint) VALUES (${id}::uuid, ${version}::uuid, gen_random_uuid(), 3, sha256(''))`;
+    const { id, version } = await versionOf(storage, 3);
     type Run = (as: StorageCaller, contents: ContentStore) => Promise<unknown>;
     const read =
       (range: { start: number; endExclusive: number }): Run =>

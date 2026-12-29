@@ -240,8 +240,16 @@ export const deleteObject = async (connection: S3Connection, path: string, signa
   await send(connection, "delete", { method: "DELETE", key: path, signal: within(signal) });
 };
 
-/** A partial read must not silently turn into a full download or a shorter interval. */
-export async function readObjectRange(connection: S3Connection, path: string, start: number, endExclusive: number, signal: AbortSignal) {
+/**
+ * One interval of an object, with the ETag of the answer. With `etag`, only from the object that has it. A partial read
+ * must not silently turn into a full download or a shorter interval. Only `signal` limits its time.
+ */
+export async function openObjectRange(
+  connection: S3Connection,
+  path: string,
+  { start, endExclusive, etag }: { start: number; endExclusive: number; etag?: string },
+  signal: AbortSignal,
+) {
   const length = endExclusive - start;
   const interval = `${start}-${endExclusive - 1}`;
   let response: Response;
@@ -249,11 +257,10 @@ export async function readObjectRange(connection: S3Connection, path: string, st
     response = await s3Request(connection, {
       method: "GET",
       key: path,
-      signal: within(signal, transfer(length)),
-      headers: { range: `bytes=${interval}`, "accept-encoding": "identity" },
+      signal,
+      headers: { range: `bytes=${interval}`, "accept-encoding": "identity", ...(etag === undefined ? {} : { "if-match": etag }) },
     });
   } catch (error) {
-    signal.throwIfAborted();
     throw new S3RequestFailure("range read", undefined, undefined, { cause: error });
   }
   const range = /^bytes (\d+-\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
@@ -270,5 +277,21 @@ export async function readObjectRange(connection: S3Connection, path: string, st
     await response.body?.cancel();
     throw new S3RequestFailure("range read", response.status, "InvalidRangeResponse");
   }
-  return response.body;
+  return { body: response.body, etag: response.headers.get("etag") };
 }
+
+/** The same as one stream, with a limit for the whole time it may take. */
+export const readObjectRange = async (
+  connection: S3Connection,
+  path: string,
+  start: number,
+  endExclusive: number,
+  signal: AbortSignal,
+): Promise<ReadableStream<Uint8Array>> => {
+  try {
+    return (await openObjectRange(connection, path, { start, endExclusive }, within(signal, transfer(endExclusive - start)))).body;
+  } catch (error) {
+    signal.throwIfAborted();
+    throw error;
+  }
+};

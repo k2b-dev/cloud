@@ -5,7 +5,7 @@ section: Server
 order: 220
 description: Validate a Hono endpoint, publish its contract, and use its typed browser client.
 tags: [server, hono, validation, clients]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Build typed HTTP APIs
@@ -240,10 +240,9 @@ A reader who takes nothing for about 240 seconds is still disconnected. The
 gateway does the same on its side for every answer with
 `Content-Disposition: attachment`.
 
-A read from `storage` with a `range` also has a limit for its whole time: one
-minute, and one more second for each 64 KiB. If you pass such a stream on to a
-person whose line is slower than that, or who pauses several times, the file can
-arrive cut off.
+Read the file with `storage.file(key).download()`. It has no limit for its whole
+time and keeps no request to S3 open while the person pauses. See
+[Pass a file on to a person](/en/docs/platform/object-store#pass-a-file-on-to-a-person).
 
 ## Export the final router type
 

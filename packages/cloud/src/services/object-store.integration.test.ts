@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { distinctBytes } from "../../../../scripts/fixtures/paced-object-store";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { objectStoreArea } from "../_internal/object-store-area";
 import { objectStoreBackend } from "../_internal/object-store-config";
@@ -75,6 +76,37 @@ suite("platform object store against S3", () => {
       expect(await read(4, 5)).toEqual(new Uint8Array([255]));
       await expect(read(4, 6)).rejects.toThrow();
       await expect(read(5, 6)).rejects.toThrow();
+    });
+
+    test("a download brings exactly the interval, and never bytes of two versions", async () => {
+      inApp(`download-${suffix}`);
+      const file = tracked("large.bin");
+      const [content, other] = [distinctBytes(9 * 1024 ** 2 + 3), distinctBytes(18 * 1024 ** 2).slice(9 * 1024 ** 2 - 3)];
+      await file.write(content);
+      const end = content.length;
+      for (const [start, endExclusive] of [
+        [0, end],
+        [1_000_001, 7_654_321],
+        [end - 1, end],
+      ] as const) {
+        const bytes = await new Response(file.download({ range: { start, endExclusive } })).bytes();
+        expect(Buffer.from(bytes).equals(content.subarray(start, endExclusive))).toBe(true);
+      }
+      await expect(new Response(file.download({ range: { start: 0, endExclusive: end + 1 } })).bytes()).rejects.toThrow();
+      const parts: Uint8Array[] = [];
+      let replaced = false;
+      const reading = (async () => {
+        for await (const part of file.download({ range: { start: 0, endExclusive: end } })) {
+          parts.push(part);
+          if (!replaced) await file.write(other);
+          replaced = true;
+        }
+      })();
+      // S3 checks the ETag itself. A store that did not would be caught by the ETag of its answer.
+      await expect(reading).rejects.toMatchObject({ status: 412 });
+      const got = Buffer.concat(parts);
+      expect(got.length).toBeLessThan(end);
+      expect(got.equals(content.subarray(0, got.length))).toBe(true);
     });
 
     test("stat and delete answer the same with a signal as without one", async () => {

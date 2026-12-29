@@ -10,9 +10,9 @@ const DELETION_BATCHES_PER_RUN = 125;
 const RETRY_MINUTES = [1, 5, 30, 120, 720];
 
 /**
- * How long object storage may be silent before a request to it counts as failed: until the first byte of a content, and
+ * How long object storage may be silent before a request to it counts as failed: until the next byte of a content, and
  * until the answer to a question or a deletion. Well below the 240 seconds a request may take (`patiently`), so the person
- * gets a message. It says nothing about how long the bytes of a content may flow.
+ * gets a message. It says nothing about how long the bytes of a content may flow, or how long the person takes for them.
  */
 export const ANSWER_MS = 30_000;
 export const noAnswer = () => new DOMException("Object storage did not answer in time.", "TimeoutError");
@@ -22,7 +22,7 @@ type StoreOf<Operation extends keyof ObjectStoreFile> = { file(key: string): Pic
  * Where contents are: this application's private area of the object storage. Tests put a broken one in its place, and wait
  * less for it (`answerMs`).
  */
-export type ContentStore = StoreOf<"write" | "stat" | "stream" | "delete">;
+export type ContentStore = StoreOf<"write" | "stat" | "download" | "delete">;
 export const contentStore: ContentStore = storage;
 export const contentKey = (contentId: string) => `contents/${contentId}`;
 

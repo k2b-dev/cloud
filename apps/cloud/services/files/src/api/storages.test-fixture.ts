@@ -14,13 +14,14 @@ const server = new Hono<AuthContext>()
   .use(requireAppAccess(app.meta, async () => new Response("denied", { status: 403 })))
   .route("/api/files", api);
 
-/** The same behind a real HTTP server with the idle limit of a running application, for tests of connections. */
-export const listen = () =>
+/** The same behind a real HTTP server with the idle limit of a running application, for tests of connections. `limit` changes what a route asks for. */
+export const listen = (limit = (seconds: number) => seconds) =>
   Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
-    fetch: (incoming, connection) => server.fetch(incoming, connection),
+    fetch: (incoming, connection) =>
+      server.fetch(incoming, { timeout: (of: Request, seconds: number) => connection.timeout(of, limit(seconds)) }),
   });
 
 export type Caller = { id: string; name: string; principal: Principal; headers: Record<string, string> };

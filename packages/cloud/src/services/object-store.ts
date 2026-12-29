@@ -1,6 +1,7 @@
 import type { S3ListObjectsResponse, S3Stats } from "bun";
 import { objectStoreArea } from "../_internal/object-store-area";
 import { objectStoreBackend } from "../_internal/object-store-config";
+import { downloadObjectRange } from "../_internal/object-store-download";
 import { validateObjectKey as validateKey } from "../_internal/object-store-key";
 import { type ObjectVerifyEntry, type ObjectVerifyOptions, verifyObjects } from "../_internal/object-store-verify";
 import {
@@ -18,6 +19,7 @@ import {
   deleteObject,
   headObject,
   MAX_PART_BYTES,
+  openObjectRange,
   partSizeFor,
   readObjectRange,
   S3_MAX_PARTS,
@@ -52,6 +54,8 @@ export type ObjectReadOptions = {
   /** Exactly these bytes, from the zero-based start up to (but excluding) endExclusive. */
   range?: { start: number; endExclusive: number };
 };
+/** `silentMs` is how long S3 may send no byte while the download waits for one. The default is 30 seconds. */
+export type ObjectDownloadOptions = { range: { start: number; endExclusive: number }; signal?: AbortSignal; silentMs?: number };
 export type ObjectCopyOptions = { signal?: AbortSignal; maxBytes?: number };
 /** For GET, `fileName` makes the answer a download with that name and `type` sets its content type. */
 export type ObjectPresignOptions = { method?: "GET" | "HEAD" | "DELETE"; expiresIn?: number; fileName?: string; type?: string };
@@ -71,6 +75,12 @@ export interface ObjectStoreFile {
   text(): Promise<string>;
   bytes(): Promise<Uint8Array>;
   stream(options?: ObjectReadOptions): ReadableStream<Uint8Array>;
+  /**
+   * An interval for a reader who may be slow or pause, such as a person who saves a file. It ends only when it is
+   * complete, when the reader or `signal` ends it, or when S3 sends nothing for `silentMs`. It holds less than 4 MiB and,
+   * while the reader pauses, no connection to S3.
+   */
+  download(options: ObjectDownloadOptions): ReadableStream<Uint8Array>;
   exists(): Promise<boolean>;
   delete(options?: { signal?: AbortSignal }): Promise<void>;
   copy(destinationKey: string, options?: ObjectCopyOptions): Promise<number>;
@@ -172,6 +182,11 @@ const boundedStream = (
   );
 };
 
+const assertRange = ({ start, endExclusive }: { start: number; endExclusive: number }) => {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(endExclusive) || start < 0 || endExclusive <= start)
+    throw new RangeError("An object range needs a nonnegative start and a larger exclusive end, both whole bytes.");
+};
+
 const never = new AbortController().signal;
 /** One request of a multipart upload: a refusal proves nothing was written by it, a lost answer does not. */
 const writeStep = async <T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> => {
@@ -205,9 +220,8 @@ const file = (
       return () => (pending ??= backend());
     })();
     if (options.range) {
+      assertRange(options.range);
       const { start, endExclusive } = options.range;
-      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(endExclusive) || start < 0 || endExclusive <= start)
-        throw new RangeError("An object range needs a nonnegative start and a larger exclusive end, both whole bytes.");
       const request = new AbortController();
       const length = endExclusive - start;
       const signal = options.signal ? AbortSignal.any([options.signal, request.signal]) : request.signal;
@@ -289,6 +303,23 @@ const file = (
     text: () => new Response(stream({ maxBytes: MAX_IN_MEMORY_OBJECT_BYTES })).text(),
     bytes: () => new Response(stream({ maxBytes: MAX_IN_MEMORY_OBJECT_BYTES })).bytes(),
     stream,
+    download({ range, signal, silentMs = 30_000 }: ObjectDownloadOptions) {
+      assertRange(range);
+      // Asked for once, so that a long download needs the database only at its beginning.
+      const connection = (() => {
+        let pending: ReturnType<typeof backend> | undefined;
+        return () => (pending ??= backend());
+      })();
+      return downloadObjectRange(
+        async (part, etag, wanted) => {
+          const { config, limit } = await connection();
+          assertObjectSize(range.endExclusive - range.start, limit);
+          return openObjectRange(config, path, { ...part, etag }, wanted);
+        },
+        range,
+        { signal, silentMs },
+      );
+    },
     async exists() {
       return (await backend()).client.file(path).exists();
     },

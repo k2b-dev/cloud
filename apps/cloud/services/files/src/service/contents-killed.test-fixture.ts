@@ -32,7 +32,7 @@ if (import.meta.main) {
       const file = contentStore.file(key);
       return {
         write: (data, options) => file.write(data, options),
-        stream: (options) => file.stream(options),
+        download: (options) => file.download(options),
         delete: (options) => file.delete(options),
         async stat() {
           die();
