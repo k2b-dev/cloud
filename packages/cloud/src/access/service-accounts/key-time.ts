@@ -1,4 +1,5 @@
 import { dates } from "@k2b/stdlib";
+import type { ApiKeyState } from "../../contracts/shared";
 import type { ServiceAccountWords } from "./messages";
 
 // When a key ends and when it was last used, in the words, the format and the time zone of the person. Knows a key and
@@ -8,20 +9,18 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** A key that ends within this time is marked. */
 const SOON_DAYS = 30;
 
-export type KeyTime = { expiresAt: string | null; lastUsedAt: string | null };
+/** The server says with `state` whether a key works. The clock of the person's device can be wrong, so nothing here decides it. */
+export type KeyTime = { state: ApiKeyState; expiresAt: string | null; lastUsedAt: string | null };
 export type TimeContext = { t: ServiceAccountWords; locale: string; now?: Date };
 
 /** The browser runs in the time zone of the person. */
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const personDay = (value: string, { locale }: Pick<TimeContext, "locale">) => dates.formatDate(value, { locale, timeZone: zone() });
 
-export const keyHasEnded = (key: Pick<KeyTime, "expiresAt">, now = new Date()) =>
-  key.expiresAt !== null && Date.parse(key.expiresAt) <= now.getTime();
-
 export const keyEndLine = (key: KeyTime, context: TimeContext): string => {
   if (!key.expiresAt) return context.t.keyForever;
   const date = personDay(key.expiresAt, context);
-  return keyHasEnded(key, context.now) ? context.t.keyEnded({ date }) : context.t.keyUntil({ date });
+  return key.state === "expired" ? context.t.keyEnded({ date }) : context.t.keyUntil({ date });
 };
 
 /** "today at 09:40", "yesterday at 16:02", "on 22 Dec 2026", by the calendar days of the person. */
@@ -40,9 +39,10 @@ export const usedWhen = (lastUsedAt: string, context: TimeContext): string => {
 /** What a mark at the account says about the end of its key, or null while there is nothing to do. */
 export const keyEndMark = (key: KeyTime, { t, now = new Date() }: TimeContext): { label: string; status: "warn" | "bad" } | null => {
   if (!key.expiresAt) return null;
-  if (keyHasEnded(key, now)) return { label: t.ended, status: "bad" };
+  if (key.state === "expired") return { label: t.ended, status: "bad" };
   const days = Math.floor((Date.parse(key.expiresAt) - now.getTime()) / DAY_MS);
-  if (days >= SOON_DAYS) return null;
+  // An end before now although the key works: the device has the wrong time, so it cannot count the days.
+  if (days >= SOON_DAYS || days < 0) return null;
   return { label: days === 0 ? t.endsToday : t.endsIn({ days }), status: "warn" };
 };
 

@@ -83,6 +83,7 @@ export const refusalText = (error: unknown, t: ServiceAccountWords): string => {
   if (error.code === "SERVICE_ACCOUNTS_NOT_OFFERED") return t.notOffered;
   if (error.code === "SERVICE_ACCOUNT_MANAGED") return t.managedElsewhere;
   if (error.code === "RESOURCE_TYPE_UNKNOWN") return t.appMissing;
+  if (error.code === "API_KEY_END_IN_PAST") return t.endInPast;
   switch (error.status) {
     case 401:
       return t.signedOut;

@@ -229,7 +229,8 @@ People can do all of this in the section:
 
 - See each account with its level, the end of its key and its last use. An account that
   Cloud or your application manages is in the same list and can only be read. An account of
-  Code shows its last run.
+  Code shows its last run. Whether a key still works comes from the server, also if the
+  device of the person has the wrong date.
 - Create an account with a name, a robot, a level and a key. The key is valid for 90 days
   unless the person chooses another end.
 - Copy a new key. The section shows it once, and asks before somebody closes it or goes

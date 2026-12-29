@@ -94,6 +94,7 @@ afterAll(async () => {
 const uuid = (id: number) => `10000000-0000-4000-8000-${String(id).padStart(12, "0")}`;
 const key = (id: number, expiresAt: string | null, lastUsedAt: string | null = null): NonNullable<Account["key"]> => ({
   id: uuid(900 + id),
+  state: "active",
   createdAt: "2027-01-01T08:00:00Z",
   expiresAt,
   lastUsedAt,
@@ -124,6 +125,12 @@ const usual = (): Account[] => [
     managedBy: { appId: "shelves", for: { type: "shelves.reminder", id: "r1" }, lastRunAt: null },
   }),
 ];
+
+const hasEnded = (expiresAt: string | null) => expiresAt !== null && Date.parse(expiresAt) <= NOW.getTime();
+const stateOf = ({ status, key: known }: Account) => {
+  if (hasEnded(known?.expiresAt ?? null)) return "expired";
+  return status === "active" ? "active" : status === "disabled" ? "account_disabled" : "account_waiting";
+};
 
 /** As long as a real key. */
 const tokenOf = (id: number) => `cld_${"a1b2c3d4".repeat(3)}_${"0O1lI8B5".repeat(7)}${String(id).padStart(8, "0")}`;
@@ -159,6 +166,8 @@ class Server {
       return refusal.html
         ? route.fulfill({ status: refusal.status, contentType: "text/html", body: "<h1>Bad gateway</h1>" })
         : route.fulfill({ status: refusal.status, json: { code: refusal.code, message: "Refused" } });
+    // The clock of the server decides whether a key works, whatever the device of the person says.
+    this.accounts = this.accounts.map((entry) => ({ ...entry, key: entry.key && { ...entry.key, state: stateOf(entry) } }));
     const [status, json] = this.handle(method, url, body);
     if (this.loseAnswer === "connection" && method !== "GET") return route.abort("connectionreset");
     if (this.loseAnswer && method !== "GET")
@@ -184,7 +193,7 @@ class Server {
       const made = wanted.key && this.newKey(wanted.key.expiresAt);
       const created = account(200 + this.accounts.length, wanted.name, {
         level: wanted.level,
-        key: made && { id: made.id, createdAt: made.createdAt, expiresAt: made.expiresAt, lastUsedAt: null },
+        key: made && { id: made.id, state: "active", createdAt: made.createdAt, expiresAt: made.expiresAt, lastUsedAt: null },
       });
       this.accounts = [...this.accounts, created];
       return [201, { account: created, key: made && { id: made.id, expiresAt: made.expiresAt, token: made.token } }];
@@ -204,9 +213,8 @@ class Server {
       // As in the service: a new key takes the place of the one that is there now, or of none.
       if (known.key?.id !== keyId) return [409, { message: "The key changed" }];
       const keeps = keyId && !("expiresAt" in body);
-      if (keeps && known.key?.expiresAt && known.key.expiresAt < NOW.toISOString())
-        return [400, { message: "Expiry must be in the future" }];
       const expiresAt = keeps ? (known.key?.expiresAt ?? null) : (body.expiresAt as string | null);
+      if (hasEnded(expiresAt)) return [400, { code: "API_KEY_END_IN_PAST", message: "Expiry must be in the future" }];
       const { token, ...made } = this.newKey(expiresAt);
       return [201, { account: change({ key: made }), key: { id: made.id, expiresAt, token } }];
     }
@@ -231,12 +239,14 @@ type Options = {
   clipboard?: "refuses";
   views?: true;
   second?: Server;
+  /** What the clock of the person's device says. */
+  clock?: Date;
 };
 
 /** Opens the page, runs `run`, and fails for every error of the page. */
 const withPage = async (
   server: Server,
-  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views, second }: Options,
+  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views, second, clock = NOW }: Options,
   run: (tab: Page) => Promise<void>,
 ) => {
   const phoneView = view.width < 1024;
@@ -252,7 +262,7 @@ const withPage = async (
   try {
     const tab = await context.newPage();
     tab.setDefaultTimeout(10_000);
-    await tab.addInitScript(pinPageClock, NOW.getTime());
+    await tab.addInitScript(pinPageClock, clock.getTime());
     const errors = pageErrors(tab);
     await tab.addInitScript((refuses) => {
       const copied: string[] = [];
@@ -312,9 +322,16 @@ const picture = async (tab: Page, name: string) => {
 const section = (tab: Page) =>
   tab.locator("section").filter({ has: tab.getByRole("heading", { name: /^(Service accounts|Dienstkonten)$/ }) });
 const row = (tab: Page, name: string) => section(tab).getByRole("button", { name });
+/** Everything that the row of this account says. */
+const line = async (tab: Page, name: string) =>
+  (await row(tab, name).first().locator("xpath=ancestor-or-self::*[@data-k2-part='Row']").innerText()).replace(/\s+/g, " ");
 const dialog = (tab: Page, name: string | RegExp) => tab.getByRole("dialog", { name });
 const DISABLED = "An administrator has disabled this service account. Only an administrator can enable it.";
 const question = (tab: Page) => tab.getByRole("alertdialog");
+/** Nothing stands over the page. The title that went away says less: another step of the dialog can have taken its place. */
+const allClosed = async (tab: Page) => {
+  for (const role of ["dialog", "alertdialog"] as const) await tab.getByRole(role).first().waitFor({ state: "detached" });
+};
 /** Whether the words of the title stand inside the frame, and left of a close button at their height. */
 const titleFits = (frame: Locator) =>
   frame.evaluate((element) => {
@@ -437,8 +454,6 @@ describe("the section", () => {
   });
 
   test("a row says the level, the end of the key and the last use in the time zone of the person", async () => {
-    const line = async (tab: Page, name: string) =>
-      (await row(tab, name).first().locator("xpath=ancestor-or-self::*[@data-k2-part='Row']").innerText()).replace(/\s+/g, " ");
     await withPage(new Server(usual()), {}, async (tab) => {
       await row(tab, "Website form").waitFor();
       expect(await line(tab, "Website form")).toContain("Can edit · Key until Jun 30, 2027 · last used today at 09:40");
@@ -590,7 +605,7 @@ describe("the section", () => {
       await question(tab).getByRole("button", { name: "Abbrechen" }).click();
       await question(tab).waitFor({ state: "detached" });
       await opened.getByRole("button", { name: "Abbrechen" }).click();
-      await opened.waitFor({ state: "detached" });
+      await allClosed(tab);
       await section(tab).getByRole("button", { name: "Neues Dienstkonto" }).click();
       const create = dialog(tab, "Neues Dienstkonto");
       await create.getByRole("textbox", { name: "Name" }).fill(longest);
@@ -610,7 +625,7 @@ describe("the section", () => {
       const opened = dialog(tab, "Service account");
       await opened.getByRole("radio", { name: /View/ }).check();
       await opened.getByRole("button", { name: "Save" }).click();
-      await opened.waitFor({ state: "detached" });
+      await allClosed(tab);
       const at = `${server.path}/${encodeURIComponent(id)}`;
       expect(server.changes()).toEqual([{ method: "PATCH", path: `${at}/${uuid(5)}`, body: { level: "read" } }]);
       const asked = new Set(server.requests.filter(({ method }) => method === "GET").map(({ path }) => path));
@@ -657,7 +672,7 @@ describe("a new account", () => {
       await ready.getByRole("button", { name: "Copied" }).waitFor();
       expect(await copied(tab)).toEqual([tokenOf(1)]);
       await ready.getByRole("button", { name: "Done" }).click();
-      await ready.waitFor({ state: "detached" });
+      await allClosed(tab);
       await row(tab, "Harbour scale").waitFor();
       expect(await tab.getByText("a1b2c3d4", { exact: false }).count()).toBe(0);
       // Opened again, the account says when its key ends and nothing of the key itself.
@@ -697,7 +712,7 @@ describe("a new account", () => {
       await ready.getByRole("button", { name: "Copied" }).waitFor();
       expect(await tab.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
       await tab.keyboard.press("Escape");
-      await ready.waitFor({ state: "detached" });
+      await allClosed(tab);
     });
   });
 
@@ -718,7 +733,7 @@ describe("a new account", () => {
       await tab.evaluate(() => document.dispatchEvent(new Event("copy")));
       await ready.getByRole("button", { name: "Copied" }).waitFor();
       await ready.getByRole("button", { name: "Done" }).click();
-      await ready.waitFor({ state: "detached" });
+      await allClosed(tab);
     });
   });
 
@@ -733,7 +748,9 @@ describe("a new account", () => {
       await ready.getByText("Without an API key the program cannot sign in.").waitFor();
       expect(server.changes()[0]?.body).toMatchObject({ key: null });
       await ready.getByRole("button", { name: "Done" }).click();
-      await ready.waitFor({ state: "detached" });
+      await allClosed(tab);
+      await section(tab).getByText("Can view · No API key").waitFor();
+      await row(tab, "Later").waitFor();
     });
   });
 
@@ -755,7 +772,7 @@ describe("a new account", () => {
       await tab.keyboard.press("Escape");
       await question(tab).getByText("Discard your changes?").waitFor();
       await question(tab).getByRole("button", { name: "Discard" }).click();
-      await create.waitFor({ state: "detached" });
+      await allClosed(tab);
     });
   });
 
@@ -814,7 +831,7 @@ describe("a new account", () => {
         await back(tab);
         await question(tab).getByRole("button", { name: "Close without the key" }).click();
         await tab.waitForURL(/view=boxes/);
-        await ready.waitFor({ state: "detached" });
+        await allClosed(tab);
       });
     });
 
@@ -905,7 +922,7 @@ describe("the page shows another object", () => {
   const onlyOne = async (tab: Page) => {
     await tab.waitForURL(/object=one/);
     await row(tab, "Of one").waitFor();
-    for (const role of ["dialog", "alertdialog"] as const) await tab.getByRole(role).first().waitFor({ state: "detached" });
+    await allClosed(tab);
   };
   const add = (tab: Page) => section(tab).getByRole("button", { name: "New service account" }).click();
   const openTwo = async (tab: Page) => {
@@ -1036,7 +1053,7 @@ describe("the page shows another object", () => {
       await ready.waitFor();
       await tab.goBack();
       await question(tab).getByRole("button", { name: "Close without the key" }).click();
-      await ready.waitFor({ state: "detached" });
+      await allClosed(tab);
       await tab.waitForURL(/object=two$/);
       await row(tab, "Harbour scale").waitFor();
     });
@@ -1067,7 +1084,7 @@ describe("the page shows another object", () => {
       });
       await create.getByRole("button", { name: "Create", exact: true }).click();
       await showObject(tab, "one");
-      await create.waitFor({ state: "detached" });
+      await allClosed(tab);
       await row(tab, "Of one").click();
       const other = dialog(tab, "Service account");
       await other.waitFor();
@@ -1092,7 +1109,7 @@ describe("the page shows another object", () => {
       await question(tab).waitFor();
       await showObject(tab, "one");
       await question(tab).waitFor({ state: "detached" });
-      await opened.waitFor({ state: "detached" });
+      await allClosed(tab);
       await showObject(tab, "two");
       await openTwo(tab);
       await opened.getByRole("button", { name: "Change robot" }).click();
@@ -1139,7 +1156,7 @@ describe("a level that the type does not offer", () => {
         await picture(tab, `level-${levels.length}-${level ?? "none"}-${view.name}`);
         await opened.getByRole("radio", { name: /Edit/ }).check();
         await save.click();
-        await opened.waitFor({ state: "detached" });
+        await allClosed(tab);
         expect(server.changes().map(({ body }) => body)).toEqual([{ level: "write" }]);
         await section(tab).getByText("Can edit", { exact: false }).waitFor();
       });
@@ -1175,7 +1192,7 @@ describe("an account", () => {
       expect(await save.isDisabled()).toBe(true);
       await opened.getByRole("radio", { name: /View/ }).check();
       await save.click();
-      await opened.waitFor({ state: "detached" });
+      await allClosed(tab);
       expect(server.changes()).toEqual([{ method: "PATCH", path: `${server.path}/harbour%201/${uuid(1)}`, body: { level: "read" } }]);
     });
   });
@@ -1259,6 +1276,64 @@ describe("an account", () => {
     });
   });
 
+  describe("a device with the wrong time", () => {
+    const wrong = [
+      ["behind", new Date("2027-01-15T10:00:00Z")],
+      ["ahead", new Date("2027-09-01T10:00:00Z")],
+    ] as const;
+    for (const view of [desktop, phone])
+      test.each(wrong)(`${view.name}: with a clock that is %s the server says whether a key works`, async (which, clock) => {
+        const server = new Server(usual());
+        await withPage(server, { view, clock }, async (tab) => {
+          await row(tab, "Website form").waitFor();
+          expect(await line(tab, "Night backup")).toContain("Key ended on Feb 1, 2027");
+          // The mark too, not only the words before the date.
+          expect(await line(tab, "Night backup")).toMatch(/Key ended(?! on)/);
+          expect(await line(tab, "Website form")).toContain("Key until Jun 30, 2027");
+          for (const name of ["Website form", "Scale"]) expect(await line(tab, name)).not.toContain("Key ended");
+
+          const works = await openAccount(tab, "Website form");
+          await works.getByText("Key until Jun 30, 2027").waitFor();
+          await works.getByRole("button", { name: "Replace" }).click();
+          const keeps = dialog(tab, "Replace the API key?");
+          await keeps.getByRole("combobox", { name: "Valid for" }).getByText("As before, until Jun 30, 2027").waitFor();
+          await keeps.getByRole("button", { name: "Replace key" }).click();
+          const made = dialog(tab, "New API key");
+          await made.getByRole("button", { name: "Copy" }).click();
+          await made.getByRole("button", { name: "Done" }).click();
+          await works.getByRole("button", { name: "Cancel" }).click();
+          await allClosed(tab);
+          expect(server.changes().map(({ body }) => body)).toEqual([{}]);
+
+          const over = await openAccount(tab, "Night backup");
+          await over.getByText("Key ended on Feb 1, 2027").waitFor();
+          await over.getByRole("button", { name: "Replace" }).click();
+          const fresh = dialog(tab, "Replace the API key?").getByRole("combobox", { name: "Valid for" });
+          await fresh.getByText("90 days").waitFor();
+          await clean(tab);
+          await picture(tab, `clock-${which}-${view.name}`);
+          await fresh.click();
+          expect(await tab.getByRole("option", { name: /As before/ }).count()).toBe(0);
+        });
+      });
+
+    test("an end that is over for the server is refused in words that name the date of the device", async () => {
+      const server = new Server(usual());
+      await withPage(server, { clock: new Date("2027-01-15T10:00:00Z") }, async (tab) => {
+        const opened = await openAccount(tab, "Label printer");
+        await opened.getByRole("button", { name: "Create", exact: true }).click();
+        const step = dialog(tab, "Create an API key");
+        await step.getByRole("combobox", { name: "Valid for" }).click();
+        await tab.getByRole("option", { name: "30 days" }).click();
+        await step.getByRole("button", { name: "Create an API key" }).click();
+        await step
+          .getByText("The key would have ended already. Choose another end. If that does not help, check the date of your device.")
+          .waitFor();
+        await clean(tab);
+      });
+    });
+  });
+
   describe("somebody else changes the key while the step to a new one is open", () => {
     const [end, otherEnd] = ["2027-06-30T10:00:00Z", "2027-12-24T10:00:00Z"];
     const ended = "2027-02-01T10:00:00Z";
@@ -1294,7 +1369,7 @@ describe("an account", () => {
             .getByRole("dialog")
             .last()
             .getByRole("status")
-            .getByText(/Somebody changed this|did not work/)
+            .getByText(/Somebody changed this|would have ended already/)
             .waitFor();
 
           const again = dialog(tab, now ? "Replace the API key?" : "Create an API key");
@@ -1318,7 +1393,7 @@ describe("an account", () => {
         await step.getByText("This no longer exists, or you no longer have access.").waitFor();
         expect((await field(tab).innerText()).trim()).toBe("As before, until Jun 30, 2027");
         await tab.keyboard.press("Escape");
-        await step.waitFor({ state: "detached" });
+        await allClosed(tab);
         await section(tab).getByRole("button", { name: "New service account" }).waitFor();
       });
     });
@@ -1363,7 +1438,7 @@ describe("an account", () => {
           await tab.goBack();
           await question(tab).getByRole("button", { name: "Discard" }).click();
           await tab.waitForURL(/view=boxes/);
-          await opened.waitFor({ state: "detached" });
+          await allClosed(tab);
         });
       });
   });
@@ -1384,7 +1459,7 @@ describe("an account", () => {
       await opened.getByRole("button", { name: "Delete service account" }).click();
       await question(tab).getByText("The program loses all access at once.", { exact: false }).waitFor();
       await question(tab).getByRole("button", { name: "Delete service account" }).click();
-      await opened.waitFor({ state: "detached" });
+      await allClosed(tab);
       await row(tab, "Website form").waitFor({ state: "detached" });
       expect(server.changes().map(({ method }) => method)).toEqual(["DELETE", "DELETE"]);
     });
@@ -1396,7 +1471,7 @@ describe("an account", () => {
       const opened = await openAccount(tab, "Website form");
       await opened.getByRole("group", { name: "Delete service account" }).getByRole("button", { name: "Delete" }).click();
       await question(tab).getByRole("button", { name: "Delete service account" }).click();
-      await opened.waitFor({ state: "detached" });
+      await allClosed(tab);
       expect(server.changes().map(({ method }) => method)).toEqual(["DELETE"]);
     });
   });
@@ -1428,7 +1503,7 @@ describe("an account", () => {
       expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Order form");
       server.refuse = undefined;
       await opened.getByRole("button", { name: "Save" }).click();
-      await opened.waitFor({ state: "detached" });
+      await allClosed(tab);
       expect(server.changes().at(-1)?.body).toEqual({ name: "Order form" });
     });
   });
@@ -1451,7 +1526,7 @@ describe("an account", () => {
       expect(await opened.getByRole("radio", { name: /View/ }).isChecked()).toBe(true);
       server.refuse = undefined;
       await opened.getByRole("button", { name: "Save" }).click();
-      await opened.waitFor({ state: "detached" });
+      await allClosed(tab);
       expect(server.changes().at(-1)?.body).toEqual({ level: "read" });
     });
   });
@@ -1532,7 +1607,7 @@ describe("an account", () => {
       const opened = dialog(tab, "Service account");
       await opened.waitFor();
       await tab.keyboard.press("Escape");
-      await opened.waitFor({ state: "detached" });
+      await allClosed(tab);
       await settled(tab);
       expect(await tab.evaluate(() => document.activeElement?.closest("[data-k2-part='Row']")?.textContent ?? "")).toContain(
         "Website form",

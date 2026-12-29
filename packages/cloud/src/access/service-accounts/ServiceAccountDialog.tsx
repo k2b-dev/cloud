@@ -29,7 +29,7 @@ import { AccountFace, AccountPortrait, nameProblem } from "./AccountFace.port";
 import { accountImage, codeWords, isCode, levelWords } from "./account-words";
 import { type Account, accepted, changed, type Level, refusalText, ServiceAccountError, serviceAccountsOf } from "./api";
 import { KeyOnce, KeyValidityField, type ValidityChoice } from "./KeyParts";
-import { type KeyValidity, keyEndLine, keyHasEnded, personDay, usedWhen, validUntil } from "./key-time";
+import { type KeyValidity, keyEndLine, personDay, usedWhen, validUntil } from "./key-time";
 import type { ServiceAccountWords } from "./messages";
 
 const LEVEL_ICONS: Record<Level, string> = { read: "eye", write: "pencil", admin: "settings" };
@@ -108,7 +108,7 @@ export function ServiceAccountDialog(props: {
     const key = account()?.key;
     if (!key) return { replaces: null, validity: newValidity() };
     // The end of a key that is over is no end for a new one.
-    const keeps = keyHasEnded(key) ? null : key.expiresAt;
+    const keeps = key.state === "expired" ? null : key.expiresAt;
     if (keeps && (validity === null || validity === "keep")) return { replaces: key, keeps, validity: "keep" };
     // Without an end only if the person chose that, or saw a key without one from the start.
     return { replaces: key, keeps, validity: validity === null && endless && !key.expiresAt ? "never" : newValidity() };
@@ -391,9 +391,11 @@ export function ServiceAccountDialog(props: {
   const leave = async () => {
     if (await mayLeave()) props.close();
   };
+  /** The account was just created, with a key or without one. */
+  const isNew = () => step() === "ready" || newKey()?.from === "created";
   /** After a new key of a known account its dialog comes back; a new account is done. */
   const done = async () => {
-    const back = newKey()?.from !== "created";
+    const back = !isNew();
     if (losesKey() && !(await mayLeave())) return;
     setNewKey(null);
     if (back) goTo("form");
@@ -401,7 +403,7 @@ export function ServiceAccountDialog(props: {
   };
 
   const title = () => {
-    if (step() === "ready" || newKey()?.from === "created") return props.t.ready({ name: account()?.name ?? shownName() });
+    if (isNew()) return props.t.ready({ name: account()?.name ?? shownName() });
     if (step() === "key") return props.t.newKey;
     if (step() === "validity") return account()?.key ? props.t.replaceTitle : props.t.newKeyTitle;
     return account() ? props.t.one : props.t.add;

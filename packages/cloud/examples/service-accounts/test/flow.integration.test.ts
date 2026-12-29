@@ -207,7 +207,7 @@ suiteFor(
     expect(await clipboard(tab)).toBe(first);
     // With a copy nothing asks.
     await ready.getByRole("button", { name: "Done" }).click();
-    await ready.waitFor({ state: "detached" });
+    await tab.getByRole("dialog").first().waitFor({ state: "detached" });
 
     expect(await program(first, boardId, "The harbour office opens at 9.")).toBe(200);
     await tab.reload();
@@ -237,7 +237,7 @@ suiteFor(
     // With a copy nothing asks.
     await shown.getByRole("button", { name: "Done" }).click();
     await opened.getByRole("button", { name: "Cancel" }).click();
-    await opened.waitFor({ state: "detached" });
+    await tab.getByRole("dialog").first().waitFor({ state: "detached" });
     await tab.reload();
     await tab.getByRole("textbox", { name: "Text" }).waitFor();
     expect(await tab.getByRole("textbox", { name: "Text" }).inputValue()).toBe("The harbour office opens at 8 now.");
