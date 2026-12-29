@@ -13,8 +13,8 @@ import {
 import { escapeHtml } from "./_lib/escape-html";
 import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import { targetOf } from "./_lib/link-target";
+import { drawnLink, type LinkWidget } from "./_lib/link-widget";
 import { parseSizedMarkdownImage } from "./lib/markdown-image";
-import { drawnLink, type LinkWidget } from "./links";
 import { isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
 
 /** An address on another site; without a page, every absolute address is one. */

@@ -80,7 +80,8 @@ const linkHtml = ({ label, url, title }: Pick<LinkPiece, "label" | "url" | "titl
   const note = parseNoteLink(url);
   const attachment = extractAttachmentId(url);
   const href = note ? resolve("note", url) : attachment ? resolve("file", url) : url;
-  if (href === null || !isSafeMarkdownUrl(href)) return null;
+  // A host without a notebook leaves a note's own address as it is.
+  if (href === null || (!(note && href === url) && !isSafeMarkdownUrl(href))) return null;
   if (!namesOwnContent(url) && !label.trim()) return null;
   const reference = attachment ? { kind: "file" as const } : note ? { kind: note.anchor ? ("heading" as const) : ("note" as const) } : null;
   const known = reference ?? markdownLinkReference(href);
