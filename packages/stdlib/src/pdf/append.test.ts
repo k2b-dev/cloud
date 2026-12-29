@@ -564,8 +564,10 @@ describe("what stands in the catalog itself or beside a list", () => {
     expect(data(await pdf.append([video, idle])).notices).toEqual(lost(1));
     // Two titles that look the same are not the same. This file could mean its own video or the one of the other file.
     const alike = new Draft("alike");
-    const own = "<< /Type /Annot /Subtype /Movie /T (x) /Rect [0 0 9 9] /Movie << /F (own.avi) >> >>";
-    alike.page({ annotations: [own, "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /Movie /T <FEFF0078001B00530045> >> >>"] });
+    const own = alike.pdf.add("<< /Type /Annot /Subtype /Movie /T (x) /Rect [0 0 9 9] /Movie << /F (own.avi) >> >>");
+    alike.page({
+      annotations: [`${own} 0 R`, "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /Movie /T <FEFF0078001B00530045> >> >>"],
+    });
     expect(data(await pdf.append([alike.build(), video])).notices).toEqual(lost(0));
   });
   test("the first and the last page of a file stay its own", async () => {
