@@ -55,9 +55,13 @@ or raise the limit with new measurements.
 
 Sometimes the code of the repository arrives slowly: a download that stays
 below 500 kB/s for 20 seconds is given up, and `actions/checkout` starts it
-again in the same job, at most three times in all. Every workflow that checks
-out the repository sets `GIT_HTTP_LOW_SPEED_LIMIT` and
-`GIT_HTTP_LOW_SPEED_TIME` for this. Only `git fetch` is retried: the one of
+again in the same job, with three attempts in all. When all three are too slow,
+a second step of the job checks out once more, again with three attempts. It has
+the same version, inputs, `env` and condition as the first one. If it fails too,
+the job is red. The first step then still looks green, because it may fail, so
+read the log of both steps. Every workflow that checks out the repository sets
+`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME` for this and has the
+second step behind each checkout. Only `git fetch` is retried: the one of
 `actions/checkout`, and one through `.github/retry.sh`. A job that loads
 contents later, for example with `filter`, a sparse checkout, or a script
 that uses Git over the network, must load them in the fetch instead, or set
@@ -67,7 +71,7 @@ workflows.
 ### When a job may be started again
 
 Sometimes the machine fails, not the change. A job may be started again only in
-these three cases:
+these four cases:
 
 - **GitHub lost the machine.** The job ran past its limit, it has no log at all,
   and every step that finished is green.
@@ -103,8 +107,18 @@ these three cases:
   more than 13 minutes were lost. The whole job takes about 9 to 15 minutes in
   green runs. Even 9 minutes plus the 13 lost minutes are more than its limit of
   21 minutes. All 131 checks that had run were green.
+- **The code never arrived.** Every attempt of the checkout, in both of its
+  steps, ended with `Operation too slow`. Every step that runs code or tests was
+  skipped. Nothing else in the run is red except `gate`.
 
-In all three cases, start the job again once, on the same commit. Putting the
+  Prove this case first too, with a comment in
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685) that names the run, the
+  job and the attempts. Then start the job again, once for the whole run. If it
+  happens a second time, start nothing more and tell the project lead. A nightly
+  run that becomes green this way counts for a release, because no test of the
+  job had run before.
+
+In all four cases, start the job again once, on the same commit. Putting the
 pull request into the merge queue again after such a run is this one start; there
 is no second one behind it. If the job fails a second time, find out why before
 you start anything. A job that ran into its limit but has a log is not a lost
