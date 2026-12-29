@@ -934,6 +934,23 @@ const leaveLayers = async (
   const lost = firstNames(source, all.entries(), count, ([at, layer]) => (kept.has(layer) ? undefined : names[at]!));
   notify({ code: "layers_removed", count, layers: lost });
   const nothing = arrayOf(out, []);
+  if (copier.joining) {
+    // The notice names layers. A list that has none can still say something.
+    const known = new Map<PDFArray, boolean>();
+    const hasLayer = (list: PDFArray, depth = 0): boolean => {
+      if (known.has(list) || depth > 1000) return known.get(list) !== false;
+      known.set(list, false);
+      source.spend(1 + lists.get(list)!.items.length);
+      const found = lists.get(list)!.items.some((item) => {
+        const inner = source.get(item);
+        return set.has(item) || (inner instanceof PDFArray && hasLayer(inner, depth + 1));
+      });
+      known.set(list, found);
+      return found;
+    };
+    for (const [list, { items, others }] of lists)
+      if (others.some((at) => source.get(items[at])) && !staying.has(list) && !hasLayer(list)) copier.lostEntries.add("OCProperties.D");
+  }
   for (const list of top) {
     source.spend(1);
     const { items, others } = lists.get(list)!;
@@ -998,12 +1015,14 @@ const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
     if (!range) return entries.length > 0 ? { number: index + 1 } : { style: name("D"), number: index + 1 };
     return { style: range.style, prefix: range.prefix, number: range.first + index - range.from };
   });
-  return { listed: entries.length > 0, labels, lost };
+  return { listed: entries.length > 0, labels, lost, idle: places.size < entries.length };
 });
 /** Each page keeps the number that a reader shows for it. */
 export const writeLabels = (copier: Copier, order: readonly number[], out: PDFContext): PDFDict | undefined => {
-  const { listed, labels, lost } = labelsOf(copier.source, copier.all);
+  const { listed, labels, lost, idle } = labelsOf(copier.source, copier.all);
   if (!listed) return undefined;
+  // Behind the last page of its file, a label would now stand at a page of the next one.
+  if (idle && copier.joining) copier.lostEntries.add("PageLabels.Nums");
   for (const entry of lost) copier.lostEntries.add(entry);
   const list = PDFArray.withContext(out);
   let before: Label | undefined;

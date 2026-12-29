@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFString } from "@cantoo/pdf-lib";
 import { readable, type Sample } from "../../test/pdf/collection";
 import { expectedJoined } from "../../test/pdf/compare";
 import { everything, joinable } from "../../test/pdf/joinable";
@@ -59,6 +60,64 @@ const check = async (files: readonly Sample[]) => {
   const info = await pdf.inspect(bytes);
   expect(info).toMatchObject({ ok: true, data: { protection: "none" } });
 };
+
+describe("the comparison sees when a result is wrong", () => {
+  const files = [everything("first"), everything("other one")];
+  const name = (text: string) => PDFName.of(text);
+  /** Every action of this kind on the pages from `from` on. */
+  const actions = (document: PDFDocument, kind: string, from = 0) =>
+    document
+      .getPages()
+      .slice(from)
+      .flatMap((page) => page.node.lookupMaybe(name("Annots"), PDFArray)?.asArray() ?? [])
+      .flatMap((value) => document.context.lookup(value, PDFDict).lookupMaybe(name("A"), PDFDict) ?? [])
+      .filter((action) => action.lookup(name("S")) === name(kind));
+  const places = ({ catalog }: PDFDocument) =>
+    catalog.lookup(name("Names"), PDFDict).lookup(name("Dests"), PDFDict).lookup(name("Names"), PDFArray);
+  const DAMAGES: Record<string, (document: PDFDocument) => void> = {
+    "a named place is gone": (document) => {
+      const list = places(document);
+      list.remove(3);
+      list.remove(2);
+    },
+    "a named place leads elsewhere": (document) => places(document).lookup(3, PDFArray).set(0, document.getPages()[0]!.ref),
+    "a jump opens the file of another document": (document) => {
+      const [jump] = actions(document, "GoToE", 3);
+      jump!.lookup(name("T"), PDFDict).set(name("N"), PDFString.of("data.csv"));
+    },
+    "a jump looks for its file on another page": (document) => {
+      const jump = actions(document, "GoToE", 3)[1]!;
+      jump.lookup(name("T"), PDFDict).set(name("P"), PDFNumber.of(1));
+    },
+    "the start is gone": ({ catalog }) => void catalog.delete(name("OpenAction")),
+    "the start is another page": (document) => document.catalog.lookup(name("OpenAction"), PDFArray).set(0, document.getPages()[0]!.ref),
+    "a bookmark does not lead back": (document) => {
+      const last = document.catalog.lookup(name("Outlines"), PDFDict).lookup(name("Last"), PDFDict);
+      last.delete(name("Prev"));
+    },
+    "a reference leads to nothing": ({ catalog, context }) => catalog.set(name("OpenAction"), context.nextRef()),
+    "an attached file is gone": ({ catalog }) => catalog.lookup(name("AF"), PDFArray).remove(1),
+  };
+  const saved = async (damage?: (document: PDFDocument) => void) => {
+    const joined = await pdf.append(files);
+    if (!joined.ok) throw new Error(joined.error.message);
+    const document = await PDFDocument.load(joined.data.bytes, { updateMetadata: false });
+    damage?.(document);
+    return compareJoined(files, await document.save({ useObjectStreams: false, updateFieldAppearances: false }), joined.data.notices);
+  };
+  test("a good one", async () => expect(await saved()).toEqual([]));
+  for (const [title, damage] of Object.entries(DAMAGES)) test(title, async () => expect(await saved(damage)).not.toEqual([]));
+  test("a notice is missing", async () => {
+    const list = joinable().filter((sample) => ["layers-with-a-gap", "bookmarks-with-more"].includes(sample.name));
+    for (const { bytes } of list) {
+      const joined = await pdf.append([partner.bytes, bytes]);
+      if (!joined.ok) throw new Error(joined.error.message);
+      const [all, own] = [joined.data.notices, joined.data.notices.filter(({ document }) => document !== 1)];
+      expect(await compareJoined([partner.bytes, bytes], joined.data.bytes, all)).toEqual([]);
+      expect(await compareJoined([partner.bytes, bytes], joined.data.bytes, own)).not.toEqual([]);
+    }
+  });
+});
 
 describe("every file of the collection beside a file with everything in it", () => {
   for (const sample of samples) {

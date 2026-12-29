@@ -2,7 +2,18 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { inflateSync } from "node:zlib";
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString } from "@cantoo/pdf-lib";
 import { ACTIONS, Draft, protectedFiles, readable, withAction } from "../../test/pdf/collection";
-import { comments, everything, layerPages, MEMBERSHIPS, PRINTED, REVERSED, reviewed } from "../../test/pdf/joinable";
+import {
+  comments,
+  everything,
+  layerPages,
+  MEMBERSHIPS,
+  PRINTED,
+  REVERSED,
+  reviewed,
+  reviewedJoined,
+  STARTS,
+  small,
+} from "../../test/pdf/joinable";
 import { drawPoppler, hasPoppler } from "../../test/pdf/poppler";
 import { readPdfjs } from "../../test/pdf/readers";
 import { type PdfAppendError, type PdfAppendedFile, type PdfAppendResult, pdf } from ".";
@@ -283,6 +294,24 @@ describe("forms", () => {
       field: "Signature1",
     });
   });
+  test("a signature that names a part of the document", async () => {
+    // The list of named places is no part that a signature can name, and the list of bookmarks is empty.
+    for (const [part, entries] of [
+      ["Dests", ["Sig.Data"]],
+      ["Outlines", []],
+    ] as const) {
+      const draft = new Draft("names a part");
+      const [page, places, bookmarks] = [draft.pdf.reserve(), draft.pdf.reserve(), draft.pdf.add("<< /Type /Outlines >>")];
+      draft.pdf.set(places, `<< /place [${page} 0 R /Fit] >>`);
+      const goal = part === "Dests" ? places : bookmarks;
+      const signature = `<< /Type /Sig /Filter /Example /Contents <00> /ByteRange [0 1 2 3] /Reference [<< /Type /SigRef /TransformMethod /DocMDP /Data ${goal} 0 R >>] >>`;
+      const field = draft.pdf.add(`<< /Type /Annot /Subtype /Widget /FT /Sig /T (name) /Rect [0 0 9 9] /V ${signature} >>`);
+      draft.page({ annotations: [`${field} 0 R`] }, page);
+      const bytes = draft.build(`/Dests ${places} 0 R /Outlines ${bookmarks} 0 R /AcroForm << /Fields [${field} 0 R] /SigFlags 1 >>`);
+      const { notices } = data(await pdf.append([bytes, plain("b")]));
+      expect(notices).toEqual([{ document: 0, code: "signature_invalidated", field: "name" }, ...removed(0, ...entries)]);
+    }
+  });
   test("an action of a later file does not reach the form of the first one", async () => {
     for (const action of [
       "/S /ResetForm",
@@ -418,6 +447,124 @@ describe("files of the last review", () => {
       const lost = ["Thread", "GoToDp", "GoTo with a tag"].includes(kind);
       expect(notices.some(({ code }) => code === "links_removed")).toBe(lost);
     });
+});
+
+describe("what stands in the catalog itself or beside a list", () => {
+  const samples = Object.fromEntries(reviewedJoined().map(({ name, bytes }) => [name, bytes]));
+  for (const [kind, start] of Object.entries(STARTS))
+    test(`the start of the first file stays, direct or not: ${kind}`, async () => {
+      const draft = new Draft("indirect");
+      draft.page();
+      const page = `${draft.page()} 0 R`;
+      const action = `${draft.pdf.add(start.replace("PAGE", page))} 0 R`;
+      const indirect = draft.build(`/OpenAction ${action} /Dests << /place [${page} /Fit] >>`);
+      for (const bytes of [samples[`start-${kind.replace(" ", "-")}`]!, indirect]) {
+        const joined = data(await pdf.append([bytes, plain("b")]));
+        expect(joined.notices).toEqual([]);
+        const { at, get } = await open(joined.bytes);
+        const pages = (await PDFDocument.load(joined.bytes, { updateMetadata: false })).getPages();
+        const view = kind === "view" || kind === "number" ? at("OpenAction") : at("OpenAction", "D");
+        if (kind === "script") expect(contents(joined.bytes)).toContain("app.alert");
+        else if (kind === "print") expect(at("OpenAction", "N")).toBe(name("Print"));
+        else expect((get(view) as PDFArray).get(0)).toBe(pages[1]!.ref);
+        const later = data(await pdf.append([plain("b"), bytes]));
+        expect(later.notices).toEqual(removed(1, "OpenAction"));
+        expect((await open(later.bytes)).at("OpenAction")).toBeUndefined();
+      }
+    });
+  test("one attached file without a list", async () => {
+    const single = samples["one-direct-file"]!;
+    for (const list of [
+      [single, plain("b")],
+      [plain("b"), single],
+      [single, single],
+    ]) {
+      const { bytes, notices } = data(await pdf.append(list));
+      expect(notices).toEqual([]);
+      const info = await pdf.inspect(bytes);
+      expect(info.ok && info.data.protection !== "password" && info.data.attachments.map((file) => file.name)).toEqual(
+        list.filter((file) => file === single).map(() => "a.txt"),
+      );
+    }
+  });
+  test("what a program added to the list of bookmarks", async () => {
+    const [bare, more] = [small("bare", { outlines: "" }), samples["bookmarks-with-more"]!];
+    const says = async (...list: Uint8Array[]) => {
+      const { bytes, notices } = data(await pdf.append(list));
+      const { at, text } = await open(bytes);
+      return [text(at("Outlines", "Example")), notices];
+    };
+    const words = "words beside the bookmarks";
+    expect(await says(bare, more)).toEqual([undefined, removed(1, "Outlines.Example")]);
+    expect(await says(plain("b"), more, bare)).toEqual([words, []]);
+    expect(await says(more, more)).toEqual([words, removed(1, "Outlines.Example")]);
+  });
+  test("something else in the list of fields", async () => {
+    for (const form of ["/Fields [(words)]", "/Fields [42] /SigFlags 3", "/Fields [PAGE]", "/SigFlags (words)"]) {
+      const bytes = small("no field", { catalog: `/AcroForm << ${form} >>` });
+      expect([form, data(await pdf.append([plain("a"), bytes])).notices]).toEqual([form, removed(1, "AcroForm")]);
+    }
+    expect(data(await pdf.append([plain("a"), small("empty", { catalog: "/AcroForm << /Fields [] /SigFlags 3 >>" })])).notices).toEqual([]);
+  });
+  test("two values that only look the same", async () => {
+    const info = (words: string) => small("info", {}, { trailer: `/Info << ${words} >>` });
+    const pairs = [
+      ["/Author (b) /Title (a)", "/Author (b\\) /Title \\(a)"],
+      ["/Author (b) /Title (a)", '/Author (b" /Title "a)'],
+      ["/Title (/a)", "/Title /a"],
+      ["/Title (1)", "/Title 1"],
+      ["/Title [(a) (b)]", "/Title [(a b)]"],
+      ["/Title [(a) (b)]", '/Title [(a" "b)]'],
+      ["/Title [[(a)] (b)]", "/Title [[(a) (b)]]"],
+      ["/Title /a#20b", "/Title [/a /b]"],
+    ];
+    for (const pair of pairs)
+      for (const [one, two] of [pair, pair.toReversed()])
+        expect([one, two, data(await pdf.append([info(one!), info(two!)])).notices]).toEqual([one, two, removed(1, "Trailer.Info")]);
+    expect(data(await pdf.append([info("/Title (a) /Author (b)"), info("/Author <62> /Title (a)")])).notices).toEqual([]);
+  });
+  test("a video by a title that its file does not have", async () => {
+    const draft = new Draft("video");
+    draft.page({ annotations: ["<< /Type /Annot /Subtype /Movie /T (clip) /Rect [0 0 9 9] /Movie << /F (clip.avi) >> >>"] });
+    const video = draft.build();
+    const idle = small("idle", { actions: ["<< /S /Movie /T (clip) >>"] });
+    const lost = (document: number) => [{ document, code: "links_removed" as const, count: 1 }];
+    expect(data(await pdf.append([idle, video])).notices).toEqual(lost(0));
+    expect(data(await pdf.append([video, idle])).notices).toEqual(lost(1));
+  });
+  test("the first and the last page of a file stay its own", async () => {
+    const named = samples["first-and-last-page"]!;
+    const { bytes, notices } = data(await pdf.append([named, samples["bookmarks-with-more"]!, named]));
+    expect(notices).toEqual([]);
+    const { pages, bookmarks } = await readPdfjs(bytes);
+    expect(pages.map((page) => page.annotations.map(({ target }) => target))).toEqual([
+      [1, 2, undefined],
+      [],
+      [],
+      [],
+      [5, 6, undefined],
+      [],
+    ]);
+    expect(bookmarks).toEqual(["0 one of more -> 4", "0 two of more -> 3"]);
+  });
+  test("each notice comes once for a file", async () => {
+    const listed = layerPages("listed", (groups) => `/OCProperties << /OCGs [null ${groups.join(" ")} null] /D << /OFF [] >> >>`);
+    const { notices } = data(await pdf.append([listed, samples["layers-hidden-by-their-use"]!]));
+    expect(notices).toEqual([...removed(0, "OCProperties.OCGs"), ...removed(1, "OCProperties.OCGs.Usage")]);
+  });
+  test("the bookmarks of all files are one chain", async () => {
+    const list = ["a", "b", "c"].map((title) => small(title, { outlines: "" }));
+    const { at, get } = await open(data(await pdf.append(list)).bytes);
+    const found = (from: string, to: string) => {
+      const titles: string[] = [];
+      for (let item = at("Outlines", from); item instanceof PDFDict; item = get(item.get(name(to))))
+        titles.push((item.lookup(name("Title")) as PDFString).decodeText());
+      return titles;
+    };
+    const titles = ["a", "b", "c"].flatMap((title) => [`one of ${title}`, `two of ${title}`]);
+    expect(found("First", "Next")).toEqual(titles);
+    expect(found("Last", "Prev")).toEqual(titles.toReversed());
+  });
 });
 
 describe("limits, errors and cancelling", () => {

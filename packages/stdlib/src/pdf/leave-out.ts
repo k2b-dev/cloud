@@ -106,9 +106,10 @@ export class LeaveOut {
     // An article goes over many pages, and its parts lead from one to the next.
     return dict !== undefined && (this.grammar.roles.has(dict, "thread", "bead") || isTag(this.source, this.grammar.roles, dict));
   }
-  lostVideo(title: string): boolean {
+  /** Undefined when the file has no video with this title. */
+  lostVideo(title: string): boolean | undefined {
     const videos = this.found.videos.get(title);
     if (videos) this.source.spend(videos.length);
-    return videos?.every((video) => this.isGone(video)) === true;
+    return videos?.every((video) => this.isGone(video));
   }
 }

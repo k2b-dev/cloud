@@ -260,9 +260,11 @@ Some links depend on the document around them:
 
 - A link that led nowhere in its own file, such as one to an unknown name, is removed with `links_removed`. In the
   result it could lead to a page of another file.
-- An action of a later file that resets, sends or fills a form, or that names a field by a text, is removed with
-  `links_removed`. It would now act on the form of the first file.
-- Links to the next, the last or another page by its position in the document, and scripts, work on the whole result.
+- An action of a later file that resets, sends or fills a form, or that names a field or a video by a text, is removed with
+  `links_removed`. It could now act on the first file.
+- A link to the first or the last page (`FirstPage`, `LastPage`) leads to that page of its own file. A link to the next or the
+  previous page goes on into the file beside it.
+- Scripts work on the whole result. A page number in them counts from the first page of the result.
 
 Viewers hide layers only if a document has both a list of layers and a view. If one file has them and another one does
 not, the result needs them for all. A few files without them name a group of layers that shows something only while a layer is off.

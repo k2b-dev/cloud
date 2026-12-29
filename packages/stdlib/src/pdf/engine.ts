@@ -25,7 +25,7 @@ import { altered, Copier } from "./copy";
 import { addedEntries, decisionOf, ENTRIES, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES } from "./entries";
 import { type Files, findFiles, streamsOf } from "./files";
 import { checkForms } from "./forms";
-import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
+import { checkFrame, frameOf, hasOnlyShownFiles, REBUILT } from "./frame";
 import { allRoles } from "./grammar";
 import { type Built, Join, type Joining } from "./join";
 import { LeaveOut } from "./leave-out";
@@ -251,7 +251,11 @@ export const append = async (files: readonly Uint8Array[], limits: Limits): Prom
     const pace = new Pace(limits.signal);
     if (large >= 0) checkSize(files[large]!, limits);
     const notices: PdfAppendNotice[] = [];
-    const join = new Join((document, entry) => notices.push({ document, code: "document_entry_removed", entry }));
+    const named = new Set<string>();
+    const isNew = (document: number, entry: string) => named.size < named.add(`${document} ${entry}`).size;
+    const join = new Join((document, entry) => {
+      if (isNew(document, entry)) notices.push({ document, code: "document_entry_removed", entry });
+    });
     const first = new Map<string, string | undefined>();
     const read: { version: Source["version"]; packed: boolean; id: ReturnType<typeof firstId> }[] = [];
     let [hasTags, hasForm, hasFields] = [false, false, false];
@@ -274,7 +278,8 @@ export const append = async (files: readonly Uint8Array[], limits: Limits): Prom
           : refused("FORM_NOT_FIRST", "Only the first file can have form fields.", at);
       const form = source.part("AcroForm") !== undefined;
       if (at === 0) [hasForm, hasFields] = [form, fields.length > 0];
-      const { objects, parts, fileKeys } = { objects: join.out.largestObjectNumber, parts: join.parts, fileKeys: join.fileKeys };
+      const { parts, fileKeys } = join;
+      const objects = join.out.largestObjectNumber;
       const built = await guarded(() =>
         build(
           opened,
@@ -288,7 +293,7 @@ export const append = async (files: readonly Uint8Array[], limits: Limits): Prom
             first.set(entry, wordsOf(source, value));
       for (const notice of [...built.notices, ...built.leftOut])
         if (notice.code === "document_entry_removed" && notice.entry === "StructTreeRoot") hasTags = true;
-        else notices.push({ document: at, ...notice });
+        else if (notice.code !== "document_entry_removed" || isNew(at, notice.entry)) notices.push({ document: at, ...notice });
       if (at > 0 && (hasForm || form) && hasOpenComments(source, pages)) notices.push({ document: at, code: "comment_look_changed" });
       join.add(at, built);
       read.push({ version: source.version, packed: source.packed, id: firstId(source) });
@@ -300,7 +305,7 @@ export const append = async (files: readonly Uint8Array[], limits: Limits): Prom
     const { out, pages, levels } = join;
     return await guarded(async () => {
       const root = join.finish();
-      const dicts = await checkFrame(out, { root, info: out.trailerInfo.Info, pages, levels }, source, pace);
+      const dicts = await checkFrame(out, { root, info: out.trailerInfo.Info, pages, levels, isJoined: true }, source, pace);
       if (!hasOnlyShownFiles(out, dicts)) throw new Refusal("DAMAGED", "The files hide an attached file.");
       if (hasTags) notices.push({ code: "document_entry_removed", entry: "StructTreeRoot" });
       const ids = read.map(({ id }) => String(id ?? "")).join();
@@ -317,7 +322,8 @@ export const append = async (files: readonly Uint8Array[], limits: Limits): Prom
 const wordsOf = (source: Source, value: PDFObject, seen = new Set<PDFObject>()): string | undefined => {
   const found = source.get(value);
   if (found instanceof PDFRawStream) return undefined;
-  if (isText(found)) return `(${source.shown(found)})`;
+  // With its own quotes escaped, a text cannot look like two entries.
+  if (isText(found)) return JSON.stringify(source.shown(found));
   if (!(found instanceof PDFDict || found instanceof PDFArray)) return String(found);
   if (seen.has(found) || seen.size > 1000) return undefined;
   seen.add(found);
@@ -331,13 +337,22 @@ const wordsOf = (source: Source, value: PDFObject, seen = new Set<PDFObject>()):
 };
 /** Nothing is lost with the entry, or another notice says it. */
 const isNoLoss = (source: Source, { document, first }: Joining, entry: string, value: PDFObject): boolean => {
-  const parts = source.entries(source.dict(value));
+  const dict = source.dict(value);
+  const parts = source.entries(dict);
   if (ENTRIES.has(entry) && isHollow(source, value)) return true;
-  if (entry === "MarkInfo")
-    return parts.every(([key, item]) => MARKS.includes(key) && (source.catalog.has(TAGS) || String(source.get(item)) === "false"));
+  if (entry === "MarkInfo") {
+    // The notice about the tags says that they are gone.
+    const covered = source.catalog.has(TAGS) ? ["true", "false"] : ["false"];
+    return dict !== undefined && parts.every(([key, item]) => MARKS.includes(key) && covered.includes(String(source.get(item))));
+  }
   if (document === 0) return false;
-  // The file has no fields, or it would not be here.
-  if (entry === "AcroForm") return parts.every(([key, item]) => FOR_FIELDS.has(source.nameOf(key)) || source.get(item) === undefined);
+  // The file has no fields, or it would not be here. The list of them can still hold something else.
+  if (entry === "AcroForm")
+    return parts.every(([key, item]) => {
+      const found = source.get(item);
+      if (key === name("Fields")) return isHollow(source, item);
+      return found === undefined || (key === name("SigFlags") && found instanceof PDFNumber) || key === name("XFA");
+    });
   if (entry.startsWith("AcroForm.")) return entry !== "AcroForm.XFA";
   return first.get(entry) !== undefined && first.get(entry) === wordsOf(source, value);
 };
@@ -349,8 +364,6 @@ const isHollow = (source: Source, value: PDFObject, seen = new Set<PDFObject>())
   seen.add(found);
   return partsOf(found).every((part) => isHollow(source, part, seen));
 };
-/** Entries of a form that say nothing without a field. */
-const FOR_FIELDS = new Set(["Fields", "SigFlags", "XFA"]);
 
 /** The frame of a file is the same for all its parts. */
 const frames = perSource((_: Source) => new Map<boolean, Copier["frame"]>());
@@ -385,7 +398,10 @@ const build = async (opened: Opened, picks: readonly Pick[], joining?: Joining):
   }
   const moved = joining !== undefined || picks.length !== pages.length || picks.some((pick, position) => pick.index !== position);
   const parts = joining?.parts ?? new Map<string, PDFRef>();
-  /** Where a part of the new frame stands. A reference may ask for it before the part is written. */
+  /**
+   * Where a part of the new frame stands. A reference may ask for it before the part is written. Files that are joined share these
+   * places, and only `Join` writes there.
+   */
   const placeOf = (part: string) => {
     const ref = parts.get(part) ?? out.nextRef();
     parts.set(part, ref);
@@ -427,8 +443,8 @@ const build = async (opened: Opened, picks: readonly Pick[], joining?: Joining):
   const catalog = copier.dictionary(source.catalog, new Set(skipped));
   const set = (key: string, value: PDFObject | undefined) => {
     if (!value || value === PDFNull) return;
-    if (value instanceof PDFDict) out.assign(placeOf(key), value);
-    catalog.set(name(key), value instanceof PDFDict ? placeOf(key) : value);
+    if (value instanceof PDFDict && REBUILT.has(key)) out.assign(placeOf(key), value);
+    catalog.set(name(key), !(value instanceof PDFDict) ? value : REBUILT.has(key) ? placeOf(key) : out.register(value));
   };
   catalog.set(name("Type"), name("Catalog"));
   set("AcroForm", form);

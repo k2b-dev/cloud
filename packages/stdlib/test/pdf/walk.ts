@@ -85,6 +85,53 @@ class File {
   get pages() {
     return this.document.getPages().map((page) => page.node as PDFDict);
   }
+  /** The page that a view leads to, and how it shows it. A number and a name count in this file. */
+  view(value: PDFObject | undefined): { page?: PDFObject; how: string } | undefined {
+    let found = this.get(value);
+    if (isText(found) || found instanceof PDFName) {
+      const { catalog } = this.document;
+      const text = isText(found) ? textOf(found) : keyOf(found);
+      const texts = this.tree(this.at(catalog, "Names", "Dests")).find(([key]) => isText(key) && textOf(key) === text)?.[1];
+      found = this.get(texts ?? this.at(catalog, "Dests", text));
+    }
+    if (found instanceof PDFDict) found = this.at(found, "D");
+    if (!(found instanceof PDFArray)) return undefined;
+    const [first, ...rest] = found.asArray().map((item) => this.get(item));
+    return {
+      page: first instanceof PDFNumber ? this.pages[first.asNumber()] : first,
+      how: rest
+        .slice(0, 5)
+        .map((item) => String(item ?? "null"))
+        .join(" "),
+    };
+  }
+  /** All bookmarks in their order, and what is wrong with the way from one to the next. */
+  bookmarks() {
+    const [found, problems] = [[] as PDFDict[], [] as string[]];
+    const seen = new Set<PDFDict>();
+    const read = (parent: PDFDict | undefined) => {
+      let before: PDFDict | undefined;
+      for (let item = this.dict(parent?.get(name("First"))); item && !seen.has(item); item = this.dict(item.get(name("Next")))) {
+        seen.add(item);
+        found.push(item);
+        if (this.dict(item.get(name("Prev"))) !== before) problems.push("a bookmark names another one in front of it");
+        if (this.dict(item.get(name("Parent"))) !== parent) problems.push("a bookmark names another one above it");
+        read(item);
+        before = item;
+      }
+      if (this.dict(parent?.get(name("Last"))) !== before) problems.push("a list of bookmarks ends too early");
+    };
+    read(this.dict(this.document.catalog.get(name("Outlines"))));
+    return { found, problems };
+  }
+  /** The attached file that a key names. */
+  attached(key: PDFObject | undefined): { key: string; content: string } | undefined {
+    const text = isText(key) ? key.decodeText() : undefined;
+    const files = this.tree(this.at(this.document.catalog, "Names", "EmbeddedFiles"));
+    const spec = files.find(([other]) => isText(other) && other.decodeText() === text)?.[1];
+    const stream = this.at(spec, "EF", "F") ?? this.at(spec, "EF", "UF");
+    return text !== undefined && stream instanceof PDFRawStream ? { key: text, content: hashOf(stream) } : undefined;
+  }
   /** Everything in a list of names or numbers, as pairs. */
   tree(value: PDFObject | undefined, seen = new Set<PDFObject>()): [PDFObject, PDFObject][] {
     const node = this.dict(value);
@@ -549,6 +596,7 @@ class Ownership {
     if (!isLater) add(file.document.context.trailerInfo.Info);
     if (!isLater) add(file.document.context.trailerInfo.ID);
     add(catalog.get(name("PageLabels")));
+    for (const [key, value] of file.dict(catalog.get(name("Outlines")))?.entries() ?? []) if (!BACK.has(keyOf(key))) add(value);
     // Rules with a layer in them stand in the content. The lists name the layers.
     add(catalog.get(name("OCProperties")));
     if (!isLater) add(catalog.get(name("OpenAction")));
@@ -612,17 +660,7 @@ class Ownership {
   }
   /** The page of a view is left out. */
   leadsAway(view: PDFObject | undefined): boolean {
-    const { file } = this;
-    let found = file.get(view);
-    if (isText(found) || found instanceof PDFName) {
-      const { catalog } = file.document;
-      const text = isText(found) ? textOf(found) : keyOf(found);
-      const texts = file.tree(file.at(catalog, "Names", "Dests")).find(([key]) => isText(key) && textOf(key) === text)?.[1];
-      found = file.get(texts ?? file.at(catalog, "Dests", text));
-    }
-    if (found instanceof PDFDict) found = file.get(found.get(name("D")));
-    const first = found instanceof PDFArray ? file.get(found.asArray()[0]) : undefined;
-    const page = first instanceof PDFNumber ? this.pages[first.asNumber()] : first;
+    const page = this.file.view(view)?.page;
     return page !== undefined && this.gone.has(page);
   }
   /** All comments and fields that the action shows or hides are gone. */
@@ -753,29 +791,31 @@ class SideBySide {
     for (const [key, value] of before.entries()) {
       const shown = keyOf(key);
       if (
-        [
-          "Type",
-          "Version",
-          "Pages",
-          "PageLabels",
-          "Outlines",
-          "Dests",
-          "Names",
-          "OpenAction",
-          "AcroForm",
-          "StructTreeRoot",
-          "OCProperties",
-        ].includes(shown)
+        ["Type", "Version", "Pages", "PageLabels", "Outlines", "Dests", "Names", "AcroForm", "StructTreeRoot", "OCProperties"].includes(
+          shown,
+        )
       )
         continue;
       // The result has that of the first file, and one list for the attached files of all.
       if (isJoined && (shown === "AF" || (this.from.document! > 0 && this.notices.names([shown])))) continue;
       if (isJoined && this.saysNothing(value)) continue;
+      if (shown === "OpenAction" && this.from.file.get(value) instanceof PDFArray) {
+        if (after.has(key)) this.leads(value, after.get(key), ["Catalog", shown]);
+        else if (!this.isTold(["Catalog", shown], value)) this.say(["Catalog", shown], "is gone without a notice");
+        continue;
+      }
       // The same text can be written in two ways.
       const [text, other] = [this.from.file.get(value), this.result.get(after.get(key))];
       if (isJoined && isText(text) && isText(other) && text.decodeText() === other.decodeText()) continue;
       this.entry(before, shown, value, after.get(key), ["Catalog"]);
     }
+    const start = name("OpenAction");
+    if (!(isJoined && this.from.document! > 0) && !before.has(start) && after.has(start)) this.say(["Catalog", "OpenAction"], "is new");
+    const [own, other] = [this.from.file.dict(before.get(name("Outlines"))), this.result.dict(after.get(name("Outlines")))];
+    // Without bookmarks there is no list of them.
+    for (const [key, value] of own?.has(name("First")) ? own.entries() : [])
+      if (!BACK.has(keyOf(key)) && !this.notices.names(["Outlines", keyOf(key)]))
+        this.entry(own!, keyOf(key), value, other?.get(key), ["Outlines"]);
     const info = this.from.file.document.context.trailerInfo.Info;
     if (info && !(isJoined && this.saysNothing(info)) && !(isJoined && this.from.document! > 0 && this.notices.names(["Trailer.Info"])))
       this.entry(before, "Info", info, this.result.document.context.trailerInfo.Info, ["Trailer"]);
@@ -794,7 +834,60 @@ class SideBySide {
     }
     if (!isJoined) this.layers();
     this.values();
+    for (const check of this.jumps) check();
     if (!this.from.partial) for (const list of ["ParentTree", "IDTree"]) this.tagsBy(list);
+  }
+  /** These wait until it is known what became of each comment. */
+  private readonly jumps: (() => void)[] = [];
+  /** The page of the result is this one of the file. A file can show one page in several places. */
+  private isPage(old: PDFObject | undefined, now: PDFObject | undefined) {
+    const { pages } = this.result;
+    return this.picks.some((index, position) => this.from.pages[index] === old && pages[this.before + position] === now);
+  }
+  /** Both views show the same page in the same way. */
+  private leads(old: PDFObject | undefined, now: PDFObject | undefined, path: readonly string[]) {
+    const [was, is] = [this.from.file.view(old), this.result.view(now)];
+    if (!(was?.page instanceof PDFDict) || !this.from.pages.includes(was.page)) return;
+    if (!this.isPage(was.page, is?.page)) this.say(path, "leads to another page");
+    else if (was.how !== is?.how) this.say(path, `shows ${is?.how} and not ${was.how}`);
+  }
+  /**
+   * What a link, a bookmark or an action leads to. The comparison entry by entry cannot do that, because the result can say it in
+   * another way. True when the action now names a page that it meant by its position.
+   */
+  jump(old: PDFDict, now: PDFDict, path: readonly string[]): boolean {
+    const [before, after] = [this.from.file, this.result];
+    const kind = before.at(old, "S");
+    for (const key of [...(old.has(name("Dest")) ? ["Dest"] : []), ...(kind === name("GoTo") ? ["D"] : [])])
+      if (after.get(now.get(name(key)))) this.leads(old.get(name(key)), now.get(name(key)), [...path, key]);
+    const goal = kind === name("Named") ? before.at(old, "N") : undefined;
+    const at = goal === name("FirstPage") ? 0 : goal === name("LastPage") ? -1 : undefined;
+    if (at !== undefined && this.from.document !== undefined) {
+      if (!this.isPage(this.from.pages.at(at), after.view(now.get(name("D")))?.page)) this.say(path, "leads to another page");
+      return true;
+    }
+    const [target, copy] = [before.at(old, "T"), after.at(now, "T")];
+    if (kind !== name("GoToE") || !(target instanceof PDFDict) || !(copy instanceof PDFDict) || old.has(name("F"))) return false;
+    if (before.at(target, "R") !== name("C")) return false;
+    if (target.has(name("N"))) {
+      const [file, found] = [before.attached(before.at(target, "N")), after.attached(after.at(copy, "N"))];
+      if (file && (found?.content !== file.content || !(found.key === file.key || found.key.startsWith(`${file.key} (`))))
+        this.say(path, "opens another file");
+      return false;
+    }
+    const pageOf = (file: File, value: PDFObject | undefined) =>
+      value instanceof PDFNumber ? file.pages[value.asNumber()] : file.view(value)?.page;
+    const [page, other] = [pageOf(before, before.at(target, "P")), pageOf(after, after.at(copy, "P"))];
+    if (!page) return false;
+    if (!this.isPage(page, other)) this.say(path, "opens a file on another page");
+    const [place, next] = [before.at(target, "A"), after.at(copy, "A")];
+    if (!(place instanceof PDFNumber)) return false;
+    const [comment, moved] = [
+      before.dict(before.list(before.at(page, "Annots"))[place.asNumber()]),
+      next instanceof PDFNumber ? after.dict(after.list(after.at(other, "Annots"))[next.asNumber()]) : undefined,
+    ];
+    if (comment && this.seen.get(comment) !== moved) this.say(path, "opens the file of another comment");
+    return false;
   }
   /** What a reader shows for each button of a field, and as its value. The texts can stand in a list beside the buttons. */
   private values() {
@@ -1024,11 +1117,17 @@ class SideBySide {
   private dictionary(old: PDFDict, now: PDFDict, path: readonly string[]) {
     // The texts of a level above can become the field's own. `values` compares them.
     const isShared = (key: string) => key === "Opt" && this.from.buttonsOf(old, true) !== undefined;
+    const isNamed = this.from.file.at(old, "S") === name("Named") && this.result.at(now, "S") === name("GoTo");
+    this.jumps.push(() => {
+      if (!this.jump(old, now, path) && isNamed) this.say(path, "is another action");
+    });
     for (const [key, value] of now.entries())
-      if (!this.from.file.get(old.get(key)) && !NEW.has(keyOf(key)) && !isShared(keyOf(key)) && this.result.get(value))
+      if (isNamed && keyOf(key) === "D") continue;
+      else if (!this.from.file.get(old.get(key)) && !NEW.has(keyOf(key)) && !isShared(keyOf(key)) && this.result.get(value))
         this.say([...path, keyOf(key)], `is new: ${String(value).slice(0, 60)}`);
     for (const [key, value] of old.entries())
-      if (!this.from.unplaced.has(old) || OF_FIELD.has(keyOf(key))) this.entry(old, keyOf(key), value, now.get(key), path);
+      if (!(isNamed && ["S", "N"].includes(keyOf(key))) && (!this.from.unplaced.has(old) || OF_FIELD.has(keyOf(key))))
+        this.entry(old, keyOf(key), value, now.get(key), path);
   }
   private array(old: PDFArray, now: PDFArray, path: readonly string[]) {
     const { file } = this.from;
@@ -1084,6 +1183,58 @@ const wordsForTags = (file: File) => {
     for (const key of TO_TAGS) if (isShown && dict.has(name(key))) found.push(key);
   }
   return found;
+};
+/** Every reference in the result leads to something. */
+const leadsToNothing = (result: File) => {
+  const problems = new Set<string>();
+  const look = (value: PDFObject, from: number, depth = 0) => {
+    if (value instanceof PDFRef && !result.document.context.lookup(value)) problems.add(`object ${from} refers to nothing`);
+    const dict = value instanceof PDFRawStream ? value.dict : value;
+    if (depth < 100)
+      for (const item of dict instanceof PDFDict ? dict.values() : dict instanceof PDFArray ? dict.asArray() : [])
+        look(item, from, depth + 1);
+  };
+  for (const [ref, value] of result.document.context.enumerateIndirectObjects()) look(value, ref.objectNumber);
+  return [...problems].slice(0, 20);
+};
+/** The named places of all files stand in one list. A name that several files have leads into the first of them. */
+const comparePlaces = (files: readonly File[], result: File, notices: readonly PdfAppendNotice[]) => {
+  const problems: string[] = [];
+  type Place = { text: string; page: number; how: string };
+  const read = (file: File, entries: readonly (readonly [PDFObject, PDFObject])[]): Place[] => {
+    const found = new Map<string, Place>();
+    for (const [key, value] of entries) {
+      const text = key instanceof PDFName ? PDFHexString.fromBytes(key.asBytes()).decodeText() : isText(key) ? key.decodeText() : undefined;
+      const view = file.view(value);
+      if (text !== undefined && !found.has(text))
+        found.set(text, { text, page: file.pages.indexOf(view?.page as PDFDict), how: view?.how ?? "" });
+    }
+    return [...found.values()].filter(({ page }) => page >= 0);
+  };
+  const lists = (file: File) => {
+    const { catalog } = file.document;
+    const old = file.dict(catalog.get(name("Dests")))?.entries() ?? [];
+    return [read(file, old), read(file, file.tree(file.at(catalog, "Names", "Dests")))];
+  };
+  const left = lists(result).flat();
+  const first = new Set<string>();
+  let before = 0;
+  for (const [document, file] of files.entries()) {
+    const isTold = notices.some((notice) => notice.document === document && notice.code === "destinations_removed");
+    for (const { text, page, how } of lists(file).flat()) {
+      const isFirst = !first.has(text);
+      first.add(text);
+      const at = left.findIndex(
+        (other) =>
+          other.page === page + before && other.how === how && (isFirst ? other.text === text : other.text.startsWith(`${text} (`)),
+      );
+      if (at >= 0) left.splice(at, 1);
+      else if (!isTold) problems.push(`file ${document + 1}: the place ${text} is gone or leads elsewhere`);
+    }
+    before += file.pages.length;
+  }
+  for (const { text } of left) problems.push(`no file has a place like ${text}`);
+  return problems;
 };
 /** What is left of the tags in a result that must have none. */
 const tracesOfTags = (result: File, notices: readonly PdfAppendNotice[], count = 1, before: readonly File[] = []) => {
@@ -1148,7 +1299,10 @@ export const compareJoined = async (
   const [files, result] = [await Promise.all(before.map((bytes) => File.open(bytes))), await File.open(after)];
   const objectsOf = (file: File) => file.document.context.enumerateIndirectObjects().map(([, value]) => value);
   const [known, allowed, written] = [new Set<string>(), new Set<string>(), tokens(objectsOf(result))];
-  const problems = namesIn(notices);
+  const { found: bookmarks, problems: breaks } = result.bookmarks();
+  const problems = [...namesIn(notices), ...leadsToNothing(result), ...breaks, ...comparePlaces(files, result, notices)];
+  const entries = notices.flatMap((notice) => (notice.code === "document_entry_removed" ? [`${notice.document}: ${notice.entry}`] : []));
+  if (new Set(entries).size < entries.length) problems.push(`a notice comes twice: ${entries}`);
   let position = 0;
   for (const [document, file] of files.entries()) {
     const picks = file.pages.map((_, index) => index);
@@ -1157,14 +1311,32 @@ export const compareJoined = async (
     for (const token of tokens(objectsOf(file))) known.add(token);
     for (const token of flatTokens(everything)) allowed.add(token);
     const told = notices.filter((notice) => notice.document === undefined || notice.document === document);
-    const walk = new SideBySide(own, result, new Notices(told), picks, position);
+    const names = new Notices(told);
+    const walk = new SideBySide(own, result, names, picks, position);
     walk.pages();
     walk.document();
+    for (const item of file.bookmarks().found) {
+      const [title, copy] = [file.at(item, "Title"), bookmarks[0]];
+      if (!copy || String(title) !== String(result.at(copy, "Title"))) {
+        if (!names.has("bookmarks_removed")) problems.push(`file ${document + 1}: the bookmark ${title} is gone`);
+        continue;
+      }
+      bookmarks.shift();
+      const [action, other] = [file.dict(item.get(name("A"))), result.dict(copy.get(name("A")))];
+      walk.jump(item, copy, ["Outlines"]);
+      if (action && other) walk.jump(action, other, ["Outlines", "A"]);
+      else if (action && !names.has("links_removed")) problems.push(`file ${document + 1}: the action of the bookmark ${title} is gone`);
+    }
+    const layers = file.at(file.document.catalog, "OCProperties");
+    const hasGap = file.list(file.at(layers, "OCGs")).some((layer) => !file.dict(layer));
+    if (file.at(layers, "D") && hasGap && !names.names(["OCGs"]))
+      problems.push(`file ${document + 1}: an empty layer is gone without a notice`);
     problems.push(
       ...[...[...own.odd].map((what) => `must be refused: ${what}`), ...walk.problems].map((what) => `file ${document + 1}: ${what}`),
     );
     position += picks.length;
   }
+  if (bookmarks.length > 0) problems.push(`${bookmarks.length} bookmarks are new`);
   if (result.pages.length !== position) problems.push(`${position} pages became ${result.pages.length}`);
   for (const token of written)
     if (known.has(token) && !allowed.has(token)) problems.push(`belongs to nothing of the result: ${token.slice(0, 100)}`);

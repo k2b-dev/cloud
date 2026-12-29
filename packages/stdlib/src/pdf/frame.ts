@@ -11,7 +11,15 @@ import { eachPart, name, type Pace, partsOf, Refusal, type Source, type SourcePa
 const TYPE = name("Type");
 const PAGE = name("Page");
 /** Parts that the result may have as well. */
-const REBUILT = ["Outlines", "Names", "Dests", "PageLabels", "AcroForm", "OCProperties", "StructTreeRoot"] as const;
+export const REBUILT: ReadonlySet<string> = new Set([
+  "Outlines",
+  "Names",
+  "Dests",
+  "PageLabels",
+  "AcroForm",
+  "OCProperties",
+  "StructTreeRoot",
+]);
 /** Lists that the result writes anew. */
 const NAMED = new Set(["Dests", "EmbeddedFiles"].map(name));
 /** The part of the frame, named as in the catalog. `whole` is set for the object that the catalog itself names. */
@@ -93,11 +101,18 @@ export const frameOf = async (
 
 /**
  * Checks the finished result once more: one catalog, only the pages that belong to it, and nothing that no part of the
- * file refers to. Gives all dictionaries that the result has.
+ * file refers to. Gives all dictionaries that the result has. `isJoined`: it was put together from several, so a reference could lead
+ * to something that stayed behind.
  */
 export const checkFrame = async (
   out: PDFContext,
-  { root, info, pages, levels }: { root: PDFRef; info?: PDFObject; pages: readonly PDFRef[]; levels: ReadonlySet<PDFRef> },
+  {
+    root,
+    info,
+    pages,
+    levels,
+    isJoined = false,
+  }: { root: PDFRef; info?: PDFObject; pages: readonly PDFRef[]; levels: ReadonlySet<PDFRef>; isJoined?: boolean },
   source: Source,
   pace: Pace,
 ): Promise<ReadonlySet<PDFDict>> => {
@@ -112,6 +127,7 @@ export const checkFrame = async (
   // A set also visits what is added on the way.
   for (const ref of reached) {
     const value = out.lookup(ref);
+    if (isJoined && !value) throw new Refusal("DAMAGED", "Something in the files got lost.");
     const top = value instanceof PDFRawStream ? value.dict : value;
     eachPart(value, (part) => {
       if (part instanceof PDFRef) {

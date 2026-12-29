@@ -1,4 +1,15 @@
-import { PDFArray, PDFContext, PDFDict, PDFHexString, PDFName, PDFNumber, type PDFObject, PDFRef, type PDFString } from "@cantoo/pdf-lib";
+import {
+  PDFArray,
+  PDFContext,
+  PDFDict,
+  PDFHexString,
+  PDFName,
+  PDFNull,
+  PDFNumber,
+  type PDFObject,
+  PDFRef,
+  type PDFString,
+} from "@cantoo/pdf-lib";
 import { arrayOf, nameTree, Unique } from "./parts";
 import { isText, name, plainName, Refusal, textOf } from "./source";
 
@@ -46,6 +57,11 @@ const ALL_ON = new Set<PDFObject | undefined>([undefined, name("AnyOn"), name("A
 /** Pages or groups of pages below one level. A long list would make readers slow. */
 const GROUP = 50;
 
+/** What the result has from every file, not only from the first one. */
+const TAKEN = new Set(["Type", "Pages", "PageLabels", "Outlines", "Names", "Dests", "AF", "OCProperties"].map(name));
+const TREES = new Set([DESTS, FILES]);
+const CHAIN = new Set(["Type", "First", "Last", "Count"].map(name));
+
 type Place = { key: PDFName | PDFString | PDFHexString; value: PDFObject };
 type Layers = {
   document: number;
@@ -92,7 +108,7 @@ export class Join {
   }
 
   add(document: number, { out, catalog, pages, tree, levels, dicts }: Built) {
-    const frame = new Set(this.parts.values());
+    const shared = new Set(this.parts.values());
     const part = (key: string) => {
       const value = catalog.get(name(key));
       return value instanceof PDFRef ? out.lookup(value) : value;
@@ -100,10 +116,15 @@ export class Join {
     const names = part("Names");
     const [outlines, labels, old, layers] = [part("Outlines"), part("PageLabels"), part("Dests"), part("OCProperties")];
     // What the files share is written at the end.
-    for (const [ref, object] of out.enumerateIndirectObjects()) if (!frame.has(ref)) this.out.assign(ref, object);
+    for (const [ref, object] of out.enumerateIndirectObjects()) if (!shared.has(ref)) this.out.assign(ref, object);
     this.out.largestObjectNumber = out.largestObjectNumber;
 
     if (document === 0) [this.catalog, this.out.trailerInfo.Info] = [catalog, out.trailerInfo.Info];
+    else {
+      this.leave(document, "", catalog, TAKEN);
+      this.leave(document, "Names.", names, TREES);
+    }
+    if (this.outlines.length > 0) this.leave(document, "Outlines.", outlines, CHAIN);
     this.trees.push({ ref: tree, count: pages.length });
     for (const level of levels) this.levels.add(level);
     if (outlines instanceof PDFDict) this.outlines.push(outlines);
@@ -121,6 +142,13 @@ export class Join {
     if (this.dict(associated)) this.associated.push(associated!);
     else for (const file of this.list(associated)) this.associated.push(file);
     this.addLayers(document, layers instanceof PDFDict ? layers : undefined, out, dicts);
+  }
+
+  /** Names each entry of a part that stays behind, because the result has this part from another file. `taken` moves into that one. */
+  private leave(document: number, path: string, part: PDFObject | undefined, taken: ReadonlySet<PDFName>) {
+    if (!(part instanceof PDFDict)) return;
+    for (const [key, value] of part.entries())
+      if (!taken.has(key) && (this.lookup(value) ?? PDFNull) !== PDFNull) this.lost(document, path + plainName(key.asString().slice(1)));
   }
 
   /** The finished document. Gives its catalog. */
@@ -151,6 +179,8 @@ export class Join {
     set("OCProperties", this.writeLayers());
     const root = this.parts.get("Catalog")!;
     out.assign(root, catalog);
+    // A part that has nothing left in any file. Something can still refer to it.
+    for (const ref of this.parts.values()) if (!out.lookup(ref)) out.assign(ref, PDFNull);
     out.trailerInfo.Root = root;
     return root;
   }
@@ -248,6 +278,12 @@ export class Join {
         if (key === name("Intent") ? !isView : first && !isSame)
           this.lost(document, `OCProperties.D.${plainName(key.asString().slice(1))}`);
       }
+      // Only what these entries say about the layers moves into the one view.
+      const [base, own] = [this.lookup(view.get(name("BaseState"))), new Set(layers)];
+      if (base && !STATES.has(base)) this.lost(document, "OCProperties.D.BaseState");
+      for (const key of ["ON", "OFF"])
+        if (this.list(view.get(name(key))).some((item) => this.lookup(item) && !own.has(item)))
+          this.lost(document, `OCProperties.D.${key}`);
       this.layers.push({ document, listed: layers, view, isOdd: false });
       return;
     }
@@ -261,10 +297,11 @@ export class Join {
         )
     )
       this.lost(document, "OCProperties");
-    const used = new Set<PDFObject>();
+    const [used, shared] = [new Set<PDFObject>(), new Set(this.parts.values())];
     let isOdd = false;
     for (const [ref, object] of own.enumerateIndirectObjects())
-      if (object instanceof PDFDict && dicts.has(object) && this.lookup(object.get(TYPE)) === name("OCG")) used.add(ref);
+      if (object instanceof PDFDict && !shared.has(ref) && dicts.has(object) && this.lookup(object.get(TYPE)) === name("OCG"))
+        used.add(ref);
     for (const dict of dicts) {
       if (this.lookup(dict.get(TYPE)) !== name("OCMD")) continue;
       const [group, rule] = [this.lookup(dict.get(OCGS)), this.lookup(dict.get(VE))];
@@ -346,5 +383,7 @@ export class Join {
     return layers;
   }
 }
+/** What a view can say about all layers that it does not name. */
+const STATES = new Set<PDFObject>(["ON", "OFF", "Unchanged"].map(name));
 /** Entries of a view that the result has for the layers of all files. */
 const JOINED = new Set(["ON", "OFF", "BaseState", "Order", "AS", "RBGroups", "Locked"].map(name));

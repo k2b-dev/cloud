@@ -1,4 +1,4 @@
-import type { PDFDict, PDFName, PDFObject } from "@cantoo/pdf-lib";
+import { PDFArray, type PDFDict, PDFName, PDFNumber, type PDFObject } from "@cantoo/pdf-lib";
 import { name, type Pace, perSource, type Source } from "./source";
 
 /**
@@ -163,18 +163,31 @@ const WRITTEN = {
   "Names.Dests": "Kids Names Limits",
   "Names.EmbeddedFiles": "Kids Names Limits",
 };
+/** What such an entry can hold so that nothing is lost with it. The others are read, and end with `DAMAGED` when they do not fit. */
+const FITS: Record<string, (value: PDFObject) => boolean> = {
+  Type: (value) => value instanceof PDFName,
+  Count: (value) => value instanceof PDFNumber,
+  Limits: (value) => value instanceof PDFArray,
+};
 const KNOWN = new Map(Object.entries(WRITTEN).map(([part, keys]) => [part, new Set(keys.split(" "))]));
 /** Entries of the page tree that the result writes itself. */
 export const LEVEL_ENTRIES: ReadonlySet<PDFName> = new Set(WRITTEN.Pages.split(" ").map(name));
 
-/** Notes what is in a part and that this does not know. False when the part was looked at before. */
+/**
+ * Notes what is in a part and that this does not know, and what stands there in the place of something that the result writes anew.
+ * False when the part was looked at before.
+ */
 const looker = (source: Source) => {
   const found = new Set<string>();
   const seen = new Set<PDFDict>();
-  const look = (part: keyof typeof WRITTEN, dict: PDFDict | undefined) => {
+  /** `keeps`: the result takes over what a program added. */
+  const look = (part: keyof typeof WRITTEN, dict: PDFDict | undefined, keeps = false) => {
     if (!dict || seen.has(dict)) return false;
     seen.add(dict);
-    for (const [key] of source.entries(dict)) if (!KNOWN.get(part)!.has(source.nameOf(key))) found.add(`${part}.${source.nameOf(key)}`);
+    for (const [key, value] of source.entries(dict)) {
+      const [entry, item] = [source.nameOf(key), source.get(value)];
+      if (KNOWN.get(part)!.has(entry) ? item && FITS[entry]?.(item) === false : !keeps) found.add(`${part}.${entry}`);
+    }
     return true;
   };
   return { found, look };
@@ -213,7 +226,7 @@ export const addedEntries = async (
   const { found, look } = looker(source);
   look("Trailer", source.trailer);
   const root = source.dict(source.catalog.get(name("Pages")));
-  for (const level of source.levels) if (!top || level !== root) look("Pages", level);
-  if (!bookmarks) look("Outlines", source.dict(source.catalog.get(name("Outlines"))));
+  for (const level of source.levels) look("Pages", level, top && level === root);
+  look("Outlines", source.dict(source.catalog.get(name("Outlines"))), bookmarks);
   return new Set([...found, ...(await addedToLists(source, pace))]);
 };

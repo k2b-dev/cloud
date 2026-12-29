@@ -436,8 +436,9 @@ export class Copier {
     // Two files can have the same name for different places.
     if (page === found.get(0) ? !(named && this.joining) : named && !this.joining) return value;
     const direct = PDFArray.withContext(this.out);
-    // The page, the kind of view and up to four numbers.
-    for (let index = 0; index < Math.min(6, found.size()); index++) direct.push(index === 0 ? page : found.get(index));
+    // The page, the kind of view and up to four numbers. Beside other files, anything else in the list stays as well.
+    const size = this.joining ? found.size() : Math.min(6, found.size());
+    for (let index = 0; index < size; index++) direct.push(index === 0 ? page : found.get(index));
     // Some places stand in a dictionary, which can say more than the view.
     const holder = this.source.dict(value);
     if (!holder) return direct;
@@ -509,8 +510,8 @@ export class Copier {
     if (!(action instanceof PDFDict)) return value;
     const loss = this.loss(action);
     if (loss.kind === "none") {
-      const address = this.wholeAddress(action);
-      if (address) this.replaced.set(action, altered(this.source, action, [[URI, address]]));
+      const own = this.ownWords(action);
+      if (own) this.replaced.set(action, altered(this.source, action, own));
       return value;
     }
     this.lostLinks++;
@@ -526,9 +527,27 @@ export class Copier {
     this.give(link, "action");
     return link;
   }
+  /** What an action says only together with its own file, said so that it is the same beside other files. */
+  private ownWords(action: PDFDict): [PDFName, PDFObject | undefined][] | undefined {
+    if (!this.joining) return undefined;
+    const address = this.wholeAddress(action);
+    if (address) return [[URI, address]];
+    if (this.source.get(action.get(S)) !== name("Named")) return undefined;
+    const goal = this.source.get(action.get(N));
+    const page = goal === name("FirstPage") ? this.all[0] : goal === name("LastPage") ? this.all.at(-1) : undefined;
+    if (!page) return undefined;
+    // Without numbers, viewers keep the zoom.
+    const view = PDFArray.withContext(this.out);
+    for (const item of [page.ref, name("XYZ"), PDFNull, PDFNull, PDFNull]) view.push(item);
+    return [
+      [S, name("GoTo")],
+      [N, undefined],
+      [D, view],
+    ];
+  }
   /** The address of a relative link, whose start stands once in its file. */
   private wholeAddress(action: PDFDict): PDFHexString | undefined {
-    if (!this.joining || this.source.get(action.get(S)) !== URI) return undefined;
+    if (this.source.get(action.get(S)) !== URI) return undefined;
     const start = this.source.text(this.source.dict(this.source.catalog.get(URI))?.get(name("Base")));
     const link = this.source.text(action.get(URI));
     if (start === undefined || link === undefined || WHOLE.test(link)) return undefined;
@@ -583,7 +602,9 @@ export class Copier {
     if (!partial) return () => false;
     // The file has no fields, and its text could now name a field or a video of another file.
     if (this.isLater) return () => true;
-    return kind === name("Movie") ? (text) => partial.lostVideo(text) : (text) => partial.lostField(text);
+    // Another file could have a video with a title that leads nowhere in this one.
+    const isIdle = this.joining !== undefined;
+    return kind === name("Movie") ? (text) => partial.lostVideo(text) ?? isIdle : (text) => partial.lostField(text);
   }
   /**
    * A value of an action without what the result does not have. `isLost` is set when texts in it are names, for example of fields.

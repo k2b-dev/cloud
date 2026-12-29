@@ -28,6 +28,8 @@ export type ReadPdf = {
   pages: ReadPage[];
   /** Attached files of the document as `name: content`. */
   attachments: string[];
+  /** The page that a viewer opens at first, or the kind of the action that it starts. */
+  start?: number | string;
   /** Bookmarks as `depth title -> page`. */
   bookmarks: string[];
   labels: string[] | null;
@@ -90,6 +92,8 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
           )
         : undefined;
     };
+    /** Links that name no page say which one they mean in this file. */
+    const position = (action: unknown) => (action === "FirstPage" ? 1 : action === "LastPage" ? pdf.numPages : undefined);
     const pages: ReadPage[] = [];
     for (let number = 1; number <= pdf.numPages; number++) {
       const page = await pdf.getPage(number);
@@ -108,7 +112,7 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
         drawn: await drawing(page),
         annotations: await Promise.all(
           annotations.map(async (item) => {
-            const place = item.url ?? (item.dest ? await target(item.dest) : undefined);
+            const place = item.url ?? (item.dest ? await target(item.dest) : position(item.action));
             return {
               id: item.id,
               kind: item.subtype,
@@ -128,14 +132,16 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
       attachments.push(`${file.filename}: ${content ? Bun.hash(content).toString(16) : "empty"}`);
     }
     const bookmarks: string[] = [];
-    type Item = { title: string; dest: unknown; url: string | null; items: Item[] };
+    type Item = { title: string; dest: unknown; url: string | null; action?: string; items: Item[] };
     const walk = async (items: Item[], depth: number) => {
       for (const item of items) {
-        bookmarks.push(`${depth} ${item.title} -> ${item.url ?? (await target(item.dest))}`);
+        bookmarks.push(`${depth} ${item.title} -> ${item.url ?? (await target(item.dest)) ?? position(item.action)}`);
         await walk(item.items, depth + 1);
       }
     };
     await walk(((await pdf.getOutline()) ?? []) as Item[], 0);
+    const open = (await pdf.getOpenAction()) as { dest?: unknown; action?: string } | null;
+    const start = open?.dest ? await target(open.dest) : (position(open?.action) ?? open?.action);
     const config = await pdf.getOptionalContentConfig();
     const layers: Record<string, boolean> = {};
     for (const [, group] of config) layers[group.name ?? ""] = group.visible;
@@ -147,7 +153,7 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
       const values = list.filter((item) => item.type).map(({ id, value }) => ({ id, value }));
       if (values.length > 0) fields[name] = values;
     }
-    return { pages, attachments: attachments.sort(), bookmarks, labels: await pdf.getPageLabels(), layers, fields };
+    return { pages, attachments: attachments.sort(), start, bookmarks, labels: await pdf.getPageLabels(), layers, fields };
   } finally {
     await pdf.loadingTask.destroy();
   }

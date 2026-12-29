@@ -213,6 +213,60 @@ export const reviewed = (): Sample[] => [
   { name: "bookmarks-as-a-list", bytes: oddEntry("bookmarks as a list", { catalog: "/Outlines [(first) PAGE]" }) },
 ];
 
+/** Actions that start with the document, as programs write them. Many put them into the catalog itself. */
+export const STARTS: Record<string, string> = {
+  view: "[PAGE /Fit]",
+  number: "[1 /XYZ 0 100 2]",
+  jump: "<< /S /GoTo /D [PAGE /FitH 200] >>",
+  name: "<< /S /GoTo /D (place) >>",
+  script: '<< /S /JavaScript /JS (app.alert\\("start"\\)) >>',
+  print: "<< /S /Named /N /Print >>",
+  "last page": "<< /S /Named /N /LastPage /Next << /S /Named /N /FirstPage >> >>",
+};
+/** Two pages and a bookmark, with these entries in the catalog, the list of bookmarks, and actions of links on the first page. */
+export const small = (
+  title: string,
+  { catalog = "", outlines, actions = [] }: { catalog?: string; outlines?: string; actions?: readonly string[] },
+  options?: RawOptions,
+) => {
+  const draft = new Draft(title);
+  const { pdf } = draft;
+  const link = (action: string, at: number) =>
+    `<< /Type /Annot /Subtype /Link /F 4 /Rect [20 ${at * 20} 60 ${at * 20 + 10}] /A ${action} >>`;
+  draft.page({ annotations: actions.map(link) });
+  const page = `${draft.page()} 0 R`;
+  if (outlines === undefined) return draft.build(catalog.replaceAll("PAGE", page), options);
+  const root = pdf.reserve();
+  const [one, two] = [pdf.reserve(), pdf.reserve()];
+  pdf.set(one, `<< /Title (one of ${title}) /Parent ${root} 0 R /Next ${two} 0 R /A << /S /Named /N /LastPage >> >>`);
+  pdf.set(two, `<< /Title (two of ${title}) /Parent ${root} 0 R /Prev ${one} 0 R /A << /S /Named /N /FirstPage >> >>`);
+  pdf.set(root, `<< /Type /Outlines /First ${one} 0 R /Last ${two} 0 R /Count 2 ${outlines} >>`);
+  return draft.build(`${catalog.replaceAll("PAGE", page)} /Outlines ${root} 0 R`, options);
+};
+/** What a review of `append` found to go without a word, or to mean something else beside another file. */
+export const reviewedJoined = (): Sample[] => {
+  const single = new Draft("one direct file");
+  single.page();
+  const stream = single.pdf.stream("/Type /EmbeddedFile", "the only file");
+  const places = "/Dests << /place [PAGE /Fit] >>";
+  return [
+    ...Object.entries(STARTS).map(([kind, start]) => ({
+      name: `start-${kind.replace(" ", "-")}`,
+      bytes: small(`start with a ${kind}`, { catalog: `/OpenAction ${start} ${places}` }),
+    })),
+    { name: "one-direct-file", bytes: single.build(`/AF << /Type /Filespec /F (a.txt) /EF << /F ${stream} 0 R >> >>`) },
+    { name: "bookmarks-with-more", bytes: small("more", { outlines: "/Example (words beside the bookmarks)" }) },
+    { name: "fields-without-a-field", bytes: small("no field", { catalog: "/AcroForm << /Fields [42] /SigFlags 3 >>" }) },
+    {
+      name: "first-and-last-page",
+      bytes: small("named", {
+        actions: ["<< /S /Named /N /FirstPage >>", "<< /S /Named /N /LastPage >>", "<< /S /Named /N /NextPage >>"],
+      }),
+    },
+    { name: "layers-hidden-by-their-use", bytes: layerPages("use", undefined, { usage: "/Usage << /View << /ViewState /OFF >> >>" }) },
+  ];
+};
+
 /** Every file that only `append` needs. */
 export const joinable = (): Sample[] => [
   { name: "everything", bytes: everything("first file") },
@@ -238,4 +292,5 @@ export const joinable = (): Sample[] => [
   },
   ...comments(),
   ...reviewed(),
+  ...reviewedJoined(),
 ];
