@@ -5,22 +5,23 @@ import { Decoration, type EditorView } from "@codemirror/view";
 import type { MermaidConfig } from "mermaid";
 import { createComponent, createSignal, type Setter } from "solid-js";
 import { render } from "solid-js/web";
+import { type CursorZoneRange, type CursorZoneState, cursorZoneStateField } from "./_lib/cursor-zone-field";
 import {
-  blockWidgetLineNavigationExtension,
-  type CursorZoneState,
-  cursorZoneStateField,
-  placeMarkdownCaret,
-  revealedSelection,
-  selectionIntersectsRange,
-} from "./_lib/cursor-zone-field";
+  caretPlaces,
+  connectDrawnBlock,
+  drawInPlace,
+  drawnFieldKeys,
+  openSourceToggle,
+  showsSource,
+  sourceToggleHtml,
+  sourceZone,
+} from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
 import { HtmlWidget } from "./_lib/html-widget";
 import { closesCodeFence, codeFenceLanguage, type MarkdownCodeFence, openingCodeFence } from "./lib/markdown-fences";
 import { MermaidEditorPreview, type MermaidPreviewState } from "./mermaid-preview";
 import { renderMermaid } from "./mermaid-render";
-import { markdownMessages } from "./messages";
-
-const pageLocale = () => (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
+import { markdownMessages, pageLocale } from "./messages";
 
 const isDarkTheme = () => document.documentElement.classList.contains("dark");
 
@@ -153,29 +154,12 @@ class MermaidWidget extends HtmlWidget {
   /** The frame has a fixed height, so the diagram arrives without moving the text below it. */
   override html() {
     const { t } = markdownMessages.resolve([this.options.locale ?? pageLocale()]);
-    return `<div class="cm-mermaid-widget !m-0" contenteditable="false"><div class="rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] overflow-hidden" style="height: min(30vh, 400px); min-height: 200px"><div class="flex h-full items-center justify-center gap-2 p-4 text-gray-500"><i class="ti ti-loader animate-spin" aria-hidden="true"></i><span class="text-sm">${escapeHtml(t.loadingDiagram)}</span></div></div></div>`;
+    return `<div class="cm-mermaid-widget !m-0" contenteditable="false" role="group" aria-label="${escapeHtml(t.diagram)}">${sourceToggleHtml(t.showSource)}<div class="rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] overflow-hidden" style="height: min(30vh, 400px); min-height: 200px"><div class="flex h-full items-center justify-center gap-2 p-4 text-gray-500"><i class="ti ti-loader animate-spin" aria-hidden="true"></i><span class="text-sm">${escapeHtml(t.loadingDiagram)}</span></div></div></div>`;
   }
 
   protected override connect(container: HTMLElement, view: EditorView) {
-    const edit = () => {
-      view.dispatch({ selection: { anchor: view.posAtDOM(container) }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
-      view.focus();
-    };
-    // At fit a press edits the source, as it always has. Zoomed in, a press
-    // may start a pan, so only a click without dragging edits.
-    const zoomedIn = () => container.querySelector(".k2b-zoom-pan[data-zoomed]") !== null;
-    const onControl = (event: Event) => event.target instanceof Element && event.target.closest("button") !== null;
-    container.onmousedown = (event) => {
-      if (onControl(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!zoomedIn()) edit();
-    };
-    container.onclick = (event) => {
-      if (!onControl(event) && zoomedIn()) edit();
-    };
-
-    const wrapper = container.firstElementChild as HTMLElement;
+    connectDrawnBlock(container, view);
+    const wrapper = container.lastElementChild as HTMLElement;
     wrapper.replaceChildren();
 
     const cached = this.drawings.get(drawingKey(this.code));
@@ -255,8 +239,7 @@ export const mermaidExtension = (options: MermaidOptions): Extension => {
   const decorate = (state: EditorState): CursorZoneState => {
     const decorations: Range<Decoration>[] = [];
     const atomicDecorations: Range<Decoration>[] = [];
-    const ranges: { from: number; to: number }[] = [];
-    const cursor = revealedSelection(state)?.main;
+    const sources: CursorZoneRange[] = [];
     let widgetId = 0;
 
     syntaxTree(state).iterate({
@@ -267,22 +250,17 @@ export const mermaidExtension = (options: MermaidOptions): Extension => {
           const language = codeFenceLanguage(lines[0] ?? "");
 
           if (language === "mermaid") {
-            ranges.push({ from, to });
-            if (selectionIntersectsRange(cursor, from, to)) return false;
+            sources.push({ from, to });
+            if (showsSource(state, sourceZone(state, from, to), "whole")) {
+              const { t } = markdownMessages.resolve([options.locale ?? pageLocale()]);
+              decorations.push(...openSourceToggle(state, from, t.showSource));
+              return false;
+            }
             const code = lines.slice(1, -1).join("\n");
-            const decoration = Decoration.replace({
-              widget: new MermaidWidget(
-                {
-                  code,
-                  id: `${from}-${widgetId++}`,
-                },
-                options,
-                cache,
-              ),
-              block: true,
-            }).range(from, to);
-            decorations.push(decoration);
-            atomicDecorations.push(decoration);
+            const widget = new MermaidWidget({ code, id: `${from}-${widgetId++}` }, options, cache);
+            const { block, edges } = drawInPlace(state, widget, from, to, "whole");
+            decorations.push(block, ...edges);
+            atomicDecorations.push(block);
           }
         }
       },
@@ -291,12 +269,16 @@ export const mermaidExtension = (options: MermaidOptions): Extension => {
     return {
       decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
       atomicDecorations: atomicDecorations.length > 0 ? RangeSet.of(atomicDecorations, true) : Decoration.none,
-      ranges,
-      hasSyntax: ranges.length > 0,
+      ranges: caretPlaces(
+        state,
+        sources.map(({ from, to }) => sourceZone(state, from, to)),
+      ),
+      sources,
+      hasSyntax: sources.length > 0,
     };
   };
 
   const mermaidField = cursorZoneStateField(decorate);
 
-  return [mermaidField, blockWidgetLineNavigationExtension(mermaidField, (value) => value.atomicDecorations)];
+  return [mermaidField, drawnFieldKeys(mermaidField, "whole")];
 };

@@ -3,13 +3,13 @@ import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import { type MarkdownInfoBlockType, NOTICE_CARD_CLASSES, renderMarkdownInfoBlock, scanMarkdownInfoBlock } from "@k2b/ui";
 import {
-  blockWidgetLineNavigationExtension,
   type CursorZoneState,
   cursorZoneStateField,
   placeMarkdownCaret,
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import { connectReferences, drawnReferences, inlinePieces, pieceHtml, type ReferenceUrls } from "./_lib/inline-references";
 import { type LinkDefinitions, linkDefinitions } from "./_lib/link-target";
@@ -215,5 +215,5 @@ export const infoBlocksExtension = (locale: string, decorateBody?: DecorateBody,
     },
   });
 
-  return [stateField, blockWidgetLineNavigationExtension(stateField, (value) => value.atomicDecorations), theme];
+  return [stateField, drawnBlockKeys({ drawn: (state) => state.field(stateField).decorations }), theme];
 };

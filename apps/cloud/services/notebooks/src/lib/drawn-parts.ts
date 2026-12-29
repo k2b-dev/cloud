@@ -55,7 +55,7 @@ const drawing = (): Extension => [
   imageExtension(urls),
   listsExtension({ excludedRanges: notebookExcludedRanges }),
   infoBlocksExtension("en", undefined, urls),
-  dataBlocksExtension(),
+  dataBlocksExtension("en"),
   // A query, contents, chart or map block draws its result in place of its text.
   EditorView.decorations.compute(["doc"], (state) =>
     Decoration.set(
@@ -64,7 +64,7 @@ const drawing = (): Extension => [
     ),
   ),
   linksExtension(urls),
-  katexExtension(),
+  katexExtension("en"),
 ];
 
 let extensions: Extension | undefined;
