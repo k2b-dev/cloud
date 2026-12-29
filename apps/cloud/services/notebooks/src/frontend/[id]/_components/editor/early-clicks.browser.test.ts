@@ -155,13 +155,13 @@ for (const [where, given, spot, expected, between, states] of FIRST_CLICKS)
     for (const [state, text] of Object.entries(said)) expect(text, state).toBe(expected);
   }, 60_000);
 
-/** What can be pressed in a note without a new place for the letters. */
+/** What can be pressed in a note, and where the letters typed after it go. */
 const LEADS = [
-  ["an entry of the contents", "a[href^='#']"],
-  ["the icon behind a web link", ".cm-link-icon"],
+  ["go to the heading after a press on an entry of the contents", "a[href^='#']", "AAA ", "BBB "],
+  ["go on in the line after a press on the icon behind a web link", ".cm-link-icon", "AAA BBB ", ""],
 ] as const;
-for (const [what, selector] of LEADS)
-  test(`the letters go on in the line after a press on ${what}`, async () => {
+for (const [what, selector, inLine, atHeading] of LEADS)
+  test(`the letters ${what}`, async () => {
     const line = "Siehe [Plan](https://example.test/plan) dazu.";
     const given = note(":::toc\n:::", line, "## Teil");
     const act = async (page: Page) => {
@@ -174,7 +174,8 @@ for (const [what, selector] of LEADS)
       await settle(page);
       await page.keyboard.type("BBB ");
     };
-    const expected = given.replace("der Ware", "der AAA BBB Ware");
+    // The first entry leads to the title.
+    const expected = atHeading + given.replace("der Ware", `der ${inLine}Ware`);
     for (const [state, text] of Object.entries(await inEveryState(given, act, MOMENTS))) expect(text, state).toBe(expected);
   }, 30_000);
 
@@ -892,9 +893,19 @@ test("a press on what stands under the title is no place for letters, and those 
       if (first) await clickBefore(page, "Letzte ", "Zeile");
       await page.keyboard.type(first);
       // settled: the page has settled before the click, and the letters typed since stand only in the hidden field.
-      const box = (await page.locator(part).first().boundingBox())!;
-      // On the button, or in the room beside it.
-      await page.mouse.click(/part|head/.test(part) ? box.x + 20 : box.x + box.width - 4, box.y + box.height / 2);
+      const at = await page.evaluate((part) => {
+        const { left, top, right, bottom, height } = document.querySelector(part)!.getBoundingClientRect();
+        if (/part|head/.test(part)) return { x: left + 20, y: top + height / 2 };
+        // In the room beside the buttons.
+        for (let y = top + 1; y < bottom + 12; y += 2)
+          for (const x of [right - 4, right + 4, left + 2]) {
+            const there = document.elementFromPoint(x, y);
+            if (there?.closest(".nb-head, .nb-title-meta-block") && !there.closest("button")) return { x, y };
+          }
+        return null;
+      }, part);
+      expect(at, part).not.toBeNull();
+      await page.mouse.click(at!.x, at!.y);
       await page.keyboard.type("WEG");
       if (moment === MOMENTS[0]) await takeOver();
       read();

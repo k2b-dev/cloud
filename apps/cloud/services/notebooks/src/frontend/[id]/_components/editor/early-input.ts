@@ -185,9 +185,10 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     field.onkeyup = tell;
     field.onblur = ({ relatedTarget }) => {
       composing = false;
-      // In another window the field still is the page's own active element. The search of the note gives the focus back.
+      // In another window the field still is the page's own active element. The search of the note gives the focus back, and
+      // so does the text, whose press gives the focus to what scrolls it as long as it takes no input.
       const back =
-        document.activeElement === field || (relatedTarget instanceof Element && relatedTarget.closest(".cm-panels, .cm-content"));
+        document.activeElement === field || (relatedTarget instanceof Element && relatedTarget.closest(".cm-panels, .cm-scroller"));
       if (!back) typing.left = true;
       busy();
     };
@@ -284,7 +285,6 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       const { typing } = input;
       const last = typing?.places.at(-1)?.place;
       const there = !!typing && document.activeElement === typing.field;
-      // The page's code asks once more for what was pressed before it came.
       if (there && last && "heading" in last && last.heading === heading) return;
       // A finger's press opens no keyboard, and one that stands stays.
       if (matchMedia("(pointer: coarse)").matches && !there) return;
@@ -518,11 +518,16 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       // Any press into the text ends the old selection. The browser keeps it at some places, such as beside a task.
       if (!event.shiftKey && document.getSelection()?.isCollapsed === false && clickOf(event)) document.getSelection()?.removeAllRanges();
       if (!input.typing || !(target instanceof Element)) return;
+      // What stands under the title belongs to the page, although the editor draws it, and so does the next key.
+      if (target.closest(".nb-head")) {
+        input.typing.left = true;
+        return input.typing.field.blur();
+      }
       if (document.activeElement !== input.typing.field) return;
       // These bring the editor, and the person goes on where they write. Any other press beside the text takes the focus
       // away by itself, as it does from the finished editor.
       if (target.closest(".nb-editor-error, [data-notebook-device-state]")) return event.preventDefault();
-      if (target.closest(".nb-head") || !(rowOf(target) || target.closest(".cm-content"))) return;
+      if (!(rowOf(target) || target.closest(".cm-content"))) return;
       // The new row and the choice of a tag take what is typed next. The table itself would leave the focus where it is.
       if (target.closest(".cm-tag-add, .k2b-ste-table-add button")) return input.typing.field.blur();
       if (!rowOf(target) && target.closest("input[type=checkbox]")) return;
@@ -688,7 +693,7 @@ export const takeHeadPresses = (noteId: () => string, answer: (press: HeadPress)
   const take = () => {
     const mine = input.presses.filter((press) => press.head && press.note === noteId());
     input.presses = input.presses.filter((press) => !mine.includes(press));
-    for (const { head } of mine) answer(head!);
+    for (const { head } of mine) repeatHeading(() => answer(head!));
   };
   // After the component that answers stands, and after the click or the release that a press ends with.
   const soon = () => queueMicrotask(take);
@@ -700,6 +705,18 @@ export const takeHeadPresses = (noteId: () => string, answer: (press: HeadPress)
     window.removeEventListener(EARLY_INPUT, soon);
   };
 };
+
+let repeated = false;
+/**
+ * Goes to a heading that was pressed before. Its place for the letters has waited since the press, and the person may have
+ * gone on to something else by now, which keeps the focus.
+ */
+export const repeatHeading = (act: () => void) => {
+  repeated = true;
+  act();
+  repeated = false;
+};
+export const headingPressedNow = (): boolean => !repeated;
 
 /** Whether the person still wants to go to the heading that they pressed last, or has clicked into the text since. */
 export const earlyHeadingCounts = (noteId: string): boolean => {
@@ -1032,7 +1049,7 @@ export const followEarlyPresses = (options: {
     if (inNote(view)) view.focus();
   };
   /** The person is in no field, panel or dialog beside the text, such as the search of the note. */
-  const inNote = (view: EditorView) => document.activeElement === document.body || view.contentDOM.contains(document.activeElement);
+  const inNote = (view: EditorView) => document.activeElement === document.body || view.scrollDOM.contains(document.activeElement);
   /** Only the click: whatever is open closes when a pointer goes down beside it, and the person pressed this before. */
   const pressOn = (element: HTMLElement) => {
     doing = true;

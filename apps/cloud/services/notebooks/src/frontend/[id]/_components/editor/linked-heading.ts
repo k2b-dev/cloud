@@ -40,9 +40,9 @@ export const createLinkedHeadingJump = (options: {
       .catch(() => null)
       .then((rendered) => {
         const view = options.view();
+        if (current.signal.aborted || !view) return;
         // The person may have clicked or typed since, before the note could be written in.
-        const since = window.notebookEarlyInput?.acts !== acts && !earlyHeadingCounts(options.noteId);
-        if (current.signal.aborted || !view || since) return;
+        if (window.notebookEarlyInput?.acts !== acts && !earlyHeadingCounts(options.noteId)) return;
         request = undefined;
         const line = rendered ? renderedHeadingLine(rendered, id, view.state.doc.toString()) : null;
         const at = line === null ? 0 : view.state.doc.line(line).from;

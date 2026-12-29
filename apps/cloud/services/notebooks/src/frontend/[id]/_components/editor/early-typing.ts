@@ -335,10 +335,14 @@ export const followEarlyTyping = (options: {
     const { state } = view;
     view.dispatch({ effects: state.facet(EditorView.focusChangeEffect).flatMap((effect) => effect(state, false) ?? []) });
   };
-  /** The person is in the text: in the editor itself, or in a cell of a table, which is a field of its own. */
-  const inText = ({ contentDOM }: EditorView) => {
+  /**
+   * The person is in the text: in the editor itself, or in a cell of a table, which is a field of its own. While the editor
+   * takes no input, a press into the text gives the focus to what scrolls it.
+   */
+  const inText = ({ contentDOM, scrollDOM }: EditorView) => {
     const { activeElement } = document;
-    return activeElement === contentDOM || (contentDOM.contains(activeElement) && !!activeElement?.closest(".k2b-ste-cell"));
+    if (activeElement === contentDOM || activeElement === scrollDOM) return true;
+    return contentDOM.contains(activeElement) && !!activeElement?.closest(".k2b-ste-cell");
   };
   const collapse = (view: EditorView) => {
     const { main } = view.state.selection;

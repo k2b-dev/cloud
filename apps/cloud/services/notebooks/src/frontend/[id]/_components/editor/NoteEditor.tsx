@@ -117,7 +117,7 @@ import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOv
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
 import { earlyFocus } from "./early-focus";
-import { earlyChangeWaits, followEarlyPresses, holdEarlyPresses, takeEarlySelection } from "./early-input";
+import { earlyChangeWaits, followEarlyPresses, headingPressedNow, holdEarlyPresses, takeEarlySelection } from "./early-input";
 import { followEarlyTyping } from "./early-typing";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
@@ -1354,7 +1354,7 @@ function EditorInstance(
     view.dispatch({ selection: { anchor: lineFrom }, effects: EditorView.scrollIntoView(lineFrom, { y: "start", yMargin: 20 }) });
     schedulePanelLocations();
     // The caret stands at the heading, so writing goes on there; a finger's press opens no keyboard.
-    if (!window.matchMedia("(pointer: coarse)").matches) earlyTyping?.goesTo(view, lineFrom);
+    if (headingPressedNow() && !window.matchMedia("(pointer: coarse)").matches) earlyTyping?.goesTo(view, lineFrom);
   };
 
   const onScrollToNamedBlock = (event: Event) => {
