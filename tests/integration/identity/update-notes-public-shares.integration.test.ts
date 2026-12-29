@@ -29,11 +29,16 @@ suiteFor(
     const edit = await share("write");
     for (const id of [edit, await share("read"), await share("write", true)])
       await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${book!.id}::uuid, ${id}::uuid)`;
+    // The dialog of a base offers no public share, but its API accepts one.
+    const [base] = await sql<{ id: string }[]>`INSERT INTO grids.bases (name) VALUES ('Stock') RETURNING id`;
+    const manage = await share("admin");
+    await sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${base!.id}::uuid, ${manage}::uuid)`;
     const elsewhere = await share("admin");
 
     const listed = await sql.unsafe<object[]>(query);
     expect(listed.map((row) => ({ ...row }))).toEqual([
       { permission: "write", app: "Contacts", name: "Suppliers", share_id: edit },
+      { permission: "admin", app: "Grids", name: "Stock", share_id: manage },
       { permission: "admin", app: null, name: null, share_id: elsewhere },
     ]);
   });

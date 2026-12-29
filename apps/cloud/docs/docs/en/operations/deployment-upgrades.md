@@ -58,6 +58,7 @@ SELECT share.permission, object.app, object.name, share.id AS share_id
 FROM auth.access share
 LEFT JOIN (
   SELECT 'Contacts' AS app, book.name, link.access_id FROM contacts.book_access link JOIN contacts.books book ON book.id = link.book_id
+  UNION ALL SELECT 'Grids', base.name, link.access_id FROM grids.base_access link JOIN grids.bases base ON base.id = link.base_id
   UNION ALL SELECT 'Notebooks', notebook.name, link.access_id FROM notebooks.notebook_access link JOIN notebooks.notebooks notebook ON notebook.id = link.notebook_id
   UNION ALL SELECT 'Pulse', base.name, link.access_id FROM pulse.base_access link JOIN pulse.bases base ON base.id = link.base_id
   UNION ALL SELECT 'Spaces', space.name, link.access_id FROM spaces.space_access link JOIN spaces.spaces space ON space.id = link.space_id
