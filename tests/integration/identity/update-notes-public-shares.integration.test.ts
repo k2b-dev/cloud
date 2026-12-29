@@ -41,5 +41,18 @@ suiteFor(
       { permission: "admin", app: "Grids", name: "Stock", share_id: manage },
       { permission: "admin", app: null, name: null, share_id: elsewhere },
     ]);
+
+    // An operator removes the line of every application that never ran: each one alone, and all but one.
+    const lines = query.split("\n");
+    const appLines = lines.flatMap((line) => /^ *UNION ALL SELECT '(\w+)'/.exec(line)?.[1] ?? []);
+    expect(appLines).toEqual(["Contacts", "Grids", "Notebooks", "Pulse", "Spaces", "Venue"]);
+    const expected = { [edit]: "Contacts", [manage]: "Grids", [elsewhere]: null };
+    for (const kept of appLines.flatMap((app) => [appLines.filter((other) => other !== app), [app]])) {
+      const shorter = lines.filter((line) => !appLines.some((app) => !kept.includes(app) && line.includes(`SELECT '${app}'`)));
+      const rows = await sql.unsafe<{ share_id: string; app: string | null }[]>(shorter.join("\n"));
+      expect(Object.fromEntries(rows.map((row) => [row.share_id, row.app])), `with ${kept.join(", ")}`).toEqual(
+        Object.fromEntries(Object.entries(expected).map(([id, app]) => [id, app && kept.includes(app) ? app : null])),
+      );
+    }
   });
 });
