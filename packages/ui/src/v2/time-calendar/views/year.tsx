@@ -1,17 +1,20 @@
-import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount } from "solid-js";
+import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { Calendar } from "../calendar";
 import { columnOf, type Day, firstOfMonth, keyOfDay, type Month, monthLength, monthOfDay, startOfWeek, weekdayOf } from "../days";
 import { isStill } from "../glide";
+import { createPlaces } from "../places";
 import { eventTone, type Tone, toneOf, toneStyle } from "../tones";
 import type { ViewEntry, ViewProps } from "../view";
-import { createYearPages, YEAR_PAGES, yearOf } from "../year-pages";
+import { createYearPages, MIDDLE_PAGE, YEAR_PAGES, yearOf } from "../year-pages";
 import { yearSize } from "../year-size";
 import { yearMessages } from "./year-messages";
 
 /** A year that stands in the document, with as many of its months as are drawn. */
 type Year = { readonly year: number; readonly drawn: Accessor<number>; readonly setDrawn: (months: number) => void };
 
-/** The years beside the one in the picture come at rest, this many months a frame. */
+/** At rest so many years on both sides of the picture are drawn as well, the nearest first, so that a second turn finds one. */
+const STOCK = 2;
+/** Their months come a few in each frame. */
 const STOCK_A_FRAME = 3;
 /** Further away than this a year is let go. */
 const KEEP = 3;
@@ -26,25 +29,44 @@ const YearView = (props: ViewProps) => {
     const [drawn, setDrawn] = createSignal(months);
     return { year, drawn, setDrawn };
   };
-  const [years, setYears] = createSignal<readonly Year[]>(calendar.measured() ? [] : [createYear(yearOf(calendar.from()), 12)]);
-  /** The year of the first page; nothing before the pages stand. */
-  const [base, setBase] = createSignal<number>();
+  const firstYears = calendar.measured() ? [] : [createYear(yearOf(calendar.from()), 12)];
+  const places = createPlaces<Year>({
+    class: "k2-tcal-year-place",
+    count: YEAR_PAGES,
+    before: MIDDLE_PAGE,
+    first: firstYears,
+    numberOf: ({ year }) => year,
+    apart: 1,
+    draw: (year) => (
+      <section class="k2-tcal-year-page" data-year={year.year} aria-label={String(year.year)}>
+        {/* All twelve are there from the start: a month that came beside others would have all of them styled again. */}
+        <For each={MONTHS}>
+          {(month) => (
+            <section class="k2-tcal-year-month" data-month={year.year * 12 + month}>
+              <Show when={month < year.drawn()}>
+                <MonthOfYear calendar={calendar} month={year.year * 12 + month} />
+              </Show>
+            </section>
+          )}
+        </For>
+      </section>
+    ),
+  });
   const room = () => calendar.size().height - calendar.size().head;
   const size = createMemo(() => yearSize(calendar.size().width, room(), calendar.phone()));
 
   onMount(() => {
     const standing = new Map<number, Year>();
-    for (const year of years()) standing.set(year.year, year);
-    const places = document.createDocumentFragment();
-    for (let page = 1; page <= YEAR_PAGES; page++) {
-      const place = document.createElement("div");
-      place.style.gridRow = String(page);
-      places.append(place);
-    }
-    scroller.prepend(places);
+    for (const year of firstYears) standing.set(year.year, year);
+
+    places.stand(scroller);
+    // They are few, and the browser snaps to the empty ones as well.
+    places.complete();
 
     let cancelStock = () => {};
-    const show = () => setYears([...standing.values()].sort((a, b) => a.year - b.year));
+    /** The year of the first page. */
+    let base = 0;
+    const show = () => places.lay(base, standing.values());
     /** Draws some more months of a year; false when it has all of them. */
     const stand = (year: number, months: number): boolean => {
       const there = standing.get(year);
@@ -59,7 +81,9 @@ const YearView = (props: ViewProps) => {
     const stock = (from: number, to: number) => {
       cancelStock = calendar.clock.frame(() => {
         if (calendar.isHidden()) return;
-        if (stand(to + 1, STOCK_A_FRAME) || stand(from - 1, STOCK_A_FRAME)) stock(from, to);
+        for (let away = 1; away <= STOCK; away++) {
+          if (stand(to + away, STOCK_A_FRAME) || stand(from - away, STOCK_A_FRAME)) return stock(from, to);
+        }
       });
     };
     const cellOf = (day: Day) => scroller.querySelector<HTMLElement>(`[data-day="${keyOfDay(day)}"]`);
@@ -67,7 +91,10 @@ const YearView = (props: ViewProps) => {
       calendar,
       still: isStill,
       scroller,
-      onBase: setBase,
+      onBase(next) {
+        base = next;
+        show();
+      },
       draw(from, to, resting) {
         cancelStock();
         if (calendar.isHidden()) return;
@@ -152,20 +179,7 @@ const YearView = (props: ViewProps) => {
             : undefined
         }
       >
-        <For each={years()}>
-          {(year) => (
-            <section
-              class="k2-tcal-year-page"
-              data-year={year.year}
-              aria-label={String(year.year)}
-              style={base() === undefined ? undefined : { "grid-row": String(year.year - base()! + 1) }}
-            >
-              <For each={MONTHS.slice(0, year.drawn())}>
-                {(month) => <MonthOfYear calendar={calendar} month={year.year * 12 + month} />}
-              </For>
-            </section>
-          )}
-        </For>
+        {places.first()}
       </div>
     </div>
   );
@@ -210,7 +224,7 @@ const MonthOfYear = (props: { calendar: Calendar; month: Month }) => {
   const today = createMemo(() => inMonth(calendar.today()));
   const name = () => words().month(month);
   return (
-    <section class="k2-tcal-year-month" data-month={month}>
+    <>
       <h3>
         <button
           type="button"
@@ -268,7 +282,7 @@ const MonthOfYear = (props: { calendar: Calendar; month: Month }) => {
           );
         })}
       </div>
-    </section>
+    </>
   );
 };
 

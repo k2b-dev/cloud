@@ -713,7 +713,7 @@
 }
 .k2-ui .k2-tcal-day[data-today] > .k2-tcal-number {
   font-weight: 600;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui .k2-tcal-day[data-today] > .k2-tcal-number::before {
   content: "";
@@ -724,7 +724,7 @@
   width: 22px;
   height: 22px;
   border-radius: 11px;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
   transform: translate(-50%, -50%);
 }
 .k2-ui .k2-tcal-day[data-today][data-first-of-month] > .k2-tcal-number::before {
@@ -1200,7 +1200,7 @@
 }
 .k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number {
   margin-left: 5px;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number::before {
   content: "";
@@ -1211,7 +1211,7 @@
   width: 24px;
   height: 24px;
   border-radius: 12px;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
   transform: translate(-50%, -50%);
 }
 .k2-ui .k2-tcal-whole-days {
@@ -1648,13 +1648,45 @@
   margin-top: 6px;
   border-top: 1px solid var(--k2-line);
 }
-.k2-ui .k2-tcal-chosen > h3 {
+.k2-ui .k2-tcal-chosen-head {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 50px;
+  padding: 10px 16px 6px;
+}
+.k2-ui .k2-tcal-chosen-head > h3 {
   margin: 0;
-  padding: 16px 16px 12px;
   font-size: 15px;
   line-height: 22px;
   font-weight: 600;
+}
+.k2-ui .k2-tcal-chosen-head > button {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px 0 9px;
+  border-radius: 8px;
+  background: var(--k2-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+/* 44 px for a finger */
+.k2-ui .k2-tcal-chosen-head > button::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+/* The page's own floating button gives way to the one in the list. */
+@media (width < 560px) {
+  .k2-ui .k2-ws:has(.k2-tcal-chosen-head > button) > .k2-fab {
+    display: none;
+  }
 }
 .k2-ui .k2-tcal-chosen-list {
   flex: 1;
@@ -1823,8 +1855,11 @@
   grid-column: 1;
   min-height: 0;
 }
-/* A place for every year the browser can snap to. The few that are drawn stand on top of theirs. */
-.k2-ui .k2-tcal-year > :not(.k2-tcal-year-page) {
+/* A place for every year the browser can snap to. The few that are drawn stand alone in theirs. */
+.k2-ui .k2-tcal-year-place {
+  contain: size layout style;
+  display: grid;
+  grid-template: 100% / 100%;
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
@@ -1842,7 +1877,7 @@
   box-sizing: border-box;
   padding: 4px 20px 16px;
 }
-.k2-ui .k2-tcal-year[data-loose] > .k2-tcal-year-page {
+.k2-ui .k2-tcal-year[data-loose] .k2-tcal-year-page {
   row-gap: 22px;
   padding-bottom: 22px;
 }
@@ -1922,14 +1957,14 @@
 }
 .k2-ui .k2-tcal-date[aria-current="date"] {
   font-weight: 600;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui .k2-tcal-date[aria-current="date"]::before {
   border-radius: 50%;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
 }
 .k2-ui .k2-tcal-date[aria-current="date"]::after {
-  background: #fff;
+  background: var(--k2-tcal-today-ink, #fff);
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tcal-date:hover:not([aria-current="date"])::before,
@@ -2097,9 +2132,9 @@
 }
 .k2-ui [data-today] > .k2-tcal-list-date {
   border-radius: 50%;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
   font-size: 17px;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui .k2-tcal-list-day > h3 :is(b, small) {
   display: block;
@@ -2575,4 +2610,19 @@
 }
 .k2-ui .k2-tcal-window[data-kind="new"] > .k2-tcal-window-foot > :first-child:not(:last-child) {
   margin-right: auto;
+}
+
+/* ---- The help with the shortcuts, in a dialog of the page ---- */
+.k2-ui .k2-tcal-keys {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.k2-ui .k2-tcal-keys > div {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  align-items: baseline;
+}
+.k2-ui .k2-tcal-keys dd {
+  margin: 0;
 }
