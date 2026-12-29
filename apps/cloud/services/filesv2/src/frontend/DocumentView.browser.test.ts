@@ -72,6 +72,9 @@ const launch = (path: string): EditorLaunch => {
 };
 /** A storage that does not answer: the document "Gesperrt.odt" cannot be opened. */
 const unreachable = (path: string) => path.endsWith("Gesperrt.odt");
+const exists = (path: string) => items.some((item) => item.path === path);
+/** Why the address of a document is answered without an editor; null when it opens. */
+const refused = (path: string) => (unreachable(path) ? "unavailable" : exists(path) ? null : "not_found");
 
 /** What the server reads for an address, as `page.tsx` does. */
 const snapshot = (url: URL): WorkspaceSnapshot => {
@@ -82,8 +85,8 @@ const snapshot = (url: URL): WorkspaceSnapshot => {
     bases: { items: bases, issues: [], editor: { documentFormat: "odf" } },
     selectedId: base.id,
     directory: editing ? null : listing(url),
-    editor: editing && !unreachable(path) ? launch(path) : null,
-    errorCode: editing && unreachable(path) ? "unavailable" : null,
+    editor: editing && !refused(path) ? launch(path) : null,
+    errorCode: editing ? refused(path) : null,
     now: fixtureNow,
   };
 };
@@ -774,3 +777,248 @@ test("without the Navigation API one press still brings the list", async () => {
     await context.close();
   }
 }, 60_000);
+
+/** The file's name in the tab, and the way up: on a phone Cloud's arrow with the folder's name, else the page's button. */
+const expectNamedWayUp = async (page: Page, name: string, folder: string, phone: boolean) => {
+  await back(page).waitFor();
+  await page.waitForFunction((title) => document.title === title, name);
+  if (!phone) return;
+  const up = page.locator(".layout-header-up");
+  await up.waitFor();
+  expect((await up.textContent())!.trim()).toBe(folder);
+};
+/** The storage's own name, which stands above a file at its top. */
+const STORAGE = "Werkstatt";
+const UNOPENABLE = [
+  { name: "a document that does not exist", folder: folderPath, file: "Fehlt.odt" },
+  { name: "a storage that does not answer", folder: folderPath, file: "Gesperrt.odt" },
+  { name: "a name that needs encoding", folder: folderPath, file: "Angebot & Plan #1 (50 %) ü?.odt" },
+  { name: "a file at the top of a shared storage", folder: "", file: "Fehlt.odt" },
+];
+
+for (const [width, height] of WIDTHS) {
+  const phone = width < 600;
+  describe(`at ${width} px, a document that is not there`, () => {
+    for (const { name, folder, file: fileName } of UNOPENABLE) {
+      for (const way of phone ? ["Cloud's arrow", "the page's button"] : ["the page's button"]) {
+        test(`${name} has its name in the tab, and ${way} leads to its folder, also after a reload`, async () => {
+          const { page, context, errors } = await open(width, height);
+          try {
+            const path = folder ? `${folder}/${fileName}` : fileName;
+            await visit(page, addressOf({ path: folder, file: path, view: "edit" }));
+            await expectNamedWayUp(page, fileName, folder || STORAGE, phone);
+            await page.reload();
+            await mount(page);
+            await expectNamedWayUp(page, fileName, folder || STORAGE, phone);
+            await shoot(page, `missing-${fileName === "Fehlt.odt" ? folder || "top" : fileName.slice(0, 6)}`, width);
+            if (way === "Cloud's arrow") await page.locator(".layout-header-up").click();
+            else await back(page).click();
+            await page.waitForFunction(() => !location.search.includes("view=edit"));
+            const now = new URLSearchParams(search(page));
+            expect([now.get("path") ?? "", now.get("file")]).toEqual([folder, path]);
+            expect(errors.filter((error) => !/40|503/.test(error))).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }, 60_000);
+      }
+    }
+
+    test("a new try that fails again, or finds the sign-in ended, keeps name and way up, and one that works opens", async () => {
+      const { page, context, errors } = await open(width, height);
+      try {
+        await visit(page, documentAddress("Gesperrt.odt"));
+        const retry = page.getByRole("button", { name: "Erneut versuchen" });
+        for (const status of [503, 403, 401]) {
+          await page.route("https://files.test/api/filesv2/bases/*/editor", (route) =>
+            route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ message: `Nein ${status}` }) }),
+          );
+          await retry.click();
+          await settled(page);
+          await retry.waitFor();
+          await expectNamedWayUp(page, "Gesperrt.odt", folderPath, phone);
+          await page.unroute("https://files.test/api/filesv2/bases/*/editor");
+        }
+        await page.route("https://files.test/api/filesv2/bases/*/editor", (route) =>
+          route.fulfill({ contentType: "application/json", body: JSON.stringify(launch(`${folderPath}/Bericht.odt`)) }),
+        );
+        await retry.click();
+        await finishLoading(page);
+        expect(await editorWayBack(page, phone).count()).toBe(1);
+        expect(errors.filter((error) => !/40|503/.test(error))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test("an editor that gives up after a minute keeps name and way up", async () => {
+      const { page, context, errors } = await open(width, height);
+      try {
+        await page.clock.install({ time: fixtureNow });
+        await visit(page, documentAddress("Bericht.odt"));
+        await page.frameLocator(frame).locator("#bar").waitFor();
+        await page.clock.fastForward(61_000);
+        await page.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+        await expectNamedWayUp(page, "Bericht.odt", folderPath, phone);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  });
+}
+
+/** Holds back every editor launch until `resolve()`. */
+const holdEditor = async (page: Page) => {
+  const held = Promise.withResolvers<void>();
+  await page.route("https://files.test/api/filesv2/bases/*/editor", async (route) => {
+    await held.promise;
+    // the page may be gone by now
+    await route.fallback().catch(() => {});
+  });
+  return held;
+};
+const toList = (page: Page, phone: boolean) => (phone ? leaveDetails(page) : Promise.resolve());
+const keptPlace = (page: Page) => page.evaluate(() => (history.state as Record<string, unknown> | null)?.filesv2ListPlace ?? null);
+/** Scrolls the list to another place than before. */
+const scrollOn = async (page: Page, list: List) => {
+  const top = await scroller(page).evaluate((element, from) => {
+    element.scrollTop = from - 300;
+    return element.scrollTop;
+  }, list.top);
+  await settled(page);
+  // a list behind a phone's details would take no place at all
+  expect(await scroller(page).evaluate((element) => element.clientHeight)).toBeGreaterThan(0);
+  expect(Math.abs(top - list.top)).toBeGreaterThan(100);
+  return top;
+};
+const expectPlace = (page: Page, top: number) =>
+  page.waitForFunction((want) => Math.abs((document.querySelector(".filesv2-browser__scroll")?.scrollTop ?? -999) - want) <= 1, top);
+
+/** Every way an opening can end without its document. Each leaves the person on the list. */
+const ENDINGS: { name: string; phoneOnly?: boolean; end: (page: Page, phone: boolean) => Promise<void> }[] = [
+  {
+    name: "an error",
+    end: async (page, phone) => {
+      await openFromList(page, "Gesperrt.odt", phone);
+      await page.getByText("Die Ablage ist nicht erreichbar.").filter({ visible: true }).first().waitFor();
+      await toList(page, phone);
+    },
+  },
+  {
+    name: "Back while it loads",
+    end: async (page, phone) => {
+      const held = await holdEditor(page);
+      await openFromList(page, "Bericht.odt", phone);
+      await page.goBack();
+      held.resolve();
+      // Back leaves Files, and Forward brings the list again
+      await page.waitForURL("https://files.test/elsewhere");
+      await page.goForward();
+      await mount(page);
+      await toList(page, phone && search(page).includes("file="));
+    },
+  },
+  {
+    // only a phone's details offer a second one: the rows of the list are locked while a document loads
+    name: "a second document chosen meanwhile, which fails",
+    phoneOnly: true,
+    end: async (page, phone) => {
+      const held = await holdEditor(page);
+      await openFromList(page, "Bericht.odt", phone);
+      await toList(page, phone);
+      await openFromList(page, "Gesperrt.odt", phone);
+      held.resolve();
+      await page.getByText("Die Ablage ist nicht erreichbar.").filter({ visible: true }).first().waitFor();
+      await toList(page, phone);
+    },
+  },
+  {
+    name: "a reload while it loads",
+    end: async (page, phone) => {
+      const held = await holdEditor(page);
+      await openFromList(page, "Bericht.odt", phone);
+      await page.reload();
+      held.resolve();
+      await mount(page);
+      await toList(page, phone);
+    },
+  },
+];
+
+for (const [width, height] of WIDTHS) {
+  const phone = width < 600;
+  describe(`at ${width} px, the list's place`, () => {
+    for (const ending of ENDINGS.filter((ending) => phone || !ending.phoneOnly)) {
+      test(`after ${ending.name}, the list is left where the person leaves it`, async () => {
+        const { page, context, errors } = await open(width, height);
+        try {
+          await page.goto("https://files.test/elsewhere");
+          await visit(page, addressOf(SORTED));
+          const list = await scrolledList(page, "Gesperrt.odt");
+          await ending.end(page, phone);
+          await row(page, "Gesperrt.odt").waitFor({ state: "attached" });
+          expect(await keptPlace(page)).toBeNull();
+          const top = await scrollOn(page, list);
+          await page.goto("https://files.test/elsewhere");
+          await page.goBack();
+          await mount(page);
+          await toList(page, phone && search(page).includes("file="));
+          await expectPlace(page, top);
+          expect(errors.filter((error) => !/40|503|Load failed|access control/.test(error))).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+    }
+
+    // a phone has to leave the file's details to scroll, which gives the opening up
+    test.skipIf(phone)(
+      "closing returns to where the person scrolled while the document loaded",
+      async () => {
+        const { page, context, errors } = await open(width, height);
+        try {
+          await visit(page, addressOf(SORTED));
+          const list = await scrolledList(page, "Bericht.odt");
+          const held = await holdEditor(page);
+          await openFromList(page, "Bericht.odt", phone);
+          const top = await scrollOn(page, list);
+          held.resolve();
+          await finishLoading(page);
+          await pressWayBack(page, phone);
+          await page.waitForFunction(() => !location.search.includes("view=edit"));
+          await expectPlace(page, top);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      },
+      60_000,
+    );
+
+    test("the way back after a document that fails on reload leaves the list where the person scrolls on", async () => {
+      const { page, context, errors } = await open(width, height);
+      try {
+        const list = await openLoaded(page, "Bericht.odt", phone);
+        await page.reload();
+        const initial = { ...snapshot(new URL(page.url())), editor: null, errorCode: "unavailable" };
+        await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+        await page.waitForFunction(() => typeof window.mountDocumentFiles === "function");
+        await page.evaluate((value) => window.mountDocumentFiles(value), initial);
+        await back(page).click();
+        await page.waitForFunction(() => !location.search.includes("view=edit"));
+        await toList(page, phone);
+        await expectPlace(page, list.top);
+        const top = await scrollOn(page, list);
+        await page.goto("https://files.test/elsewhere");
+        await page.goBack();
+        await mount(page);
+        await toList(page, phone && search(page).includes("file="));
+        await expectPlace(page, top);
+        expect(errors.filter((error) => !/40|503/.test(error))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  });
+}

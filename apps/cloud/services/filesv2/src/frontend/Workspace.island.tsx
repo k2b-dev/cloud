@@ -417,6 +417,8 @@ export default function Workspace(props: {
     replace = false,
     signal?: AbortSignal,
     history?: Pick<EnhancedNavigateOptions, "state" | "scrollSnapshot">,
+    /** Runs on the current entry right before it is left, so not for a target that fails or is given up. */
+    leaving?: () => void,
   ) => {
     if (!signal) workspace.cancelNavigationActions();
     if (leavesWorkspace(new URL(target, window.location.origin).searchParams)) return void swapPage(target, { replace });
@@ -429,6 +431,7 @@ export default function Workspace(props: {
         target,
         () => {
           intent?.finish();
+          leaving?.();
           commitHistory(target, { replace, scroll: "manual", ...history });
         },
         undefined,
@@ -619,13 +622,14 @@ export default function Workspace(props: {
       commitHistory(source, { replace: true, scroll: "manual", viewTransition: false });
     }
     const target = editorUrl(snapshot().directory!.base.id, entry.path);
-    // a hidden list, behind a phone's file details, reads as scrolled to the top: its place is the one it had while shown
-    const shown = scrollSnapshot.regions.find((region) => region.key === listPlace.key);
-    // The list's own entry keeps the place, so it is there after a reload and after Back.
-    const place = shown?.y || listPlace.top;
-    window.history.replaceState({ ...window.history.state, [LIST_PLACE]: place }, "");
-    const opened: Opened = { list: `${list.pathname}${list.search}`, place };
-    void go(target, false, undefined, { state: { [OPENED_HERE]: opened }, scrollSnapshot }).then(() => {
+    const opened: Opened = { list: `${list.pathname}${list.search}`, place: 0 };
+    // The list's own entry keeps the place, so it is there after a reload and after Back. Only a list that is really
+    // left keeps one, and it is the one then: the person may scroll on while the document loads.
+    const keepPlace = () => {
+      opened.place = listPlace.top;
+      window.history.replaceState({ ...window.history.state, [LIST_PLACE]: opened.place }, "");
+    };
+    void go(target, false, undefined, { state: { [OPENED_HERE]: opened }, scrollSnapshot }, keepPlace).then(() => {
       // the list's notice stands behind a phone's file details: the failure has to be seen there too
       const failed = workspace.failure();
       if (failed?.source === target) toast.error(failed.message, { title: b().editorNotOpened });
@@ -702,7 +706,7 @@ export default function Workspace(props: {
     <AppWorkspace mobileSurface="flush" head={false}>
       <FilesPhoneNav {...navigation()} />
       {/* the head held the page's heading */}
-      <Show when={snapshot().editor}>{(launch) => <h1 class="sr-only">{launch().entry.name}</h1>}</Show>
+      <h1 class="sr-only">{snapshot().editor?.entry.name ?? documentPlace().path.split("/").at(-1)}</h1>
       {/* over the document until the folder is there: the way back shows that it works on it */}
       <Show when={leaving()}>
         <div class="absolute inset-0 z-10 flex items-center justify-center bg-[color-mix(in_srgb,var(--k2b-surface)_80%,transparent)]">

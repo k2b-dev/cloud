@@ -14,7 +14,6 @@ declare global {
   }
 }
 window.mountDocumentFiles = (initial) => {
-  installPageSwap();
   // what takes the way up of the phone's bar, as the shell installs it
   installPageTrailRuntime((page) => ({ title: page, description: page }));
   history.replaceState(history.state, "", initial.source);
@@ -41,4 +40,6 @@ window.mountDocumentFiles = (initial) => {
     ),
     main,
   );
+  // Last, as a reloaded page ends up: the swap puts the entry's scroll back once the islands have mounted.
+  installPageSwap();
 };
