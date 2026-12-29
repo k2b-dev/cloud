@@ -30,8 +30,9 @@ const SAVE_ROOM_BYTES = saveMemory(EDITOR_DOCUMENT_LIMIT) + 128 * MiB;
 const saves = transferRoom(SAVE_ROOM_BYTES);
 /**
  * A save waits here for room instead of being refused at once. When a document is closed, the editor tries again half a
- * second after a refusal and gives up for good after five, so only the wait gives the text enough time. The editor itself
- * waits 30 seconds for an answer.
+ * second after a refusal and gives up for good after five, so only the wait gives the text enough time: five tries then
+ * last almost two minutes. The editor itself waits 30 seconds for an answer. The body is not read during the wait, so a
+ * document larger than the buffers on the way stands still in the gateway, which has to leave its client alone meanwhile.
  */
 const SAVE_WAIT_MS = 20_000;
 /** The editor's server is near, so a document that arrives slower than 1 MiB per second does not keep its place. */

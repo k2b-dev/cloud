@@ -123,6 +123,9 @@ capability add up to 64 MiB. The numbers are fixed and have no setting. See
 [Size Files for uploads and office documents](deployment-requirements.md#size-files-for-uploads-and-office-documents)
 for the memory of the container.
 
+When a document is closed while the memory for saves stays full, the editor gives up
+after five tries, which take almost two minutes. The text typed last is then lost.
+
 ### Decide how many versions stay
 
 When somebody replaces the content of a file in the bucket, Files keeps the
