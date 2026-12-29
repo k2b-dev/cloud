@@ -775,6 +775,7 @@ for (const view of [desktop, phone]) {
       await press(at);
       await list.waitFor();
       await page.clock.fastForward(1_000);
+      await back.waitFor();
       const backAt = await centre(back);
       await press(backAt);
       await cancel.waitFor();
