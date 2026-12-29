@@ -1608,23 +1608,27 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test(`[${calendarDaysGroups.repetition}] an entry goes back to its place when someone changed the repetition meanwhile, and one sentence says why`, async () => {
-    const start = at("10-09", "13:30");
-    const series = event("Jour09", "Jour fixe Lager", "10-09", "13:30", "10-09", "14:15", lager, {
-      recurrence: { rrule: "FREQ=WEEKLY;COUNT=5", dtstart: start, exdate: [] },
-      recurringEventId: "JourFx",
-      recurrenceId: start,
-    });
-    const items = () => [...sample().filter((entry) => !["Lunch9", "Tour09"].includes(entry.id)), series];
-    for (const view of [desktop, { ...phone, touch: false }]) {
-      const page = await open(view, { items: items() });
+  for (const view of [desktop, { ...phone, touch: false }])
+    test(`[${calendarDaysGroups.repetition}] at ${view.width} an entry goes back to its place when someone changed the repetition meanwhile, and one sentence says why`, async () => {
+      const start = at("10-09", "13:30");
+      const series = event("Jour09", "Jour fixe Lager", "10-09", "13:30", "10-09", "14:15", lager, {
+        recurrence: { rrule: "FREQ=WEEKLY;COUNT=5", dtstart: start, exdate: [] },
+        recurringEventId: "JourFx",
+        recurrenceId: start,
+      });
+      const items = [...sample().filter((entry) => !["Lunch9", "Tour09"].includes(entry.id)), series];
+      const page = await open(view, { items });
       try {
         writes.splice(0);
         const hour = await hourHeight(page);
         const patches = (id: string) => writes.filter((write) => write.method === "PATCH" && write.path.endsWith(`/${id}`));
         const says = page.locator(".k2-toast", {
-          hasText: "Jemand hat die Wiederholung geändert. Deine Änderung wurde nicht gespeichert.",
+          hasText: "Nicht gespeichert: Jemand hat die Wiederholung geändert.",
         });
+        const dismiss = async () => {
+          await says.getByRole("button").click();
+          await says.waitFor({ state: "detached" });
+        };
         const back = async (selector: string, move: () => Promise<void>) => {
           const before = await box(page, selector);
           await withRefreshedCalendar(page, move);
@@ -1647,18 +1651,18 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         // The sentence is read out, and nothing offers to try the same again.
         await page.waitForFunction(() =>
           [...document.querySelectorAll("[aria-live]")].some((region) =>
-            region.textContent?.includes("Jemand hat die Wiederholung geändert. Deine Änderung wurde nicht gespeichert."),
+            region.textContent?.includes("Nicht gespeichert: Jemand hat die Wiederholung geändert."),
           ),
         );
         expect(await says.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
-        await says.waitFor({ state: "detached" });
+        await dismiss();
 
         // A single event that someone made a series of.
         const call = `${band("Call09")} .k2b-calendar-event`;
         repeatsDifferently.add("/api/spaces/Space1/items/Call09");
         await back(call, () => dragBy(page, call, hour));
         expect(patches("Call09").at(-1)!.body).toMatchObject({ expectedRecurrence: null });
-        await says.waitFor({ state: "detached" });
+        await dismiss();
 
         // The same between moving it and Undo: it is a series by now, which Undo leaves where it is.
         repeatsDifferently.clear();
@@ -1674,8 +1678,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         repeatsDifferently.clear();
         await page.context().close();
       }
-    }
-  }, 90_000);
+    }, 60_000);
 
   test(`[${calendarDaysGroups.undoMore}] Alt+Shift+Down makes the focused entry a slot longer with the same change and Undo`, async () => {
     const page = await open(desktop);

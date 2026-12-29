@@ -5,7 +5,7 @@ section: Work
 order: 131
 description: Create your first board, share work, plan dates, and recover from common Spaces problems.
 tags: [spaces, tasks, calendar, guide]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 
 # Plan work in Spaces

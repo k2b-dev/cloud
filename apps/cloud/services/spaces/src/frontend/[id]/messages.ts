@@ -1223,7 +1223,7 @@ export const spaceMessages = i18n.define({
         }`,
       repetitionChanged: "Jemand hat die Wiederholung geändert.",
       repetitionChangedUnread: "Jemand hat die Wiederholung geändert. Erneut versuchen lädt zuerst die neue.",
-      repetitionChangedNotMoved: "Jemand hat die Wiederholung geändert. Deine Änderung wurde nicht gespeichert.",
+      repetitionChangedNotMoved: "Nicht gespeichert: Jemand hat die Wiederholung geändert.",
       endAfterStart: "Das Ende muss nach dem Anfang liegen",
       validEventUrl: "Gib eine gültige URL für den Termin ein",
       general: "Allgemein",

@@ -5,7 +5,7 @@ section: Work
 order: 132
 description: Schedule tasks with feat/code, use the Spaces CLI and capabilities, and react to resource events.
 tags: [spaces, automation, code, cli, capabilities]
-updated: 2026-12-13
+updated: 2026-12-29
 ---
 
 # Automate Spaces
