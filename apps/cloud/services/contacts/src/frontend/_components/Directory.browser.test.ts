@@ -1883,56 +1883,53 @@ const openHeldReview = async () => {
 };
 
 const moments = ["before the answer", "that the answer overtakes", "in the pause", "after the pause"] as const;
-for (const moment of moments)
-  test(`after a merge the focus stands on the new pair, also with one more press ${moment}`, async () => {
+for (const [moment, second] of moments.flatMap((moment) => [[moment, "Zusammenführen"] as const, [moment, "Beide behalten"] as const]))
+  test(`after a merge the focus stands on the new pair, also with one more press on "${second}" ${moment}`, async () => {
     const { page, errors, reads, merges, review, answerMerges, close } = await openHeldReview();
     try {
       await answerMerges((route) => route.fulfill({ json: malin }));
       const seen: unknown[] = [];
       const expected: unknown[] = [];
-      for (const second of ["Zusammenführen", "Beide behalten"])
-        for (const name of pressNames) {
-          const { dialog, merge, both } = await review(many);
-          const target = second === "Zusammenführen" ? merge : both;
-          await merge.click();
-          await reads.waits();
-          await settled(page);
-          const key = name === "Enter" || name === "Space";
-          const at = await middle(target);
-          if (moment === "in the pause" || moment === "after the pause") {
-            await reads.letGo();
-            await dialog.getByText("2 von 3").waitFor();
-            if (moment === "after the pause") await looked(dialog);
-          }
-          if (key) await target.focus();
-          if (moment === "that the answer overtakes") await reads.letGoAt(key ? "keydown" : "pointerup");
-          await press[name](page, at);
-          if (moment === "before the answer") await reads.letGo();
-          // the only press that is meant for the second pair
-          const decides = moment === "after the pause";
-          if (decides && second === "Zusammenführen") await reads.letGo({ list: many.slice(2) });
-          await dialog.getByText(decides ? "3 von 3" : "2 von 3").waitFor();
-          const soon = await focused(page);
-          await looked(dialog);
-          seen.push({
-            second,
-            name,
-            pair: await dialog.getByText(/\d von 3/).innerText(),
-            merges: merges.count,
-            soon,
-            late: await focused(page),
-          });
-          const pair = keyOf(many[decides ? 2 : 1]!);
-          expected.push({
-            second,
-            name,
-            pair: `Gleicher Name · ${decides ? 3 : 2} von 3`,
-            merges: decides && second === "Zusammenführen" ? 2 : 1,
-            soon: pair,
-            late: pair,
-          });
-          await close(dialog);
+      for (const name of pressNames) {
+        const { dialog, merge, both } = await review(many);
+        const target = second === "Zusammenführen" ? merge : both;
+        await merge.click();
+        await reads.waits();
+        await settled(page);
+        const key = name === "Enter" || name === "Space";
+        const at = await middle(target);
+        if (moment === "in the pause" || moment === "after the pause") {
+          await reads.letGo();
+          await dialog.getByText("2 von 3").waitFor();
+          if (moment === "after the pause") await looked(dialog);
         }
+        if (key) await target.focus();
+        if (moment === "that the answer overtakes") await reads.letGoAt(key ? "keydown" : "pointerup");
+        await press[name](page, at);
+        if (moment === "before the answer") await reads.letGo();
+        // the only press that is meant for the second pair
+        const decides = moment === "after the pause";
+        if (decides && second === "Zusammenführen") await reads.letGo({ list: many.slice(2) });
+        await dialog.getByText(decides ? "3 von 3" : "2 von 3").waitFor();
+        const soon = await focused(page);
+        await looked(dialog);
+        seen.push({
+          name,
+          pair: await dialog.getByText(/\d von 3/).innerText(),
+          merges: merges.count,
+          soon,
+          late: await focused(page),
+        });
+        const pair = keyOf(many[decides ? 2 : 1]!);
+        expected.push({
+          name,
+          pair: `Gleicher Name · ${decides ? 3 : 2} von 3`,
+          merges: decides && second === "Zusammenführen" ? 2 : 1,
+          soon: pair,
+          late: pair,
+        });
+        await close(dialog);
+      }
       expect(seen).toEqual(expected);
       expect(errors).toEqual([]);
     } finally {
