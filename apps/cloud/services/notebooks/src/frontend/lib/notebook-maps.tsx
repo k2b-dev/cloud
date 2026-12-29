@@ -26,6 +26,7 @@ import {
 } from "../../lib/map-blocks";
 import { notebookMapMessages } from "../../lib/map-messages";
 import { openNoteLinkPrompt } from "../[id]/_components/search/openNoteSearchPrompt";
+import { reportUnsent } from "./unsent-words";
 
 type Edit = (document: GeoDocument) => boolean;
 type Props = { document: GeoDocument; state: NotebookMapState; notebookId: string; mode: string; onChange?: Edit };
@@ -83,6 +84,11 @@ export function NotebookMap(props: Props) {
   const [routeEditor, setRouteEditor] = createSignal(false);
   const [calculating, setCalculating] = createSignal(false);
   const [mode, setMode] = createSignal("car");
+  // A place that is being looked for, or a link that is being written, is not in the note yet.
+  reportUnsent(() => {
+    const words = [search(), url(), linkLabel()];
+    return !!draft() || !!words[0]?.trim();
+  });
   const id = createUniqueId();
   const routeOnly = () => !!document().route && !document().pins.length;
   const blocked = () => mapBlocked(state());

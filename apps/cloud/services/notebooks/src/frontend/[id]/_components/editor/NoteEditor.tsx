@@ -11,6 +11,7 @@ import { isolateYjsHistory, remoteCursors } from "@k2b/editor/collab";
 import {
   createNotebookTablePresentation,
   fadeScrollMarginsExtension,
+  keepPlaceFromHere,
   listCommandsExtension,
   notebookSourceFormulasExtension,
   pressMissedEditor,
@@ -29,23 +30,24 @@ import {
 } from "@k2b/ssr/nav";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
-import { prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
+import { announce, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor, tablesIn } from "@k2b/ui/text-editor";
 import { gridLine } from "@k2b/ui/text-editor/model";
-import { type Accessor, createEffect, createMemo, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { apiClient } from "@/api/client";
-import type { NoteAuthors } from "../../../../lib/activity-actions";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import type { NoteLook } from "../../../../lib/note-appearance";
-import { extractHeadingLines, headingAtLine, outlineSections } from "../../../../lib/note-insights";
+import { countWords, extractHeadingLines, hasOwnContents, headingAtLine, outlineSections } from "../../../../lib/note-insights";
 import { deriveNoteTitle } from "../../../../lib/note-title";
+import type { PageTemplateSummary } from "../../../../lib/page-templates";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
 import { notebookTableOptions } from "../../../../lib/table-options";
 import type { Backlink } from "../../../../service/links";
-import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../service/route-state";
+import type { NoteHeadData } from "../../../../service/note-head";
+import type { NoteDetailRelations } from "../../../../service/route-state";
 import { editor } from "../../../lib/editor";
 import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
@@ -63,7 +65,9 @@ import {
   stayOnNotebookPage,
 } from "../../../lib/soft-navigation";
 import { extractTags } from "../../../lib/tag-extract";
+import { holdsUnsent, whileUnsent } from "../../../lib/unsent-words";
 import type { YjsProviderOptions } from "../../../lib/yjs";
+import { readDocumentAhead } from "../../../lib/yjs/document-read";
 import { applyToYText, changesBetween, rebaseOnto } from "../../../lib/yjs/lazy-collab";
 import {
   NotebookAuthorizationError,
@@ -77,7 +81,6 @@ import {
   ACTIVE_HEADING_EVENT,
   type ActiveHeadingEventDetail,
   ATTACHMENTS_UPDATE_EVENT,
-  DETAIL_PANEL_STATE_EVENT,
   EDITOR_ADD_TAG_EVENT,
   EDITOR_COPY_EVENT,
   EDITOR_DOWNLOAD_EVENT,
@@ -99,13 +102,10 @@ import {
   TAGS_UPDATE_EVENT,
   TASKS_UPDATE_EVENT,
   TOC_SCROLL_EVENT,
-  TOC_UPDATE_EVENT,
   TOGGLE_RICH_MODE_EVENT,
 } from "../detail/events";
-import { MarginContents } from "../detail/MarginContents";
 import { extractTaskProgress } from "../detail/tasks";
-import type { extractTocFromMarkdown } from "../detail/toc";
-import { followFullWidth } from "../full-width";
+import { NOTE_HEAD_EVENT, type NoteHeadEventDetail } from "../head/head-events";
 import type { NoteComments } from "../NotePageControls";
 import { writeSettings } from "../settings/NotebookSettingsStore";
 import {
@@ -114,16 +114,18 @@ import {
   NAVIGATION_VISIBILITY_WILL_CHANGE_EVENT,
 } from "../sidebar/navigation-visibility";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { type LastChange, titleMetaHtml } from "../title-meta";
 import { openAttachmentPicker } from "./AttachmentPicker";
 import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
+import { earlyFocus } from "./early-focus";
 import { earlyChangeWaits, followEarlyPresses, holdEarlyPresses, takeEarlySelection } from "./early-input";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
+import { entryPlace, entryVisit, keepEntryPlace, markEntry, openingPlace } from "./entry-position";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
+import { prepareNote, takePicture } from "./next-note";
 import {
   createNoteNavigationCoordinator,
   type HistoryWrite,
@@ -133,14 +135,14 @@ import {
 } from "./note-navigation";
 import { editorText, NOTE_PREVIEW_ID } from "./note-preview";
 import { createNotePrintCopy } from "./note-print-copy";
-import { isBlankNoteText } from "./page-templates";
+import { isBlankNoteText, loadPageTemplates } from "./page-templates";
 import { participantCursors, presenceLocations } from "./presence-locations";
 import {
   drawFirstScreen,
   drawnAt,
+  editorReadingPosition,
   keepReadingPosition,
-  previewReadingPosition,
-  type ReadingPosition,
+  type ReadingPlace,
   scrollToReadingPosition,
 } from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
@@ -153,15 +155,23 @@ import {
   type TableStructureProvider,
   type UnknownTableAction,
 } from "./table-structure";
-import { titleLineExtension } from "./title-line";
+import { showNoteHead, titleLineExtension } from "./title-line";
 
 const TOC_DEBOUNCE_MS = 300;
+/** A heading this close to the top of the page is the one the reader is at, also right after a press on it. */
+const HEADING_REACHED = 60;
 /** Marks the editor's own catch-up with the live document, which is no edit of the person's. */
 const firstEditsSettled = Annotation.define<boolean>();
 /** How long leaving the note waits for the first edits to reach the live note before it asks. */
 const FIRST_EDITS_LEAVE_WAIT_MS = 5_000;
 /** How often a note that is only read tries again to load a newer saved text, waiting 1, 2, then 4 s. */
 const SAVED_TEXT_RETRIES = 3;
+/** After it, a request for the next note counts as failed, and the open note offers to try again. */
+const REQUEST_LIMIT_MS = 30_000;
+/** How long the next note waits for the templates it offers when it is blank. */
+const TEMPLATES_WAIT_MS = 4_000;
+/** So long after the last scroll or change of height the history entry keeps the place; browsers limit how often it may be written. */
+const KEEP_PLACE_MS = 200;
 type LeaveGuard = Pick<ReturnType<typeof createSyncEnded>, "confirmLeave" | "releaseLeave">;
 type EditorInstanceProps = {
   noteId: string;
@@ -175,7 +185,6 @@ type EditorInstanceProps = {
   displayName: string;
   /** The saved Markdown the note opens with; editing text or focusing an editable table cell starts collaboration. */
   initialContent: string | null;
-  initialPanelOpen: boolean;
   initialRichMode: "rich" | "source";
   readOnly?: boolean;
   /** Write access to the note: commenting needs it, also where the editor only shows the text. */
@@ -186,17 +195,14 @@ type EditorInstanceProps = {
   pagePill?: (comments: NoteComments) => JSX.Element;
   /** The note's symbol and cover above its title (look/NoteLook.tsx); the workspace draws it, as it draws the preview's. */
   lookHead?: () => JSX.Element;
-  /** Who changed the note last and when: the quiet line under its title (title-meta.ts). */
-  lastChange?: LastChange | null;
-  /** The same for a note while it is open, once the details know it: it follows each save (detail/NoteDetails.tsx). */
-  liveChange?: (noteId: string) => LastChange | undefined;
-  /** The server's time and the reader's time zone for that line, as in the preview. */
-  now?: string;
-  timeZone?: string;
+  /** What stands under the title of that note (`noteHeadHtml`), as the workspace knows it now; none for another note. */
+  noteHead?: (noteId: string) => string | null;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
   /** What the page drew the note's first view from (`early-view.ts`): the editor starts with the same. */
   early?: EarlyBlocks | null;
+  /** The templates a blank note offers, where they came with it. */
+  templates?: PageTemplateSummary[] | null;
 };
 
 /** The drawings of a note's blocks and the sizes of its images, as far as its first view shows them. */
@@ -215,8 +221,6 @@ const CURSOR_IDLE_TIMEOUT_MS = 8_000;
 const liveDictationSource = createLiveDictationSource({ app: "notebooks" });
 
 type SoftNavigatedDetail = {
-  initialActivity?: NoteActivitySnapshot | null;
-  noteAuthors: NoteAuthors;
   noteId: string;
   noteTitle: string;
   contentMd: string | null;
@@ -225,13 +229,14 @@ type SoftNavigatedDetail = {
   lockedAt: string | null;
   historyIncomplete: boolean;
   isLocked: boolean;
-  tocItems: ReturnType<typeof extractTocFromMarkdown>;
   taskProgress: ReturnType<typeof extractTaskProgress>;
   attachments: Attachment[];
   backlinks: Backlink[];
   backlinksTotal: number;
   relations: NoteDetailRelations;
   namedBlocks: ReturnType<typeof extractNamedBlockSummaries>;
+  /** What stands under the title and in its panel. */
+  head: NoteHeadData;
   /** The note's symbol and cover. */
   look?: NoteLook;
 };
@@ -242,6 +247,9 @@ type LoadedNote = {
   props: EditorInstanceProps;
   eventDetail: SoftNavigatedDetail;
 };
+
+/** `place`: where the person reads, or null while nobody has scrolled. `show` goes to a place of the open note. */
+type OpenEditor = { place: () => ReadingPlace | null; show: (place: ReadingPlace) => void };
 
 export type NoteEditorProps = EditorInstanceProps & {
   initialHref: string;
@@ -255,10 +263,13 @@ export default function NoteEditor(props: NoteEditorProps) {
   const [current, setCurrent] = createSignal<EditorInstanceProps>(initialEditorProps);
   // Read before anything mounts: the first editor opens where the reader scrolled the server preview.
   const preview = document.getElementById(NOTE_PREVIEW_ID);
-  let previewPosition = preview ? previewReadingPosition(preview) : null;
+  let openedAt = openingPlace(preview, initialEditorProps.noteId);
+  let previewFocus: ReturnType<typeof earlyFocus> | null = earlyFocus(preview);
   const [routeSource, setRouteSource] = createSignal(initialHref);
   const [failedSource, setFailedSource] = createSignal<string | null>(null);
-  const initialHeading = headingFromHash(window.location.hash);
+  const initialHeading = openedAt ? null : headingFromHash(window.location.hash);
+  /** Where the note that opens next begins: at the place it was read, else at the heading its link names, else at the top. */
+  let arrival: { hash: string; place: ReadingPlace | null } = { hash: "", place: null };
   const [linkedHeading, setLinkedHeading] = createSignal<LinkedHeading | null>(
     initialHeading ? { noteId: initialEditorProps.noteId, id: initialHeading } : null,
   );
@@ -277,33 +288,121 @@ export default function NoteEditor(props: NoteEditorProps) {
     currentHref: () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
     setSource: setRouteSource,
     writeHistory: (href, write) => navigate(href, { replace: write === "replace", scroll: "manual", viewTransition: false }),
-    showHeading: (noteId, id) => setLinkedHeading(id ? { noteId, id } : null),
+    showHeading: (noteId, id) => setLinkedHeading(id && !arrival.place ? { noteId, id } : null),
   });
+  /** Leaving waits for the last words to be stored. */
+  const [storing, setStoring] = createSignal(false);
+
+  let openEditor: OpenEditor | undefined;
+  let placeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The mark of the entry that the open note stands on; null until it has marked it. */
+  let visit: string | null = null;
+  /** Another entry than the open note's. Its address tells nothing: two entries may show the same note. */
+  const onOtherEntry = () => {
+    const other = entryVisit();
+    return other !== null && other !== visit;
+  };
+  /** The current entry shows the open note from now on, and holds its place: null for one that nobody scrolled. */
+  const takeEntry = (place: ReadingPlace | null) => {
+    clearTimeout(placeTimer);
+    visit = markEntry();
+    keepEntryPlace(current().noteId, place);
+  };
+  const placeNow = () => openEditor?.place() ?? null;
+  /** Back and Forward move the history before the note, so its entry may already belong to the next one. */
+  const keepPlace = () => {
+    clearTimeout(placeTimer);
+    if (window.location.href !== shownHref || (visit && onOtherEntry())) return;
+    visit = markEntry();
+    const place = placeNow();
+    if (place) keepEntryPlace(current().noteId, place);
+  };
+  /** Back or Forward led to another entry with the address of the open note. */
+  const showEntry = () => {
+    const { noteId } = current();
+    const place = entryPlace(noteId);
+    const heading = place ? null : headingFromHash(window.location.hash);
+    setLinkedHeading(heading ? { noteId, id: heading } : null);
+    if (!heading) openEditor?.show(place ?? "top");
+    takeEntry(place);
+  };
+  /** An entry that Back or Forward arrived on goes to the open note, which stays. */
+  const keepOnEntry = () => {
+    navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
+    takeEntry(placeNow());
+  };
+  /** The history entry of the open note keeps where the person reads. Returns what to call when they scrolled or the note moved. */
+  const followPlace = (editor: OpenEditor) => {
+    openEditor = editor;
+    onCleanup(() => {
+      clearTimeout(placeTimer);
+      if (openEditor === editor) openEditor = undefined;
+    });
+    return () => {
+      clearTimeout(placeTimer);
+      placeTimer = setTimeout(keepPlace, KEEP_PLACE_MS);
+    };
+  };
 
   // A page swap owns the next URL, even while the last note request is still in flight.
-  onBeforeLeave(() => navigation.cancel());
-  /** The note that failed to load for now. A failed Back or Forward leaves its entry to the open note, so its retry replaces it. */
-  const [retry, setRetry] = createSignal<{ href: string; write: HistoryWrite }>();
+  onBeforeLeave(() => {
+    keepPlace();
+    navigation.cancel();
+  });
+  /**
+   * The note that failed to load for now, and where it was read. A failed Back or Forward leaves its entry to the open
+   * note, so its retry replaces it.
+   */
+  const [retry, setRetry] = createSignal<{ href: string; write: HistoryWrite; place: ReadingPlace | null }>();
   const requestNote = async (href: string, abortSignal: AbortSignal): Promise<LoadedNote> => {
+    const formatted = current().initialRichMode !== "source";
+    const { hash, place } = arrival;
+    // Offline, cut off or too slow: the open note stays and offers to try again.
+    const failedForNow = (error: unknown) => {
+      if (!abortSignal.aborted) setRetry({ href, write: "push", place });
+      throw error;
+    };
     const res = await apiClient[":id"]["route-state"]
       .$get(
         {
           param: { id: props.notebookId },
-          query: { href },
+          query: { href, ...(formatted ? { draw: hash ? "headings" : place && place !== "top" ? "whole" : "top" } : {}) },
         },
-        { init: { signal: abortSignal } },
+        // A request that never ends would leave the press without an answer.
+        { init: { signal: AbortSignal.any([abortSignal, AbortSignal.timeout(REQUEST_LIMIT_MS)]) } },
       )
-      .catch((error: unknown) => {
-        if (!abortSignal.aborted) setRetry({ href, write: "push" });
-        throw error;
-      });
+      .catch(failedForNow);
     if (!res.ok) {
-      if (res.status >= 500 && !abortSignal.aborted) setRetry({ href, write: "push" });
+      if (res.status >= 500 && !abortSignal.aborted) setRetry({ href, write: "push", place });
       throw new Error(`Request failed: ${res.status}`);
     }
-    const payload = await res.json();
+    const payload = await res.json().catch(failedForNow);
     if (payload.kind !== "ok") throw new Error(`Navigation requires document fallback: ${payload.reason}`);
-    const { note, detail, href: canonicalHref } = payload.state;
+    const { note, detail, firstView, href: canonicalHref } = payload.state;
+    const { early, annotations } = firstView;
+    const { userId, canWrite } = current();
+    if (canWrite) readDocumentAhead({ notebookId: props.notebookId, noteId: note.id, userId });
+    const text = editorText(note.contentMd ?? "", false);
+    const heading = headingFromHash(hash);
+    const [templates] = await Promise.all([
+      isBlankNoteText(text)
+        ? loadPageTemplates(props.notebookId, AbortSignal.any([abortSignal, AbortSignal.timeout(TEMPLATES_WAIT_MS)])).catch(() => null)
+        : null,
+      prepareNote(
+        {
+          notebookId: props.notebookId,
+          text,
+          line:
+            (place && place !== "top" ? place.line : null) ??
+            (heading && early?.blocks ? renderedHeadingLine(early.blocks, heading, text) : null) ??
+            1,
+          formatted,
+          look: detail.look,
+        },
+        abortSignal,
+      ),
+    ]);
+    abortSignal.throwIfAborted();
 
     return {
       source: href,
@@ -315,10 +414,9 @@ export default function NoteEditor(props: NoteEditorProps) {
         noteLockedAt: note.lockedAt,
         historyIncomplete: note.historyIncomplete,
         initialContent: note.contentMd,
-        initialAnnotations: null,
-        early: null,
-        lastChange: { by: detail.noteAuthors.lastEditedBy, at: detail.updatedAt },
-        now: new Date().toISOString(),
+        initialAnnotations: annotations && { ...annotations, text: annotations.text ?? note.contentMd ?? "" },
+        early,
+        templates,
       },
       eventDetail: detail,
     };
@@ -350,12 +448,15 @@ export default function NoteEditor(props: NoteEditorProps) {
     load: (href, { abortSignal }) => loadNote(href, abortSignal),
   });
   // Another note loads under the page's own progress line; the open note stays as it is until then.
-  trackNavigation(() => routeState.loading() || routeState.refreshing());
+  trackNavigation(() => routeState.loading() || routeState.refreshing() || storing());
 
   createEffect(() => {
     const loaded = routeState.data();
     if (loaded && routeSource() === loaded.source) {
       const applied = navigation.apply(loaded.source, loaded.href, () => {
+        keepPlace();
+        openedAt = arrival.place;
+        leavePressedLink(loaded.props.noteId);
         setCurrent(loaded.props);
         layout.update({
           breadcrumbs: [
@@ -366,6 +467,8 @@ export default function NoteEditor(props: NoteEditorProps) {
           ],
           title: loaded.props.noteTitle,
         });
+        // The page navigation says the title of a page it opens; this one opens a note without it.
+        announce(loaded.props.noteTitle || t().untitled);
         window.dispatchEvent(new CustomEvent(NOTE_SOFT_NAVIGATED_EVENT, { detail: { ...loaded.eventDetail, href: loaded.href } }));
       });
       if (applied) return;
@@ -388,8 +491,22 @@ export default function NoteEditor(props: NoteEditorProps) {
   const leavesNote = (url: URL) =>
     url.href !== shownHref && !keepsEditor(resolveSameNotebookNoteTarget(url.href, url.href, props.notebookId));
 
-  /** `traversal`: Back or Forward already moved the history, and the page navigation asked before it let them through. */
-  const navigateSoft = async (href: string, write?: HistoryWrite, traversal = false): Promise<SoftNavigationResult> => {
+  /** The open note takes the focus from the link that opened it. On a touch screen that would open the keyboard. */
+  const leavePressedLink = (noteId: string) => {
+    const link = document.activeElement;
+    if (!(link instanceof HTMLAnchorElement) || window.matchMedia("(pointer: coarse)").matches) return;
+    if (resolveSameNotebookNoteTarget(link.href, window.location.href, props.notebookId)?.noteShortId === noteId) link.blur();
+  };
+
+  /**
+   * `traversal`: Back or Forward already moved the history, and the page navigation asked before it let them through.
+   * `place`: where the note was read, for the retry of a Back or Forward that failed.
+   */
+  const navigateSoft = async (
+    href: string,
+    write?: HistoryWrite,
+    { traversal = false, place = null }: { traversal?: boolean; place?: ReadingPlace | null } = {},
+  ): Promise<SoftNavigationResult> => {
     setRetry(undefined);
     const target = resolveSameNotebookNoteTarget(href, window.location.href, props.notebookId);
     const mode = modeOf(target);
@@ -400,18 +517,32 @@ export default function NoteEditor(props: NoteEditorProps) {
       // Read-only opens another note through the shell; the open note stays, so a link to its heading opens in place.
       if (target.noteShortId !== current().noteId || (mode && mode !== "readonly")) return { kind: "fallback" };
     } else if (mode && mode !== "write") return { kind: "fallback" };
-    if (!traversal) stayOnNotebookPage(shownHref);
+    if (!traversal && stayOnNotebookPage(shownHref)) takeEntry(placeNow());
+    const stays = target.noteShortId === current().noteId;
+    if (stays && !traversal) keepPlace();
+    const returnsTo = traversal ? entryPlace(target.noteShortId) : place;
+    arrival = { hash: returnsTo ? "" : target.hash, place: returnsTo };
     if (guard) pendingGuardedNavigations++;
     const result = await navigation.navigate(target, write);
     if (guard) pendingGuardedNavigations--;
     if (result.kind === "fallback" && retry()?.href === target.canonicalHref) {
       guard?.releaseLeave();
-      setRetry({ href: target.canonicalHref + target.hash, write: traversal || write === "replace" ? "replace" : "push" });
-      if (traversal) navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
+      setRetry({
+        href: target.canonicalHref + target.hash,
+        write: traversal || write === "replace" ? "replace" : "push",
+        place: returnsTo,
+      });
+      if (traversal) keepOnEntry();
       return { kind: "superseded" };
     }
-    if (result.kind === "applied") shownHref = new URL(result.href, window.location.href).href;
-    else if (result.kind === "superseded" && pendingGuardedNavigations === 0) guard?.releaseLeave();
+    if (result.kind === "applied") {
+      shownHref = new URL(result.href, window.location.href).href;
+      const heading = headingFromHash(target.hash);
+      if (stays && traversal && (returnsTo || !heading)) openEditor?.show(returnsTo ?? "top");
+      if (window.location.href === shownHref) takeEntry(returnsTo ?? (stays && !heading ? placeNow() : null));
+      // The caller adds the entry in a moment; the note marks it when it first keeps its place.
+      else visit = null;
+    } else if (result.kind === "superseded" && pendingGuardedNavigations === 0) guard?.releaseLeave();
     return result;
   };
 
@@ -420,9 +551,9 @@ export default function NoteEditor(props: NoteEditorProps) {
   const keepEditing = () => {
     if (pendingGuardedNavigations) {
       navigation.cancel();
-      if (window.location.href !== shownHref) navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
+      if (window.location.href !== shownHref) keepOnEntry();
     }
-    stayOnNotebookPage(shownHref, shell);
+    if (stayOnNotebookPage(shownHref, shell)) takeEntry(placeNow());
   };
 
   onMount(() => {
@@ -450,16 +581,17 @@ export default function NoteEditor(props: NoteEditorProps) {
     };
 
     const onPopState = () => {
-      // A Back that lands on the address already shown, such as a closing sheet leaving its history entry, moves
-      // nothing: no heading jump, no reload. A note still loading from an earlier Back is dropped, so the editor stays
-      // with the address.
+      // The open note has this address, so nothing loads, and a note still loading from an earlier Back is dropped. A
+      // closing sheet that leaves its history entry moves nothing; another visit of the note has a place of its own.
       if (window.location.href === shownHref) {
         navigation.cancel();
         // The entry a failed Back or Forward arrived on is left behind: its retry adds one here.
         setRetry((failed) => failed && { ...failed, write: "push" });
+        if (onOtherEntry()) showEntry();
+        else keepPlace();
         return;
       }
-      void navigateSoft(window.location.href, undefined, true).then((result) => {
+      void navigateSoft(window.location.href, undefined, { traversal: true }).then((result) => {
         if (result.kind === "fallback") window.location.reload();
       });
     };
@@ -506,16 +638,21 @@ export default function NoteEditor(props: NoteEditorProps) {
     <div class="relative flex-1 min-w-0 flex flex-col overflow-hidden">
       <Show when={current()} keyed>
         {(note) => {
-          const startPosition = previewPosition;
-          previewPosition = null;
+          const startPosition = openedAt;
+          openedAt = null;
+          const startFocus = previewFocus;
+          previewFocus = null;
           return (
             <EditorInstance
               {...note}
               linkedHeading={linkedHeading}
               startPosition={startPosition}
+              startFocus={startFocus}
               registerLeaveGuard={registerLeaveGuard}
               leavesNote={leavesNote}
               keepEditing={keepEditing}
+              onStoring={setStoring}
+              followPlace={followPlace}
             />
           );
         }}
@@ -528,9 +665,13 @@ export default function NoteEditor(props: NoteEditorProps) {
             action={{
               label: t().retry,
               onClick: () => {
-                const { href, write } = failed();
-                void navigateSoft(href, write).then((result) => {
-                  if (result.kind === "fallback") void swapPage(href, { replace: write === "replace" });
+                const { href, write, place } = failed();
+                void navigateSoft(href, write, { place }).then((result) => {
+                  if (result.kind !== "fallback") return;
+                  if (write === "push") return void swapPage(href);
+                  // As Back does where the editor cannot open the note: the entry keeps its place through the reload.
+                  navigate(href, { replace: true, scroll: "manual", viewTransition: false });
+                  window.location.reload();
                 });
               },
             }}
@@ -546,10 +687,14 @@ export default function NoteEditor(props: NoteEditorProps) {
 function EditorInstance(
   props: EditorInstanceProps & {
     linkedHeading: Accessor<LinkedHeading | null>;
-    startPosition: ReadingPosition | null;
+    startPosition: ReadingPlace | null;
+    /** Gives the focus back that the server preview had. */
+    startFocus: ReturnType<typeof earlyFocus> | null;
     registerLeaveGuard: (guard: LeaveGuard) => () => void;
     leavesNote: (url: URL) => boolean;
     keepEditing: () => void;
+    onStoring: (storing: boolean) => void;
+    followPlace: (editor: OpenEditor) => () => void;
   },
 ) {
   const locale = useLocale();
@@ -587,18 +732,12 @@ function EditorInstance(
   let leaving: Promise<boolean> | undefined;
   /** One wait and one question at a time, whether a note link or the page navigation asks. */
   const confirmLeave = (): Promise<boolean> => {
-    leaving ??= (holdsLeave() || comments.ui.unsavedDraft() ? leaveAfterSent() : syncEnded.confirmLeave()).finally(() => {
+    leaving ??= (holdsLeave() || holdsUnsent() ? leaveAfterSent() : syncEnded.confirmLeave()).finally(() => {
       leaving = undefined;
     });
     return leaving;
   };
   onCleanup(props.registerLeaveGuard({ confirmLeave, releaseLeave: syncEnded.releaseLeave }));
-  // The sync-ended bar replaces the toolbar, so a toolbar mounted again starts from the panel's current state.
-  const [panelOpen, setPanelOpen] = createSignal(props.initialPanelOpen);
-  const onPanelState = (event: Event) => {
-    const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;
-    if (detail && typeof detail === "object" && "isOpen" in detail && typeof detail.isOpen === "boolean") setPanelOpen(detail.isOpen);
-  };
   const tabKeys = createTabKeyPreference(() => !!props.readOnly || !!syncEnded.ended());
 
   // The authorized snapshot initializes Yjs before editing. SSR text is presentation only,
@@ -640,12 +779,6 @@ function EditorInstance(
   };
   let commentsHost: HTMLDivElement | undefined;
   const [commentsExtent, setCommentsExtent] = createSignal(0);
-  // With the detail panel open, comments show as dots beside the lines (the server renders the first state).
-  createEffect(
-    on(panelOpen, (open) => commentsHost?.closest(".notebook-document-surface")?.toggleAttribute("data-detail-open", open), {
-      defer: true,
-    }),
-  );
   /** The visible saved text, then the live collaborative text after replay. */
   const currentText = () => editorView()?.state.doc.toString() ?? baseText;
 
@@ -710,14 +843,17 @@ function EditorInstance(
       }),
     );
   }
-  /** Edits get a moment to arrive; a comment nobody saved yet is asked about, with the edits or alone. */
+  /** Edits get a moment to arrive; words in a field that nobody has sent are asked about, with the edits or alone. */
   const leaveAfterSent = async (): Promise<boolean> => {
-    if (holdsLeave())
+    if (holdsLeave()) {
+      props.onStoring(true);
       await Promise.race([
         new Promise<void>((resolve) => sentWaiters.add(resolve)),
         new Promise((resolve) => setTimeout(resolve, FIRST_EDITS_LEAVE_WAIT_MS)),
       ]);
-    if (!holdsLeave() && !comments.ui.unsavedDraft()) return syncEnded.confirmLeave();
+      props.onStoring(false);
+    }
+    if (!holdsLeave() && !holdsUnsent()) return syncEnded.confirmLeave();
     const text = t();
     return (
       (await prompts.confirm(text.leaveUnsavedConfirm, {
@@ -728,6 +864,8 @@ function EditorInstance(
       })) === true
     );
   };
+  // Words begun in a field while another note loads belong to this note, like an edit.
+  createEffect(on(holdsUnsent, (unsent) => unsent && props.keepEditing(), { defer: true }));
   /** Edits not yet confirmed by the server, including those typed before the live document arrived. */
   const hasUnsentChanges = () =>
     (tabOnly() && !collabActive() && currentText() !== baseText) ||
@@ -832,11 +970,15 @@ function EditorInstance(
     }),
   );
 
+  /** Whether anybody has scrolled this note since it opened, or it opened where they had read it. */
+  let scrolled = !!props.startPosition;
   const linkedHeadingJump = createLinkedHeadingJump({
     noteId: props.noteId,
     linkedHeading: props.linkedHeading,
     view: editorView,
+    drawn: props.early?.blocks,
     loadHeadings: (abortSignal) => loadBlockPreview(props.readOnly ? undefined : currentText(), abortSignal),
+    scrolled: () => scrolled,
     focus: !props.readOnly,
   });
   addExtension(linkedHeadingJump.extension);
@@ -916,16 +1058,16 @@ function EditorInstance(
   });
 
   addExtension(editor.noteScroller);
-  // the title's type and the quiet line under it in the formatted text, as the preview and Book draw them; the line has
-  // one height, so a newer change takes its place without moving the text
-  const titleMeta = createMemo(() =>
-    titleMetaHtml(props.liveChange?.(props.noteId) ?? props.lastChange, {
-      now: props.now ?? new Date().toISOString(),
-      timeZone: props.timeZone ?? "UTC",
-      locale: locale(),
-    }),
-  );
-  addExtension(() => (richMode() ? titleLineExtension(titleMeta()) : []));
+  // What stands under the title, as the preview and Book draw it. A newer one is written into what is drawn.
+  const noteHead = () => props.noteHead?.(props.noteId) ?? null;
+  addExtension(() => titleLineExtension(untrack(noteHead), { rich: richMode() }));
+  createEffect(() => {
+    const head = noteHead();
+    const view = editorView();
+    if (!view) return;
+    // A third heading brings the contents in above the text; the row that is written or read stays (`noteScroller`).
+    showNoteHead(view, head);
+  });
 
   // Markdown shows formula results beside the raw table cells; the formatted grid renders them in the cells.
   addExtension(() => (richMode() ? [] : [lineNumbers(), notebookSourceFormulasExtension({ locale })]));
@@ -941,6 +1083,7 @@ function EditorInstance(
             labels: t(),
             tables: tablePresentation,
             imageSize: (url) => props.early?.imageSizes[url],
+            loadedImage: takePicture,
             previews: blockPreviews.extension,
             settling,
           }),
@@ -1141,9 +1284,9 @@ function EditorInstance(
 
   let disposed = false;
   const [headingLines, setHeadingLines] = createSignal(extractHeadingLines(baseText));
-  const [activeSection, setActiveSection] = createSignal<string | null>(null);
   let panelFrame: number | undefined;
   let lastActiveHeading: string | null | undefined;
+  let askedHeading: string | undefined;
   let presencePending = false;
   let forcePresence = false;
   let lastPresence: string | undefined;
@@ -1152,13 +1295,20 @@ function EditorInstance(
     if (disposed) return;
     const view = editorView();
     if (view && scrollPort) {
-      const height = Math.max(0, scrollPort.getBoundingClientRect().top + 8 - view.documentTop);
+      const height = Math.max(0, scrollPort.getBoundingClientRect().top + HEADING_REACHED - view.documentTop);
       const block = view.lineBlockAtHeight(height);
       const line = view.state.doc.lineAt(block.from).number;
-      const id = headingAtLine(headingLines(), line)?.id ?? null;
+      // The last sections may be too short to reach the top: at the note's end the reader is in the last one, or in the
+      // one asked for while it is in view.
+      const atEnd = scrollPort.scrollTop > 0 && scrollPort.scrollTop + scrollPort.clientHeight >= scrollPort.scrollHeight - 2;
+      const asked = atEnd ? headingLines().find((heading) => heading.id === askedHeading) : undefined;
+      const askedInView =
+        asked !== undefined &&
+        asked.line <= view.state.doc.lines &&
+        view.documentTop + view.lineBlockAt(view.state.doc.line(asked.line).from).top >= scrollPort.getBoundingClientRect().top;
+      const id = (askedInView ? asked : atEnd ? headingLines().at(-1) : headingAtLine(headingLines(), line))?.id ?? null;
       if (id !== lastActiveHeading) {
         lastActiveHeading = id;
-        setActiveSection(id);
         window.dispatchEvent(new CustomEvent<ActiveHeadingEventDetail>(ACTIVE_HEADING_EVENT, { detail: { id } }));
       }
     }
@@ -1215,10 +1365,7 @@ function EditorInstance(
   const pendingFocusFrames = new Set<number>();
   let lastDerivedTitle = props.noteTitle;
 
-  // Both `emitToc` and the task-progress emitter share the same debounced
-  // doc-change trigger, so we walk the markdown once and dispatch both
-  // events in one pass. (TOC + tasks each parse cheaply, but doing it
-  // twice would scan a large note twice per debounce tick.)
+  /** What the line, the contents and the details say about the text; the note is read once for all of them. */
   const emitDerivedDocState = () => {
     const md = currentText();
     setHeadingLines(extractHeadingLines(md));
@@ -1239,7 +1386,16 @@ function EditorInstance(
     }
     // The headings parsed above are the outline too, with each section's tasks and digest for the details; a second parse
     // would double the cost on long notes.
-    window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: outlineSections(md, headingLines()) }));
+    window.dispatchEvent(
+      new CustomEvent<NoteHeadEventDetail>(NOTE_HEAD_EVENT, {
+        detail: {
+          noteId: props.noteId,
+          outline: outlineSections(md, headingLines()),
+          ownContents: hasOwnContents(md),
+          words: countWords(md),
+        },
+      }),
+    );
     window.dispatchEvent(new CustomEvent(TASKS_UPDATE_EVENT, { detail: extractTaskProgress(md) }));
     window.dispatchEvent(new CustomEvent(TAGS_UPDATE_EVENT, { detail: extractTags(md) }));
     window.dispatchEvent(new CustomEvent(ATTACHMENTS_UPDATE_EVENT, { detail: extractAttachmentIds(md) }));
@@ -1319,12 +1475,17 @@ function EditorInstance(
     if (!detail?.id) return;
     const view = editorView();
     if (!view) return;
+    event.preventDefault();
 
     // Against the document as it is now: the cached index may lag an edit by the debounce.
     const target = extractHeadingLines(view.state.doc.toString()).find((heading) => heading.id === detail.id);
     if (!target || target.line > view.state.doc.lines) return;
     const lineFrom = view.state.doc.line(target.line).from;
-    view.dispatch({ selection: { anchor: lineFrom }, scrollIntoView: true });
+    askedHeading = target.id;
+    view.dispatch({ selection: { anchor: lineFrom }, effects: EditorView.scrollIntoView(lineFrom, { y: "start", yMargin: 20 }) });
+    schedulePanelLocations();
+    // The caret stands at the heading, so writing goes on there; a finger's press opens no keyboard.
+    if (!props.readOnly && !window.matchMedia("(pointer: coarse)").matches) view.focus();
   };
 
   const onScrollToNamedBlock = (event: Event) => {
@@ -1390,9 +1551,11 @@ function EditorInstance(
   //      EDITOR_INSERT_ATTACHMENT_EVENT after upload-or-pick.
   //   2. Drag-drop anywhere on the note's workspace area.
   //   3. Paste of clipboard files (e.g. screenshots).
-  const uploadFilesSequentially = async (fileList: File[]) => {
+  const uploadFiles = (fileList: File[]) => {
     const view = editorView();
-    if (!view || !deviceReady() || props.readOnly || syncEnded.ended() || fileList.length === 0) return;
+    if (view && deviceReady() && !props.readOnly && !syncEnded.ended() && fileList.length) void whileUnsent(uploadInOrder(view, fileList));
+  };
+  const uploadInOrder = async (view: EditorView, fileList: File[]) => {
     for (const file of fileList) {
       try {
         // Try to bring oversize images under the limit by scaling
@@ -1436,7 +1599,7 @@ function EditorInstance(
     const fileList = Array.from(event.clipboardData?.files ?? []);
     if (fileList.length === 0) return;
     event.preventDefault();
-    void uploadFilesSequentially(fileList);
+    uploadFiles(fileList);
   };
 
   onMount(() => {
@@ -1450,6 +1613,7 @@ function EditorInstance(
       if (disposed || !view) return;
       if (startPosition && scrollPort) scrollToReadingPosition(view, scrollPort, startPosition);
       else drawFirstScreen(view);
+      props.startFocus?.(view, baseText);
     });
     // What the reader pressed or selected before the note could be written in (early-input.ts).
     const presses = followEarlyPresses({
@@ -1464,7 +1628,13 @@ function EditorInstance(
         return line ? view.state.doc.lineAt(line.from).number : null;
       },
       openComment: comments.open,
-      drawnAt: (view, pos, act) => (scrollPort ? drawnAt(view, scrollPort, pos, act) : act()),
+      drawnAt: (view, pos, act) => {
+        if (!scrollPort) return act();
+        const done = drawnAt(view, scrollPort, pos, act);
+        // The page was at `pos` for a moment: that is not the place to keep.
+        keepPlaceFromHere(view);
+        return done;
+      },
       notDone: (why) => toast(why === "changed" ? t().pressAgain : t().pressAgainLate, { title: t().pressAgainTitle }),
     });
     earlyPresses = presses;
@@ -1509,6 +1679,33 @@ function EditorInstance(
     emitDerivedDocState();
     schedulePanelLocations();
     scrollPort?.addEventListener("scroll", schedulePanelLocations, { passive: true });
+    const placeMoved = props.followPlace({
+      place: () => {
+        const view = editorView();
+        const place = view && scrollPort ? editorReadingPosition(view, scrollPort) : null;
+        return place === "top" && !scrolled ? null : place;
+      },
+      show: (place) => {
+        const view = editorView();
+        if (view && scrollPort) scrollToReadingPosition(view, scrollPort, place);
+      },
+    });
+    scrollPort?.addEventListener(
+      "scroll",
+      () => {
+        scrolled = true;
+        placeMoved();
+      },
+      { passive: true },
+    );
+    // Rows above the place may also grow without a scroll, for example with a font that comes late.
+    createEffect(() => {
+      const view = editorView();
+      if (!view) return;
+      const grown = new ResizeObserver(placeMoved);
+      grown.observe(view.contentDOM);
+      onCleanup(() => grown.disconnect());
+    });
     window.addEventListener(SYNC_STATE_REQUEST_EVENT, onSyncStateRequest);
     window.addEventListener(RECONNECT_EVENT, onReconnect);
     window.addEventListener(JUMP_TO_PARTICIPANT_EVENT, onJumpToParticipant);
@@ -1540,17 +1737,6 @@ function EditorInstance(
       window.removeEventListener(NAVIGATION_VISIBILITY_EVENT, onNavigationChanged);
       window.removeEventListener(NAVIGATION_FOCUS_EVENT, onNavigationFocusLost);
     });
-
-    if (scrollPort) {
-      followFullWidth(
-        scrollPort,
-        () => {
-          const view = editorView();
-          return view && scrollPort ? keepReadingPosition(view, scrollPort) : null;
-        },
-        t,
-      );
-    }
 
     let savedTextRequest: AbortController | undefined;
     const readSavedText = async (request: AbortController, attempt = 0): Promise<void> => {
@@ -1590,7 +1776,7 @@ function EditorInstance(
       savedTextRequest?.abort();
     });
     protectUnsavedInput({
-      dirty: () => holdsLeave() || comments.ui.unsavedDraft() || syncEnded.shouldConfirmLeave(),
+      dirty: () => holdsLeave() || holdsUnsent() || syncEnded.shouldConfirmLeave(),
       leaves: props.leavesNote,
       confirm: confirmLeave,
     });
@@ -1602,7 +1788,6 @@ function EditorInstance(
     window.addEventListener(EDITOR_PDF_EVENT, onPdf);
     window.addEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
     window.addEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
-    window.addEventListener(DETAIL_PANEL_STATE_EVENT, onPanelState);
 
     themeObserver = new MutationObserver(() => {
       setIsDark(document.documentElement.classList.contains("dark"));
@@ -1640,7 +1825,6 @@ function EditorInstance(
     window.removeEventListener(EDITOR_PDF_EVENT, onPdf);
     window.removeEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
     window.removeEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
-    window.removeEventListener(DETAIL_PANEL_STATE_EVENT, onPanelState);
     themeObserver?.disconnect();
     documentAbort.abort();
     documentClient?.dispose();
@@ -1742,34 +1926,27 @@ function EditorInstance(
               editorState.attach(controller.view, { controller, controls });
             }}
           />
-          <Show when={!props.readOnly && props.canWrite && deviceReady() && !syncEnded.ended() && blankNote()}>
-            <EmptyNoteTemplates view={editorView} host={() => commentsHost} notebookId={props.notebookId} layout={layoutTick} />
+          <Show when={!props.readOnly && props.canWrite && (deviceReady() || props.templates) && !syncEnded.ended() && blankNote()}>
+            <EmptyNoteTemplates
+              view={editorView}
+              host={() => commentsHost}
+              notebookId={props.notebookId}
+              initial={props.templates}
+              inert={!deviceReady()}
+              layout={layoutTick}
+            />
           </Show>
           {comments.margin(
             () => commentsHost,
             () => commentsHost?.closest<HTMLElement>(".notebook-document-surface") ?? undefined,
             setCommentsExtent,
-            () => (
-              <MarginContents
-                items={headingLines()}
-                current={activeSection()}
-                onOpen={(id) => {
-                  window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }));
-                  editorView()?.focus();
-                }}
-              />
-            ),
           )}
         </div>
       </ScrollArea>
       {comments.toolbar(() => scrollPort)}
       {/* Files dropped anywhere on the note's page upload and land at the cursor; while they are dragged, the note's
           frame shows where they go. */}
-      <NoteDropTarget
-        label={t().dropToInsert}
-        disabled={props.readOnly || !deviceReady() || !!syncEnded.ended()}
-        onFiles={(files) => void uploadFilesSequentially(files)}
-      />
+      <NoteDropTarget label={t().dropToInsert} disabled={props.readOnly || !deviceReady() || !!syncEnded.ended()} onFiles={uploadFiles} />
       <Show when={tabKeys.indents()}>
         <p id={tabKeys.hintId} class="sr-only">
           {t().tabIndentHint}

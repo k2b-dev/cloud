@@ -277,6 +277,18 @@ export const spaceMessages = i18n.define({
       titleChangedMeanwhile: ({ title }: { title: string }) => `Someone changed the title to “${title}”. Retry replaces it with yours.`,
       titleChanged: "Someone changed the title.",
       titleChangedUnread: "Someone changed the title. Retry loads the new one first.",
+      /** `repetition` is empty for one that was removed; `replaces` says whether the person's own one differs from it. */
+      repetitionChangedMeanwhile: ({ repetition, replaces }: { repetition: string; replaces: boolean }) =>
+        `${repetition ? `Someone changed how this event repeats to “${repetition}”.` : "Someone removed the repetition."} ${
+          !replaces
+            ? "Retry keeps that and saves your other changes."
+            : repetition
+              ? "Retry replaces it with yours."
+              : "Retry makes the event repeat as you set it."
+        }`,
+      repetitionChanged: "Someone changed how this event repeats.",
+      repetitionChangedUnread: "Someone changed how this event repeats. Retry loads the new repetition first.",
+      repetitionChangedNotMoved: "Someone changed how this event repeats, so your change was not saved.",
       endAfterStart: "End time must be after start time",
       validEventUrl: "Event URL must be a valid URL",
       general: "General",
@@ -1201,6 +1213,17 @@ export const spaceMessages = i18n.define({
       titleChangedMeanwhile: ({ title }) => `Jemand hat den Titel in „${title}“ geändert. Erneut versuchen ersetzt ihn durch deinen.`,
       titleChanged: "Jemand hat den Titel geändert.",
       titleChangedUnread: "Jemand hat den Titel geändert. Erneut versuchen lädt zuerst den neuen.",
+      repetitionChangedMeanwhile: ({ repetition, replaces }) =>
+        `${repetition ? `Jemand hat die Wiederholung in „${repetition}“ geändert.` : "Jemand hat die Wiederholung entfernt."} ${
+          !replaces
+            ? "Erneut versuchen lässt das so und speichert deine anderen Änderungen."
+            : repetition
+              ? "Erneut versuchen ersetzt sie durch deine."
+              : "Erneut versuchen wiederholt den Termin so, wie du es eingestellt hast."
+        }`,
+      repetitionChanged: "Jemand hat die Wiederholung geändert.",
+      repetitionChangedUnread: "Jemand hat die Wiederholung geändert. Erneut versuchen lädt zuerst die neue.",
+      repetitionChangedNotMoved: "Nicht gespeichert: Jemand hat die Wiederholung geändert.",
       endAfterStart: "Das Ende muss nach dem Anfang liegen",
       validEventUrl: "Gib eine gültige URL für den Termin ein",
       general: "Allgemein",

@@ -100,4 +100,32 @@ describe("Markdown blocks render until the person edits in the editor", () => {
       }
     },
   );
+
+  test("a heading stands without its mark and the spaces before it until the person edits it", async () => {
+    const dom = createDomTestHarness();
+    const { markupExtension } = await import("./markup");
+    const doc = "  # Plan\n\n- Item\n\n  ## Inside\n\nEnd";
+    const view = new EditorView({
+      parent: dom.root,
+      state: EditorState.create({ doc, extensions: [markdownExtension(), markupExtension()] }),
+    });
+    const lines = () => [...view.contentDOM.querySelectorAll(".cm-line")].map((line) => line.textContent).filter(Boolean);
+    forceParsing(view, doc.length, 5000);
+    view.dispatch({ effects: refreshMarkdownDecorationsEffect.of() });
+    jest.useFakeTimers();
+    try {
+      // the spaces of an entry's own text belong to the list, which draws them
+      expect(lines()).toEqual(["Plan", "- Item", "  Inside", "End"]);
+      view.focus();
+      jest.advanceTimersByTime(10);
+      view.dispatch({ selection: { anchor: 4 }, userEvent: "select" });
+      expect(lines()[0]).toBe("  # Plan");
+      view.dispatch({ selection: { anchor: doc.length }, userEvent: "select" });
+      expect(lines()[0]).toBe("Plan");
+    } finally {
+      jest.useRealTimers();
+      view.destroy();
+      dom.cleanup();
+    }
+  });
 });

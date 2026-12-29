@@ -13,7 +13,7 @@ const closestButton = (target: EventTarget | null) => (target instanceof Element
 
 /**
  * What a click means, for every view and the small windows: an entry shows its card, a ring checks off, "+n more" lists
- * its day, a week opens, "Open" in a card opens, and a free day is chosen. Elements only say in `data-*` what they are.
+ * its day, a day, a week or a month opens, and a free day is chosen. Elements only say in `data-*` what they are.
  */
 export const watchClicks = (
   root: HTMLElement,
@@ -33,7 +33,9 @@ export const watchClicks = (
   };
   const dayCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"]`) ?? undefined;
   const focusCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"][tabindex]`) ?? undefined;
-  const anyDay = () => root.querySelector<HTMLElement>('.k2-tcal-area [data-day][tabindex="0"]') ?? undefined;
+  /** The day where the Tab key stops, and in the list its first one. */
+  const anyDay = () =>
+    root.querySelector<HTMLElement>('.k2-tcal-area :is([data-day][tabindex="0"], .k2-tcal-list [data-open-day])') ?? undefined;
   /** Where the focus goes for an entry or a day: the entry, "+n more" of its day, the day, or the day where Tab stops. */
   const nearest = (id: string | undefined, key: string | undefined) =>
     (id === undefined ? undefined : find(id)) ??
@@ -71,25 +73,34 @@ export const watchClicks = (
       calendar.openWindow({ kind: "card", entry, anchor: list.anchor, x: left + 24 });
       return true;
     }
-    const beside = element.dataset.look === "block";
     const now = () => (element.isConnected ? element : find(id));
-    // New events can push it behind "+n more" between pressing and letting go. Its card then stands at its day.
-    const day = keyOfDay(clamp(calendar.from(), entry.first, entry.until));
+    // New events can push it behind "+n more" between pressing and letting go, and a small month has only a dot for it. Its
+    // card then stands at its day.
+    const day = () => keyOfDay(clamp(calendar.from(), entry.first, entry.until));
     calendar.openWindow(
       {
         kind: "card",
         entry,
-        anchor: () => (now() ?? dayCell(day))?.getBoundingClientRect(),
+        anchor: () => (now() ?? dayCell(day()))?.getBoundingClientRect(),
         pressed,
-        beside,
+        // Another width can draw it as a line instead.
+        get beside() {
+          return now()?.dataset.look === "block";
+        },
         ...(x !== undefined && { x }),
       },
-      () => now() ?? nearest(undefined, day),
+      () => now() ?? nearest(undefined, day()),
     );
     return true;
   };
+  /** The window stands at the cell of the day. "+n more" outside of a cell, as in the list, is its own place. */
   const listDay = (key: string, back?: HTMLElement, pressed?: DOMRect) => {
-    calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => dayCell(key)?.getBoundingClientRect(), pressed }, () =>
+    // Asked every time, because another width can draw the day in the other way.
+    const place = () => {
+      const more = root.querySelector<HTMLElement>(`.k2-tcal-area [data-more="${key}"]`);
+      return more && !more.closest("[data-day]") ? more : dayCell(key);
+    };
+    calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => place()?.getBoundingClientRect(), pressed }, () =>
       back?.isConnected ? back : nearest(undefined, key),
     );
   };
@@ -144,6 +155,13 @@ export const watchClicks = (
     if (single) {
       return does(single, () => {
         calendar.open("day", { day: dayOfKey(single.dataset.openDay!) });
+        refocus();
+      });
+    }
+    const month = closest(target, "open-month");
+    if (month) {
+      return does(month, () => {
+        calendar.open("month", { day: dayOfKey(month.dataset.openMonth!) });
         refocus();
       });
     }
