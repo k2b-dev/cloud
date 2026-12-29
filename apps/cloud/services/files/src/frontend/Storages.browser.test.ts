@@ -79,6 +79,29 @@ describe("A new storage", () => {
     });
   });
 
+  test("on a phone: when a sheet has left, the dialog under it takes the next tap", async () => {
+    const files = first();
+    await inFiles(files, { width: 390 }, async ({ tab }) => {
+      // The sheets move here, as they do for most people.
+      await tab.emulateMedia({ reducedMotion: "no-preference" });
+      const back = () => until("only the dialog", async () => (await tab.locator("[role=dialog]").count()) === 1);
+      await openNew(tab);
+      await nameField(tab).fill("Werkstatt");
+      await press(dialog(tab).getByRole("button", { name: /Ordner/ }), "tap");
+      await press(tab.getByRole("gridcell", { name: "Hammer" }), "tap");
+      await back();
+      await press(dialog(tab).getByRole("button", { name: "Hinzufügen" }), "tap");
+      const sheet = tab.locator("[role=dialog]").last();
+      await sheet.locator('[data-k2-part="Lookup"] input').fill("Jonas");
+      await press(sheet.getByRole("option", { name: /Jonas Brandt/ }), "tap");
+      await tab.keyboard.press("Escape");
+      await back();
+      await press(button(tab, "Anlegen"), "tap");
+      await tab.getByText("„Werkstatt“ angelegt und geteilt").waitFor();
+      expect(creations(files).length).toBe(1);
+    });
+  });
+
   test("Enter in the search for people creates nothing, and takes only what was marked", async () => {
     const files = usual();
     await inFiles(files, {}, async ({ tab }) => {
