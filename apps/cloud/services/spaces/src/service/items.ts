@@ -39,7 +39,7 @@ import { itemEventState, publishItemEvent, publishItemUpdated } from "../app-eve
 import { newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
 import { spaceRule } from "../permissions";
 import { descriptionPreview } from "../presentation/description-preview";
-import { sameRecurrence } from "../presentation/recurrence";
+import { recurrenceConflicts } from "../presentation/recurrence";
 import type { RecurrenceRemoval, RemoveRecurrence } from "../recurrence-contracts";
 import { CompletionInputSchema, type TaskWork } from "../work-contracts";
 import { buildSpacePrincipalCondition, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
@@ -2500,17 +2500,21 @@ export const update = async (params: {
       return { ok: false, error: "Title changed; reload and review the current title", status: 409, code: "TITLE_CONFLICT" };
     if (data.expectedDescription !== undefined && locked.description !== data.expectedDescription)
       return { ok: false, error: "Description changed. Review the current description.", status: 409, code: "DESCRIPTION_CONFLICT" };
-    // The row lock above keeps the repetition as compared here until this update is saved.
+    // The row lock above keeps the start and the repetition as compared here until this update is saved.
     const repeats = mapRecurrence(locked);
     if (
-      data.expectedRecurrence !== undefined &&
-      !sameRecurrence(
-        data.expectedRecurrence,
+      recurrenceConflicts(
+        data,
         repeats && { ...repeats, dtstart: repeats.dtstart ?? locked.starts_at?.toISOString() },
         params.dateConfig ?? zones[0],
       )
     )
-      return { ok: false, error: "Repetition changed; reload and review the current repetition", status: 409, code: "RECURRENCE_CONFLICT" };
+      return {
+        ok: false,
+        error: "Start or repetition changed; reload and review the current event",
+        status: 409,
+        code: "RECURRENCE_CONFLICT",
+      };
     const eventBefore = await itemEventState(tx, id);
     const changingAssignees = data.assigneeIds !== undefined || data.addAssigneeIds !== undefined || data.removeAssigneeIds !== undefined;
     const currentAssignees = changingAssignees ? await readAssigneePrincipals(id, tx) : [];

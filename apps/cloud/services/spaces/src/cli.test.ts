@@ -591,6 +591,15 @@ describe("changes", () => {
       (writes((await run(["set", "Serie1", ...args])).requests)[0]?.body as { expectedRecurrence?: unknown }).expectedRecurrence;
     expect(await expected(...times)).toEqual({ rrule: "FREQ=WEEKLY", dtstart: "2026-10-14T08:00:00Z", exdate: [] });
     expect(await expected(...times, "--expected-recurrence", "FREQ=WEEKLY;COUNT=5")).toEqual({ rrule: "FREQ=WEEKLY;COUNT=5" });
+    const rule = ["--expected-recurrence", "FREQ=WEEKLY;COUNT=5"];
+    expect(await expected(...times, ...rule, "--expected-start", "2026-10-14T08:00:00Z")).toEqual({
+      rrule: "FREQ=WEEKLY;COUNT=5",
+      dtstart: "2026-10-14T08:00:00.000Z",
+    });
+    for (const alone of [[], ["--expected-recurrence", "none"]])
+      expect((await failing(["set", "Serie1", ...times, ...alone, "--expected-start", "2026-10-14T08:00:00Z"])).stderr).toContain(
+        "--expected-recurrence",
+      );
     expect(await expected(...times, "--expected-recurrence", "none")).toBeNull();
     expect(await expected("--priority", "high")).toBeUndefined();
   });
@@ -1079,15 +1088,16 @@ test("add shares field flags with set and documents create-only and update-only 
     [...(await cld(["spaces", command, "--help"])).stdout.matchAll(/^ {2}(--[a-z-]+)/gm)].map((match) => match[1]);
   const reference = await readFile(new URL("./cli-references/index.md", import.meta.url), "utf8");
   expect(reference).toContain(
-    "`add` takes the field flags of `set` except `--title`, `--expected-title`, `--expected-recurrence`, the assignee delta flags and `--clear-*`",
+    "`add` takes the field flags of `set` except `--title`, `--expected-title`, `--expected-recurrence`, `--expected-start`, the assignee delta flags and `--clear-*`",
   );
   const add = await flags("add");
   expect(add).toContain("--from");
   expect(add.filter((flag) => !["--column", "--template", "--kind", "--date", "--no-date", "--request-key"].includes(flag ?? ""))).toEqual(
     (await flags("set")).filter(
       (flag) =>
-        !["--title", "--expected-title", "--expected-recurrence", "--add-assignee", "--remove-assignee"].includes(flag ?? "") &&
-        !flag?.startsWith("--clear-"),
+        !["--title", "--expected-title", "--expected-recurrence", "--expected-start", "--add-assignee", "--remove-assignee"].includes(
+          flag ?? "",
+        ) && !flag?.startsWith("--clear-"),
     ),
   );
 });

@@ -5,6 +5,7 @@ import { coreSettings, serviceAccountCredentials } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
 import { type DateContext, dates } from "@k2b/stdlib";
 import ICAL from "ical.js";
+import type { UpdateItem } from "@/contracts";
 import { testAuthority, testRequest } from "@/permissions.test-fixture";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
@@ -2912,23 +2913,28 @@ suite("Spaces series removal", () => {
     }
   });
 
-  test("the Assistant and HTTP name a repetition that is another one by now before the invitation, and change nothing", async () => {
-    for (const removed of [false, true]) {
+  test("the Assistant and HTTP name a repetition or a start that is another one by now before the invitation, and change nothing", async () => {
+    for (const change of ["shorter", "removed", "moved"] as const) {
       const { space, id } = await prepared();
       const send = await clients(space);
       const read = { rrule: "FREQ=WEEKLY;COUNT=5", dtstart: week(1) };
-      const later = removed ? null : { rrule: "FREQ=WEEKLY;COUNT=4", dtstart: week(1) };
-      expect((await items.update({ id, data: { recurrence: later } })).ok).toBe(true);
+      const later: Record<typeof change, UpdateItem> = {
+        shorter: { recurrence: { rrule: "FREQ=WEEKLY;COUNT=4", dtstart: week(1) } },
+        removed: { recurrence: null },
+        moved: { startsAt: week(1, 14), endsAt: week(1, 15) },
+      };
+      expect((await items.update({ id, data: later[change] })).ok).toBe(true);
       await invite(space, id);
       const before = await everything(space);
-      expect(before.shown).toHaveLength(removed ? 3 : 4);
+      expect(before.shown).toHaveLength({ shorter: 4, removed: 3, moved: 5 }[change]);
       for (const body of [
-        { recurrence: null },
+        // Removing the repetition works from any start; the invitation is named then.
+        ...(change === "moved" ? [] : [{ recurrence: null }]),
         { recurrence: { ...read, rrule: "FREQ=WEEKLY;COUNT=8" } },
         { startsAt: week(1, 10), endsAt: week(1, 11) },
       ]) {
         const old = { ...body, expectedRecurrence: read };
-        const said = { status: 409, message: "Repetition changed; reload and review the current repetition" };
+        const said = { status: 409, message: "Start or repetition changed; reload and review the current event" };
         for (const answer of [await send.assistant("en", id, old), await send.http("en", "PATCH", id, old)]) expect(answer).toEqual(said);
         expect(await everything(space)).toEqual(before);
       }

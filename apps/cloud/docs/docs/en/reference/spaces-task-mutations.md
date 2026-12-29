@@ -67,7 +67,8 @@ read, or `null` for an event that did not repeat, whenever you change how an
 event repeats or move a whole series:
 `{"recurrence":null,"expectedRecurrence":{"rrule":"FREQ=WEEKLY;COUNT=5","dtstart":"2027-03-01T08:00:00.000Z"}}`.
 The server compares it under the write lock. If somebody changed, ended or
-removed the repetition meanwhile, it answers HTTP 409 with
+removed the repetition meanwhile, or gave the series another start, it answers
+HTTP 409 with
 `RECURRENCE_CONFLICT` and saves nothing of the request. Read the event again and
 let the person see it as it is now. Do not send the old repetition or time again
 on your own: the first event may have another time, and events that were changed
@@ -76,16 +77,25 @@ and the person sets a repetition again if they still want it.
 
 - **What counts:** the frequency, the interval, the weekdays, the number of
   events and the last day, in the time zone of the person.
+- **The start:** `dtstart` counts when the patch sets a new `startsAt`, `endsAt`
+  or `recurrence`, because they were chosen for the start that was read. A series
+  that somebody removed and set again can have the same rule and another first
+  day. For an event whose `dtstart` is `null`, send its `startsAt`. The start does
+  not count when `recurrence` is `null` and the patch sets no new time.
 - **What does not count:** `exdate`, the order of the parts and the way the end
-  is written. A rule that only moved along with the start of its series is the
-  same one.
+  is written.
+
+If you send the rule without `dtstart`, the start is not compared, and your patch
+can move a series that somebody gave another start meanwhile. Send both as you
+read them.
 
 Omitting the field skips this check. An update that an organizer sends by mail
 replaces the event and compares nothing.
 
-CLI: `cld spaces set Item01 --starts-at … --ends-at … --expected-recurrence "FREQ=WEEKLY;COUNT=5"`,
-or `none` for no repetition. When the flag is omitted, the CLI uses the
-repetition it reads before writing. The `spaces.event.update` capability accepts
+CLI: `cld spaces set Item01 --starts-at … --ends-at … --expected-recurrence "FREQ=WEEKLY;COUNT=5" --expected-start 2027-03-01T08:00:00Z`,
+or `--expected-recurrence none` for no repetition. A rule without
+`--expected-start` is sent without `dtstart`. When both flags are omitted, the CLI
+uses the repetition and the start it reads before writing. The `spaces.event.update` capability accepts
 `expectedRecurrence` too.
 
 ## Send only what changed

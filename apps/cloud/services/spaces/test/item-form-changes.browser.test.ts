@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../../../packages/ui/test/browser";
 import type { SpaceItem, UpdateItem } from "../src/contracts";
-import { sameRecurrence } from "../src/presentation/recurrence";
+import { recurrenceConflicts, sameRecurrence } from "../src/presentation/recurrence";
 import { repetitionStaysError, spacesApiErrorMessage } from "../src/service/messages";
 import { FORM_NOW, findPeople, people, scenes, TIME_ZONE, tags } from "./item-form-data";
 import { createScreenBrowser, phone, wide } from "./v2-screen-browser";
@@ -67,8 +67,7 @@ const withItem = async (
       } = body;
       if (expectedTitle !== undefined && expectedTitle !== server.item.title) return conflict("TITLE_CONFLICT");
       if (expectedDescription !== undefined && expectedDescription !== server.item.description) return conflict("DESCRIPTION_CONFLICT");
-      if (expectedRecurrence !== undefined && !sameRecurrence(expectedRecurrence, server.item.recurrence, { timeZone: TIME_ZONE }))
-        return conflict("RECURRENCE_CONFLICT");
+      if (recurrenceConflicts(body, server.item.recurrence, { timeZone: TIME_ZONE })) return conflict("RECURRENCE_CONFLICT");
       const ids = assigneeIds ?? (server.item.assignees ?? []).map(({ id }) => id);
       const kept = new Set([...ids, ...addAssigneeIds].filter((id) => !removeAssigneeIds.includes(id)));
       server.item = {
@@ -441,6 +440,8 @@ describe("the form saves what the person changed in it", () => {
       retry: "Erneut versuchen",
       removed: "Nicht gespeichert. Jemand hat die Wiederholung entfernt. Das Formular zeigt den Termin, wie er jetzt ist. ",
       changed: "Nicht gespeichert. Jemand hat die Wiederholung geändert. Das Formular zeigt den Termin, wie er jetzt ist. ",
+      moved:
+        "Nicht gespeichert. Jemand hat den Beginn des Termins geändert. Er beginnt jetzt am 15. Jan. 2027, 14:00. Das Formular zeigt den Termin, wie er jetzt ist. ",
       mine: (words: string) => `Du hattest „${words}“ eingestellt.`,
       long: "Alle zwei Wochen am Montag, Dienstag, Mittwoch, Donnerstag und Freitag, zuletzt am 25. März 2027“ und „14. Jan. 2027, 14:00 – 15:30",
       none: "Keine Wiederholung",
@@ -459,6 +460,8 @@ describe("the form saves what the person changed in it", () => {
       retry: "Retry",
       removed: "Not saved. Someone removed the repetition. The form shows the event as it is now. ",
       changed: "Not saved. Someone changed how this event repeats. The form shows the event as it is now. ",
+      moved:
+        "Not saved. Someone changed when this event starts. It now starts on Jan 15, 2027, 14:00. The form shows the event as it is now. ",
       mine: (words: string) => `You had set “${words}”.`,
       long: "Every two weeks on Monday, Tuesday, Wednesday, Thursday, and Friday, last on March 25, 2027” and “Jan 14, 2027, 14:00 – 15:30",
       none: "No repetition",
@@ -525,7 +528,16 @@ describe("the form saves what the person changed in it", () => {
           await goOn(tab).click();
           await says(tab, t.changed + t.mine(t.daily));
           expect(await repeats(tab)).toContain(t.monthly);
-          await elsewhere(tab, server, { ...server.item, recurrence: null });
+          // The same repetition from another start, as after a removal and the same one set again.
+          const start = "2027-01-15T13:00:00.000Z";
+          const moved = { startsAt: start, endsAt: "2027-01-15T14:00:00.000Z", recurrence: { ...monthly, dtstart: start } };
+          await elsewhere(tab, server, { ...server.item, ...moved });
+          await pick(tab, t.repeat, t.daily);
+          await goOn(tab).click();
+          await says(tab, t.moved + t.mine(t.daily));
+          expect(await repeats(tab)).toContain(t.monthly);
+          expect(server.item).toMatchObject(moved);
+          await elsewhere(tab, server, theirs);
           await pick(tab, t.repeat, t.never);
           await goOn(tab).click();
           await says(tab, t.removed + t.mine(t.none));
@@ -542,19 +554,31 @@ describe("the form saves what the person changed in it", () => {
     }, 60_000);
 
   // The three findings of the first review: the person goes on with the button that the form offers.
-  test("removed and set to another repetition meanwhile: going on keeps the one that is there", async () => {
-    await withItem("edit-event", async (tab, server) => {
-      await elsewhere(tab, server, { ...server.item, recurrence: monthly });
-      const theirs = server.item;
-      await pick(tab, "Wiederholen", "Jeden Tag");
-      await goOn(tab).click();
-      await status(tab).getByText("Jemand hat die Wiederholung geändert.").waitFor();
-      await goOn(tab).click();
-      await tab.getByRole("dialog").waitFor({ state: "detached" });
-      expect(server.item).toEqual(theirs);
-      expect(server.writes).toHaveLength(1);
-    });
-  }, 30_000);
+  test("removed and set to a repetition meanwhile, another one or the same from another start: going on keeps the one that is there", async () => {
+    const start = "2027-01-15T13:00:00.000Z";
+    const same = { startsAt: start, endsAt: "2027-01-15T14:00:00.000Z", recurrence: { ...recurrence!, dtstart: start } };
+    const edits = [
+      (tab: Page) => pick(tab, "Wiederholen", "Jeden Tag"),
+      (tab: Page) => write(tab, "Beginn", "time", "09:15"),
+      (tab: Page) => write(tab, "Beginn", "day", "18.01.2027"),
+    ];
+    for (const [change, said] of [
+      [{ recurrence: monthly }, "Jemand hat die Wiederholung geändert."],
+      [same, "Jemand hat den Beginn des Termins geändert."],
+    ] as const)
+      for (const edit of edits)
+        await withItem("edit-event", async (tab, server) => {
+          await elsewhere(tab, server, { ...server.item, ...change });
+          const theirs = server.item;
+          await edit(tab);
+          await goOn(tab).click();
+          await status(tab).getByText(said).waitFor();
+          await goOn(tab).click();
+          await tab.getByRole("dialog").waitFor({ state: "detached" });
+          expect(server.item).toEqual(theirs);
+          expect(server.writes).toHaveLength(1);
+        });
+  }, 60_000);
 
   test("a changed first event keeps its time, its title and its notes, also when the person makes it repeat again", async () => {
     for (const again of [false, true])

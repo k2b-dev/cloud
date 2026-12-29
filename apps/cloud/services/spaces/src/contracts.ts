@@ -820,7 +820,7 @@ export const UpdateItemSchema = z
     expectedRecurrence: RecurrenceUpdateSchema.nullable()
       .optional()
       .describe(
-        "Repetition read before editing, null for none. If it is another one by now, RECURRENCE_CONFLICT (409). Excluded dates and the way the rule is written do not count.",
+        "Repetition read before editing, null for none. If it is another one by now, RECURRENCE_CONFLICT (409). With a new time or repetition, its dtstart is compared too. Excluded dates and the way the rule is written do not count.",
       ),
     ...AssigneeDeltaShape,
     description: z.string().max(5000).nullable().optional().describe("Item description (markdown)"),

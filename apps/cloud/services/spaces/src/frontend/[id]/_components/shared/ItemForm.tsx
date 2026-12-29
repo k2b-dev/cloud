@@ -22,7 +22,7 @@ import { batch, createSignal, For, onMount, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { apiClient } from "@/api/client";
 import type { SpaceItem, SpaceItemAssignee, UpdateItem } from "@/contracts";
-import { repeatSentence } from "@/presentation/recurrence";
+import { repeatSentence, sameRecurrence } from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
 import { ChangedMeanwhileError, changedMeanwhile, readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
@@ -162,15 +162,20 @@ export default function ItemForm(props: ItemFormProps) {
     mutation: (itemId: string, { abortSignal }) => readItem(itemId, abortSignal),
     onSuccess: (now) => {
       if (!now) return refuse(spaces.eventGone);
-      if (!now.startsAt || !now.endsAt) return refuse(spaces.eventIsTask);
+      const { startsAt, endsAt, recurrence } = now;
+      if (!startsAt || !endsAt) return refuse(spaces.eventIsTask);
       batch(() => {
         const mine = { repetition: enteredRepeat(), time: enteredTime() };
+        const same = sameRecurrence(draft.knownRepeat(), recurrence, dateConfig);
+        const say = now.allDay ? dates.formatDate : dates.formatDateTime;
+        const moved = recurrence && Date.parse(startsAt) !== Date.parse(time.initial().startsAt);
+        const start = moved ? say(startsAt, dateConfig) : undefined;
         draft.load(now);
         setLastRead(now);
         for (const text of GUARDED) if (!draft.textChanged(text)) setReplaced(text, now[text]);
         setErrors({});
         setOutdated(false);
-        refuse(spaces.repetitionLoaded({ removed: !now.recurrence, ...mine }));
+        refuse(spaces.repetitionLoaded({ change: !recurrence ? "removed" : same ? "moved" : "changed", start, ...mine }));
       });
     },
     onError: () => refuse(spaces.repetitionNotLoaded),

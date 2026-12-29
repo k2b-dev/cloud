@@ -8,6 +8,7 @@ import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import spacesApi from "../api";
 import { createItemDraft } from "../frontend/[id]/_components/shared/item-form/draft";
+import type { RepeatDraft } from "../frontend/[id]/_components/shared/item-form/repeat";
 import { newShortId } from "../lib/short-id";
 import * as comments from "./comments";
 import * as items from "./items";
@@ -209,7 +210,7 @@ const twoPeople = async () => {
 };
 type Form = Awaited<ReturnType<Awaited<ReturnType<typeof twoPeople>>["openForm"]>>;
 
-/** The whole series moved by dragging one of its events: the calendar sends the new times and the repetition it showed. */
+/** The whole series moved by dragging one of its events: the calendar reads it, and sends new times and that repetition. */
 const dragSeries = (shown: SpaceItem, by: number): UpdateItem => ({
   startsAt: new Date(Date.parse(shown.startsAt!) + by).toISOString(),
   endsAt: new Date(Date.parse(shown.endsAt!) + by).toISOString(),
@@ -380,9 +381,9 @@ suite("saving from an old form of a series", () => {
 
 suite("the repetition of a series with changed dates, removed by one of two people", () => {
   /** Mondays from 1 to 29 March at 09:00, with 8 and 22 March changed on their own; one has a note and a comment. */
-  const withChanges = async () => {
+  const withChanges = async (rrule = "FREQ=WEEKLY;COUNT=5") => {
     const people = await twoPeople();
-    const shown = await people.series("FREQ=WEEKLY;COUNT=5");
+    const shown = await people.series(rrule);
     const noted = await people.change(shown.id, instant("2027-03-08"), instant("2027-03-08", "11:00"), { description: "Bring the plan" });
     await people.comment(noted.id, "I will be late");
     const other = await people.change(shown.id, instant("2027-03-22"), instant("2027-03-22", "11:00"));
@@ -472,6 +473,122 @@ suite("the repetition of a series with changed dates, removed by one of two peop
     expect(await read(id)).toMatchObject({ description: "Agenda", location: "Hall 1", priority: "high" });
   });
 
+  test("the same repetition from another start is no longer the series an old form shows: it saves nothing, and no day gets a second event", async () => {
+    type People = Awaited<ReturnType<typeof withChanges>>;
+    const again = async (people: People, repeat: Partial<RepeatDraft>) => {
+      const form = await people.openForm(people.id);
+      form.setRepeat(repeat);
+      return people.second("PATCH", `/${people.id}`, form.changes());
+    };
+    const move = async ({ id, second }: People, start: string) => {
+      const [startsAt, endsAt] = [instant("2027-03-02", start), instant("2027-03-02", "17:00")];
+      return second("PATCH", `/${id}`, { startsAt, endsAt });
+    };
+    const elsewhere = ({ change, id }: People) => change(id, instant("2027-03-01"), instant("2027-03-02", "14:00"), { title: "Kick-off" });
+    const rules: Record<string, Partial<RepeatDraft>> = {
+      "FREQ=WEEKLY;COUNT=5": { choice: "weekly", ends: "after", count: "5" },
+      "FREQ=WEEKLY": { choice: "weekly", ends: "never" },
+      "FREQ=WEEKLY;UNTIL=20270329T215959Z": { choice: "weekly", ends: "on", until: "2027-03-29" },
+    };
+    /** What the other person does until the same rule is there again, from another start. */
+    const ways: Record<string, (people: People, rule: string) => Promise<unknown>> = {
+      "first date on another day": async (people, rule) => {
+        await elsewhere(people);
+        await people.stop();
+        return again(people, rules[rule]!);
+      },
+      "first date at another time": async (people, rule) => {
+        await people.change(people.id, instant("2027-03-01"), instant("2027-03-01", "14:00"), { title: "Kick-off" });
+        await people.stop();
+        return again(people, rules[rule]!);
+      },
+      "first date deleted": async (people, rule) => {
+        await people.second("POST", `/${people.id}/recurrence/remove`, { recurrenceId: instant("2027-03-01"), scope: "this" });
+        await people.stop();
+        return again(people, rules[rule]!);
+      },
+      "removed, moved, set again": async (people, rule) => {
+        await people.stop();
+        await move(people, "15:00");
+        return again(people, rules[rule]!);
+      },
+      "removed, set again, moved": async (people, rule) => {
+        await people.stop();
+        await again(people, rules[rule]!);
+        return move(people, "15:00");
+      },
+      "written in other words": async (people, rule) => {
+        await elsewhere(people);
+        await people.stop();
+        const recurrence = { rrule: `${rule};INTERVAL=1;BYDAY=TU`, dtstart: instant("2027-03-02", "14:00") };
+        return people.second("PATCH", `/${people.id}`, { recurrence, expectedRecurrence: null });
+      },
+      "only moved": (people) => move(people, "15:00"),
+    };
+    const saves: Record<string, (form: Form) => void> = {
+      "number of events": (form) => form.setRepeat({ ends: "after", count: "4" }),
+      "last day": (form) => form.setRepeat({ ends: "on", until: "2027-04-12" }),
+      time: (form) => form.time.setStart("2027-03-01T10:00"),
+      day: (form) => form.time.setDay("2027-03-03"),
+    };
+    const wrong: string[] = [];
+    for (const rule of Object.keys(rules))
+      for (const [way, meanwhile] of Object.entries(ways)) {
+        const people = await withChanges(rule);
+        const old = await Promise.all(
+          Object.entries(saves).map(async ([name, edit]) => {
+            const form = await people.openForm(people.id);
+            edit(form);
+            return [name, form] as const;
+          }),
+        );
+        expect(await meanwhile(people, rule)).toMatchObject({ status: 200 });
+        const before = await people.stored();
+        const current = await people.read(people.id);
+        expect({ way, rule, repeats: current.recurrence !== null }).toEqual({ way, rule, repeats: true });
+        const bodies = [
+          ...old.map(([name, form]) => [name, form.changes()] as const),
+          ["drag with the old start", dragSeries(people.shown, HOUR)] as const,
+        ];
+        for (const [name, body] of bodies) {
+          const answer = await people.first("PATCH", `/${people.id}`, body);
+          if (answer.status !== 409 || answer.body.code !== "RECURRENCE_CONFLICT") wrong.push(`${rule}, ${way}, ${name}: ${answer.status}`);
+        }
+        expect({ way, rule, stored: await people.stored() }).toEqual({ way, rule, stored: before });
+        // The form then shows the current event, and what the person sets there is saved.
+        const form = old[0]![1];
+        form.load(current);
+        expect(form.changes()).toEqual({});
+        saves["number of events"]!(form);
+        expect((await people.first("PATCH", `/${people.id}`, form.changes())).status).toBe(200);
+        expect((await people.read(people.id)).startsAt).toBe(current.startsAt);
+      }
+    expect(wrong).toEqual([]);
+  }, 120_000);
+
+  test("a changed first date on another day keeps its day and time, and the day of the other changed event keeps one event", async () => {
+    const people = await withChanges();
+    const { first, second, id, change, stop, openForm, calendar } = people;
+    await change(id, instant("2027-03-01"), instant("2027-03-02", "14:00"), { title: "Kick-off" });
+    const old = await openForm(id);
+    old.setRepeat({ ends: "after", count: "4" });
+    await stop();
+    expect(await calendar()).toEqual(["Kick-off 03-02 14:00", "Changed 03-08 11:00", "Changed 03-22 11:00"]);
+    const other = await openForm(id);
+    other.setRepeat({ choice: "weekly", ends: "after", count: "5" });
+    expect((await second("PATCH", `/${id}`, other.changes())).status).toBe(200);
+    expect(await first("PATCH", `/${id}`, old.changes())).toMatchObject(refused);
+    expect(await calendar()).toEqual([
+      "Kick-off 03-02 14:00",
+      "Changed 03-08 11:00",
+      "Kick-off 03-09 14:00",
+      "Kick-off 03-16 14:00",
+      "Changed 03-22 11:00",
+      "Kick-off 03-23 14:00",
+      "Kick-off 03-30 14:00",
+    ]);
+  });
+
   test("whatever else moves a whole series from an old page is refused, and nothing changes", async () => {
     const { first, id, shown, noted, stop, change, openForm, stored, calendar } = await withChanges();
     // The first date has a version of its own too, which goes into the item of the series.
@@ -520,7 +637,7 @@ suite("the repetition of a series with changed dates, removed by one of two peop
   test("the other way round, a removal from an old form takes what the other person just did to the series", async () => {
     const third = instant("2027-03-15");
     type People = Awaited<ReturnType<typeof withChanges>>;
-    const cases: Record<string, { meanwhile: (people: People) => Promise<unknown>; kept: number; after: string[] }> = {
+    const cases: Record<string, { meanwhile: (people: People) => Promise<unknown>; kept: number | undefined; after: string[] }> = {
       "changed one more date": {
         meanwhile: ({ change, id }) => change(id, third, instant("2027-03-15", "16:00")),
         kept: 3,
@@ -545,6 +662,19 @@ suite("the repetition of a series with changed dates, removed by one of two peop
         meanwhile: ({ second, id, shown }) => second("PATCH", `/${id}`, dragSeries(shown, 26 * HOUR)),
         kept: 2,
         after: ["Stand-up 03-02 11:00", "Changed 03-09 13:00", "Changed 03-23 13:00"],
+      },
+      "removed the repetition and set the same one again": {
+        meanwhile: async ({ change, id, stop, second }) => {
+          await change(id, instant("2027-03-01"), instant("2027-03-02", "14:00"));
+          await stop();
+          return second("PATCH", `/${id}`, {
+            recurrence: { rrule: "FREQ=WEEKLY;COUNT=5", dtstart: instant("2027-03-02", "14:00") },
+            expectedRecurrence: null,
+          });
+        },
+        // Both changed events are single ones since the first removal, so this one keeps none.
+        kept: undefined,
+        after: ["Changed 03-02 14:00", "Changed 03-08 11:00", "Changed 03-22 11:00"],
       },
     };
     for (const [name, { meanwhile, kept, after }] of Object.entries(cases)) {
@@ -719,7 +849,7 @@ suite("saving from an old form of a series that repeats as it did", () => {
     expect(wrong).toEqual([]);
   }, 300_000);
 
-  test("is not refused after a change that leaves the repetition: a title, a deleted date, a changed date, another time", async () => {
+  test("is not refused after a change that leaves the repetition and its start, and only a removal is after another time", async () => {
     const { first, second, series, change, openForm, read } = await twoPeople();
     const third = instant("2027-03-15");
     for (const rrule of ["FREQ=WEEKLY;COUNT=9", "FREQ=WEEKLY;UNTIL=20270425T215959Z", "FREQ=WEEKLY;BYDAY=MO;UNTIL=20270425"])
@@ -727,6 +857,7 @@ suite("saving from an old form of a series that repeats as it did", () => {
         (item: SpaceItem) => second("PATCH", `/${item.id}`, { title: "Another title" }),
         (item: SpaceItem) => second("POST", `/${item.id}/recurrence/remove`, { recurrenceId: third, scope: "this" }),
         (item: SpaceItem) => change(item.id, third, instant("2027-03-15", "14:00")),
+        // From here on the series starts at another time.
         (item: SpaceItem) => second("PATCH", `/${item.id}`, dragSeries(item, 2 * HOUR)),
         async (item: SpaceItem) => {
           const form = await openForm(item.id);
@@ -740,17 +871,39 @@ suite("saving from an old form of a series that repeats as it did", () => {
           edit(old);
           await meanwhile(item);
           const answer = await first("PATCH", `/${item.id}`, old.changes());
-          expect({ rrule, meanwhile: String(meanwhile), status: answer.status }).toMatchObject({ status: 200 });
-          expect(await read(item.id)).toMatchObject({ id: item.id });
+          const now = await read(item.id);
+          const moved = edit !== edits.removal && String(meanwhile).match(/dragSeries|setStart/) !== null;
+          expect({ rrule, meanwhile: String(meanwhile), answer }).toMatchObject({ answer: moved ? refused : { status: 200 } });
+          // A title never depends on the start.
+          const named = await openForm(item.id);
+          await second("PATCH", `/${item.id}`, dragSeries(now, HOUR));
+          named.setFields({ title: "Renamed" });
+          expect((await first("PATCH", `/${item.id}`, named.changes())).status).toBe(200);
         }
   }, 120_000);
 
+  test("a series stored without a start of its own counts from the start of its event", async () => {
+    const { first, second, series, openForm, read } = await twoPeople();
+    const { id } = await series("FREQ=WEEKLY;COUNT=5");
+    await sql`UPDATE spaces.items SET recurrence_dtstart = NULL WHERE short_id = ${id}`;
+    const [mine, old] = [await openForm(id), await openForm(id)];
+    mine.setRepeat({ ends: "after", count: "4" });
+    old.setRepeat({ ends: "after", count: "6" });
+    expect((await first("PATCH", `/${id}`, mine.changes())).status).toBe(200);
+    expect((await second("PATCH", `/${id}`, { recurrence: { rrule: "FREQ=WEEKLY;COUNT=5" } })).status).toBe(200);
+    expect(
+      (await second("PATCH", `/${id}`, dragSeries({ ...(await read(id)), recurrence: { rrule: "FREQ=WEEKLY;COUNT=5", exdate: [] } }, HOUR)))
+        .status,
+    ).toBe(200);
+    expect(await first("PATCH", `/${id}`, old.changes())).toMatchObject(refused);
+  });
+
   test("moving a series twice from the same page works, also across a change of the clock and to another weekday", async () => {
-    const { first, series } = await twoPeople();
+    const { first, series, read } = await twoPeople();
     for (const rrule of RULES) {
       const shown = await series(rrule);
       for (const by of [24 * HOUR, 30 * HOUR, 28 * 24 * HOUR])
-        expect({ rrule, by, status: (await first("PATCH", `/${shown.id}`, dragSeries(shown, by))).status }).toEqual({
+        expect({ rrule, by, status: (await first("PATCH", `/${shown.id}`, dragSeries(await read(shown.id), by))).status }).toEqual({
           rrule,
           by,
           status: 200,

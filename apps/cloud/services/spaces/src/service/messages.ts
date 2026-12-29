@@ -553,8 +553,8 @@ export const spacesApiErrorMessage = (status: number, locale?: string | null, ba
       "Eine Serie kann höchstens 1000 Termine auslassen. Lösche diesen und die folgenden Termine oder die ganze Serie.",
     "Pass either a date or no date, not both": "Gib entweder ein Datum oder kein Datum an, nicht beides.",
     "Title changed; reload and review the current title": "Der Titel wurde geändert. Lade die Aufgabe neu und prüfe den aktuellen Titel.",
-    "Repetition changed; reload and review the current repetition":
-      "Die Wiederholung wurde geändert. Lade den Termin neu und prüfe die aktuelle Wiederholung.",
+    "Start or repetition changed; reload and review the current event":
+      "Der Beginn oder die Wiederholung wurde geändert. Lade den Termin neu und prüfe ihn.",
     "Request key was already used with different input": "Die Anfrage-Kennung gehört schon zu anderen Eingaben.",
     "The created item no longer exists": "Der angelegte Eintrag ist nicht mehr vorhanden.",
     "The created item is no longer in this Space": "Der angelegte Eintrag ist nicht mehr in diesem Space.",
@@ -567,7 +567,7 @@ export const spacesApiErrorMessage = (status: number, locale?: string | null, ba
     if (
       [
         "Title changed; reload and review the current title",
-        "Repetition changed; reload and review the current repetition",
+        "Start or repetition changed; reload and review the current event",
         "Request key was already used with different input",
         "The created item no longer exists",
         "The created item is no longer in this Space",

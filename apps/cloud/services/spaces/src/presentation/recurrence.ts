@@ -378,3 +378,22 @@ export const sameRecurrence = (read: ReadRecurrence, current: ReadRecurrence, da
     (one.until === other.until || (one.span !== null && one.span === other.span))
   );
 };
+
+/**
+ * Whether an update was made for a series that repeats or starts in another way by now. A new time and a new repetition
+ * count from the start that was read, so they need that start as well: a series that somebody removed and set again has
+ * the same rule and may start on another day. Only removing the repetition works from any start.
+ */
+export const recurrenceConflicts = (
+  sent: Pick<UpdateItem, "expectedRecurrence" | "recurrence" | "startsAt" | "endsAt">,
+  current: ReadRecurrence,
+  dateConfig?: DateContext,
+): boolean => {
+  const read = sent.expectedRecurrence;
+  if (read === undefined) return false;
+  if (!sameRecurrence(read, current, dateConfig)) return true;
+  // A program may send the rule alone.
+  if (!read?.dtstart || !current?.dtstart) return false;
+  const setsTime = Boolean(sent.recurrence) || sent.startsAt !== undefined || sent.endsAt !== undefined;
+  return setsTime && Date.parse(read.dtstart) !== Date.parse(current.dtstart);
+};

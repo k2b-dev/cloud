@@ -3209,7 +3209,7 @@ test("event edits carry the repetition that was read and preserve the conflict c
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   const update = spyOn(spacesService.item, "update").mockResolvedValue({
     ok: false,
-    error: "Repetition changed; reload and review the current repetition",
+    error: "Start or repetition changed; reload and review the current event",
     code: "RECURRENCE_CONFLICT",
     status: 409,
   });
@@ -3226,6 +3226,21 @@ test("event edits carry the repetition that was read and preserve the conflict c
       ok: false,
       error: { code: "RECURRENCE_CONFLICT" },
     });
+  // A new time or repetition counts from the start that was read; a rule sent alone names none.
+  const [startsAt, endsAt] = ["2026-12-01T08:00:00.000Z", "2026-12-01T09:00:00.000Z"];
+  const { rrule } = series.recurrence!;
+  const other = { rrule, dtstart: startsAt };
+  for (const [change, expectedRecurrence, ok] of [
+    [{ startsAt, endsAt }, other, false],
+    [{ recurrence: { rrule: "FREQ=DAILY" } }, other, false],
+    [{ recurrence: null }, other, true],
+    [{ title: "Next" }, other, true],
+    [{ startsAt, endsAt }, { rrule }, true],
+    [{ startsAt, endsAt }, { rrule, dtstart: event.startsAt! }, true],
+  ] as const) {
+    const reviewed = await action.review(action.input.parse({ itemId, ...change, expectedRecurrence }), userContext);
+    expect({ change, expectedRecurrence, ok: reviewed.ok }).toEqual({ change, expectedRecurrence, ok });
+  }
 });
 
 test("task and event create keep separate capability idempotency scopes", async () => {

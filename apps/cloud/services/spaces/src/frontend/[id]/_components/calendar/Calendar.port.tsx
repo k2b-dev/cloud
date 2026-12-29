@@ -25,6 +25,7 @@ import { createEffect, createMemo, createSignal, on, onCleanup, Show, untrack } 
 import { apiClient } from "@/api/client";
 import type { CalendarItem, Recurrence, SpaceColumn, SpaceItem, SpaceItemTemplate } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
+import { sameRecurrence } from "@/presentation/recurrence";
 import { openDialog } from "../../../lib/open-dialog";
 import { ChangedMeanwhileError, readResponseError, readSaveError } from "../../../lib/response";
 import { spaceMessages, useSpaceMessages } from "../../messages";
@@ -497,7 +498,9 @@ export default function Calendar(props: CalendarProps) {
     shown: Recurrence | null,
   ) => {
     // With no other event of the series in view, only the series itself says whether it still repeats.
-    const expectedRecurrence = shown ?? parent.recurrence;
+    const repeats = parent.recurrence && { ...parent.recurrence, dtstart: parent.recurrence.dtstart ?? parent.startsAt };
+    // The new time counts from the start read just now, so the save is for that one and not for the one in view.
+    const expectedRecurrence = shown && !sameRecurrence(shown, repeats, props.dateConfig) ? shown : repeats;
     if (!expectedRecurrence) throw new Error(t.repetitionChangedNotMoved);
     const sourceStart = new Date(event.start);
     const sourceEnd = new Date(event.end ?? event.start);

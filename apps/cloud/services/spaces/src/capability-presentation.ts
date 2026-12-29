@@ -827,7 +827,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             recurrence:
               "Optionale Wiederholungsserie; null entfernt die Wiederholung, und jeder einzeln geänderte Termin bleibt als einzelner Termin. Der Eintrag wird zum ersten Termin; mit null nur senden, was davon abweichen soll.",
             expectedRecurrence:
-              "Zuvor gelesene Wiederholung, null für keine. Mit recurrence oder einer neuen Zeit einer Serie senden; bei RECURRENCE_CONFLICT neu laden und prüfen.",
+              "Zuvor gelesene Wiederholung samt dtstart, null für keine. Mit recurrence oder einer neuen Zeit einer Serie senden; bei RECURRENCE_CONFLICT neu laden und prüfen.",
             "expectedRecurrence.rrule": "Zuvor gelesene Regel.",
             "expectedRecurrence.dtstart": "Zuvor gelesener Beginn der Serie.",
             "expectedRecurrence.exdate": "Ausgeschlossene Zeitstempel; sie werden nicht verglichen.",

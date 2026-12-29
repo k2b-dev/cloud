@@ -581,7 +581,7 @@ const EventFieldsInputShape = {
   expectedRecurrence: RecurrenceUpdateSchema.nullable()
     .optional()
     .describe(
-      "Previously read recurrence, null for none. Send it with recurrence, or with a new time of a series; another repetition by now returns RECURRENCE_CONFLICT.",
+      "Previously read recurrence, null for none. Send it with its dtstart, with recurrence or with a new time of a series; another repetition or start by now returns RECURRENCE_CONFLICT.",
     ),
 };
 

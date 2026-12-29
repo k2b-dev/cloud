@@ -171,7 +171,7 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
       // combine with someone else's change into an event nobody wanted.
       const known = knownRepeat();
       if (time.changed() || repeatChanged()) {
-        changed.expectedRecurrence = known && { rrule: known.rrule, dtstart: known.dtstart };
+        changed.expectedRecurrence = known && { rrule: known.rrule, dtstart: known.dtstart ?? base()?.startsAt };
         // Removing the repetition sends no time nobody changed: the event that stays may have its own.
         if (time.changed() || now.recurrence) {
           changed.startsAt = now.startsAt;

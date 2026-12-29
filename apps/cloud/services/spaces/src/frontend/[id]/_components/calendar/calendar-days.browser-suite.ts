@@ -7,10 +7,11 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import type { CalendarItem, SpaceItem, SpaceItemTemplate, SpaceTag } from "@/contracts";
+import type { CalendarItem, SpaceItem, SpaceItemTemplate, SpaceTag, UpdateItem } from "@/contracts";
 import { PERSON_COLORS } from "../../../../../../../../../packages/ui/src/surfaces/person-color";
 import { browserName, launchBrowser, recordMarks, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { recurrenceConflicts } from "../../../../presentation/recurrence";
 import { SPACE_COLORS } from "../../../_components/space-colors";
 import type { CalendarTray } from "../workspace/workspace-types";
 import { calendarDaysGroups } from "./calendar-days.browser-groups";
@@ -286,6 +287,10 @@ const writes: Array<{ method: string; path: string; body: unknown }> = [];
 const refused = new Set<string>();
 /** Paths of events whose repetition someone changed meanwhile. */
 const repeatsDifferently = new Set<string>();
+/** Series that the server keeps as they are by now, whatever the page still shows of them. */
+const seriesNow = new Map<string, Pick<SpaceItem, "startsAt" | "endsAt" | "allDay" | "recurrence">>();
+/** Holds the answer to a write of such a series until the test lets it go. */
+let holdWrite: Promise<void> | undefined;
 /** Tasks someone has claimed since the page was read; a fresh read of one names the claim. */
 const claimedNow = new Set<string>();
 /** A work claim as the API carries it on a task. */
@@ -352,6 +357,7 @@ beforeAll(async () => {
                 tags: shown.tags,
               }
             : {}),
+          ...seriesNow.get(item[1]!),
           claim: claimedNow.has(item[1]!) ? claimOf("Jonas Weber") : null,
         });
       }
@@ -360,6 +366,16 @@ beforeAll(async () => {
         writes.push({ method: request.method, path: url.pathname, body });
         if (repeatsDifferently.has(url.pathname))
           return Response.json({ code: "RECURRENCE_CONFLICT", message: "Repetition changed" }, { status: 409 });
+        const kept = item && seriesNow.get(item[1]!);
+        if (kept && request.method === "PATCH") {
+          await holdWrite;
+          const patch = body as UpdateItem;
+          if (recurrenceConflicts(patch, kept.recurrence, dateConfig))
+            return Response.json({ code: "RECURRENCE_CONFLICT", message: "Repetition changed" }, { status: 409 });
+          const { startsAt = kept.startsAt, endsAt = kept.endsAt, allDay = kept.allDay } = patch;
+          seriesNow.set(item[1]!, { startsAt, endsAt, allDay, recurrence: kept.recurrence && { ...kept.recurrence, dtstart: startsAt } });
+          return Response.json({ ...trayTask(item[1]!, item[1]!), ...seriesNow.get(item[1]!) });
+        }
         if (refused.has(url.pathname))
           return Response.json(
             // A task claimed meanwhile refuses its time slot with the service's own words.
@@ -1679,6 +1695,64 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         await page.context().close();
       }
     }, 60_000);
+
+  test(`[${calendarDaysGroups.repetition}] a series moves twice before the calendar read the first move, and not once someone changed or removed its repetition`, async () => {
+    const start = at("10-09", "13:30");
+    const recurrence = { rrule: "FREQ=WEEKLY;COUNT=5", dtstart: start, exdate: [] };
+    const series = event("Jour09", "Jour fixe Lager", "10-09", "13:30", "10-09", "14:15", lager, {
+      recurrence,
+      recurringEventId: "JourFx",
+      recurrenceId: start,
+    });
+    const items = [...sample().filter((entry) => !["Lunch9", "Tour09"].includes(entry.id)), series];
+    const page = await open(desktop, { items });
+    const reads = Promise.withResolvers<void>();
+    try {
+      writes.splice(0);
+      seriesNow.set("JourFx", { startsAt: start, endsAt: at("10-09", "14:15"), allDay: false, recurrence });
+      hold = () => reads.promise;
+      const hour = await hourHeight(page);
+      const entry = `${band("Jour09")} .k2b-calendar-event`;
+      await page.locator(entry).scrollIntoViewIfNeeded();
+      const drag = async () => {
+        const answer = page.waitForResponse((response) => response.request().method() === "PATCH");
+        await dragBy(page, entry, hour);
+        await page.getByRole("button", { name: "Gesamte Serie" }).click();
+        return (await answer).status();
+      };
+      // The first answer is still on its way: another drag sends nothing, so nothing of it can be refused.
+      const answer = Promise.withResolvers<void>();
+      holdWrite = answer.promise;
+      const first = drag();
+      const patches = () => writes.filter((write) => write.method === "PATCH").length;
+      await eventually(() => patches() || null);
+      await dragBy(page, entry, hour);
+      answer.resolve();
+      expect(await first).toBe(200);
+      expect(patches()).toBe(1);
+      const moved = seriesNow.get("JourFx")!;
+      expect(moved.startsAt).toBe(at("10-09", "14:30"));
+      expect(await drag()).toBe(200);
+      // The page still shows the repetition with its old start; the save names the one that its time counts from.
+      expect(writes.at(-1)!.body).toMatchObject({ expectedRecurrence: { rrule: recurrence.rrule, dtstart: moved.startsAt } });
+      const twice = seriesNow.get("JourFx")!;
+      expect(twice.startsAt).not.toBe(moved.startsAt);
+      expect(await page.locator(".k2-toast").count()).toBe(0);
+
+      for (const theirs of [{ ...recurrence, rrule: "FREQ=DAILY;COUNT=5", dtstart: twice.startsAt }, null]) {
+        const now = { ...twice, recurrence: theirs };
+        seriesNow.set("JourFx", now);
+        expect(await drag()).toBe(409);
+        expect(seriesNow.get("JourFx")).toEqual(now);
+      }
+    } finally {
+      seriesNow.clear();
+      holdWrite = undefined;
+      hold = async () => {};
+      reads.resolve();
+      await page.context().close();
+    }
+  }, 60_000);
 
   test(`[${calendarDaysGroups.undoMore}] Alt+Shift+Down makes the focused entry a slot longer with the same change and Undo`, async () => {
     const page = await open(desktop);

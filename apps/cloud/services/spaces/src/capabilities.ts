@@ -148,7 +148,7 @@ import {
   proposeTemplateDates,
   type TemplateItemDraft,
 } from "./presentation/item-templates";
-import { sameRecurrence, summarizeRecurrence } from "./presentation/recurrence";
+import { recurrenceConflicts, summarizeRecurrence } from "./presentation/recurrence";
 import { buildSpaceItemHref } from "./routes";
 import type { ItemAcrossKind, SpaceWithPermission } from "./service";
 import { spacesService } from "./service";
@@ -3485,9 +3485,15 @@ export const spacesCapabilities = defineCapabilities({
             ? capabilityDateConfig(context)
             : Promise.resolve(undefined),
         ]);
-        if (input.expectedRecurrence !== undefined && !sameRecurrence(input.expectedRecurrence, resolved.data.item.recurrence, dateConfig))
+        const { recurrence: repeats, startsAt: start } = resolved.data.item;
+        if (recurrenceConflicts(input, repeats && { ...repeats, dtstart: repeats.dtstart ?? start }, dateConfig))
           return mutationError(
-            { ok: false, status: 409, code: "RECURRENCE_CONFLICT", error: "Repetition changed; reload and review the current repetition" },
+            {
+              ok: false,
+              status: 409,
+              code: "RECURRENCE_CONFLICT",
+              error: "Start or repetition changed; reload and review the current event",
+            },
             context,
           );
         const allDay = input.allDay ?? resolved.data.item.allDay;

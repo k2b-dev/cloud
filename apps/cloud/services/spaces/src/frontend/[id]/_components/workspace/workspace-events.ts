@@ -94,6 +94,10 @@ export const publishSpacesDetailState = (detail: SpacesDetailState) => {
 export const shouldInvalidateSpacesDetail = (selectedItemId: string | null, invalidatedItemId: string | null) =>
   invalidatedItemId === null || selectedItemId === invalidatedItemId;
 
+let refreshing: Promise<void> | undefined;
+/** The last refresh of the page while it runs: until then the page shows what was there before a change. */
+export const spacesDataRefresh = () => refreshing;
+
 export const invalidateSpacesData = (
   domains: SpacesDataDomain[] = ["view", "detail"],
   cursor: string | null = null,
@@ -107,7 +111,14 @@ export const invalidateSpacesData = (
     cover: (promise) => coverage.push(promise),
   };
   window.dispatchEvent(new CustomEvent<SpacesDataInvalidation>(SPACES_DATA_INVALIDATED_EVENT, { detail }));
-  return Promise.all(coverage).then(() => undefined);
+  const covered = Promise.all(coverage).then(() => undefined);
+  const settled: Promise<void> = covered
+    .catch(() => undefined)
+    .then(() => {
+      if (refreshing === settled) refreshing = undefined;
+    });
+  refreshing = settled;
+  return covered;
 };
 
 export const subscribeToSpacesDataInvalidation = (

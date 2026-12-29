@@ -3,6 +3,7 @@ import type { Recurrence } from "@/contracts";
 import {
   emptyRecurrenceState,
   type RecurrenceFormState,
+  recurrenceConflicts,
   recurrenceMessages,
   repeatSentence,
   sameRecurrence,
@@ -157,5 +158,20 @@ describe("whether an event still repeats as somebody read it", () => {
       false,
     );
     expect(sameRecurrence({ rrule: "FREQ=WEEKLY;BYDAY=MO" }, rule("FREQ=WEEKLY"), berlin)).toBe(true);
+  });
+
+  test("a new time or repetition needs the start that was read, a removal does not", () => {
+    const read = rule("FREQ=WEEKLY;COUNT=5");
+    const later = { ...read, dtstart: new Date(Date.parse(start) + 29 * 3_600_000).toISOString() };
+    const written = { ...read, dtstart: start.replace(".000Z", "Z") };
+    for (const sent of [{ recurrence: { rrule: "FREQ=DAILY" } }, { startsAt: start }, { endsAt: start }, { startsAt: null }]) {
+      expect(recurrenceConflicts({ ...sent, expectedRecurrence: read }, later, berlin)).toBe(true);
+      expect(recurrenceConflicts({ ...sent, expectedRecurrence: read }, written, berlin)).toBe(false);
+      // Without a start that was read there is nothing to compare, and without a repetition there is no check at all.
+      expect(recurrenceConflicts({ ...sent, expectedRecurrence: { rrule: read.rrule } }, later, berlin)).toBe(false);
+      expect(recurrenceConflicts(sent, later, berlin)).toBe(false);
+    }
+    expect(recurrenceConflicts({ recurrence: null, expectedRecurrence: read }, later, berlin)).toBe(false);
+    expect(recurrenceConflicts({ recurrence: null, expectedRecurrence: read }, null, berlin)).toBe(true);
   });
 });

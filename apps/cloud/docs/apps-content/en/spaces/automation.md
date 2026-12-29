@@ -223,7 +223,7 @@ The generated reference owns request bodies, filters, responses, and errors.
 | --- | --- |
 | Uncertain response | Reuse the unchanged body and `requestKey` (CLI: `--request-key`). Receipts last 24 hours. Changed input returns `IDEMPOTENCY_CONFLICT`, and a deleted/transferred result returns `CREATE_RESULT_GONE`. REST retries without a key can duplicate. |
 | Title changed concurrently | Send `expectedTitle` from your read. `TITLE_CONFLICT` (409) changes nothing. Read and review again. |
-| Repetition changed concurrently | Send `expectedRecurrence` from your read with a new `recurrence` or a new time of a series, `null` for an event that did not repeat. `RECURRENCE_CONFLICT` (409) changes nothing. Read and review again. |
+| Repetition changed concurrently | Send `expectedRecurrence` with its `dtstart` from your read with a new `recurrence` or a new time of a series, `null` for an event that did not repeat. `RECURRENCE_CONFLICT` (409) changes nothing. Read and review again. |
 | Concurrent assignment | Use replacement **or** add/remove deltas, never both. For CLI/capability changes, release the claim before removing its holder. |
 | Date-only deadline | Send `YYYY-MM-DD` for all-day, an offset-aware ISO date-time for timed, or `null` to clear. |
 | Stale move neighbor | Reload the column after a 404/409 before retrying. Neighbor IDs take precedence over a rank. |
@@ -285,8 +285,8 @@ n-th event of the series becomes the n-th event of the moved one. When the
 frequency, the interval, or the weekdays change too, a date moves by as many days
 as the start and gets the new time of day.
 
-Send `expectedRecurrence` as you read it, so that a series somebody ended or
-removed meanwhile is neither moved nor brought back. See
+Send `expectedRecurrence` as you read it, with its `dtstart`, so that a series
+somebody ended, removed or moved meanwhile is neither moved nor brought back. See
 [Check the repetition of an event](/en/docs/reference/spaces-task-mutations#check-the-repetition-of-an-event).
 
 When you send `recurrence`, its `exdate` is the list of deleted dates. Send the

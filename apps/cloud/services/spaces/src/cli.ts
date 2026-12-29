@@ -1006,6 +1006,14 @@ function spacesCommands(locale?: string) {
               de: "Mit neuen Zeiten: zuvor gelesene recurrence.rrule oder none; Vorgabe ist die vor dem Schreiben gelesene",
             }),
           }),
+          expectedStart: flag.string({
+            name: "expected-start",
+            valueLabel: "time",
+            description: t({
+              en: "With --expected-recurrence: previously read recurrence.dtstart; without it, another start is not noticed",
+              de: "Mit --expected-recurrence: zuvor gelesener recurrence.dtstart; ohne ihn fällt ein anderer Beginn nicht auf",
+            }),
+          }),
           addAssignee: flag.stringList({
             name: "add-assignee",
             description: t({
@@ -1044,6 +1052,13 @@ function spacesCommands(locale?: string) {
                 de: "Übergib entweder neue Werte oder das passende --clear-Flag, nicht beides.",
               }),
             );
+          if (flags.expectedStart !== undefined && (flags.expectedRecurrence ?? "none") === "none")
+            throw new Error(
+              t({
+                en: "Pass --expected-start together with the rule in --expected-recurrence.",
+                de: "Übergib --expected-start zusammen mit der Regel in --expected-recurrence.",
+              }),
+            );
           const description = await readText(flags.description, flags.from, "description");
           const item = await resolveItem(ctx, args.item);
           const space = flags.tag.length ? await loadSpace(ctx, item.spaceId) : null;
@@ -1062,7 +1077,7 @@ function spacesCommands(locale?: string) {
                   ? item.recurrence
                   : flags.expectedRecurrence === "none"
                     ? null
-                    : { rrule: flags.expectedRecurrence },
+                    : { rrule: flags.expectedRecurrence, dtstart: dateTime(flags.expectedStart, "--expected-start") },
             deadline: dateTime(flags.deadline, "--deadline", "deadline"),
             estimatedDurationMinutes: flags.clearEstimate ? null : flags.estimateMinutes,
             priority: flags.priority,
