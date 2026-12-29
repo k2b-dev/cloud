@@ -19,13 +19,9 @@ import { formatQueryPages, parseQueryPages, QUERY_PAGES_PARAM } from "../../../.
 import { attachmentFromContentUrl } from "../../../lib/editor/attachment-url";
 import { followNoteLinks } from "../../../lib/editor/link-preview";
 import { stayOnNotebookPage } from "../../../lib/soft-navigation";
-import { notebookWorkspaceMessages } from "../../messages";
-import { MarginContents } from "../detail/MarginContents";
-import type { TocItem } from "../detail/toc";
-import { followFullWidth } from "../full-width";
+import { headState, noteHeadHtml, withNoteHead } from "../head/note-head";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { titleMetaHtml, withTitleMeta } from "../title-meta";
-import { followBookReadingPosition, restoreBookPosition } from "./book-reading-position";
+import { followBookReadingPosition, keepBookRow, restoreBookPosition } from "./book-reading-position";
 import {
   answerBookState,
   BOOK_CONTENT_EVENT,
@@ -47,11 +43,31 @@ type ScrollPosition = { top: number; left: number; windowX: number; windowY: num
 type PendingNavigation = { href: string; hash: string; kind: "push" | "pop"; scroll?: ScrollPosition; settled?: (error?: Error) => void };
 const SCROLL_KEY = "notebooksBookScroll";
 
+/**
+ * Draws the article anew. In the same note what stands under the title keeps its element, so the focus and a press on it
+ * stay; `BookHead` brings its words up to date.
+ */
+const drawArticle = (article: HTMLElement, html: string, sameNote: boolean) => {
+  const headIn = (parent: ParentNode) => [...parent.children].find((element) => element.matches(".nb-head"));
+  const head = sameNote ? headIn(article) : undefined;
+  const page = document.createElement("template");
+  page.innerHTML = html;
+  const place = headIn(page.content);
+  if (!head || !place) {
+    article.innerHTML = html;
+    return;
+  }
+  for (const node of [...article.childNodes]) if (node !== head) node.remove();
+  const nodes = [...page.content.childNodes];
+  const at = nodes.indexOf(place);
+  head.before(...nodes.slice(0, at));
+  head.after(...nodes.slice(at + 1));
+};
+
 /** Only metadata crosses the island boundary; the article stays server HTML. */
 export default function BookController(props: Props) {
   const locale = useLocale();
   const t = () => bookMessages.resolve([locale()]).t;
-  const workspaceText = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const initialHref = withPresentationMode(props.initial.href, "book");
   const [source, setSource] = createSignal(initialHref);
   // The initial article already stands in the document. Only a response to a later request has a snapshot to apply.
@@ -66,18 +82,10 @@ export default function BookController(props: Props) {
   let article: HTMLElement | null = null;
   let scrollContainer: HTMLElement | null = null;
   let mounted = false;
-  const [sections, setSections] = createSignal<TocItem[]>([]);
-  // Use only the server-rendered heading IDs. Diagrams and embedded query results have their own structure.
-  const readSections = () =>
-    setSections(
-      Array.from(article?.querySelectorAll(":scope > :is(h2,h3,h4,h5,h6)[id]") ?? [], (heading) => ({
-        id: heading.id,
-        text: heading.textContent ?? "",
-        level: Number(heading.tagName[1]),
-      })),
-    );
   /** What the islands were last told, for one that mounts after it. */
   let shown: BookMetadata | undefined;
+  /** Ends what keeps the text in place after the last live change. */
+  let stopKeeping = () => {};
 
   const workspace = query.create({
     source,
@@ -136,6 +144,8 @@ export default function BookController(props: Props) {
     const navigating = pending;
     const scrollTop = scrollContainer?.scrollTop ?? 0;
     const scrollLeft = scrollContainer?.scrollLeft ?? 0;
+    stopKeeping();
+    const putBack = !navigating && scrollContainer ? keepBookRow(article, scrollContainer) : null;
     const focused = document.activeElement;
     const searchInput = !navigating && focused instanceof HTMLInputElement && article.contains(focused) ? focused : null;
     const draft = searchInput
@@ -162,12 +172,15 @@ export default function BookController(props: Props) {
         );
     // This string is produced only by the permission-aware server renderer; the line under the title escapes its words.
     if (html !== null)
-      article.innerHTML = withTitleMeta(
-        html,
-        titleMetaHtml(
-          { by: metadata.authors?.lastEditedBy ?? null, at: metadata.updatedAt ?? null },
-          { now: new Date().toISOString(), timeZone: props.timeZone, locale: locale() },
+      drawArticle(
+        article,
+        withNoteHead(
+          html,
+          metadata.head &&
+            noteHeadHtml(headState(metadata.head), { now: new Date().toISOString(), timeZone: props.timeZone, locale: locale() }),
+          metadata.head?.titled ?? false,
         ),
+        !navigating,
       );
     else article.textContent = metadata.hasNotes ? t().selectNote : t().empty;
     for (const block of article.querySelectorAll<HTMLElement>(".notebook-book-query[data-query-line]")) {
@@ -191,9 +204,9 @@ export default function BookController(props: Props) {
     shown = metadata;
     setShownNote(metadata.selectedNoteId);
     window.dispatchEvent(new CustomEvent<BookMetadata>(BOOK_SNAPSHOT_EVENT, { detail: metadata }));
-    readSections();
     window.dispatchEvent(new CustomEvent(BOOK_CONTENT_EVENT));
-    if (!navigating) scrollContainer?.scrollTo(scrollLeft, scrollTop);
+    if (putBack) stopKeeping = putBack();
+    else if (!navigating) scrollContainer?.scrollTo(scrollLeft, scrollTop);
     if (navigating) {
       article.focus({ preventScroll: true });
       if (navigating.kind === "pop" && navigating.scroll) {
@@ -236,11 +249,8 @@ export default function BookController(props: Props) {
   onMount(() => {
     mounted = true;
     article = document.getElementById("notebook-book-content");
-    readSections();
     if (article) onCleanup(followNoteLinks(article, props.notebookId, locale()).destroy);
     scrollContainer = article?.closest<HTMLElement>(".notebook-book-main") ?? null;
-    // Full width changes the article's width, which the reading position follows below; no second restore here.
-    if (scrollContainer) followFullWidth(scrollContainer, () => null, workspaceText);
     const previousScrollRestoration = history.scrollRestoration;
     history.scrollRestoration = "manual";
     // A reader may already have followed a server-rendered link. Only reflect the mode of this entry.
@@ -433,6 +443,7 @@ export default function BookController(props: Props) {
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("submit", onSubmit);
       stopHistory();
+      stopKeeping();
       window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
       stopFollowing();
       window.clearTimeout(saving);
@@ -451,7 +462,6 @@ export default function BookController(props: Props) {
 
   return (
     <>
-      <MarginContents items={sections()} />
       <div aria-live="polite">
         <Show when={workspace.error()}>
           <NoticeCard tone="warning">

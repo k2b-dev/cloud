@@ -69,7 +69,7 @@ for (const [width, height, mode, theme] of [
   [390, 844, "readonly", "light"],
 ] as const)
   test(`the editor takes over a note of every kind and nothing moves: ${width}px, ${mode}, ${theme}`, async () => {
-    const query = `kinds&lastChange${mode === "readonly" ? "&readonly" : ""}${theme === "dark" ? "&dark" : ""}`;
+    const query = `kinds&head${mode === "readonly" ? "&readonly" : ""}${theme === "dark" ? "&dark" : ""}`;
     const open = () => browser.newPage({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });
     const measured = await open();
     let last = 0;
@@ -118,15 +118,16 @@ for (const [width, height, mode, theme] of [
   }, 120_000);
 
 // The page of a note as Cloud shows it: the sidebar and the details take their room, and the comments stand beside the text.
-// On a phone the details cover the note.
+// In a small window the details cover the note.
 const widths = {
   1900: ["", "&details"],
-  1440: ["", "&details", "&fullWidth", "&fullWidth&details"],
+  1440: ["", "&details"],
   1280: ["", "&details"],
   1100: ["", "&details"],
+  1000: [""],
   390: [""],
 };
-for (const width of [1900, 1440, 1280, 1100, 390] as const)
+for (const width of [1900, 1440, 1280, 1100, 1000, 390] as const)
   test(`the editor takes over on the page of a note and nothing moves, with and without details: ${width}px`, async () => {
     const found: string[] = [];
     for (const [mode, look] of [
