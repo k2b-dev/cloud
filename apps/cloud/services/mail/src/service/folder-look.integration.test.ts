@@ -448,6 +448,30 @@ suiteFor(
     expect(submitted).toEqual([...mailbox.folders.keys()].slice(-submitted.length));
   });
 
+  // A slow mailbox needs more than a minute for a round, so a folder that changes places waits up to two rounds.
+  test("the folder jobs are queued one after the other in the order of the scheduler", async () => {
+    server.withoutCondstore = true;
+    const mailbox = await server.connect("order", { folders: 6 });
+    const send = redis.send.bind(redis);
+    const events: string[] = [];
+    const paths = new Map([...mailbox.folders.keys()].map((path) => [requestKey(mailbox, path), path]));
+    const sending = spyOn(redis, "send").mockImplementation(async (command, values) => {
+      const path = command === "SET" ? paths.get(String(values[0])) : undefined;
+      if (!path) return send(command, values);
+      events.push(`${path} begins`);
+      // The first folder takes longest, so jobs that are queued together would overtake it.
+      await Bun.sleep(path === "INBOX" ? 50 : 1);
+      events.push(`${path} ends`);
+      return send(command, values);
+    });
+    try {
+      expect(await look(mailbox)).toEqual([...mailbox.folders.keys()]);
+    } finally {
+      sending.mockRestore();
+    }
+    expect(events).toEqual([...mailbox.folders.keys()].flatMap((path) => [`${path} begins`, `${path} ends`]));
+  });
+
   test("work that connects during a look goes on where the server allows no connection beside it", async () => {
     server.connectionLimit = 2;
     const mailbox = await server.connect("beside", { folders: 4 });

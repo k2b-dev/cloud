@@ -4722,16 +4722,15 @@ export const lookIntoFolders = async (
     countFolderBatch("unchanged", unchanged.size);
     await countServedFolderTurn(remoteResourceId, unchanged.size);
   }
-  // The jobs reach the line of the mailbox together, the Inbox first. A mailbox that lost its connection
-  // meanwhile, for example to a new password, has nothing due. Published here and not through `syncTasks`,
-  // which refuses while the process stops.
+  // One after the other in the order of the scheduler, the Inbox first. Jobs that change places from one
+  // minute to the next would leave a folder unchecked for up to two rounds of a slow mailbox. A mailbox that
+  // lost its connection meanwhile, for example to a new password, has nothing due. Published here and not
+  // through `syncTasks`, which refuses while the process stops.
   const others = rows.map((row) => row.folder_id).filter((id) => !unchanged.has(id));
-  const [first, ...next] = others.length > 0 ? await stillDueFolders(others) : [];
-  if (first) await publishSyncFolderJob({ folderId: first, remoteResourceId });
-  await Promise.all(next.map((folderId) => publishSyncFolderJob({ folderId, remoteResourceId })));
-  const submitted = first ? next.length + 1 : 0;
-  countFolderSyncTrigger("scheduled", submitted);
-  return { unchanged: unchanged.size, submitted };
+  const due = others.length > 0 ? await stillDueFolders(others) : [];
+  for (const folderId of due) await publishSyncFolderJob({ folderId, remoteResourceId });
+  countFolderSyncTrigger("scheduled", due.length);
+  return { unchanged: unchanged.size, submitted: due.length };
 };
 
 /** Runs one `mail:look-folders` attempt and returns whether the mailbox was left to the next minute. */
