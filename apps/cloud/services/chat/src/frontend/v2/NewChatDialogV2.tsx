@@ -61,8 +61,8 @@ const reached = [
 const SECOND_PRESS_MS = 500;
 
 /**
- * For buttons that take the place of others, such as "Open existing" where "Start chat" stood. `replaces` notes the
- * press that brings them, and `counts` says whether a press on one of them is a new one. A key and a click without a
+ * For a button that takes the place of another one. `replaces` notes the press that brings it, and `counts` says
+ * whether a press on it is a new one. A key and a click without a
  * pointer, as voice control and a screen reader send it, always count.
  */
 const createSecondPress = () => {
@@ -118,7 +118,9 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
   const pending = () => !!active().intent?.pending();
   const locked = () => busy() || pending();
   let form: HTMLFormElement | undefined;
-  const press = createSecondPress();
+  // "Open existing" comes where "Start chat" stood, and after "Back" the form's "Cancel" where "Back" stood
+  const afterStart = createSecondPress();
+  const afterBack = createSecondPress();
 
   const refusal = createMemo((): Refusal => {
     const failure = active().failure();
@@ -393,7 +395,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
               <Button
                 disabled={busy()}
                 onClick={(event) => {
-                  if (press.counts(event)) active().cancel();
+                  if (afterBack.counts(event)) active().cancel();
                 }}
               >
                 {kind() === "chat" && chat.contactConflict() ? t().close : t().cancel}
@@ -403,7 +405,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
                 type="submit"
                 form={newChatForm}
                 busy={busy()}
-                onClick={press.replaces}
+                onClick={afterStart.replaces}
                 disabled={!busy() && (kind() === "chat" ? chat.contactConflict() : !!missing())}
                 reason={kind() === "chat" ? words().contactConflict : missing()}
                 reserve={[t().startChat, words().createChannel, t().retry]}
@@ -426,7 +428,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
                 <Button
                   disabled={busy()}
                   onClick={(event) => {
-                    press.replaces(event);
+                    afterBack.replaces(event);
                     chat.back();
                   }}
                 >
@@ -438,7 +440,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
                 variant="primary"
                 disabled={locked()}
                 onClick={(event) => {
-                  if (press.counts(event)) props.close(found()[0]?.id);
+                  if (afterStart.counts(event)) props.close(found()[0]?.id);
                 }}
               >
                 {t().openExisting}
