@@ -288,6 +288,9 @@ again after the navigation cancelled it. It logs the refusal as
 `Fetch API cannot load <url> due to access control checks.`, also for a
 same-origin request whose promise is handled
 ([playwright#43120](https://github.com/microsoft/playwright/issues/43120)).
+Reading a `Blob` that the page already holds, as `blob.text()` or
+`blob.arrayBuffer()` does, is such a load too, and WebKit logs it as
+`Cannot load blob:<url> due to access control checks.`
 Playwright reports that log as a page error, so a test that navigates fails at
 random. `pageErrors()` ignores only that report, only in WebKit, only for a URL
 with the origin of the page, and only while a `goto`, `reload`, `goBack`, or
