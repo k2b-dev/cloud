@@ -3,7 +3,7 @@ import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { startNotePage } from "../head/note-page.browser-fixture";
 import { noteText, pointAt, WRITABLE } from "./early-typing.fixture";
-import { snapshot } from "./note-preview.browser-fixture";
+import { settle, snapshot } from "./note-preview.browser-fixture";
 
 let site: Awaited<ReturnType<typeof startNotePage>>;
 let browser: Browser;
@@ -22,6 +22,7 @@ const PORT = ".notebook-document-surface .k2b-scroll-area";
 const paragraph = "The crew keeps the paths free and tells the office about changes before leaving. ".repeat(6).trim();
 const FIRST = "Everyone who helps is on the list.";
 const HEADING = "### Rule 4";
+const WEBKIT = process.env.TEST_BROWSER === "webkit";
 const given = [
   "# Plan",
   FIRST,
@@ -208,12 +209,13 @@ const wrongAmong = async (cases: Case[]) => {
     try {
       if (moment !== MOMENTS[0]) await alive();
       if (moment === MOMENTS[2]) await read(NOTES[saved]);
-      await settled(tab);
+      // In WebKit the fonts are never ready while the page's code is held back, and `settled` waits for them.
+      await settle(tab);
       const { x, y } = await pointAt(tab, "", FIRST);
       await tab.mouse.click(x, y);
       await tab.keyboard.type(before);
       await WAYS[way]!.go(tab);
-      await settled(tab);
+      await settle(tab);
       const chosen = await headingTop(tab);
       await tab.keyboard.type(meanwhile);
       if (moment === MOMENTS[0]) await alive();
@@ -279,17 +281,21 @@ test("letters after a press beside the text do what they do in the finished edit
         if (!finished) await read(given);
         // A new row takes the caret a little later.
         await tab.waitForTimeout(300);
+        const inNote = await tab.locator(":is(.cm-content, .k2b-ste-cell):focus").count();
         await tab.keyboard.type("RR");
         await settled(tab);
-        return await noteText(tab);
+        return { inNote: !!inNote, text: await noteText(tab) };
       } catch (error) {
-        return (error as Error).message;
+        return { inNote: false, text: (error as Error).message };
       } finally {
         await close();
       }
     };
     const [early, finished] = [await press(false), await press(true)];
-    if (early !== finished || !early.includes("VOR")) wrong.push(`${name}: ${early.slice(0, 500)} <> ${finished.slice(0, 500)}`);
+    // After a press that takes the focus, WebKit leaves its selection in the finished editor and goes on writing there.
+    const expected = finished.inNote ? finished.text : given.replace(FIRST, `VOR${FIRST}`);
+    if (early.inNote !== finished.inNote || early.text !== expected || (!WEBKIT && finished.text !== expected))
+      wrong.push(`${name}: ${early.inNote} ${early.text.slice(0, 500)} <> ${finished.inNote} ${finished.text.slice(0, 500)}`);
   });
   expect(wrong).toEqual([]);
 }, 120_000);
