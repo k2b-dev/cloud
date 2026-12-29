@@ -12,7 +12,7 @@ updated: 2026-12-29
 
 Continue from [Deprecations and migrations](/en/docs/reference/deprecations-and-migrations).
 
-## Projects are gone from the Assistant and `cld`
+## Projects are gone from the Assistant and the CLI
 
 **Breaking:** No page of the Assistant and no command of `cld` shows a Project any more. Chats
 that were started in a Project stay in the chat list of their owner. Remove these from your
