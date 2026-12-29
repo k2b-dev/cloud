@@ -56,6 +56,8 @@ const withPage = async (
     stage = false,
     buttonsOnly = false,
     height = 900,
+    /** A thing that the titles name. */
+    name = "",
   } = {},
 ) => {
   // a phone: a touch screen with a coarse pointer
@@ -70,7 +72,7 @@ const withPage = async (
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${wide ? " data-wide" : ""}${stage ? " data-stage" : ""}${buttonsOnly ? " data-buttons-only" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${wide ? " data-wide" : ""}${stage ? " data-stage" : ""}${buttonsOnly ? " data-buttons-only" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}${name ? ` data-name="${name}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: slowSheet ? delayedSheetBundle : bundle });
     // another island with its own copy of the library and no Workspace of its own
@@ -1091,6 +1093,61 @@ test("dialog with a sign and a long name on a phone: the name wraps beside its s
     { sign: "long", touch: true, width: 390 },
   );
 });
+
+// A title that names a thing ("… ist bereit", "„…“ löschen?"): a long name without a space wraps, the close button stays
+// free, and the first line stays where the title of one line stands.
+for (const touch of [false, true])
+  for (const length of [8, 40, 60, 120])
+    test(`dialog and Dialog.confirm${touch ? " on a phone" : ""} with a name of ${length} characters in the title: whole and clear of the close button`, async () => {
+      const name = "Donaudampfschifffahrt".repeat(6).slice(0, length);
+      await withPage(
+        async (page) => {
+          const frame = await openTitle(page, "Zugang anlegen");
+          const close = await box(page.locator('.k2-dialog > [data-slot="head"] .k2-btn'));
+          expect(frame.text.right).toBeLessThanOrEqual(close.x);
+          // The button stands beside the first line, whatever follows.
+          expect(Math.abs(close.y + close.height / 2 - (frame.title.top + frame.line / 2))).toBeLessThanOrEqual(1);
+          await page.keyboard.press("Escape");
+          await page.waitForFunction(() => !document.querySelector(".k2-dialog"));
+          const question = await openTitle(page, "Löschen");
+          for (const { text, line, head, dialog, edge } of [frame, question]) {
+            expect(text.left).toBeGreaterThanOrEqual(dialog.left + edge);
+            expect(text.right).toBeLessThanOrEqual(dialog.right - edge);
+            expect(text.top).toBeGreaterThanOrEqual(head.top);
+            expect(text.bottom).toBeLessThanOrEqual(head.bottom);
+            if (length === 8) expect(head.bottom - head.top).toBe(heights.head);
+            if (length === 120) expect(text.bottom - text.top).toBeGreaterThan(line * 1.5);
+          }
+          expect(await problems(page, ".k2-dialog")).toEqual([]);
+        },
+        touch ? { touch, width: 390, name } : { name },
+      );
+    });
+/** Opens the dialog behind a button, and says where the words of its title, its head and its frame are. */
+const openTitle = async (page: Page, button: string) => {
+  await page.getByRole("button", { name: button }).click();
+  await page.locator(".k2-dialog").waitFor();
+  await settled(page);
+  return page.evaluate(() => {
+    const part = (selector: string) => {
+      const found = document.querySelector<HTMLElement>(selector);
+      if (!found) throw new Error(`no ${selector}`);
+      return found;
+    };
+    const edges = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom });
+    const title = part(".k2-dialog .k2-dialog-title");
+    const words = document.createRange();
+    words.selectNodeContents(title);
+    return {
+      text: edges(words.getBoundingClientRect()),
+      title: edges(title.getBoundingClientRect()),
+      line: Number.parseFloat(getComputedStyle(title).lineHeight),
+      head: edges(part('.k2-dialog > [data-slot="head"] > .k2-bar').getBoundingClientRect()),
+      dialog: edges(part(".k2-dialog").getBoundingClientRect()),
+      edge: Number.parseFloat(getComputedStyle(part('.k2-dialog > [data-slot="head"] > .k2-bar')).paddingRight),
+    };
+  });
+};
 
 // `dismissible={false}` (a secret shown once): a press outside, on the phone a tap on the backdrop, does not close it;
 // Escape and its own buttons do, and the focus returns.

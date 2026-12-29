@@ -54,7 +54,7 @@ function Order() {
   const remove = async () =>
     setAnswer(
       (await Dialog.confirm({
-        title: "Auftrag löschen?",
+        title: document.documentElement.dataset.name ? `„${document.documentElement.dataset.name}“ löschen?` : "Auftrag löschen?",
         description: "Der Auftrag und seine Positionen werden gelöscht.",
         confirm: "Löschen",
         danger: true,
@@ -163,14 +163,17 @@ function Order() {
       </Dialog>
       {/* a secret shown once: a stray press outside must not lose it; title and foot change once it is made */}
       {/* `<html data-buttons-only>`: Escape does not close it either */}
+      {/* `<html data-name>`: its title and the question of "Löschen" name a thing, whose name can be long */}
       {/* `<html data-sign>`: the dialog is about one thing and carries its sign and one line of facts in its head */}
       <Dialog
         title={
           made()
             ? "Zugang erstellt"
-            : document.documentElement.dataset.sign === "long"
-              ? "Neuer Zugang für das Dienstkonto Code von Werkstatt Lindenstraße Nord und Ersatzteillager"
-              : "Neuer Zugang"
+            : document.documentElement.dataset.name
+              ? `${document.documentElement.dataset.name} ist bereit`
+              : document.documentElement.dataset.sign === "long"
+                ? "Neuer Zugang für das Dienstkonto Code von Werkstatt Lindenstraße Nord und Ersatzteillager"
+                : "Neuer Zugang"
         }
         mark={document.documentElement.dataset.sign !== undefined ? { icon: "key", color: "#c2410c" } : undefined}
         meta={document.documentElement.dataset.sign !== undefined ? "Werkstatt · Dienstkonto Code von Werkstatt" : undefined}
