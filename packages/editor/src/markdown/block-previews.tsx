@@ -11,6 +11,7 @@ import {
   connectDrawnBlock,
   drawInPlace,
   drawnBlockKeys,
+  drawnFrom,
   openSourceToggle,
   revealSource,
   SOURCE_TOGGLE,
@@ -169,7 +170,7 @@ class QueryBlockWidget extends HtmlWidget {
 
   protected override connect(wrapper: HTMLElement, view: EditorView) {
     /** Where the block stands now. */
-    const from = () => view.posAtDOM(wrapper);
+    const from = () => drawnFrom(wrapper, view);
     const { source } = this;
     const block: BlockPreviewRange = {
       ...this.block,

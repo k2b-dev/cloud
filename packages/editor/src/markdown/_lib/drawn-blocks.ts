@@ -71,18 +71,18 @@ export const sourceZone = ({ doc }: EditorState, from: number, to: number): Curs
   };
 };
 
-/** Whether the source in this zone shows now: a caret stands in it or at its edge, or a selection reaches into it. */
+/**
+ * Whether the source in this zone shows now: a caret stands in it or at its edge, or a selection reaches into it or goes on
+ * from its end. A selection that only goes up to it does not count, because three clicks on the line above make one.
+ */
 export const showsSource = (state: EditorState, { from, to }: CursorZoneRange): boolean =>
-  !!revealedSelection(state)?.ranges.some((range) => selectionIntersectsRange(range, from, to));
+  !!revealedSelection(state)?.ranges.some((range) => selectionIntersectsRange(range, from, to) || range.from === to);
 
-/** Everywhere that a caret changes how these blocks are drawn: in the source, and right in front of it and behind it. */
+/** Everywhere that a caret or the end of a selection changes how these blocks are drawn: in the source, at its edges, and
+ *  right in front of it and behind it. */
 export const caretPlaces = ({ doc }: EditorState, zones: readonly CursorZoneRange[]): CursorZoneRange[] =>
   zones
-    .flatMap(({ from, to }) => [
-      { from: from - 1, to: from - 1 },
-      { from, to },
-      { from: to + 1, to: to + 1 },
-    ])
+    .flatMap(({ from, to }) => [{ from, to }, ...[from - 1, from, to, to + 1].map((place) => ({ from: place, to: place }))])
     // The note can begin or end with a block, and an edit cannot carry along a place outside of the note.
     .filter(({ from, to }) => from >= 0 && to <= doc.length);
 
@@ -105,8 +105,9 @@ const restOfSource = Decoration.mark({ class: "cm-drawn-block-rest", attributes:
 
 /**
  * Draws a block in place of its source. A browser that deletes on its own, without telling the editor of a key, takes the
- * whole element next to its caret out of the page, and with it the source. So while a caret stands right beside a block,
- * something of no height lies between the two, and the browser deletes the line break and nothing else, as in the source.
+ * whole element next to its caret out of the page, and with it the source. The same happens to a block at the end of a
+ * selection that a letter replaces. So while a caret stands right beside a block, or a selection goes up to it, something
+ * of no height lies between the two, and the browser changes the same text as in the source.
  */
 export const drawInPlace = (
   state: EditorState,
@@ -115,11 +116,13 @@ export const drawInPlace = (
   to: number,
 ): { block: Range<Decoration>; edges: Range<Decoration>[] } => {
   const zone = sourceZone(state, from, to);
-  const caretStandsAt = (position: number) => !!revealedSelection(state)?.ranges.some((range) => range.empty && range.head === position);
+  const ranges = revealedSelection(state)?.ranges ?? [];
+  const caretStandsAt = (position: number) => ranges.some((range) => range.empty && range.head === position);
   const edges: Range<Decoration>[] = [];
   // Above the block an element that stands for the line break, and a line that begins with the source, for the browser
   // to join. An indentation is such a line already.
-  const above = caretStandsAt(zone.from - 1) && state.doc.lineAt(zone.from).from === zone.from;
+  const reached = caretStandsAt(zone.from - 1) || ranges.some((range) => range.to === zone.from);
+  const above = reached && state.doc.lineAt(zone.from).from === zone.from;
   const cut = above && zone.from === from && state.doc.lineAt(from).from === from;
   if (above) edges.push(breakAbove.range(zone.from - 1));
   if (cut) edges.push(restOfSource.range(from, from + 1));
@@ -314,14 +317,19 @@ const focusToggle = (view: EditorView, block: CursorZoneRange) => {
 };
 
 /** Every block that follows the rule, drawn or open. */
-const sourcesIn = (state: EditorState): CursorZoneRange[] =>
-  state
-    .facet(blockKinds)
-    .flatMap((kind) => ("sources" in kind ? kind.sources(state).map(({ from, to }) => sourceZone(state, from, to)) : []));
+const followers = (state: EditorState): CursorZoneRange[] =>
+  state.facet(blockKinds).flatMap((kind) => ("sources" in kind ? kind.sources(state) : []));
+const sourcesIn = (state: EditorState): CursorZoneRange[] => followers(state).map(({ from, to }) => sourceZone(state, from, to));
+
+/** Where the source of a drawn block begins. Its element alone does not tell: beside a caret it stands for less (`drawInPlace`). */
+export const drawnFrom = (element: HTMLElement, view: EditorView): number => {
+  const position = view.posAtDOM(element);
+  return followers(view.state).find((block) => holds(block, position))?.from ?? position;
+};
 
 /** Shows the source of the drawn block and puts the caret at its start. */
 export const revealSource = (element: HTMLElement, view: EditorView): void => {
-  const from = view.posAtDOM(element);
+  const from = drawnFrom(element, view);
   // First the focus: while the button still has it, the change would count as leaving the text, which closes every source.
   view.focus();
   // A read-only note cannot take the focus; the press itself places the caret.

@@ -6,8 +6,9 @@ import type { CDPSession, Page } from "playwright";
 import { browserName } from "../../../../../../../../../packages/ui/test/browser";
 import { DRAWN_BLOCKS } from "./every-kind.fixture";
 
-/** `<B>` is the block, which begins and ends a line. */
-type Place = "above" | "below" | "start" | "end";
+/** Where the caret stands, or which line beside the block is selected with the break between the two. `<B>` is the block,
+ *  which begins and ends a line. */
+type Place = "above" | "below" | "start" | "end" | "line above" | "line below";
 export type Case = { name: string; note: string; from: number; to: number; places: readonly Place[] };
 
 const FENCE = "```math\na + b\n```";
@@ -35,7 +36,12 @@ export const CASES: Case[] = [
   at("sections", "## One\n\nWords\n\n<B>\n\n## Two\n\nMore", DRAWN_BLOCKS.formula),
 ];
 
-export const caretOf = ({ from, to }: Case, place: Place): number => ({ above: from - 1, below: to + 1, start: from, end: to })[place];
+const selectionOf = ({ note, from, to }: Case, place: Place): [anchor: number, head: number] => {
+  if (place === "line above") return [note.lastIndexOf("\n", from - 2) + 1, from];
+  if (place === "line below") return [to, `${note}\n`.indexOf("\n", to + 1)];
+  const caret = { above: from - 1, below: to + 1, start: from, end: to }[place];
+  return [caret, caret];
+};
 
 const inputs = new WeakMap<Page, Promise<CDPSession>>();
 const input = (page: Page) => {
@@ -147,19 +153,18 @@ export const THEIRS: Record<string, (block: Case) => { from: number; to: number;
 
 /** Makes one edit in one view. */
 export const play = async (page: Page, { block, place, edit, theirs }: { block: Case; place: Place; edit: string; theirs?: string }) => {
-  const caret = caretOf(block, place);
   const before = await page.evaluate(
-    async ([note, caret, theirs]) => {
+    async ([note, anchor, head, theirs]) => {
       const { noteHarness } = window;
       const drawn = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
       noteHarness.reset(note);
-      noteHarness.caret(caret);
+      noteHarness.caret(anchor, head);
       await drawn();
       if (theirs) noteHarness.edit(theirs.from, theirs.to, theirs.insert, "peer");
       if (theirs) await drawn();
       return { text: noteHarness.editorText(), drawn: noteHarness.blocks().drawn.length };
     },
-    [block.note, caret, theirs ? THEIRS[theirs]!(block) : null] as const,
+    [block.note, ...selectionOf(block, place), theirs ? THEIRS[theirs]!(block) : null] as const,
   );
   await EDITS[edit]!(page);
   const after = await page.evaluate(async () => {

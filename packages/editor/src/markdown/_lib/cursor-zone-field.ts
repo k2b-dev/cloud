@@ -262,17 +262,19 @@ export const pointerSelectionMarkdownRefreshExtension = (): Extension => [
   ),
 ];
 
-/** Identity of the range the cursor currently sits inside, or
- *  `null` if it sits outside all ranges. A cursor-only transaction
- *  needs a rebuild only when this answer changes. */
+/** Identity of the ranges the selection currently reaches into, or
+ *  `null` if it sits outside all ranges. A range without length is a
+ *  place, and counts when the selection begins or ends there. A
+ *  cursor-only transaction needs a rebuild only when this answer changes. */
 export const cursorKey = (state: EditorState, ranges: readonly CursorZoneRange[]): string | null => {
   const carets = revealedSelection(state)?.ranges;
   if (ranges.length === 0 || !carets) return null;
-  const hits: number[] = [];
-  for (const r of ranges) {
-    if (carets.some((caret) => selectionIntersectsRange(caret, r.from, r.to))) hits.push(r.from);
-  }
-  return hits.length > 0 ? hits.sort((a, b) => a - b).join(",") : null;
+  const hits = ranges.flatMap(({ from, to }, index) =>
+    carets.some((caret) => (from === to ? caret.from === from || caret.to === from : selectionIntersectsRange(caret, from, to)))
+      ? [index]
+      : [],
+  );
+  return hits.length > 0 ? hits.join(",") : null;
 };
 
 const intersectsAnyRange = (ranges: CursorZoneRange[], from: number, to: number): boolean =>
@@ -330,14 +332,15 @@ export const cursorZoneStateField = (
             return { decorations, atomicDecorations, ranges: [], hasSyntax: false };
           }
           // Have syntax, change misses the ranges AND introduces
-          // no new markers → keep current decorations, just remap
+          // no new markers AND leaves the cursor in the same ranges → keep current decorations, just remap
           // range positions through the change.
           const touched = changesIntersectRanges(tr, value.ranges) || changesIntersectRanges(tr, value.watched ?? []);
-          if (value.hasSyntax && !touched && !mightAffect) {
+          const ranges = mapRanges(tr, value.ranges);
+          if (value.hasSyntax && !touched && !mightAffect && cursorKey(tr.startState, value.ranges) === cursorKey(tr.state, ranges)) {
             return {
               decorations,
               atomicDecorations,
-              ranges: mapRanges(tr, value.ranges),
+              ranges,
               watched: value.watched && mapRanges(tr, value.watched),
               sources: value.sources && mapRanges(tr, value.sources),
               hasSyntax: true,

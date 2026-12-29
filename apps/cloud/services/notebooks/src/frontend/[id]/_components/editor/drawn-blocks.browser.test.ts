@@ -221,6 +221,14 @@ test(
         await page.keyboard.press("Shift+ArrowRight");
         expect((await at(page)).selected).toBe("\n");
 
+        // Three clicks select the line above with its break, up to the block, and a letter replaces no more than that.
+        const note = await page.evaluate(() => window.noteHarness.editorText());
+        await page.locator(".cm-line", { hasText: "Above" }).click({ clickCount: 3 });
+        expect(await at(page)).toMatchObject({ selected: "Above\n", drawn: 1, scroll: 0 });
+        await page.keyboard.press("z");
+        expect(await page.evaluate(() => window.noteHarness.editorText())).toBe(note.replace("Above\n", "z"));
+        await page.evaluate(() => window.noteHarness.undo());
+
         // By mouse: the source opens with the caret at its start, and closes without moving the text above it.
         const first = source.split("\n")[0]!;
         const line = page.locator(".cm-line", { hasText: first }).first();
@@ -231,6 +239,16 @@ test(
         expect(Math.abs((await line.boundingBox())!.y - box.y), "the source stands where the block stood").toBeLessThanOrEqual(1);
         await page.locator(".cm-block-source-toggle button").click();
         expect(await at(page)).toEqual(below);
+        // Also with the caret right beside the block, and before the editor knows that the button took the focus.
+        for (const [text, offset] of [
+          ["Above", 5],
+          ["Below", 0],
+        ] as const) {
+          await caret(page, text, offset);
+          await showSource(page).evaluate((button: HTMLElement) => button.click());
+          expect(await at(page)).toEqual({ ...drawn, caret: `|${first}`, drawn: 0 });
+          await page.keyboard.press("Escape");
+        }
         // By keys: Escape and Tab go on to its buttons, as everywhere in the text, and Escape closes the source.
         await caret(page, "Above", 5);
         await page.keyboard.press("Escape");
@@ -447,6 +465,28 @@ test("a tap on a block opens no keyboard, and its button shows the source", asyn
     await page.close();
   }
 }, 15_000);
+
+test("a change in a map replaces its source and nothing else, with the caret right above or below it", async () => {
+  const note = `# Title\n\nAbove\n${DRAWN_BLOCKS.map}\nBelow`;
+  for (const [text, offset] of [
+    ["Above", 5],
+    ["Below", 0],
+  ] as const) {
+    const page = await open(note);
+    try {
+      await caret(page, text, offset);
+      // By script the focus stays in the text, as it does for the first moment after a press.
+      await page.getByRole("button", { name: "Map actions" }).evaluate((button: HTMLElement) => button.click());
+      await page.getByRole("menuitem", { name: "Remove pin" }).evaluate((item: HTMLElement) => item.click());
+      const now = await page.evaluate(() => window.noteHarness.editorText());
+      const mapIn = (text: string) => text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+      expect(now.replace(mapIn(now), () => mapIn(note))).toBe(note);
+      expect(JSON.parse(mapIn(now)).pins).toHaveLength(JSON.parse(mapIn(note)).pins.length - 1);
+    } finally {
+      await page.close();
+    }
+  }
+}, 20_000);
 
 test("a person drags a zoomed diagram, and presses a link in a block, without moving the caret", async () => {
   const note = `# Title\n\n## A part\n\nAbove\n\n${diagram}\n\n${toc}\n\nBelow`;
