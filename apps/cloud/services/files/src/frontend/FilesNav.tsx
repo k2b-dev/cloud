@@ -49,11 +49,12 @@ export const FilesNav = (props: FilesNavProps) => {
     const none: NavItem[] =
       text() && found.length === 0 ? [{ label: t().noStorage, icon: "search-off", onClick: () => void setWanted("") }] : [];
     return [
+      // Above the storages from before, so it stands in sight however many there are.
+      ...(props.retry ? [{ label: t().storagesFailed, items: [{ label: t().retry, icon: "refresh", onClick: props.retry }] }] : []),
       ...(mine.length ? [{ items: mine.map((storage) => item(storage, t().myFiles, "home")) }] : []),
       ...(shared().length
         ? [{ label: t().storages, items: [...found.map(({ storage, label }) => item(storage, label, "folders")), ...none] }]
         : []),
-      ...(props.retry ? [{ label: t().storagesFailed, items: [{ label: t().retry, icon: "refresh", onClick: props.retry }] }] : []),
     ];
   });
   const search = () => (searchable() ? { label: t().findStorage, value: wanted(), onInput: setWanted } : undefined);
