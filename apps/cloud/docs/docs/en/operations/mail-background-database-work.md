@@ -61,6 +61,7 @@ before, in these cases:
 - The server refuses the folder.
 - The server did not answer for the folder in time, or the look ended before it.
 - The look could not connect. Then all folders get their job.
+- Folder jobs of an earlier round still wait. Then there is no look, and all folders get their job.
 
 A look that fails marks no folder or mailbox as broken. The folder's own job
 finds the failure and shows it. While a server that stopped answering is left

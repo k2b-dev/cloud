@@ -4604,6 +4604,8 @@ const FOLDER_LOOK_CONCURRENCY = 16;
 // next run of the scheduler.
 const FOLDER_LOOK_ACK_WAIT_MS = 30_000;
 const FOLDER_LOOK_MAX_ATTEMPTS = 3;
+// The folder jobs of a look have parked by then, if they found the lease held.
+const WAKE_AFTER_FOLDER_LOOK_MS = 1_000;
 const folderLookJob = lazySync((sync) =>
   sync.job<FolderLookInput>({
     id: "mail:look-folders",
@@ -4624,7 +4626,8 @@ type LookedFolder = { folderId: string; path: string; cursor: EnvelopeCursor };
 /**
  * What a look needs to ask for the folders of `rows` that may be unchanged, in their order, or
  * `null` when it can ask for none. While the provider breaker remembers a window, the
- * folder jobs try the server alone, one mailbox per process.
+ * folder jobs try the server alone, one mailbox per process. While folder jobs of an earlier round
+ * still wait, a look would spare nothing and only take a connection beside the one they use.
  */
 const prepareFolderLook = async (remoteResourceId: string, rows: readonly FolderSyncRow[]) => {
   const candidates = new Map<string, EnvelopeCursor>();
@@ -4635,6 +4638,7 @@ const prepareFolderLook = async (remoteResourceId: string, rows: readonly Folder
   }
   const mailboxId = rows[0]?.mailbox_id;
   if (!mailboxId || candidates.size === 0 || (await providerBreakerRemembers(remoteResourceId))) return null;
+  if ((await providerLeaseWaiterCount(remoteResourceId, "sync-folder:")) > 0) return null;
   const execution = await resolveMailExecution({
     mailboxId,
     operation: "backgroundSync",
@@ -4736,10 +4740,22 @@ export const lookIntoFolders = async (
   return { unchanged: unchanged.size, submitted: due.length };
 };
 
+/**
+ * A release that wakes a parked folder job while that job is just ending starts nothing, and the line of
+ * the mailbox then stands still until somebody wakes it. Most jobs park right after they were queued, so
+ * the line is woken once more shortly after a look, and not only with the next run of the scheduler.
+ */
+const wakeLineAfterFolderLook = (remoteResourceId: string): void =>
+  void syncTasks.run(async () => {
+    await Bun.sleep(WAKE_AFTER_FOLDER_LOOK_MS);
+    if ((await providerBreakerOpenForMs(remoteResourceId)) === 0) await wakeParkedProviderWaiter(remoteResourceId);
+  });
+
 /** Runs one `mail:look-folders` attempt and returns whether the mailbox was left to the next minute. */
 const runFolderLookJob = async (ctx: Pick<JobContext<FolderLookInput>, "input" | "attempt" | "signal">): Promise<{ gaveUp: boolean }> => {
   try {
-    await lookIntoFolders(ctx.input, AbortSignal.any([ctx.signal, folderLookStop.signal]));
+    const { submitted } = await lookIntoFolders(ctx.input, AbortSignal.any([ctx.signal, folderLookStop.signal]));
+    if (submitted > 0) wakeLineAfterFolderLook(ctx.input.remoteResourceId);
     return { gaveUp: false };
   } catch (error) {
     if (ctx.attempt < FOLDER_LOOK_MAX_ATTEMPTS) throw error;

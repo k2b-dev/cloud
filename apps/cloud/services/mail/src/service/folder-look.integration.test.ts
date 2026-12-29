@@ -180,11 +180,46 @@ suiteFor(
           expect.arrayContaining(["Folder-7"]),
         );
         server.markRead(mailbox, "Folder-7");
-        // fixed wait: the look and the folder's job end shortly after the commit; a request during them would join them.
+        // One by one, the folders behind the message have jobs. While one of them waits, the scheduler
+        // takes only one folder of the mailbox into a round (`boundDueFolders`).
+        const checked = () => new Set(server.statuses.filter((status) => status.account === mailbox.account).map((status) => status.path));
+        await waitFor(() => checked().size === mailbox.folders.size, "the check of every folder");
+        // fixed wait: the look and the last job end shortly after their answer; a request during them would join them.
         await Bun.sleep(1_000);
         await submitDueFolderSyncs(EVERY_FOLDER);
         await waitFor(async () => (await server.storedRead(mailbox, "Folder-7")) === 1, "the flag");
       }, 30_000);
+
+    test("a folder job that is woken while it ends goes on without the next round", async () => {
+      const mailbox = await server.connect("woken", { folders: 4 });
+      await onlyDue(mailbox);
+      const message = server.deliver(mailbox, "INBOX");
+      const { lock } = await leases.acquireProviderLease({
+        resource: mailbox.resourceId,
+        waiter: "command:move",
+        priority: "command",
+        ttlMs: 60_000,
+      });
+      const woken = leases.providerLeaseWaiterWoken;
+      let released = false;
+      const asking = spyOn(leases, "providerLeaseWaiterWoken").mockImplementation(async (resource, waiter) => {
+        const answer = await woken(resource, waiter);
+        if (resource === mailbox.resourceId && !released) {
+          released = true;
+          // The action ends between the last question of the job and its end.
+          await leases.releaseProviderLease(lock!);
+        }
+        return answer;
+      });
+      try {
+        await submitDueFolderSyncs(EVERY_FOLDER);
+        await waitFor(async () => (await server.stored(mailbox, "INBOX")).length === 1, "the message");
+        expect(released).toBe(true);
+        expect(await server.stored(mailbox, "INBOX")).toEqual([message]);
+      } finally {
+        asking.mockRestore();
+      }
+    }, 30_000);
 
     test("a request for a folder during a look is not lost", async () => {
       const mailbox = await server.connect("request", { folders: 4 });
@@ -321,6 +356,19 @@ suiteFor(
     server.statuses.length = 0;
     expect(await look(plain)).toEqual([...plain.folders.keys()]);
     expect(server.checked(plain)).toEqual([]);
+  });
+
+  test("while folder jobs of an earlier round wait, no look takes a connection beside theirs", async () => {
+    const mailbox = await server.connect("backlog", { folders: 4 });
+    const take = (waiter: string) => leases.acquireProviderLease({ resource: mailbox.resourceId, waiter, priority: "sync", ttlMs: 60_000 });
+    const { lock } = await take("sync-folder:running");
+    try {
+      await take("sync-folder:waiting");
+      expect(await look(mailbox)).toEqual([...mailbox.folders.keys()]);
+      expect(server.checked(mailbox)).toEqual([]);
+    } finally {
+      if (lock) await leases.releaseProviderLease(lock);
+    }
   });
 
   test("a look that cannot reach the server gives every folder to its job and shows nothing itself", async () => {
