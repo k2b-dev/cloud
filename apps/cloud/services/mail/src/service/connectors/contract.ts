@@ -226,17 +226,16 @@ export interface MailConnector {
   discoverFolders(config: ProviderConnectionInput, signal?: AbortSignal): Promise<RemoteFolder[]>;
   getFolderStatus(config: ProviderConnectionInput, folderPath: string, signal?: AbortSignal): Promise<FolderStatusSnapshot>;
   /**
-   * The STATUS of many folders over one connection, without selecting any of them. `consume` gets
-   * them in portions, the first folder alone and the others in the order of `folderPaths`; a folder
-   * whose status the server refuses or leaves out comes as `null`. A server that answers folder by
-   * folder is asked for no further one once `until` (`performance.now()`) has passed.
+   * The STATUS of many folders over one connection, without selecting any of them, for a look into
+   * quiet folders. A folder whose status the server refuses or leaves out comes as `null`. It takes
+   * less than a second: a folder the server did not answer for in time is missing, and a server that
+   * takes too long to connect rejects. The connection is closed when this settles.
    */
   getFolderStatuses(
     config: ProviderConnectionInput,
     folderPaths: readonly string[],
-    consume: (statuses: ReadonlyMap<string, FolderStatusSnapshot | null>) => Promise<void>,
-    options: { until: number; signal?: AbortSignal },
-  ): Promise<void>;
+    signal?: AbortSignal,
+  ): Promise<ReadonlyMap<string, FolderStatusSnapshot | null>>;
   fetchEnvelopeBatch(config: ProviderConnectionInput, request: EnvelopeBatchRequest, signal?: AbortSignal): Promise<EnvelopeBatch>;
   fetchFlagChanges(
     config: ProviderConnectionInput,
@@ -315,11 +314,12 @@ export interface MailConnector {
    * Runs `fn` with one shared IMAP connection. With `reuseKey`, the connection may come from, and be
    * kept for, the previous and next session with the same key; the key must name the same account
    * and credential revision. `keep`, asked once after `fn` succeeded, can decline keeping it.
+   * A `look` runs beside other work of the account, so it keeps none and logs in only once.
    */
   withSession<C extends ProviderConnectionInput, T>(
     config: C,
     fn: (session: C) => Promise<T>,
-    options?: { reuseKey?: string; keep?: () => Promise<boolean> },
+    options?: { reuseKey?: string; keep?: () => Promise<boolean>; look?: boolean },
   ): Promise<T>;
   listenForChanges?(config: ProviderConnectionInput, request: ConnectorChangeListenerRequest): Promise<ConnectorChangeListener>;
 }

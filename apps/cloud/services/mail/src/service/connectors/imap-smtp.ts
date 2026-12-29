@@ -30,7 +30,7 @@ import type {
   SmtpTransportCapabilities,
 } from "../../contracts";
 import { EMPTY_MESSAGE_PROTOCOL_FACTS, extractMessageProtocolFacts } from "../message-protocol";
-import { isTemporaryLoginFailure, providerErrorDetail } from "../provider-errors";
+import { isLoginRefusedForNow, isTemporaryLoginFailure, providerErrorDetail } from "../provider-errors";
 import type {
   ConnectorAddress,
   ConnectorChangeListener,
@@ -164,6 +164,39 @@ const withConnectionFailure = (error: unknown, session: ImapSession): unknown =>
   return error;
 };
 
+// A look into quiet folders (`getFolderStatuses`) may hold a connection beside the ones of push and of
+// the work that has the mailbox. A server that allows no further one refuses a login for now. The look
+// ends within FOLDER_STATUSES_MS, so this work logs in again after these pauses before it fails.
+const LOGIN_AGAIN_AFTER_MS = [250, 750];
+
+/** Runs `connect`, which uses a new client each time, again while the server refuses the login for now. */
+export const connectPastLooks = async <T>(connect: () => Promise<T>): Promise<T> => {
+  for (const pause of LOGIN_AGAIN_AFTER_MS) {
+    try {
+      return await connect();
+    } catch (error) {
+      if (!isLoginRefusedForNow(error)) throw error;
+      await Bun.sleep(pause);
+    }
+  }
+  return connect();
+};
+
+/** Connects the client; one that fails is disposed. */
+const connectImapSession = async (session: ImapSession, signal?: AbortSignal): Promise<void> => {
+  const abort = (): void => session.client.close();
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    await session.client.connect();
+    throwIfAborted(signal);
+  } catch (error) {
+    await disposeImapClient(session.client);
+    throw withConnectionFailure(error, session);
+  } finally {
+    signal?.removeEventListener("abort", abort);
+  }
+};
+
 /**
  * Connects, runs one operation, and disposes the client. ImapFlow rejects the commands of a failed
  * connection, but some, such as NOOP, resolve anyway, so an operation that completed over a failed
@@ -172,15 +205,19 @@ const withConnectionFailure = (error: unknown, session: ImapSession): unknown =>
  * `cause` is the connection's failure, such as a socket timeout, when one is known.
  */
 export const runImapSession = async <T>(
-  session: ImapSession,
+  createSession: () => ImapSession,
   fn: (client: ImapFlowWithNamespaces) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> => {
+  const session = await connectPastLooks(async () => {
+    const attempt = createSession();
+    await connectImapSession(attempt, signal);
+    return attempt;
+  });
   const client = session.client as ImapFlowWithNamespaces;
   const abort = (): void => client.close();
   signal?.addEventListener("abort", abort, { once: true });
   try {
-    await client.connect();
     throwIfAborted(signal);
     const result = await fn(client);
     throwIfAborted(signal);
@@ -200,8 +237,14 @@ type SharedImapSession = <T>(fn: (client: ImapFlowWithNamespaces) => Promise<T>,
 /** Configurations created by `withSharedImapSession`, and the connection their operations share. */
 const sharedImapSessions = new WeakMap<ProviderConnectionInput, SharedImapSession>();
 
-/** A connection of a shared session; `connected` settles with the connect failure instead of rejecting. */
+/**
+ * A connection of a shared session; `connected` settles with the connect failure instead of rejecting.
+ * Until then, another login may replace the session.
+ */
 type SharedImapConnection = { session: ImapSession; connected: Promise<Error | null> };
+
+/** `look`: a look into quiet folders, which keeps no connection and leaves a refused login to the folder jobs. */
+type ImapSessionOptions = { reuseKey?: string; keep?: () => Promise<boolean>; look?: boolean };
 
 /**
  * Connections a finished shared session left open for the next session with the same `reuseKey`,
@@ -253,7 +296,7 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
   config: C,
   createSession: () => Promise<ImapSession>,
   fn: (session: C) => Promise<T>,
-  options: { reuseKey?: string; keep?: () => Promise<boolean> } = {},
+  options: ImapSessionOptions = {},
 ): Promise<T> => {
   const opened: Promise<SharedImapConnection>[] = [];
   let current: Promise<SharedImapConnection> | undefined;
@@ -265,14 +308,21 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
   // The session succeeded and may hand its connection on.
   let succeeded = false;
   const open = async (): Promise<SharedImapConnection> => {
-    const session = await createSession();
-    return {
-      session,
-      connected: session.client.connect().then(
-        () => null,
-        (error: Error) => error,
-      ),
+    const connection: SharedImapConnection = { session: await createSession(), connected: Promise.resolve(null) };
+    let refused = false;
+    const connect = async (): Promise<void> => {
+      if (refused) {
+        await disposeImapClient(connection.session.client);
+        connection.session = await createSession();
+      }
+      refused = true;
+      await connection.session.client.connect();
     };
+    connection.connected = (options.look ? connect() : connectPastLooks(connect)).then(
+      () => null,
+      (error: Error) => error,
+    );
+    return connection;
   };
   const usable = async (connection: Promise<SharedImapConnection>): Promise<boolean> => {
     const settled = await connection.catch(() => null);
@@ -286,22 +336,21 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
       current = open();
       opened.push(current);
     }
-    const { session, connected } = await current;
-    const client = session.client as ImapFlowWithNamespaces;
-    const abort = (): void => client.close();
+    const connection = await current;
+    const abort = (): void => connection.session.client.close();
     signal?.addEventListener("abort", abort, { once: true });
     try {
       throwIfAborted(signal);
-      const connectFailure = await connected;
+      const connectFailure = await connection.connected;
       if (connectFailure) throw connectFailure;
       throwIfAborted(signal);
-      const result = await operation(client);
+      const result = await operation(connection.session.client as ImapFlowWithNamespaces);
       throwIfAborted(signal);
-      const failure = session.failure();
+      const failure = connection.session.failure();
       if (failure) throw failure;
       return result;
     } catch (error) {
-      throw withConnectionFailure(error, session);
+      throw withConnectionFailure(error, connection.session);
     } finally {
       signal?.removeEventListener("abort", abort);
     }
@@ -330,6 +379,7 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
       const connectFailure = await settled.connected;
       if (
         succeeded &&
+        !options.look &&
         options.reuseKey &&
         connection === current &&
         !connectFailure &&
@@ -351,13 +401,13 @@ const withImapClient = async <T>(
   if (shared) return shared(fn, signal);
   throwIfAborted(signal);
   const endpoint = await resolvePublicEndpoint(config.imap);
-  return runImapSession(createImapClient(config, endpoint), fn, signal);
+  return runImapSession(() => createImapClient(config, endpoint), fn, signal);
 };
 
 const withSession = <C extends ProviderConnectionInput, T>(
   config: C,
   fn: (session: C) => Promise<T>,
-  options: { reuseKey?: string; keep?: () => Promise<boolean> } = {},
+  options: ImapSessionOptions = {},
 ): Promise<T> => withSharedImapSession(config, async () => createImapClient(config, await resolvePublicEndpoint(config.imap)), fn, options);
 
 const capability = (client: ImapFlow, name: string): boolean => client.capabilities.has(name) || client.enabled.has(name);
@@ -1183,23 +1233,39 @@ const getFolderStatus = async (config: ProviderConnectionInput, folderPath: stri
     signal,
   );
 
-type FolderStatusClient = Pick<ImapFlow, "capabilities" | "enabled" | "list" | "status" | "usable">;
+type FolderStatusClient = Pick<ImapFlow, "capabilities" | "close" | "enabled" | "list" | "status" | "usable">;
 
 const FOLDER_STATUS_QUERY = { messages: true, uidNext: true, uidValidity: true, highestModseq: true } as const;
-// Without a common command, the answers so far are passed on this often: at once from a slow server, so
-// a changed folder does not wait for the ones behind it, and several together from a fast one.
-const FOLDER_STATUS_PORTION_MS = 200;
+// The job of a folder waits until its look is over, so a look takes less than a second in all. It also ends
+// when a single answer, or connecting, takes too long: then the jobs would not be slower.
+const FOLDER_STATUSES_MS = 900;
+const FOLDER_STATUS_ANSWER_MS = 500;
 
-/** `getFolderStatuses` over a connected client; see there. */
+/** What `work` resolves to, or `null` when it takes longer than `ms`. */
+const answerWithin = async <T>(work: Promise<T>, ms: number): Promise<{ value: T } | null> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, ms));
+  });
+  return Promise.race([work.then((value) => ({ value })), late]).finally(() => clearTimeout(timer));
+};
+
+/** `getFolderStatuses` over a connected client until the time `until`; see there. */
 export const readFolderStatuses = async (
   client: FolderStatusClient,
   folderPaths: readonly string[],
-  consume: (statuses: ReadonlyMap<string, FolderStatusSnapshot | null>) => Promise<void>,
   until: number,
-): Promise<void> => {
+): Promise<Map<string, FolderStatusSnapshot | null>> => {
+  const answers = new Map<string, FolderStatusSnapshot | null>();
+  // A command cannot be taken back, so the connection ends with one that takes too long.
+  const ask = async <T>(command: Promise<T>): Promise<{ value: T } | null> => {
+    const answer = await answerWithin(command, Math.min(FOLDER_STATUS_ANSWER_MS, until - performance.now()));
+    if (!answer) client.close();
+    return answer;
+  };
   const complete = (status: StatusObject | false | undefined): FolderStatusSnapshot | null =>
     status && status.uidValidity && status.uidNext ? folderStatusSnapshot(status) : null;
-  const ask = async (path: string): Promise<FolderStatusSnapshot | null> => {
+  const status = async (path: string): Promise<FolderStatusSnapshot | null> => {
     try {
       return complete(await client.status(path, FOLDER_STATUS_QUERY));
     } catch (error) {
@@ -1208,33 +1274,41 @@ export const readFolderStatuses = async (
       return null;
     }
   };
-  // The first folder, usually the Inbox, never waits for the others.
   const [first, ...others] = folderPaths;
-  if (first === undefined) return;
-  await consume(new Map([[first, await ask(first)]]));
-  if (others.length === 0) return;
   // Only of a server that answers with one command (RFC 5819, part of IMAP4rev2): for any other
-  // one, ImapFlow's `list` asks folder by folder inside one call that nothing can end in between.
-  if (client.capabilities.has("LIST-STATUS") || client.enabled.has("IMAP4REV2")) {
-    const listed = new Map((await client.list({ statusQuery: FOLDER_STATUS_QUERY })).map((entry) => [entry.path, entry.status]));
-    await consume(new Map(others.map((path) => [path, complete(listed.get(path))])));
-    return;
+  // one, ImapFlow's `list` asks folder by folder inside one call.
+  const together = others.length > 0 && (client.capabilities.has("LIST-STATUS") || client.enabled.has("IMAP4REV2"));
+  for (const path of together ? folderPaths.slice(0, 1) : folderPaths) {
+    const answer = await ask(status(path));
+    if (!answer) return answers;
+    answers.set(path, answer.value);
   }
-  let portion = new Map<string, FolderStatusSnapshot | null>();
-  let portionEnds = performance.now() + FOLDER_STATUS_PORTION_MS;
-  for (const path of others) {
-    if (performance.now() >= until) break;
-    portion.set(path, await ask(path));
-    if (performance.now() < portionEnds) continue;
-    await consume(portion);
-    portion = new Map();
-    portionEnds = performance.now() + FOLDER_STATUS_PORTION_MS;
-  }
-  if (portion.size > 0) await consume(portion);
+  if (!together || first === undefined) return answers;
+  const listed = await ask(client.list({ statusQuery: FOLDER_STATUS_QUERY }));
+  if (!listed) return answers;
+  const statuses = new Map(listed.value.map((entry) => [entry.path, entry.status]));
+  for (const path of others) answers.set(path, complete(statuses.get(path)));
+  return answers;
 };
 
-const getFolderStatuses: MailConnector["getFolderStatuses"] = async (config, folderPaths, consume, { until, signal }) =>
-  withImapClient(config, (client) => readFolderStatuses(client, folderPaths, consume, until), signal);
+const getFolderStatuses: MailConnector["getFolderStatuses"] = async (config, folderPaths, signal) => {
+  const until = performance.now() + FOLDER_STATUSES_MS;
+  const slow = new AbortController();
+  const connecting = setTimeout(
+    () => slow.abort(Object.assign(new Error("The mail server took too long to connect for a look"), { code: "FOLDER_LOOK_TIMEOUT" })),
+    FOLDER_STATUS_ANSWER_MS,
+  );
+  const read = async (client: ImapFlow): Promise<Map<string, FolderStatusSnapshot | null>> => {
+    clearTimeout(connecting);
+    const answers = await readFolderStatuses(client, folderPaths, until);
+    // The jobs of the changed folders connect next, so they do not wait for a slow goodbye either.
+    if (client.usable && !(await answerWithin(client.logout(), Math.max(100, until - performance.now())))) client.close();
+    return answers;
+  };
+  return withImapClient(config, read, signal ? AbortSignal.any([signal, slow.signal]) : slow.signal).finally(() =>
+    clearTimeout(connecting),
+  );
+};
 
 const fetchFlagChanges = async (
   config: ProviderConnectionInput,
@@ -1823,7 +1897,7 @@ const listenForChanges = async (
   request: ConnectorChangeListenerRequest,
 ): Promise<ConnectorChangeListener> => {
   const endpoint = await resolvePublicEndpoint(config.imap);
-  return listenOnImapSession(createImapClient(config, endpoint), request);
+  return connectPastLooks(() => listenOnImapSession(createImapClient(config, endpoint), request));
 };
 
 export const imapSmtpConnector: MailConnector = {

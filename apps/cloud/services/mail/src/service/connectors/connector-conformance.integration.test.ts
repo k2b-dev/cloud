@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { Readable } from "node:stream";
 import { type ProviderConnectionInput, providerConnectionInputSchema } from "../../contracts";
-import type { MailConnector, RemoteMutationTarget } from "./contract";
+import type { FolderStatusSnapshot, MailConnector, RemoteMutationTarget } from "./contract";
 import { imapSmtpConnector } from "./imap-smtp";
 
 const configPath = process.env.MAIL_CONNECTOR_CONFORMANCE_CONFIG;
@@ -130,17 +130,9 @@ const exerciseImapContract = async (params: { connector: MailConnector; config: 
     expect(downloaded).toEqual([source]);
 
     const missingPath = folderPath(personalPrefix, delimiter, `Cloud Conformance ${suffix} Missing`);
-    const statuses = new Map<string, unknown>();
-    await params.connector.getFolderStatuses(
-      params.config,
-      [destinationPath, sourcePath, missingPath],
-      async (portion) => {
-        for (const [path, status] of portion) statuses.set(path, status);
-      },
-      { until: performance.now() + 30_000 },
-    );
+    const statuses = await params.connector.getFolderStatuses(params.config, [destinationPath, sourcePath, missingPath]);
     expect(statuses).toEqual(
-      new Map<string, unknown>([
+      new Map<string, FolderStatusSnapshot | null>([
         [destinationPath, await params.connector.getFolderStatus(params.config, destinationPath)],
         [sourcePath, await params.connector.getFolderStatus(params.config, sourcePath)],
         [missingPath, null],

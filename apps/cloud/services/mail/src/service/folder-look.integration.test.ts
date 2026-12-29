@@ -39,7 +39,16 @@ suiteFor(
 
   beforeEach(() => {
     server.statuses.length = 0;
-    Object.assign(server, { answerMs: 1, connectMs: 0, listStatus: true, withoutCondstore: false, onStatus: null, onAnswered: null });
+    Object.assign(server, {
+      answerMs: 1,
+      listMs: null,
+      connectionLimit: Number.POSITIVE_INFINITY,
+      refused: 0,
+      listStatus: true,
+      withoutCondstore: false,
+      onStatus: null,
+      onAnswered: null,
+    });
     takeFolderSyncActivity();
   });
 
@@ -180,23 +189,33 @@ suiteFor(
     test("a request for a folder during a look is not lost", async () => {
       const mailbox = await server.connect("request", { folders: 4 });
       await onlyDue(mailbox);
-      const asked = Promise.withResolvers<void>();
-      const answer = Promise.withResolvers<void>();
+      let message = "";
       server.onAnswered = async (account, path) => {
-        if (account !== mailbox.account || path !== "") return;
-        asked.resolve();
-        await answer.promise;
+        if (account !== mailbox.account || path !== "" || message) return;
+        // The look already has its answer for this folder, so only the request brings the message.
+        message = server.deliver(mailbox, "Folder-2");
+        await enqueueFolderSync(mailbox.folders.get("Folder-2")!, { awaited: true });
       };
       await submitDueFolderSyncs(EVERY_FOLDER);
-      await asked.promise;
-      // The look already has its answer for this folder, so only the request brings the message.
-      const message = server.deliver(mailbox, "Folder-2");
-      await enqueueFolderSync(mailbox.folders.get("Folder-2")!, { awaited: true });
-      await waitFor(async () => (await server.stored(mailbox, "Folder-2")).length === 1, "the message, while the look still waits");
-      answer.resolve();
+      await waitFor(async () => (await server.stored(mailbox, "Folder-2")).length === 1, "the message");
       expect(await server.stored(mailbox, "Folder-2")).toEqual([message]);
       await redis.del(`mail:sync-awaited:${mailbox.folders.get("Folder-2")}`);
     });
+
+    // Two are enough on a server that push already takes one connection from: the look or the work.
+    test("a server that allows two connections refuses none, and its mailbox stays healthy", async () => {
+      server.connectionLimit = 2;
+      server.answerMs = 25;
+      const mailbox = await server.connect("limit", { folders: 6, drafts: true });
+      await onlyDue(mailbox);
+      const messages = [server.deliver(mailbox, "INBOX"), server.deliver(mailbox, "Folder-3")];
+      await submitDueFolderSyncs(EVERY_FOLDER);
+      await waitFor(async () => (await server.stored(mailbox, "Folder-3")).length === 1, "the message in the last folder");
+      expect([...(await server.stored(mailbox, "INBOX")), ...(await server.stored(mailbox, "Folder-3"))]).toEqual(messages);
+      expect(server.statuses.filter((status) => status.look && status.account === mailbox.account).length).toBeGreaterThan(0);
+      expect(server.refused).toBe(0);
+      expect(await health(mailbox)).toEqual({ health: "active", health_reason: null });
+    }, 30_000);
 
     test("a silent server takes nothing from a healthy one, and its folder jobs find out", async () => {
       const silent = await server.connect("silent", { folders: 3 });
@@ -406,25 +425,45 @@ suiteFor(
     expect(server.checked(mailbox)).toEqual([]);
   });
 
-  test("a look whose time runs out leaves the rest to the next one, the Inbox first", async () => {
-    const mailbox = await server.connect("slow", { folders: 6 });
-    const ids = [...mailbox.folders.values()];
-    const statuses = spyOn(imapSmtpConnector, "getFolderStatuses");
-    const answer = statuses.getMockImplementation()!;
-    statuses.mockImplementation((config, paths, consume, options) => answer(config, paths.slice(0, 3), consume, options));
-    try {
-      const first = await lookIntoFolders({ remoteResourceId: mailbox.resourceId, folderIds: ids });
-      expect(first).toEqual({ unchanged: 3, submitted: 0, rest: [ids[0]!, ...ids.slice(3)] });
-      const second = await lookIntoFolders({ remoteResourceId: mailbox.resourceId, folderIds: first.rest });
-      expect(second).toEqual({ unchanged: 3, submitted: 0, rest: [ids[0]!, ids[5]!] });
-      expect(await lookIntoFolders({ remoteResourceId: mailbox.resourceId, folderIds: second.rest })).toEqual({
-        unchanged: 2,
-        submitted: 0,
-        rest: [],
-      });
-    } finally {
-      statuses.mockImplementation(answer);
-    }
+  // Folder jobs wait for the look, so it must be over soon on any server; `main` had no such wait.
+  test("a look does not wait for a server that is slow with the common command", async () => {
+    server.listMs = 15_000;
+    const mailbox = await server.connect("slow-list", { folders: 6 });
+    const started = performance.now();
+    expect(await look(mailbox)).toEqual([...mailbox.folders.keys()].slice(1));
+    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(await health(mailbox)).toEqual({ health: "active", health_reason: null });
+  });
+
+  test("a look on a server that is slow with every folder is over soon, and the others get their jobs", async () => {
+    server.listStatus = false;
+    server.answerMs = 200;
+    const mailbox = await server.connect("slow", { folders: 40 });
+    const started = performance.now();
+    const submitted = await look(mailbox);
+    expect(performance.now() - started).toBeLessThan(3_000);
+    // The folders in front are answered for; every one behind them has a job.
+    expect(submitted.length).toBeGreaterThan(0);
+    expect(submitted.length).toBeLessThan(40);
+    expect(submitted).toEqual([...mailbox.folders.keys()].slice(-submitted.length));
+  });
+
+  test("work that connects during a look goes on where the server allows no connection beside it", async () => {
+    server.connectionLimit = 2;
+    const mailbox = await server.connect("beside", { folders: 4 });
+    const message = server.deliver(mailbox, "Folder-1");
+    const listing = Promise.withResolvers<void>();
+    server.onStatus = (_account, path) => {
+      if (path === "INBOX") listing.resolve();
+    };
+    server.listMs = 300;
+    const looking = look(mailbox);
+    await listing.promise;
+    await runJob(mailbox, "Folder-1");
+    expect(server.refused).toBeGreaterThan(0);
+    expect(await server.stored(mailbox, "Folder-1")).toEqual([message]);
+    expect(await health(mailbox)).toEqual({ health: "active", health_reason: null });
+    await looking;
   });
 
   test("a mailbox whose folders were only looked into has room for all of them in the next round", async () => {

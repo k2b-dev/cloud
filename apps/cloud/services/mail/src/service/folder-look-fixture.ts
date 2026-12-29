@@ -6,7 +6,7 @@ import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "./auth";
 import { sha256Json } from "./canonical";
 import { type ConnectorEnvelope, imapSmtpConnector } from "./connectors";
-import { readFolderStatuses } from "./connectors/imap-smtp";
+import { connectPastLooks, readFolderStatuses } from "./connectors/imap-smtp";
 import { createMailbox } from "./mailboxes";
 import { createProviderConnection } from "./provider-connections";
 
@@ -73,8 +73,12 @@ export const useCheckedMailboxes = () => {
     statuses: [] as StatusRead[],
     /** How long the server takes for an answer. */
     answerMs: 1,
-    /** How long a look takes to connect. */
-    connectMs: 0,
+    /** How long the server takes for the common command; `null` as long as for any answer. */
+    listMs: null as number | null,
+    /** How many connections the server allows an account, with one for push already open. */
+    connectionLimit: Number.POSITIVE_INFINITY,
+    /** How many connections the servers refused. */
+    refused: 0,
     /** The servers answer the status of all folders with one command. */
     listStatus: true,
     /** The servers have no CONDSTORE: a STATUS names no HIGHESTMODSEQ. Set before `connect`. */
@@ -91,6 +95,22 @@ export const useCheckedMailboxes = () => {
     if (!folder) throw Object.assign(new Error(`No folder ${path}`), { responseStatus: "NO" });
     return folder;
   };
+
+  const connections = new Map<string, number>();
+  /** Opens a connection of the account, or refuses it as a server at its limit does. */
+  const openConnection = async (account: string): Promise<void> => {
+    const open = connections.get(account) ?? 1;
+    if (open >= state.connectionLimit) {
+      state.refused += 1;
+      throw Object.assign(new Error("Command failed"), {
+        authenticationFailed: true,
+        serverResponseCode: "UNAVAILABLE",
+        responseText: "Maximum number of connections exceeded",
+      });
+    }
+    connections.set(account, open + 1);
+  };
+  const closeConnection = (account: string): void => void connections.set(account, connections.get(account)! - 1);
 
   const envelope = (account: string, path: string, folderStableKey: string, uid: number): ConnectorEnvelope => {
     const message = folderOf(account, path).entries.get(uid)!;
@@ -231,9 +251,14 @@ export const useCheckedMailboxes = () => {
     };
     spies.push(
       spyOn(imapSmtpConnector, "getFolderStatus").mockImplementation(async (config, path) => {
-        state.statuses.push({ account: config.username, path, look: false });
-        await state.onStatus?.(config.username, path);
-        await Bun.sleep(state.answerMs);
+        await connectPastLooks(() => openConnection(config.username));
+        try {
+          state.statuses.push({ account: config.username, path, look: false });
+          await state.onStatus?.(config.username, path);
+          await Bun.sleep(state.answerMs);
+        } finally {
+          closeConnection(config.username);
+        }
         const folder = folderOf(config.username, path);
         return {
           uidValidity: UID_VALIDITY,
@@ -242,12 +267,21 @@ export const useCheckedMailboxes = () => {
           messages: folder.entries.size,
         };
       }),
-      spyOn(imapSmtpConnector, "getFolderStatuses").mockImplementation(async (config, paths, consume, { until, signal }) => {
+      spyOn(imapSmtpConnector, "getFolderStatuses").mockImplementation(async (config, paths, signal) => {
+        const until = performance.now() + 900;
+        await openConnection(config.username);
         // An aborted look loses its connection, as the connector closes it.
         const closed = Promise.withResolvers<never>();
         closed.promise.catch(() => undefined);
         signal?.addEventListener("abort", () => closed.reject(signal.reason), { once: true });
-        const client = { usable: true, enabled: new Set<string>(), capabilities: new Map(state.listStatus ? [["LIST-STATUS", true]] : []) };
+        const client = {
+          usable: true,
+          close: () => {
+            client.usable = false;
+          },
+          enabled: new Set<string>(),
+          capabilities: new Map(state.listStatus ? [["LIST-STATUS", true]] : []),
+        };
         const answer = async (path: string) => {
           state.statuses.push({ account: config.username, path, look: true });
           try {
@@ -274,7 +308,7 @@ export const useCheckedMailboxes = () => {
           return answered;
         };
         const list = async () => {
-          await wait(state.answerMs);
+          await wait(state.listMs ?? state.answerMs);
           const listed = [];
           for (const path of accounts.get(config.username)!.keys())
             listed.push({
@@ -287,8 +321,11 @@ export const useCheckedMailboxes = () => {
           await state.onAnswered?.(config.username, "");
           return listed;
         };
-        await wait(state.connectMs);
-        await Promise.race([readFolderStatuses(Object.assign(client, { status, list }) as never, paths, consume, until), closed.promise]);
+        try {
+          return await Promise.race([readFolderStatuses(Object.assign(client, { status, list }) as never, paths, until), closed.promise]);
+        } finally {
+          closeConnection(config.username);
+        }
       }),
       spyOn(imapSmtpConnector, "countDraftMessages").mockResolvedValue(0),
       spyOn(imapSmtpConnector, "fetchEnvelopeBatch").mockImplementation(async (config, request) => {

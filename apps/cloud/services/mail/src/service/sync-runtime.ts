@@ -4598,13 +4598,8 @@ export const submitDueFolderSyncs = async (limit = DUE_FOLDER_SYNCS_PER_RUN): Pr
 type FolderLookInput = { remoteResourceId: string; folderIds: string[] };
 
 // Looks of this many mailboxes run beside each other in one process. A look holds no lease and none
-// of the places of folder jobs; it mostly waits for its mail server.
+// of the places of folder jobs, and it takes less than a second (`getFolderStatuses`).
 const FOLDER_LOOK_CONCURRENCY = 16;
-// A server that needs longer for all folders is asked for the rest by a new look, the Inbox first.
-const FOLDER_LOOK_MS = 50_000;
-// A look ends when the server says nothing for this long, a little longer than connecting may take.
-// Then the folder jobs ask it, so a common command that is slower than that does not hold up mail.
-const FOLDER_LOOK_SILENCE_MS = 20_000;
 // When the process of a look dies, another one takes the look over after this long, before the
 // next run of the scheduler.
 const FOLDER_LOOK_ACK_WAIT_MS = 30_000;
@@ -4679,115 +4674,71 @@ const confirmLookedFolder = async (
  * confirms that the stored state is still the same, so whatever commits meanwhile makes the folder
  * count as changed. Every folder that is not certainly unchanged goes to its own job (`mail:sync-folder`):
  * a changed one, Drafts, a folder without CONDSTORE, one that somebody waits for or that is due for a
- * full reconciliation, one the server refuses, and all of them when the server cannot be asked. That
- * job finds out about a failure and records it; a look records none. Returns in `rest` what the next
- * look has to ask for when the server was too slow: the Inbox and the folders this one did not reach.
+ * full reconciliation, one the server refuses or does not answer for at once, and all of them when the
+ * server cannot be asked. That job finds out about a failure and records it; a look records none. The jobs
+ * start after the look has closed its connection, so a mailbox needs no more connections than without looks.
  */
 export const lookIntoFolders = async (
   { remoteResourceId, folderIds }: FolderLookInput,
-  options: { heartbeat?: () => Promise<void>; signal?: AbortSignal } = {},
-): Promise<{ unchanged: number; submitted: number; rest: string[] }> => {
-  const until = performance.now() + FOLDER_LOOK_MS;
+  signal?: AbortSignal,
+): Promise<{ unchanged: number; submitted: number }> => {
   const stored = new Map((await loadSyncFolders(folderIds)).map((row) => [row.folder_id, row]));
   // In the order of the scheduler, which puts the Inbox first.
   const rows = folderIds.flatMap((id) => stored.get(id) ?? []).filter((row) => row.remote_resource_id === remoteResourceId);
-  // Every folder leaves this set as unchanged, as submitted, or for the next look.
-  const open = new Set(rows.map((row) => row.folder_id));
-  const counts = { unchanged: 0, submitted: 0 };
-  // Everything that needs a job reaches the line of the mailbox together, the Inbox first. A mailbox
-  // that lost its connection meanwhile, for example to a new password, has nothing due. Published here
-  // and not through `syncTasks`, which refuses while the process stops.
-  const submit = async (ids: readonly string[]): Promise<void> => {
-    if (ids.length === 0) return;
-    const [first, ...others] = await stillDueFolders(ids);
-    if (first) await publishSyncFolderJob({ folderId: first, remoteResourceId });
-    await Promise.all(others.map((folderId) => publishSyncFolderJob({ folderId, remoteResourceId })));
-    for (const id of ids) open.delete(id);
-    const submitted = first ? others.length + 1 : 0;
-    counts.submitted += submitted;
-    countFolderSyncTrigger("scheduled", submitted);
-  };
-
-  let rest: string[] = [];
+  const unchanged = new Set<string>();
   try {
     const look = await prepareFolderLook(remoteResourceId, rows);
     if (look) {
-      const asked = new Map(look.folders.map((folder) => [folder.path, folder]));
-      const waiting = new Set([...asked.values()].map((folder) => folder.folderId));
-      const silent = new AbortController();
-      const silence = setTimeout(
-        () =>
-          silent.abort(Object.assign(new Error("The mail server did not answer a look into its folders"), { code: "FOLDER_LOOK_TIMEOUT" })),
-        FOLDER_LOOK_SILENCE_MS,
-      );
-      const settle = async (statuses: ReadonlyMap<string, FolderStatus | null>): Promise<void> => {
-        silence.refresh();
-        const quiet: Array<{ folder: LookedFolder; status: FolderStatus }> = [];
-        for (const [path, status] of statuses) {
-          const folder = asked.get(path);
-          if (!folder) continue;
-          waiting.delete(folder.folderId);
-          if (status && matchesCursor(folder.cursor, status)) quiet.push({ folder, status });
-        }
-        const quietIds = new Set(quiet.map(({ folder }) => folder.folderId));
-        await submit([...open].filter((id) => !quietIds.has(id) && !waiting.has(id)));
-        const confirmed = await Promise.all(quiet.map(({ folder, status }) => confirmLookedFolder(folder, status, look)));
-        const unchanged = quiet.filter((_entry, index) => confirmed[index]).map(({ folder }) => folder.folderId);
-        for (const id of unchanged) open.delete(id);
-        counts.unchanged += unchanged.length;
-        await submit([...quietIds].filter((id) => open.has(id)));
-      };
-      await withLeaseHeartbeat({
-        intervalMs: Math.floor(FOLDER_LOOK_ACK_WAIT_MS / 3),
-        heartbeat: options.heartbeat ?? (async () => undefined),
-        work: (_assertLeaseActive, signal) =>
-          imapSmtpConnector.withSession(
-            look.runtime,
-            (runtime) =>
-              imapSmtpConnector.getFolderStatuses(runtime, [...asked.keys()], settle, {
-                until,
-                signal: AbortSignal.any([signal, silent.signal, ...(options.signal ? [options.signal] : [])]),
-              }),
-            {
-              reuseKey: look.reuseKey,
-              // For the first of the submitted jobs; without one, the connection ends here.
-              keep: async () => counts.submitted > 0 && !(await providerLeaseWaitedForByOtherWork(remoteResourceId)),
-            },
+      const statuses = await imapSmtpConnector.withSession(
+        look.runtime,
+        (runtime) =>
+          imapSmtpConnector.getFolderStatuses(
+            runtime,
+            look.folders.map((folder) => folder.path),
+            signal,
           ),
-      }).finally(() => clearTimeout(silence));
-      for (const id of waiting) open.delete(id);
-      if (waiting.size > 0) rest = rows.filter((row) => row.role === "inbox" || waiting.has(row.folder_id)).map((row) => row.folder_id);
+        { reuseKey: look.reuseKey, look: true },
+      );
+      await Promise.all(
+        look.folders.map(async (folder) => {
+          const status = statuses.get(folder.path);
+          if (status && matchesCursor(folder.cursor, status) && (await confirmLookedFolder(folder, status, look)))
+            unchanged.add(folder.folderId);
+        }),
+      );
     }
   } catch (error) {
     // The process stops: another one takes the look over, instead of a job for every folder.
-    if (options.signal?.aborted) throw error;
+    if (signal?.aborted) throw error;
     log.info("Mail could not look into all folders of a mailbox; their own jobs check them", {
       remoteResourceId,
-      folders: open.size,
+      folders: rows.length - unchanged.size,
       code: normalizeSyncErrorCode(error),
       ...databaseFailure(error),
     });
   }
-  await submit([...open]);
-  if (counts.unchanged > 0) {
-    countFolderSyncTrigger("scheduled", counts.unchanged);
-    countFolderBatch("unchanged", counts.unchanged);
-    await countServedFolderTurn(remoteResourceId, counts.unchanged);
+  if (unchanged.size > 0) {
+    countFolderSyncTrigger("scheduled", unchanged.size);
+    countFolderBatch("unchanged", unchanged.size);
+    await countServedFolderTurn(remoteResourceId, unchanged.size);
   }
-  return { ...counts, rest };
+  // The jobs reach the line of the mailbox together, the Inbox first. A mailbox that lost its connection
+  // meanwhile, for example to a new password, has nothing due. Published here and not through `syncTasks`,
+  // which refuses while the process stops.
+  const others = rows.map((row) => row.folder_id).filter((id) => !unchanged.has(id));
+  const [first, ...next] = others.length > 0 ? await stillDueFolders(others) : [];
+  if (first) await publishSyncFolderJob({ folderId: first, remoteResourceId });
+  await Promise.all(next.map((folderId) => publishSyncFolderJob({ folderId, remoteResourceId })));
+  const submitted = first ? next.length + 1 : 0;
+  countFolderSyncTrigger("scheduled", submitted);
+  return { unchanged: unchanged.size, submitted };
 };
 
-/** Runs one `mail:look-folders` attempt and returns how many folders are left for the next look. */
-const runFolderLookJob = async (
-  ctx: Pick<JobContext<FolderLookInput>, "input" | "heartbeat" | "resubmit" | "attempt" | "signal">,
-): Promise<{ foldersLeft: number }> => {
+/** Runs one `mail:look-folders` attempt and returns whether the mailbox was left to the next minute. */
+const runFolderLookJob = async (ctx: Pick<JobContext<FolderLookInput>, "input" | "attempt" | "signal">): Promise<{ gaveUp: boolean }> => {
   try {
-    const { rest } = await lookIntoFolders(ctx.input, {
-      heartbeat: () => ctx.heartbeat(),
-      signal: AbortSignal.any([ctx.signal, folderLookStop.signal]),
-    });
-    if (rest.length > 0) ctx.resubmit({ delayMs: 0, input: { ...ctx.input, folderIds: rest } });
-    return { foldersLeft: rest.length };
+    await lookIntoFolders(ctx.input, AbortSignal.any([ctx.signal, folderLookStop.signal]));
+    return { gaveUp: false };
   } catch (error) {
     if (ctx.attempt < FOLDER_LOOK_MAX_ATTEMPTS) throw error;
     // The scheduler asks for a new look every minute; a dead letter would only repeat what the log says.
@@ -4796,13 +4747,11 @@ const runFolderLookJob = async (
       code: normalizeSyncErrorCode(error),
       ...databaseFailure(error),
     });
-    return { foldersLeft: ctx.input.folderIds.length };
+    return { gaveUp: true };
   }
 };
 // A look that got through is no work worth a trace; the folder jobs it queued write their own.
-const tracedFolderLookJob = trace.backgroundJob("mail:look-folders", runFolderLookJob, (result) =>
-  result.foldersLeft > 0 ? result : null,
-);
+const tracedFolderLookJob = trace.backgroundJob("mail:look-folders", runFolderLookJob, (result) => (result.gaveUp ? result : null));
 
 let folderLookWorker: Worker | undefined;
 const startFolderLookJob = async (): Promise<void> => {

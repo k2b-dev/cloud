@@ -59,18 +59,28 @@ before, in these cases:
   folder on a server without CONDSTORE. They cost about 15 entries a minute each.
 - A full reconciliation is due.
 - The server refuses the folder.
-- The look could not connect, or the server said nothing for 20 seconds. Then
-  all folders that are left get their job.
+- The server did not answer for the folder in time.
+- The look could not connect. Then all folders get their job.
 
 A look that fails marks no folder or mailbox as broken. The folder's own job
 finds the failure and shows it. While a server that stopped answering is left
 alone, no look asks it either. The first try afterwards is made by a folder job.
 
 A server that offers `LIST-STATUS` reports all folders with one command. Mail asks
-any other server folder by folder. If that takes longer than 50 seconds, a new look
-continues with the Inbox and the folders that are left. One Mail process looks
-into up to 16 mailboxes at once. If the process stops, another one takes its
-looks over at once. If it crashes, that takes about 30 seconds.
+any other server folder by folder. Folder jobs start only after the look, so a look
+takes less than a second. It also ends when the server needs more than half a second
+to connect or for one answer. Every folder that is left gets its job, and such a
+mailbox costs up to 15 entries a minute for each of them.
+
+A look closes its connection before the folder jobs start. A mailbox therefore needs
+two connections at most: one for push, and one for the look or the work that holds
+the lease. When a send, a move or a push message starts its work during a look, it
+connects beside the look. If the server then refuses the login for now, for example
+at its limit of connections, Mail logs in again after 0.25 seconds and once more after
+another 0.75 seconds before it reports the failure.
+
+One Mail process looks into up to 16 mailboxes at once. If the process stops,
+another one takes its looks over at once. If it crashes, that takes about 30 seconds.
 
 The minute scheduler can ask for 60 checks per folder per hour. Push requests
 and multi-batch imports add turns; request coalescing and provider pacing can

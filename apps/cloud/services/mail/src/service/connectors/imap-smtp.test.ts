@@ -153,7 +153,10 @@ describe("IMAP connection failures", () => {
     const session = sessionFor(server.port);
     try {
       // ImapFlow fails a command whose connection closed with NoConnection; mail commands classify that code as transport ambiguity.
-      const rejected = await runImapSession(session, (client) => client.mailboxOpen("INBOX")).catch((error: unknown) => error);
+      const rejected = await runImapSession(
+        () => session,
+        (client) => client.mailboxOpen("INBOX"),
+      ).catch((error: unknown) => error);
       expect(rejected).toMatchObject({ code: "NoConnection", cause: { code: "ETIMEOUT" } });
       expect(session.failure()).toMatchObject({ code: "ETIMEOUT" });
       expect(session.client.usable).toBe(false);
@@ -191,7 +194,12 @@ describe("IMAP connection failures", () => {
     const server = stallingServer("NOOP");
     const session = sessionFor(server.port);
     try {
-      await expect(runImapSession(session, (client) => client.noop())).rejects.toMatchObject({ code: "ETIMEOUT" });
+      await expect(
+        runImapSession(
+          () => session,
+          (client) => client.noop(),
+        ),
+      ).rejects.toMatchObject({ code: "ETIMEOUT" });
       expect(session.client.usable).toBe(false);
     } finally {
       server.stop(true);
@@ -242,7 +250,7 @@ describe("IMAP connection failures", () => {
       let ran = false;
       try {
         const operation = runImapSession(
-          session,
+          () => session,
           async () => {
             ran = true;
           },
@@ -301,7 +309,8 @@ describe("Shared IMAP sessions", () => {
   // INBOX (UIDVALIDITY 10) holds UID 7, Archive (UIDVALIDITY 20) starts empty. Answers what a message
   // action sends: LIST, SELECT and EXAMINE, UID FETCH, UID SEARCH, and UID MOVE with COPYUID.
   // `dropAfter` ends the connection right after that command was answered; `onLogin` runs before LOGIN is answered.
-  const mailServer = (options: { dropAfter?: string; onLogin?: () => void } = {}) => {
+  // The first `refusedLogins` logins are refused as by a server at its limit of connections.
+  const mailServer = (options: { dropAfter?: string; onLogin?: () => void; refusedLogins?: number } = {}) => {
     const stats = { connections: 0, logins: 0, logouts: 0, commands: [] as string[] };
     const server = Bun.listen<{ selected: "INBOX" | "Archive" | null }>({
       hostname: "127.0.0.1",
@@ -323,6 +332,10 @@ describe("Shared IMAP sessions", () => {
             if (command === "LOGIN") {
               stats.logins += 1;
               options.onLogin?.();
+              if (stats.logins <= (options.refusedLogins ?? 0)) {
+                socket.write(`${tag} NO [UNAVAILABLE] Maximum number of connections exceeded\r\n`);
+                continue;
+              }
               socket.write(`${tag} OK [CAPABILITY ${CAPABILITIES}] logged in\r\n`);
             } else if (command === "LIST") {
               // An empty name asks for the hierarchy delimiter only.
@@ -521,6 +534,31 @@ describe("Shared IMAP sessions", () => {
       server.stop(true);
     }
     expect(stats.logouts).toBe(stats.logins);
+  });
+
+  test("a login refused beside a look is tried again until the look is over, but the look itself leaves it", async () => {
+    const check = async (refusedLogins: number, look: boolean) => {
+      const { server, stats } = mailServer({ refusedLogins });
+      const created: ImapSession[] = [];
+      try {
+        const outcome = await withSharedImapSession(
+          config,
+          sessionFor(server.port, 5_000, created),
+          (session) => imapSmtpConnector.getMessageState(session, inboxMessage),
+          { reuseKey: "account:refused", look },
+        ).catch((error: unknown) => error);
+        // Every refused client is gone, and only a session that is no look keeps its connection.
+        expect(created.filter((session) => session.client.usable)).toHaveLength(!look && refusedLogins < 3 ? 1 : 0);
+        return { outcome, logins: stats.logins };
+      } finally {
+        await closeReusableImapSessions();
+        server.stop(true);
+      }
+    };
+    expect(await check(2, false)).toMatchObject({ outcome: { exists: true }, logins: 3 });
+    expect(await check(3, false)).toMatchObject({ outcome: { serverResponseCode: "UNAVAILABLE" }, logins: 3 });
+    expect(await check(1, true)).toMatchObject({ outcome: { serverResponseCode: "UNAVAILABLE" }, logins: 1 });
+    expect(await check(0, true)).toMatchObject({ outcome: { exists: true }, logins: 1 });
   });
 
   test("a session never waits for a kept connection, and keeps none when its caller declines", async () => {
@@ -1773,16 +1811,14 @@ describe("IMAP status of many folders", () => {
   const refusal = () => Object.assign(new Error("Command failed"), { responseStatus: "NO" });
   type Client = Parameters<typeof readFolderStatuses>[0];
 
-  const read = async (client: Partial<Client>, paths: string[], until = Number.POSITIVE_INFINITY) => {
-    const portions: Array<Record<string, unknown>> = [];
+  const read = async (client: Partial<Client>, paths: string[], ms = 60_000) => {
     const connected = { usable: true, enabled: new Set<string>(), capabilities: new Map(), ...client } as Client;
-    await readFolderStatuses(connected, paths, async (statuses) => void portions.push(Object.fromEntries(statuses)), until);
-    return portions;
+    return Object.fromEntries(await readFolderStatuses(connected, paths, performance.now() + ms));
   };
 
   test("asks for the first folder alone and for the others with one command", async () => {
     const calls: string[] = [];
-    const portions = await read(
+    const statuses = await read(
       {
         capabilities: new Map([["LIST-STATUS", true]]),
         status: async (path) => {
@@ -1803,11 +1839,11 @@ describe("IMAP status of many folders", () => {
       ["INBOX", "A", "Refused", "Gone"],
     );
     expect(calls).toEqual(["STATUS INBOX", "LIST"]);
-    expect(portions).toEqual([{ INBOX: snapshot() }, { A: snapshot(4), Refused: null, Gone: null }]);
+    expect(statuses).toEqual({ INBOX: snapshot(), A: snapshot(4), Refused: null, Gone: null });
   });
 
   test("a server without the common command is asked folder by folder, never through list", async () => {
-    const portions = await read(
+    const statuses = await read(
       {
         status: async (path) => {
           if (path === "Refused") throw refusal();
@@ -1819,48 +1855,60 @@ describe("IMAP status of many folders", () => {
       },
       ["INBOX", "A", "Refused", "B"],
     );
-    expect(portions).toEqual([{ INBOX: snapshot() }, { A: snapshot(), Refused: null, B: snapshot() }]);
+    expect(statuses).toEqual({ INBOX: snapshot(), A: snapshot(), Refused: null, B: snapshot() });
   });
 
-  test("a server without the common command is asked for nothing more once the time is up", async () => {
-    const asked: string[] = [];
-    const portions = await read(
-      {
-        status: async (path) => {
-          asked.push(String(path));
-          return status(String(path));
+  // The folder jobs wait for these answers, so a server that is slow in any way must not hold them up.
+  for (const slow of ["the common command", "one folder", "all folders together"])
+    test(`a server that is slow with ${slow} is not waited for`, async () => {
+      const never = Promise.withResolvers<never>().promise;
+      let closed = 0;
+      const started = performance.now();
+      const statuses = await read(
+        {
+          capabilities: new Map(slow === "the common command" ? [["LIST-STATUS", true]] : []),
+          status: async (path) => {
+            if (slow === "one folder" && path === "B") await never;
+            if (slow === "all folders together") await Bun.sleep(40);
+            return status(String(path));
+          },
+          list: () => never,
+          close: () => {
+            closed += 1;
+          },
         },
-      },
-      ["INBOX", "A", "B"],
-      performance.now() - 1,
-    );
-    expect(asked).toEqual(["INBOX"]);
-    expect(portions).toEqual([{ INBOX: snapshot() }]);
-  });
+        ["INBOX", "A", "B", "C", "D", "E", "F", "G", "H"],
+        slow === "all folders together" ? 150 : undefined,
+      );
+      expect(performance.now() - started).toBeLessThan(2_000);
+      expect(closed).toBe(1);
+      const answered = Object.keys(statuses);
+      if (slow === "all folders together") {
+        expect(answered.length).toBeLessThan(9);
+        expect(answered).toEqual(["INBOX", "A", "B", "C", "D", "E", "F", "G", "H"].slice(0, answered.length));
+      } else expect(answered).toEqual(slow === "one folder" ? ["INBOX", "A"] : ["INBOX"]);
+    });
 
-  test("a lost connection says nothing about the folder it was asked for", async () => {
+  test("a lost connection says nothing about the folders", async () => {
     const client = {
       usable: true,
+      enabled: new Set<string>(),
+      capabilities: new Map(),
       status: async (path: string) => {
         if (path !== "B") return status(path);
         client.usable = false;
         throw new Error("Connection not available");
       },
     };
-    const portions: string[][] = [];
-    const failed = await readFolderStatuses(
-      Object.assign(client, { enabled: new Set<string>(), capabilities: new Map() }) as unknown as Client,
-      ["INBOX", "A", "B", "C"],
-      async (statuses) => void portions.push([...statuses.keys()]),
-      Number.POSITIVE_INFINITY,
-    ).catch((error) => error);
-    expect(failed).toEqual(new Error("Connection not available"));
-    expect(portions).toEqual([["INBOX"]]);
+    await expect(readFolderStatuses(client as unknown as Client, ["INBOX", "A", "B", "C"], performance.now() + 60_000)).rejects.toThrow(
+      "Connection not available",
+    );
   });
 
-  // The real client library against a scripted server, for the commands that reach the server.
-  for (const common of [true, false])
-    test(`reads every folder from the wire ${common ? "with one command" : "folder by folder"}`, async () => {
+  // The real client library against a scripted server, for the commands that reach the server. `silent`
+  // names a common command that the server announces and never answers.
+  for (const common of [true, false, "silent"] as const)
+    test(`reads folders from the wire ${common === "silent" ? "until the common command takes too long" : common ? "with one command" : "folder by folder"}`, async () => {
       const folders = { INBOX: 1, A: 4, B: 2 };
       const values = (messages: number) => `(MESSAGES ${messages} UIDNEXT ${messages + 1} UIDVALIDITY 7 HIGHESTMODSEQ 9)`;
       const commands: string[] = [];
@@ -1878,6 +1926,7 @@ describe("IMAP status of many folders", () => {
               if (command === "STATUS")
                 for (const [path, messages] of Object.entries(folders))
                   if (name === path) socket.write(`* STATUS ${path} ${values(messages)}\r\n`);
+              if (common === "silent" && line.includes("STATUS (")) continue;
               if (command === "LIST" && line.includes("*"))
                 for (const [path, messages] of Object.entries(folders))
                   socket.write(`* LIST () "/" ${path}\r\n${line.includes("STATUS (") ? `* STATUS ${path} ${values(messages)}\r\n` : ""}`);
@@ -1897,20 +1946,19 @@ describe("IMAP status of many folders", () => {
           logger: false,
         }),
       );
-      const read: Record<string, unknown> = {};
+      let statuses: Record<string, unknown> = {};
       try {
-        await runImapSession(session, (client) =>
-          readFolderStatuses(
-            client,
-            ["INBOX", "B", "A"],
-            async (statuses) => void Object.assign(read, Object.fromEntries(statuses)),
-            Number.POSITIVE_INFINITY,
+        statuses = Object.fromEntries(
+          await runImapSession(
+            () => session,
+            (client) => readFolderStatuses(client, ["INBOX", "B", "A"], performance.now() + 60_000),
           ),
         );
       } finally {
         server.stop(true);
       }
-      expect(read).toEqual({ INBOX: snapshot(1), A: snapshot(4), B: snapshot(2) });
+      expect(statuses).toEqual({ INBOX: snapshot(1), ...(common === "silent" ? {} : { A: snapshot(4), B: snapshot(2) }) });
+      expect(session.client.usable).toBe(false);
       const asked = commands
         .filter((command) => command.includes("HIGHESTMODSEQ"))
         .map((command) => command.split(" ").slice(0, 2).join(" "));
