@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import { LIMITS } from "../contracts";
 import type * as host from "./host";
@@ -178,6 +178,28 @@ test("run snapshots retain stats and details summaries without their values", as
       fields: [{ label: "Amount", ref: false, chars: 2 }],
     });
   } finally {
+    await fixture.cleanup();
+  }
+});
+
+test("the start limit waits while Cloud stores a file in pieces, and counts again after it", async () => {
+  jest.useFakeTimers();
+  const fixture = session();
+  try {
+    const hooks = fixture.hooks();
+    if (!hooks?.writingFile || !hooks.pending) throw new Error("Host not initialized");
+    hooks.pending(0);
+    hooks.writingFile(true);
+    jest.advanceTimersByTime(60_000);
+    expect(fixture.run.snapshot().status).toBe("starting");
+    hooks.writingFile(false);
+    jest.advanceTimersByTime(14_000);
+    // Only a change starts the count: each poll repeats the same answer.
+    hooks.writingFile(false);
+    jest.advanceTimersByTime(2_000);
+    expect(fixture.run.snapshot().status).toBe("error");
+  } finally {
+    jest.useRealTimers();
     await fixture.cleanup();
   }
 });

@@ -9,7 +9,13 @@ import { eventTone, toneOf, toneStyle } from "./tones";
 /** Whether an entry has a ring that checks it off, and whether this reader may press it. */
 export const hasRing = ({ event, task }: Entry): boolean => (task || event.done !== undefined) && !event.busy;
 export const canCheck = (calendar: Calendar, entry: Entry): boolean =>
-  hasRing(entry) && calendar.props.onCheck !== undefined && entry.event.can?.check !== false;
+  hasRing(entry) && calendar.props.onCheck !== undefined && entry.event.can?.check !== false && !calendar.isMade(entry.id);
+
+/** Whether this reader may move an entry or change its length. A task has none. */
+export const canMove = ({ props, isMade }: Calendar, { id, event }: Entry): boolean =>
+  props.onMove !== undefined && !event.busy && event.can?.move !== false && !isMade(id);
+export const canResize = ({ props, isMade }: Calendar, { id, event, task }: Entry): boolean =>
+  props.onResize !== undefined && !task && !event.busy && event.can?.resize !== false && !isMade(id);
 
 /** A task whose time has come. One for a whole day has until that day is over. */
 export const isOverdue = (calendar: Calendar, entry: Entry): boolean =>
@@ -26,12 +32,13 @@ export const entryName = (calendar: Calendar, entry: Entry): string => {
     isOverdue(calendar, entry) && words.overdue,
     repeats && words.repeats,
     !busy && flag?.label,
+    calendar.isMade(entry.id) && words.saving,
   ]
     .filter(Boolean)
     .join(", ");
 };
 
-export type EntryLook = "bar" | "line" | "card" | "flat";
+export type EntryLook = "bar" | "line" | "card" | "flat" | "block" | "due";
 
 export type EntryLinkProps = {
   entry: Entry;
@@ -39,6 +46,11 @@ export type EntryLinkProps = {
   /** Lines of a card's title, and whether its place shows. */
   lines?: number;
   place?: boolean;
+  /** A block without room for the usual letters, and the widths a first picture shows it for (`HourSpot`). */
+  tiny?: boolean;
+  /** A task whose words stand above its line, because the day ends below it. */
+  above?: boolean;
+  fits?: string;
   /** Days it covers here, and whether it goes on outside. */
   days?: number;
   before?: boolean;
@@ -57,6 +69,8 @@ export type EntryLinkProps = {
 export const EntryLink = (props: EntryLinkProps) => {
   const calendar = useCalendar();
   const overdue = createMemo(() => isOverdue(calendar, props.entry));
+  // A block has its title, time and place below each other as well, and one row for all of them with 0 lines.
+  const block = () => props.look === "block";
   const title = () => props.entry.title || calendar.words().messages.untitled;
   // A week holds hundreds of entries, so the parts of one are drawn together instead of each listening by itself.
   const shown = createMemo(
@@ -85,14 +99,14 @@ export const EntryLink = (props: EntryLinkProps) => {
     const { entry, look, lines, place, after, first, words } = shown();
     const { event, from, clockEnd, allDay, last } = entry;
     const { busy, icon, repeats } = event;
-    const card = look === "card";
+    const [card, block] = [look === "card", look === "block"];
     const [dots, flag] = busy ? [] : [event.dots, event.flag];
     const time = card && clockEnd !== undefined ? words.times(from, clockEnd) : words.time(from);
-    const where = card && place && !busy ? event.lines?.[0] : undefined;
+    const where = (card || block) && place && !busy ? event.lines?.[0] : undefined;
     const mark = hasRing(entry) ? <i class="k2-tcal-ring" /> : look === "line" ? <i class="k2-tcal-dot" /> : undefined;
     const before = !allDay && (look === "line" || look === "flat") ? <span class="k2-tcal-time">{time}</span> : undefined;
     const sign = busy ? <Icon name="lock" /> : icon ? <Icon name={icon} /> : undefined;
-    const titleLines = card ? lines : undefined;
+    const titleLines = card || block ? lines : undefined;
     const text = entry.title || words.messages.untitled;
     const name = (
       <span class="k2-tcal-title" data-lines={titleLines} data-line={first && card ? text : undefined}>
@@ -110,7 +124,7 @@ export const EntryLink = (props: EntryLinkProps) => {
         </Show>
       </span>
     );
-    const below = card ? <span class="k2-tcal-time">{time}</span> : undefined;
+    const below = card ? <span class="k2-tcal-time">{time}</span> : block ? <BlockTime entry={entry} flat={!lines} /> : undefined;
     const spot = where ? <span class="k2-tcal-place">{where}</span> : undefined;
     const until =
       look === "bar" && after ? <span class="k2-tcal-until">{words.messages.until({ day: words.shortDate(last) })}</span> : undefined;
@@ -118,6 +132,11 @@ export const EntryLink = (props: EntryLinkProps) => {
   });
   const name = createMemo(() => entryName(calendar, props.entry));
   const href = () => (props.entry.event.busy ? undefined : props.entry.event.href);
+  const movable = createMemo(() => canMove(calendar, props.entry));
+  // The list of a day has rows of one length, so nothing is pulled there.
+  const grips = createMemo(
+    () => props.style !== undefined && (props.look === "bar" || props.look === "block") && canResize(calendar, props.entry),
+  );
   return (
     <>
       <a
@@ -126,11 +145,18 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-look={props.look}
         data-before={props.before ? "" : undefined}
         data-after={props.after ? "" : undefined}
+        data-flat={block() && !props.lines ? "" : undefined}
+        data-tiny={props.tiny ? "" : undefined}
+        data-above={props.above ? "" : undefined}
+        data-fits={props.fits}
         data-all-day={props.entry.allDay ? "" : undefined}
         data-days={props.after ? props.days : undefined}
         data-done={props.entry.event.done ? "" : undefined}
         data-overdue={overdue() ? "" : undefined}
         data-open={calendar.isOpen(props.entry.id) ? "" : undefined}
+        data-carried={calendar.carried(props.entry.id)}
+        data-movable={movable() ? "" : undefined}
+        data-saving={calendar.isMade(props.entry.id) ? "" : undefined}
         href={href()}
         role={href() === undefined ? "button" : undefined}
         aria-label={name()}
@@ -139,6 +165,12 @@ export const EntryLink = (props: EntryLinkProps) => {
         style={{ ...toneStyle(eventTone(props.entry.event)), ...props.style }}
       >
         {parts()}
+        <Show when={grips() && !props.before}>
+          <i class="k2-tcal-grip" data-grip="start" />
+        </Show>
+        <Show when={grips() && !props.after}>
+          <i class="k2-tcal-grip" data-grip="end" />
+        </Show>
       </a>
       <Show when={canCheck(calendar, props.entry)}>
         <button
@@ -146,12 +178,32 @@ export const EntryLink = (props: EntryLinkProps) => {
           class="k2-tcal-check"
           role="checkbox"
           data-check={props.entry.id}
+          data-fits={props.fits}
           aria-checked={props.entry.event.done ? "true" : "false"}
           aria-label={entryMessages(calendar.words().locale).check({ title: title() })}
           tabindex="-1"
-          style={{ top: props.style?.top, left: props.style?.left }}
+          style={{
+            top: props.style?.top,
+            left: props.style?.left,
+            "--tcal-fits": props.style?.["--tcal-fits"],
+            // Never beyond its own block, because what lies there belongs to another entry.
+            height: block() && props.style?.height ? `min(20px, ${props.style.height})` : undefined,
+          }}
         />
       </Show>
     </>
+  );
+};
+
+/** Both ends, or only the beginning where that is too wide. The style sheet knows the width. */
+const BlockTime = (props: { entry: Entry; flat: boolean }) => {
+  const calendar = useCalendar();
+  const from = () => calendar.words().time(props.entry.from);
+  const both = () => (props.entry.clockEnd === undefined ? from() : calendar.words().times(props.entry.from, props.entry.clockEnd));
+  return (
+    <span class="k2-tcal-time">
+      <span class="k2-tcal-long">{props.flat ? from() : both()}</span>
+      <span class="k2-tcal-short">{calendar.words().narrowTime(props.entry.from)}</span>
+    </span>
   );
 };

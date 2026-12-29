@@ -5,6 +5,7 @@ import { render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { PublicShare } from "../src/contracts";
 import type { FilesUploadGroup, FilesUploads } from "../src/frontend/files-uploads";
+import type { ReplaceAnswer, ReplaceQuestion } from "../src/frontend/ReplaceDialog";
 import type { UploadAnnouncement } from "../src/frontend/upload-batch";
 import type { UploadAdapter } from "../src/frontend/upload-queue";
 import { UPLOAD_COMMIT_DEADLINE_MS, UploadTransferError } from "../src/upload-transfer";
@@ -98,9 +99,23 @@ const uploadsApi = {
 mock.module("../src/api/client", () => ({
   apiClient: {
     bases: {
-      ":baseId": { uploads: uploadsApi, directories: { $post: async () => (prepareOverride ? prepareOverride() : Response.json({})) } },
+      ":baseId": {
+        uploads: uploadsApi,
+        directories: {
+          $post: async () => (prepareOverride ? prepareOverride() : Response.json({})),
+          // every path the queue asks about is a file that is there
+          batch: {
+            $post: async (input: { json: { paths: string[] } }) =>
+              Response.json({ base, results: input.json.paths.map((path) => ({ path, state: "failed", error: "path_conflict" })) }),
+          },
+        },
+      },
     },
   },
+}));
+const questions: (ReplaceQuestion & { answer: (value: ReplaceAnswer | null) => void })[] = [];
+mock.module("../src/frontend/ReplaceDialog", () => ({
+  openReplaceDialog: (question: ReplaceQuestion) => new Promise<ReplaceAnswer | null>((answer) => questions.push({ ...question, answer })),
 }));
 mock.module("../src/frontend/public-client", () => ({ publicClient: { inbox: { ":token": { api: { uploads: uploadsApi } } } } }));
 
@@ -111,6 +126,8 @@ const { createFilesUploads } = await import("../src/frontend/files-uploads");
 const { UploadSurface } = await import("../src/frontend/UploadPanel");
 const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
 const { createUploadQueue } = await import("../src/frontend/upload-queue");
+// loaded before the timers are faked, so the queue's own import of it answers at once
+await import("../src/frontend/ReplaceDialog");
 loadDom.cleanup();
 
 let cleanup: () => void | Promise<void> = () => {};
@@ -128,6 +145,18 @@ const advance = async (ms: number) => {
   jest.advanceTimersByTime(ms);
   await flush();
 };
+const group = (value: Partial<FilesUploadGroup> = {}): FilesUploadGroup => ({
+  baseId: "home",
+  root: "",
+  notFolders: new Set(),
+  folders: [],
+  files: [],
+  versioned: false,
+  existing: "ask",
+  replace: new Set(),
+  stored: new Set(),
+  ...value,
+});
 const file = (name: string) => new File(["x"], name, { lastModified: 123 });
 
 function mount(inbox = false, adapter?: UploadAdapter<FilesUploadGroup>) {
@@ -154,7 +183,7 @@ function mount(inbox = false, adapter?: UploadAdapter<FilesUploadGroup>) {
       input.dispatchEvent(new Event("change", { bubbles: true }));
     } else
       queue.add(
-        { baseId: "home", root: "", folders: [], policy: "overwrite", total: files.length },
+        group({ files: files.map((file) => file.name) }),
         { key: "home", label: "Home" },
         files.map((file) => ({ file, path: file.name })),
       );
@@ -411,7 +440,7 @@ test("retryable preparation waits without failing its group; a final preparation
   let prepares = 0;
   prepareOverride = async () => (++prepares === 1 ? Response.json({}, { status: 503 }) : Response.json({}));
   ui.queue().add(
-    { baseId: "home", root: "", folders: ["Photos"], policy: "overwrite", total: 2 },
+    group({ folders: ["Photos"], files: ["first.txt", "next.txt"] }),
     { key: "home", label: "Home" },
     [file("first.txt"), file("next.txt")].map((file) => ({ file, path: file.name })),
   );
@@ -424,7 +453,7 @@ test("retryable preparation waits without failing its group; a final preparation
   ui.queue().close();
   prepareOverride = async () => Response.json({ message: "No access" }, { status: 403 });
   ui.queue().add(
-    { baseId: "home", root: "", folders: ["Photos"], policy: "overwrite", total: 2 },
+    group({ folders: ["Photos"], files: ["first.txt", "next.txt"] }),
     { key: "home", label: "Home" },
     [file("first.txt"), file("next.txt")].map((file) => ({ file, path: file.name })),
   );
@@ -633,7 +662,7 @@ test("folder preparation fetch failures pause while online until Cloud can be re
     prepares++;
     throw new TypeError("Cloud unreachable");
   };
-  ui.queue().add({ baseId: "home", root: "", folders: ["Photos"], policy: "overwrite", total: 1 }, { key: "home", label: "Home" }, [
+  ui.queue().add(group({ folders: ["Photos"], files: ["first.txt"] }), { key: "home", label: "Home" }, [
     { file: file("first.txt"), path: "first.txt" },
   ]);
   for (const [i, delay] of [2000, 4000, 8000].entries()) {
@@ -727,22 +756,21 @@ test.each([0, 1000])("a commit conflict clears the finishing notice before askin
       conflict = () => resolve(Response.json({ code: "path_conflict", message: "File exists" }, { status: 409 }));
     });
   const ui = mount();
-  ui.queue().add({ baseId: "home", root: "", folders: [], policy: "ask", total: 1 }, { key: "home", label: "Home" }, [
+  ui.queue().add(group({ files: ["existing.txt"] }), { key: "home", label: "Home" }, [
     { file: file("existing.txt"), path: "existing.txt" },
   ]);
   await until(() => !!conflict);
   await advance(delay);
   expect(ui.queue().batch.rows[0]!.phase).toBe(delay ? "finishing" : null);
   conflict();
-  await until(() => !!ui.dom.document.querySelector("dialog"));
-  expect(ui.dom.document.querySelector("dialog")!.textContent).toContain("existing.txt");
+  await until(() => questions.length > 0);
+  const question = questions.pop()!;
+  expect(question).toMatchObject({ names: ["existing.txt"], total: 1 });
   expect(ui.queue().batch.rows[0]).toMatchObject({ status: "working", phase: null });
   expect(ui.reason()).not.toBe("Finishing…");
   await advance(1000);
   expect(ui.queue().batch.rows[0]!.phase).toBeNull();
-  [...ui.dom.document.querySelectorAll<HTMLButtonElement>("dialog button")]
-    .find((button) => button.textContent?.trim() === "Skip")!
-    .click();
+  question.answer("skip");
   await until(() => ui.queue().batch.phase === "done");
   expect(ui.queue().batch.rows[0]!.status).toBe("skipped");
 });

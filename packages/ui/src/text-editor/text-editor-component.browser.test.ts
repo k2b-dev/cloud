@@ -444,13 +444,13 @@ for (const [name, options] of Object.entries(profiles))
           await openMenu.waitFor();
           expect(await openMenu.locator(".k2b-dropdown__label").first().textContent()).toBe("Zeile 2 · Spalte „Wer“");
           expect(await page.evaluate(() => document.activeElement?.closest(".k2b-ste-table-menu") !== null)).toBe(true);
-          expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Zeile darüber einfügen");
+          await openMenu.locator('[role="menuitem"]:focus', { hasText: "Zeile darüber einfügen" }).waitFor();
           // The key opens the menu at the cell, not at a button.
           const menu = await openMenu.boundingBox();
           const anchor = await cell(2, 1).boundingBox();
           expect(Math.abs(menu!.x - anchor!.x)).toBeLessThan(1);
           await page.keyboard.press("ArrowDown");
-          expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Zeile darunter einfügen");
+          await openMenu.locator('[role="menuitem"]:focus', { hasText: "Zeile darunter einfügen" }).waitFor();
           await page.keyboard.press("Escape");
           await openMenu.waitFor({ state: "detached" }).catch(() => {});
           expect(await openMenu.count()).toBe(0);

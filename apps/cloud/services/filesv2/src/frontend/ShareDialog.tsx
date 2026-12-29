@@ -1,225 +1,360 @@
-import {
-  Button,
-  Checkbox,
-  CopyButton,
-  dialogCore,
-  InlineGuidance,
-  NoticeCard,
-  NumberInput,
-  PanelDialog,
-  panelDialogOptions,
-  Select,
-  TextInput,
-  toast,
-} from "@k2b/ui";
+import { mutation } from "@k2b/stdlib/solid";
+import { toast } from "@k2b/ui";
+import { Button, Check, Choice, Dialog, Facts, Field, Input, openDialog, Picture, Select, Text } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { apiClient } from "../api/client";
-import type { ShareView } from "../contracts";
-import { useBrowserMessages } from "./browser-messages";
-import { apiFailure } from "./file-preview";
-import { useSharePasswordMessages } from "./share-password-messages";
+import type { FileEntry, ShareView } from "../contracts";
+import { apiFailure, FilesApiError } from "./file-preview";
+import { useShareMessages } from "./share-messages";
 
-type Validity = "1d" | "7d" | "30d" | "90d" | "unlimited";
+const VALIDITIES = ["1d", "7d", "30d", "90d", "unlimited"] as const;
+type Validity = (typeof VALIDITIES)[number];
+type Kind = "download" | "inbox";
+type Problem = { at: "password" | "file" | "total" | "foot"; text: string };
 
-/** Creates a download share for entries or an upload inbox for a folder and shows the link once created. */
-export function openShareDialog(options: {
+const MIB = 1024 * 1024;
+const PASSWORD_MIN = 8;
+/** A limit in whole bytes, as the server takes it: 1.1 MiB is no whole number of them. */
+const bytes = (mib: string) => Math.max(1, Math.round(Number(mib) * MIB));
+
+type ShareRequest = {
   baseId: string;
-  kind: "download" | "inbox";
-  paths?: readonly string[];
-  folder?: string;
+  /** What the link is for; one folder offers both directions, anything else is only downloaded. */
+  entries: readonly Pick<FileEntry, "path" | "directory" | "actions">[];
   defaultTitle: string;
-}) {
-  return dialogCore.open<ShareView | null>(
-    (close, context) => <ShareForm {...options} close={close} setDismissHandler={context.setDismissHandler} />,
-    panelDialogOptions,
-  );
-}
+};
 
-function ShareForm(props: {
-  baseId: string;
-  kind: "download" | "inbox";
-  paths?: readonly string[];
-  folder?: string;
-  defaultTitle: string;
-  close: (value: ShareView | null) => void;
-  setDismissHandler: (handler: () => void) => void;
-}) {
-  const b = useBrowserMessages();
-  const p = useSharePasswordMessages();
-  const [password, setPassword] = createSignal("");
+/** Makes a public link for entries of one storage and shows it once. Answers with the new share, or null without one. */
+export const openShareDialog = (request: ShareRequest) =>
+  openDialog<ShareView | null>((close) => <ShareDialog {...request} close={close} />);
+
+function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) => void }) {
+  const t = useShareMessages();
+  // the entries of the call, which stay the same while the dialog is open
+  const only = props.entries.length === 1 ? props.entries[0] : undefined;
+  const folder = only?.directory ? only : undefined;
+  const uploads = folder !== undefined && folder.actions?.write !== false;
+  const [kind, setKind] = createSignal<Kind>("download");
   const [title, setTitle] = createSignal(props.defaultTitle);
   const [note, setNote] = createSignal("");
+  const [password, setPassword] = createSignal("");
   const [validity, setValidity] = createSignal<Validity>("30d");
-  const [maxFileSize, setMaxFileSize] = createSignal<number | null>(100);
-  const [maxTotalSize, setMaxTotalSize] = createSignal<number | null>(1024);
-  const [showUploadNames, setShowUploadNames] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
-  const [created, setCreated] = createSignal<ShareView | null>(null);
-  // the answer carries the link's address once: the dialog stays until it is here, also for Escape and the backdrop
-  const dismiss = () => {
-    if (!busy()) props.close(created());
+  const [fileLimit, setFileLimit] = createSignal("100");
+  const [totalLimit, setTotalLimit] = createSignal("1024");
+  const [showNames, setShowNames] = createSignal(false);
+  const [problem, setProblem] = createSignal<Problem>();
+  const [created, setCreated] = createSignal<ShareView>();
+  const fields: Partial<Record<Problem["at"] | "title", HTMLElement>> = {};
+  const problemAt = (at: Problem["at"]) => {
+    const current = problem();
+    return current?.at === at ? current.text : undefined;
   };
-  props.setDismissHandler(dismiss);
-  const options: { value: Validity; label: string }[] = [
-    { value: "1d", label: b().oneDay },
-    { value: "7d", label: b().sevenDays },
-    { value: "30d", label: b().thirtyDays },
-    { value: "90d", label: b().ninetyDays },
-    { value: "unlimited", label: b().noExpiry },
-  ];
-  const submit = async (event: SubmitEvent) => {
-    event.preventDefault();
-    if (!title().trim() || busy()) return;
-    const fileLimit = Number(maxFileSize()) * 1024 * 1024;
-    const totalLimit = Number(maxTotalSize()) * 1024 * 1024;
-    if (![fileLimit, totalLimit].every((value) => Number.isSafeInteger(value) && value > 0) || fileLimit > totalLimit) {
-      toast.error(b().quotaInvalid);
-      return;
-    }
-    setBusy(true);
+  /** A changed field takes its error away, and an answer of the server that no longer fits. */
+  const edit =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      setProblem(undefined);
+      set(value);
+    };
+  const refuse = (next: Problem) => {
+    setProblem(next);
+    fields[next.at]?.focus();
+  };
+  const heading = () => {
+    if (created()) return t().created;
+    if (folder) return t().folderTitle;
+    return only ? t().fileTitle : t().entriesTitle({ count: props.entries.length });
+  };
+  const limitError = (value: string) => {
+    if (!(Number(value) > 0)) return t().numberMissing;
+    return Number.isSafeInteger(bytes(value)) ? undefined : t().numberTooLarge;
+  };
+  /** The first thing the server would refuse, at its field. */
+  const mistake = (): Problem | undefined => {
+    if (password() && password().length < PASSWORD_MIN) return { at: "password", text: t().passwordShort };
+    if (kind() === "download") return undefined;
+    const file = limitError(fileLimit());
+    if (file) return { at: "file", text: file };
+    const total = limitError(totalLimit()) ?? (bytes(totalLimit()) < bytes(fileLimit()) ? t().totalTooSmall : undefined);
+    return total ? { at: "total", text: total } : undefined;
+  };
+  const refusal = (error: unknown): Problem => {
+    if (!(error instanceof FilesApiError)) return { at: "foot", text: t().failed };
+    if (error.code === "inbox_invalid_limits") return { at: "total", text: t().totalTooSmall };
+    if (error.code === "forbidden") return { at: "foot", text: t().forbidden };
+    return { at: "foot", text: t().failedBecause(error.message) };
+  };
+  const copy = async (url: string) => {
     try {
+      await navigator.clipboard.writeText(url);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const creation = mutation.create({
+    mutation: async () => {
+      const inbox = kind() === "inbox";
       const response = await apiClient.bases[":baseId"].shares.$post({
         param: { baseId: props.baseId },
         json: {
-          kind: props.kind,
-          paths: [...(props.paths ?? [])],
-          folder: props.folder ?? "",
+          kind: kind(),
+          paths: inbox ? [] : props.entries.map((entry) => entry.path),
+          folder: inbox && folder ? folder.path : "",
           title: title().trim(),
           publicNote: note().trim() || undefined,
           expiresIn: validity(),
-          maxFileSize: fileLimit,
-          maxTotalSize: totalLimit,
-          showUploadNames: showUploadNames(),
+          // the limits and the names belong to uploads; what was set for them does not travel with a download
+          maxFileSize: inbox ? bytes(fileLimit()) : 100 * MIB,
+          maxTotalSize: inbox ? bytes(totalLimit()) : 1024 * MIB,
+          showUploadNames: inbox && showNames(),
           password: password() || undefined,
         },
       });
-      if (!response.ok) await apiFailure(response, b().shareCreateFailed);
-      const share = await response.json();
+      if (!response.ok) await apiFailure(response, t().failed);
+      return response.json();
+    },
+    onSuccess: async (share) => {
+      const dialog = fields.title?.closest('[role="dialog"]');
       setCreated(share);
       setPassword("");
-      setBusy(false);
-      if (!share.url) return;
-      try {
-        await navigator.clipboard.writeText(share.url);
-        toast.success(b().copiedLink);
-      } catch {
-        toast.success(b().shareCreated);
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : b().shareCreateFailed);
-    } finally {
-      setBusy(false);
-    }
+      // what had the focus is gone with the form: the last button copies the link, or closes when there is none
+      queueMicrotask(() => [...(dialog?.querySelectorAll<HTMLElement>('[data-slot="foot"] button') ?? [])].at(-1)?.focus());
+      // without the clipboard the dialog says enough: a toast would cover the button that copies on a phone
+      if (share.url && (await copy(share.url))) toast.success(t().copied);
+    },
+    onError: (error) => refuse(refusal(error)),
+  });
+  const busy = creation.loading;
+  const submit = () => {
+    if (!title().trim() || busy() || created()) return;
+    const wrong = mistake();
+    if (wrong) return refuse(wrong);
+    setProblem(undefined);
+    void creation.mutate(undefined);
   };
+  const copyAgain = async (url: string) => {
+    if (await copy(url)) toast.success(t().copied);
+    else toast.error(t().copyFailed, { title: t().copyFailedTitle });
+  };
+  const close = () => {
+    if (!busy()) props.close(created() ?? null);
+  };
+  const status = () => {
+    if (created()) return undefined;
+    const failed = problemAt("foot");
+    if (failed) return <Text tone="bad">{failed}</Text>;
+    return kind() === "inbox" ? t().neverReplaces : undefined;
+  };
+  const validities = () => [
+    { value: "1d", label: t().oneDay },
+    { value: "7d", label: t().sevenDays },
+    { value: "30d", label: t().thirtyDays },
+    { value: "90d", label: t().ninetyDays },
+    { value: "unlimited", label: t().noExpiry },
+  ];
+  const next = () => (
+    <Text>
+      <Text weight="strong">{t().next}</Text>
+      <br />
+      {folder ? t().nextFolder : only ? t().nextFile : t().nextEntries}
+    </Text>
+  );
+  const form = () => (
+    <form
+      id="filesv2-share"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+      onKeyDown={(event) => {
+        // Enter on a card goes on to the form; in a field it creates the link, as it did before
+        if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement) || event.target.type !== "radio") return;
+        event.preventDefault();
+        fields.title?.focus();
+      }}
+    >
+      <Show when={uploads}>
+        {/* the title says it already, so the question is only heard */}
+        <Field>
+          <Choice
+            name="share-kind"
+            label={t().question}
+            cards
+            value={kind()}
+            onChange={edit((value: string) => setKind(value === "inbox" ? "inbox" : "download"))}
+            options={[
+              {
+                value: "download",
+                label: t().download,
+                meta: t().downloadMeta,
+                picture: (
+                  <>
+                    <Picture.Sign icon="folder" color="var(--k2-app)" />
+                    <Picture.Arrow from="left">
+                      <Picture.Sheet />
+                    </Picture.Arrow>
+                    <Picture.Faces />
+                  </>
+                ),
+              },
+              {
+                value: "inbox",
+                label: t().upload,
+                meta: showNames() ? t().uploadNamesMeta : t().uploadMeta,
+                reserve: showNames() ? t().uploadMeta : t().uploadNamesMeta,
+                picture: (
+                  <>
+                    <Picture.Sign icon="folder" color="var(--k2-app)" />
+                    <Picture.Arrow from="right">
+                      <Picture.Sheet />
+                    </Picture.Arrow>
+                    <Picture.Faces />
+                  </>
+                ),
+              },
+            ]}
+          />
+        </Field>
+      </Show>
+      <Field.Row>
+        <Field label={t().name} hint={t().seenByAll} required>
+          <Input
+            ref={(element) => {
+              fields.title = element;
+            }}
+            value={title()}
+            onInput={edit(setTitle)}
+            maxLength={200}
+          />
+        </Field>
+        <Field label={t().validity}>
+          <Select
+            options={validities()}
+            value={validity()}
+            onChange={edit((value: string) => setValidity(VALIDITIES.find((each) => each === value) ?? "30d"))}
+          />
+        </Field>
+      </Field.Row>
+      <Field.Row>
+        <Field label={t().password} optional={t().optional} hint={t().passwordHint} error={problemAt("password")}>
+          <Input
+            type="password"
+            ref={(element) => {
+              fields.password = element;
+            }}
+            value={password()}
+            onInput={edit(setPassword)}
+            maxLength={256}
+            autocomplete="new-password"
+          />
+        </Field>
+        <Field label={t().note} optional={t().optional} hint={t().seenByAll}>
+          <Input multiline rows={1} still value={note()} onInput={edit(setNote)} maxLength={500} />
+        </Field>
+      </Field.Row>
+      <Show when={uploads} fallback={next()}>
+        <Field.Swap
+          shown={kind()}
+          versions={{
+            download: next(),
+            inbox: (
+              <>
+                <Field.Row pair>
+                  <Field label={t().fileLimit} optional="MiB" error={problemAt("file")}>
+                    <Input
+                      type="number"
+                      min={1}
+                      ref={(element) => {
+                        fields.file = element;
+                      }}
+                      value={fileLimit()}
+                      onInput={edit(setFileLimit)}
+                    />
+                  </Field>
+                  <Field label={t().totalLimit} optional="MiB" hint={t().totalHint} error={problemAt("total")}>
+                    <Input
+                      type="number"
+                      min={1}
+                      ref={(element) => {
+                        fields.total = element;
+                      }}
+                      value={totalLimit()}
+                      onInput={edit(setTotalLimit)}
+                    />
+                  </Field>
+                </Field.Row>
+                <Check label={t().showNames} checked={showNames()} onChange={edit(setShowNames)} />
+              </>
+            ),
+          }}
+        />
+      </Show>
+    </form>
+  );
   return (
-    <PanelDialog>
-      <PanelDialog.Header
-        title={props.kind === "inbox" ? b().shareInboxTitle : b().shareTitle}
-        subtitle={props.defaultTitle}
-        icon={props.kind === "inbox" ? "ti ti-inbox" : "ti ti-world-share"}
-        close={dismiss}
-        closeDisabled={busy()}
-      />
-      <Show
-        when={!created()}
-        fallback={
-          <>
-            <PanelDialog.Body>
-              <NoticeCard
-                tone="success"
-                title={b().shareCreated}
-                detail={props.kind === "inbox" ? b().shareInboxScope : b().shareDownloadScope}
-              />
-              <Show when={created()?.passwordProtected}>
-                <InlineGuidance icon="ti ti-lock">{p().protected}</InlineGuidance>
-              </Show>
-              <Show when={created()?.url} fallback={<InlineGuidance tone="warning">{b().linkMissing}</InlineGuidance>}>
+    <Dialog
+      title={heading()}
+      wide={!created()}
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+      // the answer carries the link once: until it is here, nothing closes the dialog
+      busy={busy()}
+      firstFocus={() => fields.title}
+      status={status()}
+      foot={
+        <Show
+          when={created()}
+          fallback={
+            <>
+              <Button disabled={busy()} onClick={close}>
+                {t().cancel}
+              </Button>
+              <Button variant="primary" icon="link" type="submit" form="filesv2-share" busy={busy()} disabled={!title().trim()}>
+                {t().create}
+              </Button>
+            </>
+          }
+        >
+          {(share) => (
+            <>
+              <Button onClick={close}>{t().close}</Button>
+              <Show when={share().url}>
                 {(url) => (
                   <>
-                    <InlineGuidance icon="ti ti-key">{b().linkOnce}</InlineGuidance>
-                    <div class="flex flex-col gap-1 text-sm">
-                      <span class="font-medium">{b().shareLink}</span>
-                      <code class="break-all rounded-md bg-[var(--k2b-surface-muted)] px-2 py-1 text-xs">{url()}</code>
-                    </div>
-                    <div class="flex flex-wrap gap-2">
-                      <CopyButton text={url()} label={b().copyLink} copiedLabel={b().copiedLink} />
-                      <Button variant="ghost" size="sm" onClick={() => window.open(url(), "_blank", "noopener")}>
-                        <i class="ti ti-external-link" aria-hidden="true" />
-                        {b().openLink}
-                      </Button>
-                    </div>
+                    <Button icon="external-link" onClick={() => window.open(url(), "_blank", "noopener")}>
+                      {t().open}
+                    </Button>
+                    <Button variant="primary" icon="copy" onClick={() => void copyAgain(url())}>
+                      {t().copy}
+                    </Button>
                   </>
                 )}
               </Show>
-            </PanelDialog.Body>
-            <PanelDialog.Footer>
-              <Button variant="primary" onClick={dismiss}>
-                {b().close}
-              </Button>
-            </PanelDialog.Footer>
-          </>
-        }
-      >
-        <form onSubmit={(event) => void submit(event)} class="contents">
-          <PanelDialog.Body>
-            <TextInput
-              label={b().shareName}
-              description={b().shareNameHint}
-              value={title}
-              onValueChange={setTitle}
-              required
-              maxLength={200}
-            />
-            <Select
-              label={b().shareValidity}
-              value={validity}
-              onValueChange={(value) => {
-                const next = options.find((option) => option.value === value);
-                if (next) setValidity(next.value);
-              }}
-              options={options}
-            />
-            <Show when={props.kind === "inbox"}>
-              <NumberInput label={b().maxFileSize} value={maxFileSize} onValueChange={setMaxFileSize} min={1} step={1} required />
-              <NumberInput label={b().maxTotalSize} value={maxTotalSize} onValueChange={setMaxTotalSize} min={1} step={1} required />
-              <InlineGuidance icon="ti ti-info-circle">{b().inboxQuotaHint}</InlineGuidance>
-              <Checkbox label={b().showUploadNames} value={showUploadNames()} onValueChange={setShowUploadNames} />
-            </Show>
-            <TextInput
-              password
-              label={p().password}
-              description={p().hint}
-              value={password}
-              onValueChange={setPassword}
-              minLength={8}
-              maxLength={256}
-              autocomplete="new-password"
-            />
-            <TextInput
-              label={b().shareNote}
-              description={b().shareNoteHint}
-              value={note}
-              onValueChange={setNote}
-              maxLength={500}
-              multiline
-              lines={2}
-            />
-            <InlineGuidance icon="ti ti-info-circle">
-              {props.kind === "inbox" ? b().shareInboxScope : b().shareDownloadScope}
-            </InlineGuidance>
-            <InlineGuidance icon="ti ti-users">{b().shareVisibility}</InlineGuidance>
-          </PanelDialog.Body>
-          <PanelDialog.Footer>
-            <Button type="button" variant="ghost" disabled={busy()} onClick={dismiss}>
-              {b().cancel}
-            </Button>
-            <Button type="submit" variant="primary" loading={busy()} disabled={!title().trim()}>
-              <i class="ti ti-link" aria-hidden="true" />
-              {b().createShare}
-            </Button>
-          </PanelDialog.Footer>
-        </form>
+            </>
+          )}
+        </Show>
+      }
+    >
+      <Show when={created()} fallback={form()}>
+        {(share) => (
+          <Show when={share().url} fallback={<Text tone="warn">{t().missing}</Text>}>
+            {(url) => (
+              <>
+                <Text>{t().once}</Text>
+                <Facts items={[{ label: t().link, value: url(), mono: true }]} />
+                <Show when={share().passwordProtected}>
+                  <Text icon="lock">{t().protected}</Text>
+                </Show>
+                <Text muted>{t().manage}</Text>
+              </>
+            )}
+          </Show>
+        )}
       </Show>
-    </PanelDialog>
+    </Dialog>
   );
 }

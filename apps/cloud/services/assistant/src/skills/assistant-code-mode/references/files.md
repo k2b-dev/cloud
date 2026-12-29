@@ -78,3 +78,39 @@ lease can remain usable until expiry, subject to storage checks.
 For analysis inside code, use `filesv2.content.read` and
 `cloud.capabilities.streams.read` instead of fetching a bearer URL. See
 [Capability calls](capabilities.md) for binary budgets and consent rules.
+
+## Save a large CSV or text file in an app
+
+A capability call carries at most 256 KiB. To create a larger file for Files,
+Mail or another app, give its rows one by one from a generator:
+
+<!-- csv-rows-example -->
+```ts
+import { core, files } from "@sdk";
+
+async function* stockRows() {
+  for (let number = 1; number <= 20_000; number++) {
+    yield { article: `A-${String(number).padStart(5, "0")}`, stock: number % 120, price: 4.5 };
+  }
+}
+
+export default async () => {
+  const file = await core.file.sheet.rowsToCsv.v1({ name: "stock.csv", rows: stockRows() });
+  return files.entry("Root001").file.save.v1({
+    path: "Reports/stock.csv", file,
+    idempotencyKey: "save-stock:2030-01-02",
+  });
+};
+```
+
+Take the entry ID from `filesv2.bases.list` or `filesv2.entry.list`. Saving asks
+the person first. The rows are never in memory all at once, and a generator may
+read page after page from an app. The file is the same CSV as `toCsv`: a
+generator's first row makes the header, so name all columns in `columns` when
+later rows have more. For text, use
+`core.file.text.fromPieces.v1({ name, mediaType, pieces })`.
+
+Limits are 50 MiB per file and 64 files or 250 MiB per run. The error says which
+one was passed. Nothing is left of a file that was not completed. The result is a
+`FileRef` for one use in this run. To give the person a download in the chat
+instead, use `cloud.download`.

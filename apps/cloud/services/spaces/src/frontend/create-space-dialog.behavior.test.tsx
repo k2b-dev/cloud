@@ -39,14 +39,13 @@ if (isServer) {
     control.value = value;
     control.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  /** Opens the starter select (the dialog's first field) and picks the starter with these words. */
-  const selectTemplate = async (label: string) => {
-    dom.document.querySelector<HTMLElement>('[role="dialog"] [data-k2-part="Field"] button')?.click();
+  /** Chooses the starter's card. */
+  const selectTemplate = async (starter: "blank" | "tasks" | "calendar" | "project") => {
+    const card = dom.document.querySelector<HTMLInputElement>(`[role="dialog"] input[type="radio"][value="${starter}"]`);
+    expect(card).not.toBeNull();
+    card?.click();
     await settle();
-    const option = [...dom.document.querySelectorAll<HTMLElement>('[role="option"]')].find((entry) => entry.textContent?.trim() === label);
-    expect(option).toBeDefined();
-    option?.click();
-    await settle();
+    expect(card?.checked).toBe(true);
   };
   const start = async (locale: "en" | "de") => {
     dom.document.documentElement.lang = locale;
@@ -108,7 +107,7 @@ if (isServer) {
     test.each(["en", "de"] as const)(
       "starts with the blank starter and empty fields, and saves its list view only after creation (%s)",
       async (locale) => {
-        const t = await start(locale);
+        await start(locale);
         expect(nameInput().value).toBe("");
         expect(descriptionInput().value).toBe("");
         type(nameInput(), "  Our work  ");
@@ -121,7 +120,6 @@ if (isServer) {
         expect(readSpaceSettings(space.id).view).toBe("list");
         expect(readAllSettings().lastSpaceId).toBe(space.id);
         expect(navigate).toHaveBeenCalledWith("/app/spaces/Space1");
-        expect(t.blankSpace.length).toBeGreaterThan(0);
       },
     );
 
@@ -136,7 +134,7 @@ if (isServer) {
               project: { name: t.projectTracker, description: t.projectTrackerDescription, color: "#10b981", view: "table" },
             } as const
           )[starter];
-          await selectTemplate(expected.name);
+          await selectTemplate(starter);
           expect(nameInput().value).toBe(expected.name);
           expect(descriptionInput().value).toBe(expected.description);
           sendDialog(dom);
@@ -160,10 +158,10 @@ if (isServer) {
     test("a starter keeps a name the person typed and fills only untouched fields", async () => {
       const t = await start("en");
       type(nameInput(), "Warehouse north");
-      await selectTemplate(t.taskBoard);
+      await selectTemplate("tasks");
       expect(nameInput().value).toBe("Warehouse north");
       expect(descriptionInput().value).toBe(t.taskBoardDescription);
-      await selectTemplate(t.eventCalendar);
+      await selectTemplate("calendar");
       expect(nameInput().value).toBe("Warehouse north");
       expect(descriptionInput().value).toBe(t.eventCalendarDescription);
       sendDialog(dom);
@@ -173,9 +171,9 @@ if (isServer) {
 
     test("switching back to blank clears starter fields; cancelling writes nothing", async () => {
       const t = await start("en");
-      await selectTemplate(t.projectTracker);
+      await selectTemplate("project");
       expect(nameInput().value).toBe(t.projectTracker);
-      await selectTemplate(t.blankSpace);
+      await selectTemplate("blank");
       expect(nameInput().value).toBe("");
       expect(descriptionInput().value).toBe("");
       buttonNamed(dom, t.cancel)!.click();

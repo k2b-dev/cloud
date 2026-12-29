@@ -713,6 +713,48 @@ suite("Mail service-account suggestions", () => {
       }
     });
 
+  test("tries under one key attach one invitation, also at the same time, and the answer tells a used key from a changed draft", async () => {
+    const draft = await suggest();
+    const draftId = await publicDraftId(draft.id);
+    // Spaces gives the same invitation back under the same key, and another one under another key
+    const prepare = spyOn(integrations, "prepareEventInvitation").mockImplementation(async (_input, _request, key) => ({
+      ok: true,
+      data: {
+        deliveryId: key,
+        itemId: "Event1",
+        mailboxId: mailboxShortId,
+        draftId,
+        sequence: 0,
+        filename: "invitation.ics",
+        contentType: "text/calendar; method=REQUEST",
+        calendar: `BEGIN:VCALENDAR\r\nX-KEY:${key}\r\nEND:VCALENDAR\r\n`,
+      },
+    }));
+    const commit = spyOn(integrations, "commitEventInvitation").mockImplementation(async ({ deliveryId }) => ({
+      ok: true,
+      data: { deliveryId, itemId: "Event1", draftId, state: "drafted" },
+    }));
+    const key = crypto.randomUUID();
+    const attach = () =>
+      attachEventInvitation({ context: owner, mailboxId, draftId: draft.id, itemId: "Event1", idempotencyKey: key, request: {} });
+    try {
+      const together = await Promise.all([attach(), attach(), attach()]);
+      expect(together.some((result) => result.ok)).toBeTrue();
+      for (const result of together) if (!result.ok) expect(result.error).toMatchObject({ code: "CONFLICT", status: 409 });
+      expect(unwrap(await attach()).attachments).toHaveLength(1);
+      for (const code of ["IDEMPOTENCY_CONFLICT", "IDEMPOTENCY_UNCERTAIN", "IDEMPOTENCY_IN_PROGRESS", "CONFLICT", "SPACES_ONLY"]) {
+        prepare.mockResolvedValueOnce({ ok: false, code, message: "No", status: 409 });
+        const result = await attach();
+        expect(result.ok).toBeFalse();
+        if (!result.ok) expect(result.error).toMatchObject({ code: code === "SPACES_ONLY" ? "CONFLICT" : code, status: 409 });
+      }
+      expect(unwrap(await drafts.getDraft(owner, mailboxId, draft.id)).attachments).toHaveLength(1);
+    } finally {
+      prepare.mockRestore();
+      commit.mockRestore();
+    }
+  });
+
   test("concurrent create keys return one suggestion and retries retain their draft after adoption", async () => {
     const thread = await conversation();
     const origin = { kind: "compose" as const, input: input(thread) };

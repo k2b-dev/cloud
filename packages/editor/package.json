@@ -32,6 +32,12 @@
     "./markdown/chart-copy": "./src/markdown/chart-copy.ts",
     "./markdown/notebook-charts": "./src/markdown/notebook-charts.tsx"
   },
+  "imports": {
+    "#characters": {
+      "browser": "./src/characters.browser.ts",
+      "default": "./src/characters.ts"
+    }
+  },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false"
   },
@@ -81,6 +87,7 @@
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.1",
     "@uiw/codemirror-themes": "4.25.12",
+    "entities": "8.0.0",
     "katex": "0.19.1",
     "marked": "18.1.3",
     "mermaid": "12.3.0"

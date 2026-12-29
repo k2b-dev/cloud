@@ -34,7 +34,9 @@ your account.
 - If you cannot reach your paired phone, choose **Use an email link instead**
   or **Use your FreeIPA password instead** when offered. For a forgotten
   password, use **Forgot your password?** if available.
-- If your account is about to expire, use **Extend account** when offered.
+- If your account is about to expire, use **Extend account** when offered. It
+  shows the new last day before you agree. Your organization decides how long
+  an extension lasts.
   Otherwise, contact your administrator before the date shown.
 
 ## Review devices and recent sign-ins
@@ -47,6 +49,15 @@ separate sessions. See [Pair and manage devices](/en/docs/accounts/devices).
 To add a passkey or create an API key, use a browser and sign in again if
 prompted. Before removing a sign-in method, make sure another one works.
 Apps that use a revoked API key immediately lose access through that key.
+
+Choose what a new API key may do. **Everything you may do** reads and changes
+data in your name, in every app; a few steps, such as creating another key,
+still need you in the browser. **AI models only** asks the AI and sees none of
+your data.
+
+**Connect a tool** asks what you work with: the terminal, Codex, or Claude Code.
+It then shows the two commands for it. **Another tool, or with an API key** shows
+the address for other tools and the commands that use a key.
 
 Open **Activity** and set **Kind** to **Sign-ins and changes**. Widen
 the time range to **Last 90 days** if an older event is missing. To review

@@ -3,8 +3,9 @@ import { sql } from "@k2b/cloud";
 import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
 import { authorizedId, createPermissionContext } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
+import type ICAL from "ical.js";
 import { publishItemEvent } from "../app-events";
-import type { SpaceItemResourceReferenceInput, User } from "../contracts";
+import type { SpaceItem, SpaceItemResourceReferenceInput, User } from "../contracts";
 import {
   type CalendarAddress,
   type CalendarAttendee,
@@ -23,7 +24,9 @@ import {
 import { withShortId } from "../lib/short-id";
 import { type SpaceRequest, spaceRule } from "../permissions";
 import { buildSpaceCalendarUid, buildSpaceItemHref } from "../routes";
+import { addText, calendarFile } from "./calendar-file";
 import { calendarDateInTimeZone } from "./calendar-timezones";
+import { installationTimeZone } from "./ical";
 import { ItemResourceReferenceLimitError, insertMany as insertItemResourceReferences } from "./item-resource-references";
 import * as items from "./items";
 import { publishSpaceChange, spacesLive } from "./live";
@@ -32,6 +35,7 @@ import {
   listInvitationMailboxes,
   type MailIntegrationRequest,
 } from "./mail-integration";
+import { withoutWeekStart } from "./recurrence";
 
 type ParsedProperty = { name: string; params: Record<string, string>; value: string };
 type SqlExecutor = typeof sql;
@@ -69,15 +73,20 @@ const unfold = (source: string): string[] =>
 const parseProperty = (line: string): ParsedProperty | null => {
   let quoted = false;
   let separator = -1;
+  let partStart = 0;
+  const parts: string[] = [];
   for (let index = 0; index < line.length; index += 1) {
     if (line[index] === '"') quoted = !quoted;
-    if (line[index] === ":" && !quoted) {
+    if (quoted || (line[index] !== ";" && line[index] !== ":")) continue;
+    parts.push(line.slice(partStart, index));
+    partStart = index + 1;
+    if (line[index] === ":") {
       separator = index;
       break;
     }
   }
   if (separator < 1) return null;
-  const [rawName, ...rawParams] = line.slice(0, separator).split(";");
+  const [rawName, ...rawParams] = parts;
   const name = rawName?.trim().toUpperCase();
   if (!name) return null;
   const params: Record<string, string> = {};
@@ -95,13 +104,17 @@ const parseProperty = (line: string): ParsedProperty | null => {
 const decodeText = (value: string): string =>
   value.replace(/\\n/giu, "\n").replace(/\\,/gu, ",").replace(/\\;/gu, ";").replace(/\\\\/gu, "\\").trim();
 
+/** A parameter writes a quote, a line break and `^` in its own way (RFC 6868). */
+const decodeParameter = (value: string): string =>
+  value.replace(/\^(['n^])/gu, (_, sign: string) => (sign === "'" ? '"' : sign === "n" ? "\n" : "^"));
+
 const addressFromProperty = (property: ParsedProperty): CalendarAddress | null => {
   const address = property.value
     .replace(/^mailto:/iu, "")
     .trim()
     .toLowerCase();
   if (!address) return null;
-  return { name: property.params.CN ? decodeText(property.params.CN) : null, address };
+  return { name: property.params.CN ? decodeParameter(decodeText(property.params.CN)) : null, address };
 };
 
 const partStat = (value: string | undefined): CalendarAttendee["participationStatus"] => {
@@ -203,6 +216,10 @@ export const parseCalendarInvitation = (source: string): Result<CalendarInvitati
           : null;
       })
       .filter((value): value is CalendarAttendee => Boolean(value));
+    const recurrenceRule = decodeText(first("RRULE")?.value ?? "").slice(0, 4096);
+    // The rule counts its days from the date as the file writes it.
+    const [, year, month, day] = /^(\d{4})(\d{2})(\d{2})/u.exec(startProperty.value.trim())!;
+    const startDay = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).getUTCDay();
     const rawUrl = decodeText(first("URL")?.value ?? "");
     const method = methodValue(calendarProperties.find((property) => property.name === "METHOD")?.value);
     if (method === "unknown") return fail(err.badInput("Calendar METHOD is missing or unsupported"));
@@ -225,7 +242,7 @@ export const parseCalendarInvitation = (source: string): Result<CalendarInvitati
       startsAt: start.iso,
       endsAt: end.iso,
       allDay: start.allDay,
-      recurrenceRule: decodeText(first("RRULE")?.value ?? "").slice(0, 4096) || null,
+      recurrenceRule: recurrenceRule ? withoutWeekStart(recurrenceRule, startDay) : null,
       organizer: organizerProperty ? addressFromProperty(organizerProperty) : null,
       attendees,
     });
@@ -550,13 +567,12 @@ export const importCalendarInvitation = async (params: {
   return importParsedCalendarInvitation({ ...params, input, invitation: invitation.data });
 };
 
-const escapeText = (value: string) => value.replace(/\\/gu, "\\\\").replace(/\n/gu, "\\n").replace(/,/gu, "\\,").replace(/;/gu, "\\;");
-const foldLine = (line: string) => line.match(/.{1,73}/gu)?.join("\r\n ") ?? line;
-const icalDate = (value: string) =>
-  new Date(value)
-    .toISOString()
-    .replace(/[-:]/gu, "")
-    .replace(/\.\d{3}Z$/u, "Z");
+/** A person on an event, with their name when there is one. */
+const addPerson = (event: ICAL.Component, name: string, person: CalendarAddress, parameters: Record<string, string> = {}) => {
+  const property = event.addPropertyWithValue(name, `mailto:${person.address}`);
+  for (const [parameter, value] of Object.entries(parameters)) property.setParameter(parameter, value);
+  if (person.name) property.setParameter("cn", person.name);
+};
 
 export const buildCalendarResponse = (input: CalendarInvitationResponseInput): Result<CalendarInvitationResponse> => {
   const parsed = parseCalendarInvitation(input.calendar);
@@ -567,29 +583,22 @@ export const buildCalendarResponse = (input: CalendarInvitationResponseInput): R
     input.participationStatus === "accepted" ? "ACCEPTED" : input.participationStatus === "tentative" ? "TENTATIVE" : "DECLINED";
   const label =
     input.participationStatus === "accepted" ? "Accepted" : input.participationStatus === "tentative" ? "Tentative" : "Declined";
-  const attendee = `ATTENDEE;PARTSTAT=${partstat}${input.attendee.name ? `;CN=${escapeText(input.attendee.name)}` : ""}:mailto:${input.attendee.address}`;
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Cloud Spaces//Calendar response//EN",
-    "METHOD:REPLY",
-    "BEGIN:VEVENT",
-    `UID:${escapeText(invitation.uid)}`,
-    `SEQUENCE:${invitation.sequence}`,
-    `DTSTAMP:${icalDate(new Date().toISOString())}`,
-    `DTSTART:${icalDate(invitation.startsAt)}`,
-    `DTEND:${icalDate(invitation.endsAt)}`,
-    `SUMMARY:${escapeText(invitation.title)}`,
-    attendee,
-    `ORGANIZER:mailto:${invitation.organizer.address}`,
-    "END:VEVENT",
-    "END:VCALENDAR",
-  ];
+  // The parser names every time in UTC, and an all-day date as midnight there.
+  const file = calendarFile("UTC", [
+    ["version", "2.0"],
+    ["prodid", "-//Cloud Spaces//Calendar response//EN"],
+    ["method", "REPLY"],
+  ]);
+  const event = file.addEvent({ ...invitation, recurrence: null });
+  if (!event) return fail(err.internal("The answer has no event"));
+  addText(event, "summary", invitation.title);
+  addPerson(event, "attendee", input.attendee, { partstat });
+  addPerson(event, "organizer", { name: null, address: invitation.organizer.address });
   return ok({
     to: invitation.organizer,
     subject: `${label}: ${invitation.title}`,
     body: `${input.attendee.name ?? input.attendee.address} responded ${label.toLowerCase()} to “${invitation.title}”.`,
-    calendar: `${lines.map(foldLine).join("\r\n")}\r\n`,
+    calendar: file.toString(),
   });
 };
 
@@ -629,54 +638,37 @@ const normalizeAttendees = (attendees: CalendarAddress[], organizerAddress: stri
   return [...unique.values()];
 };
 
-const invitationDate = (value: string, allDay: boolean): string => {
-  const date = new Date(value);
-  return allDay
-    ? date.toISOString().slice(0, 10).replace(/-/gu, "")
-    : date
-        .toISOString()
-        .replace(/[-:]/gu, "")
-        .replace(/\.\d{3}Z$/u, "Z");
-};
-
-const buildEventInvitation = (params: {
-  item: NonNullable<Awaited<ReturnType<typeof items.get>>>;
+export const buildEventInvitation = (params: {
+  item: SpaceItem;
   uid: string;
   sequence: number;
   method: "request" | "cancel";
   organizer: CalendarAddress;
   attendees: CalendarAddress[];
-  generatedAt?: string;
+  /** The zone whose clock the event keeps, also after a clock change. */
+  timeZone: string;
 }): string => {
-  const event = params.item;
-  const method = params.method.toUpperCase();
-  const dateParameter = event.allDay ? ";VALUE=DATE" : "";
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Cloud Spaces//Event invitation//EN",
-    `METHOD:${method}`,
-    "BEGIN:VEVENT",
-    `UID:${escapeText(params.uid)}`,
-    `SEQUENCE:${params.sequence}`,
-    `DTSTAMP:${icalDate(params.generatedAt ?? new Date().toISOString())}`,
-    `DTSTART${dateParameter}:${invitationDate(event.startsAt!, event.allDay)}`,
-    `DTEND${dateParameter}:${invitationDate(event.endsAt!, event.allDay)}`,
-    `SUMMARY:${escapeText(event.title)}`,
-    ...(event.description ? [`DESCRIPTION:${escapeText(event.description)}`] : []),
-    ...(event.location ? [`LOCATION:${escapeText(event.location)}`] : []),
-    ...(event.url ? [`URL:${event.url}`] : []),
-    ...(event.recurrence?.rrule ? [`RRULE:${event.recurrence.rrule}`] : []),
-    `ORGANIZER${params.organizer.name ? `;CN=${escapeText(params.organizer.name)}` : ""}:mailto:${params.organizer.address}`,
-    ...params.attendees.map(
-      (attendee) =>
-        `ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE${attendee.name ? `;CN=${escapeText(attendee.name)}` : ""}:mailto:${attendee.address}`,
-    ),
-    ...(params.method === "cancel" ? ["STATUS:CANCELLED"] : ["STATUS:CONFIRMED"]),
-    "END:VEVENT",
-    "END:VCALENDAR",
-  ];
-  return `${lines.map(foldLine).join("\r\n")}\r\n`;
+  const { item } = params;
+  const file = calendarFile(params.timeZone, [
+    ["version", "2.0"],
+    ["prodid", "-//Cloud Spaces//Event invitation//EN"],
+    ["method", params.method.toUpperCase()],
+  ]);
+  const times = { uid: params.uid, sequence: params.sequence, startsAt: item.startsAt!, endsAt: item.endsAt!, allDay: item.allDay };
+  const recurrence = item.recurrence
+    ? { rrule: item.recurrence.rrule, dtstart: item.recurrence.dtstart ?? null, exdate: item.recurrence.exdate ?? [] }
+    : null;
+  // A series that ends before its first event has none; the invitation then names its start.
+  const event = file.addEvent({ ...times, recurrence }) ?? file.addEvent(times)!;
+  addText(event, "summary", item.title);
+  addText(event, "description", item.description);
+  addText(event, "location", item.location);
+  if (item.url) event.addPropertyWithValue("url", item.url);
+  addPerson(event, "organizer", params.organizer);
+  for (const attendee of params.attendees)
+    addPerson(event, "attendee", attendee, { role: "REQ-PARTICIPANT", partstat: "NEEDS-ACTION", rsvp: "TRUE" });
+  event.addPropertyWithValue("status", params.method === "cancel" ? "CANCELLED" : "CONFIRMED");
+  return file.toString();
 };
 
 export type PreparedEventInvitationAttachment = {
@@ -733,6 +725,7 @@ export const prepareEventInvitationAttachment = async (params: {
   const publicRef = await publicEventRef(item.data.id);
   if (!publicRef) return fail(err.notFound("Event"));
   const uid = buildSpaceCalendarUid(publicRef.itemId);
+  const timeZone = await installationTimeZone();
 
   const preparation = sql.begin(async (tx) => {
     await tx`
@@ -826,7 +819,7 @@ export const prepareEventInvitationAttachment = async (params: {
       method: "request",
       organizer,
       attendees,
-      generatedAt: new Date().toISOString(),
+      timeZone,
     });
     // Throw inside the transaction so source/sequence changes roll back too.
     if (!preparedEventInvitationCalendarFits(calendar)) {
@@ -986,6 +979,7 @@ export const createEventInvitationDraft = async (params: {
   const publicRef = await publicEventRef(item.data.id);
   if (!publicRef) return fail(err.notFound("Event"));
   const uid = buildSpaceCalendarUid(publicRef.itemId);
+  const timeZone = await installationTimeZone();
 
   const prepared = await sql.begin(async (tx) => {
     const locked = await lockCalendarSourceForItem(tx, item.data.id, { mailboxId: mailbox.id, calendarUid: uid });
@@ -1080,6 +1074,7 @@ export const createEventInvitationDraft = async (params: {
     method: params.input.method,
     organizer: identity.from,
     attendees,
+    timeZone,
   });
   const label = params.input.method === "cancel" ? "Cancelled" : prepared.data.sequence === 0 ? "Invitation" : "Updated invitation";
   const mail = await createMailInvitationDraft(

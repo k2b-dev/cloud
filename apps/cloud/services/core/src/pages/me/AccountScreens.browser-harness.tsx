@@ -1,8 +1,9 @@
 import { LocaleProvider } from "@k2b/ui";
-import { Pane } from "@k2b/ui/v2";
+import { Button, Pane } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import AccountWorkspace from "./AccountWorkspace";
 import { phones, quietSettings, securityProps, userView } from "./account-screens.fixture";
+import { useProfileActions } from "./profile-actions";
 import QuietTimeSection from "./QuietTimeSection";
 import SecurityScreen from "./SecurityScreen.island";
 
@@ -10,9 +11,26 @@ import SecurityScreen from "./SecurityScreen.island";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const screen = document.documentElement.dataset.screen;
+
+/** The deed of the profile that extends one's own account, for a guest whose account ends soon. */
+const ExtendAccount = () => {
+  const actions = useProfileActions({
+    user: { provider: "local", uid: "petra", givenname: "Petra", sn: "Lindqvist", displayName: "Petra Lindqvist", ipa: null },
+    appName: "Cloud",
+    freeIpaEnabled: false,
+    extension: { expires: "2026-12-03T23:59:59.000Z", days: 365 },
+  });
+  return (
+    <>
+      <Button onClick={() => actions.extend?.()}>Extend</Button>
+      {actions.dialogs()}
+    </>
+  );
+};
+
 render(
   () => (
-    <LocaleProvider locale="en">
+    <LocaleProvider locale={document.documentElement.lang}>
       {screen === "security" || screen === "keys" ? (
         <SecurityScreen {...securityProps()} view={screen === "keys" ? "keys" : "security"} />
       ) : screen === "phones" ? (
@@ -30,6 +48,8 @@ render(
             />
           </Pane>
         </AccountWorkspace>
+      ) : screen === "extend" ? (
+        <ExtendAccount />
       ) : null}
     </LocaleProvider>
   ),

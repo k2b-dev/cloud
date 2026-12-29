@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { cloudShellSheets } from "../../../../../../../scripts/fixtures/cloud-shell-sheets";
 import { NAV_BASES, NAV_DELETING_BASES, SOURCE_HOURS_MAX_SOURCES } from "../../contracts";
 import { fixtureAdminBases, fixtureTargets } from "../admin/admin-fixtures";
@@ -636,21 +637,6 @@ describe("Pulse on v2", () => {
     }
   }, 60_000);
 
-  /** Where the dialog, its cards, its fields and its two buttons stand, and how far its content is scrolled. */
-  const dialogPlaces = async (tab: Page, dialog: ReturnType<Page["getByRole"]>) => {
-    await settled(tab);
-    return dialog.evaluate((element) => {
-      const body = element.querySelector<HTMLElement>(".k2-dialog-body")!;
-      const parts = [element, body, ...element.querySelectorAll('.k2-tile-button, .k2-input, [data-slot="foot"] .k2-bar-end .k2-btn')];
-      return {
-        scrolled: Math.round(body.scrollTop),
-        parts: parts.map((part) => {
-          const box = part.getBoundingClientRect();
-          return [box.left, box.top, box.width, box.height].map(Math.round).join(" ");
-        }),
-      };
-    });
-  };
   type Refusal = {
     status: number;
     json?: { code?: string; message?: string };
@@ -723,25 +709,25 @@ describe("Pulse on v2", () => {
         const add = dialog.getByRole("button", { name: "Hinzufügen" });
         const send = dialog.getByRole("radio", { name: "Dein System schickt" });
         const fetches = dialog.getByRole("radio", { name: "Pulse holt" });
-        const before = await dialogPlaces(tab, dialog);
+        const before = await dialogPlaces(dialog);
         await shoot(tab, `new-source-send-${view.width}`);
         // arrow keys choose
         await send.focus();
         await tab.keyboard.press("ArrowRight");
         expect(await fetches.isChecked()).toBe(true);
-        expect(await dialogPlaces(tab, dialog)).toEqual(before);
+        expect(await dialogPlaces(dialog)).toEqual(before);
         await shoot(tab, `new-source-fetch-${view.width}`);
         await add.click();
         await dialog.getByText("Adresse fehlt noch.").waitFor({ state: "visible" });
         const address = dialog.getByRole("textbox", { name: "Adresse" });
         expect(await address.evaluate((input) => input === document.activeElement)).toBe(true);
-        expect(await dialogPlaces(tab, dialog)).toEqual(before);
+        expect(await dialogPlaces(dialog)).toEqual(before);
         await shoot(tab, `new-source-missing-${view.width}`);
         await address.fill("https://");
         await dialog.getByText("Keine gültige Adresse.").waitFor({ state: "visible" });
-        expect(await dialogPlaces(tab, dialog)).toEqual(before);
+        expect(await dialogPlaces(dialog)).toEqual(before);
         await send.check();
-        expect(await dialogPlaces(tab, dialog)).toEqual(before);
+        expect(await dialogPlaces(dialog)).toEqual(before);
         // what belongs to the other way is out of reach, but kept
         expect(await address.count()).toBe(0);
         await fetches.check();
@@ -778,7 +764,7 @@ describe("Pulse on v2", () => {
             await address.focus();
             // WebKit scrolls a focused field only partly into view
             await dialog.locator(".k2-dialog-body").evaluate((body) => body.scrollTo(0, body.scrollHeight));
-            const before = await dialogPlaces(tab, dialog);
+            const before = await dialogPlaces(dialog);
             if (height === 420) expect(before.scrolled).toBeGreaterThan(0);
             for (const next of answers) {
               refusal = next;
@@ -786,7 +772,7 @@ describe("Pulse on v2", () => {
               // the key itself: `press` would focus the field again, and WebKit scroll it
               await tab.keyboard.press("Enter");
               await status.locator(".k2-text").waitFor({ state: "visible" });
-              expect({ at, ...(await dialogPlaces(tab, dialog)) }).toEqual({ at, ...before });
+              expect({ at, ...(await dialogPlaces(dialog)) }).toEqual({ at, ...before });
               const said = await status.evaluate((element) => {
                 const range = document.createRange();
                 range.selectNodeContents(element);
@@ -804,7 +790,7 @@ describe("Pulse on v2", () => {
               await tab.keyboard.press("End");
               await tab.keyboard.type("x");
               await status.locator(".k2-text").waitFor({ state: "detached" });
-              expect({ at, ...(await dialogPlaces(tab, dialog)) }).toEqual({ at, ...before });
+              expect({ at, ...(await dialogPlaces(dialog)) }).toEqual({ at, ...before });
             }
           }
           expect(errors).toEqual([]);
@@ -820,7 +806,7 @@ describe("Pulse on v2", () => {
       });
       try {
         const { dialog, add, address, status, entries } = await filledSource(tab);
-        const before = await dialogPlaces(tab, dialog);
+        const before = await dialogPlaces(dialog);
         for (const [at, next] of refusals.entries()) {
           refusal = next;
           await add.click();
@@ -831,7 +817,7 @@ describe("Pulse on v2", () => {
             words: (await status.innerText()).replace(/\s+/g, " "),
             invalid: (await address.getAttribute("aria-invalid")) === "true",
             entries: await entries(),
-            places: await dialogPlaces(tab, dialog),
+            places: await dialogPlaces(dialog),
           }).toEqual({ answer: next.status, words: next.words ?? "", invalid: !!next.field, entries: filled, places: before });
           // the rules of the layout once for each kind of answer: at the field and in the foot, or in one of them
           const kind = (one: Refusal) => `${!!one.field} ${!!one.words}`;
@@ -862,10 +848,10 @@ describe("Pulse on v2", () => {
         for (const [at, next] of lost.entries()) {
           answer = next;
           const { dialog, add, status, entries } = await filledSource(tab);
-          const before = await dialogPlaces(tab, dialog);
+          const before = await dialogPlaces(dialog);
           await add.click();
           await status.getByText("Vielleicht ist die Quelle schon angelegt.").waitFor({ state: "visible" });
-          expect({ at, off: await add.isDisabled(), entries: await entries(), places: await dialogPlaces(tab, dialog) }).toEqual({
+          expect({ at, off: await add.isDisabled(), entries: await entries(), places: await dialogPlaces(dialog) }).toEqual({
             at,
             off: true,
             entries: filled,

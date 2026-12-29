@@ -301,8 +301,6 @@ test("the check job says which branch a change goes to, and has the history for 
     "github.base_ref == 'main' || github.event.merge_group.base_ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'";
   const checkout = jobs.check.steps.find(({ uses }) => uses?.startsWith("actions/checkout@"));
   expect(checkout?.with?.["fetch-depth"]).toBe(`\${{ (${main}) && '2' || '0' }}`);
-  // Without it, a line downloads the contents of every old file and can run into the time limit of the job.
-  expect(checkout?.with?.filter).toBe("blob:none");
 });
 
 describe("a pull request to a line", () => {

@@ -611,10 +611,10 @@ describe("a user's record on v2", () => {
       });
       const copyUid = tab.getByRole("button", { name: `${t.copy}: UID` });
       await copyUid.click();
-      await tab.getByText(t.copied, { exact: true }).waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText(t.copied, { exact: true }).waitFor();
       expect(await tab.evaluate(() => (window as unknown as { written: string[] }).written)).toEqual(["milan.horvat"]);
       await copyUid.click();
-      await tab.getByText(t.copyFailed, { exact: true }).waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText(t.copyFailed, { exact: true }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();

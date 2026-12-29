@@ -76,3 +76,20 @@ test("a picture stands before the words, hidden from assistive technology, and t
   expect([...html.matchAll(/class="k2-mk"/g)]).toHaveLength(2);
   expect(html.indexOf("k2-tile-button-picture")).toBeLessThan(html.indexOf("k2-tile-button-copy"));
 });
+
+test("a card whose line can change holds the room of the other line without saying it", () => {
+  const html = renderToString(() =>
+    createComponent(Choice, {
+      name: "kind",
+      label: "Art",
+      cards: true,
+      value: "a",
+      options: [
+        { value: "a", label: "A", meta: "Erste", reserve: "Die andere" },
+        { value: "b", label: "B", meta: "Zweite" },
+      ],
+    }),
+  );
+  expect([...html.matchAll(/data-other="([^"]*)"/g)].map((match) => match[1])).toEqual(["Die andere"]);
+  expect(html.replace(/<[^>]*>/g, " ")).not.toContain("Die andere");
+});

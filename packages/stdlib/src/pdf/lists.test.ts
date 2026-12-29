@@ -167,7 +167,7 @@ describe("a name that somebody chose never means what the same key means elsewhe
       for (const { notices } of [moved, turned]) expect(notices.map(({ code }) => code)).not.toContain("links_removed");
       const lost = ({ notices }: typeof moved) => notices.filter(({ code }) => code === "attachments_removed");
       // The data of a mailing goes when pages move, with the file in it.
-      expect(lost(moved)).toEqual([{ code: "attachments_removed", files: ["data mailing.txt"] }]);
+      expect(lost(moved)).toEqual([{ code: "attachments_removed", count: 1, files: ["data mailing.txt"] }]);
       expect(turned.notices).toEqual([]);
       for (const { written } of [moved, turned]) expect(written.match(/\/qqqq /g)!.length).toBeGreaterThan(20);
     });
@@ -251,7 +251,7 @@ describe("a type in private data is only a word", () => {
           // The content of an attached file that nothing describes. Nobody could see it in the result, so it goes with a notice.
           expect([...lost]).toEqual([...new Set(expected[place].filter((mark) => mark.endsWith("stream)")))]);
           const removed = notices.filter(({ code }) => code === "attachments_removed");
-          expect(removed).toEqual([{ code: "attachments_removed", files: [""] }]);
+          expect(removed).toEqual([{ code: "attachments_removed", count: 1, files: [""] }]);
           continue;
         }
         expect({ place, lost: [...lost], notices }).toEqual({ place, lost: [], notices: others[place].notices });

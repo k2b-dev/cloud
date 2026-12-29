@@ -5,13 +5,14 @@ import {
   type CodeRunnerDispatchDependencies,
   createCodeRunnerCallRoutes,
 } from "@k2b/cloud/api";
-import { CODE_CHECK_LIMITS } from "@k2b/cloud/code";
+import { CODE_CHECK_LIMITS, CODE_FILE_PIECE_REQUEST_BYTES } from "@k2b/cloud/code";
 import { verifyCodeRunToken } from "@k2b/cloud/code/run-token";
 import {
   RUNNER_PATHS,
   RunnerBundleRequestSchema,
   RunnerCompleteRequestSchema,
   RunnerFetchRequestSchema,
+  RunnerFilePiecesRequestSchema,
   RunnerJobCallSchema,
   RunnerJobCompleteSchema,
   RunnerJobProofSchema,
@@ -29,12 +30,17 @@ import { createCodeBridgeHost, requireCodeRunFence } from "./bridge";
 import { callChatJob } from "./chat-runner";
 import { dispatchCodeDatabase } from "./database";
 import { receiveCodeFile } from "./file-channel";
+import { receiveFilePieces } from "./files/piece-steps";
+import { filePieces } from "./files/pieces";
 import { readCodeOwnOrigins } from "./origins";
 import { receiveCodeOutput } from "./output";
 import { completeCodeJob, heartbeatCodeJob, readCodeJobInput } from "./runner-jobs";
 import { completeCodeRun, heartbeatCodeRun } from "./scheduling";
 import { fetchCodeRuns, readCodeRunnerConfig } from "./scheduling-runtime";
 import { dispatchCodeSecretHttp } from "./secret-http";
+
+/** The attempt is over in Postgres. If the store does not answer now, the recovery sweep removes its files. */
+const endFilePieces = (owner: string, generation: number) => filePieces.end(owner, generation).catch(() => undefined);
 
 /** Private runner-only routes. Every Core replica uses the same lease fence and signing key ring. */
 export function createCodeRunnerRoutes(options: Pick<CodeRunnerDispatchDependencies, "appProof" | "token"> = {}) {
@@ -54,6 +60,20 @@ export function createCodeRunnerRoutes(options: Pick<CodeRunnerDispatchDependenc
       );
     } finally {
       setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+    }
+  });
+  // As with output, the attempt's own credential is the proof. Opening and ending a file check the live attempt;
+  // each piece in between only has to name the credential that opened it, so it costs no SQL.
+  router.post(RUNNER_PATHS.pieces, bodyLimit({ maxSize: CODE_FILE_PIECE_REQUEST_BYTES }), async (c) => {
+    c.header("Cache-Control", "no-store");
+    try {
+      const parsed = RunnerFilePiecesRequestSchema.safeParse(await c.req.json());
+      if (!parsed.success) return c.json({ code: "code_invalid_call" }, 400);
+      return c.json(await receiveFilePieces(parsed.data));
+    } catch (error) {
+      if (error instanceof RunnerLeaseLostError) return c.json({ code: "runner_lease_lost" }, 409);
+      if (error instanceof SyntaxError) return c.json({ code: "code_invalid_call" }, 400);
+      return c.json({ code: "code_file_unavailable" }, 503);
     }
   });
   // The output-only channel compares the supervisor-held Core token with its
@@ -140,6 +160,7 @@ export function createCodeRunnerRoutes(options: Pick<CodeRunnerDispatchDependenc
             const complete = RunnerJobCompleteSchema.safeParse(body);
             if (!proof.success) return c.json({ code: "code_invalid_call" }, 400);
             await completeCodeJob(proof.data, complete.success ? complete.data.result : { kind: "error", code: "code_job_failed" });
+            await endFilePieces(proof.data.jobId, proof.data.generation);
             return c.body(null, 204);
           }
           if (!proof.success || !RunnerJobProofSchema.safeParse(body).success) return c.json({ code: "code_invalid_call" }, 400);
@@ -171,6 +192,7 @@ export function createCodeRunnerRoutes(options: Pick<CodeRunnerDispatchDependenc
           const parsed = RunnerCompleteRequestSchema.safeParse(body);
           if (!parsed.success) return c.json({ code: "code_invalid_call" }, 400);
           await completeCodeRun(claims, parsed.data.outcome, parsed.data.response);
+          await endFilePieces(claims.runId, claims.generation);
           return c.body(null, 204);
         }
         const parsed = RunnerBundleRequestSchema.safeParse(body);

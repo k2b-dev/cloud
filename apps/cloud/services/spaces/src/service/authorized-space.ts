@@ -19,6 +19,8 @@ export const authorizedSpace = {
     spacesService.item.replayCreate({ ...input, spaceId: authorizedId(proof, spaceRule, "write") }),
   updateItem: (proof: Write, input: Omit<Parameters<typeof spacesService.item.update>[0], "expectedSpaceId">) =>
     spacesService.item.update({ ...input, expectedSpaceId: authorizedId(proof, spaceRule, "write") }),
+  removeRecurrence: (proof: Write, input: Omit<Parameters<typeof spacesService.item.removeRecurrence>[0], "expectedSpaceId">) =>
+    spacesService.item.removeRecurrence({ ...input, expectedSpaceId: authorizedId(proof, spaceRule, "write") }),
   removeItem: (proof: Write, input: Omit<Parameters<typeof spacesService.item.remove>[0], "expectedSpaceId">) =>
     spacesService.item.remove({ ...input, expectedSpaceId: authorizedId(proof, spaceRule, "write") }),
   keys: (proof: Admin) => spacesService.access.apiKeys.list({ spaceId: authorizedId(proof, spaceRule, "admin") }),

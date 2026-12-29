@@ -181,6 +181,10 @@ const Example = () => {
   toast("Umbenennen did not work.", { status: "bad" });
 };`;
   expect(checkToastCopySource("packages/ui/src/v2/example.tsx", own, catalogs)).toEqual([]);
+  // a part in a folder of its own reaches it with ../toast, and its own ./toast is another one
+  const inFolder = "packages/ui/src/v2/example/part.tsx";
+  expect(checkToastCopySource(inFolder, own.replace("./toast", "../toast"), catalogs)).toEqual([]);
+  expect(checkToastCopySource(inFolder, own, catalogs).map(({ key }) => key.split(" | ")[1])).toEqual(["untitled"]);
   // elsewhere a local ./toast is no v2 toast
   expect(checkToastCopySource(file, own, catalogs).map(({ key }) => key.split(" | ")[1])).toEqual(["untitled"]);
 });

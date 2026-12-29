@@ -37,11 +37,7 @@ test("scheduled lifecycle scans coalesce on a stable key, retry in minutes, and 
       trace: {
         withSpan: (options, callback) => { spanKeys.push(options.spanKey); return callback(); },
         syncSpanKey: (kind, resource, runId) => kind + ":" + resource + ":" + runId,
-        cleanup: async options => {
-          traceCleanups.push(options);
-          await options.heartbeat();
-          return { deleted: 0 };
-        },
+        cleanup: async options => { traceCleanups.push(options); return 0; },
       },
     }));
     mock.module(modulePath("../providers/index.ts"), () => ({ providers: { ipa: { sync: { run: async () => {} } } } }));
@@ -65,7 +61,7 @@ test("scheduled lifecycle scans coalesce on a stable key, retry in minutes, and 
     const { lifecycleJobs } = await import(modulePath("./scheduler.ts"));
     await lifecycleJobs.start({ notificationSender: {} });
 
-    const scheduled = ["auth:ipa:sync", "auth:reminder:daily", "auth:guest:cleanup", "auth:local-user:cleanup", "auth:lifecycle:audit:cleanup", "app:logs:cleanup"];
+    const scheduled = ["auth:ipa:sync", "auth:reminder:daily", "auth:guest:cleanup", "auth:local-user:cleanup", "auth:lifecycle:audit:cleanup", "app:logs:cleanup", "app:traces:size"];
     for (const id of scheduled) {
       assert.deepEqual(declarations.get(id).delivery.maxAttempts, 3, id);
       assert.deepEqual(declarations.get(id).delivery.backoffMs, [60000, 300000], id);
@@ -81,28 +77,30 @@ test("scheduled lifecycle scans coalesce on a stable key, retry in minutes, and 
     }
 
     await handlers.get("auth:ipa:sync")({ jobId: "run-1", attempt: 1, signal: new AbortController().signal, heartbeat: async () => {} });
-    let heartbeats = 0;
-    const cleanupSignal = new AbortController().signal;
-    const cleanupContext = { jobId: "run-2", attempt: 1, signal: cleanupSignal, heartbeat: async () => { heartbeats++; } };
-    await handlers.get("app:logs:cleanup")(cleanupContext);
-    assert.equal(traceCleanups[0].days, 30);
-    assert.equal(traceCleanups[0].maxBytes, 1024 ** 3);
-    assert.equal(traceCleanups[0].signal, cleanupSignal);
-    assert.equal(heartbeats, 1);
+    // Old rows go every five minutes. Their size is only added up by the hourly job.
+    assert.equal(schedules.get("app:logs:cleanup").cron, "*/5 * * * *");
+    assert.equal(schedules.get("app:traces:size").cron, "17 * * * *");
+    const stop = new AbortController();
+    const context = jobId => ({ jobId, attempt: 1, signal: stop.signal, heartbeat: async () => {} });
+    const cleanupArguments = () => traceCleanups.splice(0).map(({ signal, ...options }) => options);
+    await handlers.get("app:logs:cleanup")(context("run-2"));
+    assert.deepEqual(cleanupArguments(), [{ days: 30 }]);
+    await handlers.get("app:traces:size")(context("run-3"));
+    assert.deepEqual(cleanupArguments(), [{ days: 30, maxBytes: 1024 ** 3 }]);
 
     settings.set("logs.retention_days", "14");
     settings.set("logs.trace_retention_days", "7");
     settings.set("logs.trace_max_bytes", String(2 * 1024 ** 3));
-    await handlers.get("app:logs:cleanup")({ ...cleanupContext, jobId: "run-3", attempt: 2 });
-    assert.equal(traceCleanups.length, 2);
-    assert.equal(traceCleanups[1].days, 7);
-    assert.equal(traceCleanups[1].maxBytes, 2 * 1024 ** 3);
-    assert.equal(traceCleanups[1].signal, cleanupSignal);
-    assert.equal(heartbeats, 2);
+    await handlers.get("app:logs:cleanup")(context("run-4"));
+    await handlers.get("app:traces:size")(context("run-5"));
+    assert.deepEqual(traceCleanups.map(({ signal }) => signal.aborted), [false, false]);
+    stop.abort();
+    assert.deepEqual(traceCleanups.map(({ signal }) => signal.aborted), [true, true]);
+    assert.deepEqual(cleanupArguments(), [{ days: 7 }, { days: 7, maxBytes: 2 * 1024 ** 3 }]);
     assert.deepEqual(logCleanupDays, [30, 14]);
-    assert.deepEqual(spanKeys, ["job:auth:ipa:sync:run-1", "job:app:logs:cleanup:run-2", "job:app:logs:cleanup:run-3"]);
+    assert.deepEqual(spanKeys, ["job:auth:ipa:sync:run-1", "job:app:logs:cleanup:run-2", "job:app:traces:size:run-3", "job:app:logs:cleanup:run-4", "job:app:traces:size:run-5"]);
 
-    assert.deepEqual(lifecycleJobs.metrics(), { started: true, registered: true, active: 0, capacity: 11 });
+    assert.deepEqual(lifecycleJobs.metrics(), { started: true, registered: true, active: 0, capacity: 12 });
     await lifecycleJobs.stop();
     assert.equal(lifecycleJobs.metrics().started, false);
   `;

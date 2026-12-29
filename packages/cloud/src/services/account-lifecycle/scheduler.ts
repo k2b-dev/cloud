@@ -6,6 +6,7 @@ import { isScheduleConfigurationError } from "../schedule-configuration";
 import { get as getSetting } from "../settings";
 import { accountLifecycle } from "./index";
 import { declareIpaBackfill, prepareIpaBackfill, processIpaBackfillAccount } from "./ipa-backfill";
+import { withJobClaim } from "./job-claim";
 import type { AccountLifecycleNotificationSender } from "./notification-sender";
 
 const log = logger("auth:lifecycle:scheduler");
@@ -219,42 +220,66 @@ const processAuditCleanupJob = async (ctx: JobContext<null>): Promise<void> => {
   );
 };
 
+const CLEANUP_CLAIM_MS = 120_000;
+/** A failed renewal is retried; the run stops itself when its claim may be lost (`withJobClaim`). */
+const cleanupClaim = (job: string) => ({
+  ackWaitMs: CLEANUP_CLAIM_MS,
+  onError: (error: unknown) => logCleanupLog.warn("Job claim renewal failed", { job, error }),
+});
+const getTraceRetentionDays = async (): Promise<number> =>
+  Number((await getSetting<number | string | null>("logs.trace_retention_days")) ?? 30);
+
 const logCleanupJob = lazySync((sync) =>
   sync.job<null>({
     id: "app:logs:cleanup",
-    delivery: { ackWaitMs: 120_000, ...SCAN_RETRY },
+    delivery: { ackWaitMs: CLEANUP_CLAIM_MS, ...SCAN_RETRY },
   }),
 );
-const processLogCleanupJob = async (ctx: JobContext<null>): Promise<void> => {
-  await trace.withSpan(
-    jobSpan(ctx, "app:logs:cleanup", "Log cleanup", "logging"),
-    async () => {
-      if (ctx.signal.aborted) return { deleted: 0, retentionDays: 0 };
-      const configured = Number((await getSetting<number | string | null>("logs.retention_days")) ?? 30);
-      const retentionDays = Number.isFinite(configured) && configured >= 1 ? Math.trunc(configured) : 30;
-      let complete = false;
-      const summary = await logging.cleanup(retentionDays, {
-        signal: ctx.signal,
-        heartbeat: () => ctx.heartbeat(),
-        onProgress: async (progress) => {
-          complete = progress.complete;
-          logCleanupLog.info("Log retention cleanup progress", { ...progress, retentionDays });
-        },
-      });
-      const configuredTraceDays = Number((await getSetting<number | string | null>("logs.trace_retention_days")) ?? 30);
-      const configuredTraceBytes = Number((await getSetting<number | string | null>("logs.trace_max_bytes")) ?? 1024 ** 3);
-      const traces = await trace.cleanup({
-        days: configuredTraceDays,
-        maxBytes: configuredTraceBytes,
-        signal: ctx.signal,
-        heartbeat: () => ctx.heartbeat(),
-      });
-      logCleanupLog.info("Log cleanup complete", { deleted: summary.deleted, retentionDays, traces, complete });
-      return { deleted: summary.deleted, retentionDays, traces, complete };
-    },
-    { summarize: (summary) => summary },
-  );
-};
+const processLogCleanupJob = (ctx: JobContext<null>): Promise<void> =>
+  withJobClaim(ctx, cleanupClaim("app:logs:cleanup"), async (signal) => {
+    await trace.withSpan(
+      jobSpan(ctx, "app:logs:cleanup", "Log cleanup", "logging"),
+      async () => {
+        if (signal.aborted) return { deleted: 0, retentionDays: 0 };
+        const configured = Number((await getSetting<number | string | null>("logs.retention_days")) ?? 30);
+        const retentionDays = Number.isFinite(configured) && configured >= 1 ? Math.trunc(configured) : 30;
+        let complete = false;
+        const summary = await logging.cleanup(retentionDays, {
+          signal,
+          onProgress: async (progress) => {
+            complete = progress.complete;
+            logCleanupLog.info("Log retention cleanup progress", { ...progress, retentionDays });
+          },
+        });
+        const traces = await trace.cleanup({ days: await getTraceRetentionDays(), signal });
+        logCleanupLog.info("Log cleanup complete", { deleted: summary.deleted, retentionDays, traces, complete });
+        return { deleted: summary.deleted, retentionDays, traces, complete };
+      },
+      { summarize: (summary) => summary },
+    );
+  });
+
+// Adding up the size reads every stored trace, so it has its own, slower schedule.
+const traceSizeJob = lazySync((sync) =>
+  sync.job<null>({
+    id: "app:traces:size",
+    delivery: { ackWaitMs: CLEANUP_CLAIM_MS, ...SCAN_RETRY },
+  }),
+);
+const processTraceSizeJob = (ctx: JobContext<null>): Promise<void> =>
+  withJobClaim(ctx, cleanupClaim("app:traces:size"), async (signal) => {
+    await trace.withSpan(
+      jobSpan(ctx, "app:traces:size", "Trace size check"),
+      async () => {
+        if (signal.aborted) return { traces: 0 };
+        const maxBytes = Number((await getSetting<number | string | null>("logs.trace_max_bytes")) ?? 1024 ** 3);
+        const traces = await trace.cleanup({ days: await getTraceRetentionDays(), maxBytes, signal });
+        logCleanupLog.info("Trace size check complete", { traces, maxBytes });
+        return { traces };
+      },
+      { summarize: (summary) => summary },
+    );
+  });
 
 const ipaBackfill = lazySync(declareIpaBackfill);
 
@@ -448,6 +473,16 @@ const doRegister = async (): Promise<void> => {
     submit: () => logCleanupJob().submit({ key: "scheduled", input: null, coalesce: true }),
   });
 
+  await createSchedule({
+    id: "app:traces:size",
+    // Between two runs of the cleanup above and away from the full hour, when most schedules fire.
+    cron: "17 * * * *",
+    tz: scheduleTz,
+    family: "app:cleanup",
+    label: "Trace size check",
+    submit: () => traceSizeJob().submit({ key: "scheduled", input: null, coalesce: true }),
+  });
+
   registered = true;
 };
 
@@ -473,6 +508,7 @@ export const lifecycleJobs = {
       workers.push(await localUserCleanupJob().process({}, processLocalUserCleanupJob));
       workers.push(await auditCleanupJob().process({}, processAuditCleanupJob));
       workers.push(await logCleanupJob().process({}, processLogCleanupJob));
+      workers.push(await traceSizeJob().process({}, processTraceSizeJob));
       workers.push(await ipaBackfill().accounts.process({ concurrency: 1 }, processIpaBackfillAccount));
       workers.push(await ipaBackfill().pump.process());
       workers.push(await guestBackfillJob().process({}, processGuestBackfillJob));

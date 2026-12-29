@@ -1,7 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import {
   blockWidgetLineNavigationExtension,
   type CursorZoneState,
@@ -9,10 +9,24 @@ import {
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
+import { HtmlWidget } from "./_lib/html-widget";
 import { parseSizedMarkdownImage } from "./lib/markdown-image";
 import { isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
 
-class ImageWidget extends WidgetType {
+/** An address on another site; without a page, every absolute address is one. */
+const isForeign = (url: string) => {
+  const origin = typeof window === "undefined" ? "http://note.invalid" : window.location.origin;
+  return new URL(url, origin).origin !== origin;
+};
+
+/** The box an image of this size takes once it is loaded: its 1 px border around it and at most 400 px high. */
+const imageFrame = (size: { width: number; height: number }) => {
+  const scale = Math.min(1, 398 / size.height);
+  return { width: Math.max(1, Math.round(size.width * scale)) + 2, height: Math.max(1, Math.round(size.height * scale)) + 2 };
+};
+
+class ImageWidget extends HtmlWidget {
   constructor(
     private url: string,
     private alt: string,
@@ -24,62 +38,41 @@ class ImageWidget extends WidgetType {
     super();
   }
 
-  override toDOM() {
-    const container = document.createElement("div");
-    container.className = "cm-image-widget cursor-pointer";
-    container.setAttribute("contenteditable", "false");
-    container.setAttribute("tabindex", "0");
-
-    if (this.options.foreignImagesAsLinks && new URL(this.url, window.location.href).origin !== window.location.origin) {
-      container.removeAttribute("tabindex");
-      const link = document.createElement("a");
-      link.href = this.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.className = "k2b-text-link";
-      link.textContent = this.alt || this.url;
-      container.append(link);
-      return container;
-    }
-
-    const figure = document.createElement("figure");
-    figure.className = "flex flex-col items-start max-w-full";
-
-    const img = document.createElement("img");
-    // Drop the `max-h-[400px]` cap when an explicit size is requested so
-    // the user's `=WxH` actually wins.
-    img.className =
-      this.width || this.height
-        ? "block rounded border not-dark:border-gray-200 dark:border-gray-700"
-        : "block max-h-[400px] rounded border not-dark:border-gray-200 dark:border-gray-700";
-    img.src = this.url;
-    img.alt = this.alt || "";
-    if (this.title !== null) img.title = this.title;
-    img.loading = "lazy";
+  override html() {
+    const box = "cm-image-widget cursor-pointer";
+    if (this.options.foreignImagesAsLinks && isForeign(this.url))
+      return `<div class="${box}" contenteditable="false"><a href="${escapeHtml(this.url)}" target="_blank" rel="noopener noreferrer" class="k2b-text-link">${escapeHtml(this.alt || this.url)}</a></div>`;
+    const sized = this.width || this.height;
     // The suffix reserves the image's place before it loads: width and height give the aspect ratio, a width alone its
     // width. The image never grows past the column; a height alone keeps the image's proportions inside that height.
-    img.style.maxWidth = "100%";
-    if (this.width) img.setAttribute("width", this.width);
-    if (this.height) img.setAttribute("height", this.height);
-    if (this.height && !this.width) {
-      img.style.height = `${this.height}px`;
-      img.style.objectFit = "contain";
-    } else {
-      img.style.height = "auto";
-    }
+    const known = sized ? undefined : this.options.imageSize?.(this.url);
+    const frame = known && imageFrame(known);
+    const attributes = [
+      // Drop the `max-h-[400px]` cap when an explicit size is requested so
+      // the user's `=WxH` actually wins.
+      `class="block ${sized ? "" : "max-h-[400px] "}rounded border not-dark:border-gray-200 dark:border-gray-700"`,
+      `src="${escapeHtml(this.url)}" alt="${escapeHtml(this.alt)}"`,
+      this.title === null ? "" : `title="${escapeHtml(this.title)}"`,
+      'loading="lazy"',
+      this.width ? `width="${escapeHtml(this.width)}"` : "",
+      this.height ? `height="${escapeHtml(this.height)}"` : "",
+      `style="max-width: 100%; ${
+        this.height && !this.width
+          ? `height: ${escapeHtml(this.height)}px; object-fit: contain`
+          : frame
+            ? `height: auto; width: ${frame.width}px; aspect-ratio: ${frame.width} / ${frame.height}`
+            : "height: auto"
+      }"`,
+    ];
+    const caption = this.alt
+      ? `<figcaption class="text-sm not-dark:text-gray-500 dark:text-gray-400 mt-2 italic">${escapeHtml(this.alt)}</figcaption>`
+      : "";
+    return `<div class="${box}" contenteditable="false" tabindex="0"><figure class="flex flex-col items-start max-w-full"><img ${attributes.filter(Boolean).join(" ")}>${caption}</figure></div>`;
+  }
 
-    if (this.alt) {
-      const caption = document.createElement("figcaption");
-      caption.className = "text-sm not-dark:text-gray-500 dark:text-gray-400 mt-2 italic";
-      caption.textContent = this.alt;
-      figure.appendChild(img);
-      figure.appendChild(caption);
-    } else {
-      figure.appendChild(img);
-    }
-
-    container.appendChild(figure);
-
+  protected override connect(container: HTMLElement) {
+    const img = container.querySelector("img");
+    if (!img) return;
     // Click → an attachment opens in the lightbox, any other image keeps the
     // download confirm. Stop propagation so CM doesn't reposition the cursor
     // (consistent with the file-pill widget).
@@ -102,8 +95,6 @@ class ImageWidget extends WidgetType {
       e.stopPropagation();
       open();
     };
-
-    return container;
   }
 
   override eq(other: WidgetType) {
