@@ -60,8 +60,8 @@ Moving message files does not shrink that relation.
    before changing it. The transfer never raises limits.
 3. Set `storage.deleted_object_retention_days` at least as high as the
    oldest database backup you might restore. The default is 30 days.
-   Mail schedules unused objects for deletion at retirement. Keep independent
-   bucket backups and configure a lifecycle for abandoned multipart uploads.
+   Mail schedules unused objects for deletion at retirement. Configure a
+   lifecycle for abandoned multipart uploads.
 4. Make a [complete backup](/en/docs/operations/back-up-and-restore). Rehearse
    restoring it in isolation. Disable all external deliveries and provider
    connections during the rehearsal.
