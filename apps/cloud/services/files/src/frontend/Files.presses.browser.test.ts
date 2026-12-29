@@ -334,6 +334,7 @@ for (const [form, look, width] of [
           return (await tab.evaluate(() => window.__press.at)) - since;
         };
         for (const pace of [200, 350, 450]) {
+          // settled: the presses follow the change at set times, before the page is at rest
           const { since, hit } = await change();
           const stood: number[] = [];
           while (asked.length === 0) {
@@ -347,6 +348,7 @@ for (const [form, look, width] of [
           }
           expect(asked).toEqual([hit!]);
         }
+        // settled: the same as above, for the two halves of a double click
         const { since } = await change();
         const [first, second] = [await pressAt(since, 220), await pressAt(since, 370)];
         await Bun.sleep(150);
