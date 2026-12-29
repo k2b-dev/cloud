@@ -237,10 +237,17 @@ for (const { step, edge, wait, at } of EDGES) {
           const stood = await firstDay(page);
           if (next === "a card from outside") await page.locator("#outside").evaluate((card) => (card.style.display = ""));
           if (next === "an event") {
-            // It lies exactly below the pointer.
+            // It lies exactly below the pointer, and goes on over the edge.
             const key = stood;
             const events = hours
-              ? [{ id: "next", title: "Der nächste", start: `${key}T00:00`, end: `${keyOfDay(dayOfKey(key) + 7)}T00:00` }]
+              ? [
+                  {
+                    id: "next",
+                    title: "Der nächste",
+                    start: `${keyOfDay(dayOfKey(key) - 7)}T00:00`,
+                    end: `${keyOfDay(dayOfKey(key) + 14)}T00:00`,
+                  },
+                ]
               : [{ id: "next", title: "Der nächste", start: "2027-01-01", end: "2027-12-01" }];
             await page.evaluate((events) => window.calendarPage.setEvents(events), events);
           } else await page.evaluate(() => window.calendarPage.setEvents([]));
