@@ -112,6 +112,7 @@ const result = await Bun.build({
       return box;
     } });
     if (query.has("page")) for (const item of items) item.page = Number(query.get("page"));
+    if (query.has("noPrint")) for (const at of query.get("noPrint").split(",")) items[Number(at)].print = false;
     const [index, setIndex] = createSignal(Number(query.get("index") ?? 0));
     const [entries, setEntries] = createSignal(items);
     window.showFile = setIndex;
@@ -1437,6 +1438,64 @@ test("browser print isolates the picture or the text and clears it after printin
     await page.context().close();
   }
 });
+// #7030: `print: false` takes the command out, per item
+for (const width of [1440, 390])
+  test(`a file with print: false has no print of the viewer, and the next file has its own, at ${width} px`, async () => {
+    const page = await load({ search: "?renderers&noPrint=0,1,2", full: true, width, phone: width === 390 });
+    try {
+      await page.evaluate(() => {
+        // what the viewer starts, and whether it keeps the key from the browser
+        window.print = () => document.body.setAttribute("data-printed", "");
+        window.addEventListener("keydown", (event) => {
+          if (event.key === "p") document.body.dataset.kept = `${document.body.dataset.kept ?? ""}${event.defaultPrevented ? 1 : 0}`;
+        });
+      });
+      const dialog = page.locator("dialog.k2-lightbox");
+      const offered = async () => {
+        const more = dialog.getByRole("button", { name: "More actions", exact: true });
+        let entries = 0;
+        if (await more.count()) {
+          await more.click();
+          await page.getByRole("menu").waitFor();
+          entries = await page.getByRole("menuitem", { name: /^Print/ }).count();
+          await page.keyboard.press("Escape");
+          await page.getByRole("menu").waitFor({ state: "hidden" });
+        }
+        return entries + (await dialog.getByRole("button", { name: "Print", exact: true }).count());
+      };
+      const withoutPrint = async () => {
+        expect(await offered()).toBe(0);
+        await page.evaluate(() => delete document.body.dataset.kept);
+        await page.keyboard.press("Control+p");
+        await page.keyboard.press("Meta+p");
+        expect(await page.evaluate(() => [document.body.dataset.kept, "printed" in document.body.dataset])).toEqual(["00", false]);
+        // nor does the print of the browser's own menu get the viewer's paper
+        await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+        expect(await page.locator(".k2-lightbox-paper").count()).toBe(0);
+        await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+      };
+      await page.locator(".k2-lightbox-image").waitFor();
+      await withoutPrint();
+      await page.keyboard.press("ArrowRight");
+      await page.locator('[data-pdf-page="0"] img').waitFor();
+      await withoutPrint();
+      await page.keyboard.press("ArrowRight");
+      await page.locator(".k2-lightbox-text").getByText("Gutter").first().waitFor();
+      await withoutPrint();
+      // the last file of the series has its print
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      await page.locator('.k2-lightbox-image[alt="Facade.png"]').waitFor();
+      expect(await offered()).toBe(1);
+      await page.evaluate(() => delete document.body.dataset.kept);
+      await page.keyboard.press("Control+p");
+      expect(await page.evaluate(() => [document.body.dataset.kept, "printed" in document.body.dataset])).toEqual(["1", true]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
 test("the PDF keeps its reading place and scale across file changes", async () => {
   const page = await load({ search: "?index=1" });
   try {
