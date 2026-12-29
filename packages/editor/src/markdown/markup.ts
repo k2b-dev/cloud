@@ -90,7 +90,9 @@ const build = (state: EditorState, span?: MarkdownSpan): MarkupState => {
         const mark = node.node.getChild("HeaderMark");
         if (mark) {
           const end = mark.to + Number(state.sliceDoc(mark.to, mark.to + 1) === " ");
-          decorations.push(headingPrefix.range(from, end));
+          // The spaces before a heading's mark are part of its Markdown, too; in a list or a quote they belong to that.
+          const start = node.node.parent?.name === "Document" ? state.doc.lineAt(from).from : from;
+          decorations.push(headingPrefix.range(start, end));
         }
       } else if (name === "StrongEmphasis" || name === "Emphasis" || name === "Strikethrough") {
         if (cursorInRange(state, from, to)) return;

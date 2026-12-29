@@ -146,14 +146,15 @@ describe("Chat attachments", () => {
         const file = row.getByRole("button", { name: /^Raumplan\.pdf\s*,\s*PDF · \d+ B$/ });
         expect(await file.getAttribute("title")).toMatch(/^Raumplan\.pdf · PDF · \d+ B$/);
         expect(await composer.getByText("lager.png").count()).toBe(0);
-        // An image opens in the Lightbox with "Save to Files" beside "Download" in "…"; the arrow key steps to the document.
+        // An image opens in the Lightbox with "Save to Files" in "…" and "Download" in the bar, on a phone in "…" too; the
+        // arrow key steps to the document.
         await image.click();
         const dialog = page.locator("dialog.k2-lightbox[open]");
         await dialog.waitFor();
         expect(await dialog.getAttribute("aria-label")).toBe("lager.png");
         await dialog.getByRole("button", { name: "More actions" }).click();
         await page.getByRole("menuitem", { name: /Save/ }).waitFor();
-        await page.getByRole("menuitem", { name: "Download" }).waitFor();
+        expect(await page.getByRole("menuitem", { name: "Download" }).count()).toBe(name === "phone" ? 1 : 0);
         await page.keyboard.press("Escape");
         await page.getByRole("menu").waitFor({ state: "detached" });
         expect(await dialog.getByRole("link", { name: "Download" }).count()).toBe(name === "phone" ? 0 : 1);

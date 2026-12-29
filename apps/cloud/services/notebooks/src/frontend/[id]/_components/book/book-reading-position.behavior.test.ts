@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
-import { restoreBookPosition } from "./book-reading-position";
+import { keepBookRow, restoreBookPosition } from "./book-reading-position";
 import { BOOK_CONTENT_EVENT } from "./book-state";
 
 describe("Book's port while the page's fonts load", () => {
@@ -191,5 +191,98 @@ describe("Book's port while the page's fonts load", () => {
     stop();
     expect(frames).toHaveLength(0);
     expect(anchoring()).toBe("");
+  });
+});
+
+describe("the block that is read when Book is drawn anew", () => {
+  if (isServer) {
+    test.skip("runs with browser export conditions", () => {});
+    return;
+  }
+  let dom: ReturnType<typeof createDomTestHarness>;
+  let port: HTMLElement;
+  let article: HTMLElement;
+  let restoreBoxes: () => void;
+  /** Every block without blocks in it is as high as `data-h` says, 100 pixels by itself; the others hold theirs. */
+  const height = (element: Element): number =>
+    element.children.length
+      ? [...element.children].reduce((sum, child) => sum + height(child), 0)
+      : Number((element as HTMLElement).dataset.h ?? 100);
+  const top = (element: Element): number => {
+    if (element === port) return 0;
+    if (element === article) return -port.scrollTop;
+    let above = top(element.parentElement!);
+    for (let before = element.previousElementSibling; before; before = before.previousElementSibling) above += height(before);
+    return above;
+  };
+  beforeEach(() => {
+    dom = createDomTestHarness();
+    port = document.createElement("div");
+    article = document.createElement("article");
+    port.append(article);
+    dom.root.append(port);
+    const real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const from = top(this);
+      const size = this === port ? 800 : height(this);
+      return { x: 0, y: from, left: 0, right: 800, width: 800, top: from, height: size, bottom: from + size, toJSON: () => "" };
+    };
+    restoreBoxes = () => {
+      Element.prototype.getBoundingClientRect = real;
+    };
+  });
+  afterEach(async () => {
+    restoreBoxes();
+    await dom.cleanup();
+  });
+  const block = (tag: string, words: string, size = 100) => `<${tag} data-h="${size}" style="display:block">${words}</${tag}>`;
+  const paragraphs = (...words: string[]) => words.map((word) => block("p", word)).join("");
+  const list = (...items: string[]) => `<ul style="display:block">${items.map((item) => block("li", item, 40)).join("")}</ul>`;
+  const edge = () => {
+    const blocks = [...article.querySelectorAll("p, li, h2")];
+    const at = blocks.find((element) => element.getBoundingClientRect().bottom > 0)!;
+    return [at.textContent, at.getBoundingClientRect().top];
+  };
+  /** Reads `before` scrolled to `from` while it is drawn anew as `after`: what stands at the top edge then, and its distance. */
+  const read = (before: string, from: number, after: string) => {
+    article.innerHTML = before;
+    port.scrollTop = from;
+    const putBack = keepBookRow(article, port);
+    article.innerHTML = after;
+    putBack?.()();
+    return edge();
+  };
+
+  test.each([
+    ["written above it", paragraphs("A", "B", "C", "D"), 230, paragraphs("New", "A", "B", "C", "D"), ["C", -30]],
+    ["written right above it", paragraphs("A", "B", "C", "D"), 230, paragraphs("A", "B", "New", "C", "D"), ["C", -30]],
+    ["written below it", paragraphs("A", "B", "C", "D"), 230, paragraphs("A", "B", "C", "New", "D"), ["C", -30]],
+    ["removed above it", paragraphs("A", "B", "C", "D"), 230, paragraphs("B", "C", "D"), ["C", -30]],
+    ["changed on both sides", paragraphs("A", "B", "C", "D", "E"), 230, paragraphs("A1", "New", "B", "C", "D1", "E"), ["C", -30]],
+    [
+      "changed itself, with a new block above",
+      paragraphs("A", "B", "C", "D"),
+      230,
+      paragraphs("New", "A", "B", "C, too", "D"),
+      ["C, too", -30],
+    ],
+    ["removed itself", paragraphs("A", "B", "C", "D"), 230, paragraphs("A", "B", "D"), ["D", -30]],
+    ["the same words more than once", paragraphs("A", "", "", "", "E"), 230, paragraphs("New", "A", "", "", "", "E"), ["", -30]],
+    [
+      "a new item above in the same list",
+      paragraphs("A") + list("x", "y", "z"),
+      150,
+      paragraphs("A") + list("new", "x", "y", "z"),
+      ["y", -10],
+    ],
+    ["a list that became a paragraph", paragraphs("A") + list("x", "y", "z"), 150, paragraphs("A", "x y z", "B"), ["x y z", -50]],
+  ] as const)("stays where it is: %s", (_name, before, from, after, expected) => {
+    expect(read(before, from, after)).toEqual([...expected]);
+  });
+
+  test("nothing is moved while the head of the note stands at the top edge", () => {
+    article.innerHTML = `${block("h1", "Plan")}<div class="nb-head" style="display:block">${paragraphs("Contents")}</div>${paragraphs("A")}`;
+    port.scrollTop = 130;
+    expect(keepBookRow(article, port)).toBeNull();
   });
 });
