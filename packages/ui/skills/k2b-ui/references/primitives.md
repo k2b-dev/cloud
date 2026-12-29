@@ -2142,7 +2142,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   closes when one is chosen, so confirm its result with a toast. Set
   `danger: true` on an action that destroys something: red, last, set
   apart by space. An action with the icon `ti ti-external-link` replaces Open
-  in new tab. Set `newTab: false` on an item its server only offers as a download.
+  in new tab. Set `newTab: false` on an item its server only offers as a download
+  and `print: false` on one without a print command; both remove a command and
+  replace no permission check.
   In a pane with a height, pass `embedded`, `items`
   and `renderers`. Use `initialPages="open"` or `"closed"` for the
   panel at first or `initialFit="page"` for the whole page. A pane expands and

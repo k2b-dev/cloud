@@ -24826,16 +24826,32 @@
   .k2-ui .k2-fbar-line > .k2-fbar-search {
     flex: 1;
   }
+  /* The quick filter stays in the line. The search field gives room first, down to 96 px; then the quick filter's words
+     are cut. Symbols and the grouping button keep their size. */
+  .k2-ui .k2-fbar-line > .k2-fbar-search:has(~ .k2-fbar-shortcut) {
+    min-width: 96px;
+  }
+  .k2-ui .k2-fbar-line > .k2-fbar-shortcut,
+  .k2-ui .k2-fbar-line > .k2-fbar-shortcut:has(.k2-order[data-group-button]) {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .k2-ui .k2-fbar-line > .k2-fbar-shortcut > :is(.k2-btn:not([data-icon-only]), .k2-chip, .k2-text, .k2-link),
+  .k2-ui .k2-fbar-line > .k2-fbar-shortcut > .k2-inline > :is(.k2-btn:not([data-icon-only]), .k2-chip, .k2-text, .k2-link) {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .k2-ui .k2-fbar-line > .k2-fbar-shortcut :is(.k2-text, .k2-link) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .k2-ui .k2-fbar-line > .k2-fbar-fold {
     display: inline-flex;
     clip-path: none;
   }
-  .k2-ui .k2-fbar-line > :is(.k2-fbar-add, .k2-fbar-shortcut, .k2-fbar-tail, .k2-fbar-end) {
+  .k2-ui .k2-fbar-line > :is(.k2-fbar-add, .k2-fbar-tail, .k2-fbar-end) {
     display: none;
-  }
-  .k2-ui .k2-fbar-line > .k2-fbar-shortcut:has(.k2-order[data-group-button]) {
-    display: inline-flex;
-    flex: none;
   }
   .k2-ui .k2-fbar-line .k2-order[data-group-button] > [data-grouping] {
     width: 36px;
@@ -24846,6 +24862,12 @@
     .k2-ui .k2-fbar-line .k2-order[data-group-button] > [data-grouping] {
       min-width: 44px;
       min-height: 44px;
+    }
+    .k2-ui .k2-fbar-line > .k2-fbar-shortcut :is(.k2-btn, a.k2-chip, button.k2-chip, a.k2-text, a.k2-link) {
+      min-height: 44px;
+    }
+    .k2-ui .k2-fbar-line > .k2-fbar-shortcut :is(a.k2-text, a.k2-link) {
+      align-content: center;
     }
   }
   .k2-ui .k2-fbar-line .k2-order[data-group-button] > [data-grouping] > .k2-btn-label {

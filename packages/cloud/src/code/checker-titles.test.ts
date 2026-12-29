@@ -1,8 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
+import { CHECKER_TEST_TIMEOUT } from "../../../../scripts/fixtures/checker-isolate";
 import { CodeAutomationTitleSchema, CodeCheckedVersionManifestSchema } from "../contracts/code-version";
 import { analyzeCode } from "./checker-analysis";
 import { CodeVersionManifestSchema } from "./checker-contract";
 import { generateCodeSdk } from "./generator";
+
+setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 
 const sdk = generateCodeSdk([], { mode: "personal" });
 const route = (options: string, handlerLast = true) =>
