@@ -656,6 +656,42 @@ test("a press ends with its button, and nothing goes back to its place", async (
   });
 }, 200_000);
 
+test("letters typed in a line while the button is still down go where it went down, or replace the selected word", async () => {
+  serverState.given = PLAN;
+  serverState.snapshot = snapshot(PLAN);
+  await each(
+    EVERY_STATE.flatMap((state) => [1, 2].map((clickCount) => ({ state, clickCount }))),
+    async ({ state, clickCount }) => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      try {
+        await page.routeWebSocket(/\/ws/, () => {});
+        const { takeOver, read } = await openHeld(page, "given&parity");
+        const ready = async () => {
+          read();
+          await page.locator(WRITABLE).waitFor();
+          await settle(page);
+        };
+        if (state !== MOMENTS[0]) await takeOver();
+        if (state === FINISHED_EDITOR) await ready();
+        await settle(page);
+        const { x, y } = await pointAt(page, "Mitte ", "Plan");
+        if (clickCount === 2) await page.mouse.click(x, y);
+        await page.mouse.move(x, y);
+        await page.mouse.down({ clickCount });
+        await page.keyboard.type("NEU");
+        await page.mouse.up({ clickCount });
+        await page.keyboard.type("ES");
+        if (state === MOMENTS[0]) await takeOver();
+        await ready();
+        const line = clickCount === 2 ? "Mitte NEUES hier." : "Mitte NEUESPlan hier.";
+        expect(await noteText(page), `${state}, ${clickCount}`).toBe(PLAN.replace("Mitte Plan hier.", line));
+      } finally {
+        await page.close();
+      }
+    },
+  );
+}, 60_000);
+
 test("a change far below in a long note costs the click, and no letter", async () => {
   const long = Array.from({ length: 1200 }, (_, index) => `Absatz ${index + 1}`).join("\n");
   serverState.given = note("Gleiche Zeile.", long);
