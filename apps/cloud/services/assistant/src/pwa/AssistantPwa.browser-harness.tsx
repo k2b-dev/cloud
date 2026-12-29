@@ -327,6 +327,15 @@ const detailOf = (id: string): Detail | null => {
       ],
       activeTurn: null,
     };
+  if (id === "messe")
+    return {
+      ...base,
+      messages: [
+        stored(id, 1, { role: "user", content: [{ type: "text", text: "Passt der Stand mit zwei Sitzinseln auf 24 m²?" }] }),
+        stored(id, 2, { role: "assistant", content: [{ type: "text", text: "Ja. Der Plan passt auf 24 m² mit zwei Sitzinseln." }] }),
+      ],
+      activeTurn: null,
+    };
   if (id === "weber")
     return {
       ...base,

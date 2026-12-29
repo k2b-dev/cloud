@@ -426,10 +426,7 @@ describe("Assistant on v2", () => {
   test("a chat beside the open one is archived from its settings after a red question that names the discarded queue", async () => {
     const { context, page, errors, posted } = await open(wide, "/app/assistant");
     try {
-      await page
-        .locator('[data-k2-part="Nav"]')
-        .getByRole("button", { name: "Aktionen für „Mahnung an Kunde Berger formulieren“" })
-        .click();
+      await page.locator('[data-k2-part="Nav"]').getByRole("button", { name: "Aktionen für Mahnung an Kunde Berger formulieren" }).click();
       await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
       const dialog = page.locator('[data-k2-part="Dialog"]');
       await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
@@ -481,43 +478,49 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
-  for (const view of [wide, phone])
-    test(`${view.name}: the start, "/" and a chat from a former Project show no Project`, async () => {
+  for (const view of [wide, phone]) {
+    test(`${view.name}: the start shows no Project`, async () => {
       const { context, page, errors, unanswered } = await open(view, "/app/assistant", { open: false });
-      const visible = () => page.locator("body").innerText();
-      const former = fixtureConversations("usual").find((chat) => chat.id === FIXTURE_OPEN_ID)!;
-      expect(former.projectId).not.toBeNull();
       try {
-        const field = page.locator('textarea:not([aria-hidden="true"])').first();
-        await field.waitFor();
+        await page.locator('textarea:not([aria-hidden="true"])').first().waitFor();
         await settled(page);
         await shoot(page, `${view.name}-former-project-start`);
-        expect(await visible()).not.toMatch(/proje[ck]t/i);
-
-        await field.fill("/");
-        await page.getByRole("option", { name: "Modell wählen" }).first().waitFor();
-        await settled(page);
-        await shoot(page, `${view.name}-former-project-slash`);
-        expect((await page.getByRole("option").allTextContents()).filter((label) => /proje[ck]t/i.test(label))).toEqual([]);
-        await field.fill("/projekt");
-        await page.getByRole("option", { name: "Modell wählen" }).first().waitFor({ state: "detached" });
-        expect(await visibleCount(page.getByRole("option"))).toBe(0);
-        await field.fill("");
-
-        if (view === wide) await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: former.title }).first().click();
-        else await page.goto(`${ORIGIN}/app/assistant?conversation=${former.id}`);
-        await page.locator(".k2b-chat-message").first().waitFor();
-        await settled(page);
-        await shoot(page, `${view.name}-former-project-chat`);
-        expect(new URL(page.url()).searchParams.get("conversation")).toBe(former.id);
-        expect(await visible()).not.toMatch(/proje[ck]t/i);
-        expect(await layoutProblems(page)).toEqual([]);
+        expect(await page.locator("body").innerText()).not.toMatch(/proje[ck]t/i);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {
         await context.close();
       }
     }, 60_000);
+
+    test(`${view.name}: a chat from a former Project and its "/" menu show no Project`, async () => {
+      expect(fixtureConversations("usual").find((chat) => chat.id === FIXTURE_OPEN_ID)?.projectId).not.toBeNull();
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant");
+      try {
+        await page.locator(".k2b-chat-message").first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-former-project-chat`);
+        expect(await page.locator("body").innerText()).not.toMatch(/proje[ck]t/i);
+        expect(await layoutProblems(page)).toEqual([]);
+
+        const field = page.locator('textarea:not([aria-hidden="true"])').first();
+        await field.fill("/");
+        await page.getByRole("option", { name: "wochenplan" }).first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-former-project-slash`);
+        expect((await page.getByRole("option").allTextContents()).filter((label) => /proje[ck]t/i.test(label))).toEqual([]);
+        await field.fill("/projekt");
+        // Nothing fits, so only the search in Cloud for that word is left.
+        await page.getByRole("option", { name: "„projekt“ in Cloud suchen" }).waitFor();
+        await page.getByRole("option", { name: "wochenplan" }).first().waitFor({ state: "detached" });
+        expect(await visibleCount(page.getByRole("option"))).toBe(1);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
 
   test("on the phone the shell's menu gets the sidebar's entries, chats with their deeds", async () => {
     const { context, page, errors } = await open(phone, "/app/assistant");

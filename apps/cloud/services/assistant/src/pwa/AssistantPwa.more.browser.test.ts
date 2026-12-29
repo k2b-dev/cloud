@@ -49,7 +49,7 @@ describe("Chats from a former Project in the Cloud app", () => {
       const rows = page.locator(".assistant-pwa-row");
       await rows.first().waitFor();
       await settled(page);
-      await shot(page, "390-former-project-list");
+      await shot(page, "390-phone-former-project-list");
       const titles = await rows.allTextContents();
       const index = (title: string) => titles.findIndex((text) => text.includes(title));
       expect(index("Messe Köln: Standplan")).toBeGreaterThan(index("Rechnung 2026-118 prüfen"));
@@ -57,9 +57,10 @@ describe("Chats from a former Project in the Cloud app", () => {
       await page.click("a[href='/pwa/assistant/c/messe']");
       await page.waitForURL(/\/pwa\/assistant\/c\/messe$/);
       await page.getByText("Messe Köln: Standplan").filter({ visible: true }).first().waitFor();
+      await page.getByText("Passt der Stand mit zwei Sitzinseln auf 24 m²?").waitFor();
       await field(page).first().waitFor();
       await settled(page);
-      await shot(page, "390-former-project-chat");
+      await shot(page, "390-phone-former-project-chat");
       expect(await page.locator("body").innerText()).not.toMatch(/proje[ck]t/i);
     } finally {
       await page.context().close();

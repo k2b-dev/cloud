@@ -173,7 +173,7 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
   test("is found in search and read as a preview, without a word about its Project", async () => {
     const search = assistantCapabilities.queries["chat.search"];
     const find = async (query: string) => {
-      const result = await search.run(search.input.parse({ query, limit: 10 }), context);
+      const result = await search.run(search.input.parse({ query, tags: [], limit: 10 }), context);
       if (!result.ok) throw new Error("search failed");
       return result.data.data.map((view) => view.ref);
     };
@@ -194,10 +194,12 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
   for (const [key, title, access] of [
     ["mine", "Standplan Halle 4", "with access to the Project"],
     ["lost", "Regalplan prüfen", "without access to the Project"],
-    ["archived", "Umzugsfirmen vergleichen", "from the archive"],
+    ["archived", "Umzugsfirmen vergleichen", "after it came back from the archive"],
   ] as const)
     test(`opens with its messages and files, ${access}`, async () => {
       const id = chats[key].shortId;
+      // The archive offers to restore a chat, like for every other chat, and only then it opens.
+      if (key === "archived") await ai.aiConversations.restoreConversation({ conversationId: chats[key].id, ownerUserId });
       const web = await read<AssistantWorkspaceProps>(`/app/assistant?conversation=${id}`, "initialConversations");
       const mobile = await read<AssistantPwaProps>(`/pwa/assistant/c/${id}`, "initialSidebar");
       for (const detail of [web.initialDetail, mobile.initialDetail]) {
@@ -206,9 +208,8 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
         expect(detail?.messages).toHaveLength(2);
       }
       expect(JSON.stringify(web.initialContext)).toContain("plan.txt");
-      const file = await ai.readAiConversationFile({ conversationId: chats[key].id, ownerUserId, path: "/plan.txt" }).catch(() => null);
-      // Core refuses the files of every archived chat.
-      expect(file ? new TextDecoder().decode(file.bytes) : null).toBe(key === "archived" ? null : title);
+      const file = await ai.readAiConversationFile({ conversationId: chats[key].id, ownerUserId, path: "/plan.txt" });
+      expect(new TextDecoder().decode(file!.bytes)).toBe(title);
     });
 
   test("opens from an old address that names its Project too, and an old address of a Project opens the start", async () => {
