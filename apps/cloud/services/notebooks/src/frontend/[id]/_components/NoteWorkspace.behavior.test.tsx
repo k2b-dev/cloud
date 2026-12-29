@@ -197,8 +197,9 @@ domTest("what was typed into a note survives a failed editor and its retry, and 
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   const reload = spyOn(dom.window.location, "reload").mockImplementation(() => {});
   const ctx = notesContext(sampleNotes());
+  const head = await loadHead();
   const open = (id: string, lines: string[]) => {
-    const view = noteView(ctx, lines.join("\n"), { mode: "edit", noteId: id });
+    const view = noteView(head, ctx, lines.join("\n"), { mode: "edit", noteId: id });
     const rows = lines.map((line, index) => `<div data-line="${index + 1}" class="notebook-note-preview__line">${line}</div>`);
     const note = { ...view, early: { ...view.early, parts: [rows.join("")] } };
     return render(

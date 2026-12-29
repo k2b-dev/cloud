@@ -77,14 +77,17 @@ const posOf = (view: EditorView, node: Node, offset: number): EarlyPos => {
   return row && !row.classList.contains("cm-line") ? besideBlock(view, at) : { pos: at, cell: false };
 };
 
-/** Typing replaces what is selected, but never a part of a drawn block beyond one cell. */
-const selectedText = ({ state }: EditorView, ends: [EarlyPos, EarlyPos]): EarlyPos => {
-  const [first, last] = ends.sort((one, other) => one.pos - other.pos);
+/**
+ * Typing replaces what is selected, but never a part of a drawn block beyond one cell. There the letters go where the
+ * selection began.
+ */
+const selectedText = ({ state }: EditorView, [anchor, head]: [EarlyPos, EarlyPos]): EarlyPos => {
   const cellFrom = ({ pos, cell }: EarlyPos) => {
     const table = cell && tableAround(state, pos);
     return table ? cellAt(table, pos)?.from : undefined;
   };
-  if (first.apart || last.apart || cellFrom(first) !== cellFrom(last)) return first;
+  const [first, last] = anchor.pos < head.pos ? [anchor, head] : [head, anchor];
+  if (first.apart || last.apart || first.pos === last.pos || cellFrom(first) !== cellFrom(last)) return anchor;
   return { ...first, selected: { from: first.pos, to: last.pos, text: state.sliceDoc(first.pos, last.pos) } };
 };
 
@@ -92,6 +95,8 @@ const selectedText = ({ state }: EditorView, ends: [EarlyPos, EarlyPos]): EarlyP
 const selectionOf = (view: EditorView): EarlyPos | null => {
   const { anchorNode, anchorOffset, focusNode, focusOffset, isCollapsed } = document.getSelection()!;
   if (isCollapsed || !view.contentDOM.contains(anchorNode) || !view.contentDOM.contains(focusNode)) return null;
+  // What stands under the title is no text of the note.
+  if (anchorNode!.parentElement?.closest(".nb-head")) return null;
   return selectedText(view, [posOf(view, anchorNode!, anchorOffset), posOf(view, focusNode!, focusOffset)]);
 };
 
@@ -233,6 +238,10 @@ export const followEarlyTyping = (options: {
   let kept: EditorSelection | null = null;
   /** The note has changed since the first view, so nothing that was clicked or selected there counts. */
   let uncounted = false;
+  /** That was a press or a selection after the last letters, so the caret does not go back to them. */
+  let since = false;
+  /** What is selected in a cell of a table while the editor takes no input. The cell gets it back then (`replay`). */
+  let inTable: { anchor: number; head: number } | null = null;
   /** Ends the step of Undo that the first letters have begun. */
   let endStep: (() => void) | null = null;
   const typing = () => {
@@ -316,12 +325,18 @@ export const followEarlyTyping = (options: {
     const { state } = view;
     view.dispatch({ effects: state.facet(EditorView.focusChangeEffect).flatMap((effect) => effect(state, false) ?? []) });
   };
-  /** Takes the focus from the editor, so that the next key or paste writes nowhere. The person clicks again. */
-  const leave = (view: EditorView) => {
+  const collapse = (view: EditorView) => {
     const { main } = view.state.selection;
     if (!main.empty) view.dispatch({ selection: { anchor: main.head } });
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  };
+  const unselect = (view: EditorView) => {
     document.getSelection()?.removeAllRanges();
+    collapse(view);
+  };
+  /** Takes the focus from the editor, so that the next key or paste writes nowhere. The person clicks again. */
+  const leave = (view: EditorView) => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    unselect(view);
     left(view);
   };
 
@@ -370,12 +385,14 @@ export const followEarlyTyping = (options: {
     if (busy && !value && !shown) return;
     const active = document.activeElement;
     resolve(view);
-    // Any other field was chosen or any text selected since. The editor has the focus by itself when the person let it
-    // write in this tab only.
-    const ours = active === field || (!shown && (view.hasFocus || active === document.body) && view.state.selection.main.empty);
+    // Any other field was chosen or any text selected since, and a cell of a table is a field of its own. The editor has
+    // the focus by itself when the person let it write in this tab only.
+    const ours =
+      active === field || (!shown && !early.left && (view.hasFocus || active === document.body) && view.state.selection.main.empty);
     const last = places.at(-1)?.place;
-    const nowhere = !value && !!last && "pos" in last && missed(view, last);
-    if (nowhere) places.pop();
+    const clicked = !value && !!last && "pos" in last && missed(view, last);
+    if (clicked) places.pop();
+    const nowhere = clicked || since;
     endStep ??= options.groupUndo();
     const top = port.scrollTop;
     const restore = keepReadingPosition(view, port);
@@ -415,6 +432,7 @@ export const followEarlyTyping = (options: {
     restore();
     if (ours && seen && !onScreen(view)) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) });
     if (busy) return;
+    since = false;
     if (ours && nowhere) leave(view);
     else if (ours) {
       view.focus();
@@ -488,9 +506,7 @@ export const followEarlyTyping = (options: {
     down = at ? { place: placeOf(at, event), event } : null;
     if (!at || at.row?.classList.contains("cm-line")) return;
     // Any press ends the old selection. In a line the editor does that itself.
-    const { main } = at.view.state.selection;
-    document.getSelection()?.removeAllRanges();
-    if (!main.empty) at.view.dispatch({ selection: { anchor: main.head } });
+    unselect(at.view);
     if (at.cell || !(at.row || at.missed)) return;
     // A drawn block would open its source now, under the pointer or at the end of the note.
     event.preventDefault();
@@ -514,6 +530,8 @@ export const followEarlyTyping = (options: {
     const { doc } = view.state;
     const count = () => {
       input.selectWhole(event);
+      // Only text within one cell can be replaced there. Any other selection from a cell ends, and the press is a click.
+      if (place.cell && view && !selectionOf(view)?.selected) unselect(view);
       if (document.getSelection()?.isCollapsed === false || !view?.state.selection.main.empty) return false;
       // From here on it is one of the places that wait.
       input.write(options.noteId, place, event, () => dom);
@@ -530,15 +548,28 @@ export const followEarlyTyping = (options: {
     late = again;
     setTimeout(again);
   };
-  /** Selected text counts, too, by the first key that replaces it. */
+  /**
+   * Text selected in a cell is the editor's own selection, too, as in a line. A cell is a field of its own, of which the
+   * editor hears nothing by itself.
+   */
+  const onSelection = () => {
+    const place = view && selectionOf(view);
+    inTable = null;
+    if (!view || !place?.cell) return;
+    inTable = { anchor: place.selected?.from ?? place.pos, head: place.selected?.to ?? place.pos };
+    view.dispatch({ selection: inTable });
+  };
+  /** The first key counts for selected text, which it replaces, and for a press whose button is still down. */
   const onKeyDown = (event: KeyboardEvent) => {
     const input = window.notebookEarlyInput;
-    if (!view || !options.settling() || !input?.overwrites(event)) return;
+    if (!view || !(options.settling() || down?.place) || !input?.types(event)) return;
     const { dom } = view;
-    const place = selectionOf(view);
+    const place = input.overwrites(event) ? selectionOf(view) : down?.place;
     if (!place) return;
     down = late = null;
     input.write(options.noteId, place, event, () => dom);
+    // From now on the place holds what was selected.
+    collapse(view);
   };
   /** Beside a drawn block, the first letter in the finished editor makes the paragraph, too. The click changes nothing. */
   const onFirstLetter = ({ key, ctrlKey, metaKey }: KeyboardEvent) => {
@@ -564,14 +595,31 @@ export const followEarlyTyping = (options: {
       window.addEventListener("pointermove", onPointerMove, { signal });
       // The browser takes the pointer for a scroll, its menu or a drag, or the person goes to another window.
       for (const type of ["pointercancel", "contextmenu", "dragstart", "blur"]) window.addEventListener(type, end, { signal });
+      document.addEventListener("selectionchange", () => options.settling() && onSelection(), { signal });
       window.addEventListener("keydown", onKeyDown, { signal, capture: true });
       window.addEventListener("keydown", onFirstLetter, { signal, capture: true });
     }
     view = current;
-    // The editor took the focus when it got ready.
+    const { activeElement } = document;
+    const inside = view.dom.contains(activeElement);
+    // The editor took the focus when it got ready, or a cell of a table has it since the press.
     if (uncounted && options.writable()) {
       uncounted = false;
-      (view.hasFocus ? leave : left)(view);
+      inTable = null;
+      (inside ? leave : left)(view);
+    }
+    if (!inTable) onSelection();
+    if (inTable && options.writable()) {
+      const selection = inTable;
+      inTable = null;
+      if (inside || activeElement === document.body) {
+        // The cell lost it when it became a field to write in. With the focus, the table takes it into the cell.
+        const port = options.port();
+        const top = port?.scrollTop ?? 0;
+        view.focus();
+        view.dispatch({ selection });
+        queueMicrotask(() => port?.scrollTo(0, top));
+      }
     }
     resolve(view);
     told();
@@ -606,7 +654,8 @@ export const followEarlyTyping = (options: {
       resolve(view);
       const settling = options.settling();
       const places = typing()?.places ?? [];
-      const clicked = settling && (down || places.length > 0 || !selection.main.empty || !!selectionOf(view));
+      since = settling && (!!down || !selection.main.empty || !!selectionOf(view));
+      const clicked = since || (settling && places.length > 0);
       for (const typed of places)
         if ("pos" in typed.place) typed.place = { pos: changes.mapPos(typed.place.pos, -1), cell: false, apart: true, gone: true };
       if (down) {

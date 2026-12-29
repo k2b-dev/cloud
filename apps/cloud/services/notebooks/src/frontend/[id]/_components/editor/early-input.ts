@@ -53,6 +53,8 @@ export type EarlyTyping = {
   busy: boolean;
   /** Where the field stands for the Tab key. */
   near: () => Element | null | undefined;
+  /** The person pressed something under the title since, so the caret does not come back to the text. */
+  left: boolean;
 };
 type EarlyInput = {
   /** Where the reader scrolled the server's rows, until the page draws them anew. */
@@ -82,6 +84,8 @@ type EarlyInput = {
   cellAt: (event: MouseEvent) => EarlyCell | undefined | null;
   /** A third click selects the whole line or cell, as in the editor. Safari would go on to the end of the page. */
   selectWhole: (event: MouseEvent) => void;
+  /** Whether a key writes something. */
+  types: (event: KeyboardEvent) => boolean;
   /** Whether a key replaces the text that is selected in the note. */
   overwrites: (event: KeyboardEvent) => boolean;
   /** Whatever is typed from now on belongs to this place, or replaces the selected text when a key begins it. */
@@ -111,7 +115,7 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
   /** A plain text field: input methods, arrow keys, Enter and erasing work in it as everywhere, and only in its own text. */
   const openField = (note: string, near: EarlyTyping["near"]): EarlyTyping => {
     const field = document.createElement("textarea");
-    const typing: EarlyTyping = { note, places: [], field, kinds: "", busy: false, near };
+    const typing: EarlyTyping = { note, places: [], field, kinds: "", busy: false, near, left: false };
     let composing = false;
     /** Where the next letters go in. */
     let from = 0;
@@ -232,7 +236,7 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     cellAt: ({ target, clientX, clientY }) => {
       if (
         !(target instanceof Element) ||
-        target.closest("a, button, input, summary, [role=button], .k2b-chart, .k2b-reference, .cm-link-icon, .cm-image-widget")
+        target.closest("a, button, input, summary, [role=button], .k2b-chart, .k2b-reference, .cm-link-icon, .cm-image-widget, .nb-head")
       )
         return null;
       const cell = input.cellOf(target);
@@ -250,21 +254,22 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       const next = cell ? undefined : rows[rows.indexOf(whole) + 1];
       document.getSelection()?.setBaseAndExtent(whole, 0, next ?? whole, next ? 0 : whole.childNodes.length);
     },
+    types: (event) =>
+      (event.getModifierState("AltGraph") || !(event.ctrlKey || event.metaKey)) &&
+      (event.key.length === 1 || /^(Dead|Process|Unidentified|Enter)$/.test(event.key)),
     overwrites: (event) => {
       const selection = document.getSelection();
-      return (
-        selection?.isCollapsed === false &&
-        // Any other field keeps its keys.
-        !!document.activeElement?.contains(selection.anchorNode) &&
-        (event.getModifierState("AltGraph") || !(event.ctrlKey || event.metaKey)) &&
-        (event.key.length === 1 || /^(Dead|Process|Unidentified|Enter)$/.test(event.key))
-      );
+      // Any other field keeps its keys.
+      return selection?.isCollapsed === false && !!document.activeElement?.contains(selection.anchorNode) && input.types(event);
     },
     write: (note, place, event, near) => {
+      const selection = document.getSelection();
       const { left, top } =
-        event instanceof KeyboardEvent
-          ? document.getSelection()!.getRangeAt(0).getBoundingClientRect()
-          : { left: event.clientX, top: event.clientY - 10 };
+        event instanceof MouseEvent
+          ? { left: event.clientX, top: event.clientY - 10 }
+          : selection?.rangeCount
+            ? selection.getRangeAt(0).getBoundingClientRect()
+            : { left: 0, top: 0 };
       if (input.typing?.note !== note) {
         input.typing?.field.remove();
         input.typing = openField(note, near);
@@ -277,6 +282,7 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       if (last && field.value) places.push({ ...last, text: field.value, kinds: typing.kinds });
       field.value = typing.kinds = "";
       typing.near = near;
+      typing.left = false;
       places.push({ place, text: "", kinds: "" });
       input.selected = null;
       field.style.left = `${left}px`;
@@ -290,6 +296,7 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     guarded: false,
   };
   window.notebookEarlyInput = input;
+  const cellAround = (node: Node | null | undefined) => (node instanceof Element ? node : node?.parentElement)?.closest(".k2b-ste-cell");
   const rowOf = (node: Node | null) => {
     const element = node instanceof Element ? node : node?.parentElement;
     return element?.closest(`#${viewId} [data-line]`) ?? null;
@@ -379,7 +386,11 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     const path = there && node?.nodeType === document.TEXT_NODE && row.contains(node) ? pathTo(row, node) : [];
     const click: EarlyClick = { ...placeOf(row), path, offset, x: event.clientX - box.left, y: event.clientY - box.top, cell };
     return () => {
-      if (document.getSelection()?.isCollapsed !== false) input.write(noteOf(), { click }, event, rowAt(click.line));
+      const selection = document.getSelection();
+      const [from, to] = [selection?.anchorNode, selection?.focusNode].map((node) => cellAround(node));
+      // Only text within one cell of a table can be replaced there. Any other selection from a cell ends: a click it was.
+      if (from && from !== to) selection?.removeAllRanges();
+      if (selection?.isCollapsed !== false) input.write(noteOf(), { click }, event, rowAt(click.line));
     };
   };
   const rowAt = (line: number) => () => document.querySelector(`#${viewId} [data-line="${line}"]`);
@@ -387,7 +398,8 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     const selection = document.getSelection();
     if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) return null;
     const [from, to] = [rowOf(selection.anchorNode), rowOf(selection.focusNode)];
-    if (!from || !to) return null;
+    // What stands under the title is no text of the note.
+    if (!from || !to || selection.anchorNode.parentElement?.closest(".nb-head")) return null;
     return {
       anchor: { ...placeOf(from), path: pathTo(from, selection.anchorNode), offset: selection.anchorOffset },
       head: { ...placeOf(to), path: pathTo(to, selection.focusNode), offset: selection.focusOffset },
@@ -395,6 +407,8 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
   };
 
   let into: ReturnType<typeof clickOf> = null;
+  /** A key has written since the button went down, so its click is no other place. */
+  let typed = false;
   /** A change waits, and the page's code does not guard it yet. */
   const unguarded = () => !input.guarded && (input.lettersWait() || input.presses.some((press) => press.changes));
   /** The press that has not acted yet. A mouse always clicks; the click of a finger or a key may stay away. */
@@ -441,7 +455,7 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     "pointerdown",
     (event) => {
       giveUp();
-      acted = false;
+      acted = typed = false;
       const inside = event.target instanceof Node && rowOf(event.target);
       // Another button opens a menu, and with a second finger a person zooms.
       if (!inside || event.button !== 0 || !event.isPrimary) return;
@@ -465,7 +479,13 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       const { target } = event;
       // Any press into the text ends the old selection. The browser keeps it at some places, such as beside a task.
       if (!event.shiftKey && document.getSelection()?.isCollapsed === false && clickOf(event)) document.getSelection()?.removeAllRanges();
-      if (document.activeElement !== input.typing?.field || !(target instanceof Element)) return;
+      if (!input.typing || !(target instanceof Element)) return;
+      // What stands under the title belongs to the page, and so does the next key.
+      if (target.closest(".nb-head")) {
+        input.typing.left = true;
+        input.typing.field.blur();
+      }
+      if (document.activeElement !== input.typing.field) return;
       if (!(rowOf(target) || target.closest(".cm-content")) || target.closest(".cm-tag-add, .k2b-ste-table-add button")) return;
       if (!rowOf(target) && target.closest("input[type=checkbox]")) return;
       if (target.closest(input.pressable) || input.cellAt(event) === null) event.preventDefault();
@@ -483,7 +503,7 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
       const action = selects ? null : pressed;
       // In the click itself, or a phone does not show its keyboard. After a tap, the mouse events between its end and
       // its click have taken the focus away again.
-      const write = into ?? (again || (action && !action.element.matches(input.passages)) ? null : clickOf(event));
+      const write = into ?? (typed || again || (action && !action.element.matches(input.passages)) ? null : clickOf(event));
       into = null;
       if (write) input.selectWhole(event);
       write?.();
@@ -534,7 +554,16 @@ export const watchEarlyInput = (viewId: string, changed: string, composes: typeo
     (event) => {
       const selected = input.overwrites(event) ? selectionOf() : null;
       if (selected && !document.querySelector(`#${viewId}[data-readonly]`)) {
+        into = null;
+        typed = true;
         input.write(noteOf(), { selection: selected }, event, rowAt(selected.head.line));
+        return;
+      }
+      if (into && input.types(event)) {
+        into();
+        into = null;
+        typed = true;
+        input.typing?.field.onkeydown?.(event);
         return;
       }
       if (![" ", "Enter"].includes(event.key) || event.repeat || !(event.target instanceof Element)) return;
@@ -714,14 +743,18 @@ export const dropEarlyTyping = (note: string) => {
   field.remove();
 };
 
+/** What stands under the title (`title-line.ts`) is a row of the page, and beside it the first line can be a block, too. */
+const isHead = (row: Element) => row.matches(".nb-title-meta-block");
 const earlyRow = (view: HTMLElement, { line, block }: Pick<Place, "line" | "block">) =>
-  [...view.querySelectorAll(`[data-line="${line}"]`)].find((row) => row.classList.contains("notebook-note-preview__line") !== block);
+  [...view.querySelectorAll(`[data-line="${line}"]`)].find(
+    (row) => !isHead(row) && row.classList.contains("notebook-note-preview__line") !== block,
+  );
 
 /** Where a drawn row of the editor stands in the note. */
 const lineOf = (view: EditorView, row: Element) => view.state.doc.lineAt(view.posAtDOM(row)).number;
 /** The editor's row for a place in the early view; rows far outside the screen are not drawn. */
 export const editorRow = (view: EditorView, { line, block }: Pick<Row, "line" | "block">) =>
-  [...view.contentDOM.children].find((row) => row.classList.contains("cm-line") !== block && lineOf(view, row) === line);
+  [...view.contentDOM.children].find((row) => !isHead(row) && row.classList.contains("cm-line") !== block && lineOf(view, row) === line);
 
 /** Makes the selection of the early view in the editor, once, and only in the same `text`. */
 export const takeEarlySelection = (view: EditorView, noteId: string, text: string): void => {
@@ -732,8 +765,15 @@ export const takeEarlySelection = (view: EditorView, noteId: string, text: strin
   if (selected.anchor.note !== noteId || view.state.doc.toString() !== text) return;
   const ends = endsOf(selected, (place) => editorRow(view, place));
   if (!ends) return;
-  const [anchor, head] = [ends.anchor, ends.head].map(({ node, offset }) => view.posAtDOM(node, offset));
-  view.dispatch({ selection: { anchor: anchor!, head: head! } });
+  const [from, to] = [ends.anchor, ends.head].map(({ node }) => node.parentElement?.closest<HTMLElement>("td, th"));
+  if (from && from === to) {
+    // A cell of a table is a field of its own, where `followEarlyTyping` finds the selection. One that takes no input yet
+    // has the focus, as after a press in the editor: otherwise the editor would select beside its table.
+    if (view.state.readOnly) from.querySelector<HTMLElement>(".k2b-ste-cell")?.focus({ preventScroll: true });
+  } else {
+    const [anchor, head] = [ends.anchor, ends.head].map(({ node, offset }) => view.posAtDOM(node, offset));
+    view.dispatch({ selection: { anchor: anchor!, head: head! } });
+  }
   // An editor without focus leaves the page's own selection alone.
   select(ends);
 };

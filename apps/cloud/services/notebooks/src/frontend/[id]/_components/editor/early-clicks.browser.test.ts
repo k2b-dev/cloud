@@ -838,3 +838,34 @@ test("a click counts when the editor becomes ready while the button is down", as
     }
   }
 }, 30_000);
+
+test("a press on what stands under the title is no place for letters, and those typed after it do not land in the text", async () => {
+  const given = note("## Eins", "## Zwei", "## Drei");
+  serverState.given = given;
+  serverState.snapshot = snapshot(given);
+  const cases = [".nb-title-meta .nb-part", ".nb-title-meta", ".nb-contents-head", ".nb-contents"].flatMap((part) =>
+    MOMENTS.flatMap((moment) => ["", "VOR"].map((first) => ({ part, moment, first }))),
+  );
+  await each(cases, async ({ part, moment, first }) => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await page.routeWebSocket(/\/ws/, () => {});
+      const { takeOver, read } = await openHeld(page, "given&parity&head");
+      if (moment !== MOMENTS[0]) await takeOver();
+      await settle(page);
+      if (first) await clickBefore(page, "Letzte ", "Zeile");
+      await page.keyboard.type(first);
+      const box = (await page.locator(part).first().boundingBox())!;
+      // On the button, or in the room beside it.
+      await page.mouse.click(/part|head/.test(part) ? box.x + 20 : box.x + box.width - 4, box.y + box.height / 2);
+      await page.keyboard.type("WEG");
+      if (moment === MOMENTS[0]) await takeOver();
+      read();
+      await page.locator(WRITABLE).waitFor();
+      await settle(page);
+      expect(await noteText(page), `${part}, ${first}, ${moment}`).toBe(given.replace("Letzte ", `Letzte ${first}`));
+    } finally {
+      await page.close();
+    }
+  });
+}, 60_000);
