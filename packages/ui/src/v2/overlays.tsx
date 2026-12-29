@@ -244,9 +244,12 @@ const DialogRoot = (incoming: DialogProps) => {
       return { content: content.offsetTop + needs(), buttons, field, typed: field?.offsetHeight ?? 0 };
     };
     let seen: ReturnType<typeof look> | undefined;
-    // The height of the foot the dialog was laid out with. And the empty room under the content, for a field held where the
-    // content has nothing more to scroll: it goes as the person scrolls up.
+    // The height of the foot the dialog was laid out with. What `hold` adds for the field in use, and `free` takes away: the
+    // height a sheet needs beyond that so that the field fits, the top of a dialog that had to move up, and the empty room
+    // under the content, for a field held where the content has nothing more to scroll (it goes as the person scrolls up).
     let rest = 0;
+    let extra = 0;
+    let raised: number | undefined;
     let under = 0;
     const pad = () => px(getComputedStyle(content).paddingBottom) - under;
     const setUnder = (room: number) => {
@@ -280,6 +283,8 @@ const DialogRoot = (incoming: DialogProps) => {
     const footChanges = () => slot.style.height && Math.abs(barHeight() - px(slot.style.height)) >= 0.5;
     const free = (dialog: HTMLElement) => {
       setUnder(0);
+      extra = 0;
+      raised = undefined;
       content.style.maxHeight = dialog.style.minHeight = dialog.style.margin = "";
     };
     // How far the part of a field that has to be in sight reaches below what shows of the content, and above it: the whole
@@ -301,7 +306,7 @@ const DialogRoot = (incoming: DialogProps) => {
       const needed = needs();
       // lines typed since the status went take the room it left on the sheet first
       if (rest > bar && typedBy > 0) rest = Math.max(bar, rest - typedBy);
-      const height = Math.min(view() - 48, own + rest + needed);
+      const height = Math.min(view() - 48, own + rest + extra + needed);
       let room = (sheet ? height : view() - 32 - top) - own - bar;
       if (field) {
         const end = hidden(field, true)[0] + content.clientHeight + pad();
@@ -315,15 +320,17 @@ const DialogRoot = (incoming: DialogProps) => {
       content.style.maxHeight = under || room < needed ? `${shown}px` : "";
       const total = own + bar + shown;
       if (sheet) {
-        rest += Math.max(0, total - height);
+        extra += Math.max(0, total - height);
         dialog.style.minHeight = `min(${Math.max(height, total)}px, 100dvh - 48px)`;
         return;
       }
       stand(dialog, top, total);
-      // it had to move up: it stays there when the status goes, so the field does not move again
-      if (anchor !== undefined) anchor = Math.min(anchor, topOf(dialog));
+      // where it had to move up, it stays when the status goes, so the field does not move again
+      raised = topOf(dialog);
     };
-    const settle = () => {
+    // Every change of what a limit stands for asks here whether it is still needed: the foot, the content, the window. `asked`:
+    // no size may have changed, as with other words of the same height, or after the person left a field.
+    const settle = (asked = false) => {
       const dialog = dialogOf();
       if (!dialog) return;
       const bar = barHeight();
@@ -333,14 +340,19 @@ const DialogRoot = (incoming: DialogProps) => {
         left = content.scrollTop;
         grew = by;
       } else if (footChanged && grew && content.scrollTop === left + grew) content.scrollTop = left;
-      if (other || footChanged || (by && limited(dialog))) {
-        const field = fieldIn();
-        const before = field ? hidden(field, true)[0] : 0;
-        // a field the person has scrolled out of sight is not in use
-        const shown = field && before < field.offsetHeight && before + content.clientHeight > 0;
-        const inUse = shown && (footChanged || !other) ? field : undefined;
-        // a sheet gets no higher for a status, also with no field in use: what a person presses in it would move
-        if (other || (footChanged && !inUse && !(isSheet() && bar > rest))) {
+      const field = fieldIn();
+      const before = field ? hidden(field, true)[0] : 0;
+      // a field the person has scrolled out of sight is not in use
+      const shown = field && before < field.offsetHeight && before + content.clientHeight > 0;
+      const inUse = shown && (footChanged || !other) ? field : undefined;
+      if (other || footChanged || (by && limited(dialog)) || (asked && !inUse)) {
+        // A sheet gets no higher for a status, also with no field in use: what a person presses in it would move. One that
+        // had to grow for the field gives that height back when the status goes, as the field has moved already.
+        if (!inUse) {
+          extra = 0;
+          setUnder(0);
+        }
+        if (other || ((footChanged || asked) && (!inUse || extra) && !(isSheet() && bar > rest))) {
           free(dialog);
           rest = bar;
         } else hold(dialog, footChanged ? inUse : undefined, bar, by);
@@ -352,7 +364,7 @@ const DialogRoot = (incoming: DialogProps) => {
           if (covered > 0.5 && (inUse.offsetHeight <= content.clientHeight || before - tail < lineHeight)) content.scrollTop += covered;
         }
       }
-      if (anchor !== undefined && !limited(dialog)) stand(dialog, anchor, dialog.offsetHeight);
+      if (anchor !== undefined && !limited(dialog)) stand(dialog, raised ?? anchor, dialog.offsetHeight);
       seen = look();
       measure(content);
     };
@@ -370,7 +382,8 @@ const DialogRoot = (incoming: DialogProps) => {
     // New words are met before the page is laid out and drawn again (a mutation's microtask comes first). Any other
     // change of a size, such as a font or a picture that arrives, is met by the size observer; where it changes the
     // dialog's own size, that waits for the next frame, as no size observer finds a size set inside its own round.
-    const said = new MutationObserver(settle);
+    const said = new MutationObserver(() => settle(true));
+    const gone = new AbortController();
     let pending = 0;
     let anew = false;
     const later = () => {
@@ -388,6 +401,13 @@ const DialogRoot = (incoming: DialogProps) => {
         if (field) reveal(field);
       });
     };
+    // The person left a field: what held it goes with the next frame, but never under a press, so its button stays.
+    const leave = () =>
+      requestAnimationFrame(() => {
+        if (gone.signal.aborted) return;
+        if (slot.parentElement?.matches(":active")) leave();
+        else settle(true);
+      });
     resized = () => {
       const dialog = dialogOf();
       if (!dialog) return;
@@ -400,9 +420,10 @@ const DialogRoot = (incoming: DialogProps) => {
     };
     bar = line;
     watching?.sizes.observe(line);
-    const leave = new AbortController();
-    const on = { signal: leave.signal };
+
+    const on = { signal: gone.signal };
     content.addEventListener("focusin", focus, on);
+    content.addEventListener("focusout", leave, on);
     content.addEventListener("scroll", scrolled, on);
     said.observe(line, { childList: true, subtree: true, characterData: true });
     for (const part of [window, window.visualViewport]) part?.addEventListener("resize", turned, on);
@@ -411,7 +432,7 @@ const DialogRoot = (incoming: DialogProps) => {
       said.disconnect();
       bar = undefined;
       resized = undefined;
-      leave.abort();
+      gone.abort();
       cancelAnimationFrame(pending);
     };
   };

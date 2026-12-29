@@ -291,6 +291,96 @@ for (const width of [1440, 390])
     });
   }, 20_000);
 
+/** The dialog, what of its content is out of sight, and the room between the content and the foot. */
+const shape = async (page: Page) => {
+  const { height, content } = await read(page);
+  const room = await page.evaluate(() => {
+    const end = document.querySelector(".k2-dialog-body")!.lastElementChild!.getBoundingClientRect().bottom;
+    return Math.round(document.querySelector(".k2-dialog > [data-slot=foot] > .k2-bar")!.getBoundingClientRect().top - end);
+  });
+  return { height, content, room };
+};
+for (const [width, height] of [
+  [390, 844],
+  [390, 600],
+  [390, 420],
+  [1440, 900],
+  [1440, 420],
+] as const)
+  test(`${width} × ${height} px: a status that made room for the field in use and went leaves nothing behind when the person leaves the field`, async () => {
+    await withPage(
+      width,
+      async (page) => {
+        for (const [fields, several] of [
+          [1, undefined],
+          [2, undefined],
+          [1, 0],
+          [9, undefined],
+        ] as const)
+          for (const letters of [272, 408]) {
+            const name = { fields, several, letters };
+            await open(page, { fields, several });
+            const field = page.locator(".k2-dialog-body :is(input, textarea)").last();
+            await field.click();
+            await type(page, "!");
+            await set(page, { status: `${long} ${long} ${long}`.slice(0, letters) });
+            await set(page, { status: undefined });
+            // the sheet itself is not higher any more, also while the person is still in the field
+            const held = await read(page);
+            await field.evaluate((element) => element.blur());
+            await settled(page);
+            const now = await shape(page);
+            await open(page, { fields, several });
+            await field.fill(await field.evaluate((element) => `${(element as HTMLInputElement).value}!`));
+            await field.evaluate((element) => {
+              element.blur();
+              element.closest(".k2-dialog-body")!.scrollTop = 0;
+            });
+            await settled(page);
+            const fresh = await shape(page);
+            expect({ ...name, held: held.height, height: now.height, content: now.content }).toEqual({
+              ...name,
+              held: fresh.height,
+              height: fresh.height,
+              content: fresh.content,
+            });
+            if (!fresh.content) expect({ ...name, room: now.room }).toEqual({ ...name, room: fresh.room });
+          }
+      },
+      height,
+    );
+  }, 60_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: what held a field goes when the person leaves it for a button, and not before the button is let go`, async () => {
+    await withPage(width, async (page) => {
+      const fields = width < 1024 ? 7 : 9;
+      const field = page.locator(".k2-dialog-body input").last();
+      const save = page.locator(".k2-dialog > [data-slot=foot] .k2-btn").last();
+      await open(page, { fields });
+      await field.click();
+      const { top, height } = await read(page);
+      for (const status of [undefined, long]) {
+        await open(page, { fields, status });
+        await field.click();
+        await type(page, "!");
+        await set(page, { status: long });
+        await set(page, { status: undefined });
+        const before = (await save.boundingBox())!;
+        await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+        await page.mouse.down();
+        await page.waitForTimeout(100);
+        expect(await save.boundingBox()).toEqual(before);
+        await page.mouse.up();
+        await settled(page);
+        const now = await read(page);
+        expect({ status, height: now.height, content: now.content }).toEqual({ status, height, content: 0 });
+        // a dialog that moved up for the field stands where it stood
+        if (!status) expect(now.top).toBe(top);
+      }
+    });
+  }, 20_000);
+
 test("390 px: lines that a person removes while a status stands keep the field in sight and leave no room on the sheet when it goes", async () => {
   await withPage(390, async (page) => {
     for (const several of [0, 2])
