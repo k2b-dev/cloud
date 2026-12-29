@@ -750,7 +750,9 @@ export type PaneProps = {
   status?: JSX.Element;
   /**
    * A row under the column for what comes and goes by itself, such as files on their way or a list that could not be
-   * read again. It takes its room at the end of the scroller, so nothing in the column moves under the hand.
+   * read again. It takes its room at the end of the scroller, so nothing in the column moves under the hand. It
+   * stands above a `SelectionBar` and an `UnsavedBar`, on the phone also above a marked foot (`footFixed`) and the
+   * floating main action. Toasts stand above it.
    */
   below?: JSX.Element;
   /**
