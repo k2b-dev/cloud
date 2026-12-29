@@ -749,6 +749,11 @@ export type PaneProps = {
    */
   status?: JSX.Element;
   /**
+   * A row under the column for what comes and goes by itself, such as files on their way or a list that could not be
+   * read again. It takes its room at the end of the scroller, so nothing in the column moves under the hand.
+   */
+  below?: JSX.Element;
+  /**
    * A column that can be dragged wider: its minimum and default width; `narrow`: the default in a split narrower than
    * 1080 px, such as a list of 432 px that gives an open record more room at 340. With `wide: "table"` a list beside
    * a detail starts at 41% of the viewport when the split has 1400 px (clamped to 768–1100 px). `{ fixed }`: one width, no grip. Only
@@ -999,6 +1004,7 @@ const PaneColumn = (incoming: PaneProps) => {
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
+  const below = resolveChildren(() => props.below);
   // the deeds of the content's own head at the way back's end (`backActions`), resolved once for the check and the row
   const backActions = resolveChildren(() => props.backActions);
   // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
@@ -1235,6 +1241,12 @@ const PaneColumn = (incoming: PaneProps) => {
           </div>
         </Show>
       </div>
+      {/* several parts that all show nothing draw no line either */}
+      <Show when={below.toArray().some(rendered)}>
+        <div class="k2-slot" data-slot="below">
+          {below()}
+        </div>
+      </Show>
       {/* beside the column, not in it: the column's own order (its last part, a centred start) stays as it is */}
       <Show when={props.wideOnly}>
         {(note) => (

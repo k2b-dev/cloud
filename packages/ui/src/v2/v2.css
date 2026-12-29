@@ -1059,6 +1059,11 @@
 .k2-ui .k2-pane > .k2-scroll:where(:not(.k2-ws[data-k2-touch] *))::-webkit-scrollbar {
   display: none;
 }
+/* What comes and goes by itself under the column (`Pane below`): it takes its room from the end of the scroller. */
+.k2-ui .k2-pane > .k2-slot[data-slot="below"] {
+  flex: none;
+  border-top: var(--k2-hairline);
+}
 /* A pane's foot (`Pane foot`): the buttons that end its form, the main one last, as in a dialog's foot (its height). On
    a wide screen a bar at the end of the content, its buttons at the end of the form's one column (600 px, as its
    fields), so the main action stands under the last field and not across the pane; as the column's last part it draws

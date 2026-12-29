@@ -349,6 +349,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   `form-detail.tsx`.
   A quiet note can be a `Text` in `foot` without `footFixed`: it wraps in its own area below a `Canvas height="fill"`, whose drawing scrolls above it; the pane supplies the separating line.
   For a status on the left and a limit on the right, give `foot` one `Bar` with both `start` and `end`. Omit `footFixed`. The bar spans the pane and sits at the bottom when the content fits. It scrolls with the last row of a long table. A bar with one side keeps the form width.
+- `below`: a row under the column for what comes and goes by itself, such
+  as files on their way or a list that could not be read again. It takes
+  its room from the end of the scroller, so nothing in the column moves
+  under the hand. A `status` row under the head would push the rows down.
 - `footFixed`: marks the one foot that stands fixed on the phone, the one
   with the page's main action; while it shows, `Workspace primary` does
   not float. At most one marked foot shows at a time; in development the
@@ -1079,6 +1083,7 @@ Set `initialKey` to reveal a loaded row on entry. A saved position for
 To move to a row from app code (a "next" shortcut, the focus back from an open entry), take the `RowsHandle` from `ref` on a `VirtualList`
 or a `Table` and call `reveal(rowKey)`: it scrolls the least to show the loaded row whole, below a sticky group head, and focuses its chevron, link or button, else the row; also when called in the batch that brings the row. It returns
 `false` and changes nothing for a key of no loaded row; it never loads a page. Never look the row up in the DOM: outside the window it has no element.
+The `ref` of a `Table` also has `focus(rowKey)`: it focuses the row and leaves the list where it stands, for a page that comes back to a place and its focus.
 
 ### VirtualTableBody
 

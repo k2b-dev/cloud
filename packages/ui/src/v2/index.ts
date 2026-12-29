@@ -123,6 +123,7 @@ export {
   Table,
   type TableExpand,
   type TableGroup,
+  type TableHandle,
   type TableProps,
   type TableTree,
   Text,
