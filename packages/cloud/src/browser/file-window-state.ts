@@ -935,8 +935,9 @@ export const createFileWindow = (props: {
       setBusy(true);
       setProgress(new Map(files.map((pick) => [pick.key, { state: pick.file || ready.has(pick.key) ? "done" : "waiting", share: 0 }])));
     });
-    // One budget for the whole choice: each read takes the size it announces, which may be more than was listed.
-    let used = files.reduce((sum, pick) => sum + (pick.file?.size ?? ready.get(pick.key)?.size ?? 0), 0);
+    // One budget for the whole choice. Every file has its listed size in it, so only a file that grew can go over it,
+    // whichever answer comes first.
+    let used = totalSize(files);
     const failed: { pick: Pick; why: "size" | "type" | "total" | "failed" }[] = [];
     await eachLimited(missing, FILE_PROVIDER_PARALLEL_READS, async ({ pick, item }) => {
       const source = app(item.appId)?.source();
@@ -951,10 +952,11 @@ export const createFileWindow = (props: {
           accept: options.accept,
           signal: pending.signal,
           reserve: (size) => {
-            overTotal = options.maxTotalBytes !== undefined && used + size > options.maxTotalBytes;
+            const more = size - pick.size;
+            overTotal = options.maxTotalBytes !== undefined && used + more > options.maxTotalBytes;
             if (overTotal) return false;
-            used += size;
-            reserved = size;
+            used += more;
+            reserved = more;
             return true;
           },
           onProgress: (loaded, size) => {

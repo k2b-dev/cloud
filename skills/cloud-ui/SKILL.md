@@ -57,8 +57,7 @@ Use the closest recipe for a draft. Replace sample transport with the typed clie
 
 - Use `k2b-ui/references/primitives.md` for combinations, `look.md` for measurements, `mistakes.md` for diagnostics and `mockups.md` for port files and markers.
 - Keep port CSS inside the approved drawing boundary. Follow `mockups.md` section 3 for `data-port` and nested ports.
-- Use `chooseFiles()` from `@k2b/cloud/browser/files`. It opens one window for the files of this device and of every
-  application; never build a second one, and never name an application in it. Offer `SaveFilesButton` or `saveFiles()` for each download.
+- Use `chooseFiles()` from `@k2b/cloud/browser/files`, the one window for files of this device and of every application. Offer `SaveFilesButton` or `saveFiles()` for each download.
 - Show open approvals only through `Approvals` from `@k2b/cloud/approvals/ui`.
 
 ### Page

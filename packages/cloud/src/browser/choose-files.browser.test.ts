@@ -239,7 +239,10 @@ describe("files from this device", () => {
     await page.locator("#attach").click();
     await (await picker).setFiles(local("large.txt", 40));
     expect(await answered(page, 2)).toEqual([]);
-    await page.getByText(/“large\.txt” is too large, up to 10/).waitFor();
+    await page
+      .getByText(/“large\.txt” is too large, up to 10/)
+      .first()
+      .waitFor();
   }, 30_000);
 });
 
@@ -300,17 +303,25 @@ describe("the way into the choice", () => {
     expect(s.stage.reads.filter((id) => id === "drive:notes").length).toBe(1);
   }, 30_000);
 
-  test("files that grew since they were listed stop at the limit for all together", async () => {
-    fill();
-    s.stage.contents.set("sized:a", "a".repeat(600));
-    const page = await start({ apps: [sized], query: "?maxTotal=800" });
-    await attach(page);
-    await click(page, "c.txt");
-    await click(page, "a.txt");
-    await add(page, 2).click();
-    await page.getByText("“a.txt” is larger than listed and cannot be added.").waitFor();
-    expect(await chosen(page)).toEqual([]);
-  }, 30_000);
+  for (const late of ["a", "c"])
+    test(`a file that grew over the limit for all together is the one named, also when ${late}.txt answers last`, async () => {
+      fill();
+      s.stage.contents.set("sized:a", "a".repeat(600));
+      const gate = Promise.withResolvers<void>();
+      s.stage.gates.set(`read/sized:${late}`, gate.promise);
+      const page = await start({ apps: [sized], query: "?maxTotal=800" });
+      await attach(page);
+      await click(page, "c.txt");
+      await click(page, "a.txt");
+      await add(page, 2).click();
+      await poll(() => s.stage.reads.length === 2);
+      await page.waitForTimeout(150);
+      gate.resolve();
+      await page.getByText("“a.txt” is larger than listed and cannot be added.").waitFor();
+      expect(await chosen(page)).toEqual([]);
+      await page.getByRole("button", { name: "Add the others" }).click();
+      expect(await answered(page)).toEqual(["c.txt"]);
+    }, 30_000);
 
   test("an ID that an application repeats stays one file", async () => {
     const twice = { ...sized, folders: { "": [file("a", "a.txt"), file("a", "a.txt"), file("b", "b.txt")] } };
