@@ -57,7 +57,6 @@ describe("Going through folders", () => {
     const files = usual();
     for (let index = 0; index < 80; index++) files.add(GARDEN, `Zettel ${index}`, null, { id: idOf(0x500 + index) });
     await inFiles(files, { path: garden }, async ({ tab }) => {
-      const far = entry(tab, idOf(0x500 + 60));
       await tab.locator(`a[href="${garden}"]`).first().waitFor();
       await entry(tab, PLANS).focus();
       for (let step = 0; step < 61; step++) await tab.keyboard.press("ArrowDown");
@@ -83,7 +82,6 @@ describe("Going through folders", () => {
       await tab.waitForSelector("body[data-ready]", { state: "attached" });
       await until("the row with the focus after a reload", async () => (await focused(tab)) === chosen);
       expect(Math.abs(((await top()) ?? 0) - (before ?? -999))).toBeLessThan(2);
-      void far;
     });
   });
 
@@ -540,19 +538,21 @@ describe("New, upload, download and rename", () => {
   });
 });
 
+/** Drops a file on the page and says whether the page kept the browser from opening it in its place. */
 const drop = (tab: Page, name: string) =>
   tab.evaluate((fileName) => {
     const data = new DataTransfer();
     data.items.add(new File(["text"], fileName));
     const at = document.querySelector("[data-k2-workspace]")!;
-    for (const type of ["dragenter", "dragover", "drop"])
-      at.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    return ["dragenter", "dragover", "drop"]
+      .map((type) => new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
+      .map((event) => !at.dispatchEvent(event))
+      .at(-1);
   }, name);
 
 describe("Rights", () => {
   test("a reader has no way to change anything", async () => {
     const files = usual();
-    const shown = idNamed(files, "Pflanzliste 2.xlsx");
     await inFiles(files, { path: `/app/files/${PRICES}` }, async ({ tab }) => {
       await tab.getByText("Nur ansehen").waitFor();
       expect(await tab.getByRole("button", { name: "Neu", exact: true }).count()).toBe(0);
@@ -563,11 +563,10 @@ describe("Rights", () => {
       await tab.keyboard.press("Escape");
       await row.locator("a").first().focus();
       for (const key of ["F2", "Delete", "Control+v"]) await tab.keyboard.press(key);
-      await drop(tab, "Fremd.txt");
+      expect(await drop(tab, "Fremd.txt")).toBe(true);
       await Bun.sleep(300);
       expect(await tab.getByRole("dialog").count()).toBe(0);
       expect(files.writes).toEqual([]);
-      void shown;
     });
   });
 

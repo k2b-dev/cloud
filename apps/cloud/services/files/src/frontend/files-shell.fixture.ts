@@ -27,6 +27,7 @@ const { entriesService, storagesService } = await import("../service");
 const liveModule = await import("../service/live");
 
 const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 const user = {
   id: "11111111-1111-4111-8111-111111111111",
   uid: "mara.weiss",
@@ -90,7 +91,7 @@ const buildAssets = async (): Promise<ShellAssets> => {
   // Files has no styles of its own: everything on its pages comes from Cloud's shared sheet.
   const none = resolve(root, "none.css");
   await Bun.write(none, "");
-  return loadShellAssets(await cloudShellSheets({ id: "files", css: none }, import.meta.dir));
+  return loadShellAssets(await cloudShellSheets({ id: "files", css: none }, cloud));
 };
 
 let parts: Promise<{ harness: string; assets: ShellAssets }> | undefined;
