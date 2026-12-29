@@ -480,6 +480,8 @@ for (const [width, height] of [
           await shoot("chat");
           await tab.getByRole("button", { name: title }).first().click();
         }
+        // Loading and starting the whole composer in its frame has the test's own limit, not the 5 s of a control (#6799).
+        await tab.locator('.assistant-resource-tab[data-state="ready"]').waitFor({ timeout: 0 });
         const frame = tab.frameLocator(".assistant-resource-tab iframe");
         const send = frame.getByRole("button", { name: "Senden", exact: true });
         await send.waitFor();
