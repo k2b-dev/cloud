@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, launchHookMs } from "../../../test/browser";
-import { openingEvents } from "../../../test/time-calendar-events";
+import { manyEvents, openingEvents } from "../../../test/time-calendar-events";
 import { type At, atRest, atTime, inDay, newWindow, nextFrames, runClock, soon, standing } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -631,3 +631,76 @@ test('the "+" stands in its place once another view has come in below a resting 
     }
   });
 }, 20_000);
+
+test("while the weeks change their look in a zoom, a press opens its event, and the focus comes back into the picture", async () => {
+  await pages.open(scene({ events: manyEvents(3000), manual: true }), WIDE, async (page) => {
+    const frames = (count: number) =>
+      page.evaluate((count) => {
+        for (let frame = 0; frame < count; frame++) window.calendarPage.clock!.run(16);
+      }, count);
+    /** One step of a pinch over the middle of the picture, and an event without an address in a week that is half drawn anew. */
+    const zoom = (factor: number) =>
+      page.evaluate((factor) => {
+        const band = document.querySelector(".k2-tcal-band")!.getBoundingClientRect();
+        const at = { clientX: band.left + band.width / 2, clientY: band.top + band.height / 2 };
+        const init = { ...at, deltaY: -75 * Math.log(factor), ctrlKey: true, bubbles: true, cancelable: true };
+        document.elementFromPoint(at.clientX, at.clientY)!.dispatchEvent(new WheelEvent("wheel", init));
+        window.calendarPage.clock!.run(16);
+        for (const week of document.querySelectorAll(".k2-tcal-week")) {
+          const entries = [...week.querySelectorAll<HTMLElement>(".k2-tcal-entry")];
+          const looks = new Set(entries.map(({ dataset }) => dataset.look));
+          if (!looks.has("line") || !(looks.has("flat") || looks.has("card"))) continue;
+          for (const entry of entries) {
+            const { left, top, width, height } = entry.getBoundingClientRect();
+            const [x, y] = [left + width / 2, top + height / 2];
+            if (y < band.top || y > band.bottom || document.elementFromPoint(x, y)?.closest(".k2-tcal-entry") !== entry) continue;
+            return { x, y, id: entry.dataset.entry! };
+          }
+        }
+      }, factor);
+    /** Whether the focus stands on something that shows in the band. */
+    const focused = () =>
+      page.evaluate(() => {
+        const active = document.activeElement!;
+        const band = document.querySelector(".k2-tcal-band")!;
+        const [box, own] = [band.getBoundingClientRect(), active.getBoundingClientRect()];
+        return (
+          band.contains(active) && active.checkVisibility({ contentVisibilityAuto: true }) && own.bottom > box.top && own.top < box.bottom
+        );
+      });
+    await frames(60);
+    const done: string[] = [];
+    for (const [round, factor] of [2.6, 1 / 2.6, 2.6, 1 / 2.6].entries()) {
+      for (let step = 0; step < 30; step++) {
+        const spot = await zoom(factor ** (1 / 30));
+        if (!spot) continue;
+        if (round < 2) {
+          // a held key, the event drawn anew before the button is let go, and "Open" from the keys
+          await page.keyboard.down("Shift");
+          await page.mouse.move(spot.x, spot.y);
+          await page.mouse.down();
+          await frames(4);
+          await page.mouse.up();
+          await page.keyboard.up("Shift");
+          await frames(1);
+          expect([round, await page.locator("[data-opens]").getAttribute("data-opens")]).toEqual([round, spot.id]);
+          await page.keyboard.press("Control+Enter");
+          expect([round, await opened(page)]).toEqual([round, [spot.id]]);
+        } else {
+          await page.evaluate(() => window.calendarPage.controller!.create());
+          await page.keyboard.type("Regale");
+          await frames(2);
+          expect([round, (await newWindow(page))?.text]).toEqual([round, "Regale"]);
+          await page.keyboard.press("Escape");
+        }
+        await frames(1);
+        expect([round, (await standing(page)).shown, await focused()]).toEqual([round, [], true]);
+        done.push(`${round}`);
+        break;
+      }
+      await frames(120);
+      expect([round, await focused()]).toEqual([round, true]);
+    }
+    expect(done).toEqual(["0", "1", "2", "3"]);
+  });
+}, 60_000);
