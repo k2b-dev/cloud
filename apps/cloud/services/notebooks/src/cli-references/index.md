@@ -311,7 +311,7 @@ Operations:
 - `--insert-before-line N` / `--insert-after-line N`.
 - `--replace-block <name>` / `--append-block <name>` / `--prepend-block <name>`, with `--type <type>`, `--index <n>`, and `--include-handle`.
 
-Content comes from `--from <file|->` or `--content <text>`. Preconditions: `--if-updated-at <ISO>`, `--if-content-hash <hash>`, `--if-block-hash <hash>`. Use the narrowest one: a block hash permits unrelated edits elsewhere in the note. To replace the whole note, use `write`.
+Content comes from `--from <file|->` or `--content <text>`. Preconditions: `--if-updated-at <ISO>`, `--if-content-hash <hash>`, `--if-block-hash <hash>`. Use the narrowest one: a block hash permits unrelated edits elsewhere in the note. It covers every line of a table, list or section, the content between the two `:::` lines of a data block, and only the one line of an `unknown` block. `cat --block` prints the same text. To replace the whole note, use `write`.
 
 ### Organize
 
@@ -379,7 +379,7 @@ owner: ops
 MD
 ```
 
-Supported block types are `table`, `list`, `data`, `section`, and `unknown`. A handle above anything else, such as a callout or a paragraph, has the type `unknown` and covers only the next line: `cat --block` returns nothing, and `--replace-block` replaces just that line. Do not edit such a block; name the surrounding heading instead. A name may occur more than once; select a duplicate with `--index`. For data blocks, `cat --block` returns the inner data text, but `--replace-block` replaces the whole block including its delimiters and keeps `@status` unless `--include-handle` is set. Include the `:::data` lines in the replacement.
+Supported block types are `table`, `list`, `data`, `section`, and `unknown`. A handle above anything else, such as a callout or a paragraph, has the type `unknown` and covers only the next line: `cat --block` prints just that line, not the whole callout or paragraph, and `--replace-block` replaces just that line. Do not edit such a block; name the surrounding heading instead. A name may occur more than once; select a duplicate with `--index`. For data blocks, `cat --block` returns the inner data text, but `--replace-block` replaces the whole block including its delimiters and keeps `@status` unless `--include-handle` is set. Include the `:::data` lines in the replacement.
 
 ## Attachments, versions, and exports
 

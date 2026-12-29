@@ -4,14 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CloudRuntime, PeopleEntry, PeopleOverview } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { accountsAppService, appApproval, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
+import { accountsAppService, appApproval, coreSettings, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
 import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
-import type { Browser, Locator } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
+import { dialogPlaces } from "../../../../../../../../packages/ui/test/dialog-places";
 import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
+import { pinPageClock } from "../../me/account-pages.test-fixture";
 import { axeViolations, buildHarness, openAlive, places, runtime, shellAssets, user } from "./directory-shell.test-fixture";
 import type { PeopleScreenProps } from "./PeopleScreen";
 import type { OpenPerson } from "./PersonRecordPane";
@@ -35,6 +37,7 @@ import {
   worstOverview,
   worstPerson,
 } from "./people.fixture";
+import { askPeopleApi } from "./people-api.test-fixture";
 
 // The real Personen page in the Cloud shell, from invented people: its first HTML with the shell's own stylesheets keeps
 // the v2 layout rules at 1440, 1024 and 390 px. `CLOUD_PEOPLE_SHOTS=<dir>` also saves light pictures.
@@ -55,6 +58,8 @@ type Data = {
   /** The account open beside the list; null: the address names one that does not exist. */
   open?: OpenPerson | null;
 };
+/** The lengths a new installation gives its accounts. */
+const DEFAULT_DAYS = { person: 0, guest: 365 };
 /** What the directory finds while someone types in a dialog. */
 const DIRECTORY = {
   items: [
@@ -99,8 +104,15 @@ const worst: Data = {
 const all: Data = { items: [...needing, ...others], total: 312, overview };
 
 const firstHtml = async (search: string, data: Data) => {
+  const setting = coreSettings.get;
   const spies = [
     stubRailSnapshot(),
+    spyOn(coreSettings, "get").mockImplementation((async (key: string) =>
+      key === "user.account.local_guest_expires_days"
+        ? DEFAULT_DAYS.guest
+        : key === "user.account.local_user_expires_days"
+          ? DEFAULT_DAYS.person
+          : setting(key)) as typeof coreSettings.get),
     spyOn(accountsAppService.people, "overview").mockImplementation(async () => {
       if (!data.overview) throw new Error("unavailable");
       return { ok: true, data: data.overview };
@@ -160,6 +172,7 @@ const openPeople = async (search: string, data: Data, width: number, api: object
         : (data.open ?? { id: missing, record: null, failed: false, confirming: null, phones: null, keys: null }),
     now: PEOPLE_NOW,
     timeZone: "Europe/Berlin",
+    defaultDays: DEFAULT_DAYS,
   };
   return openAlive(browser, assets, harness, {
     path: `${pathOf(data)}${search}`,
@@ -208,6 +221,13 @@ test("an open account names the account and the state of each key, and not what 
   expect(ofAccount).not.toContain("Dienstkonto Nachtlauf");
   expect(ofAccount.slice(ofAccount.indexOf("Jahresabschluss 2025"))).toContain("Abgelaufen");
 });
+
+/** The one request a press sent, once it is there; it leaves the list. */
+const expectSent = async (sent: { deed: string; body: unknown }[], wanted: { deed: string; body: unknown }) => {
+  const deadline = performance.now() + 5_000;
+  while (sent.length === 0 && performance.now() < deadline) await Bun.sleep(25);
+  expect(sent.splice(0)).toEqual([wanted]);
+};
 
 describe("Personen in the Cloud shell", () => {
   test("the first picture keeps the v2 rules at 1920, 1440, 1024 and 390 px, in every state", async () => {
@@ -450,9 +470,9 @@ describe("Personen in the Cloud shell", () => {
       try {
         const create = tab.getByRole("button", { name: "Neuer Gast" }).first();
         await create.click();
-        const dialog = tab.getByRole("dialog", { name: "Neuer Gast" });
+        const dialog = tab.getByRole("dialog", { name: "Neue Person" });
         await dialog.waitFor();
-        await dialog.getByRole("button", { name: "Gast anlegen" }).click();
+        await dialog.getByRole("button", { name: "Anlegen" }).click();
         await settled(tab);
         if (shots) await tab.screenshot({ path: join(shots, `dialog-neuer-gast-${width}.png`) });
         expect({ width, axe: await axeViolations(tab) }).toEqual({ width, axe: [] });
@@ -489,7 +509,7 @@ describe("Personen in the Cloud shell", () => {
       await dialog.getByRole("textbox", { name: "Vorname" }).fill("Jana");
       await dialog.getByRole("textbox", { name: "Nachname" }).fill("Berg");
       await dialog.getByRole("textbox", { name: /E-Mail/ }).fill("jana.berg@holzwerk.example");
-      await dialog.getByRole("button", { name: "Person anlegen" }).click();
+      await dialog.getByRole("button", { name: "Anlegen" }).click();
       // no silent end: the account stands, the mail did not go out, and the dialog offers the link
       await dialog.getByText("Jana Berg ist angelegt, aber die Willkommensmail ging nicht raus").waitFor();
       await dialog.getByRole("button", { name: "Anmeldelink senden" }).click();
@@ -577,14 +597,14 @@ describe("Personen in the Cloud shell", () => {
         await dialog.getByRole("textbox", { name: /E-Mail/ }).fill("jana.berg@holzwerk.example");
         const day = dialog.getByRole("textbox", { name: /^Endet/ });
         await day.fill("31.11.2027");
-        await dialog.getByRole("button", { name: "Person anlegen" }).click();
+        await dialog.getByRole("button", { name: "Anlegen" }).click();
         await settled(list.tab);
         expect(invited).toEqual([]);
         await dialog.getByText(/^Kein gültiges Datum/).waitFor();
         expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
         if (shots) await list.tab.screenshot({ path: join(shots, `dialog-refused-neue-person-${width}.png`) });
         await day.fill("");
-        await dialog.getByRole("button", { name: "Person anlegen" }).click();
+        await dialog.getByRole("button", { name: "Anlegen" }).click();
         await dialog.waitFor({ state: "hidden" });
         // emptied, the account has no last day
         expect(invited).toHaveLength(1);
@@ -594,6 +614,302 @@ describe("Personen in the Cloud shell", () => {
         await list.context.close();
       }
     }, 90_000);
+
+  /** Every request to the accounts of this page, answered by `answer`; the first picture's own reads stay. */
+  const answering = async (tab: Page, answer: (method: string) => { status: number; json?: unknown }) => {
+    const sent: { deed: string; body: unknown }[] = [];
+    await tab.route("**/api/admin/core/people**", (route) => {
+      const request = route.request();
+      if (request.method() === "GET") return route.fallback();
+      sent.push({
+        deed: `${request.method()} ${new URL(request.url()).pathname.slice("/api/admin/core/people".length)}`,
+        body: request.postDataJSON(),
+      });
+      return route.fulfill({ json: null, ...answer(request.method()) });
+    });
+    return sent;
+  };
+
+  for (const width of [1440, 390]) {
+    test(`${width} px: a new person or guest is sent as chosen, and nothing in the dialog moves`, async () => {
+      const { context, tab, errors } = await openPeople("", all, width, page([]), { "/api/accounts/entities": DIRECTORY });
+      try {
+        await tab.evaluate(pinPageClock, Date.parse(PEOPLE_NOW));
+        let refusal: { status: number; json: unknown } = { status: 500, json: { message: "Unerwartet" } };
+        const sent = await answering(tab, () => refusal);
+        await tab.getByRole("button", { name: "Neue Person" }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Neue Person" });
+        const house = dialog.getByRole("radio", { name: "Gehört zum Haus" });
+        const guest = dialog.getByRole("radio", { name: "Gast von außen" });
+        const first = dialog.getByRole("textbox", { name: "Vorname" });
+        const last = dialog.getByRole("textbox", { name: "Nachname" });
+        const email = dialog.getByRole("textbox", { name: /^E-Mail/ });
+        const day = dialog.getByRole("textbox", { name: /^Endet am/ });
+        const create = dialog.getByRole("button", { name: "Anlegen" });
+        await dialog.waitFor();
+        const before = await dialogPlaces(dialog);
+        const top = () => dialog.locator(".k2-dialog-body").evaluate((body) => body.scrollTo(0, 0));
+        const same = async (step: string) => {
+          await top();
+          expect({ step, ...(await dialogPlaces(dialog)) }).toEqual({ step, ...before });
+          if (shots) await tab.screenshot({ path: join(shots, `new-person-${step}-${width}.png`) });
+        };
+        expect(await house.evaluate((input) => input === document.activeElement)).toBe(true);
+        await same("house");
+        // without a last day of its own the server ends a guest after 365 days: the field names that day
+        expect(await day.inputValue()).toBe("");
+        await tab.keyboard.press("ArrowRight");
+        expect(await guest.isChecked()).toBe(true);
+        expect(await day.inputValue()).toBe("02.12.2027");
+        await same("guest");
+        await create.click();
+        expect(await dialog.getByText("Bitte ausfüllen.").count()).toBe(3);
+        await same("missing");
+        expect(sent).toEqual([]);
+        await first.fill("Jana");
+        await last.fill("Berg");
+        await email.fill("jana.berg@holzwerk.example");
+        await day.fill("31.11.2027");
+        await create.click();
+        await dialog.getByText(/^Kein gültiges Datum/).waitFor();
+        await same("no-date");
+        await day.fill("");
+        for (const [name, status, message, field, words] of [
+          ["taken", 409, "A local account with this email already exists.", "Ein anderes Konto hat diese Adresse.", ""],
+          ["invalid", 400, "email: Invalid email address", "Keine gültige E-Mail-Adresse.", ""],
+          ["group", 400, "Only existing Core groups can be chosen.", "Nur bestehende Gruppen von Core lassen sich wählen.", ""],
+          [
+            "category",
+            403,
+            "This account category is disabled. Contact an administrator.",
+            "",
+            "This account category is disabled. Contact an administrator.",
+          ],
+          ["lost", 500, undefined, "", "Das ging nicht. Versuch es noch einmal."],
+        ] as const) {
+          refusal = { status, json: { message } };
+          await create.click();
+          if (words) await dialog.getByRole("status").getByText(words).waitFor();
+          if (field) await dialog.getByRole("alert").getByText(field).waitFor();
+          await same(`refused-${name}`);
+          expect([await first.inputValue(), await last.inputValue(), await email.inputValue()]).toEqual([
+            "Jana",
+            "Berg",
+            "jana.berg@holzwerk.example",
+          ]);
+        }
+        const names = { givenname: "Jana", sn: "Berg" };
+        const mail = { email: "jana.berg@holzwerk.example" };
+        // a guest whose day nobody named, and one whose day was emptied: the server's length counts
+        expect(sent.splice(0).at(-1)).toEqual({ deed: "POST ", body: { kind: "guest", ...names, ...mail, invite: true } });
+        await day.fill("30.06.2027");
+        await create.click();
+        await expectSent(sent, { deed: "POST ", body: { kind: "guest", ...names, ...mail, lastDay: "2027-06-30", invite: true } });
+        await house.check();
+        await dialog.getByRole("checkbox").uncheck();
+        await create.click();
+        await expectSent(sent, { deed: "POST ", body: { kind: "person", ...names, ...mail, lastDay: "2027-06-30", invite: false } });
+        await day.fill("");
+        await email.fill("");
+        refusal = {
+          status: 400,
+          json: { message: "Local accounts need an email address. Administrators can allow accounts without one in the account settings." },
+        };
+        await create.click();
+        await dialog.getByRole("status").getByText("Die Kontoeinstellungen erlauben keine Person ohne E-Mail-Adresse.").waitFor();
+        await same("refused-no-address");
+        await expectSent(sent, { deed: "POST ", body: { kind: "person", ...names, invite: false } });
+        // a window as low as over an open keyboard: the content scrolls, the buttons stay
+        await tab.setViewportSize({ width, height: 420 });
+        await settled(tab);
+        const foot = (await create.boundingBox())!;
+        expect(foot.y + foot.height).toBeLessThanOrEqual(420);
+        if (shots) await tab.screenshot({ path: join(shots, `new-person-low-${width}.png`) });
+        await tab.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test(`${width} px: an account is changed as chosen, and nothing in the dialog moves`, async () => {
+      const id = milan.record!.id;
+      const { context, tab, errors } = await openPeople("", { ...all, open: milan }, width, page([]));
+      try {
+        await tab.evaluate(pinPageClock, Date.parse(PEOPLE_NOW));
+        let refusal: { status: number; json: unknown } = { status: 400, json: { message: "Guest accounts need an email address." } };
+        const sent = await answering(tab, () => refusal);
+        await tab.getByRole("button", { name: "Bearbeiten" }).click();
+        const dialog = tab.getByRole("dialog", { name: "Milan Horvat bearbeiten" });
+        const day = dialog.getByRole("textbox", { name: /^Endet am/ });
+        const save = dialog.getByRole("button", { name: "Speichern" });
+        await dialog.waitFor();
+        const before = await dialogPlaces(dialog);
+        const same = async (step: string) => {
+          await dialog.locator(".k2-dialog-body").evaluate((body) => body.scrollTo(0, 0));
+          expect({ step, ...(await dialogPlaces(dialog)) }).toEqual({ step, ...before });
+          if (shots) await tab.screenshot({ path: join(shots, `edit-${step}-${width}.png`) });
+        };
+        await same("house");
+        await dialog.getByRole("radio", { name: "Gast von außen" }).check();
+        // an account without an end gets the server's length with its new kind
+        expect(await day.inputValue()).toBe("02.12.2027");
+        await same("guest");
+        const email = dialog.getByRole("textbox", { name: "E-Mail" });
+        const address = await email.inputValue();
+        await email.fill("");
+        await save.click();
+        await dialog.getByRole("alert").getByText("Bitte ausfüllen.").waitFor();
+        await same("refused-no-address");
+        const kept = { givenname: milan.record!.givenname, sn: milan.record!.sn, displayName: milan.record!.name };
+        await expectSent(sent, { deed: `PATCH /${id}`, body: { ...kept, email: null, kind: "guest" } });
+        await dialog.getByRole("textbox", { name: "Vorname" }).fill("");
+        await save.click();
+        await same("missing");
+        expect(sent).toEqual([]);
+        await dialog.getByRole("textbox", { name: "Vorname" }).fill(kept.givenname!);
+        await email.fill(address);
+        refusal = { status: 200, json: null };
+        // nobody touched the day: it is not sent, and the server sets it with the kind
+        await save.click();
+        await dialog.waitFor({ state: "hidden" });
+        expect(sent).toEqual([{ deed: `PATCH /${id}`, body: { ...kept, email: address, kind: "guest" } }]);
+        expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test(`${width} px: each reason of a refusal stands at its own field, and nothing moves`, async () => {
+      // the real route judges what the dialogs send; every body here is refused before a service is asked
+      const long = "Maximiliane-".repeat(17).slice(0, 201);
+      for (const [data, open, title, send, shot] of [
+        [{ ...all, open: milan }, "Bearbeiten", "Milan Horvat bearbeiten", "Speichern", "edit"],
+        [all, "Neue Person", "Neue Person", "Anlegen", "new"],
+      ] as const) {
+        const { context, tab, errors } = await openPeople("", data, width, page([]));
+        try {
+          await tab.route("**/api/admin/core/people**", async (route) => {
+            const request = route.request();
+            if (request.method() === "GET") return route.fallback();
+            const path = new URL(request.url()).pathname.slice("/api/admin/core/people".length);
+            const response = await askPeopleApi(request.method(), path, request.postData());
+            return route.fulfill({ status: response.status, json: await response.json() });
+          });
+          await tab.getByRole("button", { name: open }).first().click();
+          const dialog = tab.getByRole("dialog", { name: title });
+          const field = (name: string | RegExp) => dialog.getByRole("textbox", { name });
+          const reason = async (name: string | RegExp) => {
+            const id = (await field(name).getAttribute("aria-describedby")) ?? "";
+            return {
+              invalid: await field(name).getAttribute("aria-invalid"),
+              words: (await Promise.all(id.split(" ").map((one) => dialog.locator(`[id="${one}"]`).innerText()))).join(" ").trim(),
+            };
+          };
+          const wrong = (words: string) => ({ invalid: "true", words });
+          await dialog.waitFor();
+          const before = await dialogPlaces(dialog);
+          const same = async (step: string) => {
+            await dialog.locator(".k2-dialog-body").evaluate((body) => body.scrollTo(0, 0));
+            expect({ step, ...(await dialogPlaces(dialog)) }).toEqual({ step, ...before });
+            if (shots) await tab.screenshot({ path: join(shots, `reasons-${shot}-${step}-${width}.png`) });
+          };
+          await field("Vorname").fill(long.slice(0, 101));
+          await field("Nachname").fill(long.slice(0, 101));
+          await field(/^E-Mail/).fill("jana.berg");
+          if (shot === "edit") await field("Angezeigter Name").fill(long);
+          await dialog.getByRole("button", { name: send }).click();
+          await dialog.getByText("Keine gültige E-Mail-Adresse.").waitFor();
+          expect(await reason("Vorname")).toEqual(wrong("Höchstens 100 Zeichen."));
+          expect(await reason("Nachname")).toEqual(wrong("Höchstens 100 Zeichen."));
+          expect(await reason(/^E-Mail/)).toEqual(wrong("Keine gültige E-Mail-Adresse."));
+          if (shot === "edit") expect(await reason("Angezeigter Name")).toEqual(wrong("Höchstens 200 Zeichen."));
+          expect(await dialog.getByRole("status").allInnerTexts()).not.toContain("givenname");
+          await same("all");
+          // nothing of a pasted name is cut, and a corrected field loses only its own reason
+          expect(await field("Vorname").inputValue()).toBe(long.slice(0, 101));
+          await field("Vorname").fill("Jana");
+          expect((await reason("Vorname")).invalid).toBeNull();
+          expect((await reason("Nachname")).invalid).toBe("true");
+          expect((await reason(/^E-Mail/)).invalid).toBe("true");
+          await same("one-corrected");
+          await tab.keyboard.press("Escape");
+          await dialog.waitFor({ state: "hidden" });
+          expect(errors.filter((error) => !/404|400/.test(error))).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
+
+    test(`${width} px: an account is extended to the day its card and button name, and nothing moves`, async () => {
+      const id = ending.record!.id;
+      // months of different lengths: the card names the day that is sent, whatever the calendar makes of it
+      for (const [expires, three, year] of [
+        ["2026-12-03", "2027-03-03", "2027-12-03"],
+        ["2027-11-30", "2028-03-01", "2028-11-30"],
+        ["2028-02-29", "2028-05-29", "2029-03-01"],
+      ] as const) {
+        const open = { ...ending, record: { ...ending.record!, expires: `${expires}T23:59:59.000Z` } };
+        const { context, tab, errors } = await openPeople("", { ...all, open }, width, page([]));
+        try {
+          const words = (iso: string) => iso.split("-").reverse().join(".");
+          const refusal = { status: 400, json: { message: "The emergency admin account cannot have an expiration date." } };
+          const sent = await answering(tab, () => refusal);
+          await tab.getByRole("button", { name: "Verlängern" }).first().click();
+          const dialog = tab.getByRole("dialog", { name: "Konto verlängern" });
+          await dialog.getByText(`Tom Oswald · endet am ${words(expires)}`).waitFor();
+          const before = await dialogPlaces(dialog);
+          const same = async (step: string) => {
+            expect({ expires, step, ...(await dialogPlaces(dialog)) }).toEqual({ expires, step, ...before });
+            if (shots && expires === "2026-12-03") await tab.screenshot({ path: join(shots, `extend-${step}-${width}.png`) });
+          };
+          await same("three-months");
+          const button = dialog.getByRole("button", { name: /verlängern$/ });
+          for (const [card, lastDay] of [
+            ["3 Monate", three],
+            ["1 Jahr", year],
+          ] as const) {
+            await dialog.getByRole("radio", { name: card }).check();
+            await dialog.getByText(`Bis ${words(lastDay)}`, { exact: true }).waitFor();
+            expect(await button.innerText()).toBe(`Bis ${words(lastDay)} verlängern`);
+            await same(card);
+            await button.click();
+            await dialog.getByRole("status").getByText("Das Notfallkonto kann keinen letzten Tag haben.").waitFor();
+            await same(`${card} refused`);
+            await expectSent(sent, { deed: `PUT /${id}/last-day`, body: { lastDay } });
+          }
+          await dialog.getByRole("radio", { name: "Anderer Tag" }).check();
+          const day = dialog.getByRole("textbox", { name: "Neuer letzter Tag" });
+          await day.fill("");
+          await same("no day yet");
+          await button.click();
+          await dialog.getByRole("alert").getByText("Bitte ausfüllen.").waitFor();
+          await same("no day");
+          await day.fill("31.11.2029");
+          await button.click();
+          await dialog.getByText(/^Kein gültiges Datum/).waitFor();
+          await same("no date");
+          expect(sent).toEqual([]);
+          // text that is no date holds up only the choice it belongs to
+          await dialog.getByRole("radio", { name: "1 Jahr" }).check();
+          await button.click();
+          await expectSent(sent, { deed: `PUT /${id}/last-day`, body: { lastDay: year } });
+          await dialog.getByRole("radio", { name: "Anderer Tag" }).check();
+          await day.fill("30.06.2029");
+          await day.press("Tab");
+          expect(await button.innerText()).toBe("Bis 30.06.2029 verlängern");
+          await same("another day");
+          await button.click();
+          await expectSent(sent, { deed: `PUT /${id}/last-day`, body: { lastDay: "2029-06-30" } });
+          expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 90_000);
+  }
 
   test("a long list mounts what is in view, loads the next page while scrolling and keeps each account once", async () => {
     const rows = many(230);

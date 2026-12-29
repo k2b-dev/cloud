@@ -136,8 +136,12 @@ test("creating a Space opens it in the current document and Back returns to My w
     await page.waitForURL(app.origin + first + "/Space1");
     await page.locator('[data-k2-part="Tabs"][aria-label="Views"]').first().waitFor();
     expect(await dialog.count()).toBe(0);
+    // an open dialog ends with its page
+    await page.getByRole("button", { name: "New space" }).click();
+    await dialog.waitFor();
     await page.goBack();
     await page.locator(toSecond).first().waitFor();
+    await dialog.waitFor({ state: "detached" });
     expect(documents).toEqual([]);
     expect(errors).toEqual([]);
   } finally {

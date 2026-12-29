@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Continuous integration checks
@@ -53,10 +53,25 @@ runs plus 5 minutes, and at least 5 minutes. Test shards are described under
 [What CI runs](#what-ci-runs). When a job grows toward its limit, make it faster
 or raise the limit with new measurements.
 
+Sometimes the code of the repository arrives slowly: a download that stays
+below 500 kB/s for 20 seconds is given up, and `actions/checkout` starts it
+again in the same job, with three attempts in all. When all three are too slow,
+a second step of the job checks out once more, again with three attempts. It has
+the same version, inputs, `env` and condition as the first one. If it fails too,
+the job is red. The first step then still looks green, because it may fail, so
+read the log of both steps. Every workflow that checks out the repository sets
+`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME` for this and has the
+second step behind each checkout. Only `git fetch` is retried: the one of
+`actions/checkout`, and one through `.github/retry.sh`. A job that loads
+contents later, for example with `filter`, a sparse checkout, or a script
+that uses Git over the network, must load them in the fetch instead, or set
+both variables to `0` for that step. The `ci-checkout` rule checks the
+workflows.
+
 ### When a job may be started again
 
 Sometimes the machine fails, not the change. A job may be started again only in
-these three cases:
+these four cases:
 
 - **GitHub lost the machine.** The job ran past its limit, it has no log at all,
   and every step that finished is green.
@@ -92,8 +107,18 @@ these three cases:
   more than 13 minutes were lost. The whole job takes about 9 to 15 minutes in
   green runs. Even 9 minutes plus the 13 lost minutes are more than its limit of
   21 minutes. All 131 checks that had run were green.
+- **The code never arrived.** Every attempt of the checkout, in both of its
+  steps, ended with `Operation too slow`. Every step that runs code or tests was
+  skipped. Nothing else in the run is red except `gate`.
 
-In all three cases, start the job again once, on the same commit. Putting the
+  Prove this case first too, with a comment in
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685) that names the run, the
+  job and the attempts. Then start the job again, once for the whole run. If it
+  happens a second time, start nothing more and tell the project lead. A nightly
+  run that becomes green this way counts for a release, because no test of the
+  job had run before.
+
+In all four cases, start the job again once, on the same commit. Putting the
 pull request into the merge queue again after such a run is this one start; there
 is no second one behind it. If the job fails a second time, find out why before
 you start anything. A job that ran into its limit but has a log is not a lost
@@ -513,10 +538,7 @@ requires a release entry for what the changed files ship. On a release pull
 request, and again in the merge queue, it writes the release from the entries of
 the base commit into a temporary folder and fails when a version, a pin, a
 changelog or `bun.lock` differs. It reads only Git, the installed Changesets and
-Bun. The checkout of the job brings the history without file contents
-(`filter: blob:none`), so in CI Git loads missing old contents from GitHub while
-the check runs. When GitHub cannot be reached, the step fails. In a full clone
-the check needs no network. `scripts/check-changeset.test.ts` and
+Bun, so it needs no network. `scripts/check-changeset.test.ts` and
 `scripts/release.test.ts` run both cases on a copy of the real manifests.
 `scripts/release-workflows.test.ts` compares the order of the npm jobs in
 `release.yml` with the dependencies and peers in the manifests. See
@@ -985,6 +1007,29 @@ deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state
 with the minified islands in Chromium and WebKit. For now it only reports each
 median with the runner, the browser version, and the commit. Its budget comes from
 at least five of these nightly runs: their largest median times 1.1.
+
+The `notebook-typing` job types and clicks in a short and a long made-up note, in
+the minified editor in Chromium and WebKit. It prints the median of a key in the
+text, a key in a table cell, a click into a cell, and the opening of a column menu
+and of the menu after `/`, and the tasks over 50 ms while typing. The limits at the
+top of `typing-budget.test-fixture.ts` hold two kinds of values:
+
+- The work of a key, and the time without an answer that every tenth key exceeds in the
+  calmest of three runs. Both are multiples of the work of a key in bare CodeMirror,
+  which types the same keys beside each run. A busy machine slows both down, so only a
+  slower editor changes the ratio much.
+- The steps of a click and of each menu: changes to the editor, carets set, whole
+  notes read, blocks drawn, and controls measured. Their times are printed only,
+  because a slower machine changes them as much as a slower editor does.
+
+The limits of the steps let the current editor pass and the older, slower one fail. The
+limits of a key hold what is reached so far: they notice when a key gets slower, but the
+older editor stays within them. For a new limit, measure both editors in the same run, on
+a quiet and on a busy machine, and set it between all values of the two if they do not
+overlap. The gate holds the work of a key: `typing-work.browser.test.ts`
+counts its changes to the editor, whole reads, and redrawn blocks. A key changes the
+editor once and draws no table again. The other blocks are still drawn again when they
+move, and each kind of block still reads the note.
 
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact

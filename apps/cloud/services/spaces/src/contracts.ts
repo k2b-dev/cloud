@@ -92,6 +92,14 @@ export const RecurrenceSchema = z.object({
 });
 export type Recurrence = z.infer<typeof RecurrenceSchema>;
 
+/** A changed repetition. The server moves the excluded dates with their series, so a client leaves them out. */
+const RecurrenceUpdateSchema = RecurrenceSchema.extend({
+  exdate: z
+    .array(z.string().datetime())
+    .optional()
+    .describe("Excluded recurrence instance timestamps (ISO). Left out or sent as stored, they move along with the start of the series."),
+});
+
 export const SpaceItemAssigneeSchema = z.object({
   id: UuidSchema.describe("User or service account UUID"),
   kind: z.enum(["user", "service_account"]).describe("Assignee principal kind"),
@@ -809,7 +817,7 @@ export const UpdateItemSchema = z
     deadline: DeadlineInputSchema.nullable().optional().describe("Task deadline: YYYY-MM-DD (all-day) or ISO date-time (timed)"),
     estimatedDurationMinutes: EstimatedDurationMinutesSchema.nullable().optional().describe("Estimated task duration in minutes"),
     priority: PrioritySchema.nullable().optional().describe("Item priority"),
-    recurrence: RecurrenceSchema.nullable().optional().describe("Recurring event series data"),
+    recurrence: RecurrenceUpdateSchema.nullable().optional().describe("Recurring event series data"),
     recurringEventId: ResourceShortIdSchema.nullable().optional().describe("Parent recurring event ID for overrides"),
     recurrenceId: z.string().datetime().nullable().optional().describe("Original occurrence timestamp (ISO) for overrides"),
     assigneeIds: z.array(UuidSchema).max(100).optional().describe("Assigned person or service account UUIDs"),

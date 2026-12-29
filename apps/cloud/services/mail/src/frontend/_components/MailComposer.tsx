@@ -70,9 +70,9 @@ import {
 } from "../../contracts";
 import { mailSharedDraftMessages } from "../../lib/draft-document-client";
 import { openMailUserDraftStorage } from "../../lib/mail-user-draft-storage";
-import { readApiError, readApiFailure } from "./api-response";
+import { endedBy, LOST_ANSWER_READ_MS, readApiError, readApiFailure } from "./api-response";
 import MailComposerAttachments from "./MailComposerAttachments";
-import { openMailComposerCalendarDialog } from "./MailComposerCalendarDialog";
+import { newCalendarInvitationTries, openMailComposerCalendarDialog } from "./MailComposerCalendarDialog";
 import MailComposerEditor from "./MailComposerEditor";
 import MailComposerHistory from "./MailComposerHistory";
 import MailComposerLarge from "./MailComposerLarge";
@@ -546,7 +546,10 @@ export default function MailComposer(props: {
         !sharedState()?.structuring &&
         !sharedState()?.rejectedEdit,
     );
+  /** The draft is read again after an invitation whose answer got lost; input waits until the person sees what is there. */
+  const [readingInvitation, setReadingInvitation] = createSignal(false);
   const saveState = () => {
+    if (readingInvitation()) return t().invitationReading;
     if (status() === "error" || status() === "readonly") return "";
     // Ordinary autosave is silent. Explain connectivity and operations that block sending.
     if (!online()) return t().draftSavedOffline;
@@ -826,6 +829,29 @@ export default function MailComposer(props: {
     onCleanup(() => element.removeEventListener("keydown", sendOnShortcut, true));
   });
 
+  const calendarTries = newCalendarInvitationTries();
+  /** An invitation whose answer got lost may be in the draft: reads it again, so the person sees what is attached. */
+  const readCalendarInvitation = () =>
+    serializeDraftMutation(async () => {
+      const current = draft();
+      if (!current || disposed) return;
+      setReadingInvitation(true);
+      // an answer that never comes must not keep the composer closed: it ends as a failed read does
+      const signal = AbortSignal.timeout(LOST_ANSWER_READ_MS);
+      const read = apiClient.mailboxes[":mailboxId"].drafts[":draftId"]
+        .$get({ param: { mailboxId: props.mailboxId, draftId: current.id } }, { init: { signal } })
+        .then(async (response) => (response.ok ? await response.json() : undefined));
+      const latest = await endedBy(signal, read)
+        .catch(() => undefined)
+        .finally(() => setReadingInvitation(false));
+      if (disposed) return;
+      if (!latest) throw new Error(t().invitationDraftUnread);
+      const known = new Set(current.attachments.map((attachment) => attachment.id));
+      calendarTries.unread = false;
+      draftSession.acceptMutationDraft(latest);
+      if (latest.attachments.some((attachment) => !known.has(attachment.id) && attachment.contentType.startsWith("text/calendar")))
+        toast(t().invitationAddedDescription, { title: t().invitationAdded });
+    });
   const addCalendarInvitation = async () => {
     if (!editable() || !props.calendarIntegrationAvailable)
       throw new Error(statusMessage() || mailCommandMessages.resolve([locale()]).t.calendarUnavailable);
@@ -834,17 +860,20 @@ export default function MailComposer(props: {
     try {
       const currentDraft = await persist();
       if (!currentDraft) throw new Error(statusMessage());
+      // not read yet after the last time: nothing is attached before the person sees what is there
+      if (calendarTries.unread) await readCalendarInvitation();
       if (disposed) return;
       const updated = await openMailComposerCalendarDialog({
         mailboxId: props.mailboxId,
         draftId: currentDraft.id,
         recipientCount: parseMailRecipients(to()).length + parseMailRecipients(cc()).length,
         dateConfig: props.dateConfig,
+        tries: calendarTries,
       });
       if (updated && !disposed) {
         draftSession.acceptMutationDraft(updated);
         toast(t().invitationAddedDescription, { title: t().invitationAdded });
-      }
+      } else if (calendarTries.unread) await readCalendarInvitation();
     } catch (error) {
       await prompts.error(error instanceof Error ? error.message : t().invitationFailed);
     } finally {
@@ -2614,6 +2643,7 @@ export default function MailComposer(props: {
                     : null;
       /** The quiet status at its fixed place: what is happening to the text right now. */
       const boxStatus = (): { icon: string; text: string; tone?: "busy" } | null => {
+        if (readingInvitation()) return { icon: "ti-loader-2", text: t().invitationReading, tone: "busy" };
         const percent = uploadPercent();
         if (percent !== null) return { icon: "ti-upload", text: r().uploading({ percent }), tone: "busy" };
         if (!online()) return { icon: "ti-cloud-off", text: r().offline };
@@ -2943,7 +2973,12 @@ export default function MailComposer(props: {
                 </div>
               ),
               body: (
-                <ScrollArea class="mail-compose-body mail-reply-frame-body" data-mail-compose-body ref={setComposeBody}>
+                <ScrollArea
+                  class="mail-compose-body mail-reply-frame-body"
+                  data-mail-compose-body
+                  aria-busy={readingInvitation()}
+                  ref={setComposeBody}
+                >
                   <div class="mail-compose-content" ref={setComposeContent}>
                     <MailComposerEditor
                       hintMount={hintSlot}
@@ -3042,7 +3077,7 @@ export default function MailComposer(props: {
               status: (
                 <span
                   class="mail-inline-draft-status mail-reply-box-status"
-                  data-mail-save-status={saveStatus()}
+                  data-mail-save-status={readingInvitation() ? "reading" : saveStatus()}
                   role="status"
                   aria-live="polite"
                   title={boxStatus()?.text}
@@ -3266,7 +3301,7 @@ export default function MailComposer(props: {
           </div>
           {/* The one scrolling surface: text, attachments, signature, and the quote card scroll together; nothing in it
               scrolls, shrinks, or fades on its own. */}
-          <ScrollArea class="mail-compose-body" data-mail-compose-body ref={setComposeBody}>
+          <ScrollArea class="mail-compose-body" data-mail-compose-body aria-busy={readingInvitation()} ref={setComposeBody}>
             <div class="mail-compose-content" ref={setComposeContent}>
               <MailComposerEditor
                 hintMount={hintSlot}
@@ -3417,7 +3452,7 @@ export default function MailComposer(props: {
             </span>
             <span
               class="mail-inline-draft-status mail-reply-box-status"
-              data-mail-save-status={saveStatus()}
+              data-mail-save-status={readingInvitation() ? "reading" : saveStatus()}
               role="status"
               aria-live="polite"
               title={boxStatus()?.text}
@@ -3547,7 +3582,9 @@ export default function MailComposer(props: {
     const windowStatus = () => (
       <span
         class="mail-compose-window-status"
-        data-mail-save-status={!online() ? "offline" : uploadPercent() !== null ? "uploading" : saveStatus()}
+        data-mail-save-status={
+          !online() ? "offline" : uploadPercent() !== null ? "uploading" : readingInvitation() ? "reading" : saveStatus()
+        }
         role="status"
         aria-live="polite"
       >
@@ -3692,7 +3729,7 @@ export default function MailComposer(props: {
           ),
           // The frame's writing surface scrolls; the text, attachments, signature and quote are its one content.
           body: (
-            <div class="mail-compose-body mail-compose-frame-body" data-mail-compose-body>
+            <div class="mail-compose-body mail-compose-frame-body" data-mail-compose-body aria-busy={readingInvitation()}>
               <div class="mail-compose-content">
                 <MailComposerEditor
                   hintMount={hintSlot}
@@ -3958,7 +3995,7 @@ export default function MailComposer(props: {
         </div>
 
         {/* The one scrolling surface, as in the reply box. */}
-        <ScrollArea class="mail-compose-body" data-mail-compose-body>
+        <ScrollArea class="mail-compose-body" data-mail-compose-body aria-busy={readingInvitation()}>
           <div class="mail-compose-content">
             <MailComposerEditor
               hintMount={hintSlot}
@@ -4096,7 +4133,10 @@ export default function MailComposer(props: {
                 aria-live="polite"
                 title={saveState()}
               >
-                <Show when={!suggestionUntouched()} fallback={<span class="mail-inline-draft-suggestion-hint">{t().suggestionHint}</span>}>
+                <Show
+                  when={!suggestionUntouched() || readingInvitation()}
+                  fallback={<span class="mail-inline-draft-suggestion-hint">{t().suggestionHint}</span>}
+                >
                   <Show when={saveState()}>
                     <i
                       class={`ti ${saveStatus() === "saved" ? "ti-cloud-check" : saveStatus() === "local" ? "ti-device-laptop" : "ti-clock"}`}
@@ -4528,7 +4568,7 @@ export default function MailComposer(props: {
         />
       </Show>
 
-      <div class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-3">
+      <div class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-3" aria-busy={readingInvitation()}>
         <div class="grid shrink-0 gap-1.5 py-1.5 text-sm lg:grid-cols-2">
           <div class="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] items-center gap-2 lg:col-span-2">
             <span class="text-dimmed">{t().to}</span>

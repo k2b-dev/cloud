@@ -259,25 +259,33 @@ const rovingFocus = (root: HTMLDivElement, orientation: () => ToolbarOrientation
       const nested = item.closest('[role="menu"], [role="listbox"], [role="dialog"], [popover]');
       return !nested || !root.contains(nested);
     });
-  const items = () =>
-    controls().filter(
-      (item) => !item.matches(":disabled") && !item.closest('[data-overflow="hidden"]') && item.getClientRects().length > 0,
-    );
+  const usable = (item: HTMLElement) => !item.matches(":disabled") && !item.closest('[data-overflow="hidden"]');
+  // Reads the layout, so it is asked last and of as few controls as possible.
+  const shown = (item: HTMLElement) => item.getClientRects().length > 0;
+  const items = () => controls().filter((item) => usable(item) && shown(item));
+  const stops = (all = controls()) => {
+    for (const item of all) {
+      const stop = item === last ? "0" : "-1";
+      if (item.getAttribute("tabindex") !== stop) item.setAttribute("tabindex", stop);
+    }
+  };
   const sync = () => {
+    const all = controls();
+    const available = all.filter(usable);
     // A toolbar that is still hidden, such as a SelectionToolbar about to show, keeps one stop: otherwise Tab right
     // after it shows would pass it before the next measure.
-    const shown = items();
-    const available = shown.length
-      ? shown
-      : controls().filter((item) => !item.matches(":disabled") && !item.closest('[data-overflow="hidden"]'));
-    if (!last || !available.includes(last)) setLast(available[0]);
-    for (const item of controls()) item.tabIndex = item === last ? 0 : -1;
+    if (!last || !available.includes(last) || !shown(last)) {
+      const first = available.find(shown);
+      if (first || !last || !available.includes(last)) setLast(first ?? available[0]);
+    }
+    stops(all);
   };
   const focusin = (event: FocusEvent) => {
-    if (event.target instanceof HTMLElement && items().includes(event.target)) {
-      setLast(event.target);
-      sync();
-    }
+    const { target } = event;
+    if (target === last || !(target instanceof HTMLElement) || !controls().includes(target) || !usable(target)) return;
+    // The browser focuses only what it shows.
+    setLast(target);
+    stops();
   };
   const keydown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -303,7 +311,12 @@ const rovingFocus = (root: HTMLDivElement, orientation: () => ToolbarOrientation
     sync();
     last?.focus();
   };
-  const observer = new MutationObserver(sync);
+  const observer = new MutationObserver((records) => {
+    // Another control that turns on, off or pressed does not move the stop, so nothing has to be measured.
+    const moves = !last || !root.contains(last) || records.some(({ type, target }) => type === "attributes" && target.contains(last!));
+    if (moves) sync();
+    else stops();
+  });
   observer.observe(root, {
     childList: true,
     subtree: true,

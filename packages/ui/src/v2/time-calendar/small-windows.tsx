@@ -1,11 +1,14 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
 import { useCalendar } from "./calendar";
+import { isSameEntry } from "./changes";
 import { clamp, type Day, keyOfDay } from "./days";
 import { type Entry, entryOrder, readEntry } from "./entries";
 import { EntryLink } from "./entry";
 import { entryMessages } from "./entry-messages";
+import { isInFront, isShown } from "./layers";
 import { eventTone, toneStyle } from "./tones";
 import { type DayAnswer, NO_ANSWER } from "./windows";
 
@@ -33,8 +36,20 @@ const GAP = 6;
 /** Something higher than this gets its card at its side. */
 const TALL = 150;
 
-const placeOf = (shown: SmallWindow, anchor: DOMRect, own: { width: number; height: number }) => {
-  const [right, bottom] = [document.documentElement.clientWidth - EDGE, window.innerHeight - EDGE];
+type Own = { width: number; height: number };
+const pageEnd = () => ({ right: document.documentElement.clientWidth - EDGE, bottom: window.innerHeight - EDGE });
+/** The nearest place inside of the page. */
+export const insidePage = ({ left, top }: { left: number; top: number }, own: Own) => {
+  const { right, bottom } = pageEnd();
+  return {
+    left: Math.round(clamp(left, EDGE, Math.max(EDGE, right - own.width))),
+    top: Math.round(clamp(top, EDGE, Math.max(EDGE, bottom - own.height))),
+  };
+};
+
+/** Below what it belongs to, else above it, and at the side of something high; always inside of the page. */
+export const placeOf = (shown: { kind?: SmallWindow["kind"]; beside?: boolean; x?: number }, anchor: DOMRect, own: Own) => {
+  const { right, bottom } = pageEnd();
   const beside = () => (anchor.right + GAP + own.width <= right ? anchor.right + GAP : anchor.left - GAP - own.width);
   let left = anchor.left;
   let top: number;
@@ -54,11 +69,15 @@ const placeOf = (shown: SmallWindow, anchor: DOMRect, own: { width: number; heig
       left = beside();
     }
   }
-  return {
-    left: Math.round(clamp(left, EDGE, Math.max(EDGE, right - own.width))),
-    top: Math.round(clamp(top, EDGE, Math.max(EDGE, bottom - own.height))),
-  };
+  return insidePage({ left, top }, own);
 };
+
+/**
+ * Whether an Escape is for a small window of the calendar. What opened in front of it, such as a question of the page,
+ * takes the key first, an input method needs it for itself, and while the page hides the calendar it means what shows instead.
+ */
+export const isEscapeFor = (event: KeyboardEvent, root: Element): boolean =>
+  event.key === "Escape" && !event.defaultPrevented && !isComposingKey(event) && isShown(root) && isInFront(root);
 
 /** The surface: above everything on the page, beside what it belongs to, and closed by what people expect to close it. */
 const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLElement | undefined; children: JSX.Element }) => {
@@ -66,7 +85,7 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
   let root!: HTMLDivElement;
   onMount(() => {
     root.showPopover();
-    onCleanup(standAbove(root, () => root.matches(":popover-open")));
+    onCleanup(standAbove(root, () => root.matches(":popover-open") && isShown(root)));
     let placed = false;
     const place = () => {
       const anchor = props.shown.anchor() ?? (placed ? undefined : props.shown.pressed);
@@ -79,8 +98,9 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     };
     // First, so that a window that finds no place gives it back like any other.
     (props.focus?.() ?? root).focus({ preventScroll: true });
+    // Before it is placed, so that one that finds no place counts as open when it closes.
+    onCleanup(calendar.followWindow(root, place));
     place();
-    calendar.followWindow(place);
     const grown = new ResizeObserver(place);
     grown.observe(root);
     const stop = new AbortController();
@@ -91,7 +111,7 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     };
     document.addEventListener("pointerdown", outside, { capture: true, signal: stop.signal });
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!isEscapeFor(event, root)) return;
       event.preventDefault();
       calendar.closeWindow();
     };
@@ -108,7 +128,6 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     );
     const uncover = calendar.cover(root);
     onCleanup(() => {
-      calendar.followWindow(undefined);
       grown.disconnect();
       stop.abort();
       uncover();
@@ -133,10 +152,11 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
   const calendar = useCalendar();
   let button: HTMLDivElement | undefined;
   // New data can change the entry while its card is open, or take it away.
-  const entry = createMemo((last: Entry) => calendar.index().get(props.shown.entry.id) ?? last, props.shown.entry);
+  const entry = createMemo((last: Entry) => calendar.entry(props.shown.entry.id) ?? last, props.shown.entry);
   const event = () => entry().event;
   const title = () => entry().title || calendar.words().messages.untitled;
-  const opens = () => !event().busy && (calendar.props.onOpen !== undefined || event().href !== undefined);
+  const saving = () => calendar.isMade(entry().id);
+  const opens = () => !event().busy && !saving() && (calendar.props.onOpen !== undefined || event().href !== undefined);
   return (
     <Surface shown={props.shown} label={title()} focus={() => button?.querySelector<HTMLElement>("a, button") ?? undefined}>
       <h4>
@@ -145,6 +165,9 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
       </h4>
       <p>{calendar.words().when(entry())}</p>
       <Show when={event().busy ? entryMessages(calendar.words().locale).onlyBusy : event().lines?.[0]}>{(line) => <p>{line()}</p>}</Show>
+      <Show when={saving()}>
+        <p role="status">{entryMessages(calendar.words().locale).saving}</p>
+      </Show>
       <Show when={opens()}>
         <div ref={button} class="k2-tcal-window-foot" data-opens={entry().id}>
           <Button href={event().href}>{calendar.words().messages.open}</Button>
@@ -242,7 +265,10 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   const entries = createMemo(() => {
     const known = calendar.index().day(day);
     const more = [...rest().values()];
-    return more.length > 0 ? [...known, ...more].sort(entryOrder(calendar.words().locale)) : known;
+    if (more.length === 0) return known;
+    // A new entry gives way to the application's own event for it, which the answer can hold before `events` does.
+    const isThere = (entry: Entry) => calendar.isMade(entry.id) && more.some((one) => isSameEntry(entry, one));
+    return [...known.filter((entry) => !isThere(entry)), ...more].sort(entryOrder(calendar.words().locale));
   });
   onMount(() => calendar.lend({ said, rest }));
   onCleanup(() => calendar.lend(undefined));
@@ -312,9 +338,9 @@ export const SmallWindows = () => {
   // An entry that new data took away takes its card along. One from the list of a day was never in the calendar.
   // Not deferred: `on` would then not know at the first change what stood there before.
   createEffect(
-    on(calendar.index, (index, before) => {
+    on(calendar.index, (_index, before) => {
       const shown = untrack(calendar.window);
-      if (shown?.kind === "card" && before?.get(shown.entry.id) && !index.get(shown.entry.id)) close();
+      if (shown?.kind === "card" && before?.get(shown.entry.id) && !calendar.entry(shown.entry.id)) close();
       else calendar.placeWindow();
     }),
   );

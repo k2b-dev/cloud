@@ -1,17 +1,19 @@
 /// <reference path="../../../runner/src/workerd.d.ts" />
 import { createContext, runInContext } from "node:vm";
 import type { ChatRunInput } from "@k2b/cloud/code/chat-run";
-import type { RunnerBridge, RunnerJobLease } from "@k2b/cloud/code/runner";
+import type { RunnerBridge, RunnerJobLease, RunnerJsonValue } from "@k2b/cloud/code/runner";
 import type { RunnerEngine, SandboxCall } from "../../../runner/src/engine";
+import { streamPieces } from "../../../runner/src/pieces";
 import { Runner } from "../../../runner/src/runner";
 import { config } from "../../../runner/test/fixtures";
 import { handleRunnerMessage } from "./runner-code-host";
 import type { RuntimeHooks } from "./runtime/host";
-export async function runChatRunnerFixture(input: ChatRunInput, hooks: RuntimeHooks, signal: AbortSignal) {
+export const FIXTURE_JOB = "44444444-4444-4444-8444-444444444444";
+export async function runChatRunnerFixture(input: ChatRunInput, hooks: RuntimeHooks, signal: AbortSignal, pieces?: RunnerBridge["pieces"]) {
   const NOW = Date.now();
   const job: RunnerJobLease = {
     kind: "chat",
-    jobId: "44444444-4444-4444-8444-444444444444",
+    jobId: FIXTURE_JOB,
     generation: 1,
     leaseKey: "a".repeat(64),
     deadlineAt: NOW + 10_000,
@@ -67,7 +69,10 @@ export async function runChatRunnerFixture(input: ChatRunInput, hooks: RuntimeHo
       let abort: () => void = () => {};
       try {
         await Promise.race([
-          run(lease.input, { call: bridgeCall }),
+          run(lease.input, {
+            call: (operation: string, value: RunnerJsonValue, body?: ReadableStream<Uint8Array>) =>
+              body ? streamPieces(value, body, bridgeCall) : bridgeCall(operation, value),
+          }),
           new Promise<never>((_, reject) => {
             abort = () => reject(stopped.reason);
             stopped.addEventListener("abort", abort, { once: true });
@@ -102,6 +107,7 @@ export async function runChatRunnerFixture(input: ChatRunInput, hooks: RuntimeHo
         return { ok: false, error: { message: error instanceof Error ? error.message : String(error) } };
       }
     },
+    pieces,
     jobComplete: async (result) => {
       runner.stop();
       if (!signal.aborted && (result.result.kind !== "chat" || result.result.outcome !== "succeeded"))

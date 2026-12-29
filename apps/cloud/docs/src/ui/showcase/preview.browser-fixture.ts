@@ -67,6 +67,18 @@ const followRequests = (page: Page) => {
   };
 };
 
+/**
+ * Whether what the open controls of the page show is drawn. A control says `aria-expanded="true"` before that: on a phone,
+ * the sheet of a long list stays hidden until the code that presents it has loaded, and only then starts to move (#6799).
+ */
+const expandedIsDrawn = () => {
+  const controls = [...document.querySelectorAll('[aria-expanded="true"]')];
+  return (
+    controls.length > 0 &&
+    controls.every((control) => document.getElementById(control.getAttribute("aria-controls") ?? "")?.getClientRects().length)
+  );
+};
+
 export async function visitPreview(page: Page, address: string) {
   await page.goto(address, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(showcaseMounted);
@@ -125,7 +137,7 @@ export function testVariants(
                 const values = variantValues(item, name);
                 // The stage opens its dialog or menu after mount. Measure once that transition has finished.
                 if (item.opens === true) await page.locator(".k2-dialog, .k2-search-dialog").first().waitFor({ timeout: 10_000 });
-                else if (item.opens && values.open) await page.locator('[aria-expanded="true"]').first().waitFor({ timeout: 10_000 });
+                else if (item.opens && values.open) await page.waitForFunction(expandedIsDrawn, undefined, { timeout: 10_000 });
                 // Counted beside the checks, so an example that has loaded waits little longer than its checks take.
                 loaded = requests[index]!.ended().catch((error) => [String(error)]);
                 await settled(page);

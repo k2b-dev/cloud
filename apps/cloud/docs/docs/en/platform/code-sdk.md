@@ -169,6 +169,7 @@ See [Mail invoices to an app](/en/docs/platform/code-files-and-pages#mail-invoic
 ## Generate a file
 
 See [Generate a file](/en/docs/platform/code-files-and-pages#generate-a-file).
+For a large CSV or text file, see [Write a large file in pieces](/en/docs/platform/code-files-and-pages#write-a-large-file-in-pieces).
 
 ## Pass a Gustav chat attachment to an app
 
@@ -367,6 +368,38 @@ export default async function readStock() {
 an exhausted list. The same envelope applies to built-in Queries such as
 `mail.conversation.list` and `spaces.task.list`; their generated inputs and
 domain data retain each provider's own schema.
+
+## Read a whole Grids table
+
+`records.list` returns up to 200 records per call. This script reads a table
+to its end:
+
+```ts
+import { app, grids } from "@sdk";
+
+const base = grids.base("00000000-0000-4000-8000-0000000000b1");
+
+app.schedule({ cron: "0 6 * * 1", timeZone: "Europe/Berlin", name: "count-orders", title: "Count orders" }, async () => {
+  const rows = [];
+  let cursor: string | undefined;
+  do {
+    const { data, page } = await base.records.list({ table: "orders", limit: 200, cursor });
+    if (data.tooLarge) throw new Error(`Record ${data.tooLarge} is too large to read`);
+    rows.push(...data.rows);
+    cursor = page?.hasMore ? page.nextCursor : undefined;
+  } while (cursor);
+  console.log(`Read ${rows.length} orders`);
+});
+export default app;
+```
+
+A page ends early when 200 records would be larger than a result may be, so
+follow `page.hasMore` and not the number of rows. `data.tooLarge` holds the ID
+of a record that is too large on its own; the next page goes on behind it.
+Records that others create, change, or delete meanwhile do not make another
+one appear twice or go missing. See
+[Read a whole Grids table](/en/apps/grids/automation#read-a-whole-grids-table)
+for sorting, filters, and records that move while the script reads.
 
 ## Supply additional targets and retry keys
 

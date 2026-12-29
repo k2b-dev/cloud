@@ -712,6 +712,10 @@
 
   .k2b-ui .cloud-file-dialog__list .k2b-file-grid[data-layout="list"] .k2b-file-grid__item {
     height: 3.5rem;
+  }
+
+  /* Only a list with checkboxes has a column for them; the "Save to…" list keeps the columns of FileGrid. */
+  .k2b-ui .cloud-file-dialog__list .k2b-file-grid[data-layout="list"][data-checks="true"] .k2b-file-grid__item {
     grid-template-columns: 1.25rem 2rem minmax(0, 1fr) auto;
   }
 

@@ -1,5 +1,5 @@
 import { type EditorState, type Extension, Prec, type Range, RangeSet, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, keymap, type WidgetType } from "@codemirror/view";
 import {
   holdsDecorations,
   markdownEditorFocused,
@@ -8,6 +8,7 @@ import {
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { HtmlWidget } from "./_lib/html-widget";
 import { type DataBlock, extractDataBlocks, namedBlockBody, renderDataBlockHtml } from "./lib/named-blocks";
 import { blockAnchorsDrawnElsewhere } from "./named-blocks";
 
@@ -24,7 +25,7 @@ type DataBlocksState = {
   ranges: DataBlockRange[];
 };
 
-class DataBlockWidget extends WidgetType {
+class DataBlockWidget extends HtmlWidget {
   constructor(
     private block: DataBlock,
     private body: string,
@@ -32,11 +33,11 @@ class DataBlockWidget extends WidgetType {
     super();
   }
 
-  override toDOM(view: EditorView) {
-    const el = document.createElement("div");
-    el.className = "cm-data-block-widget";
-    el.setAttribute("contenteditable", "false");
-    el.innerHTML = renderDataBlockHtml(this.block.name, this.body);
+  override html() {
+    return `<div class="cm-data-block-widget" contenteditable="false">${renderDataBlockHtml(this.block.name, this.body)}</div>`;
+  }
+
+  protected override connect(el: HTMLElement, view: EditorView) {
     el.onmousedown = (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -46,7 +47,6 @@ class DataBlockWidget extends WidgetType {
     el.ondblclick = (event) => {
       event.stopPropagation();
     };
-    return el;
   }
 
   override eq(other: WidgetType) {

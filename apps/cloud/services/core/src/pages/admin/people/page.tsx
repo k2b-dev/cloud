@@ -1,5 +1,5 @@
 import { type AuthContext, expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
-import { accountsAppService, appApproval, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
+import { accountsAppService, appApproval, coreSettings, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
 import { z } from "zod";
@@ -79,7 +79,7 @@ export const peoplePage = ssr<AuthContext>(async (c) => {
   const now = new Date();
   const groupIds = state.filters["member-of"];
   const id = c.req.param("id");
-  const [overview, first, groups, open] = await Promise.all([
+  const [overview, first, groups, open, personDays, guestDays] = await Promise.all([
     accountsAppService.people
       .overview({ actor, today: dayIn(now.toISOString(), timeZone), now })
       .then((result) => (result.ok ? result.data : null))
@@ -94,6 +94,8 @@ export const peoplePage = ssr<AuthContext>(async (c) => {
           .catch(() => null)
       : null,
     id ? openPerson(id, actor, now) : null,
+    coreSettings.get<number>("user.account.local_user_expires_days"),
+    coreSettings.get<number>("user.account.local_guest_expires_days"),
   ]);
   return () => (
     <AdminLayout c={c} ui="v2" title={peopleMessages.resolve([locale]).t.people}>
@@ -106,6 +108,7 @@ export const peoplePage = ssr<AuthContext>(async (c) => {
         open={open}
         now={now.toISOString()}
         timeZone={timeZone}
+        defaultDays={{ person: personDays, guest: guestDays }}
       />
     </AdminLayout>
   );

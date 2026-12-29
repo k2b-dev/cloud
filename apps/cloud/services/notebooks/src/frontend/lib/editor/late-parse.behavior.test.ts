@@ -66,7 +66,7 @@ describe("editor decorations in a long note", () => {
           codeFontExtension(),
           tablesExtension(notebookTableOptions("Nb12Cd")),
           linksExtension(notebookUrlOptions("Nb12Cd")),
-          tagPillExtension("Nb12Cd"),
+          tagPillExtension("Nb12Cd", "en"),
         ],
       }),
     });

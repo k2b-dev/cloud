@@ -4,6 +4,7 @@ import * as cloudAi from "@k2b/cloud/ai";
 import { AI_WEBSITE_APPROVAL_TOOL, aiConversations, aiProjects, forgetAiToolApproval, rememberAiToolApproval } from "@k2b/cloud/ai";
 import * as capabilityClient from "@k2b/cloud/capabilities/server";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
+import type { ChatRunInput } from "@k2b/cloud/code/chat-run";
 import { defineCapabilities } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { secrets } from "@k2b/cloud/services";
@@ -25,6 +26,7 @@ import { httpService as chatHttpService, HttpError, httpService } from "./http-s
 import { migrateChatCode } from "./migrate";
 import { runChatRunnerFixture } from "./runner-code.test-fixture";
 import * as runnerHost from "./runner-code-host";
+import type { RuntimeHooks } from "./runtime/host";
 import { testIdentity } from "./test-identity";
 
 function checkConversation(conversationId: string, userId: string) {
@@ -97,7 +99,10 @@ databaseSuite()("Assistant chat runner persistence", () => {
       throw new Error("Unexpected Core capability dispatch");
     });
     const createHost = runnerHost.createRunnerCodeHost;
-    const start = spyOn({ run: runChatRunnerFixture }, "run");
+    const start = spyOn(
+      { run: (input: ChatRunInput, hooks: RuntimeHooks, signal: AbortSignal) => runChatRunnerFixture(input, hooks, signal) },
+      "run",
+    );
     const runner = spyOn(runnerHost, "createRunnerCodeHost").mockImplementation((options) => createHost({ ...options, start }));
     const chatHost = createAgentHost({ createHost: (options) => createHost({ ...options, start }) });
     const host = chatHost;

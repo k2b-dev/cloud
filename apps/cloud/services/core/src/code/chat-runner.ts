@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { codeAdmissionLock } from "./admission";
+import { filePieces } from "./files/pieces";
 import { fenceCodeJob } from "./runner-jobs";
 import { codeSettings } from "./settings";
 
@@ -96,6 +97,8 @@ export function createChatRunnerRoutes() {
       const actor = c.get("actor");
       if (actor.kind !== "user") return c.json({ code: "ACCESS_DENIED" }, 403);
       let changed: string | undefined;
+      // Pieces never pass the mailbox, so the poll tells the turn host that its script is busy with a file.
+      const writingFile = c.req.param("operation") === "poll" && (await filePieces.writing(id).catch(() => false));
       const response = await sql.begin(async (db) => {
         const [job] = await db<
           { state: string; result: unknown; generation: number; call_bytes: number }[]
@@ -148,6 +151,7 @@ export function createChatRunnerRoutes() {
         return c.json({
           state: job.state,
           result: job.result ?? null,
+          writingFile: job.state === "running" && writingFile,
           calls: calls.map((call) => ({ ...call, input: JSON.parse(call.input) })),
         });
       });

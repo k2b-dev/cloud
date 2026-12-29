@@ -166,21 +166,16 @@ const open = async (view: View, address: string, options: { failed?: boolean; sa
 
 /** Read every window of a short sample, including repeated names and sticky headings in their original positions. */
 const readRows = async (tab: Page, headings: boolean) => {
-  const view = tab.locator(".k2-table-scroll:visible");
-  const rows = new Map<number, string>();
-  await readThroughRows(view, async () => {
-    const drawn = await view.locator("tbody tr[data-virtual-index]").evaluateAll(
-      (trs, headings) =>
-        trs.flatMap((tr) => {
-          if (tr.hasAttribute("data-group") !== headings) return [];
-          const cell = headings ? tr : tr.querySelector("td:first-child [data-k2-part=Text]");
-          return cell ? [[Number(tr.getAttribute("data-virtual-index")), cell.textContent ?? ""] as const] : [];
-        }),
-      headings,
-    );
-    for (const [index, text] of drawn) rows.set(index, text);
-  });
-  return [...rows].sort(([a], [b]) => a - b).map(([, name]) => name);
+  const rows = await readThroughRows(
+    tab.locator(".k2-table-scroll:visible"),
+    (tr, headings) => {
+      if (tr.hasAttribute("data-group") !== headings) return undefined;
+      const cell = headings ? tr : tr.querySelector("td:first-child [data-k2-part=Text]");
+      return cell ? (cell.textContent ?? "") : undefined;
+    },
+    headings,
+  );
+  return [...rows.values()].filter((name) => name !== undefined);
 };
 const names = (tab: Page) => readRows(tab, false);
 const groupHeads = (tab: Page) => readRows(tab, true);

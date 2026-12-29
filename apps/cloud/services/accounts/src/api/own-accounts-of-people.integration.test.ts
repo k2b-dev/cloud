@@ -15,6 +15,9 @@ const Answer = z.object({
   pagination: z.object({ total: z.number() }),
 });
 
+type KeyFilters = NonNullable<NonNullable<Parameters<typeof serviceAccountCredentials.listOverview>[0]>["filter"]>;
+type NeverFinding = "serviceAccountKind" | "appId" | "resourceType" | "resourceId";
+
 const suite = suiteFor("database", "nats", "valkey");
 suite("the accounts of people with rights of their own", () => {
   test("an administrator sees and stops them in the administration, and nobody finds them anywhere else", async () => {
@@ -54,19 +57,36 @@ suite("the accounts of people with rights of their own", () => {
       expect(record).toMatchObject({ total: 1, keys: [{ id: keyId }], open: { id: keyId, account: { id: accountId } } });
       expect(await firstKeyPage({ kind: "person", userId: stranger }, context, keyId)).toMatchObject({ total: 0, open: null });
 
-      // Whoever does not ask for them gets a list without them, whichever filter names the account, its person or its key.
-      for (const filter of [
-        { search: suffix },
-        { search: key.data.credential.tokenPrefix },
-        { userId: mia },
-        { owner: "person" as const, userId: mia },
-        { serviceAccountId: accountId },
-        { serviceAccountId: accountId, owner: "person" as const, userId: mia, credentialStatus: "active" as const },
-      ]) {
-        expect(await serviceAccountCredentials.listOverview({ filter }), JSON.stringify(filter)).toMatchObject({ items: [], total: 0 });
-        const asked = await serviceAccountCredentials.listOverview({ filter: { ...filter, ownAccountsOfPeople: "include" } });
-        expect(asked, JSON.stringify(filter)).toMatchObject({ items: [{ id: keyId }], total: 1 });
+      // Whoever does not ask for them gets a list without them, whichever filter it uses. A new filter that is not tried
+      // here is a type error.
+      const finding: Record<Exclude<keyof KeyFilters, NeverFinding | "ownAccountsOfPeople">, KeyFilters[]> = {
+        search: [{ search: suffix }, { search: name }, { search: key.data.credential.tokenPrefix }],
+        automatic: [{ automatic: "hide" }, { automatic: "include" }],
+        owner: [{ owner: "person" }],
+        credentialStatus: [{ credentialStatus: "active" }],
+        userId: [{ userId: mia }],
+        serviceAccountId: [{ serviceAccountId: accountId }],
+      };
+      // Such an account has none of the stored kinds and no app or object, so these never show it, also with the option.
+      const neverFinding: Record<NeverFinding, KeyFilters[]> = {
+        serviceAccountKind: [{ serviceAccountKind: ["user_delegated", "resource_bound", "standalone", "agent", "code"] }],
+        appId: [{ appId: "accounts" }],
+        resourceType: [{ resourceType: "space" }],
+        resourceId: [{ resourceId: accountId }],
+      };
+      // The newest keys come first, so the first page holds the key as soon as a list may show it.
+      const lists = async (filter: KeyFilters) =>
+        (await serviceAccountCredentials.listOverview({ pagination: { page: 1, perPage: 500 }, filter })).items.some(
+          (entry) => entry.serviceAccountId === accountId,
+        );
+      const all = { search: suffix, owner: "person", credentialStatus: "active", userId: mia, serviceAccountId: accountId } as const;
+      for (const filter of [{}, all, ...Object.values(finding).flat()]) {
+        expect(await lists(filter), `${JSON.stringify(filter)} without the option`).toBe(false);
+        expect(await lists({ ...filter, ownAccountsOfPeople: "include" }), `${JSON.stringify(filter)} with the option`).toBe(true);
       }
+      for (const filter of Object.values(neverFinding).flat())
+        for (const option of [{}, { ownAccountsOfPeople: "include" as const }])
+          expect(await lists({ ...filter, ...option }), JSON.stringify({ ...filter, ...option })).toBe(false);
 
       // No search, no picker and no list of accounts finds it, not even for an administrator.
       for (const userId of [administrator, stranger]) {

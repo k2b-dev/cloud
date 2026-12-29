@@ -33,6 +33,7 @@ type Extra = {
   itemTitle?: string;
   action?: string;
   fromName?: string;
+  removed?: string;
   activitySpace?: string;
   initialView?: "mine" | "today";
   day?: OverviewWork["day"];
@@ -95,7 +96,7 @@ const render = (initialActivityError: string | null = null, locale = "en", extra
                 item: { id: "Item01", title: extra.itemTitle ?? "Ship overview" },
                 actor: { kind: "user", id: "00000000-0000-4000-8000-000000000001", displayName: "Sofie", avatarHash: null },
                 action: extra.action ?? "task.completed",
-                metadata: { fromName: extra.fromName },
+                metadata: { fromName: extra.fromName, removed: extra.removed },
                 occurrenceCount: 3,
                 createdAt: "2026-08-20T10:00:00.000Z",
                 lastOccurredAt: "2026-08-20T10:00:00.000Z",
@@ -170,6 +171,19 @@ describe("Spaces overview", () => {
     // An entry an older version stored: it says that the task changed, not how the server calls it.
     expect(sentence("custom.unknown.action", "de").text).toContain("Ship overview geändert");
     expect(sentence("custom.unknown.action", "de").raw).toBe(false);
+  });
+
+  test("a deleted event, the later events of a series and a whole series read differently", () => {
+    const sentence = (locale: string, removed?: string) => {
+      const html = render(null, locale, { action: "event.deleted", removed });
+      return textOf(html.split('<aside class="xp-aside"')[1]!.split("</aside>")[0]!);
+    };
+    expect(sentence("en")).toContain("Deleted event Ship overview");
+    expect(sentence("en", "following")).toContain("Deleted this and the following events of Ship overview");
+    expect(sentence("en", "series")).toContain("Deleted the series Ship overview with all its events");
+    expect(sentence("de")).toContain("Termin Ship overview gelöscht");
+    expect(sentence("de", "following")).toContain("Diesen und die folgenden Termine von Ship overview gelöscht");
+    expect(sentence("de", "series")).toContain("Serie Ship overview mit allen Terminen gelöscht");
   });
 
   test("keeps activity errors distinct from an empty feed, above the entries that are still there", () => {

@@ -1,5 +1,5 @@
 import { fail, ok } from "../result";
-import type { PdfError, PdfErrorCode, PdfFile, PdfInfo, PdfOptions, PdfResult } from "./contracts";
+import type { PdfError, PdfErrorCode, PdfFile, PdfInfo, PdfOptions, PdfPart, PdfResult } from "./contracts";
 import type { Limits, Opened } from "./engine";
 
 export type {
@@ -9,9 +9,11 @@ export type {
   PdfFieldInfo,
   PdfFile,
   PdfInfo,
+  PdfLeftOutNotice,
   PdfNotice,
   PdfOptions,
   PdfPageInfo,
+  PdfPart,
   PdfResult,
 } from "./contracts";
 
@@ -72,6 +74,50 @@ const indexes = (pages: readonly number[], file: Opened): number[] | string => {
 const inspect = (file: Uint8Array, options: PdfOptions = {}): Promise<PdfResult<PdfInfo>> =>
   run(options, (engine, limits) => engine.inspect(file, limits));
 
+/** Writes one file with some of the pages, in this order. */
+const extract = async (engine: Engine, opened: Opened, list: readonly number[]): Promise<PdfPart> => {
+  const { bytes, notices, leftOut } = await engine.assemble(
+    opened,
+    list.map((index) => ({ index, turn: 0 })),
+  );
+  return { bytes, notices: [...notices, ...leftOut] };
+};
+/** Makes a file with only these pages, in this order. To remove pages, name the others. */
+const extractPages = (file: Uint8Array, pages: readonly number[], options: PdfOptions = {}): Promise<PdfResult<PdfPart>> =>
+  run(options, async (engine, limits) => {
+    const opened = await engine.open(file, limits);
+    const list = indexes(pages, opened);
+    return typeof list === "string" ? invalid(list) : extract(engine, opened, list);
+  });
+
+/** Every part names what it lost. With many fields and many parts, these lists need more memory than the parts. */
+const MAX_NAMES = 20_000_000;
+/**
+ * Makes one file for each list of pages. A page can stand in several parts. All parts together may have four times `maxBytes`.
+ */
+const split = (file: Uint8Array, parts: readonly (readonly number[])[], options: PdfOptions = {}): Promise<PdfResult<PdfPart[]>> =>
+  run(options, async (engine, limits) => {
+    if (parts.length === 0) return invalid("Name at least one part.");
+    const opened = await engine.open(file, limits);
+    const lists: number[][] = [];
+    for (const part of parts) {
+      const list = indexes(part, opened);
+      if (typeof list === "string") return invalid(list);
+      lists.push(list);
+    }
+    const results: PdfPart[] = [];
+    let [size, names] = [0, 0];
+    for (const list of lists) {
+      const result = await extract(engine, opened, list);
+      size += result.bytes.length;
+      for (const notice of result.notices) for (const value of Object.values(notice)) if (Array.isArray(value)) names += value.length;
+      if (size > limits.maxBytes * 4) return refuse("TOO_LARGE", `The parts are larger than ${limits.maxBytes * 4} bytes.`);
+      if (names > MAX_NAMES) return refuse("TOO_LARGE", "The parts lose more fields, files and layers than one result can name.");
+      results.push(result);
+    }
+    return results;
+  });
+
 /** Puts all pages in another order. `order` names every page once. */
 const reorderPages = (file: Uint8Array, order: readonly number[], options: PdfOptions = {}): Promise<PdfResult<PdfFile>> =>
   run(options, async (engine, limits) => {
@@ -79,11 +125,11 @@ const reorderPages = (file: Uint8Array, order: readonly number[], options: PdfOp
     const list = indexes(order, opened);
     if (typeof list === "string") return invalid(list);
     if (list.length !== opened.pages.length) return invalid(`Name all ${opened.pages.length} pages.`);
-    return engine.assemble(
+    const { bytes, notices } = await engine.assemble(
       opened,
       list.map((index) => ({ index, turn: 0 })),
-      limits,
     );
+    return { bytes, notices };
   });
 
 /** Turns pages clockwise from how they lie now. Without `pages` it turns all of them. */
@@ -99,12 +145,12 @@ const rotatePages = (
     const list = rotation.pages ? indexes(rotation.pages, opened) : all;
     if (typeof list === "string") return invalid(list);
     const turned = new Set(list);
-    return engine.assemble(
+    const { bytes, notices } = await engine.assemble(
       opened,
       all.map((index) => ({ index, turn: turned.has(index) ? rotation.degrees : 0 })),
-      limits,
     );
+    return { bytes, notices };
   });
 
 /** Changes PDF files from bytes to bytes, in a browser and on a server. The files that go in are never changed. */
-export const pdf = { inspect, reorderPages, rotatePages };
+export const pdf = { inspect, extractPages, split, reorderPages, rotatePages };

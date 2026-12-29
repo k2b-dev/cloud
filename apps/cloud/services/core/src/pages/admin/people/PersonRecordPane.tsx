@@ -25,7 +25,7 @@ import { groupsMessages } from "../groups/messages";
 import { groupsHref } from "../groups/query";
 import { peopleMessages } from "./messages";
 import { avatarOf, kindWord, SERVICE_ACCOUNT_COLOR } from "./people.port";
-import { EditPersonDialog, ExtendDialog, personDeed, TokenDialog } from "./person-deeds";
+import { type DefaultDays, EditPersonDialog, ExtendDialog, personDeed, TokenDialog } from "./person-deeds";
 import { Line, Lines, More, Pairs, Sec } from "./record.port";
 import { type Clock, dayIn, lastDayText, needNotice, seenWords, usedWords } from "./words";
 
@@ -58,6 +58,7 @@ export type OpenPerson = {
 export default function PersonRecordPane(props: {
   open: OpenPerson;
   clock: Clock;
+  defaultDays: DefaultDays;
   back: string;
   /** Something about the account changed: the list beside it reads its rows again. */
   onChanged?: () => void;
@@ -268,7 +269,13 @@ export default function PersonRecordPane(props: {
             </Canvas>
             <Switch>
               <Match when={dialog() === "edit"}>
-                <EditPersonDialog t={t()} record={record()} timeZone={props.clock.timeZone} close={changed} />
+                <EditPersonDialog
+                  t={t()}
+                  record={record()}
+                  defaultDays={props.defaultDays}
+                  timeZone={props.clock.timeZone}
+                  close={changed}
+                />
               </Match>
               <Match when={dialog() === "extend"}>
                 <ExtendDialog

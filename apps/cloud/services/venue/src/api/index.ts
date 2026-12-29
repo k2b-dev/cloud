@@ -33,6 +33,7 @@ import {
   DateOverrideInputSchema,
   FeedbackEntrySchema,
   FeedbackInputSchema,
+  FREE_SIGNUP_DISABLED,
   FreeSignupInputSchema,
   MAX_MENU_IMAGE_BYTES,
   MAX_PUBLIC_MENU_ITEMS,
@@ -798,7 +799,8 @@ const venueRoutes = new Hono<AuthContext>()
     if (!user.ok) return respond(c, user);
     const venue = await writeVenue(c, c.req.valid("param").id);
     if (!venue.ok) return respond(c, venue);
-    if (venue.data.venue.signupMode === "templates") return respond(c, fail(err.badInput("Free signup is disabled for this venue")));
+    if (venue.data.venue.signupMode === "templates")
+      return respond(c, fail({ code: FREE_SIGNUP_DISABLED, status: 400, message: "Free signup is disabled for this venue" }));
     const created = await venueService.assignments.signupFree(venue.data.venue.id, venue.data.permissions, c.req.valid("json"), user.data);
     return respond(
       c,

@@ -352,7 +352,7 @@ describe("a board of tiles", () => {
       expect(await tab.locator(".gb-board").getAttribute("data-fade")).toBe("");
       const before = await head(tab, "Verhandlung");
       await drag(tab, "Umbau Filiale Süd", "Gewonnen");
-      const toast = tab.getByText(`„Umbau Filiale Süd“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`);
+      const toast = tab.locator('[data-k2-part="Toast"]').getByText(`„Umbau Filiale Süd“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`);
       await toast.waitFor();
       expect(await tab.getByRole("link", { name: "Öffnen" }).getAttribute("href")).toBe("/app/grids/vertrieb/deals/5");
       expect(await titles(tab, "Verhandlung")).toContain("Umbau Filiale Süd");
@@ -414,7 +414,7 @@ describe("a board of tiles", () => {
           return title?.closest(".gb-card")?.getAttribute("aria-busy") === null;
         }, a);
         held.answer.resolve();
-        await tab.getByText(`„${b}“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`).waitFor();
+        await tab.locator('[data-k2-part="Toast"]').getByText(`„${b}“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`).waitFor();
         await idle(tab);
         await settled(tab);
         expect(await titles(tab, "Verhandlung")).toEqual([b, c]);
@@ -450,7 +450,7 @@ describe("a board of tiles", () => {
                 ] as const);
           for (const [held, title] of answers) {
             held.answer.resolve();
-            await tab.getByText(`„${title}“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`).waitFor();
+            await tab.locator('[data-k2-part="Toast"]').getByText(`„${title}“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`).waitFor();
           }
           await idle(tab);
           await settled(tab);
@@ -473,7 +473,10 @@ describe("a board of tiles", () => {
     try {
       await tab.locator(".gb-card").first().waitFor();
       await drag(tab, "Navigation umbauen", "Prüfung");
-      await tab.getByText("„Navigation umbauen“ hat inzwischen jemand anderes geändert, das Board zeigt den neuen Stand.").waitFor();
+      await tab
+        .locator('[data-k2-part="Toast"]')
+        .getByText("„Navigation umbauen“ hat inzwischen jemand anderes geändert, das Board zeigt den neuen Stand.")
+        .waitFor();
       await tab.waitForFunction(() => document.querySelector('.gb-col[aria-label="In Arbeit"] .gb-colh em')?.textContent === "4");
       expect(await head(tab, "Prüfung")).toBe("Prüfung 3");
       expect(await head(tab, "Erledigt")).toBe("Erledigt 25");
@@ -697,7 +700,10 @@ describe("a board of tiles", () => {
     try {
       await tab.locator(".gb-card").first().waitFor();
       await drag(tab, "Navigation umbauen", "Prüfung");
-      await tab.getByText("„Navigation umbauen“ hat inzwischen jemand anderes geändert, das Board zeigt den neuen Stand.").waitFor();
+      await tab
+        .locator('[data-k2-part="Toast"]')
+        .getByText("„Navigation umbauen“ hat inzwischen jemand anderes geändert, das Board zeigt den neuen Stand.")
+        .waitFor();
       // back at once, before the board read again answers
       const first = await refresh.next();
       await settled(tab);
@@ -862,7 +868,7 @@ describe("a board of tiles", () => {
       expect(reads).toHaveLength(1);
       expect(await titles(tab, "Gewonnen")).toContain("Umbau Filiale Süd");
       answer.resolve();
-      await tab.getByText(`„Umbau Filiale Süd“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`).waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText(`„Umbau Filiale Süd“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`).waitFor();
       // the undo stands, marked; then the board is read once more from it
       await tab.waitForFunction(() => document.querySelector(".gb-card.gb-pick") !== null);
       for (let waited = 0; reads.length < 2 && waited < 5000; waited += 50) await tab.waitForTimeout(50);

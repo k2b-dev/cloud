@@ -20,7 +20,8 @@ const OUTCOME_DE: Record<string, string> = {
   succeeded: "Fertig",
   failed: "Fehlgeschlagen",
   wall_clock_limit: "Zeitlimit erreicht",
-  memory_limit: "Speicherlimit des Runners erreicht",
+  memory_limit:
+    "Das Skript brauchte mehr Speicher, als ein Lauf hat (standardmäßig 128 MiB). Halte weniger Daten gleichzeitig, gib zum Beispiel Zeilen einzeln weiter.",
   stalled: "Runner antwortet nicht mehr",
   code_result_unknown: "Das Ergebnis des Laufs ist unklar. Vor der erneuten Ausführung die gespeicherten Aufrufe prüfen.",
 };
@@ -38,7 +39,8 @@ const OUTCOME_EN: Record<string, string> = {
   succeeded: "Done",
   failed: "Failed",
   wall_clock_limit: "Time limit reached",
-  memory_limit: "Runner memory limit reached",
+  memory_limit:
+    "The script needed more memory than a run has (128 MiB by default). Keep less data at once, for example pass on rows one by one.",
   stalled: "Runner stopped responding",
   code_result_unknown: "The run's result is unknown. Review the recorded calls before running again.",
 };

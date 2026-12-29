@@ -14,7 +14,7 @@ import { groupsMessages } from "../groups/messages";
 import { peopleMessages } from "./messages";
 import PersonRecordPane, { type OpenPerson } from "./PersonRecordPane";
 import { ColumnHead, EndStrip, Hero, PersonRow, type PortContext, RowPlaceholders } from "./people.port";
-import { NewPersonDialog } from "./person-deeds";
+import { type DefaultDays, NewPersonDialog } from "./person-deeds";
 import {
   apiParams,
   isNarrowed,
@@ -43,6 +43,7 @@ export type PeopleScreenProps = {
   /** The server's moment, so the server and the first browser render write the same words. */
   now: string;
   timeZone: string;
+  defaultDays: DefaultDays;
 };
 
 type Loaded = PeoplePage & { source: string };
@@ -388,7 +389,13 @@ export default function PeopleScreen(props: PeopleScreenProps) {
         {(open) => (
           <Pane.Split>
             {pane()}
-            <PersonRecordPane open={open()} clock={clock()} back={peopleHref(query(), state())} onChanged={() => void list.refresh()} />
+            <PersonRecordPane
+              open={open()}
+              clock={clock()}
+              defaultDays={props.defaultDays}
+              back={peopleHref(query(), state())}
+              onChanged={() => void list.refresh()}
+            />
           </Pane.Split>
         )}
       </Show>
@@ -397,6 +404,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
           <NewPersonDialog
             t={t()}
             kind={kind()}
+            defaultDays={props.defaultDays}
             timeZone={props.timeZone}
             loadGroups={searchEntries(["group"], groupsMessages.resolve([locale()]).t, locale())}
             close={(id) => {

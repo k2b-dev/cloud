@@ -88,10 +88,10 @@ type Harness = {
   answer: (state: number) => void;
   refuse: (state: number) => void;
 };
-const open = async () => {
+const open = async (search = "") => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(15_000);
-  await page.goto(server.url.href);
+  await page.goto(server.url.href + search);
   await page.waitForFunction(() => "give" in window);
   return page;
 };
@@ -348,6 +348,35 @@ test("the large view gives the focus back to its button, also after a failure an
     // another file without anything to open does not offer it at all
     await give(page, 5, { kind: "txt", stateOf: "draft:2" });
     await expand.waitFor({ state: "detached" });
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+// #7032: the small viewer stands in place, so inside an application's form its fields belong to that form.
+test("a form around the small viewer hears nothing of it or its large view", async () => {
+  const page = await open("?form");
+  try {
+    await give(page, 1);
+    await stateShows(page, SMALL, 1);
+    for (const viewer of [SMALL, LARGE]) {
+      if (viewer === LARGE) {
+        await page.getByRole("button", { name: "Open large preview" }).press("Enter");
+        await stateShows(page, LARGE, 1);
+        await page.locator(LARGE).getByRole("button", { name: "Find in document", exact: true }).press("Enter");
+        await page.getByRole("searchbox").fill("state");
+        await page.getByRole("searchbox").press("Enter");
+        await page.getByRole("searchbox").press("Shift+Enter");
+      }
+      await page.locator(`${viewer} .k2-lightbox-jump`).fill("2");
+      await page.locator(`${viewer} .k2-lightbox-jump`).press("Enter");
+      for (const name of ["Zoom in", "Zoom out", "Rotate clockwise"])
+        await page.locator(viewer).getByRole("button", { name, exact: true }).press("Enter");
+      expect(await page.locator(`${viewer} button:not([type=button])`).count()).toBe(0);
+    }
+    await page.locator(LARGE).getByRole("button", { name: "Close", exact: true }).press("Enter");
+    await page.locator(LARGE).waitFor({ state: "detached" });
+    expect(await page.evaluate(() => Number(Reflect.get(window, "submitted") ?? 0))).toBe(0);
   } finally {
     await page.close();
   }
