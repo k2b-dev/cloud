@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled, waitInPageAsync } from "../../../../ui/test/browser";
 import { mapAddress } from "../map.test-fixture";
 import { startMapBrowserFixture } from "../map-browser.test-fixture";
 import { type AiMapCommand, AiMapSchema } from "../map-contracts";
@@ -494,10 +494,11 @@ const openWithoutCode = async (scenario: string, width: number, extra = "") => {
   // WebKit holds the page's `load` and the fonts' readiness, which `settled` waits for, until this code has arrived.
   await page.goto(`${fixture.server.url}?scenario=${scenario}${extra}`, { waitUntil: "domcontentloaded" });
   await asked.promise;
-  await page.evaluate(async () => {
+  await waitInPageAsync(page, "the fonts are there and drawn", async () => {
     // The fixture does not serve every face that the styles name.
     await Promise.allSettled([...document.fonts].map((font) => font.load()));
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return true;
   });
   return { page, context, code };
 };
@@ -519,6 +520,8 @@ describe.each([1440, 390])("the map's code on a slow line at %i", (width) => {
       code.resolve(true);
       await openDialog(page);
       await page.keyboard.press("Escape");
+      await dialog(page).waitFor({ state: "hidden" });
+      await settled(page);
       expect(await places(page)).toEqual(before);
       expect(await page.locator(".ai-map .k2b-map-tile__summary").innerText()).toBe(summary);
     } finally {
