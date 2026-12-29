@@ -109,8 +109,13 @@ suiteFor(
   test("each owner gets an account with the name of the key, a key without scopes and its first access", async () => {
     const admin = await person(true);
     const boxId = await box(admin);
+    const personal = await ofPerson(admin);
     const owners: [NewServiceAccountOwner, Partial<ServiceAccount>][] = [
-      [await ofPerson(admin), { owner: { kind: "person", userId: admin.id }, access: "owner" }],
+      [personal, { owner: { kind: "person", userId: admin.id }, access: "owner" }],
+      [
+        { ...personal, access: "own" },
+        { owner: { kind: "person", userId: admin.id }, access: "own", kind: null, delegatedUserId: null },
+      ],
       [ofObject(admin, boxId), { owner: { kind: "resource", ref: { type: "boxes.box", id: boxId } }, access: "own" }],
       [ofOrganization(admin), { owner: { kind: "organization" }, access: "own" }],
     ];
@@ -133,6 +138,9 @@ suiteFor(
         successes: before!.successes! + 1,
       });
       if (owner.type === "resource") expect(await boxPermission(boxId, credential.serviceAccountId)).toBe("write");
+      const [entry] = await sql`SELECT metadata->>'access' AS access FROM audit.events
+        WHERE action = 'service_account_credential.create' AND target_id = ${credential.id}`;
+      expect(entry?.access).toBe(owner.type === "person" && owner.access === "own" ? "own" : "full");
       // The raw key stands nowhere in the database.
       const secret = token.split("_")[2]!;
       expect(await sql`SELECT 1 FROM audit.events WHERE events::text LIKE ${`%${secret}%`}`).toHaveLength(0);

@@ -8,9 +8,7 @@ import { websocket } from "hono/bun";
 import { z } from "zod";
 import { bindResourceAppAccess } from "../../../packages/cloud/src/_internal/app-access-resources";
 import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
-import me from "../../../packages/cloud/src/api/me";
 import { appAccess, compileAppAccess } from "../../../packages/cloud/src/contracts/app-access";
-import { CreatePersonServiceAccountResponseSchema } from "../../../packages/cloud/src/contracts/shared";
 import { wakeIdentityAccessChanged } from "../../../packages/cloud/src/events/app-access";
 import { defineLive, stopLiveEngines } from "../../../packages/cloud/src/events/live";
 import { startLiveDelivery } from "../../../packages/cloud/src/events/live-delivery";
@@ -29,12 +27,13 @@ import {
   userFromActor,
 } from "../../../packages/cloud/src/server";
 import { accountsAppService } from "../../../packages/cloud/src/services";
+import { accounts } from "../../../packages/cloud/src/services/accounts";
 import { canUseApp } from "../../../packages/cloud/src/services/app-access";
 import { useRegisteredTestApp } from "../../../packages/cloud/src/services/identity/application.test-fixture";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { session } from "../../../packages/cloud/src/services/session";
-import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
+import { createTestBrowserSignIn, createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
 import * as settings from "../../../packages/cloud/src/services/settings";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
@@ -85,7 +84,6 @@ const app = new Hono<AuthContext>()
     return level === "none" ? c.json({ message: "Not found" }, 404) : c.json({ level });
   })
   .route("/accounts", createAccountsEntitiesRoutes())
-  .route("/api/me", me)
   .route("/live", live.routes(channels))
   .route("/ruled/live", ruledLive.routes(channels));
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -270,23 +268,23 @@ suiteFor(
     }
   });
 
-  test("a person creates one, gives it access and ends its key: the next request and the open connection end", async () => {
-    const [anna, jonas] = [await addPerson("user", true), await addPerson()];
-    const [annas, jonass] = [await createTestSession(anna), await createTestSession(jonas)];
-    const send = (token: string, method: string, path: string, body?: unknown) =>
-      app.request(`/api/me/service-accounts${path}`, {
-        method,
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-    const answer = await send(annas, "POST", "", { access: "own", name: "Backup" });
-    expect(answer.status).toBe(201);
-    const { account, token } = CreatePersonServiceAccountResponseSchema.parse(await answer.json());
+  test("account and key come in one step, and with the end of the key the next request and the open connection end", async () => {
+    const anna = await addPerson("user", true);
+    const user = await accounts.users.get({ id: anna });
+    if (!user) throw new Error("Missing fixture account");
+    // As Core does it for a person who has just confirmed it in the browser.
+    const created = await serviceAccountCredentials.createServiceAccountWithKey({
+      owner: { type: "person", user, browserSignIn: await createTestBrowserSignIn(anna), access: "own" },
+      name: "Backup",
+    });
+    if (!created.ok) throw new Error(created.error.message);
+    const { credential, token } = created.data;
+    const accountId = credential.serviceAccountId;
     const headers = { authorization: `Bearer ${token}`, "x-forwarded-for": uniqueCallerAddress() };
 
     const signedIn = await get(headers, "/me");
     expect(JSON.parse(signedIn.text)).toMatchObject({
-      account: { kind: "service_account", id: account.id, name: "Backup", ownerName: "Mia Muster" },
+      account: { kind: "service_account", id: accountId, name: "Backup", ownerName: "Mia Muster" },
       person: null,
       credential: { kind: "api_key", scopes: null },
     });
@@ -309,15 +307,12 @@ suiteFor(
     const key = `thing-${++count}`;
     await share(key, { userId: anna });
     expect((await get(headers, `/things/${key}`)).status).toBe(404);
-    await addTo(key, account.id);
+    await addTo(key, accountId);
     expect((await get(headers, `/things/${key}`)).status).toBe(200);
     const { socket, state } = await open(headers, key);
     try {
       await until(() => isReady(state), "the subscription is ready");
-      const path = `/${account.id}/keys/${account.key?.id}`;
-      expect((await send(jonass, "DELETE", path)).status).toBe(404);
-      expect((await get(headers, `/things/${key}`)).status).toBe(200);
-      expect((await send(annas, "DELETE", path)).status).toBe(200);
+      expect(await serviceAccountCredentials.revoke({ credentialId: credential.id, actor: user })).toMatchObject({ ok: true });
       expect((await get(headers, `/things/${key}`)).status).toBe(401);
       await until(() => state.closed !== null, "the key has ended");
       expect(state.closed?.code).toBe(1008);
@@ -325,7 +320,7 @@ suiteFor(
       socket.close();
     }
     // The account keeps what it was given, so another key would open the same.
-    const again = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.id, name: "Backup", scopes: null });
+    const again = await serviceAccountCredentials.createApiToken({ serviceAccountId: accountId, name: "Backup", scopes: null });
     if (!again.ok) throw new Error(again.error.message);
     const next = { authorization: `Bearer ${again.data.token}`, "x-forwarded-for": uniqueCallerAddress() };
     expect(await get(next, `/things/${key}`)).toEqual({ status: 200, text: JSON.stringify({ level: "write" }) });

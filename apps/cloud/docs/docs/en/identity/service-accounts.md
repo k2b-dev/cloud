@@ -41,7 +41,8 @@ The API and the CLI have one technical name, `service_account`, for every
 account of a program. An account of the organization authenticates as a
 `service_account` actor with `delegatedUser: null`, and its `accessSubject` is
 `{ type: "service_account", serviceAccountId }`. Ask for the owner of an account with
-`serviceAccount.owner`. The older field `serviceAccount.kind` says less:
+`serviceAccount.owner`. The ID of a service account never changes. The older field
+`serviceAccount.kind` says less:
 
 - `agent` and `standalone` are accounts of the organization. Both behave the same.
 - `user_delegated` carries one API key of a person, has the name of that key and
@@ -104,19 +105,13 @@ the owner is not.
 
 ### Create one
 
-The person creates such an account over these routes of Core. A dialog does
-not exist yet.
-
-| Request | What it does |
-| --- | --- |
-| `POST /api/me/service-accounts` with `{ "access": "own", "name": "Backup" }` | Creates the account and its API key in one step. From the optional `expiresAt` on, the key is refused. The answer has the `account` and the whole key as `token`, which no later answer contains. |
-| `GET /api/me/service-accounts` | Lists these accounts of the person, each with its `key`. The `state` of the key says [whether it works](#whether-a-key-works). |
-| `DELETE /api/me/service-accounts/<id>/keys/<key id>` | Ends the key. |
+For now, no page and no route creates such an account. These rules hold for the
+functions of Core and in the database:
 
 - Creating one needs a browser sign-in that the person confirmed in the last ten
-  minutes, as for a personal API key. An API key, an OAuth sign-in, the Cloud app on a
-  phone and the emergency account are refused.
-- The account has no permission at first, and only its access limits it.
+  minutes, as for a personal API key.
+- `createServiceAccountWithKey()` creates the account and its API key in one step. The
+  account has no permission at first, and only its access limits it.
 - It has only API keys without scopes, no OAuth client and no
   [mandate](/en/docs/identity/background-mandates). The functions of Cloud refuse
   anything else with an error. The database also refuses a key with scopes and a
@@ -124,16 +119,10 @@ not exist yet.
   statement adds the account together with them.
 - [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
   name it. This does not mean that it may not read the object.
-- When the person or an administrator revokes the key, its requests are refused and its
-  live connections close. The account stays with its permissions, and `key` is `null`.
-- A key that reaches its `expiresAt` is refused too, but it stays in the list with the
-  `state` `expired`.
-- If an administrator disabled the account, its `status` is `disabled` and the `state` of
-  its key is `account_disabled`, unless the key has also expired. The person can still
-  revoke the key, but only an administrator can [enable the account](#disable-and-enable).
-- Over these routes, everyone else gets `404` for the account, administrators too.
-  **API keys** in the settings and `cld account` list only the keys that act with all
-  rights of the person, so this key is not among them.
+- When its key is revoked, the requests of the key are refused and its live connections
+  close. The account stays with its permissions.
+- **API keys** in the settings and `cld account` list only the keys that act with all
+  rights of the person, so its key is not among them.
 - The audit log has the entry `service_account_credential.create` with
   `access: "own"`. The key of a person with all their rights has `access: "full"`.
 
@@ -721,8 +710,7 @@ first one from the top of this table:
 not decide from them whether a key works.
 
 People see the state of their own keys too, under **My account → API keys**, in
-`GET /api/me/api-keys` and in `cld account api-keys list`. For their accounts with rights of
-their own, `GET /api/me/service-accounts` says it. If an administrator disabled the
+`GET /api/me/api-keys` and in `cld account api-keys list`. If an administrator disabled the
 account of a key, the person reads "Account disabled". They can revoke the key, but only an
 administrator can enable the account. They do not learn which administrator it was.
 

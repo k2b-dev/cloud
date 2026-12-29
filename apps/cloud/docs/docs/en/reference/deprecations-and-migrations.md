@@ -122,9 +122,8 @@ says what an administrator does.
 
 ## Accounts and keys of a person are created in Core
 
-A person can create a service account with rights of its own over
-`POST /api/me/service-accounts`. See
-[An account of a person with rights of its own](/en/docs/identity/service-accounts#create-one).
+Only Core gives a person an account or an API key, because it asks the person to
+[confirm this in a browser](/en/docs/identity/authentication#confirm-new-access-in-a-browser).
 
 - **Your application creates a key or an account for a person.**
   `serviceAccountCredentials.createUserApiToken()`,

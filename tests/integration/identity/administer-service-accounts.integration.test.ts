@@ -276,38 +276,23 @@ suiteFor(
     expect((await asAdmin(`/service-accounts/${ofMia}/api-keys/${personal.id}`, { method: "DELETE" })).status).toBe(200);
     await says(ofMia, personal, "revoked");
 
-    // The same for an account of the person with rights of its own, which the person reads from a route of its own.
+    // The same for an account of the person with rights of its own.
     const lea = await person();
     const ofLea = await account("own", lea);
     const nightly = await key(ofLea);
-    const Mine = z.object({
-      items: z.array(z.looseObject({ status: z.string(), key: z.looseObject({ id: z.string(), state: ApiKeyStateSchema }).nullable() })),
-    });
-    const mine = async () => Mine.parse(await (await asked(lea, "/service-accounts", {}, meRoutes)).json()).items;
-    const saysToLea = async (state: string, status = "active") => {
-      await says(ofLea, nightly, state);
-      expect(await mine()).toMatchObject([{ id: ofLea, status, key: { id: nightly.id, state } }]);
-    };
-    await saysToLea("active");
+    await says(ofLea, nightly, "active");
     expect((await setStatus(ofLea, "disabled")).status).toBe(200);
-    await saysToLea("account_disabled", "disabled");
-    expect(JSON.stringify(await mine())).not.toContain(adminId);
+    await says(ofLea, nightly, "account_disabled");
     expect((await asked(lea, `/service-accounts/${ofLea}`, { method: "PATCH", body: { status: "active" } })).status).toBe(403);
-    await saysToLea("account_disabled", "disabled");
+    await says(ofLea, nightly, "account_disabled");
     expect((await setStatus(ofLea, "active")).status).toBe(200);
-    await saysToLea("active");
+    await says(ofLea, nightly, "active");
     await sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 minute' WHERE id = ${nightly.id}::uuid`;
     await setStatus(ofLea, "disabled");
-    await saysToLea("expired", "disabled");
+    await says(ofLea, nightly, "expired");
     await setStatus(ofLea, "active");
     expect((await asAdmin(`/service-accounts/${ofLea}/api-keys/${nightly.id}`, { method: "DELETE" })).status).toBe(200);
     await says(ofLea, nightly, "revoked");
-    expect(await mine()).toMatchObject([{ id: ofLea, status: "active", key: null }]);
-    // What an administrator disabled stays disabled, and the person can still end its key.
-    const next = await key(ofLea);
-    await setStatus(ofLea, "disabled");
-    expect((await asked(lea, `/service-accounts/${ofLea}/keys/${next.id}`, { method: "DELETE" }, meRoutes)).status).toBe(200);
-    expect(await mine()).toMatchObject([{ id: ofLea, status: "disabled", key: null }]);
 
     const object = await account("object");
     const ofObject = await key(object);

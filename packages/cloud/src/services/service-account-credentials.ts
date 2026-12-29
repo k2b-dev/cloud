@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
-import type { SQL, SQLQuery, TransactionSQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
 import type { AdminApiKey, AdminServiceAccountOwner, AdminServiceAccountOwnerKind } from "../contracts/admin-service-accounts";
 import { AI_INFERENCE_SCOPE, type ApiKeyState, type ServiceAccountAccess, type User } from "../contracts/shared";
@@ -809,35 +809,6 @@ export const listForDelegatedUser = async (params: { userId: string }): Promise<
   return rows.map((row) => mapCredential(row, row.key_state));
 };
 
-export type OwnAccountWithKey = {
-  account: Pick<ServiceAccount, "id" | "name" | "status" | "createdAt">;
-  /** The newest key that is not revoked. Its `state` says whether it works. */
-  credential: ServiceAccountCredential | null;
-};
-
-/** The accounts of this person with rights of their own, newest first. */
-export const listOwnAccounts = async (params: { userId: string }): Promise<OwnAccountWithKey[]> => {
-  const accounts = await sql<{ id: string; name: string; status: ServiceAccount["status"]; created_at: Date }[]>`
-    SELECT sa.id, sa.name, sa.status, sa.created_at FROM auth.service_accounts sa
-    WHERE sa.owned_by_user_id = ${params.userId}::uuid AND ${ownAccountOfPersonSql()}
-    ORDER BY sa.created_at DESC, sa.id
-  `;
-  const keys = await sql<(DbCredentialRow & DbKeyStateRow)[]>`
-    SELECT DISTINCT ON (c.service_account_id) c.id, c.service_account_id, c.name, c.kind, c.status, c.token_prefix, c.scopes,
-      c.expires_at, c.last_used_at, c.created_by, c.created_at, c.revoked_at, c.revoked_by, ${keyStateSql()}
-    FROM auth.service_account_credentials c
-    JOIN auth.service_accounts sa ON sa.id = c.service_account_id
-    JOIN auth.users du ON du.id = sa.owned_by_user_id
-    WHERE sa.owned_by_user_id = ${params.userId}::uuid AND ${ownAccountOfPersonSql()} AND c.kind = 'api_token' AND c.status = 'active'
-    ORDER BY c.service_account_id, c.created_at DESC, c.id
-  `;
-  const keyOf = new Map(keys.map((key) => [key.service_account_id, mapCredential(key, key.key_state)]));
-  return accounts.map((account) => ({
-    account: { id: account.id, name: account.name, status: account.status, createdAt: account.created_at.toISOString() },
-    credential: keyOf.get(account.id) ?? null,
-  }));
-};
-
 export const listOverview = async (config?: {
   pagination?: PageParams;
   filter?: {
@@ -1062,33 +1033,32 @@ const disableAccountWithoutKey = async (db: SQL, serviceAccountId: string, actor
   );
 };
 
-/** `accounts` selects the accounts `sa` of this person whose keys the caller means. Any other key is not found. */
-const endKeyOfPerson = async (credentialId: string, user: User, accounts: SQLQuery): Promise<Result<void>> => {
-  if (!UUID_PATTERN.test(credentialId)) return fail(err.notFound("API key"));
+export const revokeForDelegatedUser = async (params: { credentialId: string; user: User }): Promise<Result<void>> => {
+  if (!UUID_PATTERN.test(params.credentialId)) return fail(err.notFound("API key"));
 
   const revoked = await sql.begin(async (tx) => {
-    await lockPersonAccount(tx, credentialId);
+    await lockPersonAccount(tx, params.credentialId);
     const [row] = await tx<DbCredentialRow[]>`
       UPDATE auth.service_account_credentials c
       SET status = 'revoked',
         revoked_at = now(),
-        revoked_by = ${user.id}::uuid
+        revoked_by = ${params.user.id}::uuid
       FROM auth.service_accounts sa
-      WHERE c.id = ${credentialId}::uuid
+      WHERE c.id = ${params.credentialId}::uuid
         AND c.service_account_id = sa.id
-        AND c.kind = 'api_token'
-        AND ${accounts}
+        AND sa.kind = 'user_delegated'
+        AND sa.delegated_user_id = ${params.user.id}::uuid
         AND c.status = 'active'
       RETURNING c.id, c.service_account_id, c.name, c.kind, c.status, c.token_prefix, c.scopes, c.expires_at,
         c.last_used_at, c.created_by, c.created_at, c.revoked_at, c.revoked_by
     `;
 
-    if (row) await disableAccountWithoutKey(tx, row.service_account_id, user);
+    if (row) await disableAccountWithoutKey(tx, row.service_account_id, params.user);
     const result = row ? ok() : fail(err.notFound("API key"));
     return audit.recordResult({
       action: "service_account_credential.revoke",
-      actor: actorForUser(user),
-      target: { type: "service_account_credential", id: credentialId, label: row?.name ?? null },
+      actor: actorForUser(params.user),
+      target: { type: "service_account_credential", id: params.credentialId, label: row?.name ?? null },
       metadata: { serviceAccountId: row?.service_account_id ?? null },
       result,
       db: tx,
@@ -1097,26 +1067,6 @@ const endKeyOfPerson = async (credentialId: string, user: User, accounts: SQLQue
   if (revoked.ok) wakeIdentityAccessChanged();
   return revoked;
 };
-
-export const revokeForDelegatedUser = (params: { credentialId: string; user: User }): Promise<Result<void>> =>
-  endKeyOfPerson(params.credentialId, params.user, sql`sa.kind = 'user_delegated' AND sa.delegated_user_id = ${params.user.id}::uuid`);
-
-/**
- * Ends the key of an account of this person with rights of its own. The account stays, with its name and its access, so it
- * can get another key; without one nobody signs in with it.
- */
-export const revokeKeyOfOwnAccount = async (params: {
-  serviceAccountId: string;
-  credentialId: string;
-  user: User;
-}): Promise<Result<void>> =>
-  UUID_PATTERN.test(params.serviceAccountId)
-    ? endKeyOfPerson(
-        params.credentialId,
-        params.user,
-        sql`sa.id = ${params.serviceAccountId}::uuid AND sa.owned_by_user_id = ${params.user.id}::uuid AND ${ownAccountOfPersonSql()}`,
-      )
-    : fail(err.notFound("API key"));
 
 type RevokeCredentialInput =
   | { credentialId: string; actor: User; system?: never }
