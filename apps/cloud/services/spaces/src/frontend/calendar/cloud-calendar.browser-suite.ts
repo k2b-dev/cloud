@@ -7,7 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserName, launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import {
   type CalendarRange,
@@ -248,8 +248,7 @@ const open = async (view: View, path: string, data: Case) => {
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   await page.addInitScript(pinPageClock, NOW.getTime());
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  const errors = pageErrors(page);
   await page.goto(new URL(path, server.url).href);
   await page.waitForFunction(
     (hold) => (hold ? "mountCalendar" in window : document.documentElement.dataset.ready === "true"),
