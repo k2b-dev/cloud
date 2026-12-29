@@ -13,6 +13,8 @@ export const calendarDaysGroups = {
   undo: "undo",
   undoMore: "undo deadline and refusal",
   repetition: "repetition",
+  twoPeople: "two people",
+  twoPeopleChanged: "changed event and two people",
   commands: "commands",
   desktopAccessibility: "accessibility desktop",
   phoneAccessibility: "accessibility phone",

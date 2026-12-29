@@ -15,6 +15,7 @@ import { recurrenceConflicts } from "../../../../presentation/recurrence";
 import { SPACE_COLORS } from "../../../_components/space-colors";
 import type { CalendarTray } from "../workspace/workspace-types";
 import { calendarDaysGroups } from "./calendar-days.browser-groups";
+import { type SeriesServer, seriesServer } from "./calendar-series.test-fixture";
 import { CALENDAR_NEUTRAL_COLOR, CALENDAR_PRIORITY_COLORS } from "./colors";
 import { parseCalendarRoute } from "./filter";
 import { CALENDAR_DAY_HOURS, type CalendarRange, calendarWindow } from "./range";
@@ -51,6 +52,7 @@ declare global {
   }
 }
 const at = (day: string, time: string) => dates.zonedDateTimeToInstant(`2026-${day}T${time}`, timeZone, { disambiguation: "compatible" });
+const iso = (time: string, later: number) => new Date(Date.parse(time) + later).toISOString();
 const hrefOf = (date: string, view = "day") => `/app/spaces/Space1?view=calendar&cv=${view}&cd=${date}`;
 
 // Invented demo data: a logistics team in autumn.
@@ -204,7 +206,7 @@ const waitingTray = (tray: CalendarTray): CalendarTray => {
   return { overdue: waiting(tray.overdue), undated: waiting(tray.undated) };
 };
 
-type Case = { html: string; items: CalendarItem[]; tray: CalendarTray };
+type Case = { html: string; items: CalendarItem[]; tray: CalendarTray; series?: SeriesServer };
 
 // Invented templates of the same team; `&tpl=1` puts them into the calendar's "+" menus and quick create.
 const calendarTemplate = (id: string, kind: "task" | "event", name: string, patch: Partial<SpaceItemTemplate>): SpaceItemTemplate => ({
@@ -340,7 +342,14 @@ beforeAll(async () => {
         await hold(from);
         return Response.json(body);
       }
+      // Whether a series still makes the event of a date itself; a series that no test changes always does.
+      if (url.searchParams.has("recurrence_id") && url.pathname.endsWith("/detail")) {
+        const asked = `${url.pathname.slice("/api/spaces/Space1".length)}?recurrence_id=${url.searchParams.get("recurrence_id")}`;
+        return data?.series?.handle("GET", asked, null) ?? Response.json({ recurringContext: { isOverride: false } });
+      }
       const item = /^\/api\/spaces\/Space1\/items\/(\w+)$/.exec(url.pathname);
+      const read = item && data?.series?.handle("GET", `/items/${item[1]}`, null);
+      if (read && request.method === "GET") return read;
       if (item && request.method === "GET") {
         // An entry the calendar shows reads back with its own fields, as a copy of it needs them.
         const shown = data?.items.find((entry) => entry.id === item[1] || entry.recurringEventId === item[1]);
@@ -364,6 +373,8 @@ beforeAll(async () => {
       if (request.method !== "GET" && url.pathname.startsWith("/api/spaces/Space1/items")) {
         const body = request.headers.get("content-type")?.includes("json") ? await request.json() : null;
         writes.push({ method: request.method, path: url.pathname, body });
+        const answered = data?.series?.handle(request.method, url.pathname.slice("/api/spaces/Space1".length), body);
+        if (answered) return answered;
         if (repeatsDifferently.has(url.pathname))
           return Response.json({ code: "RECURRENCE_CONFLICT", message: "Repetition changed" }, { status: 409 });
         const kept = item && seriesNow.get(item[1]!);
@@ -456,13 +467,19 @@ const open = async (
     theme?: "light" | "dark";
     items?: CalendarItem[];
     tray?: CalendarTray;
+    series?: SeriesServer;
   } = {},
 ): Promise<Page> => {
   const id = `case${++caseCounter}`;
   const href = options.href ?? hrefOf(TODAY);
   const items = options.items ?? sample();
   const tray = options.tray ?? sampleTray();
-  cases.set(id, { html: pageHtml({ canWrite: options.canWrite ?? true, items, tray, href, theme: options.theme }), items, tray });
+  cases.set(id, {
+    html: pageHtml({ canWrite: options.canWrite ?? true, items, tray, href, theme: options.theme }),
+    items,
+    tray,
+    series: options.series,
+  });
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     isMobile: view.touch && browserName === "chromium",
@@ -1639,7 +1656,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         const hour = await hourHeight(page);
         const patches = (id: string) => writes.filter((write) => write.method === "PATCH" && write.path.endsWith(`/${id}`));
         const says = page.locator(".k2-toast", {
-          hasText: "Nicht gespeichert: Jemand hat die Wiederholung geändert.",
+          hasText: "Nicht gespeichert: Jemand hat den Beginn oder die Wiederholung geändert.",
         });
         const dismiss = async () => {
           await says.getByRole("button").click();
@@ -1667,7 +1684,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         // The sentence is read out, and nothing offers to try the same again.
         await page.waitForFunction(() =>
           [...document.querySelectorAll("[aria-live]")].some((region) =>
-            region.textContent?.includes("Nicht gespeichert: Jemand hat die Wiederholung geändert."),
+            region.textContent?.includes("Nicht gespeichert: Jemand hat den Beginn oder die Wiederholung geändert."),
           ),
         );
         expect(await says.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
@@ -1742,7 +1759,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       // The page still shows the repetition with its old start; the save names the one that its time counts from.
       expect(writes.at(-1)!.body).toMatchObject({ expectedRecurrence: { rrule: recurrence.rrule, dtstart: moved.startsAt } });
       const twice = seriesNow.get("JourFx")!;
-      expect(twice.startsAt).not.toBe(moved.startsAt);
+      expect(twice.startsAt).toBe(at("10-09", "15:30"));
       expect(await page.locator(".k2-toast").count()).toBe(0);
 
       for (const theirs of [{ ...recurrence, rrule: "FREQ=DAILY;COUNT=5", dtstart: twice.startsAt }, null]) {
@@ -1754,6 +1771,233 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       seriesNow.clear();
       holdWrite = undefined;
+      hold = async () => {};
+      reads.resolve();
+      await page.context().close();
+    }
+  }, 60_000);
+
+  /** Weekly from Wednesday, October 7, 09:00 to 10:00: October 7, 14, 21, 28 and November 4. */
+  const weekly = { id: "JourFx", title: "Jour fixe", startsAt: at("10-07", "09:00"), endsAt: at("10-07", "10:00"), everyDays: 7, count: 5 };
+  const HOUR = 3_600_000;
+  const answers = { occurrence: "Nur dieser Termin", future: "Dieser und folgende Termine", series: "Gesamte Serie" };
+  /** Takes the entry and lets it go a day earlier, or stretches it by an hour; `meanwhile` runs while the button is down. */
+  const takeEntry = async (page: Page, id: string, change: "move" | "resize", meanwhile?: () => Promise<void>) => {
+    const entry = page.locator(band(id));
+    await entry.scrollIntoViewIfNeeded();
+    await settled(page);
+    const area = (await entry.boundingBox())!;
+    const [x, y] = [area.x + Math.min(area.width / 2, 40), area.y + area.height / 2];
+    const column = page.locator("[data-calendar-column]", { has: entry });
+    const width = (await column.boundingBox())!.width;
+    const grip = (await entry.locator('.k2b-calendar-band__grip[data-edge="end"]').boundingBox())!;
+    const [from, to] =
+      change === "move"
+        ? [
+            { x, y },
+            { x: x - width, y },
+          ]
+        : [
+            { x, y: grip.y + grip.height / 2 },
+            { x, y: grip.y + grip.height / 2 + area.height },
+          ];
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+    await meanwhile?.();
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+  };
+  /** The page hears of a change by somebody else, as from the live connection, and has read it. */
+  const liveUpdate = (page: Page) =>
+    withRefreshedCalendar(page, () =>
+      page.evaluate(() => {
+        window.dispatchEvent(
+          new CustomEvent("spaces-data-invalidated", { detail: { domains: ["view"], cursor: null, itemId: null, cover: () => {} } }),
+        );
+      }),
+    );
+  const notSaved = (page: Page) =>
+    page.locator(".k2-toast", { hasText: "Nicht gespeichert: Jemand hat den Beginn oder die Wiederholung geändert." });
+  const answer = (page: Page, scope: keyof typeof answers) => page.getByRole("button", { name: answers[scope] }).click();
+  /** The days that have more than one event. */
+  const doubled = (server: SeriesServer) => {
+    const days = server.events().map((event) => dates.formatDateKey(new Date(event.startsAt), dateConfig));
+    return days.filter((day, index) => days.indexOf(day) !== index);
+  };
+  type Others = { name: string; first?: boolean; act: (server: SeriesServer) => void };
+  const others: Others[] = [
+    { name: "only moves the series", act: (server) => server.moveSeries(5 * HOUR) },
+    {
+      name: "removes the repetition and sets it again, and the first date was on another day",
+      first: true,
+      act: (server) => {
+        server.removeRepetition();
+        server.setRepetition();
+      },
+    },
+    {
+      name: "removes the repetition and sets it again from the same start",
+      act: (server) => {
+        server.removeRepetition();
+        server.setRepetition();
+      },
+    },
+  ];
+  /** October 7 is on Thursday at 14:00 when the first date was changed, and October 14 is at 11:00. */
+  const jourFixe = (first = false) => {
+    const items: CalendarItem[] = [];
+    const server = seriesServer(items, weekly, base);
+    if (first) server.change("JourFx", at("10-07", "09:00"), "Auftakt", at("10-08", "14:00"), at("10-08", "15:00"));
+    server.change("JourFx", at("10-14", "09:00"), "Mit Mara", at("10-14", "11:00"), at("10-14", "12:00"));
+    return { items, server };
+  };
+
+  for (const other of others)
+    test(`[${calendarDaysGroups.twoPeople}] while the question is open somebody ${other.name}: the entry lands where it was dropped, or goes back and one sentence says why`, async () => {
+      for (const change of ["move", "resize"] as const)
+        for (const scope of ["occurrence", "future", "series"] as const) {
+          const { items, server } = jourFixe(other.first);
+          const page = await open(desktop, { items, series: server, href: hrefOf("2026-10-19", "week") });
+          try {
+            const id = `JourFx:${at("10-21", "09:00")}`;
+            const place = await box(page, band(id));
+            await takeEntry(page, id, change);
+            await page.getByRole("button", { name: answers[scope] }).waitFor();
+            other.act(server);
+            // The page may hear of it before the person answers.
+            if (change === "resize") await liveUpdate(page);
+            const [before, double] = [server.events(), doubled(server)];
+            // The date still exists only in the last case, where one event alone can be changed as it was seen.
+            const saved = scope === "occurrence" && other === others[2];
+            await withRefreshedCalendar(page, () => answer(page, scope));
+            const now = { change, scope, notice: await notSaved(page).count(), events: server.events() };
+            if (saved) {
+              const lands = change === "move" ? [at("10-20", "09:00"), at("10-20", "10:00")] : [at("10-21", "09:00"), at("10-21", "11:00")];
+              expect(now.notice).toBe(0);
+              expect(now.events).toContainEqual({ title: "Jour fixe", startsAt: lands[0]!, endsAt: lands[1]! });
+              expect(now.events).toHaveLength(before.length);
+              expect(doubled(server)).toEqual(double);
+            } else {
+              expect(now).toEqual({ change, scope, notice: 1, events: before });
+              // Nothing stays where it was dropped: the calendar shows what the server has.
+              const kept = items.some((item) => item.id === id) ? await box(page, band(id)) : null;
+              if (kept) expect(kept).toEqual(place);
+              else expect(await page.locator(band(id)).count()).toBe(0);
+            }
+          } finally {
+            await page.context().close();
+          }
+        }
+    }, 90_000);
+
+  test(`[${calendarDaysGroups.twoPeopleChanged}] what the page reads while a person holds an entry is not what they saw when they took it`, async () => {
+    for (const change of ["move", "resize"] as const)
+      for (const other of [others[0]!, others[1]!]) {
+        const { items, server } = jourFixe(other.first);
+        const page = await open(desktop, { items, series: server, href: hrefOf("2026-10-19", "week") });
+        try {
+          await takeEntry(page, `JourFx:${at("10-21", "09:00")}`, change, async () => {
+            other.act(server);
+            await liveUpdate(page);
+          });
+          const before = server.events();
+          await withRefreshedCalendar(page, () => answer(page, "series"));
+          await notSaved(page).waitFor();
+          expect(server.events()).toEqual(before);
+        } finally {
+          await page.context().close();
+        }
+      }
+  }, 90_000);
+
+  test(`[${calendarDaysGroups.twoPeopleChanged}] a date that somebody changes on its own while the question is open does not go along unseen`, async () => {
+    for (const change of ["move", "resize"] as const)
+      for (const scope of ["future", "series"] as const) {
+        const { items, server } = jourFixe();
+        const page = await open(desktop, { items, series: server, href: hrefOf("2026-10-19", "week") });
+        try {
+          await takeEntry(page, `JourFx:${at("10-21", "09:00")}`, change);
+          await page.getByRole("button", { name: answers[scope] }).waitFor();
+          server.change("JourFx", at("10-21", "09:00"), "Mit Jonas", at("10-22", "14:00"), at("10-22", "15:00"));
+          const before = server.events();
+          await withRefreshedCalendar(page, () => answer(page, scope));
+          await notSaved(page).waitFor();
+          expect(server.events()).toEqual(before);
+        } finally {
+          await page.context().close();
+        }
+      }
+  }, 90_000);
+
+  /** Every 60 days, so that a week shows one event of the series at most; here it is one that was changed on its own. */
+  const rare = { ...weekly, everyDays: 60, count: 3 };
+  for (const first of [true, false])
+    test(`[${calendarDaysGroups.twoPeopleChanged}] with only a changed ${first ? "first " : ""}event in view the series is read at the drop, and the event has to belong to it still`, async () => {
+      const acts: Record<string, { act: (server: SeriesServer) => void; saved?: true }> = {
+        nothing: { act: () => {}, saved: true },
+        moved: others[0]!,
+        "set again": others[2]!,
+        removed: { act: (server) => server.removeRepetition() },
+      };
+      for (const [name, { act, saved }] of Object.entries(acts))
+        for (const change of ["move", "resize"] as const)
+          for (const scope of saved || name === "set again" ? (["future", "series"] as const) : (["series"] as const)) {
+            const items: CalendarItem[] = [];
+            const start = first ? at("10-07", "09:00") : at("08-08", "09:00");
+            const server = seriesServer(items, { ...rare, startsAt: start, endsAt: iso(start, HOUR) }, base);
+            const date = first ? start : iso(start, 60 * 24 * HOUR);
+            server.change("JourFx", date, "Auftakt", at("10-08", "14:00"), at("10-08", "15:00"));
+            const page = await open(desktop, { items, series: server, href: hrefOf("2026-10-05", "week") });
+            try {
+              const id = items.find((item) => item.title === "Auftakt")!.id;
+              await takeEntry(page, id, change);
+              await page.getByRole("button", { name: answers[scope] }).waitFor();
+              act(server);
+              const before = server.events();
+              await withRefreshedCalendar(page, () => answer(page, scope));
+              const now = { name, change, scope, notice: await notSaved(page).count() };
+              expect(now).toEqual({ name, change, scope, notice: saved ? 0 : 1 });
+              if (!saved) expect(server.events()).toEqual(before);
+              else if (change === "move" && scope === "series")
+                expect(server.events()).toContainEqual({ title: "Auftakt", startsAt: at("10-07", "14:00"), endsAt: at("10-07", "15:00") });
+              if (saved) expect(doubled(server)).toEqual([]);
+            } finally {
+              await page.context().close();
+            }
+          }
+    }, 90_000);
+
+  test(`[${calendarDaysGroups.twoPeopleChanged}] nobody is refused because of their own change, also before the calendar has read it`, async () => {
+    const { items, server } = jourFixe();
+    const page = await open(desktop, { items, series: server, href: hrefOf("2026-10-19", "week") });
+    const reads = Promise.withResolvers<void>();
+    try {
+      hold = () => reads.promise;
+      const id = `JourFx:${at("10-21", "09:00")}`;
+      const lifts = page.locator(`${band(id)} .k2b-calendar-event[aria-keyshortcuts*="Alt+ArrowDown"]`);
+      const change = async (change: "move" | "resize") => {
+        await lifts.waitFor();
+        await takeEntry(page, id, change);
+        const [response] = await Promise.all([
+          page.waitForResponse((response) => response.request().method() === "PATCH"),
+          answer(page, "series"),
+        ]);
+        expect(response.status()).toBe(200);
+      };
+      // The calendar shows the entry where it was dropped, and has not read any of these changes when the next one starts.
+      await change("move");
+      await change("resize");
+      await change("move");
+      const event = (day: string) => ({ title: "Jour fixe", startsAt: at(day, "09:00"), endsAt: at(day, "11:00") });
+      expect(server.events().filter(({ title, startsAt }) => title === "Jour fixe" && startsAt < at("10-25", "00:00"))).toEqual([
+        event("10-05"),
+        event("10-19"),
+      ]);
+      expect(await page.locator(".k2-toast").count()).toBe(0);
+      hold = async () => {};
+      reads.resolve();
+    } finally {
       hold = async () => {};
       reads.resolve();
       await page.context().close();

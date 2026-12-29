@@ -1,4 +1,6 @@
 import { swapPage } from "@k2b/ssr/nav";
+import type { Recurrence } from "@/contracts";
+
 export const SPACES_DETAIL_NAVIGATION_EVENT = "spaces-detail-navigation";
 export const SPACES_DETAIL_STEP_EVENT = "spaces-detail-step";
 export const SPACES_DETAIL_STATE_EVENT = "spaces-detail-state";
@@ -117,12 +119,35 @@ export const ownChangeRead = (): Promise<void> | undefined =>
       })()
     : undefined;
 
+/** How a series of events repeats and when it starts; null for an event that does not repeat. */
+export type SeriesState = Pick<Recurrence, "rrule" | "dtstart"> | null;
+/** A change of this person to the time or repetition of an item: what they saw, and what the server saved. */
+export type OwnSeriesChange = { itemId: string; was: SeriesState; now: SeriesState };
+const SPACES_OWN_SERIES_CHANGE_EVENT = "spaces-own-series-change";
+/** Own changes that no completed read has brought to the page yet, oldest first. */
+let unreadSeriesChanges: OwnSeriesChange[] = [];
+export const ownSeriesChangesUnread = (): readonly OwnSeriesChange[] => unreadSeriesChanges;
+
+/** Tells the calendar what this person saved, which counts as seen although the calendar still shows the time before. */
+export const publishOwnSeriesChange = (itemId: string, was: SeriesState, now: SeriesState) => {
+  const change: OwnSeriesChange = { itemId, was, now };
+  unreadSeriesChanges.push(change);
+  window.dispatchEvent(new CustomEvent<OwnSeriesChange>(SPACES_OWN_SERIES_CHANGE_EVENT, { detail: change }));
+};
+
+export const subscribeToOwnSeriesChanges = (changed: (change: OwnSeriesChange) => void) => {
+  const onChange = (event: Event) => changed((event as CustomEvent<OwnSeriesChange>).detail);
+  window.addEventListener(SPACES_OWN_SERIES_CHANGE_EVENT, onChange);
+  return () => window.removeEventListener(SPACES_OWN_SERIES_CHANGE_EVENT, onChange);
+};
+
 export const invalidateSpacesData = (
   domains: SpacesDataDomain[] = ["view", "detail"],
   cursor: string | null = null,
   itemId: string | null = null,
 ) => {
   const coverage: Promise<void>[] = [];
+  const saved = new Set(unreadSeriesChanges);
   const detail: SpacesDataInvalidation = {
     domains,
     cursor,
@@ -130,7 +155,9 @@ export const invalidateSpacesData = (
     cover: (promise) => coverage.push(promise),
   };
   window.dispatchEvent(new CustomEvent<SpacesDataInvalidation>(SPACES_DATA_INVALIDATED_EVENT, { detail }));
-  const covered = Promise.all(coverage).then(() => undefined);
+  const covered = Promise.all(coverage).then(() => {
+    unreadSeriesChanges = unreadSeriesChanges.filter((change) => !saved.has(change));
+  });
   const settled: Promise<void> = covered
     .catch(() => undefined)
     .then(() => {

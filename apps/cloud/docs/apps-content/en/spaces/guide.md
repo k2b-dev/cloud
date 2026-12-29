@@ -280,8 +280,10 @@ repetition and the time that you had set, and the new start of a series that was
 moved. If you still want yours, set them again and select **Save**. If the event
 cannot be loaded, **Retry** only loads it, and nothing is saved until the form
 shows it.
-In the calendar, an event of such a series goes back to its place when you drag
-it, and a notice says why.
+In the calendar, the same counts from the moment you take hold of an event. If
+someone changes the series while you drag the event, make it longer or choose
+which events to change, **Entire series** saves nothing. The event goes back to
+its place, and a notice says why.
 
 Select the description or the **Add description** placeholder and type
 Markdown. Leaving the field saves your text. **Escape**, **Ctrl+Enter** and

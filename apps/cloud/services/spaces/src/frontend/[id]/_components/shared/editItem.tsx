@@ -4,6 +4,7 @@ import type { SpaceColumn, SpaceItem, SpaceTag, UpdateItem } from "@/contracts";
 import { openDialog } from "../../../lib/open-dialog";
 import { readResponseError, readSaveError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
+import { publishOwnSeriesChange } from "../workspace/workspace-events";
 import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
 import ItemForm, { type ItemFormData } from "./ItemForm";
 import { seriesMessages } from "./item-form/series-messages";
@@ -65,7 +66,17 @@ export const saveItemFormData = async (params: {
     { param: { id: params.spaceId, itemId: params.itemId }, json: { ...params.changes, ...params.claim } },
     { init: { signal: params.signal } },
   );
-  if (res.ok) return (await res.json()).keptEvents ?? 0;
+  if (res.ok) {
+    const saved = await res.json();
+    const { recurrence } = saved;
+    if (params.changes.expectedRecurrence !== undefined)
+      publishOwnSeriesChange(
+        params.itemId,
+        params.changes.expectedRecurrence,
+        recurrence && { ...recurrence, dtstart: recurrence.dtstart ?? saved.startsAt },
+      );
+    return saved.keptEvents ?? 0;
+  }
   const changed = {
     TITLE_CONFLICT: t.titleChanged,
     DESCRIPTION_CONFLICT: t.descriptionChanged,
