@@ -4,7 +4,7 @@ import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import { type CursorZoneState, cursorZoneStateField, revealedSelection, selectionIntersectsRange } from "./_lib/cursor-zone-field";
 import { drawnLink } from "./_lib/link-widget";
-import { drawnImage } from "./images";
+import { drawnPictures } from "./images";
 import type { MarkdownUrlOptions } from "./urls";
 
 const findLinks = (state: EditorState, options: MarkdownUrlOptions): CursorZoneState => {
@@ -19,8 +19,8 @@ const findLinks = (state: EditorState, options: MarkdownUrlOptions): CursorZoneS
       if (selectionIntersectsRange(cursor, from, to)) return;
 
       const widget = drawnLink(state, node, options);
-      // A picture in the name of a link stands with the link below it (`imageExtension`).
-      if (widget && !drawnImage(state, node.getChild("Image"), options)) decorations.push(Decoration.replace({ widget }).range(from, to));
+      // Pictures in the name of a link stand with the link below them (`imageExtension`).
+      if (widget && !drawnPictures(state, node, options).length) decorations.push(Decoration.replace({ widget }).range(from, to));
     },
   });
 

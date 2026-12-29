@@ -177,6 +177,20 @@ The text and Book show some notes differently, and each counts what it shows:
 - A task without words has a box in the text and none in Book.
 - A formula block in a list or in a quote is a formula in Book. The text shows
   its source, with the links in it.
+- A table cell and a notice show the source of a formula, with the links in it.
+  Book draws the formula. Two prices are enough for that: in Book, the cell
+  `$5 [Price list](note://…) to $7` is a formula without a link. A table in a
+  list or in a quote shows its source in the text. There, two prices in one row
+  are a formula too, even in different cells.
+- In a line, the text draws a formula between `\(` and `\)` only if it holds no
+  closing round bracket, and a formula block only if it holds no `$`. Otherwise
+  it shows the source, with the links in it. Book draws both.
+- If one `$` stands in bold words and the next one behind them, the text draws a
+  formula. Book draws none, and shows the links between them.
+- A cell to the right of the last column title shows only in the text, with its
+  links.
+- An address for a word, such as `[plan]: note://…`, works in the whole note. If
+  it stands in a notice, Book uses it only in that notice.
 - A notice without its closing `:::` shows its source in Book. The text shows
   it as normal text, with its links.
 - Leave an empty line above and below tables, notices, formula blocks and

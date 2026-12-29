@@ -1,5 +1,5 @@
-import { inlinePieces } from "@k2b/editor/markdown/inline-references";
-import { drawnInEditor } from "./drawn-parts";
+import { inlinePieces, literalBlocks } from "@k2b/editor/markdown/inline-references";
+import { notebookExcludedRanges } from "./drawn-parts";
 import { toPlainText } from "./note-title";
 
 /** Characters read before and after a link for its sentence. */
@@ -37,19 +37,14 @@ const cellsToPlainText = (row: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-/**
- * The words around the link to `noteId` in a part of another note's Markdown, cut between words. `null` when the
- * line says nothing but the link. `near` is the link's place where the part names the note more than once.
- */
-export const linkSentence = (excerpt: string | null, noteId: string, near = 0): string | null => {
-  const address = excerpt?.indexOf(`note://${noteId}`, near) ?? -1;
-  if (!excerpt || address < 0) return null;
+/** The words around the link whose address stands at `address`; `undefined` when no link stands there. */
+const sentenceAt = (excerpt: string, address: number): string | null | undefined => {
   const start = excerpt.lastIndexOf("\n", address) + 1;
   const end = excerpt.indexOf("\n", address);
   const line = excerpt.slice(start, end < 0 ? undefined : end);
   // The address stands apart from its link, as in `[word]: note://…`, so this line has no words around it.
   const link = linkAt(line, address - start);
-  if (!link) return null;
+  if (!link) return undefined;
   // Far more than is shown, so markup that begins before the cut is rare.
   const before = line
     .slice(Math.max(0, link.from - 160), link.from)
@@ -72,8 +67,41 @@ export const linkSentence = (excerpt: string | null, noteId: string, near = 0): 
   return `${from > 0 ? "… " : ""}${text.slice(from, to)}${to < text.length ? " …" : ""}`;
 };
 
-/** The words around the first link to `noteId` that a whole note draws. */
+/**
+ * The words around the link to `noteId` in a part of another note's Markdown, cut between words. `null` when the
+ * line says nothing but the link.
+ */
+export const linkSentence = (excerpt: string | null, noteId: string): string | null => {
+  const address = excerpt?.indexOf(`note://${noteId}`) ?? -1;
+  return excerpt && address >= 0 ? (sentenceAt(excerpt, address) ?? null) : null;
+};
+
+/** The blocks that draw something else in place of their text. */
+const DIRECTIVE = /^ {0,3}:::(?:query|toc|data|chart|map)/m;
+
+/** How many places of a note are looked at for the first real link. */
+const PLACES = 50;
+
+/**
+ * The words around the first link to `noteId` in a whole note that names it more than once, maybe first in an example.
+ * A list asks for a hundred notes at once, so this reads their blocks and a few lines, and never draws a note.
+ */
 export const linkSentenceOf = (contentMd: string, noteId: string): string | null => {
-  const at = drawnInEditor(contentMd).links.get(noteId);
-  return at === undefined ? null : linkSentence(contentMd.replace(/\r\n?/g, "\n"), noteId, at);
+  const text = contentMd.replace(/\r\n?/g, "\n");
+  const name = `note://${noteId}`;
+  let literal: { from: number; to: number }[] = [];
+  /** How far the blocks are read: up to the first place, and to the end only when that one is no link. */
+  let end = 0;
+  let at = text.indexOf(name);
+  for (let place = 0; at >= 0 && place < PLACES; place++, at = text.indexOf(name, at + name.length)) {
+    if (at >= end) {
+      const line = text.indexOf("\n", at);
+      end = end || line < 0 ? text.length : line;
+      literal = [...literalBlocks(text, end), ...(DIRECTIVE.test(text) ? notebookExcludedRanges(text) : [])];
+    }
+    if (literal.some(({ from, to }) => from <= at && at < to)) continue;
+    const sentence = sentenceAt(text, at);
+    if (sentence !== undefined) return sentence;
+  }
+  return null;
 };

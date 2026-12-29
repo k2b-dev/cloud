@@ -12,8 +12,8 @@ import {
 } from "./_lib/cursor-zone-field";
 import { escapeHtml } from "./_lib/escape-html";
 import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
-import { targetOf } from "./_lib/link-target";
-import { drawnLink, type LinkWidget } from "./_lib/link-widget";
+import { linkDefinitions, picturesIn, targetOf } from "./_lib/link-target";
+import { drawnLink, LinkWidget } from "./_lib/link-widget";
 import { parseSizedMarkdownImage } from "./lib/markdown-image";
 import { isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
 
@@ -39,14 +39,14 @@ class ImageWidget extends HtmlWidget {
     private height: string | null,
     private title: string | null,
     private options: MarkdownUrlOptions,
-    /** The link around the picture; it takes the place of the caption. */
-    private link: LinkWidget | null,
+    /** The link around the picture, which takes the place of the caption. `below`: it stands below a later picture. */
+    private link: LinkWidget | "below" | null,
   ) {
     super();
   }
 
   override drawn(state: EditorState, from: number): DrawnPart[] {
-    return [...(this.link?.drawn(state, from) ?? []), { kind: "link", url: this.ref, from }];
+    return [...(this.link instanceof LinkWidget ? this.link.drawn(state, from) : []), { kind: "link", url: this.ref, from }];
   }
 
   override html() {
@@ -75,14 +75,14 @@ class ImageWidget extends HtmlWidget {
             : "height: auto"
       }"`,
     ];
-    const words = this.link?.html() ?? escapeHtml(this.alt);
+    const words = this.link === "below" ? "" : (this.link?.html() ?? escapeHtml(this.alt));
     const caption = words ? `<figcaption class="text-sm not-dark:text-gray-500 dark:text-gray-400 mt-2 italic">${words}</figcaption>` : "";
     return `<div class="${box}" contenteditable="false" tabindex="0"><figure class="flex flex-col items-start max-w-full"><img ${attributes.filter(Boolean).join(" ")}>${caption}</figure></div>`;
   }
 
   protected override connect(container: HTMLElement, view: EditorView) {
     const link = container.querySelector<HTMLElement>("figcaption > *");
-    if (link) this.link?.connect(link, view);
+    if (link && this.link instanceof LinkWidget) this.link.connect(link, view);
     const img = container.querySelector("img");
     if (!img) return;
     // Click → an attachment opens in the lightbox, any other image keeps the
@@ -117,7 +117,7 @@ class ImageWidget extends HtmlWidget {
       other.width === this.width &&
       other.height === this.height &&
       other.title === this.title &&
-      (other.link === this.link || (!!this.link && !!other.link?.eq(this.link)))
+      (other.link === this.link || (this.link instanceof LinkWidget && other.link instanceof LinkWidget && other.link.eq(this.link)))
     );
   }
 
@@ -126,14 +126,18 @@ class ImageWidget extends HtmlWidget {
   }
 }
 
-/** The picture a node of the tree draws, with the link around it; `null` where the text stays as it is written. */
-export const drawnImage = (
+/** The picture a node of the tree draws; `null` where the text stays as it is written. */
+const drawnImage = (
   state: EditorState,
-  node: SyntaxNode | null,
+  node: SyntaxNode,
   options: MarkdownUrlOptions,
-  link: LinkWidget | null = null,
+  link: LinkWidget | "below" | null,
 ): ImageWidget | null => {
-  const target = node && targetOf(node, (from, to) => state.sliceDoc(from, to), syntaxTree(state));
+  const target = targetOf(
+    node,
+    (from, to) => state.sliceDoc(from, to),
+    (word) => linkDefinitions(state).get(word),
+  );
   if (!target) return null;
   const { label, title, url } = target;
   const sized = parseSizedMarkdownImage(state.sliceDoc(node.from, node.to));
@@ -147,6 +151,10 @@ export const drawnImage = (
   return new ImageWidget(url, resolvedUrl, label, width, height, title, options, link);
 };
 
+/** The pictures a link draws above its name. One that stays as it is written is only a word of that name. */
+export const drawnPictures = (state: EditorState, link: SyntaxNode, options: MarkdownUrlOptions): SyntaxNode[] =>
+  picturesIn(link).filter((image) => drawnImage(state, image, options, null));
+
 /** Source-byte ranges of every Image node (incl. the next-line
  *  source-visible extension). Drives the cursor-zone rebuild gate. */
 const findMarkdownImages = (state: EditorState, options: MarkdownUrlOptions): CursorZoneState => {
@@ -156,24 +164,28 @@ const findMarkdownImages = (state: EditorState, options: MarkdownUrlOptions): Cu
   const cursor = revealedSelection(state)?.main;
 
   syntaxTree(state).iterate({
-    enter: ({ name, node: image }) => {
-      if (name !== "Image") return;
-      // The picture of a link stands for the whole link, with the link as its caption.
-      const parent = image.parent?.name === "Link" ? image.parent : null;
-      const link = parent && drawnLink(state, parent, options);
-      const node = parent && link ? parent : image;
-      if (node === parent && parent.getChild("Image")?.from !== image.from) return false;
+    enter: ({ name, node }) => {
+      if (name !== "Link" && name !== "Image") return;
+      const link = name === "Link" ? drawnLink(state, node, options) : null;
+      const pictures = link ? drawnPictures(state, node, options) : [];
+      if (name === "Link" && !pictures.length) return;
 
       const prevLine = state.doc.lineAt(Math.max(node.from - 1, 0));
       const nextLine = state.doc.lineAt(Math.min(node.to + 1, state.doc.length));
       ranges.push({ from: prevLine.from, to: nextLine.to });
       if (selectionIntersectsRange(cursor, prevLine.from, nextLine.to)) return false;
 
-      const widget = drawnImage(state, image, options, link);
-      if (!widget) return false;
-      const imageDecoration = Decoration.replace({ widget, block: true }).range(node.from, node.to);
-      decorations.push(imageDecoration);
-      atomicDecorations.push(imageDecoration);
+      // The pictures of a link stand for the whole link: one below the other, and the link as the caption of the last.
+      for (const [index, image] of (link ? pictures : [node]).entries()) {
+        const next = pictures[index + 1];
+        const widget = drawnImage(state, image, options, next ? "below" : link);
+        if (!widget) continue;
+        const from = index ? image.from : node.from;
+        const imageDecoration = Decoration.replace({ widget, block: true }).range(from, next?.from ?? node.to);
+        decorations.push(imageDecoration);
+        atomicDecorations.push(imageDecoration);
+      }
+      return false;
     },
   });
 

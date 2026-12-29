@@ -13,8 +13,9 @@ other note no longer lists it. The same holds for a bare `note://` address witho
 a note from its next save, or from the regular reindex. A link in a table counts, whatever the cells beside it hold.
 
 The text shows more links than before: links and files in notices and in the header of a table, files in the cells of a
-table, links whose name has brackets, and addresses in angle brackets. A task with a tab behind its box has its box. Book
-shows links with a backtick in their name.
+table, links whose name has brackets, links in raised and lowered words, and addresses in angle brackets. A link that names
+its address by a word, such as `[the plan][p]`, is a link in a table and in a notice too. A task with a tab behind its box
+has its box. Book shows links with a backtick in their name.
 
 The route state of a note has the new fields `tasks`, `fileIds`, `attachments`, `linkedIds`, `outgoing`, `backlinks` and
 `backlinksTotal` in `detail.head`. They replace `taskProgress`, `attachments`, `backlinks`, `backlinksTotal` and `relations`

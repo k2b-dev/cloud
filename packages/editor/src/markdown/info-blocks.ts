@@ -12,6 +12,7 @@ import {
 } from "./_lib/cursor-zone-field";
 import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import { connectReferences, drawnReferences, inlinePieces, pieceHtml, type ReferenceUrls } from "./_lib/inline-references";
+import { type LinkDefinitions, linkDefinitions } from "./_lib/link-target";
 import { literalMarkdownLines, NOTEBOOK_DIRECTIVE_START } from "./lib/markdown-context";
 import { applyLigatures } from "./ligatures";
 import type { MarkdownUrlOptions } from "./urls";
@@ -29,11 +30,18 @@ type InfoBlockData = {
   type: MarkdownInfoBlockType;
   title?: string;
   content: string;
+  /** The addresses of the note that a link of the notice may name by a word. */
+  addresses: LinkDefinitions;
 };
+
+const sameAddresses = (one: LinkDefinitions, other: LinkDefinitions) =>
+  one === other ||
+  (one.size === other.size && [...one].every(([word, { url, title }]) => other.get(word)?.url === url && other.get(word)?.title === title));
 
 const escapeHtml = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-const referenceUrls = (urls: MarkdownUrlOptions, locale: string): ReferenceUrls => ({
+const referenceUrls = (urls: MarkdownUrlOptions, addresses: LinkDefinitions, locale: string): ReferenceUrls => ({
+  named: (word) => addresses.get(word),
   resolve: (_kind, url) => urls.resolveUrl?.("link", url) ?? null,
   locale,
 });
@@ -44,7 +52,7 @@ const renderContent = (content: string, urls: ReferenceUrls | null): string => {
   const stash = (html: string) => `\u0000PIECE${finished.push(html) - 1}\u0000`;
   let text = "";
   let at = 0;
-  for (const piece of inlinePieces(content, true)) {
+  for (const piece of inlinePieces(content, { blocks: true, named: urls?.named })) {
     const html =
       piece.kind === "code"
         ? `<code class="not-dark:bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-sm">${escapeHtml(piece.text).replace(/\n/g, "<br>")}</code>`
@@ -72,9 +80,9 @@ class InfoBlockWidget extends HtmlWidget {
   }
 
   override drawn(): DrawnPart[] {
-    const { bodyFrom, content } = this.blockData;
+    const { addresses, bodyFrom, content } = this.blockData;
     if (!this.urls) return [];
-    return drawnReferences(content, referenceUrls(this.urls, this.locale), true).map(({ url, from }) => ({
+    return drawnReferences(content, referenceUrls(this.urls, addresses, this.locale), true).map(({ url, from }) => ({
       kind: "link",
       url,
       from: bodyFrom + from,
@@ -82,8 +90,8 @@ class InfoBlockWidget extends HtmlWidget {
   }
 
   override html() {
-    const { bodyFrom, content, title, type } = this.blockData;
-    const body = renderContent(content, this.urls ? referenceUrls(this.urls, this.locale) : null);
+    const { addresses, bodyFrom, content, title, type } = this.blockData;
+    const body = renderContent(content, this.urls ? referenceUrls(this.urls, addresses, this.locale) : null);
     // The shared callout with its type icon and tone colour, as in Book; the editor preview renders inline formatting only.
     const card = renderMarkdownInfoBlock({
       type,
@@ -119,7 +127,8 @@ class InfoBlockWidget extends HtmlWidget {
       other.blockData.bodyFrom === this.blockData.bodyFrom &&
       other.blockData.type === this.blockData.type &&
       other.blockData.title === this.blockData.title &&
-      other.blockData.content === this.blockData.content
+      other.blockData.content === this.blockData.content &&
+      sameAddresses(other.blockData.addresses, this.blockData.addresses)
     );
   }
 
@@ -144,6 +153,7 @@ const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: Decor
   const text = state.doc.toString();
   if (!text.includes(":::")) return { decorations: Decoration.none, atomicDecorations: Decoration.none, ranges };
   const literal = literalMarkdownLines(text);
+  const addresses = linkDefinitions(state);
 
   for (let number = 1; number <= state.doc.lines; number++) {
     const opener = state.doc.line(number);
@@ -165,7 +175,7 @@ const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: Decor
     if (selectionIntersectsRange(cursor, sourceVisibleStart, sourceVisibleEnd)) continue;
 
     const bodyFrom = opener.to + 1 + notice.body.length - notice.body.trimStart().length;
-    const blockData = { type: notice.type, title: notice.title, content: notice.body.trim(), bodyFrom };
+    const blockData = { type: notice.type, title: notice.title, content: notice.body.trim(), bodyFrom, addresses };
     decorations.push(
       Decoration.replace({
         widget: new InfoBlockWidget(blockData, blockStart, locale, decorateBody, urls),

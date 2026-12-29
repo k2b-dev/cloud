@@ -1,5 +1,4 @@
 /** How a link of the text is drawn, on its own (`links.ts`) and as the caption of the picture it holds (`images.ts`). */
-import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { EditorView, WidgetType } from "@codemirror/view";
 import {
@@ -15,7 +14,7 @@ import { extractAttachmentId, isSafeMarkdownUrl, type MarkdownUrlOptions } from 
 import { escapeHtml } from "./escape-html";
 import { type DrawnPart, HtmlWidget } from "./html-widget";
 import { makeOpener } from "./link-opener";
-import { namesOwnContent, targetOf } from "./link-target";
+import { linkDefinitions, namesOwnContent, targetOf } from "./link-target";
 
 type LinkData = {
   label: string;
@@ -93,7 +92,11 @@ export class LinkWidget extends HtmlWidget {
 
 /** The link a node of the tree draws; `null` where the text stays as it is written. */
 export const drawnLink = (state: EditorState, node: SyntaxNode, options: MarkdownUrlOptions): LinkWidget | null => {
-  const target = targetOf(node, (from, to) => state.sliceDoc(from, to), syntaxTree(state));
+  const target = targetOf(
+    node,
+    (from, to) => state.sliceDoc(from, to),
+    (word) => linkDefinitions(state).get(word),
+  );
   if (!target) return null;
   const { label, url } = target;
   // Only a reference shows more than its name, so only one without a name still shows something. An address in angle

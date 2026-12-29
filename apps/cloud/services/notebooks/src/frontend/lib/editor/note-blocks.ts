@@ -55,7 +55,7 @@ export const NOTE_BLOCKS = {
     // The shared engine adds the grid itself.
     editor: ({ tables }) => tables.extension,
     page: ({ editable, locale, notebookId, tables }) => [
-      tables.theme,
+      tables.cells,
       staticTables({ editable, locale, drawn: tables.drawn, cellHtml: taggedCells(notebookId, () => locale, tables).cellHtml }),
     ],
   },

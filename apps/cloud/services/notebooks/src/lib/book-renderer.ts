@@ -671,7 +671,10 @@ export const renderNotebookBook = (
         }
         if (!notice) return "";
         // The body starts on the line after its opener; its own headings keep their source line.
-        const bodyTokens = marked.lexer(body);
+        // A link of the notice may name an address that stands elsewhere in the note; one of the notice itself counts first.
+        const lexer = new marked.Lexer(marked.defaults);
+        Object.assign(lexer.tokens.links, tokens.links, body.includes("]:") ? marked.lexer(body).links : undefined);
+        const bodyTokens = lexer.lex(body);
         marked.walkTokens(bodyTokens, markTokens);
         let bodyLine = start + 2;
         for (const token of bodyTokens) {

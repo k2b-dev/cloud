@@ -19,6 +19,8 @@ suite("Linked by", () => {
     const texts = Array.from({ length: 40 }, (_, index) => randomNote(index + 1).replace(/N\d{5}/g, (name) => idFor(`${index} ${name}`)));
     // The two cells with one backtick each once took the links of the row out of "Linked by".
     const table = `| Who\`s | Where | What\`s |\n| --- | --- | --- |\n| Ada\`s | [Plan](note://${idFor("table")}) | Ben\`s |`;
+    // A link that names its address by a word keeps its entry, also in a cell.
+    const named = `| Who |\n| --- |\n| [the plan][p] |\n\n[p]: note://${idFor("named")}`;
     const add = async (shortId: string, contentMd: string) => {
       const id = crypto.randomUUID();
       await sql`INSERT INTO notebooks.notes (id, short_id, notebook_id, title, content_md)
@@ -29,7 +31,7 @@ suite("Linked by", () => {
       await sql`INSERT INTO notebooks.notebooks (id, short_id, name) VALUES (${notebook}::uuid, ${testShortId()}, 'Linked by')`;
       const targets = new Map<string, string>();
       for (const shortId of fresh.values()) targets.set(shortId, await add(shortId, "# Target"));
-      for (const text of [...texts, table]) {
+      for (const text of [...texts, table, named]) {
         const noteId = await add(testShortId(), text);
         await reindexNoteRefs({ noteId, notebookId: notebook, contentMd: text });
         const stored = await sql<{ short_id: string }[]>`
@@ -41,6 +43,8 @@ suite("Linked by", () => {
       }
       const linked = await listBacklinks({ noteId: targets.get(fresh.get("table")!)!, userId: null, bypassAccess: true, limit: 10 });
       expect(linked.items.map(({ sentence }) => sentence)).toEqual(["Ada`s Plan Ben`s"]);
+      const byWord = await listBacklinks({ noteId: targets.get(fresh.get("named")!)!, userId: null, bypassAccess: true, limit: 10 });
+      expect(byWord.items.map(({ sentence }) => sentence)).toEqual([null]);
     } finally {
       await sql`DELETE FROM notebooks.notebooks WHERE id = ${notebook}::uuid`;
     }

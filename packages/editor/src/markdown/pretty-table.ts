@@ -16,6 +16,7 @@ import {
 import { applyLigatures } from "./_lib/apply-ligatures";
 import { escapeHtml } from "./_lib/escape-html";
 import { drawnReferences, inlinePieces, pieceHtml, type ReferenceUrls } from "./_lib/inline-references";
+import type { NamedAddress } from "./_lib/link-target";
 import { prettyTableMessages } from "./pretty-table-messages";
 
 export type PrettyTableAlign = "left" | "right" | "center" | null;
@@ -65,8 +66,9 @@ const renderInlineFormatting = (html: string): string =>
     .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>")
     .replace(/(^|[\s(])_([^_\n]+)_/g, "$1<em>$2</em>");
 
-const referenceUrls = (resolveUrl: PrettyTableOptions["resolveUrl"], locale?: string): ReferenceUrls => ({
+const referenceUrls = ({ named, resolveUrl }: Pick<PrettyTableOptions, "named" | "resolveUrl">, locale?: string): ReferenceUrls => ({
   resolve: (kind, url) => resolveUrl?.(kind, url) ?? (kind === "note" ? url : null),
+  named,
   locale,
 });
 
@@ -74,7 +76,7 @@ const referenceUrls = (resolveUrl: PrettyTableOptions["resolveUrl"], locale?: st
 const protectPieces = (raw: string, urls: ReferenceUrls, placeholders: string[], code: boolean): string => {
   let text = "";
   let at = 0;
-  for (const piece of inlinePieces(raw)) {
+  for (const piece of inlinePieces(raw, { named: urls.named })) {
     const html = piece.kind === "link" ? pieceHtml(piece, urls) : code ? `<code>${escapeHtml(piece.text)}</code>` : null;
     if (html === null) continue;
     text += raw.slice(at, piece.from) + stashHtml(html, placeholders);
@@ -87,13 +89,13 @@ const protectPieces = (raw: string, urls: ReferenceUrls, placeholders: string[],
 export const cellReferences = (
   raw: string,
   isTitle: boolean,
-  resolveUrl: PrettyTableOptions["resolveUrl"],
-): { url: string; from: number }[] => (isTitle || isTypedText(raw) ? drawnReferences(raw, referenceUrls(resolveUrl)) : []);
+  options: Pick<PrettyTableOptions, "named" | "resolveUrl">,
+): { url: string; from: number }[] => (isTitle || isTypedText(raw) ? drawnReferences(raw, referenceUrls(options)) : []);
 
 /** The title of a column shows its text as it is typed, and its links. */
 const renderTitle = (raw: string, options: PrettyTableOptions, locale?: string): string => {
   const placeholders: string[] = [];
-  return restoreHtml(escapeHtml(protectPieces(raw, referenceUrls(options.resolveUrl, locale), placeholders, false)), placeholders);
+  return restoreHtml(escapeHtml(protectPieces(raw, referenceUrls(options, locale), placeholders, false)), placeholders);
 };
 
 const renderInlineMarkdown = (raw: string, options: PrettyTableOptions, locale?: string): string => {
@@ -101,7 +103,7 @@ const renderInlineMarkdown = (raw: string, options: PrettyTableOptions, locale?:
   if (formattedDateTime) return formattedDateTime;
 
   const placeholders: string[] = [];
-  const withProtectedLinks = protectPieces(raw, referenceUrls(options.resolveUrl, locale), placeholders, true);
+  const withProtectedLinks = protectPieces(raw, referenceUrls(options, locale), placeholders, true);
 
   const escaped = escapeHtml(withProtectedLinks);
   const formatted = renderInlineFormatting(escaped);
@@ -225,6 +227,8 @@ export type PrettyTableOptions = {
   textOf?: (html: string) => string;
   /** Note references, files and lower-case tags belong to the host's routing. Without an address a file stays source. */
   resolveUrl?: (kind: "note" | "tag" | "file", ref: string) => string;
+  /** The address that a link names by a word, as in `[the plan][p]`. It stands elsewhere in the note, never in a table. */
+  named?: NamedAddress;
 };
 
 /** The table and its charts consume the same values, including formula failures. */

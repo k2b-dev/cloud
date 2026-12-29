@@ -6,11 +6,35 @@ import { parseNoteLink } from "../lib/heading-anchors";
 import { bracketLinkSyntax } from "../link-syntax";
 import { extractAttachmentId, isSafeMarkdownUrl } from "../urls";
 import { escapeHtml } from "./escape-html";
-import { namesOwnContent, targetOf } from "./link-target";
-import { inlineMathPattern } from "./math-syntax";
+import { definitionsIn, type NamedAddress, namesOwnContent, picturesIn, targetOf } from "./link-target";
+import { blockMathPattern } from "./math-syntax";
 
 /** The same Markdown as the text around it. */
 const reader = parser.configure([GFM, sizedImageSyntax, bracketLinkSyntax]);
+
+/** The blocks of a text alone: it reads no line for its links and marks, which takes most of the time. */
+const blockReader = parser.configure({
+  remove: ["Escape", "Entity", "InlineCode", "HTMLTag", "Emphasis", "HardBreak", "Link", "Image", "LinkEnd"],
+});
+const LITERAL = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "CommentBlock", "ProcessingInstructionBlock", "LinkReference"]);
+
+/** Where whole lines of a note are code, HTML, a formula or an address, so nothing in them is a link; read up to `end`. */
+export const literalBlocks = (text: string, end = text.length): { from: number; to: number }[] => {
+  const blocks = [...text.matchAll(blockMathPattern())]
+    .map(({ index, 0: { length } }) => ({ from: index, to: index + length }))
+    .filter(({ from, to }) => (from === 0 || text[from - 1] === "\n") && (to === text.length || text[to] === "\n"));
+  // Without one of these signs a text has no other such block.
+  const read = text.slice(0, end);
+  if (!/```|~~~|<|\]:|\t| {4}/.test(read)) return blocks;
+  blockReader.parse(read).iterate({
+    enter: ({ name, from, to }) => {
+      if (!LITERAL.has(name)) return;
+      blocks.push({ from, to });
+      return false;
+    },
+  });
+  return blocks;
+};
 
 export type InlinePiece =
   | { kind: "code"; from: number; to: number; text: string }
@@ -18,16 +42,17 @@ export type InlinePiece =
 
 /**
  * The links and the code of `text`, in their order. A cell and a line are part of a paragraph, whatever they begin with;
- * `blocks` reads a text of its own, with lists and code blocks. A picture counts as a link to its file.
+ * `blocks` reads a text of its own, with lists and code blocks. A picture counts as a link to its file. `named` finds the
+ * address of a word that stands elsewhere in the note. A formula is source here, so a link between two "$" is a link.
  */
-export const inlinePieces = (text: string, blocks = false): InlinePiece[] => {
+export const inlinePieces = (text: string, { blocks = false, named }: { blocks?: boolean; named?: NamedAddress } = {}): InlinePiece[] => {
   if (!/[`\]<]/.test(text)) return [];
   const pieces: InlinePiece[] = [];
-  const dividers: number[] = [];
   const shift = blocks ? 0 : 1;
   const source = blocks ? text : `a${text}`;
   const read = (from: number, to: number) => source.slice(from, to);
   const tree = reader.parse(source);
+  const address: NamedAddress = (word) => definitionsIn(tree, read).get(word) ?? named?.(word);
   tree.iterate({
     enter: ({ name, node }) => {
       const [from, to] = [node.from - shift, node.to - shift];
@@ -38,28 +63,22 @@ export const inlinePieces = (text: string, blocks = false): InlinePiece[] => {
         pieces.push({ kind: "code", from, to, text: /^ .*[^ ].* $/s.test(inner) && name === "InlineCode" ? inner.slice(1, -1) : inner });
         return false;
       }
-      if (name === "TableDelimiter") dividers.push(from);
       if (name !== "Link" && name !== "Image" && name !== "Autolink") return;
-      const target = targetOf(node, read, tree);
+      const target = targetOf(node, read, address);
       // A note is no picture.
       if (!target || (name === "Image" && parseNoteLink(target.url))) return;
-      const pictures = node.getChildren("Image").flatMap((image) => targetOf(image, read, tree)?.url ?? []);
+      const pictures = picturesIn(node).flatMap((image) => targetOf(image, read, address)?.url ?? []);
       pieces.push({ kind: "link", from, to, ...target, pictures });
       return false;
     },
   });
-  if (!text.includes("$") && !text.includes("\\(")) return pieces;
-  // A formula shows its signs, as it does in the text. It ends with its cell: `| $5 | [Plan](address) | $7 |` has none.
-  const formulas = [...text.matchAll(inlineMathPattern())]
-    .map(({ index, 0: { length } }) => ({ from: index, to: index + length }))
-    .filter(({ from, to }) => !dividers.some((at) => from < at && at < to))
-    .filter(({ from, to }) => !pieces.some((piece) => piece.kind === "code" && piece.from < to && from < piece.to));
-  return pieces.filter((piece) => piece.kind === "code" || !formulas.some(({ from, to }) => piece.from < to && from < piece.to));
+  return pieces;
 };
 
 export type ReferenceUrls = {
   /** The address in the host of one of its notes or files; `null` where it has none. */
   resolve: (kind: "note" | "file", url: string) => string | null;
+  named?: NamedAddress;
   locale?: string;
 };
 
@@ -99,7 +118,7 @@ const linkHtml = ({ label, url, title }: Pick<LinkPiece, "label" | "url" | "titl
 
 /** The addresses of the links that `pieceHtml` draws in `text`, each with its place. */
 export const drawnReferences = (text: string, urls: ReferenceUrls, blocks = false): { url: string; from: number }[] =>
-  inlinePieces(text, blocks).flatMap((piece) =>
+  inlinePieces(text, { blocks, named: urls.named }).flatMap((piece) =>
     piece.kind === "link" && pieceHtml(piece, urls) !== null
       ? [piece, ...picturesOf(piece)].map(({ url }) => ({ url, from: piece.from }))
       : [],

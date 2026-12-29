@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as drawnParts from "./drawn-parts";
 import { linkSentence, linkSentenceOf } from "./link-sentence";
 
 const id = "Abc123";
@@ -67,4 +68,21 @@ test("a note that shows the link in code first gives the words around the real l
     "Write stock for the stock page.",
   );
   expect(linkSentenceOf("Write `[stock](note://note01)` or `note://note01`.", "note01")).toBeNull();
+});
+
+test("the words around a link never cost the drawing of the note, however often it names the other one", () => {
+  // "Linked by" asks for a hundred notes at once, each time somebody opens the note they lead to.
+  const draw = spyOn(drawnParts, "drawnInEditor");
+  try {
+    const words = "Words of a paragraph.\n\n".repeat(200);
+    const code = "```\n[Plan](note://note01)\n```\n\n";
+    for (const text of [
+      `${words}See [Plan](note://note01) today.\n\n${words}And [Plan](note://note01) again.`,
+      `${code}${words}See [Plan](note://note01) today.\n\n${words}${code}`,
+    ])
+      expect(linkSentenceOf(text, "note01")).toBe("See Plan today.");
+    expect(draw).not.toHaveBeenCalled();
+  } finally {
+    draw.mockRestore();
+  }
 });

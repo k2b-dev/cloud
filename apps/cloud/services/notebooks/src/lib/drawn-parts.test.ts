@@ -79,6 +79,19 @@ describe("links", () => {
     ["an address in angle brackets", `[Plan](<note://${ID}>)`],
     ["an address below the text", `See [the plan][p].\n\n[p]: note://${ID}`],
     ["around a picture", `[![Site](attach://file01)](note://${ID})`],
+    ["around marked pictures", `[**![Stage](attach://file01)** ![Gate](attach://file02)](note://${ID})`],
+    ["an address below a table", `${table("[the plan][p]", "[p][]", "[p]")}\n\n[p]: note://${ID} "All of it"`],
+    ["an address above a table, in its header alone", `[P]: <note://${ID}>\n\n| [the plan][p] |\n| --- |\n| x |`],
+    ["an address below a notice", `:::info\nSee [the plan][p].\n:::\n\n[p]: note://${ID}`],
+    ["an address below a table in a notice", `:::info\n${table("[the plan][p]", "x")}\n:::\n\n[p]: note://${ID}`],
+    ["an address in its own notice before one elsewhere", `[p]: note://note02\n\n:::info\nSee [the plan][p].\n\n[p]: note://${ID}\n:::`],
+    ["an address in its own notice", `:::info\nSee [the plan][p].\n\n[p]: note://${ID}\n:::`],
+    ["raised", `See^[Plan](note://${ID})^`],
+    ["raised, as an address of its own", `See^<note://${ID}>^`],
+    ["lowered", `See~[Plan](note://${ID})~`],
+    ["raised in a cell", table(`See^[Plan](note://${ID})^`, "x")],
+    ["a name in three brackets", `[[[x]]](note://${ID})`],
+    ["one price beside it in a cell", table(`$5 ${LINK}`, "x")],
     ["marked in a cell", table(`==${LINK} =2==`, "x")],
     ["in a notice", `:::info\nSee ${LINK}.\n:::`],
     ["far down a long note", `${"Words of a paragraph.\n\n".repeat(4000)}${LINK}`],
@@ -90,6 +103,8 @@ describe("links", () => {
     ["in a comment", `<!-- ${LINK} -->`],
     ["in a comment of several lines", `<!--\n${LINK}\n-->`],
     ["in a formula", `The $${LINK}$ sign`],
+    ["between two prices in a line", `$5 ${LINK} to $7`],
+    ["a word whose address is code", `${table("[the plan][p]")}\n\n\`\`\`\n[p]: note://${ID}\n\`\`\``],
     ["in a formula block", `$$\n${LINK}\n$$`],
     ["in the address of HTML", `<a href="note://${ID}">Plan</a>`],
     ["escaped", `\\${LINK}`],
@@ -102,6 +117,43 @@ describe("links", () => {
     ["an address with words behind it", `[Plan](note://${ID} and more)`],
   ])("%s: does not count", (_name, text) => {
     expect([text, inEditor(text).links, inBook(text).links]).toEqual([text, [], []]);
+  });
+
+  test("a link draws every picture in its name, in the text and in Book", async () => {
+    const [one, two] = ["![Stage](attach://file01)", "![Gate](attach://file02 =120x80)"];
+    for (const text of [
+      `[${one} ${two}](note://${ID})`,
+      `[${one}\n${two}](note://${ID})`,
+      `Before [The ${one} and **${two}** of it](note://${ID}) and after`,
+      `- [${one}${two}](note://${ID})`,
+      table(`[${one} ${two}](note://${ID})`, "x"),
+      `:::info\n[${one} ${two}](note://${ID})\n:::`,
+    ]) {
+      const shown = { links: [ID], files: ["file01", "file02"], tasks: [] };
+      expect([text, sorted(inEditor(text)), sorted(inBook(text))]).toEqual([text, shown, shown]);
+      for (const page of [editorPage(text), bookPage(text).html]) expect([text, sorted(await shownIn(page))]).toEqual([text, shown]);
+    }
+    const page = editorPage(`[${one} ${two}](note://${ID})`);
+    expect(page.match(/<img [^>]*alt="(Stage|Gate)"/g)).toHaveLength(2);
+    // The name of the link stands once, below the last picture.
+    expect(page.match(/<figcaption/g)).toHaveLength(1);
+    expect(page.indexOf("<figcaption")).toBeGreaterThan(page.indexOf('alt="Gate"'));
+  });
+
+  /** The guide names these ("Links, files and tasks"). When both draw them alike one day, the guide changes with this test. */
+  test.each([
+    ["between two prices in a cell", table(`$5 ${LINK} to $7`, "x"), [ID], []],
+    ["between \\( and \\)", `The office \\(${LINK}\\) opens`, [ID], []],
+    ["between \\( and \\) in a cell", table(`\\(${LINK}\\)`, "x"), [ID], []],
+    ["between a price in bold words and another price", `**Costs $5** for ${LINK} and $7`, [], [ID]],
+    ["in a formula block with a sign for money", `$$\n5$ ${LINK}\n$$`, [ID], []],
+    ["an address in a notice above", `:::info\nWords\n\n[p]: note://${ID}\n:::\n\nSee [the plan][p]`, [ID], []],
+    ["between two prices in a notice", `:::info\n$5 ${LINK} to $7\n:::`, [ID], []],
+    ["between two prices in a row of a table in a list", `- Item\n\n${indented("  ", table("$5", LINK, "$7"))}`, [], [ID]],
+    ["in a cell without a column title", `| a |\n| --- |\n| b | ${LINK} |`, [ID], []],
+  ])("%s: each page counts its own links", async (_name, text, editor, book) => {
+    expect([inEditor(text).links, inBook(text).links]).toEqual([editor, book]);
+    expect([(await shownIn(editorPage(text))).links, (await shownIn(bookPage(text).html)).links]).toEqual([editor, book]);
   });
 
   test("an address without a name is text, in the editor and in Book", async () => {
@@ -118,6 +170,23 @@ describe("links", () => {
   test("each note counts once, in the order of the text", () => {
     expect(inEditor(`[b](note://note02) ${LINK} [again](note://note02#site)`).links).toEqual(["note02", ID]);
   });
+
+  test("the sentence around a link is the one the page draws, whatever stands before it", () => {
+    for (let seed = 1; seed <= PART; seed++) {
+      // The sentence is read from one line, which does not know of a formula or of code that goes on in the next line.
+      const text = randomNote(seed)
+        .replaceAll("$", "€")
+        .replaceAll("\\(", "(")
+        .replace(/^(?![ >]*`{3,}\w*$).*$/gm, (line) =>
+          /^(?:[^`]|(`+)(?!`).*?[^`]\1(?!`))*$/.test(line) ? line : line.replaceAll("`", ""),
+        );
+      const lineAt = (at: number) => text.slice(text.lastIndexOf("\n", at - 1) + 1).split("\n", 1)[0]!;
+      const first = [...drawnInEditor(text).links].find(([id, at]) => lineAt(at).includes(`note://${id}`))?.[0];
+      // Every link leads to the same note now, so the first one on the page has to be found among all of them.
+      const alike = (words: string | null) => words && words.replace(/N\d{5}/g, ID);
+      expect([seed, text, linkSentenceOf(alike(text)!, ID)]).toEqual([seed, text, first ? alike(linkSentenceOf(text, first)) : null]);
+    }
+  }, 30_000);
 
   test("the sentence around a link is the one the page draws, also behind an example of it", () => {
     expect(linkSentenceOf(`| Who\`s | see ${LINK} first |\n| --- | --- |\n| What\`s | x |`, ID)).toBe("Who`s see Plan first");
