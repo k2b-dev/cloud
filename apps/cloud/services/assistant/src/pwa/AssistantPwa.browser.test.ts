@@ -85,9 +85,12 @@ describe("The Assistant part on a phone", () => {
     const page = await open("screen=start&map=1");
     try {
       const errors = pageErrors(page);
+      // The map fades in, and the tile changes its colour under the pointer that opened the chat: neither may start while the page settles.
+      await page.emulateMedia({ reducedMotion: "reduce" });
       const tile = page.locator(".ai-map .k2b-map-tile__open:enabled");
       const chatAtItsEnd = async () => {
         await tile.waitFor();
+        await page.locator('.ai-map .k2b-map-view[data-state="ready"]').waitFor();
         expect(await page.locator(".ai-map").innerText()).toContain("3 Orte");
         await page.getByText("Drei Museen liegen nah beieinander.").waitFor();
         await settled(page);
@@ -103,8 +106,6 @@ describe("The Assistant part on a phone", () => {
         await page.goForward();
         await chatAtItsEnd();
       }
-      await page.locator('.ai-map .k2b-map-view[data-state="ready"]').waitFor();
-      await settled(page);
       await shot(page, "390-phone-map");
       await tile.click();
       const dialog = page.locator("dialog[open]");
