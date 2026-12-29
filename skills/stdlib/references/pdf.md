@@ -7,6 +7,7 @@ Import `pdf` from `@k2b/stdlib/pdf`. The consuming package needs the optional pe
 pdf.inspect: (file: Uint8Array, options?: PdfOptions) => Promise<PdfResult<PdfInfo>>
 pdf.extractPages: (file: Uint8Array, pages: readonly number[], options?: PdfOptions) => Promise<PdfResult<PdfPart>>
 pdf.split: (file: Uint8Array, parts: readonly (readonly number[])[], options?: PdfOptions) => Promise<PdfResult<PdfPart[]>>
+pdf.append: (files: readonly Uint8Array[], options?: PdfOptions) => Promise<PdfAppendResult>
 pdf.reorderPages: (file: Uint8Array, order: readonly number[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 pdf.rotatePages: (file: Uint8Array, rotation: { degrees: 90 | 180 | 270; pages?: readonly number[] }, options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 ```
@@ -16,13 +17,22 @@ type PdfOptions = { maxBytes?: number; maxPages?: number; signal?: AbortSignal }
 type PdfFile = { bytes: Uint8Array; notices: PdfNotice[] };
 type PdfPart = { bytes: Uint8Array; notices: PdfLeftOutNotice[] }; // PdfNotice and three more codes
 type PdfResult<T> = Result<T, PdfError>;
+type PdfAppendResult = Result<{ bytes: Uint8Array; notices: PdfAppendNotice[] }, PdfAppendError>;
+type PdfAppendNotice = { document?: number } & (PdfLeftOutNotice | { code: "comment_look_changed" });
+type PdfAppendError = ServiceError<PdfErrorCode | "FORM_NOT_FIRST" | "SEVERAL_FORMS"> & { document?: number };
 type PdfError = ServiceError<PdfErrorCode>;
 ```
 
 Page numbers start at 1. A list names no page twice. To remove pages, name the others in
 `extractPages`. `split` makes one file for each list, and a page can stand in several.
 `reorderPages` names every page. `rotatePages` turns clockwise from the current position,
-and without `pages` it turns all. There is no function to join files.
+and without `pages` it turns all.
+
+`append` joins files in the order of the list. `document` is the zero-based position of the file that a notice or an error
+is about. Attached files, bookmarks, named places, page labels and layers of all files stay. Title, language, settings and
+other things that a document has once come from the first file, and notices name what a later file loses. Two or more files always
+lose their tags for screen readers, with the notice `document_entry_removed` and `StructTreeRoot`. Only the first file
+may have form fields: put that file first after `FORM_NOT_FIRST`, and do not try again after `SEVERAL_FORMS`.
 
 ```ts
 import { pdf } from "@k2b/stdlib/pdf";
@@ -83,7 +93,8 @@ file.
 
 Codes of `PdfErrorCode`: `DAMAGED`, `PASSWORD_REQUIRED`, `RESTRICTED`, `UNSUPPORTED`,
 `TOO_LARGE`, `TOO_MANY_PAGES`, `INVALID_INPUT`, `ABORTED` and `UNAVAILABLE` (missing
-peer). There is no partial result.
+peer). `append` adds `FORM_NOT_FIRST` and `SEVERAL_FORMS`, and its limits count for all files together. There is no
+partial result.
 
 | Limit | Default |
 |---|---|

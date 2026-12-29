@@ -54,7 +54,7 @@ const push = <Key, Value>(map: Map<Key, Value[]>, key: Key, value: Value) => {
   else map.set(key, [value]);
 };
 
-const arrayOf = (context: PDFContext, values: readonly PDFObject[]) => {
+export const arrayOf = (context: PDFContext, values: readonly PDFObject[]) => {
   const out = PDFArray.withContext(context);
   for (const value of values) out.push(value);
   return out;
@@ -185,6 +185,13 @@ const fieldsOf = perSource(async (source: Source, pages: readonly SourcePage[], 
   const dropped = unkept.some((value) => !(value instanceof PDFDict && kept.has(String(value))));
   return { nodes, positions, listed, dropped, odd };
 });
+
+/** Text comments and marks for blackening without a stored look. Viewers draw them with a font of the form. */
+export const hasOpenComments = (source: Source, pages: readonly SourcePage[]) =>
+  annotationsOf(source, pages).some((value) => {
+    const dict = source.dict(value);
+    return dict?.has(name("DA")) === true && !source.get(source.dict(dict.get(name("AP")))?.get(name("N")));
+  });
 
 /** The fields that `inspect` tells. */
 export const listFields = async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<Field[]> => {
@@ -625,7 +632,7 @@ const compare = (a: Uint8Array, b: Uint8Array) => {
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
   return a.length - b.length;
 };
-const nameTree = (pairs: readonly [PDFString | PDFHexString, PDFObject][], out: PDFContext) => {
+export const nameTree = (pairs: readonly [PDFString | PDFHexString, PDFObject][], out: PDFContext) => {
   const tree = PDFDict.withContext(out);
   const sorted = pairs.map(([key, value]) => ({ key, value, bytes: key.asBytes() })).sort((a, b) => compare(a.bytes, b.bytes));
   tree.set(
@@ -660,26 +667,32 @@ const listsOfFiles = perSource((source: Source, { document }: Copier["attachment
     associatedBy: new Parted<PDFObject>(associated.map(owners), spend),
   };
 });
+/** Names of which each is given once. The next one with the same text gets a number. */
+export class Unique {
+  private readonly used = new Set<string>();
+  /** The last number of each name, so many equal names stay quick. */
+  private readonly last = new Map<string, number>();
+  add(text: string): string {
+    let unique = text;
+    for (let number = this.last.get(text) ?? 2; this.used.has(unique); number++) {
+      unique = `${text} (${number})`;
+      this.last.set(text, number + 1);
+    }
+    this.used.add(unique);
+    return unique;
+  }
+}
 /** Gives every attached file a key of its own. Only the key must be unique, the file keeps its name. */
 export const nameFiles = async (copier: Copier, pace: Pace) => {
   const { source } = copier;
-  const used = new Set<string>();
-  /** The last number of each name, so many equal names stay quick. */
-  const last = new Map<string, number>();
-  const free = (text: string) => {
-    let number = last.get(text) ?? 2;
-    while (used.has(`${text} (${number})`)) number++;
-    last.set(text, number);
-    return `${text} (${number})`;
-  };
+  const used = copier.joining?.fileKeys ?? new Unique();
   const keys: Copier["fileKeys"] = new ByName(source);
   const lists = listsOfFiles(source, copier.attachments);
   const { named } = lists;
   for (const { key, value } of copier.partial ? lists.namedBy.with(copier.pageFiles).map((at) => named[at]!) : named) {
     if (pace.due) await pace.pause();
     const text = source.text(key)!;
-    const unique = used.has(text) ? free(text) : text;
-    used.add(unique);
+    const unique = used.add(text);
     const renamed = unique !== text;
     const own = renamed ? PDFHexString.fromText(unique) : key;
     keys.add(key, { key: own, renamed });

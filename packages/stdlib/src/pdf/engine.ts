@@ -8,19 +8,40 @@ import {
   PDFNull,
   PDFNumber,
   type PDFObject,
+  PDFRawStream,
   type PDFRef,
+  type PDFString,
 } from "@cantoo/pdf-lib";
-import type { PdfAttachmentInfo, PdfInfo, PdfLeftOutNotice, PdfNotice, PdfPageInfo } from "./contracts";
+import type {
+  PdfAppendErrorCode,
+  PdfAppendNotice,
+  PdfAttachmentInfo,
+  PdfInfo,
+  PdfLeftOutNotice,
+  PdfNotice,
+  PdfPageInfo,
+} from "./contracts";
 import { altered, Copier } from "./copy";
 import { addedEntries, decisionOf, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES } from "./entries";
 import { type Files, findFiles, streamsOf } from "./files";
 import { checkForms } from "./forms";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
 import { allRoles } from "./grammar";
+import { type Built, Join, type Joining } from "./join";
 import { LeaveOut } from "./leave-out";
-import { firstNames, listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
+import {
+  firstNames,
+  hasOpenComments,
+  listFields,
+  nameFiles,
+  writeBookmarks,
+  writeForm,
+  writeLabels,
+  writeLayers,
+  writeNames,
+} from "./parts";
 import { Resources } from "./resources";
-import { isText, name, Pace, perSource, Refusal, Source, type SourcePage } from "./source";
+import { isText, name, Pace, partsOf, perSource, Refusal, Source, type SourcePage } from "./source";
 import { writeFile } from "./write";
 
 export const isRefusal = (error: unknown): error is Refusal => error instanceof Refusal;
@@ -83,9 +104,8 @@ const checkSize = (file: Uint8Array, { maxBytes }: Limits) => {
   if (file.byteLength > maxBytes) throw new Refusal("TOO_LARGE", `The file is larger than ${maxBytes} bytes.`);
 };
 
-export const open = async (file: Uint8Array, limits: Limits): Promise<Opened> => {
+export const open = async (file: Uint8Array, limits: Limits, pace = new Pace(limits.signal)): Promise<Opened> => {
   checkSize(file, limits);
-  const pace = new Pace(limits.signal);
   await pace.pause();
   return guarded(async () => {
     const read = await Source.read(file, pace);
@@ -171,11 +191,10 @@ const firstId = (source: Source) => {
   return isText(first) ? first : undefined;
 };
 /** The second half of the file ID changes with the content. It is made from the input, so the same call gives the same file. */
-const fileId = (source: Source, picks: readonly Pick[], objects: number, context: PDFContext) => {
-  const first = firstId(source);
+const fileId = (first: PDFString | PDFHexString | undefined, input: string, context: PDFContext) => {
   if (!first) return undefined;
   const id = new Uint8Array(16);
-  const text = `${[...first.asBytes()].join()} ${objects} ${picks.map((pick) => `${pick.index}:${pick.turn}`).join()}`;
+  const text = `${[...first.asBytes()].join()} ${input}`;
   for (let part = 0; part < 4; part++) {
     let hash = 0x811c9dc5 ^ part;
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
@@ -193,7 +212,145 @@ type Assembled = { bytes: Uint8Array<ArrayBuffer>; notices: PdfNotice[]; leftOut
  * Writes a new file with the picked pages. Everything else of the file stays, or a notice names it. What belongs only to pages
  * that are not picked goes with them.
  */
-export const assemble = (opened: Opened, picks: readonly Pick[]): Promise<Assembled> => guarded(() => build(opened, picks));
+export const assemble = (opened: Opened, picks: readonly Pick[]): Promise<Assembled> =>
+  guarded(async () => {
+    const { source } = opened;
+    const { out, notices, leftOut, pace } = await build(opened, picks);
+    const order = picks.map((pick) => `${pick.index}:${pick.turn}`).join();
+    out.trailerInfo.ID = fileId(firstId(source), `${out.largestObjectNumber} ${order}`, out);
+    return { bytes: await writeFile(out, headerOf([source]), source.packed, source.room, pace), notices, leftOut };
+  });
+/** The newest version of these files. Packed objects need at least 1.5. */
+const headerOf = (files: readonly { version: Source["version"]; packed: boolean }[]) => {
+  const [major, minor] = files.map(({ version }) => version).reduce((a, b) => (b[0] * 10 + b[1] > a[0] * 10 + a[1] ? b : a));
+  return PDFHeader.forVersion(major, major === 1 && files.some(({ packed }) => packed) ? Math.max(5, minor) : minor);
+};
+
+type Appended = { bytes: Uint8Array<ArrayBuffer>; notices: PdfAppendNotice[] };
+type Refused = { refused: { code: PdfAppendErrorCode; message: string; document?: number } };
+/**
+ * Puts all pages of all files into one file. Each file goes the way of a file whose pages are left out, with all its pages, so what
+ * nobody knows goes there as well. Then its result becomes a part of the whole.
+ */
+export const append = async (files: readonly Uint8Array[], limits: Limits): Promise<Appended | Refused> => {
+  const refused = (code: PdfAppendErrorCode, message: string, document?: number): Refused => ({ refused: { code, message, document } });
+  const large = files.findIndex((file) => file.byteLength > limits.maxBytes);
+  if (large < 0 && files.reduce((sum, file) => sum + file.byteLength, 0) > limits.maxBytes)
+    return refused("TOO_LARGE", `The files together are larger than ${limits.maxBytes} bytes.`);
+  /** The file that the work is at. */
+  let document: number | undefined = Math.max(0, large);
+  try {
+    if (files.length === 1) {
+      const opened = await open(files[0]!, limits);
+      const { bytes, notices } = await assemble(
+        opened,
+        opened.pages.map((_, index) => ({ index, turn: 0 })),
+      );
+      return { bytes, notices: notices.map((notice) => ({ document: 0, ...notice })) };
+    }
+    const pace = new Pace(limits.signal);
+    if (large >= 0) checkSize(files[large]!, limits);
+    const notices: PdfAppendNotice[] = [];
+    const join = new Join((document, entry) => notices.push({ document, code: "document_entry_removed", entry }));
+    const first = new Map<string, string | undefined>();
+    const read: { version: Source["version"]; packed: boolean; id: ReturnType<typeof firstId> }[] = [];
+    let [hasTags, hasForm, hasFields] = [false, false, false];
+    let last: Source | undefined;
+    for (const [at, file] of files.entries()) {
+      document = at;
+      const before = join.pages.length;
+      const opened = await open(file, { ...limits, maxPages: limits.maxPages - before }, pace).catch(async (error: unknown) => {
+        if (!isRefusal(error) || error.code !== "TOO_MANY_PAGES" || before === 0) throw error;
+        // Alone it may have few enough pages.
+        await open(file, limits);
+        document = undefined;
+        throw new Refusal("TOO_MANY_PAGES", "The files together have more pages than allowed.");
+      });
+      const { source, pages } = opened;
+      const fields = await guarded(() => listFields(source, pages, pace));
+      if (at > 0 && fields.length > 0)
+        return hasFields
+          ? refused("SEVERAL_FORMS", "More than one file has form fields.", at)
+          : refused("FORM_NOT_FIRST", "Only the first file can have form fields.", at);
+      const form = source.part("AcroForm") !== undefined;
+      if (at === 0) [hasForm, hasFields] = [form, fields.length > 0];
+      const { objects, parts, fileKeys } = { objects: join.out.largestObjectNumber, parts: join.parts, fileKeys: join.fileKeys };
+      const built = await guarded(() =>
+        build(
+          opened,
+          pages.map((_, index) => ({ index, turn: 0 })),
+          { document: at, before, objects, parts, fileKeys, first },
+        ),
+      );
+      if (at === 0)
+        for (const [entry, value] of [...entriesOf(source), ["Trailer.Info", source.trailer.get(name("Info")) ?? PDFNull] as const])
+          if (entry === "Trailer.Info" || decisionOf(entry, { strict: true, partial: true, joining: true }) === "kept")
+            first.set(entry, wordsOf(source, value));
+      for (const notice of [...built.notices, ...built.leftOut])
+        if (notice.code === "document_entry_removed" && notice.entry === "StructTreeRoot") hasTags = true;
+        else notices.push({ document: at, ...notice });
+      if (at > 0 && (hasForm || form) && hasOpenComments(source, pages)) notices.push({ document: at, code: "comment_look_changed" });
+      join.add(at, built);
+      read.push({ version: source.version, packed: source.packed, id: firstId(source) });
+      last = source;
+    }
+    // What follows is about all files.
+    document = undefined;
+    const source = last!;
+    const { out, pages, levels } = join;
+    return await guarded(async () => {
+      const root = join.finish();
+      const dicts = await checkFrame(out, { root, info: out.trailerInfo.Info, pages, levels }, source, pace);
+      if (!hasOnlyShownFiles(out, dicts)) throw new Refusal("DAMAGED", "The files hide an attached file.");
+      if (hasTags) notices.push({ code: "document_entry_removed", entry: "StructTreeRoot" });
+      const ids = read.map(({ id }) => String(id ?? "")).join();
+      out.trailerInfo.ID = fileId(read[0]!.id, `${out.largestObjectNumber} ${ids}`, out);
+      const packed = read.some((file) => file.packed);
+      return { bytes: await writeFile(out, headerOf(read), packed, source.room, pace), notices };
+    });
+  } catch (error) {
+    if (!isRefusal(error)) throw error;
+    return refused(error.code, error.message, error.code === "ABORTED" ? undefined : (error.document ?? document));
+  }
+};
+/** What a value says, if it has only words and numbers. Two files that say the same lose nothing with one of them. */
+const wordsOf = (source: Source, value: PDFObject, seen = new Set<PDFObject>()): string | undefined => {
+  const found = source.get(value);
+  if (found instanceof PDFRawStream) return undefined;
+  if (isText(found)) return `(${source.shown(found)})`;
+  if (!(found instanceof PDFDict || found instanceof PDFArray)) return String(found);
+  if (seen.has(found) || seen.size > 1000) return undefined;
+  seen.add(found);
+  const parts: string[] = [];
+  for (const [key, item] of found instanceof PDFDict ? source.entries(found) : source.array(found).entries()) {
+    const words = wordsOf(source, item, seen);
+    if (words === undefined) return undefined;
+    parts.push(found instanceof PDFDict ? `${String(key)} ${words}` : words);
+  }
+  return found instanceof PDFDict ? `<<${parts.sort().join(" ")}>>` : `[${parts.join(" ")}]`;
+};
+/** Nothing is lost with the entry, or another notice says it. */
+const isNoLoss = (source: Source, { document, first }: Joining, entry: string, value: PDFObject): boolean => {
+  const parts = source.entries(source.dict(value));
+  if (isHollow(source, value)) return true;
+  if (entry === "MarkInfo")
+    return parts.every(([key, item]) => MARKS.includes(key) && (source.catalog.has(TAGS) || String(source.get(item)) === "false"));
+  if (document === 0) return false;
+  // The file has no fields, or it would not be here.
+  if (entry === "AcroForm") return parts.every(([key, item]) => FOR_FIELDS.has(source.nameOf(key)) || source.get(item) === undefined);
+  if (entry.startsWith("AcroForm.")) return entry !== "AcroForm.XFA";
+  return first.get(entry) !== undefined && first.get(entry) === wordsOf(source, value);
+};
+/** Only lists with nothing in them, for example a list of names that a program wrote before it had any. */
+const isHollow = (source: Source, value: PDFObject, seen = new Set<PDFObject>()): boolean => {
+  const found = source.get(value);
+  if (!(found instanceof PDFArray || found instanceof PDFDict)) return found === undefined;
+  if (seen.has(found) || seen.size > 1000) return false;
+  seen.add(found);
+  return partsOf(found).every((part) => isHollow(source, part, seen));
+};
+/** Entries of a form that say nothing without a field. */
+const FOR_FIELDS = new Set(["Fields", "SigFlags", "XFA"]);
 
 /** The frame of a file is the same for all its parts. */
 const frames = perSource((_: Source) => new Map<boolean, Copier["frame"]>());
@@ -201,18 +358,20 @@ const frames = perSource((_: Source) => new Map<boolean, Copier["frame"]>());
 /** Prepares what every step needs to know when the result does not have all pages. */
 const leaveOut = async (copier: Copier, { source, pages, files }: Opened, out: PDFContext, pace: Pace) => {
   await checkForms(source, pages, pace);
-  copier.untagged = source.get(source.catalog.get(TAGS)) !== undefined;
+  copier.untagged = copier.joining !== undefined || source.get(source.catalog.get(TAGS)) !== undefined;
   const lacks = (value: PDFObject) => copier.lacksPage(value);
   copier.partial = await LeaveOut.start(source, pages, await allRoles(source, pace), lacks, new Resources(copier, out), pace);
   const shown = copier.pages().flatMap((page) => [...(files.pages.get(page)?.keys() ?? [])]);
   copier.pageFiles = new Set<PDFObject>([...shown, ...shown.flatMap((file) => streamsOf(source, file))]);
 };
 
-const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled> => {
+type Result = Built & { notices: PdfNotice[]; leftOut: PdfLeftOutNotice[]; pace: Pace };
+const build = async (opened: Opened, picks: readonly Pick[], joining?: Joining): Promise<Result> => {
   const { source, pages, files } = opened;
-  const pace = source.begin();
+  const pace = source.begin(joining !== undefined && joining.document > 0);
   await pace.pause();
   const out = PDFContext.create();
+  if (joining) out.largestObjectNumber = joining.objects;
   const notices: PdfNotice[] = [];
   const notify = (notice: PdfNotice) => notices.push(notice);
   const leftOut: PdfLeftOutNotice[] = [];
@@ -224,24 +383,25 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
     const { ref } = pages[pick.index]!;
     if (!kept.has(ref)) kept.set(ref, position);
   }
-  const moved = picks.length !== pages.length || picks.some((pick, position) => pick.index !== position);
-  const root = out.nextRef();
-  const parts = new Map<string, PDFRef>([["Catalog", root]]);
+  const moved = joining !== undefined || picks.length !== pages.length || picks.some((pick, position) => pick.index !== position);
+  const parts = joining?.parts ?? new Map<string, PDFRef>();
   /** Where a part of the new frame stands. A reference may ask for it before the part is written. */
   const placeOf = (part: string) => {
     const ref = parts.get(part) ?? out.nextRef();
     parts.set(part, ref);
     return ref;
   };
+  const root = placeOf("Catalog");
   const copier = new Copier(source, out, pages, kept, refs, placeOf, files);
   copier.frame = frames(source).get(moved) ?? (await frameOf(source, pages, moved, pace));
   frames(source).set(moved, copier.frame);
   copier.strict = moved;
-  if (pages.some((page) => !kept.has(page.ref))) await leaveOut(copier, opened, out, pace);
+  copier.joining = joining;
+  if (joining || pages.some((page) => !kept.has(page.ref))) await leaveOut(copier, opened, out, pace);
 
   // Attached files come first, because links name them by the keys that they get here.
   await nameFiles(copier, pace);
-  const { form, defaults } = await writeForm(copier, out, notify, notifyLeftOut, pace);
+  const { form, defaults } = copier.isLater ? {} : await writeForm(copier, out, notify, notifyLeftOut, pace);
   const tagTree = copier.partial ? undefined : source.part("StructTreeRoot");
   const tags = tagTree && copier.dictionary(tagTree);
   // A document without its tags no longer says that it has some.
@@ -273,7 +433,7 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
   catalog.set(name("Type"), name("Catalog"));
   set("AcroForm", form);
   set("StructTreeRoot", tags);
-  const first = source.catalog.get(name("OpenAction"));
+  const first = copier.isLater ? undefined : source.catalog.get(name("OpenAction"));
   const start = first && (source.get(first) instanceof PDFArray ? first : copier.item(first, "action", "OpenAction"));
   if (start) {
     const place = source.get(start) instanceof PDFArray ? copier.place(start) : copier.action(start);
@@ -356,7 +516,9 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
   if (version && !(version instanceof PDFName && /^\d\.\d$/.test(source.nameOf(version)))) copier.lostEntries.add("Version");
   if (source.get(source.trailer.get(name("ID"))) && !firstId(source)) copier.lostEntries.add("Trailer.ID");
   const info = source.trailer.get(name("Info"));
-  if (info) {
+  if (info && joining && copier.isLater) {
+    if (source.get(info) && !isNoLoss(source, joining, "Trailer.Info", info)) copier.lostEntries.add("Trailer.Info");
+  } else if (info) {
     const copy = copier.copy(copier.item(info, "data", "Trailer.Info"), "Trailer.Info");
     out.trailerInfo.Info = copy instanceof PDFDict ? out.register(copy) : copy === PDFNull ? undefined : copy;
   }
@@ -384,15 +546,13 @@ const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled>
   for (const file of listed) source.grow(file.length);
   if (lost.length > 0) notify({ code: "attachments_removed", count: lost.length, files: listed });
   const added = await addedEntries(source, { bookmarks: catalog.has(name("Outlines")), top: !moved }, pace);
-  const gone = entriesOf(source).filter((entry) => decisionOf(entry, copier) === "gone");
+  const gone = [...entriesOf(source)].flatMap(([entry, value]) =>
+    decisionOf(entry, copier) === "gone" && !(joining && isNoLoss(source, joining, entry, value)) ? [entry] : [],
+  );
   for (const entry of new Set([...copier.lostEntries, ...added, ...gone]))
     notify(entry === "AcroForm.XFA" ? { code: "xfa_removed" } : { code: "document_entry_removed", entry });
   const order = picks.map(({ index }) => index);
   if (catalog.has(TAGS) && order.some((index, i) => i > 0 && index < order[i - 1]!)) notify({ code: "reading_order_unchanged" });
 
-  const { packed } = source;
-  const [major, minor] = source.version;
-  const header = PDFHeader.forVersion(major, major === 1 && packed ? Math.max(5, minor) : minor);
-  out.trailerInfo.ID = fileId(source, picks, out.largestObjectNumber, out);
-  return { bytes: await writeFile(out, header, packed, source.room, pace), notices, leftOut };
+  return { out, catalog, pages: refs, tree, levels, dicts: written, notices, leftOut, pace };
 };

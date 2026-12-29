@@ -545,6 +545,7 @@ describe("limits, page numbers and cancelling", () => {
     [/startxref\s+(\d+)/g, "startxref", " ", "x"],
     [/\d\s+obj\b/, "1", " ", "x"],
     [/\/([^\s()<>[\]{}/%]+)/g, "/", "a", ""],
+    [/^(?:[a-z][a-z\d+.-]*:|www\.)/i, "", "a", ""],
   ];
   /** Runs the work for a text and for one of twice the length. With the square of the length it would take four times as long. */
   const grows = async (label: string, work: (count: number) => unknown) => {

@@ -77,9 +77,28 @@ export const ENTRIES: ReadonlyMap<string, Decision> = new Map(ROWS.map(([entry, 
 /** The same for a result that does not have all pages. */
 export const LEFT_OUT: ReadonlyMap<string, Decision> = new Map(ROWS.map(([entry, decision, leftOut]) => [entry, leftOut ?? decision]));
 
-/** `strict`: pages stand elsewhere. `partial`: some of them are left out. */
-export const decisionOf = (entry: string, { strict, partial }: { strict: boolean; partial?: unknown }): Decision =>
-  (partial ? LEFT_OUT : ENTRIES).get(entry) ?? (strict ? "gone" : "kept");
+/**
+ * What cannot count for several files together:
+ * - `Collection`: viewers would show the list of files in place of all pages.
+ * - `URI`: the links of each file have a start of their own. They get their whole address.
+ * - `MarkInfo`: the result has no tags.
+ */
+const ONLY_ALONE: ReadonlySet<string> = new Set(["Collection", "URI", "MarkInfo"]);
+/** What the result writes anew, but only from the first of several files. */
+const OF_FIRST: ReadonlySet<string> = new Set(["OpenAction", "AcroForm"]);
+/**
+ * `strict`: pages stand elsewhere. `partial`: some of them are left out. `joining`: the file becomes one with others. What a document
+ * has only once then comes from the first file, and `isLater` stands for all others.
+ */
+export const decisionOf = (
+  entry: string,
+  { strict, partial, joining, isLater }: { strict: boolean; partial?: unknown; joining?: unknown; isLater?: boolean },
+): Decision => {
+  const decision = (partial ? LEFT_OUT : ENTRIES).get(entry) ?? (strict ? "gone" : "kept");
+  if (!joining) return decision;
+  if (ONLY_ALONE.has(entry)) return "gone";
+  return isLater && (decision === "kept" || OF_FIRST.has(entry)) ? "gone" : decision;
+};
 
 /**
  * All entries of a page in ISO 32000-2. None of them names a page by its position. Only `DPart` depends on the order of the
@@ -122,10 +141,10 @@ export const PAGE_ENTRIES: ReadonlySet<string> = new Set([
 ]);
 
 /** The entries that a file has, named as in the table. */
-export const entriesOf = (source: Source): string[] => {
-  const found: string[] = [];
+export const entriesOf = (source: Source): ReadonlyMap<string, PDFObject> => {
+  const found = new Map<string, PDFObject>();
   const add = (dict: PDFDict | undefined, path = "") => {
-    for (const [key, value] of source.entries(dict)) if (source.get(value)) found.push(path + source.nameOf(key));
+    for (const [key, value] of source.entries(dict)) if (source.get(value)) found.set(path + source.nameOf(key), value);
   };
   add(source.catalog);
   for (const part of ["Names", "AcroForm"]) add(source.dict(source.catalog.get(name(part))), `${part}.`);

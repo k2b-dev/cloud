@@ -1,4 +1,4 @@
-import type { PdfLeftOutNotice, PdfPart, PdfResult } from "../../src/pdf";
+import type { PdfAppendNotice, PdfPart, PdfResult } from "../../src/pdf";
 import { pdf } from "../../src/pdf";
 import { type ReadPage, type ReadPdf, withoutIds } from "./readers";
 
@@ -55,7 +55,7 @@ export const changes = (bytes: Uint8Array, source: ReadPdf): Change[] => {
 };
 
 /** The attached files that must be in the result. A notice names those that are gone. */
-export const remainingFiles = (files: readonly string[], notices: readonly PdfLeftOutNotice[], found: readonly string[]) => {
+export const remainingFiles = (files: readonly string[], notices: readonly PdfAppendNotice[], found: readonly string[]) => {
   const named = notices.flatMap((notice) => (notice.code === "attachments_removed" ? notice.files : []));
   const left = [...found];
   return files.filter((file) => {
@@ -81,7 +81,7 @@ const remainingBookmarks = (lines: readonly string[], move: (target: number) => 
 };
 
 /** What a reader must find in the result, worked out from what it finds in the file that went in. */
-export const expected = ({ source, picks }: Change, notices: readonly PdfLeftOutNotice[], found: ReadPdf): ReadPdf => {
+export const expected = ({ source, picks }: Change, notices: readonly PdfAppendNotice[], found: ReadPdf): ReadPdf => {
   const move = (target: number) => picks.findIndex(([page]) => page === target - 1) + 1 || undefined;
   const pages = picks.map(([index, turn]): ReadPage => {
     const page = source.pages[index]!;
@@ -112,4 +112,51 @@ export const expected = ({ source, picks }: Change, notices: readonly PdfLeftOut
     layers: Object.fromEntries(Object.entries(source.layers).filter(([layer]) => !layers.has(layer))),
     fields: Object.fromEntries(fields),
   });
+};
+
+/** What a reader must find when files are put together, worked out from what it finds in each of them. */
+export const expectedJoined = (sources: readonly ReadPdf[], notices: readonly PdfAppendNotice[], found: ReadPdf): ReadPdf => {
+  let before = 0;
+  const parts = sources.map((source, document) => {
+    const own = notices.filter((notice) => notice.document === document);
+    const picks = source.pages.map((_, index): [number, number] => [index, 0]);
+    const part = expected({ name: "append", source, picks, run: () => Promise.reject(new Error("not used")) }, own, found);
+    const at = before;
+    before += source.pages.length;
+    const names = (entry: string) => own.some((notice) => notice.code === "document_entry_removed" && notice.entry === entry);
+    // Relative links have their whole address now, and pdf.js shows only whole addresses. Pictures and fonts that only pdf.js finds go.
+    const [hasAddresses, lacksFonts] = [names("URI"), names("Page.Resources")];
+    const seen = (index: number) => found.pages[at + index];
+    return {
+      ...part,
+      pages: part.pages.map((page, index) => ({
+        ...page,
+        drawn: lacksFonts ? (seen(index)?.drawn ?? "") : page.drawn,
+        annotations: page.annotations.map(({ target, ...item }, position) => {
+          const now = hasAddresses && typeof target !== "number" ? seen(index)?.annotations[position]?.target : target;
+          return { ...item, ...(now === undefined ? {} : { target: typeof target === "number" ? target + at : now }) };
+        }),
+      })),
+      // One that led nowhere before could lead to a page of another file now, so it goes with a notice.
+      bookmarks: part.bookmarks
+        .filter((line) => !(line.endsWith(" -> undefined") && own.some(({ code }) => code === "bookmarks_removed")))
+        .map((line) => line.replace(/ -> (\d+)$/, (_, target) => ` -> ${Number(target) + at}`)),
+    };
+  });
+  return {
+    pages: parts.flatMap(({ pages }) => pages),
+    attachments: parts.flatMap(({ attachments }) => attachments).sort(),
+    bookmarks: parts.flatMap(({ bookmarks }) => bookmarks),
+    // Viewers count the pages of a file without labels, or with wrong ones, as 1, 2, 3.
+    labels:
+      found.labels || parts.some(({ labels }) => labels)
+        ? parts.flatMap(({ labels, pages }) => labels ?? pages.map((_, index) => String(index + 1)))
+        : null,
+    // A layer of a file that never hid one is listed only for the other files, and it is on.
+    layers: Object.assign(
+      Object.fromEntries(Object.entries(found.layers).filter(([, isOn]) => isOn)),
+      ...parts.map(({ layers }) => layers),
+    ),
+    fields: parts[0]!.fields,
+  };
 };

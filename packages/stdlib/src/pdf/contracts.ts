@@ -27,10 +27,19 @@ export type PdfErrorCode =
 export type PdfError = ServiceError<PdfErrorCode>;
 export type PdfResult<T> = Result<T, PdfError>;
 
+/**
+ * Only `append` has two more reasons:
+ * - `FORM_NOT_FIRST`: one file has form fields and is not the first one. It works when this file, `document`, comes first.
+ * - `SEVERAL_FORMS`: more than one file has form fields, and only one can. `document` is the second of them.
+ */
+export type PdfAppendErrorCode = PdfErrorCode | "FORM_NOT_FIRST" | "SEVERAL_FORMS";
+/** `document` is the zero-based position of the file in the call. It is missing when no single file is the reason. */
+export type PdfAppendError = ServiceError<PdfAppendErrorCode> & { document?: number };
+
 export type PdfOptions = {
-  /** Largest size of the file in bytes. Default 100 MiB. */
+  /** Largest size of the file in bytes, or of all files of `append` together. Default 100 MiB. */
   maxBytes?: number;
-  /** Largest number of pages. Default 5000. */
+  /** Largest number of pages, or of the pages of all files together. Default 5000. */
   maxPages?: number;
   signal?: AbortSignal;
 };
@@ -68,6 +77,17 @@ export type PdfLeftOutNotice =
 export type PdfFile<Notice = PdfNotice> = { bytes: Uint8Array<ArrayBuffer>; notices: Notice[] };
 /** A file with some pages of another one. */
 export type PdfPart = PdfFile<PdfLeftOutNotice>;
+
+/** What `append` can say. `document` is the zero-based position of the file in the call. It is missing when the notice is about all files. */
+export type PdfAppendNotice = { document?: number } & (
+  | PdfLeftOutNotice
+  | /**
+   * Text comments of this file may look different. They have no stored look, so viewers draw them with a font of the form, and only the
+   * first file keeps its form.
+   */ { code: "comment_look_changed" }
+);
+export type PdfAppendedFile = PdfFile<PdfAppendNotice>;
+export type PdfAppendResult = Result<PdfAppendedFile, PdfAppendError>;
 
 export type PdfPageInfo = {
   /** One-based page number, as every function here takes it. */

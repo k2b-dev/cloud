@@ -13,7 +13,7 @@ import {
   PDFRef,
   PDFString,
 } from "@cantoo/pdf-lib";
-import type { PdfLeftOutNotice } from "../../src/pdf";
+import type { PdfAppendNotice } from "../../src/pdf";
 
 /**
  * Compares a result with the file that it was made from, object by object. It uses nothing of `src/pdf`, so it also finds what
@@ -139,11 +139,13 @@ class Ownership {
   constructor(
     readonly file: File,
     picks: readonly number[],
+    /** Position of the file if it was put together with others. Then nothing that nobody knows may stay, although all pages do. */
+    readonly document?: number,
   ) {
     this.pages = file.pages;
     this.kept = new Set(picks.map((index) => this.pages[index]!));
-    this.partial = this.pages.some((page) => !this.kept.has(page));
-    this.untagged = this.partial && file.at(file.document.catalog, "StructTreeRoot") !== undefined;
+    this.partial = document !== undefined || this.pages.some((page) => !this.kept.has(page));
+    this.untagged = document !== undefined || (this.partial && file.at(file.document.catalog, "StructTreeRoot") !== undefined);
     this.bookmarks(file.at(file.document.catalog, "Outlines", "First"), new Set());
     if (this.partial) this.find();
   }
@@ -541,17 +543,19 @@ class Ownership {
     const { catalog } = file.document;
     const all = new Set<PDFObject>();
     for (const page of this.kept) this.reach(page, all);
-    for (const [key, value] of catalog.entries()) if (!OWN_RULES.has(keyOf(key))) this.reach(value, all);
+    const isLater = this.document !== undefined && this.document > 0;
+    for (const [key, value] of catalog.entries()) if (!OWN_RULES.has(keyOf(key)) && !isLater) this.reach(value, all);
     const add = (value: PDFObject | undefined) => this.reach(value, all);
-    add(file.document.context.trailerInfo.Info);
-    add(file.document.context.trailerInfo.ID);
+    if (!isLater) add(file.document.context.trailerInfo.Info);
+    if (!isLater) add(file.document.context.trailerInfo.ID);
     add(catalog.get(name("PageLabels")));
     // Rules with a layer in them stand in the content. The lists name the layers.
     add(catalog.get(name("OCProperties")));
-    add(catalog.get(name("OpenAction")));
+    if (!isLater) add(catalog.get(name("OpenAction")));
     const names = file.dict(catalog.get(name("Names")));
     for (const [key, value] of names?.entries() ?? [])
-      if (keyOf(key) !== "Dests" && !NAME_LISTS.includes(keyOf(key))) this.reachTree(value, all);
+      if (keyOf(key) !== "Dests" && !NAME_LISTS.includes(keyOf(key)) && !(isLater && keyOf(key) === "JavaScript"))
+        this.reachTree(value, all);
     add(catalog.get(name("AF")));
     for (const [key, view] of file.tree(names?.get(name("Dests"))))
       if (!this.leadsAway(view)) {
@@ -691,7 +695,7 @@ const flatTokens = (objects: Iterable<PDFObject>) => {
 class Notices {
   private readonly entries: ReadonlySet<string>;
   private readonly codes: ReadonlySet<string>;
-  constructor(notices: readonly PdfLeftOutNotice[]) {
+  constructor(notices: readonly PdfAppendNotice[]) {
     this.codes = new Set(notices.map(({ code }) => code));
     this.entries = new Set(notices.flatMap((notice) => (notice.code === "document_entry_removed" ? [notice.entry] : [])));
     // One notice for all parts of a mailing.
@@ -719,12 +723,14 @@ class SideBySide {
     private readonly result: File,
     private readonly notices: Notices,
     private readonly picks: readonly number[],
+    /** Pages of the result in front of those of the file. */
+    private readonly before = 0,
   ) {}
   private say(path: readonly string[], what: string) {
     if (this.problems.length < 20) this.problems.push(`${path.join(".")}: ${what}`);
   }
   pages() {
-    const pages = this.result.pages;
+    const pages = this.result.pages.slice(this.before);
     for (const [position, index] of this.picks.entries()) {
       const [before, after] = [this.from.pages[index]!, pages[position]];
       if (!after) return this.say(["Page"], "is missing");
@@ -743,6 +749,7 @@ class SideBySide {
   }
   document() {
     const [before, after] = [this.from.file.document.catalog, this.result.document.catalog];
+    const isJoined = this.from.document !== undefined;
     for (const [key, value] of before.entries()) {
       const shown = keyOf(key);
       if (
@@ -761,9 +768,15 @@ class SideBySide {
         ].includes(shown)
       )
         continue;
+      // The result has that of the first file, and one list for the attached files of all.
+      if (isJoined && (shown === "AF" || (this.from.document! > 0 && this.notices.names([shown])))) continue;
       this.entry(before, shown, value, after.get(key), ["Catalog"]);
     }
-    for (const part of ["AcroForm", ...(this.from.untagged ? [] : ["StructTreeRoot"]), "OCProperties"]) {
+    const info = this.from.file.document.context.trailerInfo.Info;
+    if (info && !(isJoined && this.from.document! > 0 && this.notices.names(["Trailer.Info"])))
+      this.entry(before, "Info", info, this.result.document.context.trailerInfo.Info, ["Trailer"]);
+    // Several files share one list of layers. What readers show says whether each layer is on.
+    for (const part of ["AcroForm", ...(this.from.untagged ? [] : ["StructTreeRoot"]), ...(isJoined ? [] : ["OCProperties"])]) {
       const [own, other] = [this.from.file.dict(before.get(name(part))), this.result.dict(after.get(name(part)))];
       for (const [key, value] of own?.entries() ?? []) {
         const shown = keyOf(key);
@@ -773,7 +786,7 @@ class SideBySide {
         this.entry(own!, shown, value, other?.get(key), [part]);
       }
     }
-    this.layers();
+    if (!isJoined) this.layers();
     this.values();
     if (!this.from.partial) for (const list of ["ParentTree", "IDTree"]) this.tagsBy(list);
   }
@@ -906,6 +919,7 @@ class SideBySide {
     // Bookmarks are written anew, so nothing else can lead to one.
     if (found && this.from.marks.has(found) && this.notices.names(["Outlines"])) return true;
     if (this.from.untagged && TO_TAGS.includes(path.at(-1)!)) return true;
+    if (this.from.document !== undefined && path.at(-1) === "MarkInfo" && this.notices.names(["StructTreeRoot"])) return true;
     return this.notices.names(path);
   }
   private entry(holder: PDFDict, key: string, before: PDFObject, after: PDFObject | undefined, above: readonly string[]) {
@@ -1035,18 +1049,42 @@ class SideBySide {
 }
 
 /** Who reads only the names in a notice must be able to see that some are missing. */
-const namesIn = (notices: readonly PdfLeftOutNotice[]) =>
+const namesIn = (notices: readonly PdfAppendNotice[]) =>
   notices.flatMap((notice) => {
     const names = Object.values(notice).find((value): value is string[] => Array.isArray(value));
     const count = "count" in notice ? notice.count : undefined;
     return !names || names.length === Math.min(count ?? -1, 1000) ? [] : [`${notice.code} has ${names.length} names for ${count}`];
   });
+/** Entries that lead to tags, or say that there are some. */
+const wordsForTags = (file: File) => {
+  const [open, seen] = [file.document.context.enumerateIndirectObjects().map(([, value]) => value), new Set<PDFObject>()];
+  const found: string[] = [];
+  for (let value = open.pop(); value; value = open.pop()) {
+    if (value instanceof PDFRef || seen.has(value)) continue;
+    seen.add(value);
+    const dict = value instanceof PDFRawStream ? value.dict : value;
+    if (dict instanceof PDFArray) open.push(...dict.asArray());
+    if (!(dict instanceof PDFDict)) continue;
+    open.push(...dict.values());
+    // Data of programs may use the same words.
+    const isShown =
+      dict === file.document.catalog.lookup(name("MarkInfo")) || ["Subtype", "MediaBox", "Title", "S"].some((key) => dict.has(name(key)));
+    for (const key of TO_TAGS) if (isShown && dict.has(name(key))) found.push(key);
+  }
+  return found;
+};
 /** What is left of the tags in a result that must have none. */
-const tracesOfTags = (result: File, notices: readonly PdfLeftOutNotice[]) => {
-  const { catalog, context } = result.document;
+const tracesOfTags = (result: File, notices: readonly PdfAppendNotice[], count = 1, before: readonly File[] = []) => {
   const problems: string[] = [];
+  // Data of programs may use the same words, also in a file without tags.
+  const [data, left] = [before.flatMap((file) => wordsForTags(file)), wordsForTags(result)];
+  for (const key of new Set(left)) {
+    const has = (list: readonly string[]) => list.filter((other) => other === key).length;
+    if (has(left) > has(data)) problems.push(`${key} is left`);
+  }
+  const { catalog, context } = result.document;
   const told = notices.filter((notice) => notice.code === "document_entry_removed" && notice.entry === "StructTreeRoot");
-  if (told.length !== 1) problems.push(`the tags are gone with ${told.length} notices`);
+  if (told.length !== count) problems.push(`the tags are gone with ${told.length} notices`);
   if (catalog.has(name("StructTreeRoot"))) problems.push("the result has tags");
   const [open, seen] = [context.enumerateIndirectObjects().map(([, value]) => value), new Set<PDFObject>()];
   for (let value = open.pop(); value; value = open.pop()) {
@@ -1057,9 +1095,6 @@ const tracesOfTags = (result: File, notices: readonly PdfLeftOutNotice[]) => {
     if (!(dict instanceof PDFDict)) continue;
     open.push(...dict.values());
     if (isTag(result, dict)) problems.push(`a tag is left: ${String(dict).slice(0, 80)}`);
-    // Data of programs may use the same words.
-    const isShown = dict === catalog.lookup(name("MarkInfo")) || ["Subtype", "MediaBox", "Title", "S"].some((key) => dict.has(name(key)));
-    for (const key of TO_TAGS) if (isShown && dict.has(name(key))) problems.push(`${key} is left`);
   }
   return problems;
 };
@@ -1068,7 +1103,7 @@ export const compareObjects = async (
   before: Uint8Array,
   after: Uint8Array,
   picks: readonly number[],
-  notices: readonly PdfLeftOutNotice[],
+  notices: readonly PdfAppendNotice[],
 ): Promise<string[]> => {
   const [file, result] = [await File.open(before), await File.open(after)];
   const own = new Ownership(file, picks);
@@ -1090,4 +1125,43 @@ export const compareObjects = async (
   walk.pages();
   walk.document();
   return [...problems, ...walk.problems];
+};
+
+/** The same for several files that were put together: each of them with its pages, and all of them with everything in the result. */
+export const compareJoined = async (
+  before: readonly Uint8Array[],
+  after: Uint8Array,
+  notices: readonly PdfAppendNotice[],
+): Promise<string[]> => {
+  const [files, result] = [await Promise.all(before.map((bytes) => File.open(bytes))), await File.open(after)];
+  const objectsOf = (file: File) => file.document.context.enumerateIndirectObjects().map(([, value]) => value);
+  const [known, allowed, written] = [new Set<string>(), new Set<string>(), tokens(objectsOf(result))];
+  const problems = namesIn(notices);
+  let position = 0;
+  for (const [document, file] of files.entries()) {
+    const picks = file.pages.map((_, index) => index);
+    const own = new Ownership(file, picks, document);
+    const everything = own.everything();
+    for (const token of tokens(objectsOf(file))) known.add(token);
+    for (const token of flatTokens(everything)) allowed.add(token);
+    const told = notices.filter((notice) => notice.document === undefined || notice.document === document);
+    const walk = new SideBySide(own, result, new Notices(told), picks, position);
+    walk.pages();
+    walk.document();
+    problems.push(
+      ...[...[...own.odd].map((what) => `must be refused: ${what}`), ...walk.problems].map((what) => `file ${document + 1}: ${what}`),
+    );
+    position += picks.length;
+  }
+  if (result.pages.length !== position) problems.push(`${position} pages became ${result.pages.length}`);
+  for (const token of written)
+    if (known.has(token) && !allowed.has(token)) problems.push(`belongs to nothing of the result: ${token.slice(0, 100)}`);
+  const hasTags = files.some((file) => file.dict(file.document.catalog.get(name("StructTreeRoot")))?.entries().length);
+  const untagged = files.filter((file) => !file.document.catalog.has(name("StructTreeRoot")));
+  problems.push(...tracesOfTags(result, notices, hasTags ? 1 : 0, untagged));
+  const associated = (file: File) => file.list(file.document.catalog.get(name("AF"))).filter((item) => file.dict(item)).length;
+  const count = files.reduce((sum, file) => sum + associated(file), 0);
+  if (associated(result) !== count && !notices.some(({ code }) => code === "attachments_removed"))
+    problems.push(`${count} files of the documents became ${associated(result)}`);
+  return problems;
 };

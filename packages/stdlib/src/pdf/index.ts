@@ -1,8 +1,24 @@
 import { fail, ok } from "../result";
-import type { PdfError, PdfErrorCode, PdfFile, PdfInfo, PdfOptions, PdfPart, PdfResult } from "./contracts";
+import type {
+  PdfAppendError,
+  PdfAppendErrorCode,
+  PdfAppendResult,
+  PdfError,
+  PdfErrorCode,
+  PdfFile,
+  PdfInfo,
+  PdfOptions,
+  PdfPart,
+  PdfResult,
+} from "./contracts";
 import type { Limits, Opened } from "./engine";
 
 export type {
+  PdfAppendError,
+  PdfAppendErrorCode,
+  PdfAppendedFile,
+  PdfAppendNotice,
+  PdfAppendResult,
   PdfAttachmentInfo,
   PdfError,
   PdfErrorCode,
@@ -17,11 +33,13 @@ export type {
   PdfResult,
 } from "./contracts";
 
-const STATUS: Record<PdfErrorCode, PdfError["status"]> = {
+const STATUS: Record<PdfAppendErrorCode, PdfError["status"]> = {
   DAMAGED: 422,
   PASSWORD_REQUIRED: 422,
   RESTRICTED: 422,
   UNSUPPORTED: 422,
+  FORM_NOT_FIRST: 422,
+  SEVERAL_FORMS: 422,
   TOO_LARGE: 413,
   TOO_MANY_PAGES: 413,
   INVALID_INPUT: 400,
@@ -152,5 +170,19 @@ const rotatePages = (
     return { bytes, notices };
   });
 
+/**
+ * Joins files: all pages of the first one, then all pages of the next one. What a document has only once, such as its title and
+ * its settings, comes from the first file. Only that file may have a form. The limits count for all files together.
+ */
+const append = async (files: readonly Uint8Array[], options: PdfOptions = {}): Promise<PdfAppendResult> => {
+  const result = await run(options, async (engine, limits) =>
+    files.length === 0 ? invalid("Name at least one file.") : engine.append(files, limits),
+  );
+  if (!result.ok) return result;
+  if (!("refused" in result.data)) return ok(result.data);
+  const { code, message, document } = result.data.refused;
+  return fail<PdfAppendError>({ code, status: STATUS[code], message, ...(document === undefined ? {} : { document }) });
+};
+
 /** Changes PDF files from bytes to bytes, in a browser and on a server. The files that go in are never changed. */
-export const pdf = { inspect, extractPages, split, reorderPages, rotatePages };
+export const pdf = { inspect, append, extractPages, split, reorderPages, rotatePages };

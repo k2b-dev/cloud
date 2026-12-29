@@ -1,7 +1,7 @@
 # Change PDF files
 
-`@k2b/stdlib/pdf` checks a PDF file, takes out pages, splits it, changes the order of its pages and
-rotates them. Bytes go in and bytes come out. It uses no network and no file system, and it runs in
+`@k2b/stdlib/pdf` checks a PDF file, takes out pages, splits it, joins files, changes the order of
+pages and rotates them. Bytes go in and bytes come out. It uses no network and no file system, and it runs in
 Bun, browsers and Web Workers.
 
 ```sh
@@ -32,6 +32,7 @@ if (!result.ok) {
 | `pdf.inspect(file)` | Tells protection, pages with size and rotation, form fields, signatures and attached files |
 | `pdf.extractPages(file, pages)` | Makes a file with only these pages, in this order |
 | `pdf.split(file, parts)` | Makes one file for each list of pages |
+| `pdf.append(files)` | Makes one file with all pages of the first file, then all pages of the next one, and so on |
 | `pdf.reorderPages(file, order)` | Changes the order. `order` names every page once. |
 | `pdf.rotatePages(file, { degrees, pages })` | Turns pages by 90, 180 or 270 degrees clockwise from how they lie now. Without `pages` it turns all. |
 
@@ -42,6 +43,8 @@ Page numbers start at 1. A list may not name a page twice. To remove pages, pass
 const parts = await pdf.split(file, [[1], [2, 3], [1, 4]]);
 if (parts.ok) parts.data[1]; // The bytes and the notices of the file with pages 2 and 3
 ```
+
+See [Join files](#join-files) for what several files cannot share.
 
 No function changes the bytes that you pass in. The same call gives the same bytes.
 
@@ -92,7 +95,8 @@ notice has a `code`. An empty list means that nothing in the table below happene
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
 | `form_fields_removed` | `count`, `fields` | Only pages that you left out show these fields. Only `extractPages` and `split` report this. |
-| `layers_removed` | `count`, `layers` | Nothing on the pages of the result uses these layers. Only `extractPages` and `split` report this. |
+| `layers_removed` | `count`, `layers` | Nothing on the pages of the result uses these layers. Only `extractPages`, `split` and `append` report this. |
+| `comment_look_changed` | | Text comments of this file have no stored look. Viewers draw them with a font of the form, and only the first file keeps its form, so they may look different. Only `append` reports this. |
 | `attachments_removed` | `count`, `files` | These files belonged to something that is not in the result, such as a page or a part of a mailing. They are gone even if the document lists them too. A name is empty if nothing in the PDF describes the file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
 | `links_removed` | `count` | These links and other actions named something that is not in the result, such as a page that another program took out. The same goes for a comment, a video or a field that such an action shows, plays or resets. An action that names several things keeps the rest. Actions that start after a lost one still run. |
@@ -113,6 +117,9 @@ the nearest list and reports `document_entry_removed` with `Page.Resources`.
 A program can write an entry with a value of the wrong kind, such as a text where the standard asks
 for a number. The functions keep such a value, name the entry in a notice, or refuse the file with
 `DAMAGED` or, if you leave out pages, with `UNSUPPORTED`. They never go on as if the entry was not there.
+
+Each notice of `append` also has `document`, the position of the file in your list, counted from 0. A notice
+without it is about all files.
 
 ### When you leave out pages
 
@@ -204,6 +211,66 @@ This stays, even if it was made from a page that is gone:
 
 Read these parts with another tool if a file must not tell anything about the pages that you left out.
 
+### Join files
+
+```ts
+const joined = await pdf.append([letter, terms, invoice]);
+if (!joined.ok) {
+  joined.error.code; // "FORM_NOT_FIRST"
+  joined.error.document; // 1: the file with the terms has form fields
+} else {
+  joined.data.notices; // [{ document: 1, code: "document_entry_removed", entry: "Metadata" }]
+}
+```
+
+The result has all pages of all files in the order of your list. The same file can stand in the list
+several times. With only one file, `append` keeps everything, as `rotatePages` does.
+
+With two or more files, each file is treated as in [When you leave out pages](#when-you-leave-out-pages), although
+all its pages stay. So the same parts go with a notice, and the same files are refused.
+
+**These parts of all files stay**, also if two files use the same name for different things:
+
+- Pages with their comments, links and layers. Each link leads to its own page or attached file, as before.
+- Attached files. A second file with the same key gets a new key, such as `data.csv (2)`. Its file name stays.
+- Bookmarks, one file after the other.
+- Named places. A second place with the same name becomes `name (2)`. Links in the result do not need these names, but a
+  link from outside, such as `file.pdf#name`, finds the place of the first file that has it.
+- Page labels. If only some files have labels, the pages of the others count 1, 2, 3.
+
+**These parts come from the first file.** A document has them only once: title, author and other metadata, language,
+settings for viewers and for printing, color profiles of the document, the page at which it opens, and the scripts that run
+when it opens, closes or prints. They then count for all pages of the result. A notice names each of them that a
+later file had, unless it says the same as in the first file.
+
+**These parts always go**, also from the first file, with a notice:
+
+- The structure for screen readers (`StructTreeRoot`). There is one notice for all files, and only if a file had tags. The
+  result does not say that it has tags. Keep the original files for people who need the structure.
+- What `extractPages` removes from every file, such as articles, private data of programs and certificates for signatures.
+- The setting that shows a list of attached files in place of the pages (`Collection`).
+- The common start of relative links (`URI`). Each such link gets its whole address.
+- Other views of the layers (`OCProperties.Configs`). The normal view says for each layer whether it is on, as in its own file.
+
+**Only the first file can have form fields.** If a later file has some, the call ends with an error, and `document` says which file it
+is. `FORM_NOT_FIRST` means that it works when this file comes first. `SEVERAL_FORMS` means that the first file has fields as
+well. Two forms can use the same name for different fields, and `append` does not join them.
+
+Some links depend on the document around them:
+
+- A link that led nowhere in its own file, such as one to an unknown name, is removed with `links_removed`. In the
+  result it could lead to a page of another file.
+- An action of a later file that resets, sends or fills a form, or that names a field by a text, is removed with
+  `links_removed`. It would now act on the form of the first file.
+- Links to the next, the last or another page by its position in the document, and scripts, work on the whole result.
+
+Viewers hide layers only if a document has both a list of layers and a view. If one file has them and another one does
+not, the result needs them for all. A few files without them name a group of layers that shows something only while a layer is off.
+Such a file is refused with `UNSUPPORTED`.
+
+`append` does not check whether the result still meets a standard such as PDF/A. An electronic invoice that you put in front keeps its
+metadata and its attached XML file, but the result also has the other pages.
+
 ### When pages move
 
 Links, bookmarks, named places, page labels and the page at which the document opens follow
@@ -267,7 +334,8 @@ exceptions, each with a notice:
 ## Handle errors
 
 Every function returns a [`Result`](./core.md#result). An error has a stable `code` and
-a `status` for HTTP. There is never a partial result.
+a `status` for HTTP. There is never a partial result. An error of `append` also has `document`, the position of the file at which
+the work ended, counted from 0. It is missing if no single file is the reason.
 
 | `code` | `status` | Reason |
 |---|---|---|
@@ -275,9 +343,11 @@ a `status` for HTTP. There is never a partial result.
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also, `reorderPages` and `rotatePages` refuse a form that lists a field below another field which does not know it: the field might be lost, and no notice could name it. `extractPages` and `split` also refuse a page whose content is packed in a way that they cannot read, a link into an attached file that went with its page, and [a few forms](#when-you-leave-out-pages) in which nobody can tell what belongs to which page |
-| `TOO_LARGE` | 413 | The file, all parts of a `split` together or the unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
-| `TOO_MANY_PAGES` | 413 | The file has more pages than `maxPages` |
-| `INVALID_INPUT` | 400 | The call names no page, a page that does not exist or an impossible rotation |
+| `FORM_NOT_FIRST` | 422 | Only `append`: a file has form fields and is not the first one |
+| `SEVERAL_FORMS` | 422 | Only `append`: more than one file has form fields |
+| `TOO_LARGE` | 413 | The file, all files of `append` together, all parts of a `split` together or the unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
+| `TOO_MANY_PAGES` | 413 | The file, or all files of `append` together, have more pages than `maxPages` |
+| `INVALID_INPUT` | 400 | The call names no file, no page, a page that does not exist or an impossible rotation |
 | `ABORTED` | 408 | The signal stopped the work |
 | `UNAVAILABLE` | 503 | `@cantoo/pdf-lib` is not installed |
 
@@ -301,6 +371,9 @@ instead of `30` in a color, the functions copy what the file says now. They also
 report a wrong file ID or a wrong position of an object that the result does not need.
 
 ## Limits
+
+For `append`, each limit counts for all files together, as if they were one file. The limits for one object, for places of a
+page and for levels of form fields count for each file.
 
 | Limit | Value | Change it with |
 |---|---|---|
@@ -453,7 +526,7 @@ Results and errors are plain data, so they pass between threads unchanged.
 
 ## What it does not do
 
-- It does not join files.
+- It does not join forms, and `append` keeps no structure for screen readers of several files.
 - It adds and checks no signatures.
 - It does not remove passwords or repair damaged files.
 - It does not check whether a result meets PDF/A or is a valid electronic invoice.
@@ -510,6 +583,10 @@ remaining page must be there as it was, or a notice must name it. When pages are
 be there. Further tests put an unknown
 entry that leads to another page into every object, and a value of each wrong kind into every
 entry that the functions read.
+
+`append` puts every file of the collection in front of and behind a file with something of everything, and beside itself. In these pairs,
+both files use the same names for attached files, places, layers, pictures and fonts. What pdf.js finds must be what it
+finds in each file, one after the other, and the comparison by object looks at each file on its own.
 
 `bun run test:pdf-collection` adds 46 public files and Poppler as a second reader. It
 compares a picture of every page at 96 dpi:

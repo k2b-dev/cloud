@@ -2,7 +2,7 @@ import {
   PDFArray,
   type PDFContext,
   PDFDict,
-  type PDFHexString,
+  PDFHexString,
   PDFName,
   PDFNull,
   PDFNumber,
@@ -14,6 +14,7 @@ import {
 import { decisionOf } from "./entries";
 import { type Files, streamsOf } from "./files";
 import type { FramePart } from "./frame";
+import type { Joining } from "./join";
 import type { LeaveOut } from "./leave-out";
 import { FRAME } from "./roles";
 import { ByName, isText, type Key, name, type Pace, perSource, type Source, type SourcePage } from "./source";
@@ -38,6 +39,11 @@ const DR = name("DR");
 const PARENT = name("Parent");
 const ANNOTS = name("Annots");
 const A = name("A");
+const URI = name("URI");
+/** Actions of a file without a form. In the form of another file they would find something to work on. */
+const FOR_FORMS = new Set(["ResetForm", "SubmitForm", "ImportData"].map(name));
+/** The start of a whole address. Viewers also open an address that begins with `www.` as it is. */
+const WHOLE = /^(?:[a-z][a-z\d+.-]*:|www\.)/i;
 /** Numbers in the list of tags, at pages, comments and drawings. */
 const TAG_NUMBERS = new Set(["StructParents", "StructParent"].map(name));
 /** Tags that a bookmark or an action names beside its page. */
@@ -135,6 +141,8 @@ export class Copier {
   readonly brought = new Set<PDFDict>();
   /** Set when the result does not have all pages of the file. */
   partial?: LeaveOut;
+  /** Set when the file becomes one with others. */
+  joining?: Joining;
   /** Set when the file has tags and the result has none of them. */
   untagged = false;
   lostLinks = 0;
@@ -165,6 +173,10 @@ export class Copier {
   /** The page was taken out of the file before, or belongs to an older state of it. */
   lacksPage(value: PDFObject) {
     return this.anyPage.has(value) && !this.kept.has(value as PDFRef);
+  }
+  /** Another file comes first, so this one brings nothing that a document has only once. */
+  get isLater() {
+    return this.joining !== undefined && this.joining.document > 0;
   }
   /** The pages of the file that the result has. */
   pages(): PDFRef[] {
@@ -413,15 +425,16 @@ export class Copier {
   /** The target of a link as the result needs it, or undefined when the result does not have its page. */
   place(value: PDFObject): PDFObject | undefined {
     const { found, named } = resolve(this.source, value);
-    // It leads nowhere and may stay, unless it is an object of another kind.
-    const idle = !this.partial || this.partial.grammar.isPlain(value) ? value : undefined;
+    // It leads nowhere and may stay, unless it is an object of another kind. Together with other files it could lead into one of them.
+    const idle = !this.joining && (!this.partial || this.partial.grammar.isPlain(value)) ? value : undefined;
     if (!(found instanceof PDFArray) || found.size() === 0) return idle;
     const page = firstOf(this.source, this.all, found.get(0));
     // A number behind the last page leads nowhere, in the file as in the result.
     if (!page) return idle;
     if (page instanceof PDFRef && this.lacksPage(page)) return undefined;
     if (this.partial && !this.isWholePlace(found, page)) return undefined;
-    if (named || page === found.get(0)) return value;
+    // Two files can have the same name for different places.
+    if (page === found.get(0) ? !(named && this.joining) : named && !this.joining) return value;
     const direct = PDFArray.withContext(this.out);
     // The page, the kind of view and up to four numbers.
     for (let index = 0; index < Math.min(6, found.size()); index++) direct.push(index === 0 ? page : found.get(index));
@@ -452,7 +465,7 @@ export class Copier {
     const key = this.source.get(target.get(N));
     if (isText(key)) {
       const next = this.fileKeys?.get(key);
-      if (!next && this.allFileKeys?.get(key)) return false;
+      if (!next && (this.joining || this.allFileKeys?.get(key))) return false;
       if (next) this.namedFiles.add(next.key);
       if (next?.renamed) this.replaced.set(target, altered(this.source, target, [[N, next.key]]));
       return true;
@@ -463,7 +476,7 @@ export class Copier {
     const page = pageOf(this.source, this.all, place);
     const position = page && this.kept.get(page);
     if (position === undefined) return false;
-    const changes: [PDFName, PDFObject][] = [[P, PDFNumber.of(position)]];
+    const changes: [PDFName, PDFObject][] = [[P, PDFNumber.of(position + (this.joining?.before ?? 0))]];
     // The comment with the file can be a number as well. The result has no empty places among the comments of a page.
     const number = this.source.number(target.get(A));
     if (number !== undefined) {
@@ -495,7 +508,11 @@ export class Copier {
     const action = this.source.get(value);
     if (!(action instanceof PDFDict)) return value;
     const loss = this.loss(action);
-    if (loss.kind === "none") return value;
+    if (loss.kind === "none") {
+      const address = this.wholeAddress(action);
+      if (address) this.replaced.set(action, altered(this.source, action, [[URI, address]]));
+      return value;
+    }
     this.lostLinks++;
     if (loss.kind === "some") {
       this.replaced.set(action, loss.rest);
@@ -508,6 +525,19 @@ export class Copier {
     link.set(NEXT, next);
     this.give(link, "action");
     return link;
+  }
+  /** The address of a relative link, whose start stands once in its file. */
+  private wholeAddress(action: PDFDict): PDFHexString | undefined {
+    if (!this.joining || this.source.get(action.get(S)) !== URI) return undefined;
+    const start = this.source.text(this.source.dict(this.source.catalog.get(URI))?.get(name("Base")));
+    const link = this.source.text(action.get(URI));
+    if (start === undefined || link === undefined || WHOLE.test(link)) return undefined;
+    try {
+      return PDFHexString.fromBytes(new TextEncoder().encode(new URL(link, start).href));
+    } catch {
+      // The start is no address. The link says the same as before.
+      return undefined;
+    }
   }
   /** True when nothing is left of what the action does. */
   isLost(value: PDFObject): boolean {
@@ -526,6 +556,7 @@ export class Copier {
     const kind = source.get(action.get(S));
     if (!(kind instanceof PDFName)) return NOTHING;
     if (kind === name("GoToE")) return this.findsFile(action) ? NOTHING : EVERYTHING;
+    if (this.isLater && FOR_FORMS.has(kind)) return EVERYTHING;
     if (kind === name("Thread")) return this.partial && !action.has(F) ? EVERYTHING : NOTHING;
     const place = kind === name("GoTo") ? action.get(D) : undefined;
     if (place) return this.place(place) ? NOTHING : EVERYTHING;
@@ -550,6 +581,8 @@ export class Copier {
     if (key !== FIELDS && key !== T) return undefined;
     const { partial } = this;
     if (!partial) return () => false;
+    // The file has no fields, and its text could now name a field or a video of another file.
+    if (this.isLater) return () => true;
     return kind === name("Movie") ? (text) => partial.lostVideo(text) : (text) => partial.lostField(text);
   }
   /**

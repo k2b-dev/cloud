@@ -1,5 +1,6 @@
 /**
  * Runs every function of `@k2b/stdlib/pdf` on the whole collection and opens every result with pdf.js and Poppler.
+ * `append` puts each file before and behind a file that has something of everything.
  *
  *   bun scripts/pdf-collection.ts                 made-up files, invoices of this package and public samples
  *   bun scripts/pdf-collection.ts a.pdf b.pdf     only these files
@@ -16,12 +17,13 @@ import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { invoice as invoiceInput } from "../examples/einvoice";
 import { einvoice } from "../src/finance";
-import { type PdfLeftOutNotice, pdf } from "../src/pdf";
+import { type PdfAppendNotice, type PdfLeftOutNotice, pdf } from "../src/pdf";
 import { invoice, large, readable, type Sample } from "../test/pdf/collection";
-import { type Change, changes, expected, remainingFiles } from "../test/pdf/compare";
+import { type Change, changes, expected, expectedJoined, remainingFiles } from "../test/pdf/compare";
+import { everything, joinable } from "../test/pdf/joinable";
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
 import { type ReadPdf, readPdfjs, withoutIds } from "../test/pdf/readers";
-import { compareObjects } from "../test/pdf/walk";
+import { compareJoined, compareObjects } from "../test/pdf/walk";
 import { download } from "./download";
 import sourceList from "./pdf-collection-sources.json";
 
@@ -72,17 +74,9 @@ const UNCOMPARED: ReadonlySet<string> = new Set(["packed-without-space"]);
 type Row = { name: string; pages: number; result: string; problems: string[]; notices: string[]; distance: number };
 const rows: Row[] = [];
 
-const problemsOf = async (
-  change: Change,
-  bytes: Uint8Array,
-  notices: PdfLeftOutNotice[],
-  original: PopplerPdf | undefined,
-  row: Row,
-  file: Uint8Array,
-) => {
+/** What pdf.js reads in the result, compared with what it must find. */
+const differences = (want: ReadPdf, got: ReadPdf) => {
   const problems: string[] = [];
-  const read = await readPdfjs(bytes);
-  const [want, got] = [expected(change, notices, read), withoutIds(read)];
   const compare = (label: string, a: unknown, b: unknown) => {
     if (!isDeepStrictEqual(a, b))
       problems.push(`pdf.js: ${label}: ${JSON.stringify(a)?.slice(0, 300)} became ${JSON.stringify(b)?.slice(0, 300)}`);
@@ -97,6 +91,19 @@ const problemsOf = async (
     for (const [at, annotation] of page.annotations.entries())
       compare(`page ${index + 1} annotation ${at + 1}`, annotation, found?.annotations[at]);
   }
+  return problems;
+};
+
+const problemsOf = async (
+  change: Change,
+  bytes: Uint8Array,
+  notices: PdfLeftOutNotice[],
+  original: PopplerPdf | undefined,
+  row: Row,
+  file: Uint8Array,
+) => {
+  const read = await readPdfjs(bytes);
+  const problems = differences(expected(change, notices, read), withoutIds(read));
   const pages = change.picks.map(([index]) => index);
   if (!UNCOMPARED.has(row.name))
     for (const problem of await compareObjects(file, bytes, pages, notices)) problems.push(`objects: ${problem}`);
@@ -144,6 +151,72 @@ const turnedBack = async ({ picks }: Change, bytes: Uint8Array): Promise<Poppler
   if (!result.ok) throw new Error(result.error.message);
   return readPoppler(result.data.bytes);
 };
+
+/** A file with everything that both readers find in it. */
+type Known = { name: string; bytes: Uint8Array; read: ReadPdf; seen?: PopplerPdf };
+/** Every page of every file must look and read as before, dot by dot. */
+const problemsOfJoined = async (files: readonly Known[], bytes: Uint8Array, notices: readonly PdfAppendNotice[]) => {
+  const read = await readPdfjs(bytes);
+  const problems = differences(
+    expectedJoined(
+      files.map((file) => file.read),
+      notices,
+      read,
+    ),
+    withoutIds(read),
+  );
+  if (!files.some(({ name }) => UNCOMPARED.has(name))) {
+    const inputs = files.map((file) => file.bytes);
+    for (const problem of await compareJoined(inputs, bytes, notices)) problems.push(`objects: ${problem}`);
+  }
+  if (files.some(({ seen }) => !seen)) return problems;
+  const drawn = await readPoppler(bytes);
+  const pages = files.flatMap(({ seen }, document) => seen!.pages.map((page) => ({ page, document })));
+  if (drawn.pages.length !== pages.length) return [...problems, `Poppler: ${drawn.pages.length} pages`];
+  const attached = files.flatMap(({ seen }) => seen!.attachments).sort();
+  const left = remainingFiles(attached, notices, drawn.attachments);
+  if (!isDeepStrictEqual(drawn.attachments.toSorted(), left)) problems.push(`Poppler: attachments ${left} became ${drawn.attachments}`);
+  for (const [index, { page, document }] of pages.entries()) {
+    const now = drawn.pages[index]!;
+    for (const key of ["size", "rotation", "words"] as const)
+      if (page[key] !== now[key]) problems.push(`Poppler: page ${index + 1} ${key}: ${page[key]} became ${now[key]}`.slice(0, 300));
+    // A notice says that viewers may write a comment in another font.
+    const isTold = notices.some((notice) => notice.code === "comment_look_changed" && notice.document === document);
+    if (!isTold && distance(page.picture, now.picture) > 0) problems.push(`Poppler: page ${index + 1} looks different`);
+  }
+  return problems;
+};
+const readKnown = async (name: string, bytes: Uint8Array): Promise<Known> => ({
+  name,
+  bytes,
+  read: await readPdfjs(bytes),
+  ...(quick ? {} : { seen: await readPoppler(bytes) }),
+});
+let partner: Promise<Known> | undefined;
+/** The file as the first and as the later one. A later one with form fields must be refused. */
+const checkAppend = async (file: Known, hasFields: boolean, row: Row, codes: Set<string>) => {
+  partner ??= readKnown("partner", everything("partner"));
+  const other = await partner;
+  for (const files of [
+    [file, other],
+    [other, file],
+  ]) {
+    const from = `append, ${files[0] === file ? "first" : "later"}`;
+    const result = await pdf.append(files.map(({ bytes }) => bytes));
+    const isRefused = hasFields && files[1] === file;
+    if (!result.ok) {
+      const { code, message, document } = result.error;
+      if (isRefused ? code !== "FORM_NOT_FIRST" || document !== 1 : refusedToMove.get(row) !== code)
+        row.problems.push(`${from}: ${code}: ${message}`);
+      continue;
+    }
+    if (isRefused) row.problems.push(`${from}: a later file with a form was taken`);
+    for (const notice of result.data.notices) codes.add(notice.code);
+    for (const problem of await problemsOfJoined(files, result.data.bytes, result.data.notices)) row.problems.push(`${from}: ${problem}`);
+  }
+};
+/** Why a file is refused as soon as some of its pages are left out. */
+const refusedToMove = new Map<Row, string>();
 
 const check = async ({ name, bytes }: Sample, refusal?: string) => {
   const row: Row = { name, pages: 0, result: "", problems: [], notices: [], distance: 0 };
@@ -193,9 +266,13 @@ const check = async ({ name, bytes }: Sample, refusal?: string) => {
       row.problems.push(`${change.name}: ${(error as Error).message}`);
     }
   }
+  const part = await pdf.extractPages(bytes, [1]);
+  if (!part.ok) refusedToMove.set(row, part.error.code);
+  const hasFields = info.ok && info.data.protection !== "password" && info.data.fields.length > 0;
+  await checkAppend({ name, bytes, read, seen }, hasFields, row, codes);
   if (!isDeepStrictEqual(before, bytes)) row.problems.push("the input was changed");
   row.notices = [...codes].sort();
-  row.result = `${list.length} results`;
+  row.result = `${list.length + 2} results`;
   if (own.length && performance.now() - start > 10_000) row.result += `, slow: ${Math.round((performance.now() - start) / 1000)} s`;
 };
 
@@ -210,6 +287,7 @@ if (shard) {
         ...sources.map((source) => async () => check(await publicSample(source), source.refused)),
         () => check({ name: "invoice", bytes: invoice("invoice", xml.data.xml) }),
         ...readable().map((sample) => () => check(sample)),
+        ...joinable().map((sample) => () => check(sample)),
       ];
   for (const [position, job] of jobs.entries()) if (position % count === index) await job();
   console.log(`\nROWS ${JSON.stringify(rows)}`);

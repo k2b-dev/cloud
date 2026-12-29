@@ -20,8 +20,9 @@ import {
 import type { PdfErrorCode } from "./contracts";
 import { Roles } from "./roles";
 
-/** Ends the work with a named error. */
+/** Ends the work with a named error. `document` is set when it is about another file than the one that the work is at. */
 export class Refusal extends Error {
+  document?: number;
   constructor(
     readonly code: PdfErrorCode,
     message: string,
@@ -39,6 +40,9 @@ export class Pace {
   private since = performance.now();
   private steps = 0;
   private atPause = 0;
+  /** What the files of the call cost. Several files share their limits, so many small ones cannot be more work than a large one. */
+  readonly cost = new Cost();
+  readonly contentCost = new ContentCost();
   constructor(private readonly signal?: AbortSignal) {
     this.check();
   }
@@ -134,8 +138,8 @@ export class ByName<T> {
 
 const MIB = 1024 * 1024;
 /**
- * What reading one file may cost. Everything that a file holds or unpacks to is counted here, at the lowest place that reads
- * it. The limits grow with the size of the file, so a small file can never be as much work as a large one.
+ * What reading the files of one call may cost. Everything that a file holds or unpacks to is counted here, at the lowest place that reads
+ * it. The limits grow with the size of the files, so a small file can never be as much work as a large one.
  */
 class Cost {
   /** Unpacked size of all packed objects and cross-reference tables of a file. */
@@ -147,8 +151,15 @@ class Cost {
   private unpacked = 0;
   private parts = 0;
   private passed = 0;
-  constructor(private readonly size: number) {}
-  /** Bytes of the file and of what it unpacked to so far. */
+  private size = 0;
+  /** Results that were made so far, and what the last one got. */
+  results = 0;
+  growth = 0;
+  /** Another file of the same call. */
+  enter(size: number) {
+    this.size += size;
+  }
+  /** Bytes of the files and of what it unpacked to so far. */
   get bytes() {
     return this.size + this.unpacked;
   }
@@ -176,7 +187,7 @@ class Cost {
  */
 class ContentCost {
   private unpacked = 0;
-  constructor(private readonly size: number) {}
+  size = 0;
   get left() {
     return Math.min(512 * MIB, 64 * MIB + 64 * this.size) - this.unpacked;
   }
@@ -683,12 +694,8 @@ export class Source {
   private readonly texts = new Map<PDFObject, string>();
   private readonly raw = new Map<PDFObject, string>();
   private readonly pace: Pace;
-  /** Results that were made from the file so far. */
-  private results = 0;
-  private growth = 0;
   private readonly cost: Cost;
   private readonly unpack: Unpack;
-  private readonly contentCost: ContentCost;
   private readonly named = new Map<PDFDict, Content>();
 
   private constructor(parts: {
@@ -697,14 +704,13 @@ export class Source {
     packed: boolean;
     lookup: (ref: PDFRef) => PDFObject | undefined;
     refs: () => Iterable<PDFRef>;
-    cost: Cost;
     unpack: Unpack;
     pace: Pace;
   }) {
-    this.cost = parts.cost;
     this.pace = parts.pace;
+    this.cost = parts.pace.cost;
     this.unpack = parts.unpack;
-    this.contentCost = new ContentCost(parts.cost.bytes);
+    this.pace.contentCost.size = this.cost.bytes;
     this.trailer = parts.trailer;
     this.packed = parts.packed;
     this.lookup = parts.lookup;
@@ -740,7 +746,8 @@ export class Source {
     const packs = new Map<number, Attempt<PackedParser>>();
     let shift = 0;
     let packed = false;
-    const cost = new Cost(bytes.length);
+    const { cost } = pace;
+    cost.enter(bytes.length);
     let decrypted: PDFContext | undefined;
 
     const openPack = (number: number): PackedParser => {
@@ -1026,7 +1033,6 @@ export class Source {
       packed,
       lookup,
       refs,
-      cost,
       unpack,
       pace,
       version: [Number(header[1]), Number(header[2])] as [number, number],
@@ -1130,27 +1136,27 @@ export class Source {
     return value === PDFNull ? undefined : value;
   }
 
-  /** Starts a result. All results of one call share its steps, and each may have its own size. */
-  begin(): Pace {
-    this.results++;
-    this.growth = 0;
+  /** Starts a result. All results of one call share its steps, and each may have its own size. `more`: it adds to the last one. */
+  begin(more = false): Pace {
+    this.cost.results++;
+    if (!more) this.cost.growth = 0;
     return this.pace;
   }
   /** Many pages can share one long list. Without a limit, a small file would then keep the thread busy for hours. */
   spend(steps: number) {
-    this.pace.spend(steps, STEPS.start + STEPS.each * this.cost.bytes + STEPS.part * this.results);
+    this.pace.spend(steps, STEPS.start + STEPS.each * this.cost.bytes + STEPS.part * this.cost.results);
   }
 
-  /** Bytes that the result may get from this file. */
+  /** Bytes that the result may get from its files. */
   get room() {
     return MAX_GROWTH + 2 * this.cost.bytes;
   }
   /** Counts what goes into the result. A small file can have thousands of links that all get the same long text. */
   grow(size: number) {
-    this.growth += size;
+    this.cost.growth += size;
     // Writing and packing takes time as well.
     this.spend(size >> 2);
-    if (this.growth > this.room) throw new Refusal("TOO_LARGE", "The result would repeat a part of the file too often.");
+    if (this.cost.growth > this.room) throw new Refusal("TOO_LARGE", "The result would repeat a part of the file too often.");
   }
 
   damaged(message: string) {
@@ -1318,7 +1324,7 @@ export class Source {
     const known = this.named.get(stream.dict);
     if (known) return known;
     if (this.get(stream.dict.get(name("F")))) throw new Refusal("UNSUPPORTED", "The content of a page lies in another file.");
-    const work = this.unpack(stream, this.contentCost);
+    const work = this.unpack(stream, this.pace.contentCost);
     let step = work.next();
     for (; !step.done; step = work.next()) if (pace.due) await pace.pause();
     const content = await readNames(step.value, pace);
