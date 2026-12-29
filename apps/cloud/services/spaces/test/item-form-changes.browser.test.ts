@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../../../packages/ui/test/browser";
 import type { SpaceItem, UpdateItem } from "../src/contracts";
+import { repetitionStaysError, spacesApiErrorMessage } from "../src/service/messages";
 import { FORM_NOW, findPeople, people, scenes, tags } from "./item-form-data";
-import { createScreenBrowser, wide } from "./v2-screen-browser";
+import { createScreenBrowser, phone, wide } from "./v2-screen-browser";
 
 /**
  * Two people change one item: this one in the form, the other one behind it. Saving the form changes on the server what
@@ -22,10 +23,14 @@ const elsewhere = async (tab: Page, server: { item: SpaceItem }, item: SpaceItem
     window.dispatchEvent(new CustomEvent("item-changed", { detail }));
   }, item);
 };
-/** Opens the form over a stand-in server that keeps the item and applies a save as the real one does. */
-const withItem = async (state: string, run: (tab: Page, server: { item: SpaceItem; writes: UpdateItem[] }) => Promise<void>) => {
+/** Opens the form over a stand-in server that keeps the item and applies a save as the real one does, or answers with `answer`. */
+const withItem = async (
+  state: string,
+  run: (tab: Page, server: { item: SpaceItem; writes: UpdateItem[] }) => Promise<void>,
+  options: { view?: typeof wide; answer?: (body: UpdateItem) => unknown } = {},
+) => {
   const server = { item: scenes[state]!.item!, writes: [] as UpdateItem[] };
-  const { context, tab, errors } = await screen.open(wide, "/app/spaces/Space1", {
+  const { context, tab, errors } = await screen.open(options.view ?? wide, "/app/spaces/Space1", {
     pages: ["/app/spaces/Space1"],
     locale: "de",
     state,
@@ -35,6 +40,8 @@ const withItem = async (state: string, run: (tab: Page, server: { item: SpaceIte
       if (route.request().method() !== "PATCH") return server.item;
       const body: UpdateItem = route.request().postDataJSON();
       server.writes.push(body);
+      const answer = options.answer?.(body);
+      if (answer) return answer;
       const {
         expectedTitle,
         expectedDescription,
@@ -156,7 +163,7 @@ const placeChanges: Change[] = [
     body: { url: "https://meet.example.com/neu" },
   },
 ];
-/** Start, end, whole days and repetition are one entry, so each of them brings all four. */
+/** Start, end, whole days and repetition are one entry, so each of them brings all four; only removing the repetition goes alone. */
 const timeChanges = (rule: UpdateItem["recurrence"]): Change[] => [
   {
     name: "end",
@@ -317,7 +324,16 @@ describe("the form saves what the person changed in it", () => {
         state: "edit-event",
         name: "repetition",
         act: (tab: Page) => pick(tab, "Wiederholen", "Nie"),
-        body: { startsAt, endsAt, allDay, recurrence: null },
+        body: { recurrence: null },
+      },
+      {
+        state: "edit-event",
+        name: "repetition and time",
+        act: async (tab: Page) => {
+          await pick(tab, "Wiederholen", "Nie");
+          await write(tab, "Ende", "time", "12:00");
+        },
+        body: { startsAt, endsAt: "2027-01-14T11:00:00.000Z", allDay, recurrence: null },
       },
     ])
       await withItem(state, async (tab, server) => {
@@ -390,4 +406,50 @@ describe("the form saves what the person changed in it", () => {
       expect(server.item).toMatchObject({ title: "Neuer Titel", description: "Text von jemand anderem" });
     });
   }, 30_000);
+
+  test("removing the repetition says how many changed events stay", async () => {
+    for (const [keptEvents, said] of [
+      [1, "Ein geänderter Termin bleibt als einzelner Termin stehen."],
+      [2, "2 geänderte Termine bleiben als einzelne Termine stehen."],
+      [undefined, undefined],
+    ] as const)
+      await withItem(
+        "edit-event",
+        async (tab) => {
+          await pick(tab, "Wiederholen", "Nie");
+          await save(tab);
+          expect(await tab.evaluate(() => document.documentElement.dataset.said)).toBe(said);
+        },
+        { answer: () => ({ ...event, recurrence: null, keptEvents }) },
+      );
+  }, 60_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name} px: when the repetition has to stay, the form keeps what was typed and says what is possible`, async () => {
+      const message = spacesApiErrorMessage(409, "de", repetitionStaysError(["2027-02-11", "2027-02-25"], false));
+      await withItem(
+        "edit-event",
+        async (tab, server) => {
+          await title(tab).fill("Neuer Titel");
+          await pick(tab, "Wiederholen", "Nie");
+          await tab.getByRole("button", { name: "Speichern", exact: true }).click();
+          const said = tab.getByText(`Nicht gespeichert. ${message}`);
+          await said.waitFor();
+          const { left, right, bottom, cut } = await said.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            return { left: box.left, right: box.right, bottom: box.bottom, cut: element.scrollWidth > element.clientWidth + 1 };
+          });
+          expect({ inside: left >= 0 && right <= view.width && bottom <= view.height, cut }).toEqual({ inside: true, cut: false });
+          expect(await title(tab).inputValue()).toBe("Neuer Titel");
+          expect(await field(tab, "Wiederholen").getByRole("combobox").textContent()).toContain("Nie");
+
+          // The first of the two ways: the series repeats again and gets an end. The new title is still to be saved.
+          await pick(tab, "Wiederholen", "Jede Woche");
+          await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+          await tab.getByRole("dialog").waitFor({ state: "detached" });
+          expect(server.writes[1]).toMatchObject({ title: "Neuer Titel", recurrence: { rrule: expect.stringContaining("FREQ=WEEKLY") } });
+        },
+        { view, answer: (body) => (body.recurrence === null ? Response.json({ code: "CONFLICT", message }, { status: 409 }) : undefined) },
+      );
+    }, 30_000);
 });

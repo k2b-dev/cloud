@@ -293,6 +293,30 @@ Without `exdate`, an HTTP `PATCH` keeps the deleted dates and moves them along.
 `spaces.event.update` treats a missing `exdate` as an empty list, so always send
 the stored one there.
 
+### Stop a series from repeating
+
+Set `recurrence` to `null` on the series, over HTTP with `PATCH` or with
+`spaces.event.update`. Each event that was changed on its own becomes a single
+event and keeps its ID. The item of the series then takes the first date that
+the calendar still shows. If that date was changed, its changed version goes
+into the item with its comments, links and files, and its own ID is gone.
+Deleted dates stay deleted. If no event was changed on its own, the item keeps
+the start of the series, even if that date was deleted.
+
+Send only what should differ from that first date. A field you leave out comes
+from it, so sending the same request again changes nothing.
+
+The HTTP answer counts the changed events that stay in `keptEvents`, and the
+summary of `spaces.event.update` says the number. Without changed events, both
+leave it out. `cld spaces set` does not change the repetition of an event.
+
+The request answers `409` and saves nothing when the series has changed events
+and an invitation belongs to the series or to one of them. An invitation counts
+in every state, also a cancelled one, a draft, and one from somebody else. The
+message names the days of the changed events. Give the series an end instead,
+with `COUNT` or `UNTIL` in its `rrule`, or delete the changed events first. That
+deletes everything in them, and the series too if it has no other event.
+
 ### Calendar invitations
 
 Use `spaces.calendar-invitation.preview` before importing a Mail invitation.

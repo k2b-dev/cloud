@@ -134,10 +134,14 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
       // Start, end, whole days and repetition are one entry: sent one by one, they could combine with someone else's
       // change into an event nobody wanted.
       if (time.changed() || !sameRepeat(repeat, openedRepeat, dateConfig)) {
-        changed.startsAt = now.startsAt;
-        changed.endsAt = now.endsAt;
-        changed.allDay = now.allDay;
         changed.recurrence = now.recurrence;
+        // Removing the repetition sends no time nobody changed: the event that stays may have its own, and saving the
+        // same again must change nothing.
+        if (time.changed() || now.recurrence) {
+          changed.startsAt = now.startsAt;
+          changed.endsAt = now.endsAt;
+          changed.allDay = now.allDay;
+        }
       }
     } else {
       if (fields.due !== dueOf(item.deadline)) changed.deadline = now.deadline ?? null;

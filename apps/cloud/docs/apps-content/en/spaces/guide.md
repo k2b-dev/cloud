@@ -131,6 +131,37 @@ afterwards.
 that were changed on their own. A changed event has details of its own, and
 deleting it there removes only that date. The question tells you which applies.
 
+### Stop an event from repeating
+
+Edit the **Entire series**, set **Repeat** to **Never**, and save. One event
+stays. If you changed events of the series on their own, they stay too:
+
+- Each one becomes a single event with its notes, comments, tags, people, links
+  and files. Spaces says how many stay.
+- The one event of the series takes the first date that the calendar still
+  shows. If you changed that date, only the changed version stays, so no two
+  events lie on that day.
+- Events you deleted stay deleted.
+
+If you changed no event on its own, the one event takes the start of the series,
+even if you deleted the event on that day.
+
+Saving cannot be undone. Comments on the other events of the series can no
+longer be opened.
+
+If you changed events on their own and the series or one of them has or had an
+invitation, the series keeps repeating and nothing is saved. A cancelled
+invitation, a draft, and an invitation from somebody else count too. You can do
+one of two things:
+
+- Give the series an end under **Ends**.
+- Delete the changed events first. The message names their days. This also
+  deletes everything in them, such as notes, comments, links and files. If the
+  series has no other event, it goes with the last of them.
+
+Deleting an event tells its guests nothing. If you invited guests to a changed
+event, send them a cancellation before you delete it.
+
 ### Work together without taking the same task
 
 Choose **I'm on it** to claim an open, unblocked task and assign yourself.

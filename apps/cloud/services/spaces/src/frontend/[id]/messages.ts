@@ -328,6 +328,8 @@ export const spaceMessages = i18n.define({
       addAssignee: "Add assignee",
       editItem: "Edit item",
       itemUpdateFailed: "Could not update item",
+      keptSeriesEvents: ({ count }: { count: number }) =>
+        count === 1 ? "One changed event stays as a single event." : `${count} changed events stay as single events.`,
       list: "List",
       table: "Table",
       kanban: "Kanban",
@@ -1252,6 +1254,10 @@ export const spaceMessages = i18n.define({
       addAssignee: "Zuständige Person hinzufügen",
       editItem: "Eintrag bearbeiten",
       itemUpdateFailed: "Der Eintrag konnte nicht aktualisiert werden",
+      keptSeriesEvents: ({ count }) =>
+        count === 1
+          ? "Ein geänderter Termin bleibt als einzelner Termin stehen."
+          : `${count} geänderte Termine bleiben als einzelne Termine stehen.`,
       list: "Liste",
       table: "Tabelle",
       kanban: "Kanban",

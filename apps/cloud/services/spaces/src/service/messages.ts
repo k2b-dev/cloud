@@ -1,4 +1,4 @@
-import { i18n, type ServiceError } from "@k2b/stdlib";
+import { dates, i18n, type ServiceError } from "@k2b/stdlib";
 
 const catalog = i18n.define({
   baseLocale: "en",
@@ -182,6 +182,11 @@ const catalog = i18n.define({
       movedItemTime: ({ title }: { title: string }) => `Moved “${title}” to a new time.`,
       changedItemField: ({ field, title }: { field: string; title: string }) => `Changed the ${field} of “${title}”.`,
       changedItemFields: ({ fields, title }: { fields: string; title: string }) => `Updated the ${fields} of “${title}”.`,
+      keptSeriesEvents: ({ count }: { count: number }) =>
+        count === 1 ? "One changed event stays as a single event." : `${count} changed events stay as single events.`,
+      moreDays: ({ count }: { count: number }) => `${count} more`,
+      repetitionStays: ({ days, seriesGoes }: { days: string; seriesGoes: boolean }) =>
+        `The repetition was not removed and nothing was saved, because the series or an event changed on its own has or had an invitation. Give the series an end instead, or first delete the events changed on their own: ${days}. Everything in them is deleted too, also notes and comments.${seriesGoes ? " The series has no other event left and is deleted with the last of them." : ""}`,
       fieldEstimate: "estimate",
       fieldAssignees: "assignees",
       fieldAllDay: "all-day setting",
@@ -420,6 +425,13 @@ const catalog = i18n.define({
       movedItemTime: ({ title }) => `„${title}“ auf einen neuen Zeitpunkt verschoben.`,
       changedItemField: ({ field, title }) => `${field} von „${title}“ geändert.`,
       changedItemFields: ({ fields, title }) => `${fields} von „${title}“ aktualisiert.`,
+      keptSeriesEvents: ({ count }) =>
+        count === 1
+          ? "Ein geänderter Termin bleibt als einzelner Termin stehen."
+          : `${count} geänderte Termine bleiben als einzelne Termine stehen.`,
+      moreDays: ({ count }) => `${count} weitere`,
+      repetitionStays: ({ days, seriesGoes }) =>
+        `Die Wiederholung wurde nicht entfernt und nichts wurde gespeichert, weil es zur Serie oder zu einem einzeln geänderten Termin eine Einladung gibt oder gab. Gib der Serie stattdessen ein Ende oder lösche zuerst die einzeln geänderten Termine: ${days}. Alles darin wird mitgelöscht, auch Notizen und Kommentare.${seriesGoes ? " Andere Termine hat die Serie nicht mehr, sie wird mit dem letzten gelöscht." : ""}`,
       fieldEstimate: "Schätzung",
       fieldAssignees: "Zuweisungen",
       fieldAllDay: "Ganztägigkeit",
@@ -485,8 +497,24 @@ export type SpacesMessages = ReturnType<(typeof catalog)["resolve"]>["t"];
 export const spacesMessages = (locale?: string | null): SpacesMessages => catalog.resolve(locale ? [locale] : []).t;
 export const checkSpacesMessages = () => catalog.check();
 
+const REPETITION_STAYS = "The repetition was not removed: ";
+const MAX_NAMED_DAYS = 5;
+
+/**
+ * Why a series keeps its repetition: changed events lie on these days (`YYYY-MM-DD`), and an invitation is involved.
+ * `seriesGoes` when the series has no other event. `spacesApiErrorMessage` writes the sentence in every language.
+ */
+export const repetitionStaysError = (days: string[], seriesGoes: boolean): string =>
+  `${REPETITION_STAYS}${[seriesGoes ? "all" : "some", ...days].join(" ")}`;
+
 export const spacesApiErrorMessage = (status: number, locale?: string | null, baseMessage?: string): string => {
   const resolved = catalog.resolve(locale ? [locale] : []);
+  if (baseMessage?.startsWith(REPETITION_STAYS)) {
+    const [left, ...days] = baseMessage.slice(REPETITION_STAYS.length).split(" ");
+    const named = days.slice(0, MAX_NAMED_DAYS).map((day) => dates.formatDate(day, { locale: resolved.locale }));
+    if (days.length > named.length) named.push(resolved.t.moreDays({ count: days.length - named.length }));
+    return resolved.t.repetitionStays({ days: new Intl.ListFormat(resolved.locale).format(named), seriesGoes: left === "all" });
+  }
   if (resolved.locale === "en" && baseMessage) return baseMessage;
   const unsupportedTimeZone = "Unsupported calendar time zone: ";
   if (status === 400 && resolved.locale === "de" && baseMessage?.startsWith(unsupportedTimeZone)) {
