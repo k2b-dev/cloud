@@ -1783,6 +1783,17 @@ const openWithLateReview = async (code: (route: Route, body: string) => Promise<
   const dialog = page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
   return { page, errors, reads, actions, openMenu, entry, busy, dialog };
 };
+/**
+ * Waits until nothing moves for two frames. Unlike `settled`, a movement that starts meanwhile is waited for as well:
+ * what follows a choice starts its own.
+ */
+const still = (page: Page) =>
+  page.evaluate(async () => {
+    const moving = () =>
+      document.getAnimations().some((each) => each.playState === "running" && Number.isFinite(each.effect?.getComputedTiming().endTime));
+    do await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    while (moving());
+  });
 /** The code of the review, held back until `arrive`, which resolves once the page had its turn with it. */
 const lateCode = () => {
   let release = () => {};
@@ -1796,8 +1807,14 @@ const lateCode = () => {
   const arrive = async (page: Page) => {
     const loaded = page.waitForResponse((response) => response.url().includes("ContactDuplicatesDialog"));
     release();
-    await (await loaded).finished();
-    await settled(page);
+    const response = await loaded;
+    await response.finished();
+    // the page asked for this module before the test does, so what it does with it comes first
+    await page.evaluate(async (url) => {
+      await import(url);
+      await new Promise((resolve) => setTimeout(resolve));
+    }, response.url());
+    await still(page);
   };
   return { code, arrive, release: () => release() };
 };
@@ -1869,6 +1886,8 @@ type Deed = {
   /** What the person did before the choice. */
   before?: (chooser: Chooser) => Promise<void>;
   act: (chooser: Chooser, width: number) => Promise<void>;
+  /** Whether closing the review leaves the person on the button of the menu, with the sidebar still there. */
+  back?: boolean;
 };
 /** A point of the page well outside the open menu. */
 const besideMenu = async (page: Page, width: number) => {
@@ -1928,6 +1947,7 @@ const keeps: Record<string, Deed> = {
   },
   "pressed the busy entry again": { act: ({ entry }) => entry.click({ force: true }) },
   "opened the menu again and pressed the busy entry": {
+    back: true,
     act: async ({ page, openMenu, entry }) => {
       await page.keyboard.press("Escape");
       await openMenu();
@@ -1937,6 +1957,7 @@ const keeps: Record<string, Deed> = {
   // nothing here drops the choice, and the menu that is open again closes before the review
   "came back to the window and opened the menu again with the keyboard": {
     widths: [1440],
+    back: true,
     act: async ({ page, actions, entry }) => {
       await page.evaluate(() => window.dispatchEvent(new Event("blur")));
       await menuOff(page);
@@ -1986,7 +2007,7 @@ const drops: Record<string, Deed> = {
     act: async ({ page }) => {
       await page.getByRole("menuitem", { name: "Einstellungen für Studio Nord öffnen" }).click();
       await page.getByRole("dialog").last().locator(":focus").first().waitFor();
-      await settled(page);
+      await still(page);
     },
   },
   // the shell opens the search; this page has none, so only the keys are pressed
@@ -1997,7 +2018,7 @@ const drops: Record<string, Deed> = {
     before: async ({ page }) => {
       await page.getByRole("link", { name: "Jonas Bach" }).first().click();
       await page.waitForURL(/contact=Cont02/);
-      await settled(page);
+      await still(page);
     },
     act: async ({ page }) => {
       await page.goBack();
@@ -2008,7 +2029,7 @@ for (const [deeds, opens] of [
   [keeps, true],
   [drops, false],
 ] as const)
-  for (const [deed, { widths = [1440, 390], touch, before, act }] of Object.entries(deeds))
+  for (const [deed, { widths = [1440, 390], touch, before, act, back }] of Object.entries(deeds))
     for (const width of widths)
       test(`at ${width} px the review ${opens ? "opens" : "is not opened later"} for a person who ${deed} while its code came`, async () => {
         const late = lateCode();
@@ -2034,6 +2055,11 @@ for (const [deeds, opens] of [
           }
           await focused.waitFor();
           expect({ dialogs: await dialog.count(), reads }).toEqual({ dialogs: 1, reads: ["Book01"] });
+          if (back) {
+            await dialog.getByRole("button", { name: "Schließen" }).first().click();
+            await dialog.waitFor({ state: "detached" });
+            await chooser.actions().and(page.locator(":focus")).waitFor();
+          }
           expect(errors).toEqual([]);
         } finally {
           late.release();

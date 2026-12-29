@@ -65,6 +65,8 @@ type Props = {
   timeZone: string;
   availability?: GeoAvailabilityData;
 };
+/** The menu that is on the screen, also while it closes. */
+const shownMenu = () => [...document.querySelectorAll('[role="menu"]')].find((each) => each.getClientRects().length > 0);
 /**
  * Notes, from a choice in the open menu until `stop`, whether the person has done something else: a click or a right
  * click anywhere but on the busy entry, Escape, Tab, or a shortcut. Whatever happens without them, such as a window that
@@ -72,7 +74,7 @@ type Props = {
  * resolves once the menu is off the screen, in the task after that: by then it has given the focus back.
  */
 const watchChoice = () => {
-  const menu = [...document.querySelectorAll('[role="menu"]')].find((each) => each.getClientRects().length > 0);
+  const menu = shownMenu();
   const listeners = new AbortController();
   const options = { capture: true, signal: listeners.signal };
   let wanted = true;
@@ -94,11 +96,14 @@ const watchChoice = () => {
     wanted: () => wanted,
     stop: () => listeners.abort(),
     gone: async () => {
-      const shown = () => !!menu?.isConnected && menu.getClientRects().length > 0;
       await task();
-      // a menu that was opened again meanwhile does not close with its Promise
-      if (shown() && menu?.hasAttribute("data-open")) menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      while (shown()) await task();
+      // A menu that was opened again meanwhile does not close with its Promise. Its own button closes it, which nothing
+      // else hears: a key would also close the sheet of the sidebar around the menu.
+      if (shownMenu()?.hasAttribute("data-open"))
+        document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]')?.click();
+      // should a menu stay for a reason nobody thought of, the review opens over it
+      const end = performance.now() + 1000;
+      while (shownMenu() && performance.now() < end) await task();
       await task();
     },
   };
