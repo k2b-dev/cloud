@@ -824,7 +824,8 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
             startsAt: "Beginn der Ersatzveranstaltung; zusammen mit „endsAt“ bereitstellen.",
             endsAt: "Ende der Ersatzveranstaltung; zusammen mit „startsAt“ bereitstellen.",
             allDay: "Ob die Veranstaltung eine ganztägige Präsentation nutzt.",
-            recurrence: "Optionale Wiederholungsserie; null entfernt Wiederholungen.",
+            recurrence:
+              "Optionale Wiederholungsserie; null entfernt die Wiederholung, und jeder einzeln geänderte Termin bleibt als einzelner Termin. Der Eintrag wird zum ersten Termin; mit null nur senden, was davon abweichen soll.",
             expectedRecurrence:
               "Zuvor gelesene Wiederholung, null für keine. Mit recurrence oder einer neuen Zeit einer Serie senden; bei RECURRENCE_CONFLICT neu laden und prüfen.",
             "expectedRecurrence.rrule": "Zuvor gelesene Regel.",

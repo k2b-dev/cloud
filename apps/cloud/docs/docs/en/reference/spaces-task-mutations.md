@@ -96,7 +96,10 @@ list for tags. A save without a difference sends nothing.
 - **Time of an event:** `startsAt`, `endsAt`, and `allDay` are one entry. When
   one of them or the repetition changed, the form sends all three with
   `expectedRecurrence`. Sent one by one, they could combine with someone else's
-  change into an event that nobody wanted. `deadline` and
+  change into an event that nobody wanted. Only removing the repetition goes
+  without a time that nobody changed, because the
+  [event that stays](/en/apps/spaces/automation#stop-a-series-from-repeating) may
+  have its own. `deadline` and
   `estimatedDurationMinutes` are fields of their own.
 - **Repetition:** the form sends `recurrence` when the person changed it. When a
   series moves to another day, its weekday and its last day are part of that

@@ -277,14 +277,17 @@ export const spaceMessages = i18n.define({
       titleChangedMeanwhile: ({ title }: { title: string }) => `Someone changed the title to “${title}”. Retry replaces it with yours.`,
       titleChanged: "Someone changed the title.",
       titleChangedUnread: "Someone changed the title. Retry loads the new one first.",
-      /** `repetition` is empty for one that was removed; `replaces` says whether the person's own one differs from it. */
+      /**
+       * `repetition` is empty for one that was removed; `replaces` says whether the person's own one differs from it. Then
+       * the changed events are single ones that a new repetition does not take back, so a day can have two events.
+       */
       repetitionChangedMeanwhile: ({ repetition, replaces }: { repetition: string; replaces: boolean }) =>
         `${repetition ? `Someone changed how this event repeats to “${repetition}”.` : "Someone removed the repetition."} ${
           !replaces
             ? "Retry keeps that and saves your other changes."
             : repetition
               ? "Retry replaces it with yours."
-              : "Retry makes the event repeat as you set it."
+              : "Events changed on their own are single events now. Retry makes the event repeat as you set it, also on days with changed or deleted events."
         }`,
       repetitionChanged: "Someone changed how this event repeats.",
       repetitionChangedUnread: "Someone changed how this event repeats. Retry loads the new repetition first.",
@@ -340,6 +343,8 @@ export const spaceMessages = i18n.define({
       addAssignee: "Add assignee",
       editItem: "Edit item",
       itemUpdateFailed: "Could not update item",
+      keptSeriesEvents: ({ count }: { count: number }) =>
+        count === 1 ? "One changed event stays as a single event." : `${count} changed events stay as single events.`,
       list: "List",
       table: "Table",
       kanban: "Kanban",
@@ -1219,7 +1224,7 @@ export const spaceMessages = i18n.define({
             ? "Erneut versuchen lässt das so und speichert deine anderen Änderungen."
             : repetition
               ? "Erneut versuchen ersetzt sie durch deine."
-              : "Erneut versuchen wiederholt den Termin so, wie du es eingestellt hast."
+              : "Einzeln geänderte Termine sind jetzt eigene Termine. Erneut versuchen wiederholt den Termin so, wie du es eingestellt hast, auch an Tagen mit geänderten oder gelöschten Terminen."
         }`,
       repetitionChanged: "Jemand hat die Wiederholung geändert.",
       repetitionChangedUnread: "Jemand hat die Wiederholung geändert. Erneut versuchen lädt zuerst die neue.",
@@ -1275,6 +1280,10 @@ export const spaceMessages = i18n.define({
       addAssignee: "Zuständige Person hinzufügen",
       editItem: "Eintrag bearbeiten",
       itemUpdateFailed: "Der Eintrag konnte nicht aktualisiert werden",
+      keptSeriesEvents: ({ count }) =>
+        count === 1
+          ? "Ein geänderter Termin bleibt als einzelner Termin stehen."
+          : `${count} geänderte Termine bleiben als einzelne Termine stehen.`,
       list: "Liste",
       table: "Tabelle",
       kanban: "Kanban",

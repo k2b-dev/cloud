@@ -86,6 +86,7 @@ import {
   UpdateAccessSchema,
   UpdateColumnSchema,
   UpdateCommentSchema,
+  UpdatedSpaceItemSchema,
   UpdateItemSchema,
   UpdateItemTemplateSchema,
   UpdateSpaceSchema,
@@ -2649,10 +2650,10 @@ const app = new Hono<AuthContext>()
       tags: ["Spaces"],
       summary: "Update item",
       description:
-        "Update item properties. Use addAssigneeIds/removeAssigneeIds for concurrent assignment edits. A stale expectedTitle, expectedDescription or expectedRecurrence returns TITLE_CONFLICT, DESCRIPTION_CONFLICT or RECURRENCE_CONFLICT (409). A task deadline is YYYY-MM-DD (all-day) or an ISO date-time (timed); null clears it. Responses include deadlineAllDay.",
+        "Update item properties. recurrence null removes the repetition: each event of the series that was changed on its own stays as a single event, and keptEvents counts them. The item then becomes the first event of the series, and fields you leave out come from it. With such changed events and an invitation at the series or one of them, it answers 409 and saves nothing. Use addAssigneeIds/removeAssigneeIds for concurrent assignment edits. A stale expectedTitle, expectedDescription or expectedRecurrence returns TITLE_CONFLICT, DESCRIPTION_CONFLICT or RECURRENCE_CONFLICT (409). A task deadline is YYYY-MM-DD (all-day) or an ISO date-time (timed); null clears it. Responses include deadlineAllDay.",
       ...requiresAuth,
       responses: {
-        200: jsonResponse(SpaceItemSchema, "Updated item"),
+        200: jsonResponse(UpdatedSpaceItemSchema, "Updated item"),
         400: jsonResponse(ErrorResponseSchema, "Invalid request"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Item not found"),

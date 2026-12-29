@@ -53,7 +53,10 @@ if (host) render(() => <Stage />, host);
 if (scene.item) {
   const [shown, setShown] = createStore({ item: structuredClone(scene.item) });
   window.addEventListener("item-changed", (event) => setShown("item", reconcile((event as CustomEvent<SpaceItem>).detail)));
-  void openEditItemDialog({ space, item: shown.item, columns, tags, dateConfig, currentUserId: people[0]!.id });
+  const notify = (message: string) => {
+    document.documentElement.dataset.said = message;
+  };
+  void openEditItemDialog({ space, item: shown.item, columns, tags, dateConfig, currentUserId: people[0]!.id, notify });
 }
 
 // The page's own font, so words take the room they take in Cloud.

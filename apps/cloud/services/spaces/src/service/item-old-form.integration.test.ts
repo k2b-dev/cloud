@@ -3,12 +3,13 @@ import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { dates } from "@k2b/stdlib";
 import { createRoot } from "solid-js";
-import type { SpaceItem, UpdateItem } from "@/contracts";
+import type { SpaceItem, UpdatedSpaceItem, UpdateItem } from "@/contracts";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import spacesApi from "../api";
 import { createItemDraft } from "../frontend/[id]/_components/shared/item-form/draft";
 import { newShortId } from "../lib/short-id";
+import * as comments from "./comments";
 import * as items from "./items";
 
 /**
@@ -43,7 +44,7 @@ afterEach(async () => {
 const at = (day: string, time = "09:00") => dates.zonedDateTimeToInstant(`${day}T${time}:00`, BERLIN, { disambiguation: "compatible" });
 const instant = (day: string, time?: string) => new Date(at(day, time)).toISOString();
 
-type Answer = { status: number; body: SpaceItem & { code?: string } };
+type Answer = { status: number; body: UpdatedSpaceItem & { code?: string; message?: string } };
 
 const twoPeople = async () => {
   setSystemTime(new Date(NOW));
@@ -100,17 +101,49 @@ const twoPeople = async () => {
     return answer.body;
   };
   /** Changes one date of a series on its own, as the calendar does. */
-  const change = async (id: string, recurrenceId: string, startsAt: string) => {
+  const change = async (id: string, recurrenceId: string, startsAt: string, fields: { title?: string; description?: string } = {}) => {
     const answer = await second("POST", "", {
       columnId: column!.short_id,
       title: "Changed",
+      ...fields,
       startsAt,
       endsAt: new Date(Date.parse(startsAt) + 3_600_000).toISOString(),
       recurringEventId: id,
       recurrenceId,
     });
     expect(answer.status).toBe(200);
+    return answer.body;
   };
+  const internalId = async (id: string) => (await sql<{ id: string }[]>`SELECT id FROM spaces.items WHERE short_id = ${id}`)[0]!.id;
+  const comment = async (id: string, content: string) => {
+    const said = await comments.create({
+      requestId: crypto.randomUUID(),
+      itemId: await internalId(id),
+      author: { kind: "service_account", id: created.accounts.at(-1)! },
+      content,
+    });
+    if (!said.ok) throw new Error(said.error);
+  };
+  /** Marks that the event has an invitation, as sending one or adding one from Mail does. */
+  const invited = async (id: string) =>
+    sql`
+      INSERT INTO spaces.calendar_invitation_sources (item_id, mailbox_id, calendar_uid, method)
+      VALUES (${await internalId(id)}::uuid, 'Box001', ${`${id}@spaces.cloud`}, 'request')
+    `;
+  /** Every stored event, comment, invitation and line of the history of the Space. */
+  const stored = async () => {
+    const [row] = await sql`
+      WITH item AS (SELECT * FROM spaces.items WHERE space_id = ${space!.id}::uuid)
+      SELECT
+        (SELECT jsonb_agg(to_jsonb(item) ORDER BY id) FROM item) AS items,
+        (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id) FROM spaces.comments row JOIN item ON item.id = row.item_id) AS comments,
+        (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.item_id) FROM spaces.calendar_invitation_sources row JOIN item ON item.id = row.item_id) AS sources,
+        (SELECT jsonb_agg(to_jsonb(row) ORDER BY row.id) FROM spaces.activity_events row WHERE row.space_id = ${space!.id}::uuid) AS activity
+    `;
+    return row;
+  };
+  /** The comments that open with an event. */
+  const said = async (id: string) => (await comments.list({ itemId: await internalId(id) })).items.map((entry) => entry.content).sort();
   /** An invitation as its mail saves it: the first one adds the event, a later one with the item's ID replaces it. */
   const invitation = async (recurrenceRule: string | null, itemId: string | null = null, startsAt = instant("2027-03-01")) => {
     if (!created.users.length) {
@@ -172,7 +205,7 @@ const twoPeople = async () => {
         dateConfig: { timeZone: BERLIN },
       })
     ).map((event) => `${event.title} ${dates.instantToZonedInput(event.startsAt!, BERLIN).slice(5).replace("T", " ")}`);
-  return { first, second, series, change, invitation, openForm, read, calendar, spaceId: space!.id };
+  return { first, second, series, change, comment, said, invited, stored, invitation, openForm, read, calendar, spaceId: space!.id };
 };
 type Form = Awaited<ReturnType<Awaited<ReturnType<typeof twoPeople>>["openForm"]>>;
 
@@ -338,6 +371,250 @@ suite("saving from an old form of a series", () => {
     const recurrence = { rrule: "FREQ=WEEKLY;COUNT=2", dtstart: instant("2027-03-01") };
     expect((await first("PATCH", `/${id}`, { recurrence })).status).toBe(200);
     expect((await read(id)).recurrence).toMatchObject(recurrence);
+  });
+});
+
+suite("the repetition of a series with changed dates, removed by one of two people", () => {
+  /** Mondays from 1 to 29 March at 09:00, with 8 and 22 March changed on their own; one has a note and a comment. */
+  const withChanges = async () => {
+    const people = await twoPeople();
+    const shown = await people.series("FREQ=WEEKLY;COUNT=5");
+    const noted = await people.change(shown.id, instant("2027-03-08"), instant("2027-03-08", "11:00"), { description: "Bring the plan" });
+    await people.comment(noted.id, "I will be late");
+    const other = await people.change(shown.id, instant("2027-03-22"), instant("2027-03-22", "11:00"));
+    /** The second person removes the repetition in the form. */
+    const stop = async () => {
+      const form = await people.openForm(shown.id);
+      form.setRepeat({ choice: "never" });
+      return people.second("PATCH", `/${shown.id}`, form.changes());
+    };
+    return { ...people, shown, id: shown.id, noted, other, stop };
+  };
+  const SINGLES = ["Stand-up 03-01 09:00", "Changed 03-08 11:00", "Changed 03-22 11:00"];
+
+  test("a new number of events from an old form is refused, and only a second save makes the event repeat again", async () => {
+    const { first, id, noted, stop, openForm, read, calendar, stored, said } = await withChanges();
+    const old = await openForm(id);
+    old.setRepeat({ ends: "after", count: "4" });
+
+    const removed = await stop();
+    expect(await calendar()).toEqual(SINGLES);
+    expect(removed).toMatchObject({ status: 200, body: { keptEvents: 2 } });
+    const before = await stored();
+    expect(await first("PATCH", `/${id}`, old.changes())).toMatchObject(refused);
+    expect(await stored()).toEqual(before);
+
+    // The form now says that changed events are single ones and that the event will repeat on their days too.
+    old.readRepeat((await read(id)).recurrence);
+    expect((await first("PATCH", `/${id}`, old.changes())).status).toBe(200);
+    expect(await calendar()).toEqual([
+      "Stand-up 03-01 09:00",
+      "Stand-up 03-08 09:00",
+      "Changed 03-08 11:00",
+      "Stand-up 03-15 09:00",
+      "Stand-up 03-22 09:00",
+      "Changed 03-22 11:00",
+    ]);
+    expect(await read(noted.id)).toMatchObject({ description: "Bring the plan", recurringEventId: null });
+    expect(await said(noted.id)).toEqual(["I will be late"]);
+  });
+
+  test("whatever else moves a whole series from an old page is refused, and nothing changes", async () => {
+    const { first, id, shown, noted, stop, change, openForm, stored, calendar } = await withChanges();
+    // The first date has a version of its own too, which goes into the item of the series.
+    const own = await change(id, instant("2027-03-01"), instant("2027-03-01", "14:00"), { title: "Kick-off" });
+    const times = await openForm(id);
+    times.time.setStart("2027-03-02T10:00");
+    const [startsAt, endsAt] = [instant("2027-03-02"), instant("2027-03-02", "10:00")];
+    expect((await stop()).body.keptEvents).toBe(3);
+    expect(await calendar()).toEqual(["Kick-off 03-01 14:00", "Changed 03-08 11:00", "Changed 03-22 11:00"]);
+    const before = await stored();
+
+    const saves: Record<string, UpdateItem> = {
+      "dragging the entire series": dragSeries(shown, HOUR),
+      "making the entire series longer": { ...dragSeries(shown, 0), endsAt: instant("2027-03-01", "11:00") },
+      "a new day in the form": times.changes(),
+      "cld with the repetition it read": { startsAt, endsAt, expectedRecurrence: shown.recurrence },
+      "cld --expected-recurrence": { startsAt, endsAt, expectedRecurrence: { rrule: "FREQ=WEEKLY;COUNT=5" } },
+      "a program that adds an end": {
+        recurrence: { rrule: "FREQ=WEEKLY;COUNT=3", dtstart: shown.startsAt! },
+        expectedRecurrence: shown.recurrence,
+      },
+    };
+    for (const [name, body] of Object.entries(saves)) {
+      expect({ name, answer: await first("PATCH", `/${id}`, body) }).toMatchObject({ name, answer: refused });
+      expect({ name, stored: await stored() }).toEqual({ name, stored: before });
+    }
+    // A date of the series that an old page still shows cannot be changed any more, and the changed first date is gone.
+    const occurrence = {
+      columnId: shown.columnId,
+      title: "Late",
+      startsAt: instant("2027-03-15", "12:00"),
+      endsAt: instant("2027-03-15", "13:00"),
+    };
+    expect((await first("POST", "", { ...occurrence, recurringEventId: id, recurrenceId: instant("2027-03-15") })).status).toBe(400);
+    const split = { recurrenceId: instant("2027-03-15"), startsAt: occurrence.startsAt, endsAt: occurrence.endsAt, allDay: false };
+    expect((await first("POST", `/${id}/recurrence/split`, split)).status).toBe(400);
+    expect((await first("PATCH", `/${own.id}`, { title: "Late" })).status).toBe(404);
+    expect(await stored()).toEqual(before);
+    // The other changed events are still the same rows, so moving one from an old page moves it.
+    expect((await first("PATCH", `/${noted.id}`, { startsAt: instant("2027-03-09"), endsAt: instant("2027-03-09", "10:00") })).status).toBe(
+      200,
+    );
+    expect(await calendar()).toEqual(["Kick-off 03-01 14:00", "Changed 03-09 09:00", "Changed 03-22 11:00"]);
+  });
+
+  test("the other way round, a removal from an old form takes what the other person just did to the series", async () => {
+    const third = instant("2027-03-15");
+    type People = Awaited<ReturnType<typeof withChanges>>;
+    const cases: Record<string, { meanwhile: (people: People) => Promise<unknown>; kept: number; after: string[] }> = {
+      "changed one more date": {
+        meanwhile: ({ change, id }) => change(id, third, instant("2027-03-15", "16:00")),
+        kept: 3,
+        after: ["Stand-up 03-01 09:00", "Changed 03-08 11:00", "Changed 03-15 16:00", "Changed 03-22 11:00"],
+      },
+      "changed the first date": {
+        meanwhile: ({ change, id }) => change(id, instant("2027-03-01"), instant("2027-03-01", "14:00")),
+        kept: 3,
+        after: ["Changed 03-01 14:00", "Changed 03-08 11:00", "Changed 03-22 11:00"],
+      },
+      "deleted a changed date": {
+        meanwhile: ({ second, id }) => second("POST", `/${id}/recurrence/remove`, { recurrenceId: instant("2027-03-22"), scope: "this" }),
+        kept: 1,
+        after: ["Stand-up 03-01 09:00", "Changed 03-08 11:00"],
+      },
+      "deleted the first date": {
+        meanwhile: ({ second, id }) => second("POST", `/${id}/recurrence/remove`, { recurrenceId: instant("2027-03-01"), scope: "this" }),
+        kept: 2,
+        after: ["Changed 03-08 11:00", "Changed 03-22 11:00"],
+      },
+      "moved the whole series": {
+        meanwhile: ({ second, id, shown }) => second("PATCH", `/${id}`, dragSeries(shown, 26 * HOUR)),
+        kept: 2,
+        after: ["Stand-up 03-02 11:00", "Changed 03-09 13:00", "Changed 03-23 13:00"],
+      },
+    };
+    for (const [name, { meanwhile, kept, after }] of Object.entries(cases)) {
+      const people = await withChanges();
+      const old = await people.openForm(people.id);
+      old.setRepeat({ choice: "never" });
+      await meanwhile(people);
+      const answer = await people.first("PATCH", `/${people.id}`, old.changes());
+      expect({ name, status: answer.status, kept: answer.body.keptEvents }).toEqual({ name, status: 200, kept });
+      expect({ name, calendar: await people.calendar() }).toEqual({ name, calendar: after });
+      // Without the first date, the next one goes into the item of the series with its comment.
+      const at = name === "deleted the first date" ? people.id : people.noted.id;
+      expect({ name, said: await people.said(at) }).toEqual({ name, said: ["I will be late"] });
+    }
+  });
+
+  test("the notes somebody just gave the first date stay below a new description of the series, or without one", async () => {
+    for (const [description, notes] of [
+      ["Every Monday", "Every Monday\n\nAsk Mara"],
+      ["", "Ask Mara"],
+      ["Ask Mara", "Ask Mara"],
+    ] as const) {
+      const { first, second, id, change, openForm, read, calendar } = await withChanges();
+      expect((await second("PATCH", `/${id}`, { description: "Weekly" })).status).toBe(200);
+      const old = await openForm(id);
+      old.setRepeat({ choice: "never" });
+      old.setFields({ description });
+      await change(id, instant("2027-03-01"), instant("2027-03-01", "14:00"), { description: "Ask Mara" });
+      expect((await first("PATCH", `/${id}`, { ...old.changes(), expectedDescription: "Weekly" })).status).toBe(200);
+      expect((await read(id)).description).toBe(notes);
+      expect(await calendar()).toHaveLength(3);
+    }
+    // Together they can be longer than a description may be: nothing is saved, and a sentence says what to do.
+    const { first, id, change, stored } = await withChanges();
+    await change(id, instant("2027-03-01"), instant("2027-03-01", "14:00"), { description: "a".repeat(3000) });
+    const before = await stored();
+    expect(await first("PATCH", `/${id}`, { recurrence: null, description: "b".repeat(3000) })).toMatchObject({
+      status: 400,
+      body: { message: expect.stringContaining("Remove the repetition first") },
+    });
+    expect(await stored()).toEqual(before);
+  });
+
+  test("a removal and another change of the series at the same moment lose no event and leave one on a day", async () => {
+    type People = Awaited<ReturnType<typeof withChanges>>;
+    const others: Record<string, (people: People) => Promise<Answer>> = {
+      "one more changed date": ({ second, shown, id }) =>
+        second("POST", "", {
+          columnId: shown.columnId,
+          title: "Changed",
+          startsAt: instant("2027-03-15", "16:00"),
+          endsAt: instant("2027-03-15", "17:00"),
+          recurringEventId: id,
+          recurrenceId: instant("2027-03-15"),
+        }),
+      "a deleted date": ({ second, id }) =>
+        second("POST", `/${id}/recurrence/remove`, { recurrenceId: instant("2027-03-22"), scope: "this" }),
+      "a moved series": ({ second, shown, id }) => second("PATCH", `/${id}`, dragSeries(shown, HOUR)),
+      "a second removal": ({ second, shown, id }) => second("PATCH", `/${id}`, { recurrence: null, expectedRecurrence: shown.recurrence }),
+    };
+    for (const [name, other] of Object.entries(others))
+      for (let round = 0; round < 6; round++) {
+        const people = await withChanges();
+        const old = await people.openForm(people.id);
+        old.setRepeat({ choice: "never" });
+        const removal = () => people.first("PATCH", `/${people.id}`, old.changes());
+        const [one, two] = await Promise.all(round % 2 ? [removal(), other(people)] : [other(people), removal()]);
+        const [removed, changed] = round % 2 ? [one, two] : [two, one];
+        const shown = await people.calendar();
+        const days = shown.map((line) => line.split(" ").at(-2));
+        expect({ name, round, days: new Set(days).size }).toEqual({ name, round, days: shown.length });
+        expect({ name, saved: [removed!.status, changed!.status].includes(200) }).toEqual({ name, saved: true });
+        const deleted = name === "a deleted date" && changed!.status === 200 ? 1 : 0;
+        const added = name === "one more changed date" && changed!.status === 200 ? 1 : 0;
+        expect({ name, round, shown }).toMatchObject({ shown: { length: 3 - deleted + added } });
+        expect((await people.read(people.id)).recurrence).toBeNull();
+        expect(await people.said(people.noted.id)).toEqual(["I will be late"]);
+      }
+  });
+
+  test("with an invitation the changed repetition is named first, and saving again does not lead around the invitation", async () => {
+    for (const at of ["series", "changed date"] as const) {
+      const { first, second, id, noted, invited, openForm, read, stored, calendar } = await withChanges();
+      await invited(at === "series" ? id : noted.id);
+      const old = await openForm(id);
+      old.setFields({ title: "Renamed" });
+      old.setRepeat({ choice: "never" });
+      const recurrence = { rrule: "FREQ=WEEKLY;COUNT=4", dtstart: instant("2027-03-01") };
+      expect((await second("PATCH", `/${id}`, { recurrence })).status).toBe(200);
+      const before = await stored();
+
+      const changes = { ...old.changes(), expectedTitle: "Stand-up" };
+      expect(await first("PATCH", `/${id}`, changes)).toMatchObject(refused);
+      old.readRepeat((await read(id)).recurrence);
+      for (let again = 0; again < 2; again++) {
+        const answer = await first("PATCH", `/${id}`, { ...old.changes(), expectedTitle: "Stand-up" });
+        expect(answer).toMatchObject({
+          status: 409,
+          body: { message: expect.stringContaining("has or had an invitation") },
+        });
+        expect(answer.body.code).not.toBe("RECURRENCE_CONFLICT");
+        expect(await stored()).toEqual(before);
+      }
+      // What the sentence offers works from the same form.
+      old.setRepeat({ choice: "weekly", ends: "after", count: "2" });
+      expect((await first("PATCH", `/${id}`, { ...old.changes(), expectedTitle: "Stand-up" })).status).toBe(200);
+      expect(await calendar()).toEqual(["Renamed 03-01 09:00", "Changed 03-08 11:00", "Changed 03-22 11:00"]);
+    }
+  });
+
+  test("when an organizer's update removed the repetition, the form names that and not the invitation", async () => {
+    const { first, change, invitation, invited, openForm, read, calendar } = await twoPeople();
+    const id = await invitation("FREQ=WEEKLY;COUNT=4");
+    await invited(id);
+    await change(id, instant("2027-03-08"), instant("2027-03-08", "11:00"));
+    const old = await openForm(id);
+    old.setRepeat({ choice: "never" });
+    await invitation(null, id);
+    expect(await first("PATCH", `/${id}`, old.changes())).toMatchObject(refused);
+    old.readRepeat((await read(id)).recurrence);
+    // It does not repeat by now, so there is nothing left to save.
+    expect(old.changes()).toEqual({});
+    expect(await calendar()).toEqual(["Invitation 03-01 09:00"]);
   });
 });
 

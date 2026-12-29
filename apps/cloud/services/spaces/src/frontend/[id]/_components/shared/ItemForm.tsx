@@ -292,7 +292,7 @@ export default function ItemForm(props: ItemFormProps) {
           <Show when={changedPart()} fallback={failureText(failure())}>
             {(part) => (
               <Canvas label={{ title: spaces.title, description: spaces.description, repeat: t.repeat }[part()]}>
-                <ChangedText>{failureText(t.notSaved({ reason: changedNotice(part()) }))}</ChangedText>
+                <ChangedText whole={part() === "repeat"}>{failureText(t.notSaved({ reason: changedNotice(part()) }))}</ChangedText>
               </Canvas>
             )}
           </Show>

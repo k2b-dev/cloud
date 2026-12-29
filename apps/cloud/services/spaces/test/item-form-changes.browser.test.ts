@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 import { launchHookMs } from "../../../../../packages/ui/test/browser";
 import type { SpaceItem, UpdateItem } from "../src/contracts";
 import { sameRecurrence } from "../src/presentation/recurrence";
+import { repetitionStaysError, spacesApiErrorMessage } from "../src/service/messages";
 import { FORM_NOW, findPeople, people, scenes, TIME_ZONE, tags } from "./item-form-data";
 import { createScreenBrowser, phone, wide } from "./v2-screen-browser";
 
@@ -23,11 +24,15 @@ const elsewhere = async (tab: Page, server: { item: SpaceItem }, item: SpaceItem
     window.dispatchEvent(new CustomEvent("item-changed", { detail }));
   }, item);
 };
-/** Opens the form over a stand-in server that keeps the item and applies a save as the real one does. */
+/** Opens the form over a stand-in server that keeps the item and applies a save as the real one does, or answers with `answer`. */
 const withItem = async (
   state: string,
   run: (tab: Page, server: { item: SpaceItem; writes: UpdateItem[] }) => Promise<void>,
-  { view = wide, locale = "de" } = {},
+  {
+    view = wide,
+    locale = "de",
+    answer,
+  }: { view?: typeof wide; locale?: string; answer?: (body: UpdateItem, item: SpaceItem) => unknown } = {},
 ) => {
   const server = { item: scenes[state]!.item!, writes: [] as UpdateItem[] };
   const { context, tab, errors } = await screen.open(view, "/app/spaces/Space1", {
@@ -40,6 +45,8 @@ const withItem = async (
       if (route.request().method() !== "PATCH") return server.item;
       const body: UpdateItem = route.request().postDataJSON();
       server.writes.push(body);
+      const answered = answer?.(body, server.item);
+      if (answered) return answered;
       const {
         expectedTitle,
         expectedDescription,
@@ -165,7 +172,7 @@ const placeChanges: Change[] = [
   },
 ];
 /**
- * Start, end and whole days are one entry, and a new repetition brings them along. The repetition is only sent when the
+ * Start, end and whole days are one entry, and a new repetition brings them along; removing it goes alone. The repetition is only sent when the
  * person changed it; the one the form opened with always says which series the change means.
  */
 const timeChanges = (known: UpdateItem["expectedRecurrence"]): Change[] => [
@@ -330,7 +337,16 @@ describe("the form saves what the person changed in it", () => {
         state: "edit-event",
         name: "repetition",
         act: (tab: Page) => pick(tab, "Wiederholen", "Nie"),
-        body: { startsAt, endsAt, allDay, recurrence: null, expectedRecurrence: seriesRule },
+        body: { recurrence: null, expectedRecurrence: seriesRule },
+      },
+      {
+        state: "edit-event",
+        name: "repetition and time",
+        act: async (tab: Page) => {
+          await pick(tab, "Wiederholen", "Nie");
+          await write(tab, "Ende", "time", "12:00");
+        },
+        body: { startsAt, endsAt: "2027-01-14T11:00:00.000Z", allDay, recurrence: null, expectedRecurrence: seriesRule },
       },
     ])
       await withItem(state, async (tab, server) => {
@@ -408,10 +424,12 @@ describe("the form saves what the person changed in it", () => {
     de: {
       repeat: "Wiederholen",
       daily: "Jeden Tag",
+      never: "Nie",
       place: "Ort",
       save: "Speichern",
       retry: "Erneut versuchen",
-      removed: "Jemand hat die Wiederholung entfernt. Erneut versuchen wiederholt den Termin so, wie du es eingestellt hast.",
+      removed:
+        "Jemand hat die Wiederholung entfernt. Einzeln geänderte Termine sind jetzt eigene Termine. Erneut versuchen wiederholt den Termin so, wie du es eingestellt hast, auch an Tagen mit geänderten oder gelöschten Terminen.",
       theirs: /Jemand hat die Wiederholung in „[^“]*Monat[^“]*“ geändert\. Erneut versuchen ersetzt sie durch deine\./,
       kept: "Jemand hat die Wiederholung entfernt. Erneut versuchen lässt das so und speichert deine anderen Änderungen.",
       wholeDays: "Ganztägig",
@@ -419,10 +437,12 @@ describe("the form saves what the person changed in it", () => {
     en: {
       repeat: "Repeat",
       daily: "Every day",
+      never: "Never",
       place: "Location",
       save: "Save",
       retry: "Retry",
-      removed: "Someone removed the repetition. Retry makes the event repeat as you set it.",
+      removed:
+        "Someone removed the repetition. Events changed on their own are single events now. Retry makes the event repeat as you set it, also on days with changed or deleted events.",
       theirs: /Someone changed how this event repeats to “[^”]*month[^”]*”\. Retry replaces it with yours\./,
       kept: "Someone removed the repetition. Retry keeps that and saves your other changes.",
       wholeDays: "All day",
@@ -446,6 +466,11 @@ describe("the form saves what the person changed in it", () => {
           await pick(tab, t.repeat, t.daily);
           await press(tab, t.save);
           await words(tab).getByText(t.removed).waitFor();
+          // What the next save does stands at the end of the sentence, so nothing of it may be cut off.
+          const cut = await words(tab)
+            .locator(".sp-if-changed")
+            .evaluate((box) => box.scrollHeight - box.clientHeight);
+          expect(cut).toBeLessThanOrEqual(0);
           // Read out like a changed title, with everything typed still there and nothing saved.
           expect(await words(tab).evaluate((status) => status.closest('[role="status"], [aria-live]') !== null)).toBe(true);
           const typed = async () => {
@@ -488,4 +513,102 @@ describe("the form saves what the person changed in it", () => {
         { view, locale },
       );
     }, 60_000);
+
+  for (const [view, locale] of [
+    [wide, "de"],
+    [phone, "en"],
+  ] as const)
+    test(`${view.name} px: a repetition someone else changed is named before the invitation, and Retry does not lead around it`, async () => {
+      const t = WORDS[locale];
+      const monthly = { rrule: "FREQ=MONTHLY", dtstart: startsAt!, exdate: [] };
+      const invited = spacesApiErrorMessage(409, locale, repetitionStaysError(["2027-02-11"], false));
+      await withItem(
+        "edit-event",
+        async (tab, server) => {
+          const words = tab.getByRole("dialog").locator(".k2-dialog-status");
+          const press = (name: string) => tab.getByRole("button", { name, exact: true }).click();
+          await elsewhere(tab, server, { ...server.item, recurrence: monthly });
+          await title(tab).fill("My title");
+          await pick(tab, t.repeat, t.never);
+          await press(t.save);
+          await words.getByText(t.theirs).waitFor();
+          expect(await words.textContent()).not.toContain(invited);
+          for (let again = 0; again < 2; again++) {
+            await press(t.retry);
+            await words.getByText(invited).waitFor();
+            expect(await words.getByText(t.theirs).count()).toBe(0);
+            expect(await title(tab).inputValue()).toBe("My title");
+            expect(await field(tab, t.repeat).getByRole("combobox").textContent()).toContain(t.never);
+            expect(server.item).toMatchObject({ title: event.title, recurrence: monthly });
+          }
+          expect(server.writes.at(-1)).toMatchObject({ recurrence: null, expectedRecurrence: { rrule: monthly.rrule } });
+
+          // A repetition that is gone by now is named again: the ways the invitation left are none any more.
+          await elsewhere(tab, server, { ...server.item, recurrence: null });
+          await press(t.retry);
+          await words.getByText(t.kept).waitFor();
+          expect(await words.getByText(invited).count()).toBe(0);
+          await press(t.retry);
+          await tab.getByRole("dialog").waitFor({ state: "detached" });
+          expect(server.item).toMatchObject({ title: "My title", recurrence: null });
+        },
+        {
+          view,
+          locale,
+          // As the server does: the repetition is compared first, and only then the invitation counts.
+          answer: (body, item) =>
+            body.recurrence === null &&
+            item.recurrence &&
+            sameRecurrence(body.expectedRecurrence!, item.recurrence, { timeZone: TIME_ZONE })
+              ? Response.json({ message: invited }, { status: 409 })
+              : undefined,
+        },
+      );
+    }, 60_000);
+
+  test("removing the repetition says how many changed events stay", async () => {
+    for (const [keptEvents, said] of [
+      [1, "Ein geänderter Termin bleibt als einzelner Termin stehen."],
+      [2, "2 geänderte Termine bleiben als einzelne Termine stehen."],
+      [undefined, undefined],
+    ] as const)
+      await withItem(
+        "edit-event",
+        async (tab) => {
+          await pick(tab, "Wiederholen", "Nie");
+          await save(tab);
+          expect(await tab.evaluate(() => document.documentElement.dataset.said)).toBe(said);
+        },
+        { answer: () => ({ ...event, recurrence: null, keptEvents }) },
+      );
+  }, 60_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name} px: when the repetition has to stay, the form keeps what was typed and says what is possible`, async () => {
+      const message = spacesApiErrorMessage(409, "de", repetitionStaysError(["2027-02-11", "2027-02-25"], false));
+      await withItem(
+        "edit-event",
+        async (tab, server) => {
+          await title(tab).fill("Neuer Titel");
+          await pick(tab, "Wiederholen", "Nie");
+          await tab.getByRole("button", { name: "Speichern", exact: true }).click();
+          const said = tab.getByText(`Nicht gespeichert. ${message}`);
+          await said.waitFor();
+          const { left, right, bottom, cut } = await said.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            return { left: box.left, right: box.right, bottom: box.bottom, cut: element.scrollWidth > element.clientWidth + 1 };
+          });
+          expect({ inside: left >= 0 && right <= view.width && bottom <= view.height, cut }).toEqual({ inside: true, cut: false });
+          expect(await title(tab).inputValue()).toBe("Neuer Titel");
+          expect(await field(tab, "Wiederholen").getByRole("combobox").textContent()).toContain("Nie");
+
+          // The first of the two ways: the series repeats again and gets an end. The new title is still to be saved.
+          await pick(tab, "Wiederholen", "Jede Woche");
+          await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+          await tab.getByRole("dialog").waitFor({ state: "detached" });
+          expect(server.writes[1]).toMatchObject({ title: "Neuer Titel", recurrence: { rrule: expect.stringContaining("FREQ=WEEKLY") } });
+        },
+        { view, answer: (body) => (body.recurrence === null ? Response.json({ message }, { status: 409 }) : undefined) },
+      );
+    }, 30_000);
 });

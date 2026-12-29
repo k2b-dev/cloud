@@ -35,9 +35,12 @@ export const FormEnd = (props: { children: JSX.Element }) => (
   </div>
 );
 
-/** What someone else changed, in the dialog's status: its room is there from the start, so the new text moves nothing. */
-export const ChangedText = (props: { children: JSX.Element }) => (
-  <div class="sp-if-changed" data-port>
+/**
+ * What someone else changed, in the dialog's status: its room is there from the start, so the new text moves nothing.
+ * `whole` shows a sentence of the app in full, however many lines it takes; a person's own text can be of any length.
+ */
+export const ChangedText = (props: { whole?: boolean; children: JSX.Element }) => (
+  <div class="sp-if-changed" classList={{ "is-whole": props.whole }} data-port>
     {props.children}
   </div>
 );

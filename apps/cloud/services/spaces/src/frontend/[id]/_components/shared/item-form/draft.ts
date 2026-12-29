@@ -147,10 +147,13 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
       // combine with someone else's change into an event nobody wanted.
       const known = knownRepeat();
       if (time.changed() || repeatChanged()) {
-        changed.startsAt = now.startsAt;
-        changed.endsAt = now.endsAt;
-        changed.allDay = now.allDay;
         changed.expectedRecurrence = known && { rrule: known.rrule, dtstart: known.dtstart };
+        // Removing the repetition sends no time nobody changed: the event that stays may have its own.
+        if (time.changed() || now.recurrence) {
+          changed.startsAt = now.startsAt;
+          changed.endsAt = now.endsAt;
+          changed.allDay = now.allDay;
+        }
       }
       // On another day a series gets the weekday and keeps the last day that the form shows, which the server cannot
       // know. Any other new time moves the series as it repeats.

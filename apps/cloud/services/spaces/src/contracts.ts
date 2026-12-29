@@ -204,6 +204,16 @@ export const SpaceItemSchema = z.object({
 });
 export type SpaceItem = z.infer<typeof SpaceItemSchema>;
 
+export const UpdatedSpaceItemSchema = SpaceItemSchema.extend({
+  keptEvents: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("Only when the update removed the repetition: how many events that were changed on their own stay as single events"),
+});
+export type UpdatedSpaceItem = z.infer<typeof UpdatedSpaceItemSchema>;
+
 export const INACTIVE_ITEM_DAYS = 30;
 
 export const MAX_TASK_CHECKLIST_ENTRIES = 100;
