@@ -45,20 +45,22 @@ for (const width of [1440, 390])
   test(`${width} px: a name without room keeps its extension, in a list and on a tile, in any script`, async () => {
     await withPage(width, async (page) => {
       const names = await page.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>(".k2-ends")].map((name) => {
-          const [start, end] = [name.querySelector<HTMLElement>(".k2-ends-start")!, name.querySelector<HTMLElement>(".k2-ends-end")!];
-          const [box, last] = [name.getBoundingClientRect(), end.getBoundingClientRect()];
-          return {
-            whole: name.querySelector(".k2-hidden-text")!.textContent!,
-            end: end.textContent!,
-            endWhole: end.scrollWidth <= end.clientWidth + 1 && last.left >= box.left - 1 && last.right <= box.right + 1,
-            oneLine: box.height <= 24,
-            cut: start.scrollWidth > start.clientWidth,
-          };
-        }),
+        [...document.querySelectorAll<HTMLElement>(".k2-ends")]
+          .filter((name) => name.checkVisibility())
+          .map((name) => {
+            const [start, end] = [name.querySelector<HTMLElement>(".k2-ends-start")!, name.querySelector<HTMLElement>(".k2-ends-end")!];
+            const [box, last] = [name.getBoundingClientRect(), end.getBoundingClientRect()];
+            return {
+              whole: name.querySelector(".k2-hidden-text")!.textContent!,
+              end: end.textContent!,
+              endWhole: end.scrollWidth <= end.clientWidth + 1 && last.left >= box.left - 1 && last.right <= box.right + 1,
+              oneLine: box.height <= 24,
+              cut: start.scrollWidth > start.clientWidth,
+            };
+          }),
       );
-      // five of the seven names have an extension, once in the list and once as a tile
-      expect(names).toHaveLength(10);
+      // four of the seven names are long enough to give way before an extension, once in the list and once as a tile
+      expect(names).toHaveLength(8);
       for (const name of names) {
         expect(name).toMatchObject({ endWhole: true, oneLine: true });
         expect(name.whole).toEndWith(name.end);

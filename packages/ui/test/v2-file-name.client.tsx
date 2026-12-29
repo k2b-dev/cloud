@@ -30,10 +30,7 @@ render(
   () => (
     <Workspace>
       <Pane label="Dateien">
-        <Bar
-          title="Dateien"
-          end={<Menu phoneOnly icon="arrows-sort" label="Sortieren" items={[{ label: "Name", icon: "sort-ascending" }]} />}
-        />
+        <Bar end={<Menu phoneOnly icon="arrows-sort" label="Sortieren" items={[{ label: "Name", icon: "sort-ascending" }]} />} />
         <Table
           label="Liste"
           columns={[

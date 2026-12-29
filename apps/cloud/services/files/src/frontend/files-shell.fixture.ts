@@ -115,6 +115,8 @@ const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ s
     server.use("*", async (c, next) => {
       c.set("actor", { kind: "user", user });
       c.set("user", user);
+      c.set("accessSubject", { type: "user", userId: user.id });
+      c.set("credentialKind", "session");
       c.set("runtime", runtime);
       await next();
     });

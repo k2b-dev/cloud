@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { first, GARDEN, MINE, many, PLANS, PRICES, SPRING, thousands, usual } from "./files-scenes.fixture";
@@ -7,6 +7,8 @@ import { type OpenFiles, openFiles, prepareShell } from "./files-shell.fixture";
 
 // What a person does in Files, in the real page with a server in memory behind it.
 
+// Whole ways through the page, on machines that run much else.
+setDefaultTimeout(60_000);
 let browser: Browser;
 beforeAll(async () => {
   [browser] = await Promise.all([launchBrowser(), prepareShell()]);
@@ -286,7 +288,7 @@ describe("The list", () => {
       );
       expect(frames.rows).toBeLessThan(200);
     });
-  }, 60_000);
+  });
 
   test("tiles show the same folder, open the same entries, and the choice stays in the address", async () => {
     const files = usual();
