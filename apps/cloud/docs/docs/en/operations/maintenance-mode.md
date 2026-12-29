@@ -96,6 +96,9 @@ maintenance off.
 
 - The link only lets your browser past the maintenance page. It is not a
   sign-in: you sign in as usual, and every permission check stays the same.
+  In stage „Ruhe“ no mail goes out, so a sign-in link by mail does not arrive.
+  Sign in before you start it, or
+  [without mail](/en/docs/operations/account-categories#recover-administrator-access).
 - It works on the Cloud address only. App domains show the maintenance page
   to everyone.
 - It ends with this maintenance, and after 12 hours at the latest; the

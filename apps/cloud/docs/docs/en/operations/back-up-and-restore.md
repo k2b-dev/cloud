@@ -34,36 +34,41 @@ these stores too, or have one of its own.
 
 ## Make a backup
 
-1. Run `cld admin maintenance on --quiesce`. It closes Cloud and stops
-   background work. Wait until `cld admin maintenance status` counts every app
-   as quiet.
-2. Stop the containers of Cloud, the gateway included. Also stop everything else
-   that writes to the folders of Filegate, such as SSH or NFS.
+1. Run `cld login`. This sign-in lasts 90 days. Then run
+   `cld admin maintenance on --quiesce`. It closes Cloud and stops background
+   work. Wait until `cld admin maintenance status` counts every app as quiet.
+2. Stop the containers of Cloud, the gateway included, and everything else that
+   writes to the folders of Filegate, such as SSH or NFS.
 3. Copy every store in the table with its own backup method. While nothing
    writes, the order does not matter.
-4. Save the keys and settings in a different place from the data, and with them
-   your sign-in of `cld`, the file `~/.config/cloud/cld/config.json`. Note the
-   time and the release of Cloud.
+4. Save the keys and settings in a different place from the data. Add the whole
+   folder `~/.config/cloud/cld`, with this sign-in and the `admin` commands.
+   Note the time and the release of Cloud.
 5. Start Cloud and run `cld admin maintenance off`.
 
 ## Restore a backup
 
-1. Block the connections of the server to the outside, except to your stores.
-   Core sends waiting system mail as soon as it starts. Keep the public address
-   closed for everyone but you.
-2. Put back the keys and settings, with the same release of Cloud.
-3. Restore every store from the same backup. Never mix two backups. Start with an
-   empty Valkey.
+1. Put back the keys and settings, and fetch the images of the same release of
+   Cloud. Give Core a new `ADMIN_LOGIN_TOKEN` for step 7, because no sign-in
+   link goes out by mail.
+2. Restore every store, all from the same backup. Start with an empty Valkey.
+3. Block the connections of the server to the outside, except to your stores,
+   and to FreeIPA if people sign in with it. Core sends waiting system mail as
+   soon as it starts. Keep the public address closed for everyone but you.
 4. Start Core. When it is ready, start OAuth and the gateway, and nothing else.
-5. Put back the saved sign-in of `cld`, because a newer one does not work here.
-   Run `cld admin maintenance on --quiesce`, also if you made the backup in
-   maintenance: that ends by itself after seven days.
-6. Start the other apps. They start quiet. Wait until
-   `cld admin maintenance status` counts every app as quiet.
-7. Open the link from `cld admin maintenance bypass`. Sign in and open a note, a
-   file, and a table in Grids.
-8. Run `cld admin maintenance off`. Edit the note and reload it. Then allow the
-   connections again and open the public address.
+5. Put back the saved folder of `cld`. A newer sign-in does not work here. If the
+   saved one has ended, sign in to your own account as in step 7, but without the
+   first link, and run `cld login`.
+6. Run `cld admin maintenance on --quiesce`, also if you made the backup in
+   maintenance: that ends by itself after seven days. Start the other apps and
+   wait until all are quiet.
+7. Open the link from `cld admin maintenance bypass`. In the same browser, sign
+   in at `/auth/login?method=admin` with the token. This account does not see
+   your content. Open your own account in **Admin → People**, choose
+   **Create sign-in token**, copy the link, sign out, and open it. With FreeIPA,
+   use your password instead. Then open a note, a file, and a table in Grids.
+8. Run `cld admin maintenance off`. Edit the note and reload it. Take the token
+   away from Core, allow the connections again, and open the public address.
 
 From then on, Cloud fetches and sends mail and runs its schedules. Mail that
 waited when you made the backup can go out a second time.
