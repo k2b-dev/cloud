@@ -3776,8 +3776,8 @@ export function ChatWorkspaceView(
         title: t().systemChats,
         choice: view,
         // a choice's entries are options, which follow no link of their own; the discussion takes the menu's place, so
-        // the focus moves to its way back
-        onChoose: (value: string) => void openView(current.id, value).then(() => focusOpened()),
+        // the focus moves to its way back; a discussion that shows at once waits for the menu to close and return its focus
+        onChoose: (value: string) => void requestAnimationFrame(() => void openView(current.id, value).then(() => focusOpened())),
         items: [
           {
             label: viewName("general", openChat()?.threads ?? null, t()),

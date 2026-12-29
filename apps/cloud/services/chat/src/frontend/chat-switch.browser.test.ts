@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContextOptions, Page, Route } from "playwright";
-import { browserName, launchBrowser, pageErrors } from "../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { chatMessages } from "../messages";
 import { nora, pinPageClock, startChatHarness, tobias } from "./ChatWorkspace.browser-fixture";
 import { chatShellPage } from "./ChatWorkspace.shell-fixture";
@@ -143,10 +144,12 @@ test("back to a chat shows its last messages in the first frame, and the answer 
   expect(frames[0]!.length).toBeGreaterThan(5);
   for (const keys of frames) expect(keys.every((key) => key.startsWith(a.id))).toBe(true);
   // The rows stand where they stood, and the head names the chat; the address follows with the answer.
+  await settled(page);
   expect(await places(page)).toEqual(before);
   expect(new URL(page.url()).pathname).toBe(`/app/chat/c/${b.id}`);
   await answers.answer(a.id);
   await page.waitForURL(`**/c/${a.id}`);
+  await settled(page);
   expect(await places(page)).toEqual(before);
   await answers.release();
   // Written while the chat was closed: it comes with the answer, under the line for new messages.
@@ -251,10 +254,12 @@ test("a reader who scrolled up before the answer keeps their place", async () =>
   await feed(page).hover();
   await page.mouse.wheel(0, -500);
   await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+  await settled(page);
   const before = await places(page);
   await answers.answer(a.id);
   await page.waitForURL(`**/c/${a.id}`);
   await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  await settled(page);
   const after = new Map((await places(page)).map((item) => [item.key, item.top]));
   for (const item of before) expect(after.get(item.key)).toBe(item.top);
   await answers.release();
@@ -283,7 +288,7 @@ test("a lost chat disappears with the answer and does not come back with Back; a
   await page.goBack();
   await page.waitForURL(`**/c/${a.id}`);
   await page.getByText(chatMessages.resolve(["en"]).t.noAccessDescription).waitFor();
-  expect(await page.locator(`.k2b-virtual-feed__item[data-key^="${a.id}"]`).count()).toBe(0);
+  expect(await visibleCount(page.locator(`.k2b-virtual-feed__item[data-key^="${a.id}"]`))).toBe(0);
   await close();
 }, 60_000);
 
@@ -302,6 +307,7 @@ test("quick clicks through ten chats end in the last one, with every draft in it
   for (const chat of [...chats].reverse()) await (chat === chats[3] ? answers.fail(chat.id) : answers.answer(chat.id));
   await page.waitForURL(`**/c/${last.id}`);
   await answers.release();
+  await settled(page);
   const keys = (await places(page)).map((item) => item.key!);
   expect(keys.length).toBeGreaterThan(5);
   expect(keys.every((key) => key.startsWith(last.id))).toBe(true);
