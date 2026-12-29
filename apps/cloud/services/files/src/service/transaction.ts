@@ -7,6 +7,13 @@ class Refused<T> extends Error {
   }
 }
 
+/**
+ * Columns that make PostgreSQL use its indexes for the rest of the transaction. Everything that walks through a tree asks
+ * for the children of one folder after the other. PostgreSQL plans that question once, from the average of all folders:
+ * when the statistics know a few very full ones, it reads the whole table for each folder, also for an empty one.
+ */
+export const useIndexes = () => sql`set_config('enable_seqscan', 'off', true), set_config('jit', 'off', true)`;
+
 /** One transaction that keeps nothing when it ends in a refusal. */
 export const transaction = async <T>(run: (tx: typeof sql) => Promise<Result<T>>): Promise<Result<T>> => {
   try {
