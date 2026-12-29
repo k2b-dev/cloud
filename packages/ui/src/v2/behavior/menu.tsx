@@ -14,6 +14,7 @@ import { type Handle, keyed, type Props, part, popupComponent, present, type Slo
 import { bindSlot } from "./bind";
 import { useCoreBehaviorMessages } from "./core-messages";
 import { holdSheetOpen, type OverlayOptions } from "./overlays";
+import { mouseRests } from "./resting-mouse";
 
 export type MenuLevelParts = {
   /** Opens the menu. In a submenu it is an item of the parent menu. */
@@ -138,6 +139,19 @@ const entriesHoldStill = (element: HTMLElement) => {
 };
 
 /**
+ * Core takes the choice away as the mouse leaves the menu. A menu that moves away under a mouse at rest is left by it
+ * too, and the choice of the arrow keys stays (#7205). A `pointerleave` cannot be cancelled, so it ends before core.
+ */
+const choiceStays = (element: HTMLElement) =>
+  element.addEventListener(
+    "pointerleave",
+    (event) => {
+      if (event.target === element && mouseRests(event)) event.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+
+/**
  * A context area of a menu that presents as a sheet. Core keeps every menu opened from a context area a popover,
  * whatever the menu asks for (vercel-labs/ui#1947); a menu opened without a trigger presents as it asks. So the area
  * opens the menu itself, on the browser's context menu event, on Shift+F10 and the context menu key (Safari fires no
@@ -210,6 +224,7 @@ const levelParts = (
         ref={(element: HTMLElement) => {
           holdSheetOpen(element);
           entriesHoldStill(element);
+          choiceStays(element);
           props.ref?.(element);
         }}
       />
