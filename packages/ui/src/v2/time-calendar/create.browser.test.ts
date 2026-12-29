@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, launchHookMs } from "../../../test/browser";
+import { browserName, launchHookMs, settled } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import {
   atRest,
@@ -392,6 +392,31 @@ test("the page creates on the day someone tapped, also when no click of the brow
     expect((await newWindow(page))?.when).toBe("Di, 23. März");
   });
 }, 20_000);
+
+test("on a phone the list of the chosen day has a button for something new, and only where something can be created", async () => {
+  const phone = { width: 390, height: 844, touch: true };
+  await pages.open(scene(), phone, async (page) => {
+    await page.locator('[data-day="2027-03-23"]').tap();
+    const button = page.getByRole("button", { name: "Neuer Termin" });
+    await settled(page);
+    const { width, height } = await button.evaluate((one) => {
+      const [box, more] = [one.getBoundingClientRect(), Number.parseFloat(getComputedStyle(one, "::after").top)];
+      return { width: box.width, height: box.height - 2 * more };
+    });
+    expect(width).toBeGreaterThanOrEqual(44);
+    expect(height).toBeGreaterThanOrEqual(44);
+    await button.tap();
+    expect((await newWindow(page))?.when).toBe("Di, 23. März");
+    await page.keyboard.type("Chorprobe");
+    await page.keyboard.press("Enter");
+    await nextFrames(page);
+    expect(await changes(page)).toEqual(["create Chorprobe 2027-03-22T23:00 2027-03-23T23:00 all day"]);
+  });
+  await pages.open(scene({ edits: undefined }), phone, async (page) => {
+    await page.locator(".k2-tcal-chosen h3").waitFor();
+    expect(await page.getByRole("button", { name: "Neuer Termin" }).count()).toBe(0);
+  });
+}, 30_000);
 
 test("the window for something new and the menu pass axe, light and dark", async () => {
   await pages.open(week({ createKinds: ["event", "task"] }), WIDE, async (page) => {

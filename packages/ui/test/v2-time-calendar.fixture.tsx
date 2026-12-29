@@ -11,6 +11,7 @@ import type { browserClock } from "../src/v2/time-calendar/clock";
 import type { watchPress } from "../src/v2/time-calendar/press";
 import { TimeCalendarFrame } from "../src/v2/time-calendar/TimeCalendar";
 import type {
+  TimeCalendarCommand,
   TimeCalendarController,
   TimeCalendarEvent,
   TimeCalendarLoad,
@@ -50,6 +51,8 @@ export type CalendarScene = {
   lastDay?: string;
   /** The entry that the page has open. */
   open?: string;
+  /** The color that today and the time it is take. */
+  accent?: string;
   /** `false`: a click opens at once. */
   card?: boolean;
   /** The page has a way of its own to open and to check off. Without them only addresses are followed. */
@@ -109,6 +112,8 @@ export type CalendarPage = {
   /** What was sent on to the page's own form, dropped from outside, or chosen in a menu. */
   heard: string[];
   controller?: TimeCalendarController;
+  /** The commands the calendar gave the page last. */
+  commands: readonly TimeCalendarCommand[];
   /** The state behind the picture, as the parts of the calendar see it. */
   calendar?: Calendar;
   clock?: ManualClock;
@@ -189,6 +194,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     checks: [],
     changes: [],
     heard: [],
+    commands: [],
     clock,
     setPlace: (next) => page.giveBack({ ...next, go: ++go }),
     giveBack: (next) => {
@@ -279,6 +285,14 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         lastDay={given() ? own(scene.lastDay) : undefined}
         loadDay={given() && scene.loadsDays !== false ? own(loadDay) : undefined}
         open={given() ? open() : undefined}
+        accent={given() ? own(scene.accent) : undefined}
+        onCommandsChange={
+          given()
+            ? own((commands: readonly TimeCalendarCommand[]) => {
+                page.commands = commands;
+              })
+            : undefined
+        }
         card={given() ? own(scene.card) : undefined}
         onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}
         onCheck={scene.checks ? own(check) : undefined}
