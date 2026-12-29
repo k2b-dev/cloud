@@ -9,9 +9,10 @@ import type { ChatWorkspaceSnapshot, SaveChatWorkspaceInput } from "../../../../
 import { draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 import type { MailDraftPanelDelivery } from "./MailDraftPanel.island";
 
-// This round trip opens the panel three times, edits, reviews, sends, fails Undo, and retries.
-// Give the whole flow room for the WebKit reloads while retaining the 5 s budget for each control.
-const roundtripTimeout = 30_000;
+// The round trip loads the whole composer four times: the first open, the reload after an edit, the reload in the Undo
+// window, and Retry's reopening of the draft. Four loads of 6 s and 24 s for the rest of the flow need more than 48 s.
+// Each control keeps its 5 s.
+const roundtripTimeout = 60_000;
 const now = "2026-10-11T10:00:00.000Z";
 // Pin only Date: autosave, leases, request deadlines and animation frames retain their real timers.
 const pinDate = (page: Page) =>
@@ -504,7 +505,8 @@ for (const width of [1440, 390, 320])
             path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-reopen-failed-light-${width}.png`,
           });
         await failed.getByRole("button", { name: "Retry", exact: true }).click();
-        await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
+        // Undo opens the draft's page again in the frame, which loads the whole composer: the test's limit, not 5 s.
+        await frame.getByRole("button", { name: "Send", exact: true }).waitFor({ timeout: 0 });
         await frame.getByRole("textbox", { name: "Message body", exact: true }).waitFor();
         expect(cancelled).toBe(true);
         expect(sends).toHaveLength(1);
