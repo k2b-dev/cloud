@@ -79,9 +79,9 @@ const watchChoice = () => {
   const pressed = ({ target }: Event) => {
     wanted = target instanceof Element && !!menu?.contains(target) && !!target.closest('[aria-busy="true"]');
   };
-  addEventListener("click", pressed, options);
-  addEventListener("contextmenu", pressed, options);
-  addEventListener(
+  window.addEventListener("click", pressed, options);
+  window.addEventListener("contextmenu", pressed, options);
+  window.addEventListener(
     "keydown",
     ({ key, ctrlKey, metaKey, shiftKey, altKey }) => {
       const shortcut = key.length === 1 && (ctrlKey || metaKey) && (shiftKey || altKey);
