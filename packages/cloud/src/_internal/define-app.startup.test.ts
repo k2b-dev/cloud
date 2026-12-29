@@ -1,9 +1,13 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { Sync } from "@k2b/sync";
+import { z } from "zod";
 import * as appSkills from "../ai/app-skills";
+import { type CapabilityDefinitions, type CapabilityInvocationResult, defineCapabilities } from "../contracts/capabilities";
+import { FileProviderListInputSchema, FileProviderReadInputSchema } from "../contracts/file-provider";
 import { stubConnections } from "../runtime/connections.test-fixture";
 import * as catalogStore from "../services/app-catalog-store";
 import * as linksRuntime from "../services/links/runtime";
+import * as capabilityRevisions from "../services/mandates/capability-revisions";
 import * as notificationCatalog from "../services/notifications/catalog";
 import * as settingsService from "../services/settings";
 import * as applicationPackage from "./application-package";
@@ -14,6 +18,45 @@ import * as registry from "./registry";
 import * as registryStartup from "./registry-startup";
 import * as watcher from "./runtime-watcher";
 import * as workload from "./workload-credential";
+
+/** A file provider whose entries have more fields than the contract asks for. */
+const fileProviderWith = (extra: Record<string, z.ZodType>, name: z.ZodType = z.string().min(1).max(255)): CapabilityDefinitions => {
+  const entry = z.object({ kind: z.literal("file"), id: z.string().min(1).max(2048), name, size: z.number().int().min(0), ...extra });
+  const run = (): CapabilityInvocationResult<never> => ({ ok: false, error: { code: "INTERNAL", message: "Not invoked.", status: 500 } });
+  return defineCapabilities({
+    protocolVersion: 2,
+    queries: {
+      "folder.list": {
+        title: "List",
+        description: "List one folder.",
+        input: FileProviderListInputSchema,
+        data: z
+          .object({ items: z.array(entry.strict()).max(100), next: z.string().min(1).max(16_384).nullable(), writable: z.boolean() })
+          .strict(),
+        openWorld: false,
+        run,
+      },
+      "file.read": {
+        title: "Read",
+        description: "Read one file.",
+        input: FileProviderReadInputSchema,
+        data: z.object({}).strict(),
+        openWorld: false,
+        stream: { direction: "read", maxBytes: 1024, read: async () => new Response("") },
+        run,
+      },
+    },
+    fileProvider: { list: "folder.list", read: "file.read" },
+  });
+};
+// Fields that applications could already declare when the contract had no `detail` and no `thumbnailHref`.
+const fieldsWithAnotherMeaning = {
+  "detail as any text": { detail: z.string().optional() },
+  "detail as an object": { detail: z.object({ pages: z.number() }).strict().optional() },
+  "thumbnailHref that may be null": { thumbnailHref: z.string().nullable() },
+};
+const isOtherMeaning = (mode: string | null): mode is keyof typeof fieldsWithAnotherMeaning =>
+  mode !== null && Object.hasOwn(fieldsWithAnotherMeaning, mode);
 
 describe("application startup readiness", () => {
   for (const mode of [
@@ -28,18 +71,23 @@ describe("application startup readiness", () => {
     "workload",
     "unanswered",
     "calendar",
+    "file provider",
+    "detail as any text",
+    "detail as an object",
+    "thumbnailHref that may be null",
     null,
     "skip",
     "budget",
     "spent-budget",
   ] as const) {
     const skipSetup = mode === "skip";
-    const failure = skipSetup || mode === "budget" || mode === "spent-budget" ? null : mode;
+    const failure = skipSetup || mode === "budget" || mode === "spent-budget" || isOtherMeaning(mode) ? null : mode;
     test(`advertises only ready resources and cleans up ${mode ?? "successful startup"}`, async () => {
       const events: string[] = [];
       let publishCatalogs: ((force?: boolean) => Promise<void>) | undefined;
       const skillWrite = spyOn(appSkills, "registerAppSkills").mockImplementation(() => step("skills").then(() => true));
       let elapsed = 0;
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
       const timeout = spyOn(AbortSignal, "timeout");
       let settingsSignal: AbortSignal | undefined;
 
@@ -67,6 +115,7 @@ describe("application startup readiness", () => {
       const exists = spyOn(catalogStore, "appCatalogExists").mockResolvedValue(true);
       const legacy = spyOn(catalogStore, "usesLegacyCatalogRenewal").mockReturnValue(false);
       const spies = [
+        warn,
         legacy,
         current,
         exists,
@@ -83,6 +132,7 @@ describe("application startup readiness", () => {
           },
         })),
         stubConnections(),
+        spyOn(capabilityRevisions, "applyCapabilityRevisions").mockResolvedValue({ mandates: 0, codes: 0, activations: 0, lowered: 0 }),
         spyOn(linksRuntime, "startLinksRuntime").mockImplementation(async (applicationId) => {
           expect(applicationId).toBe("startup-test");
           await step("links");
@@ -114,10 +164,11 @@ describe("application startup readiness", () => {
           renew: async () => {},
         }),
         spyOn(heartbeat, "createHeartbeat").mockImplementation((_id, _entry, options) => {
-          publishCatalogs = options.beforeWrite;
+          // An application with capabilities has a second heartbeat for them, without this hook.
+          publishCatalogs = options.beforeWrite ?? publishCatalogs;
           return {
             start: async () => {
-              await publishCatalogs?.();
+              await options.beforeWrite?.();
               await step("advertise");
             },
             stop: async () => {
@@ -171,6 +222,8 @@ describe("application startup readiness", () => {
           ...(mode === "calendar"
             ? { capabilities: { protocolVersion: 2 as const, calendarSource: { calendars: "missing", events: "missing" } } }
             : {}),
+          ...(mode === "file provider" ? { capabilities: fileProviderWith({}, z.string().min(1).max(4000)) } : {}),
+          ...(isOtherMeaning(mode) ? { capabilities: fileProviderWith(fieldsWithAnotherMeaning[mode]) } : {}),
           lifecycle: {
             setup: async () => {
               expect(events).toContain("setup-lock-acquire");
@@ -184,8 +237,14 @@ describe("application startup readiness", () => {
             },
           },
         });
-        if (failure === "calendar" || failure === "package") {
-          await expect(started).rejects.toThrow(failure === "package" ? "failed:package" : "calendarSource does not match");
+        if (failure === "calendar" || failure === "file provider" || failure === "package") {
+          const message = {
+            package: "failed:package",
+            calendar: "calendarSource does not match",
+            "file provider":
+              "fileProvider does not match the file-provider contract:\n- list (folder.list) $.items[]: does not match any allowed shape",
+          };
+          await expect(started).rejects.toThrow(message[failure]);
           expect(events).toEqual(["connect", "package", "disconnect"]);
           expect(() => processSync.getProcessSync()).toThrow("not available");
         } else if (failure) {
@@ -207,6 +266,15 @@ describe("application startup readiness", () => {
           expect(() => processSync.getProcessSync()).toThrow("not available");
         } else {
           const server = await started;
+          const warnings = warn.mock.calls.map((values) => values.join(" ")).filter((line) => line.includes("fileProvider"));
+          expect(warnings).toHaveLength(isOtherMeaning(mode) ? 1 : 0);
+          if (isOtherMeaning(mode)) {
+            expect(warnings[0]).toContain("The application starts and its files are still offered.");
+            expect(warnings[0]).toContain(`\n- list (folder.list) $.items[].${Object.keys(fieldsWithAnotherMeaning[mode])[0]}: `);
+            expect(warnings[0]).toContain("you do not have to change anything");
+            // The words of the error that refuses a provider.
+            expect(warnings[0]).not.toContain("fileProvider does not match");
+          }
           expect(publishCatalogs).toBeDefined();
           const skillHash = skillWrite.mock.calls[0]?.[2];
           if (!skillHash) throw new Error("Missing published catalogs");

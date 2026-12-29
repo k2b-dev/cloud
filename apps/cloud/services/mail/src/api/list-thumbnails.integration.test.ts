@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
-import { crc32, deflateSync } from "node:zlib";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { oauthTokens } from "@k2b/cloud/services";
@@ -9,6 +8,7 @@ import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-a
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { projectMailboxPageData } from "../frontend/ssr-public-boundary";
 import { newShortId } from "../lib/short-id";
+import { png } from "../png.test-fixture";
 import { grantMailboxAccess, withOneAccessRead } from "../service/access";
 import type { MailRequestContext } from "../service/auth";
 import { writeConversationAssignees } from "../service/collaboration";
@@ -28,31 +28,6 @@ const contextFor = (user: User): MailRequestContext => ({
   accessSubject: { type: "user", userId: user.id },
   requestId: null,
 });
-
-/** A real, deterministic PNG; uncompressed IDAT keeps the normal images above the 4 KiB threshold. */
-const png = (seed: number, width = 128, height = 64) => {
-  const chunk = (type: string, data: Buffer) => {
-    const content = Buffer.concat([Buffer.from(type), data]);
-    const result = Buffer.alloc(data.length + 12);
-    result.writeUInt32BE(data.length);
-    content.copy(result, 4);
-    result.writeUInt32BE(crc32(content), result.length - 4);
-    return result;
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header[8] = 8;
-  header[9] = 2;
-  const pixels = Buffer.alloc((width * 3 + 1) * height);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width * 3; x++) pixels[y * (width * 3 + 1) + x + 1] = (x * 17 + y * 13 + seed) % 256;
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(pixels, { level: 0 })),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-};
 
 type Resource = { id: string; short_id: string };
 suite("Mail list attachment images and thumbnail access", () => {

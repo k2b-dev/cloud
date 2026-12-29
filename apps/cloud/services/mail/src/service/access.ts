@@ -344,6 +344,24 @@ export const getMailboxAccess = async (
   return result.ok ? result.data : null;
 };
 
+/**
+ * `getMailboxAccess()` for several mailboxes of one request, after one read of all their grants. A mailbox the request
+ * may not read has no entry.
+ */
+export const getAccessByMailbox = async (
+  context: MailRequestContext,
+  mailboxIds: readonly string[],
+): Promise<Map<string, MailboxAccess>> => {
+  const view = forMailboxView(context);
+  await mailboxPermissions(view, sql).factsMany(mailboxFacts, mailboxIds);
+  const readable = new Map<string, MailboxAccess>();
+  for (const id of mailboxIds) {
+    const access = await getMailboxAccess(view, id);
+    if (access) readable.set(id, access);
+  }
+  return readable;
+};
+
 const admittedAccess = async <L extends "read" | "write">(
   context: MailRequestContext,
   permissions: PermissionContext,

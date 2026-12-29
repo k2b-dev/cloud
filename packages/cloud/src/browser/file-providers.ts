@@ -9,12 +9,16 @@ import { CapabilityStreamStatusSchema } from "../contracts/capability-streams";
 import {
   type FileProviderContext,
   type FileProviderEntry,
+  type FileProviderEntryPart,
+  type FileProviderEntryPreview,
+  FileProviderEntryPreviewSchema,
   type FileProviderIssue,
   FileProviderListDataSchema,
   FileProviderReadDataSchema,
   FileProviderSaveDataSchema,
   FileProviderSaveInputSchema,
   fileProviderAcceptsContext,
+  fileProviderEntryParts,
   fileProviderIssues,
   fileProviderSearchesTree,
 } from "../contracts/file-provider";
@@ -33,6 +37,8 @@ export type FileProviderSource = {
   context: boolean;
   /** Whether a name filter can also search every folder below the open one (`scope: "tree"`). */
   tree: boolean;
+  /** The optional parts of an entry that the provider declares; the others are left out of its entries. */
+  parts: readonly FileProviderEntryPart[];
   read: string;
   /** The provider's read limit; a consumer combines it with its own. */
   maxBytes: number;
@@ -80,6 +86,32 @@ export const safeFileName = (name: string): string => {
 const safeLocation = (location: string): string =>
   location.replace(/[\u0000-\u001f\u007f-\u009f\\\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
 
+/**
+ * The address of an entry's picture, or `undefined` for one the page must not load. The address is another application's
+ * input: only a path below that application's own `/api/<id>/`, `/app/<id>/` or `/public/<id>/` passes, written as the
+ * browser requests it. A path that hides a dot, a slash, a backslash, a percent sign or a control character behind an
+ * escape is refused too, because a server may decode it into another path; a query may hold any escape.
+ */
+export const providerThumbnailHref = (href: unknown, appId: string): string | undefined => {
+  const parsed = FileProviderEntryPreviewSchema.shape.thumbnailHref.safeParse(href);
+  if (!parsed.data || /[^\x21-\x7e]|[\\#]/.test(parsed.data)) return undefined;
+  const url = URL.canParse(parsed.data, "https://cloud.invalid") ? new URL(parsed.data, "https://cloud.invalid") : undefined;
+  if (url?.origin !== "https://cloud.invalid" || url.pathname + url.search !== parsed.data) return undefined;
+  if (/%(?:[01][0-9a-f]|2[5ef]|5c|7f)/i.test(url.pathname)) return undefined;
+  const own = [`/api/${appId}/`, `/app/${appId}/`, `/public/${appId}/`];
+  return own.some((prefix) => url.pathname.startsWith(prefix) && url.pathname.length > prefix.length) ? parsed.data : undefined;
+};
+
+/** An entry's short line as plain text on one line, without control characters and bidi controls. */
+const safeDetail = (detail: unknown): string | undefined => {
+  const parsed = FileProviderEntryPreviewSchema.shape.detail.safeParse(detail);
+  const line = parsed.data
+    ?.replace(/\s+/g, " ")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .trim();
+  return line || undefined;
+};
+
 const ICON = /^ti(?: ti-[a-z0-9-]{1,60}){1,2}$/;
 /** Icons come from other applications; only a Tabler icon class may reach the DOM, never arbitrary classes. */
 export const providerIcon = (icon: string | undefined, fallback: string): string => (icon && ICON.test(icon) ? icon : fallback);
@@ -99,6 +131,14 @@ const issuesOf = (app: CapabilityCatalogApp): FileProviderIssue[] | null => {
     return fileProviderIssues(app.manifest);
   } catch {
     return null;
+  }
+};
+
+const partsOf = (app: CapabilityCatalogApp): FileProviderEntryPart[] => {
+  try {
+    return fileProviderEntryParts(app.manifest);
+  } catch {
+    return [];
   }
 };
 
@@ -133,6 +173,7 @@ export const fileProviderSources = (apps: readonly CapabilityCatalogApp[], local
           list: declaration.list,
           context: optsIn(app, fileProviderAcceptsContext),
           tree: optsIn(app, fileProviderSearchesTree),
+          parts: partsOf(app),
           read: declaration.read,
           maxBytes: read.stream.maxBytes,
           ...(save?.stream ? { save: { id: save.localId, maxBytes: save.stream.maxBytes } } : {}),
@@ -160,7 +201,12 @@ export const loadFileProviders = async (caller: FileProviderCaller, signal?: Abo
 };
 
 /** `incomplete`: a tree search left out folders it could not search; see `FileProviderListDataSchema`. */
-export type FileProviderPage = { items: FileProviderEntry[]; next: string | null; writable: boolean; incomplete: boolean };
+export type FileProviderPage = {
+  items: (FileProviderEntry & FileProviderEntryPreview)[];
+  next: string | null;
+  writable: boolean;
+  incomplete: boolean;
+};
 
 /** One folder page. Without `parent` it is the provider's root. */
 export const listProviderFolder = async (
@@ -189,9 +235,17 @@ export const listProviderFolder = async (
   );
   if (!result.ok) throw failure(result.error);
   // A location is display text from another application, cleaned like a name but keeping its " / " separators.
-  const items = result.data.data.items.map(({ location, ...entry }) => {
+  const items = result.data.data.items.map(({ location, thumbnailHref, detail, ...entry }) => {
     const where = location === undefined ? "" : safeLocation(location);
-    return { ...entry, name: safeFileName(entry.name), ...(where ? { location: where } : {}) };
+    const picture = provider.parts.includes("thumbnailHref") ? providerThumbnailHref(thumbnailHref, provider.appId) : undefined;
+    const line = provider.parts.includes("detail") ? safeDetail(detail) : undefined;
+    return {
+      ...entry,
+      name: safeFileName(entry.name),
+      ...(where ? { location: where } : {}),
+      ...(picture ? { thumbnailHref: picture } : {}),
+      ...(line ? { detail: line } : {}),
+    };
   });
   return { items, next: result.data.data.next, writable: result.data.data.writable, incomplete: result.data.data.incomplete === true };
 };
