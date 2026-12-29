@@ -2606,13 +2606,15 @@ For a button whose only deed is its menu, use `Menu` with words or an
   them and wraps there; the buttons stay at the end under it.
   A dialog takes the height of its content, as far as the window allows,
   whether the content comes before the status, after it or with it. Only a
-  status that changes alone is different. It keeps the dialog's top and the
-  field in use in place: the dialog grows down while it has air, then the
-  content gives room and scrolls, and only then the dialog moves up. A status that would cover the field in use
-  scrolls the content just far enough. A sheet keeps its height (growing
-  would move the field under the finger): two lines have their place, and only
-  for a third the content gives room. When the status goes, the room it leaves
-  can stay free until other content comes. There is no other
+  status that changes while a person is in a field is different. It keeps
+  the dialog's top and this field in place: the dialog grows down while it
+  has air, then the content gives room and scrolls, and only then the dialog
+  moves up. A status that would cover the field scrolls the content just far
+  enough; of a field taller than the room, the line with the caret stays in
+  sight. A sheet keeps its height (growing would move the field under the
+  finger): two lines have their place, and only for a third the content gives
+  room. When the status goes while the content is scrolled to its end, its
+  room stays free under the field until the person scrolls up. There is no other
   place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,

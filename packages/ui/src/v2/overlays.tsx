@@ -86,7 +86,12 @@ const focusable =
 /** Where the line with the caret ends in the window: read from a copy of the field that holds only the text before it. */
 const caretBottom = () => {
   const field = document.activeElement;
-  if (!(field instanceof HTMLTextAreaElement)) return window.getSelection()?.getRangeAt(0).getClientRects()[0]?.bottom;
+  if (!(field instanceof HTMLTextAreaElement)) {
+    // a rich text editor; a card or a list that has the focus has no caret
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || !field?.contains(selection.focusNode)) return undefined;
+    return selection.getRangeAt(0).getClientRects()[0]?.bottom;
+  }
   const copy = field.cloneNode() as HTMLTextAreaElement;
   copy.value = field.value.slice(0, field.selectionEnd);
   copy.style.cssText = `position: absolute; visibility: hidden; width: ${field.offsetWidth}px; height: 0; min-height: 0`;
@@ -329,14 +334,15 @@ const DialogRoot = (incoming: DialogProps) => {
         const field = fieldIn(content);
         const hidden = field ? below(content, field) : 0;
         // a field the person has scrolled out of sight is not in use
-        const inUse = footChanged && field && hidden < field.offsetHeight && hidden + content.clientHeight > 0 ? field : undefined;
+        const shown = field && hidden < field.offsetHeight && hidden + content.clientHeight > 0;
+        const inUse = shown && (footChanged || !other) ? field : undefined;
         if (other || (footChanged && !inUse)) {
           free(dialog, content);
           rest = bar;
-        } else hold(dialog, content, inUse, bar, by);
+        } else hold(dialog, content, footChanged ? inUse : undefined, bar, by);
         slot.style.height = `${bar}px`;
         if (inUse) {
-          // the content scrolls as little as shows the field over the grown foot, if its caret was in sight
+          // the content scrolls as little as shows the field over the foot, if its caret was in sight
           const { bottom } = wanted(content, inUse);
           const tail = inUse.getBoundingClientRect().bottom - bottom;
           const covered = below(content, inUse) - tail;

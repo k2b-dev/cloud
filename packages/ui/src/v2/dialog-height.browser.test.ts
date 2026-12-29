@@ -6,9 +6,9 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { State } from "../../test/v2-dialog-height.client";
 
-// The height of a dialog follows its content, and only a change of the status alone keeps it (test/v2-dialog-height.client.tsx):
-// content that comes last makes the dialog as high as one that opens like that; a status that comes, changes or goes
-// moves neither the sheet nor the field in use, except just as far as keeps the whole field in sight.
+// The height of a dialog follows its content and its foot (test/v2-dialog-height.client.tsx): content that comes last, and a
+// status that changes with no field in use, make the dialog as high as one that opens like that. Only while a person is
+// in a field, a status moves neither the sheet nor this field, except just as far as keeps it in sight.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = `html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }
@@ -273,6 +273,7 @@ for (const width of [1440, 390])
       const fields = width < 1024 ? 7 : 9;
       await open(page, { fields });
       const fresh = await read(page);
+      await scroll(page, fields - 1, "end");
       await set(page, { status: long });
       await scroll(page, fields - 1, "end");
       const { field } = await read(page);
@@ -284,7 +285,7 @@ for (const width of [1440, 390])
     });
   }, 20_000);
 
-test("390 px: lines that a person removes while a status stands leave no room on the sheet when it goes", async () => {
+test("390 px: lines that a person removes while a status stands keep the field in sight and leave no room on the sheet when it goes", async () => {
   await withPage(390, async (page) => {
     for (const several of [0, 2])
       for (const left of ["Neu", "Wert\nZwei\nDrei\nVier\nFünf"]) {
@@ -298,6 +299,7 @@ test("390 px: lines that a person removes while a status stands leave no room on
         await say(page, long, "eight lines");
         await page.locator(".k2-dialog-body textarea").fill(left);
         await settled(page);
+        expect({ several, left, covered: (await read(page)).covered }).toEqual({ several, left, covered: 0 });
         await say(page, undefined, "fewer lines");
         expect({ several, left, height: (await read(page)).height }).toEqual({ several, left, height });
       }
@@ -332,6 +334,32 @@ for (const [width, height] of [
       height,
     );
   }, 40_000);
+
+test("1440 × 420 px: a status under a focused part without a caret that is taller than the room gives the dialog room", async () => {
+  await withPage(
+    1440,
+    async (page) => {
+      await open(page, { fields: 1 });
+      await page.evaluate(() => {
+        const list = document.createElement("div");
+        list.tabIndex = 0;
+        list.style.cssText = "flex: none; height: 600px";
+        document.querySelector(".k2-dialog-body")!.append(list);
+        list.focus({ preventScroll: true });
+        window.getSelection()!.removeAllRanges();
+      });
+      await settled(page);
+      const { height } = await read(page);
+      await set(page, { status: `${long} ${long}` });
+      const after = await page.evaluate(() => {
+        const [body, foot] = [".k2-dialog-body", ".k2-dialog > [data-slot=foot]"].map((part) => document.querySelector(part)!);
+        return Math.round(foot!.getBoundingClientRect().top - body!.getBoundingClientRect().bottom);
+      });
+      expect({ height: (await read(page)).height, overlap: Math.min(0, after) }).toEqual({ height, overlap: 0 });
+    },
+    420,
+  );
+}, 20_000);
 
 test("390 px: a field that the person scrolled out of sight is not brought back by a status", async () => {
   await withPage(390, async (page) => {
