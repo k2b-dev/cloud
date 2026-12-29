@@ -12,7 +12,7 @@ const files = [
 const names = files.map((file) => file.name);
 
 export default showcase(SelectionBar, {
-  lead: "Appears when rows are selected and offers what can be done with all of them.",
+  lead: "Appears when rows are selected and offers what can be done with all of them. The main action keeps its words on the phone, and the bar stays in view while the list is longer than the window.",
   start: { count: 2, all: false, primary: false, more: true, disabled: false, reason: "Minutes.txt is locked", busy: false, failed: false },
   options: [
     { name: "count", label: "Selected", min: 0, max: 5 },

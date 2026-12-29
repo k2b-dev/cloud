@@ -194,7 +194,7 @@ describe("Konfiguration › Felder", () => {
       expect(await change.isDisabled()).toBe(false);
       await change.click();
       await dialog.waitFor({ state: "detached" });
-      await tab.getByText("Version 5 gespeichert").waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText("Version 5 gespeichert").waitFor();
       await bar(tab).waitFor({ state: "detached" });
       expect(await tab.locator(".gv-ometa").innerText()).toContain("Schema-Version 5");
       await tab.getByRole("button", { name: "Versionen" }).click();
@@ -481,7 +481,7 @@ describe("Konfiguration › Felder", () => {
       expect(await dialog.innerText()).toContain("Kein gespeicherter Wert ändert sich.");
       await dialog.getByRole("button", { name: "Ändern" }).click();
       await dialog.waitFor({ state: "detached" });
-      await tab.getByText("Version 5 gespeichert").waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText("Version 5 gespeichert").waitFor();
       await bar(tab).waitFor({ state: "detached" });
       expect([await tint("Karte"), await tint("Bar")]).toEqual([BLUE, EMERALD]);
       // "Keine Farbe" takes the colour away again, by keyboard too: the panel opens on the chosen colour, Home goes to
@@ -504,7 +504,7 @@ describe("Konfiguration › Felder", () => {
       await dialog.waitFor();
       await dialog.getByRole("button", { name: "Ändern" }).click();
       await dialog.waitFor({ state: "detached" });
-      await tab.getByText("Version 6 gespeichert").waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText("Version 6 gespeichert").waitFor();
       await bar(tab).waitFor({ state: "detached" });
       expect([await tint("Karte"), await tint("Bar")]).toEqual(["", EMERALD]);
       // the chips in the dark: the colour mixes with the dark surface and stays readable

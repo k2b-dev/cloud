@@ -86,7 +86,7 @@ export function NoteEditor(props: {
     ({ md, charts }) =>
       runWithOwner(owner, () => {
         // Charts in a note are drawn from its own tables and `:::chart` blocks, in the browser; nothing goes to a server.
-        const options = { maxBlocks: 20, maxSeries: 8, maxValues: 480, schema: charts.chartSchema() };
+        const options = { maxBlocks: 20, maxSeries: 8, maxValues: 480, schema: charts.chartSchema(), renderInline };
         const previews = md.createBlockPreviews({
           source: () => "note",
           readOnly: props.readOnly ?? false,
