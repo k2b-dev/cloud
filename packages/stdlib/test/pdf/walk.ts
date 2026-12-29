@@ -610,6 +610,9 @@ class Ownership {
         all.add(key);
         add(view);
       }
+    // Joined files have one list, whose keys are texts. The old list has names.
+    if (this.document !== undefined)
+      for (const key of file.dict(catalog.get(name("Dests")))?.keys() ?? []) all.add(PDFString.of(keyOf(key)));
     for (const [key, value] of file.dict(catalog.get(name("AcroForm")))?.entries() ?? []) {
       if (keyOf(key) === "DR") {
         const open: { value: PDFObject }[] = [];
