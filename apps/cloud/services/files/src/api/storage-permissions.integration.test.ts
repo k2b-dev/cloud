@@ -1,6 +1,7 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { filesLiveChannels } from "../service/live-channels";
 import api from ".";
 import { createFile, createFolder, useObjectStorage } from "./entries.test-fixture";
 import {
@@ -12,6 +13,7 @@ import {
   createStorageOf,
   deletePerson,
   entryOf,
+  identify,
   type Level,
   send,
 } from "./storages.test-fixture";
@@ -48,7 +50,7 @@ type Route = {
 };
 const content = () => new TextEncoder().encode("some content");
 
-/** Every route of the API. A route that is added has to say here who may use it. */
+/** Every route of the API. A route that is added has to say here who may use it. The socket of the live updates is asked by its channels. */
 const routes: Record<string, Route> = {
   "GET /storages": { needs: "anyone", path: () => "/storages" },
   "POST /storages": { needs: "anyone", path: () => "/storages", body: () => ({ name: "Another one" }), success: 201 },
@@ -72,6 +74,15 @@ const routes: Record<string, Route> = {
   "DELETE /storages/:id/access/:accessId": { needs: "admin", path: ({ storage, entry }) => `/storages/${storage}/access/${entry}` },
   "GET /entries/:id": { needs: "read", about: "entry", path: ({ file }) => `/entries/${file.id}` },
   "GET /entries/:id/children": { needs: "read", about: "entry", path: ({ folder }) => `/entries/${folder}/children` },
+  "GET /entries/:id/view": { needs: "read", about: "entry", path: ({ folder }) => `/entries/${folder}/view` },
+  "GET /entries/:id/free-name": { needs: "write", about: "entry", path: ({ folder }) => `/entries/${folder}/free-name?name=Plan.docx` },
+  "POST /entries/:id/blank-files": {
+    needs: "write",
+    about: "entry",
+    path: ({ folder }) => `/entries/${folder}/blank-files`,
+    body: () => ({ name: "Notes.md", type: "note" }),
+    success: 201,
+  },
   "POST /entries/:id/folders": {
     needs: "write",
     about: "entry",
@@ -172,7 +183,9 @@ const kinds = {
 suite("Who may do what with a storage", () => {
   useObjectStorage();
   test("the table names every route of the API", () => {
-    const served = api.routes.filter(({ method }) => method !== "ALL").map(({ method, path }) => `${method} ${path}`);
+    const served = api.routes
+      .filter(({ method, path }) => method !== "ALL" && path !== "/live")
+      .map(({ method, path }) => `${method} ${path}`);
     expect([...new Set(served)].sort()).toEqual(Object.keys(routes).sort());
   });
 
@@ -223,6 +236,17 @@ suite("Who may do what with a storage", () => {
           expect({ route: name, status: answer.status }).toEqual({ route: name, status: expected });
           if (expected === 404) expect(answer).toEqual(route.about === "entry" ? NO_ENTRY : NO_STORAGE);
         }
+
+        // Whoever may read a storage hears of its changes, and nobody else, also not when it is in Trash.
+        const { id: storage } = await createStorageOf(owner, level === "none" ? [] : [{ principal, permission: level }]);
+        const viewer = { ...(await identify(caller)).authority, id: caller.id };
+        const hears = async () => ({
+          one: (await filesLiveChannels.storage.authorize(storage, [viewer])).has(viewer.id),
+          all: (await filesLiveChannels.all.keys({}, viewer)).includes(storage),
+        });
+        expect(await hears()).toEqual({ one: level !== "none", all: level !== "none" });
+        expect((await send(owner, "DELETE", `/storages/${storage}`)).status).toBe(200);
+        expect(await hears()).toEqual({ one: false, all: false });
       });
     }
   }
