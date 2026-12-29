@@ -5,7 +5,7 @@ section: Operations
 order: 1165
 description: Inspect NATS infrastructure, investigate Sync failures, and configure independent outage monitoring.
 tags: [nats, sync, observability, operations]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 
 # NATS operations
@@ -279,6 +279,10 @@ stop only when the lease could run out before a renewal succeeds, or when
 NATS answers that the lease could not be extended, for example because
 another process holds it. Stalls that repeat at the times of a backup
 schedule point to that schedule.
+
+NATS holds data that is not in Postgres yet, so it belongs to every
+[backup of Cloud](/en/docs/operations/back-up-and-restore). Restore both from the
+same moment.
 
 ## Alert on dead letters and broker health
 

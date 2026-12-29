@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 
 # Coordinate deployment upgrades
@@ -190,9 +190,8 @@ Notebook, or application-schema upgrade checks.
    [snapshot cutover check](/en/docs/operations/notebooks-snapshot-cutover).
    That NATS check does not inspect Redis-backed Sync v5 history; a v5 upgrade
    needs snapshot coverage established against the old release first.
-5. Stop all old application processes after their drain checks pass. Take a
-   consistent recovery backup of Postgres, the applicable broker state, file
-   storage, and the independent deployment secrets. Verify the restore path
+5. Stop all old application processes after their drain checks pass. Make a
+   [complete backup](/en/docs/operations/back-up-and-restore). Verify the restore path
    before allowing new migrations to run. Keep ingress restricted.
 
 ### Start the new release and verify it

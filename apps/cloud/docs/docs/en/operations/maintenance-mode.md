@@ -5,7 +5,7 @@ section: Operations
 order: 1151
 description: Switch maintenance mode on and off with cld or the admin settings, get past it as an administrator, and know what browsers, API clients, sockets and probes see while it is on or while one app restarts.
 tags: [maintenance, gateway, cli, operations]
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 # Put Cloud into maintenance mode
@@ -141,7 +141,8 @@ from every incoming request, so no browser can set it itself.
 
 Maintenance mode alone only closes the Cloud to people. Background work keeps
 running: mail is fetched and sent, notifications go out, schedules and
-workflows run. For a database migration or a backup that needs a still Cloud,
+workflows run. For a database migration or a
+[backup](/en/docs/operations/back-up-and-restore), which need a still Cloud,
 add stage „Ruhe“:
 
 ```bash

@@ -5,7 +5,7 @@ section: Operations
 order: 1143
 description: Configure the default S3 bucket, further buckets and public image delivery.
 tags: [operations, storage, s3, configuration]
-updated: 2026-12-23
+updated: 2026-12-29
 ---
 
 # Object store operations
@@ -13,7 +13,8 @@ updated: 2026-12-23
 Applications can use the platform object store after an administrator saves a
 Garage connection in **Administration > Storage**. Storage is an
 optional runtime dependency: applications that do not use it need no S3
-configuration. Existing Grids, Notebooks, and Spaces storage does not move.
+configuration. Existing Notebooks and Spaces storage does not move. Grids moves the
+attachments of a base when it [opens an old base](/en/docs/operations/grids-base-files).
 
 ## Files storage for local accounts
 
@@ -363,10 +364,12 @@ lets you restore them separately:
   delete an unused object. Every object that a database backup of that age
   names is then still in the bucket.
 
-[Mail](/en/docs/operations/mail-object-storage) applies this delay to
-retired files. Check each application's retention policy before relying on
-the delay. Immediate deletion can leave a restored database with references
-to missing objects.
+Files, [Mail](/en/docs/operations/mail-object-storage), and the photos in
+Contacts apply this delay. Venue deletes a menu picture soon after the change
+that drops it, and Grids removes attachments that no base uses without this
+delay. A database restored without a matching bucket can then name objects that
+are gone. An installation that uses Venue or Grids therefore needs a
+[backup with Cloud stopped](/en/docs/operations/back-up-and-restore).
 
 Set the delay at least to the age of the oldest database backup you might
 restore. Space for deleted objects comes back only after the delay. Apps fix
