@@ -28,8 +28,8 @@ import type { Finding, Rule } from "./rule";
  * - Values that need more than this one file: an imported constant counts only when it is written in capitals and
  *   compared with an app, and an address counts only when its text stands together in strings, templates, `+` and
  *   constants of the file.
- * - A text for the model whose variable, function, property or file does not say so (`MODEL_TEXT`), and a text that an
- *   operator or a person has stored.
+ * - A text for the model whose variable, function, property or file does not say so (`MODEL_TEXT`), unless it holds the
+ *   whole id of a capability, and a text that an operator or a person has stored.
  * - Behaviour that depends on one app without naming it, such as a field that only one app fills. The tests with the
  *   example app in `tests/fixtures/example-app` are there for that.
  */
