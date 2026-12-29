@@ -491,9 +491,14 @@ const openWithoutCode = async (scenario: string, width: number, extra = "") => {
     asked.resolve();
     await ((await code.promise) ? route.continue() : route.abort());
   });
-  await page.goto(`${fixture.server.url}?scenario=${scenario}${extra}`);
+  // WebKit holds the page's `load` and the fonts' readiness, which `settled` waits for, until this code has arrived.
+  await page.goto(`${fixture.server.url}?scenario=${scenario}${extra}`, { waitUntil: "domcontentloaded" });
   await asked.promise;
-  await settled(page);
+  await page.evaluate(async () => {
+    // The fixture does not serve every face that the styles name.
+    await Promise.allSettled([...document.fonts].map((font) => font.load()));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   return { page, context, code };
 };
 /** Where the map and the answer below it stand. */
