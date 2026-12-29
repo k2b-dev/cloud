@@ -169,6 +169,8 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
     shown: NoInfer<Version>;
     /** Each version with its `Field`s, `Field.Row`s or `Text`. */
     versions: Record<Version, JSX.Element>;
+    /** The version whose length is not known before, such as a `List` of what was found: it scrolls in the room of the others. */
+    scroll?: NoInfer<Version>;
   }) => {
     const versions = createMemo(() => Object.entries<JSX.Element>(props.versions));
     return (
@@ -177,7 +179,9 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
           {([version, content]) => (
             // a disabled group takes its fields out of the form (`inert` does not), and v2.css hides the version in it
             <fieldset role="none" disabled={version !== props.shown}>
-              <div class="k2-fswap-version">{content}</div>
+              <div class="k2-fswap-version" data-scroll={version === props.scroll ? "" : undefined}>
+                {content}
+              </div>
             </fieldset>
           )}
         </For>
