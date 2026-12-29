@@ -65,7 +65,7 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         "records.list": {
           title: "Grids-Datensätze auflisten",
           description:
-            "Eine Seite der Datensätze einer Grids-Tabelle mit allen Feldern lesen, die neuesten zuerst, sofern nicht sortiert; höchstens 50 je Aufruf. matching zählt alle Datensätze, die die Suche findet: mit offset weiterlesen.",
+            "Eine Seite der Datensätze einer Grids-Tabelle mit allen Feldern lesen, die neuesten zuerst, sofern nicht sortiert; höchstens 200 je Aufruf. matching zählt alle Datensätze, die die Suche findet. Für eine ganze Tabelle page.nextCursor als cursor übergeben, bis page.hasMore false ist: Zwischenzeitliche Änderungen an Datensätzen lassen keinen anderen doppelt erscheinen oder fehlen. Eine Seite mit mehr als 50 Datensätzen oder mit cursor endet früher, wenn sie zu groß würde.",
           input: {
             table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
             filters: "Höchstens 20 Feldfilter vor dem Zählen und Blättern anwenden, wie in den Grids-Datensatzseiten.",
@@ -78,8 +78,10 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             sort: "Reihenfolge der Datensätze; ohne sie die neuesten zuerst.",
             "sort.field": "Name des Felds, nach dem sortiert wird.",
             "sort.direction": "asc aufsteigend, desc absteigend.",
-            limit: "Datensätze auf dieser Seite, 1 bis 50.",
-            offset: "Zu überspringende Datensätze: offset der vorigen Seite plus ihre Zeilen.",
+            limit: "Datensätze auf dieser Seite, 1 bis 200.",
+            offset: "Zu überspringende Datensätze: offset der vorigen Seite plus ihre Zeilen. Nur mit einem limit bis 50.",
+            cursor:
+              "page.nextCursor der vorigen Seite, mit derselben Tabelle, denselben Filtern, derselben Suche und Reihenfolge. Nicht mit offset.",
           },
         },
         "record.read": {

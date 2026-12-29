@@ -18,15 +18,15 @@ export type CalendarWindows = {
   /** Shows a window instead of the one that is there. The focus goes into it and comes back to where it was. */
   openWindow: (shown: SmallWindow, back?: () => HTMLElement | undefined) => void;
   /**
-   * The one way to close it, whatever the reason. The focus goes back to where it was only when it is in the window: who
-   * went on to something else keeps it there. After a click elsewhere (`back: false`) the browser gives it to what was
-   * clicked.
+   * The one way to close it, whatever the reason. The focus that was in it goes to the title of the window for something
+   * new that stands behind it, or back to where it came from. Who went on to something else keeps it there. After a click
+   * elsewhere (`back: false`) the browser gives it to what was clicked, unless that window waits behind it.
    */
   closeWindow: (options?: { back: boolean }) => void;
   /** Puts it beside what it belongs to again, because that moved. */
   placeWindow: () => void;
-  /** The window that shows says how it is placed. */
-  followWindow: (place: (() => void) | undefined) => void;
+  /** A window that shows says how it is placed, until the returned function runs. The one for something new can stand below another. */
+  followWindow: (window: HTMLElement, place: () => void) => () => void;
   /** The open list of a day says with it what it loaded, and with nothing that it closed. */
   lend: (lent: Lent | undefined) => void;
   readonly lent: Lent;
@@ -47,7 +47,7 @@ const NOTHING: Lent = { said: () => NO_ANSWER, rest: () => NO_ENTRIES };
  */
 export const createWindows = (opening: () => void): CalendarWindows => {
   const [shown, setShown] = createSignal<SmallWindow>();
-  let place: (() => void) | undefined;
+  const places = new Map<HTMLElement, () => void>();
   const [lent, setLent] = createSignal(NOTHING);
   let calls = 0;
   let goBack: (() => HTMLElement | undefined) | undefined;
@@ -61,19 +61,23 @@ export const createWindows = (opening: () => void): CalendarWindows => {
     },
     closeWindow({ back } = { back: true }) {
       if (!shown()) return;
-      const inside = !!document.activeElement?.closest(".k2-tcal-window");
+      const typing = [...places.keys()].find((window) => window.dataset.kind === "new");
+      const active = document.activeElement ?? document.body;
+      const inside = [...places.keys()].some((window) => window !== typing && window.contains(active));
+      const find = goBack;
+      const go = () => (typing?.querySelector<HTMLElement>(".k2-tcal-new-title") ?? find?.())?.focus({ preventScroll: true });
       setShown(undefined);
-      if (!back || !inside) return;
-      const [there, find] = [goBack?.(), goBack];
-      if (there) return there.focus({ preventScroll: true });
-      // Another picture is only being built.
-      queueMicrotask(() => {
-        if (!shown() && document.activeElement === document.body) find?.()?.focus({ preventScroll: true });
-      });
+      if (typing ? !inside && active !== document.body : !inside || !back) return;
+      go();
+      // Another picture is only being built, or what has the focus now leaves with the old one.
+      queueMicrotask(() => !shown() && document.activeElement === document.body && go());
     },
-    placeWindow: () => place?.(),
-    followWindow: (next) => {
-      place = next;
+    placeWindow() {
+      for (const place of places.values()) place();
+    },
+    followWindow(window, place) {
+      places.set(window, place);
+      return () => places.delete(window);
     },
     lend: (next) => {
       setLent(next ?? NOTHING);

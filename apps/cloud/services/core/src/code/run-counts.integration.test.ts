@@ -333,7 +333,10 @@ databaseSuite()("Code failure and route counts", () => {
         expect(result.items[1]).toMatchObject({
           codeId: secondId,
           failed: 1,
-          latestFailure: { at: fixed.toISOString(), reason: "Speicherlimit des Runners erreicht" },
+          latestFailure: {
+            at: fixed.toISOString(),
+            reason: expect.stringContaining("mehr Speicher, als ein Lauf hat (standardmäßig 128 MiB)"),
+          },
         });
         expect(result.items.slice(2)).toEqual(emptyIds.slice(1).map((codeId) => ({ codeId, failed: 0, latestFailure: null })));
       });

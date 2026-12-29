@@ -64,6 +64,7 @@ import type {
   VenueTemplateSummary,
 } from "./contracts";
 import {
+  ALREADY_SIGNED_UP,
   FEEDBACK_LOW_RATING,
   FEEDBACK_PAGE_SIZE,
   MAX_PUBLIC_MENU_ITEMS,
@@ -75,6 +76,8 @@ import {
   PublicSectionInputSchema,
   publicMenuItemCount,
   SCHEDULE_OUTLOOK_DAYS,
+  SHIFT_ENDED,
+  SHIFT_FULL,
   ShiftTemplateInputSchema,
   VENUE_PAGE_MAX,
 } from "./contracts";
@@ -1554,6 +1557,8 @@ const upcomingSlotSummaries = async (
   return slots;
 };
 
+const signupRefused = (code: string, message: string) => fail({ code, status: 400 as const, message });
+
 const lockSignupTemplate = async (tx: SqlClient, venueId: string, templateId: string) => {
   const [template] = await tx<DbShiftTemplate[]>`
     SELECT * FROM venue.shift_templates
@@ -1588,7 +1593,7 @@ const signupTemplateInTx = async (
     );
   }
   const end = endInstantFor(date, template.startTime, template.endTime, venue.timezone);
-  if (end < new Date()) return fail(err.badInput("This shift has already ended"));
+  if (end < new Date()) return signupRefused(SHIFT_ENDED, "This shift has already ended");
 
   const [existing] = await tx<{ id: string }[]>`
       SELECT id FROM venue.shift_assignments
@@ -1598,7 +1603,7 @@ const signupTemplateInTx = async (
         AND ends_at = ${end}
       LIMIT 1
     `;
-  if (existing) return fail(err.badInput("You are already signed up for this shift"));
+  if (existing) return signupRefused(ALREADY_SIGNED_UP, "You are already signed up for this shift");
 
   const rows = await withShortIdDb(
     tx,
@@ -1623,7 +1628,7 @@ const signupTemplateInTx = async (
     `,
   );
   const row = rows[0];
-  if (!row) return fail(err.badInput("This shift is already full"));
+  if (!row) return signupRefused(SHIFT_FULL, "This shift is already full");
   return ok(mapAssignment(row));
 };
 
@@ -1687,7 +1692,7 @@ const signupFree = async (
   const start = new Date(input.startsAt);
   const end = new Date(input.endsAt);
   if (!(start < end)) return fail(err.badInput("Start must be before end"));
-  if (end < new Date()) return fail(err.badInput("This shift has already ended"));
+  if (end < new Date()) return signupRefused(SHIFT_ENDED, "This shift has already ended");
 
   const rows = await withShortIdDb(
     sql,
@@ -1700,7 +1705,7 @@ const signupFree = async (
   `,
   );
   const row = rows[0];
-  return row ? ok(mapAssignment(row)) : fail(err.badInput("You are already signed up for this time range"));
+  return row ? ok(mapAssignment(row)) : signupRefused(ALREADY_SIGNED_UP, "You are already signed up for this time range");
 };
 
 /** A sign-up as it was when it was cancelled, for the notice to the venue's admins. */

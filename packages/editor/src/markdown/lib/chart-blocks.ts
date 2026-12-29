@@ -18,11 +18,13 @@ import {
 } from "../../charts";
 import { type EvalResult, evaluateTableCell, isFormula, isTotalRow } from "../../formula";
 import { chartBlockMessages } from "../chart-block-messages";
-import { evaluatePrettyTable } from "../pretty-table";
+import { evaluatePrettyTable, type PrettyTableOptions } from "../pretty-table";
 import { extractNamedBlocks, isNamedBlockHandle, type NamedDataEntry, namedBlockBody, parseNamedDataBlockResult } from "./named-blocks";
 import { directives, type NotebookBlockDiagnostic, type NotebookBlockDiagnosticCode, parseScalar, parseValue } from "./query-blocks";
 
-export type MarkdownChartOptions = {
+/** `locale`, `renderInline` and `textOf` are those of the tables beside the charts: a text that a formula builds with `&` or
+ *  JOIN is then the same in the table and in the chart. */
+export type MarkdownChartOptions = Pick<PrettyTableOptions, "locale" | "renderInline" | "textOf"> & {
   maxBlocks: number;
   maxSeries: number;
   maxValues: number;
@@ -45,13 +47,13 @@ type Cell = { raw: string; result: EvalResult };
 type SourceData = { columns: string[]; rows: Cell[][]; implicit: boolean; entries?: NamedDataEntry[]; invalid?: boolean };
 const TYPES = new Set(["line", "area", "bar", "pie", "donut", "scatter", "stat", "balanceFlow"]);
 const escape = highlight.escape;
-const scalarCell = (value: string | number | boolean): Cell => {
+const scalarCell = (value: string | number | boolean, locale: string | undefined): Cell => {
   const raw = String(value);
   return {
     raw,
     result:
       typeof value === "string"
-        ? evaluateTableCell(0, 0, { headers: ["value"], rows: [[raw]], currentRow: 0, currentCol: 0 })
+        ? evaluateTableCell(0, 0, { headers: ["value"], rows: [[raw]], currentRow: 0, currentCol: 0, locale })
         : { kind: "ok", value },
   };
 };
@@ -69,6 +71,7 @@ const namedSource = (
   const block = matches[0];
   if (!block) return null;
   const source = markdown.slice(block.blockStart, block.blockEnd);
+  const cell = (value: string | number) => scalarCell(value, options.locale);
   if (block.type === "table") {
     const table = Lexer.lex(source, { gfm: true }).find((token): token is Tokens.Table => token.type === "table");
     if (!table || table.type !== "table") return null;
@@ -81,7 +84,7 @@ const namedSource = (
         ? valueRows
             .slice(0, options.maxValues + 1)
             .map((row) => row.map((cell) => ({ raw: cell, result: { kind: "ok" as const, value: cell } })))
-        : evaluatePrettyTable(data)
+        : evaluatePrettyTable(data, options)
             .filter((row) => !row.isTotalRow)
             .map((row) => row.cells);
     return { columns, rows, implicit: false };
@@ -92,7 +95,7 @@ const namedSource = (
     const rows = list.items.slice(0, options.maxValues + 1).map((item) => {
       // The last colon followed by a space ends the label, so times like 10:30 stay in it.
       const pair = item.text.match(/^([^\n]+):[ \t]+(\S.*)$/);
-      return pair ? [scalarCell(pair[1]!.trim()), scalarCell(pair[2]!)] : [scalarCell(item.text), scalarCell("")];
+      return pair ? [cell(pair[1]!.trim()), cell(pair[2]!)] : [cell(item.text), cell("")];
     });
     return { columns: ["label", "value"], rows, implicit: true };
   }
@@ -104,7 +107,7 @@ const namedSource = (
       columns: ["label", "value"],
       implicit: true,
       entries: parsed.entries,
-      rows: entries.map((entry) => [scalarCell(text.humanize(entry.key)), scalarCell(typeof entry.value === "number" ? entry.value : "")]),
+      rows: entries.map((entry) => [cell(text.humanize(entry.key)), cell(typeof entry.value === "number" ? entry.value : "")]),
     };
   }
   return null;
@@ -180,7 +183,7 @@ const parseChart = (
       }
       const values = parseValue(row[1]!);
       if (!Array.isArray(values)) add("invalid-type", `rows.${rows.length}`, line);
-      else rows.push({ cells: values.map(scalarCell), line });
+      else rows.push({ cells: values.map((value) => scalarCell(value, options.locale)), line });
       continue;
     }
     const nested = section === "tooltip" ? source.match(/^ {2}([A-Za-z][A-Za-z0-9-]*):\s*(.*)$/) : null;

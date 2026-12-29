@@ -1,5 +1,5 @@
 import { dates } from "@k2b/stdlib";
-import type { Recurrence } from "@/contracts";
+import type { Recurrence, UpdateItem } from "@/contracts";
 import {
   type RecurrenceEndMode,
   type RecurrenceFormState,
@@ -32,7 +32,7 @@ export const chosenDays = (days: string[], startDay: string): string[] =>
 
 const whole = (value: string) => Math.max(Number.parseInt(value, 10) || 0, 0);
 
-export const repeatDraft = (recurrence: Recurrence | null | undefined, dateConfig: FormDateContext): RepeatDraft => {
+export const repeatDraft = (recurrence: UpdateItem["recurrence"], dateConfig: FormDateContext): RepeatDraft => {
   const { preset, frequency, interval, byDay, endMode, until, count } = recurrenceToFormState(recurrence, dateConfig);
   const choice =
     preset === "never" ? "never" : interval === 1 ? frequency : interval === 2 && frequency === "weekly" ? "biweekly" : "custom";
@@ -70,15 +70,12 @@ export const sameRepeat = (one: RepeatDraft, other: RepeatDraft, dateConfig: For
   return rule(one) === rule(other);
 };
 
-/** The repetition as it is saved. A series that already exists keeps the days taken out of it, moved along with its start. */
+/** The repetition as it is saved. The days taken out of a series are not in it: the server keeps and moves them. */
 export const savedRepeat = (
   draft: RepeatDraft,
   startsAt: string,
   dateConfig: FormDateContext,
-  series?: { recurrence?: Recurrence | null; startsAt?: string | null },
-): Recurrence | null => {
+): Pick<Recurrence, "rrule" | "dtstart"> | null => {
   const saved = recurrenceFromFormState(repeatRule(draft), startsAt, dateConfig);
-  if (!saved || !series?.recurrence || !series.startsAt) return saved;
-  const moved = Date.parse(startsAt) - Date.parse(series.startsAt);
-  return { ...saved, exdate: series.recurrence.exdate.map((day) => new Date(Date.parse(day) + moved).toISOString()) };
+  return saved && { rrule: saved.rrule, dtstart: saved.dtstart };
 };

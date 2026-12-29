@@ -261,6 +261,21 @@
         "typescript": "catalog:",
       },
     },
+    "apps/cloud/services/files": {
+      "name": "@k2b/cloud-app-files",
+      "version": "0.0.0",
+      "dependencies": {
+        "@k2b/cloud": "workspace:*",
+        "@k2b/stdlib": "workspace:*",
+        "hono": "catalog:",
+        "hono-openapi": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "apps/cloud/services/filesv2": {
       "name": "@k2b/cloud-app-filesv2",
       "version": "0.0.0",
@@ -596,7 +611,6 @@
         "@k2b/ui": "workspace:*",
         "hono": "catalog:",
         "hono-openapi": "catalog:",
-        "ical-generator": "11.1.3",
         "ical.js": "2.2.1",
         "solid-js": "catalog:",
         "windows-iana": "5.1.0",
@@ -846,6 +860,7 @@
         "@lezer/highlight": "1.2.5",
         "@lezer/markdown": "1.8.1",
         "@uiw/codemirror-themes": "4.25.12",
+        "entities": "8.0.0",
         "katex": "0.19.1",
         "marked": "18.1.3",
         "mermaid": "12.3.0",
@@ -1427,6 +1442,8 @@
     "@k2b/cloud-app-core": ["@k2b/cloud-app-core@workspace:apps/cloud/services/core"],
 
     "@k2b/cloud-app-dashboard": ["@k2b/cloud-app-dashboard@workspace:apps/cloud/services/dashboard"],
+
+    "@k2b/cloud-app-files": ["@k2b/cloud-app-files@workspace:apps/cloud/services/files"],
 
     "@k2b/cloud-app-filesv2": ["@k2b/cloud-app-filesv2@workspace:apps/cloud/services/filesv2"],
 
@@ -2209,8 +2226,6 @@
     "human-id": ["human-id@4.2.2", "", { "bin": { "human-id": "dist/cli.js" } }, "sha512-Z+8unD6em/MJwyrkWQ2M3wygRGI1+MztbutiNwk1DCuEPXOZRWGjtcMPZYP1exY9iNZMhd7ZOSMQSo9WYtiQRw=="],
 
     "ibantools": ["ibantools@4.5.4", "", {}, "sha512-6jX1gh4aH6XH+o0ey+wtkMTzkcvsEta7DakIOZSng9voZYpMw3U+gK1+tZChk3aRcPcloEt0NOzksjaRZiqXbw=="],
-
-    "ical-generator": ["ical-generator@11.1.3", "", { "peerDependencies": { "@touch4it/ical-timezones": ">=1.6.0", "@types/luxon": ">= 1.26.0", "@types/mocha": ">= 8.2.1", "@types/node": "*", "dayjs": ">= 1.10.0", "luxon": ">= 1.26.0", "moment": ">= 2.29.0", "moment-timezone": ">= 0.5.33", "rrule": ">= 2.6.8" }, "optionalPeers": ["@touch4it/ical-timezones", "@types/luxon", "@types/mocha", "@types/node", "dayjs", "luxon", "moment", "moment-timezone", "rrule"] }, "sha512-Wim2JmodqbNtyXXKU8X8+2RFnm0NPfm/Ww6zXaTuOEa2Ui0ZlNzVrKGr8+1pfrW2ik66dfbqu6p9nRF1B9pA2g=="],
 
     "ical.js": ["ical.js@2.2.1", "", {}, "sha512-yK/UlPbEs316igb/tjRgbFA8ZV75rCsBJp/hWOatpyaPNlgw0dGDmU+FoicOcwX4xXkeXOkYiOmCqNPFpNPkQg=="],
 

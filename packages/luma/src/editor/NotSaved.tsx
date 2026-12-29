@@ -19,10 +19,10 @@ export const NotSaved = (props: { pictures: Pictures }) => {
             title={t().notSavedOther({ count: missed().length, name: nameOf(first()) })}
             actions={[
               { label: t().openPicture, onClick: () => choose(first()) },
-              { label: t().dismiss, onClick: () => batch(() => missed().forEach((source) => edits(source)?.saving.dismiss())) },
+              { label: t().dismiss, onClick: () => batch(() => missed().forEach((key) => edits(key)?.saving.dismiss())) },
             ]}
           >
-            <Show when={missed().some((source) => edits(source)?.session.unsaved())}>{t().editsKept}</Show>
+            <Show when={missed().some((key) => edits(key)?.session.unsaved())}>{t().editsKept}</Show>
           </Notice>
         )}
       </Show>

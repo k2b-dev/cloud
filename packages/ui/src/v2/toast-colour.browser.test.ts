@@ -7,7 +7,7 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-toast-action.client";
 
 // A toast always uses the light surface and its inks. Check the actual paint, including a dark page,
-// beside a floating bar, whose own primary surface must stay independent of the toast.
+// beside a floating bar, whose look must stay independent of the toast.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
@@ -147,8 +147,8 @@ for (const width of [1440, 390])
               words: true,
               marks: true,
             });
-            // Floating bars still use the primary colour.
-            expect({ app, ink: found.bar.ink, surface: found.bar.surface }).toEqual({ app, ink: "255,255,255", surface: found.primary });
+            // A floating toolbar is the page's surface, never a fill of the primary or the app's colour.
+            expect({ app, filled: found.bar.surface === found.primary }).toEqual({ app, filled: false });
           }
         }
       });

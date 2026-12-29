@@ -11,7 +11,6 @@ import {
   Empty,
   Field,
   Illustration,
-  Inline,
   Input,
   Menu,
   Notice,
@@ -20,7 +19,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type {
   CreateItemTemplate,
@@ -65,6 +64,12 @@ export type TemplateSuggestions = {
   fromItem?: { dropped: string[] };
 };
 
+const WEEKDAYS = "template-weekdays";
+
+/** Whether a template has this name already; a Space keeps each name once per kind, in any case of its letters. */
+export const sameTemplateName = (template: Pick<SpaceItemTemplate, "kind" | "name">, kind: ItemTemplateKind, name: string) =>
+  template.kind === kind && template.name.trim().toLowerCase() === name.trim().toLowerCase();
+
 /** Quarter hours for the time Select; an empty choice keeps the default time. */
 /** Minutes typed into a number field; empty or not a positive number is none. */
 const minutes = (value: string): number | null => {
@@ -89,7 +94,7 @@ export function TemplateForm(props: {
   timeZone: string;
   loading: boolean;
   mutation?: import("@k2b/ui/v2").ButtonMutation;
-  /** A save error that keeps the input, such as a lost connection; the button then offers to try again. */
+  /** A save error that keeps the input, such as a lost connection; it stands in the foot. */
   saveError?: string;
   /** The name is taken; the field says so and stays editable. */
   nameTaken?: boolean;
@@ -129,7 +134,18 @@ export function TemplateForm(props: {
   const [ruleType, setRuleType] = createSignal<TemplateDateRule["type"]>(initial?.dateRule.type ?? "none");
   const [weekdays, setWeekdays] = createSignal<TemplateWeekday[]>(initial?.dateRule.type === "weekdays" ? initial.dateRule.weekdays : []);
   const [offsetDays, setOffsetDays] = createSignal<number | null>(initial?.dateRule.type === "offset" ? initial.dateRule.days : 1);
-  const [error, setError] = createSignal("");
+  /** What a save refused, at its field, which takes the focus so that it is in view. */
+  const [error, setError] = createSignal<{ at: "name" | "weekdays" | "url"; text: string }>();
+  const fields: { name?: HTMLElement; url?: HTMLElement } = {};
+  const errorAt = (at: "name" | "weekdays" | "url") => (error()?.at === at ? error()?.text : undefined);
+  const refuse = (at: "name" | "weekdays" | "url", text: string) => {
+    setError({ at, text });
+    const field = at === "weekdays" ? document.getElementById(WEEKDAYS)?.querySelector<HTMLElement>("input") : fields[at];
+    field?.focus();
+  };
+  createEffect(() => {
+    if (props.nameTaken) fields.name?.focus();
+  });
   const suggested = props.suggestions?.title;
   /** `offered` until the person answers, then whether the placeholder replaced the text. */
   const [titleSuggestion, setTitleSuggestion] = createSignal<"offered" | "replaced" | "kept">("offered");
@@ -151,6 +167,7 @@ export function TemplateForm(props: {
     if (!suggestedWeekday) return;
     setRuleType("weekdays");
     setWeekdays([suggestedWeekday]);
+    setError(undefined);
     setWeekdayTaken(true);
   };
   /** The text field a placeholder button writes into: the one focused last. */
@@ -162,29 +179,36 @@ export function TemplateForm(props: {
       : ruleType() === "offset"
         ? { type: "offset", days: offsetDays() ?? 0 }
         : { type: "none" };
-  const timing = () => ({ kind: props.kind, allDay: isEvent && allDay(), timeOfDay: timeOfDay(), dateRule: dateRule() });
-  const preview = createMemo(() => {
-    if (ruleType() === "weekdays" && weekdays().length === 0) return t.chooseWeekday;
-    const dates = proposeTemplateDates(timing(), { now: new Date(), timeZone: props.timeZone });
+  /** The next dates a rule proposes, at the time chosen now. */
+  const proposals = (rule: TemplateDateRule) => {
+    if (rule.type === "weekdays" && rule.weekdays.length === 0) return t.chooseWeekday;
+    const timing = { kind: props.kind, allDay: isEvent && allDay(), timeOfDay: timeOfDay(), dateRule: rule };
+    const dates = proposeTemplateDates(timing, { now: new Date(), timeZone: props.timeZone });
     return dates.length ? t.nextProposals({ dates: dates.map((date) => formatTemplateDate(date, locale())).join(", ") }) : t.noProposals;
-  });
+  };
   const insertPlaceholder = (name: string) => {
     const token = `{{${name}}}`;
     if (placeholderTarget === "description") setDescription((value) => (value ? `${value} ${token}` : token));
     else setTitle((value) => (value ? `${value} ${token}` : token));
   };
-  const toggleWeekday = (day: TemplateWeekday) =>
-    setWeekdays((current) => (current.includes(day) ? current.filter((value) => value !== day) : [...current, day]));
+  /** Keeps the order in which the days were chosen, as the template stores it. */
+  const chooseWeekdays = (days: readonly string[]) => {
+    setError(undefined);
+    setWeekdays((current) => [
+      ...current.filter((day) => days.includes(day)),
+      ...weekdayOptions({ locale: locale() }).flatMap(({ id }) => (days.includes(id) && !current.includes(id) ? [id] : [])),
+    ]);
+  };
 
   const submit = () => {
-    setError("");
-    if (!name().trim()) return setError(t.nameRequired);
-    if (ruleType() === "weekdays" && weekdays().length === 0) return setError(t.chooseWeekday);
+    setError(undefined);
+    if (!name().trim()) return refuse("name", t.nameRequired);
+    if (ruleType() === "weekdays" && weekdays().length === 0) return refuse("weekdays", t.chooseWeekday);
     if (isEvent && url().trim()) {
       try {
         new URL(url().trim());
       } catch {
-        return setError(t.validEventUrl);
+        return refuse("url", t.validEventUrl);
       }
     }
     props.onSave({
@@ -236,8 +260,10 @@ export function TemplateForm(props: {
   return (
     <Dialog
       title={props.title}
+      wide
       open
       onOpenChange={(open) => !open && props.onCancel()}
+      status={props.saveError ? <Text tone="bad">{props.saveError}</Text> : undefined}
       foot={
         <>
           <Button onClick={props.onCancel} disabled={props.loading}>
@@ -250,7 +276,7 @@ export function TemplateForm(props: {
             failed={false}
             action={submit}
           >
-            {props.saveError ? t.retry : props.initial ? t.save : props.variant === "dialog" ? t.saveTemplate : t.createTemplate}
+            {props.initial ? t.save : props.variant === "dialog" ? t.saveTemplate : t.createTemplate}
           </Button>
         </>
       }
@@ -259,13 +285,17 @@ export function TemplateForm(props: {
         label={t.templateName}
         name="template-name"
         hint={t.templateNameDescription}
-        error={props.nameTaken ? t.templateNameTaken : undefined}
+        error={props.nameTaken ? t.templateNameTaken : errorAt("name")}
         required
       >
         <Input
+          ref={(element) => {
+            fields.name = element;
+          }}
           value={name()}
           onInput={(value) => {
             setName(value);
+            setError(undefined);
             props.onNameInput?.();
           }}
         />
@@ -337,15 +367,18 @@ export function TemplateForm(props: {
       <Field label={t.templateDates} name="template-dates" hint={t.templateDatesDescription}>
         <Choice
           name="template-dates"
+          cards
           value={ruleType()}
           options={[
-            { value: "none", label: t.dateRuleNone },
-            { value: "weekdays", label: t.dateRuleWeekdays },
-            { value: "offset", label: t.dateRuleOffset },
+            { value: "none", label: t.dateRuleNone, meta: t.dateRuleNoneMeta },
+            { value: "weekdays", label: t.dateRuleWeekdays, meta: t.dateRuleWeekdaysMeta },
+            { value: "offset", label: t.dateRuleOffset, meta: t.dateRuleOffsetMeta },
           ]}
           onChange={(value) => {
             const next = (["none", "weekdays", "offset"] as const).find((entry) => entry === value);
-            if (next) setRuleType(next);
+            if (!next) return;
+            setError(undefined);
+            setRuleType(next);
           }}
         />
       </Field>
@@ -354,32 +387,45 @@ export function TemplateForm(props: {
           {weekdayTaken() ? t.templateSuggestWeekdayDone({ day: weekdayName() }) : t.templateSuggestWeekday({ day: weekdayName() })}
         </Notice>
       </Show>
-      <Show when={ruleType() === "weekdays"}>
-        <Bar
-          start={
-            <Inline>
-              <For each={weekdayOptions({ locale: locale() })}>
-                {(day) => (
-                  <Button pressed={weekdays().includes(day.id)} title={day.fullLabel} onClick={() => toggleWeekday(day.id)}>
-                    {day.label}
-                  </Button>
-                )}
-              </For>
-            </Inline>
-          }
-        />
-      </Show>
-      <Show when={ruleType() === "offset"}>
-        <Field label={t.offsetDays} name="template-offset" hint={t.offsetDaysDescription}>
-          <Input
-            type="number"
-            min={0}
-            max={365}
-            value={offsetDays() === null ? "" : String(offsetDays())}
-            onInput={(value) => setOffsetDays(value === "" ? null : Math.max(0, Math.min(365, Number.parseInt(value, 10) || 0)))}
-          />
-        </Field>
-      </Show>
+      <Field.Swap
+        shown={ruleType()}
+        versions={{
+          none: <Text type="meta">{proposals({ type: "none" })}</Text>,
+          weekdays: (
+            <Field
+              label={t.dateRuleWeekdays}
+              name="template-weekdays"
+              hint={proposals({ type: "weekdays", weekdays: weekdays() })}
+              error={errorAt("weekdays")}
+            >
+              <Choice
+                id={WEEKDAYS}
+                name="template-weekdays"
+                multiple
+                inline
+                wide
+                value={weekdays()}
+                options={weekdayOptions({ locale: locale() }).map((day) => ({ value: day.id, label: day.fullLabel, short: day.label }))}
+                onChange={chooseWeekdays}
+              />
+            </Field>
+          ),
+          offset: (
+            <>
+              <Field label={t.offsetDays} name="template-offset" hint={t.offsetDaysDescription}>
+                <Input
+                  type="number"
+                  min={0}
+                  max={365}
+                  value={offsetDays() === null ? "" : String(offsetDays())}
+                  onInput={(value) => setOffsetDays(value === "" ? null : Math.max(0, Math.min(365, Number.parseInt(value, 10) || 0)))}
+                />
+              </Field>
+              <Text type="meta">{proposals({ type: "offset", days: offsetDays() ?? 0 })}</Text>
+            </>
+          ),
+        }}
+      />
       <Show when={isEvent}>
         <Check switch label={t.allDayEvent} checked={allDay()} onChange={setAllDay} />
       </Show>
@@ -418,14 +464,24 @@ export function TemplateForm(props: {
           </Field>
         </Show>
       </Field.Row>
-      <Text type="meta">{preview()}</Text>
       <Show when={isEvent}>
         <Field.Row>
           <Field label={t.location} name="template-location" optional={t.optional}>
             <Input value={location()} onInput={setLocation} />
           </Field>
-          <Field label={t.url} name="template-url" optional={t.optional}>
-            <Input type="url" value={url()} placeholder="https://" onInput={setUrl} />
+          <Field label={t.url} name="template-url" hint={t.urlDescription} optional={t.optional} error={errorAt("url")}>
+            <Input
+              type="url"
+              ref={(element) => {
+                fields.url = element;
+              }}
+              value={url()}
+              placeholder="https://"
+              onInput={(value) => {
+                setError(undefined);
+                setUrl(value);
+              }}
+            />
           </Field>
         </Field.Row>
       </Show>
@@ -475,11 +531,6 @@ export function TemplateForm(props: {
       <Show when={props.variant === "dialog"}>
         <Text type="meta">{t.templateManageInSettings}</Text>
       </Show>
-      <Show when={error() || props.saveError}>
-        <Notice tone="bad" icon="alert-circle">
-          {error() || props.saveError}
-        </Notice>
-      </Show>
     </Dialog>
   );
 }
@@ -506,26 +557,48 @@ export function TemplatesSection(props: {
     void props.onSettingsChange?.().catch((error) => toast(error.message, { status: "bad" }));
   };
 
+  /** What the last save refused; the form stays open with it. */
+  const [saveError, setSaveError] = createSignal<string>();
+  const [nameTaken, setNameTaken] = createSignal(false);
+  const edit = (next: Editing | null) => {
+    setSaveError(undefined);
+    setNameTaken(false);
+    setEditing(next);
+  };
+  /** Whether another template got the name: the server answers 409 for a taken name and for a full list. */
+  const taken = async (id: string | undefined, value: TemplateValue) => {
+    const response = await apiClient[":id"].templates.$get({ param: { id: props.spaceId }, query: { kind: value.kind } }).catch(() => null);
+    return !!response?.ok && (await response.json()).some((other) => other.id !== id && sameTemplateName(other, value.kind, value.name));
+  };
+  const refused = async (
+    response: Pick<Response, "status" | "json"> | null,
+    id: string | undefined,
+    value: TemplateValue,
+  ): Promise<never> => {
+    if (response?.status === 409 && (await taken(id, value))) setNameTaken(true);
+    throw new Error(response ? await readErrorMessage(response, t.templateSaveFailed) : t.templateSaveFailed);
+  };
+
   const saveMutation = mutations.create<SpaceItemTemplate, { id?: string; value: TemplateValue }>({
     mutation: async ({ id, value }) => {
+      setSaveError(undefined);
       if (id) {
         const { kind: _kind, ...changes } = value;
-        const response = await apiClient[":id"].templates[":templateId"].$patch({
-          param: { id: props.spaceId, templateId: id },
-          json: changes satisfies UpdateItemTemplate,
-        });
-        if (!response.ok) throw new Error(await readErrorMessage(response, t.updateTemplateFailed));
-        return response.json();
+        const response = await apiClient[":id"].templates[":templateId"]
+          .$patch({ param: { id: props.spaceId, templateId: id }, json: changes satisfies UpdateItemTemplate })
+          .catch(() => null);
+        return response?.ok ? response.json() : refused(response, id, value);
       }
-      const response = await apiClient[":id"].templates.$post({ param: { id: props.spaceId }, json: value });
-      if (!response.ok) throw new Error(await readErrorMessage(response, t.createTemplateFailed));
-      return response.json();
+      const response = await apiClient[":id"].templates.$post({ param: { id: props.spaceId }, json: value }).catch(() => null);
+      return response?.ok ? response.json() : refused(response, undefined, value);
     },
     onSuccess: () => {
-      setEditing(null);
+      edit(null);
       reconcile();
     },
-    onError: (error) => toast(error.message, { status: "bad" }),
+    onError: (error) => {
+      if (!nameTaken()) setSaveError(error.message);
+    },
   });
 
   const deleteMutation = mutations.create<string, SpaceItemTemplate>({
@@ -537,7 +610,7 @@ export function TemplatesSection(props: {
       return template.id;
     },
     onSuccess: (id) => {
-      if (editing()?.template?.id === id) setEditing(null);
+      if (editing()?.template?.id === id) edit(null);
       reconcile();
     },
     onError: (error) => toast(error.message, { status: "bad" }),
@@ -570,7 +643,7 @@ export function TemplatesSection(props: {
         action={{
           icon: "plus",
           disabled: editing() !== null,
-          onClick: () => setEditing({ kind }),
+          onClick: () => edit({ kind }),
           label: kind === "task" ? t.newTaskTemplate : t.newEventTemplate,
         }}
       >
@@ -585,7 +658,7 @@ export function TemplatesSection(props: {
               <Row
                 icon={templateIcon(template).replace(/^ti\s+ti-/, "")}
                 lines={[template.name, describeTemplateDateRule(template, locale())]}
-                onOpen={editing() === null ? () => setEditing({ kind, template }) : undefined}
+                onOpen={editing() === null ? () => edit({ kind, template }) : undefined}
                 end={
                   <Menu
                     label={t.moreActionsFor({ label: template.name })}
@@ -594,7 +667,7 @@ export function TemplatesSection(props: {
                         label: t.editTemplate,
                         icon: "pencil",
                         disabled: editing() !== null,
-                        onClick: () => setEditing({ kind, template }),
+                        onClick: () => edit({ kind, template }),
                       },
                       {
                         label: t.deleteTemplate,
@@ -628,7 +701,10 @@ export function TemplatesSection(props: {
             tags={props.tags}
             timeZone={props.dateConfig?.timeZone ?? browserTimeZone()}
             loading={saveMutation.loading()}
-            onCancel={() => setEditing(null)}
+            saveError={saveError()}
+            nameTaken={nameTaken()}
+            onNameInput={() => setNameTaken(false)}
+            onCancel={() => edit(null)}
             onSave={(value) => void saveMutation.mutate({ id: current.template?.id, value })}
           />
         )}

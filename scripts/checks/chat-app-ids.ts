@@ -23,7 +23,7 @@ export const checkSource = (file: string, source: string, apps: readonly string[
         node.kind === ts.SyntaxKind.RegularExpressionLiteral ? literal.slice(1, literal.lastIndexOf("/")).replaceAll("\\.", ".") : literal;
       const text =
         ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node) ? node.text : value;
-      const common = new Set(["mail", "tools", "core", "contacts", "assistant", "accounts"]);
+      const common = new Set(["mail", "tools", "core", "contacts", "assistant", "accounts", "files"]);
       const app = apps.find(
         (app) =>
           app !== "chat" &&

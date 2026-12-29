@@ -63,11 +63,15 @@ A cell that starts with a number but is not one number, such as `10-20`, `1 h 30
 
 In a formula, write a decimal point, as in `=Price * 1.19`. Outside the parentheses of a function, a decimal comma works too, as in `=Price * 0,05`. Inside them, `,` and `;` separate arguments, so `ROUND(2,5)` has two arguments. Text that a formula builds follows the same rule, so `REPLACE("1,5", ",", ".")` is `1.5`.
 
-`ROUNDUP`, `ROUNDDOWN`, and `DATEADD` ignore the tiny rest that a computer leaves behind some results: `1.1 * 3` counts as `3.3`. They use six decimals of a calculated number, and more when `ROUNDUP` or `ROUNDDOWN` keeps more than three digits.
+`RANK`, `ROUNDUP`, `ROUNDDOWN`, and `DATEADD` ignore the tiny rest that a computer leaves behind some results: `1.1 * 3` counts as `3.3`. `RANK` uses eight decimals of a calculated number, the others six, and more when `ROUNDUP` or `ROUNDDOWN` keeps more than three digits.
 
 ## Operators
 
 Arithmetic: `+`, `-`, `*`, `/`, and `^` for a power, as in `=2^10`.
+
+Text: `&` joins two values, as in `=First & " " & Last`. It writes what the cells show on the page: `=B2 & " EUR"` is `1.500,00 EUR` when B2 is `1.500,00`, a link becomes its words, `**Oak**` becomes `Oak`, and a progress bar becomes its label, such as `50%` or `1/2`. A calculated number has at most six decimals and the decimal sign of the reader's language, as in its own cell, so the same formula can show `98,34 EUR` in German and `98.34 EUR` in English. `CONCAT` differs from `&`: it joins the source text of cells and writes a calculated number with a decimal point and all its digits.
+
+A number in a text that `&` or `JOIN` wrote is read as it was written: when B2 is `1.500` in a column with decimal commas, `=B2 & " EUR"` counts as 1500, like B2 itself.
 
 Comparison: `=` or `==`, `<>` or `!=`, `<`, `<=`, `>`, `>=`. ISO dates such as `2026-10-12` and timestamps such as `2026-10-12 09:30` compare in time order, so `=Due < TODAY()` works; ordering a date against a value that is not a date is a formula error.
 
@@ -94,9 +98,18 @@ Each `column` can be a title, a letter, `E:E`, or a range such as `D2:D5`.
 | `STDEV(column)` | Standard deviation of numeric values. |
 | `COUNTIF(column, value)` | Count cells equal to the value. |
 | `SUMIF(sumColumn, conditionColumn, value)` | Sum values whose corresponding condition cell equals the value. |
+| `COUNTIFS(column, condition, ...)` | Count rows that meet every condition. |
+| `SUMIFS(sumColumn, column, condition, ...)` | Sum values of the rows that meet every condition. |
 | `PRODUCT(column)` | Multiply numeric cells. |
+| `RANK(number, column)` | Place of the number among the numbers of the column. The largest has place 1, and equal numbers share a place. |
+| `LOOKUP(value, searchColumn, resultColumn)` | Find the first cell that equals the value and return the cell beside it, as `=B2` returns B2. No match and an empty value to search for are errors. |
+| `JOIN(column, separator?)` | Join the non-empty cells into one text. The separator is `", "` unless you give another. Values are written as with `&`. |
 
-`COUNTIF` and `SUMIF` match a cell the way `==` does: text exactly, numbers and ISO dates by value. A `1,50` cell matches `1.5`. A `5 €` cell matches both `5` and `"5 €"`, but not `"5.00 €"`. The two columns or ranges of `SUMIF` must have the same size.
+`COUNTIF` and `SUMIF` match a cell the way `==` does: text exactly, numbers and ISO dates by value. A `1,50` cell matches `1.5`. A `5 €` cell matches both `5` and `"5 €"`, but not `"5.00 €"`. Every comparison and search uses the source of a typed cell: `"Oak"` matches neither `**Oak**` nor a link with the word Oak.
+
+A condition of `COUNTIFS` and `SUMIFS` is a value that must match in the same way, or a text that starts with `=` or `==`, `<>` or `!=`, `<`, `<=`, `>`, or `>=`. Examples are `">10"`, `"<=2026-10-12"`, and `"<" & B2`. The sign can also stand in a cell, as in `B2 & C2`, and the symbols `≤`, `≥`, and `≠` that a page draws count too. Other signs such as `"=>10"` are an error. `"<" & B2` compares with the value of B2 as `=B3 < B2` does. A number that you type into the condition, such as `">1.000"`, is read like the numbers of the compared column; so is a number in quotes that `LOOKUP` searches for. `""` and `"="` match empty cells, and `"<>"` matches cells that are not empty. `"<>paid"` matches every cell that is not `paid`, also an empty one. After `<`, `<=`, `>`, or `>=`, an empty value and a text that is neither a number nor a date are errors, and cells without a number or a date do not match.
+
+Columns or ranges that `SUMIF`, `COUNTIFS`, `SUMIFS`, and `LOOKUP` read side by side must have the same size.
 
 A column aggregate reads every row of the column except its own cell, including other summary rows. Empty cells, text, and cells whose formula fails are skipped, except when the failure is a [number that cannot be read](#numbers): then the aggregate shows that error too. `COUNT` counts non-empty cells. Keep one summary row at the end of a table. A row in which at least half of the formulas start with `SUM`, `AVG`, `MEAN`, `MIN`, `MAX`, `COUNT`, `MEDIAN`, `ROWSUM`, `ROWAVG`, or `ROWMEAN` is styled as a total row. A function over cells of one row only, such as `=SUM(B4:D4)`, does not count for this.
 
@@ -128,7 +141,7 @@ Truthy means a non-zero number or non-empty text. A cell such as `0` or `0,00` i
 
 | Function | Meaning |
 |---|---|
-| `CONCAT(value, ...)` | Join values. |
+| `CONCAT(value, ...)` | Join values. To write them as their cells show them, use `&`. |
 | `UPPER(text)`, `LOWER(text)` | Change case. |
 | `TRIM(text)` | Remove surrounding whitespace. |
 | `LEFT(text, count)`, `RIGHT(text, count)` | Take characters from one side. |
@@ -179,6 +192,9 @@ An empty cell is an error in the functions that read a part of a date, and in `D
 =PROGRESS(Completed, Total)
 =CONCAT(UPPER(Category), ": ", TRIM(Name))
 =SUM(D2:D5) * 0,05
+=B2 & " " & C2
+=SUMIFS(Amount, Status, "open", Due, "<2026-11-01")
+=LOOKUP("Ada", Name, Phone)
 =IFS(Points >= 90, "A", Points >= 75, "B", "C")
 =DATEADD(Start, 2, "weeks")
 ```

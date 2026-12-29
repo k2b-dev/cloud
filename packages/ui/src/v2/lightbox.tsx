@@ -20,6 +20,28 @@ export type LightboxAction = {
 };
 
 /**
+ * One more fact about a file, for the details of the viewer, such as who changed it, when, or its folder. Give the words
+ * in the person's language and time zone, and only what this person may see.
+ */
+export type LightboxFact = {
+  /** What the value says, such as "Changed by". */
+  label: string;
+  /**
+   * Text, or a function that draws the value, such as a link with `Text`. Leave it out while it is unknown: the viewer
+   * then shows no line. A getter can supply a value that arrives later.
+   */
+  value?: string | (() => JSX.Element);
+  /** A Tabler icon class before the value, such as `ti ti-pencil`. */
+  icon?: string;
+  /**
+   * Where the fact stands. `heading`: first, large and without its icon, the label below. `foot`: at the lower edge of
+   * the panel, below a line, outside what scrolls. One fact of a file for each; a second one stays a row. Without it
+   * the fact is a row.
+   */
+  place?: "heading" | "foot";
+};
+
+/**
  * A file or an existing view. Use `src` for files the browser can read directly and `load` for
  * content the caller supplies. Use `preview` for a converted PDF. Pass `file` when the name
  * alone does not identify the format.
@@ -29,7 +51,12 @@ export type LightboxItem = {
   name: string;
   /** Quiet facts such as "PDF · 5.1 MB": the hint of the name, and the text of a file without a preview. */
   meta?: string;
-  /** Path, media type and size help choose the renderer. The name supplies the default path. */
+  /** Facts of your own in the details, in this order and before the viewer's: its kind, size, and pages or pixels. */
+  facts?: readonly LightboxFact[];
+  /**
+   * Path, media type and size help choose the renderer. The name supplies the default path. For a picture made of the
+   * file the path is the name with one more ending (`Plan.pdf.webp`), and the size stays the one of the file.
+   */
   file?: FileViewFile;
   /**
    * Which file this item is a state of, for a file that is made again while it shows, such as a draft: an identity of
@@ -107,7 +134,12 @@ export type LightboxProps = (Overlay | Embedded) & {
   onShown?: (item: LightboxItem | undefined) => void;
   /** A control before the viewer's own commands, such as a Select button in a file chooser. */
   actions?: (item: LightboxItem) => JSX.Element;
-  /** Show the page column of a PDF at first. The default opens it beside the pages of a wide viewer, over 1120 px. */
+  /**
+   * The panel on the right with the pages of a PDF, the sheets or settings of a table, and the details of every file.
+   * `open` shows it at first, `closed` does not. The default, `auto`, opens it in a viewer wider than 1120 px. An
+   * `embedded` viewer starts with it closed. From then on the person's choice holds for all files until the viewer closes.
+   * Up to 880 px the panel comes from below. `compact` has none.
+   */
   initialPages?: "auto" | "closed" | "open";
   /** The initial PDF scale. Without a choice it fits the widest page up to actual size. */
   initialFit?: "page" | "width";

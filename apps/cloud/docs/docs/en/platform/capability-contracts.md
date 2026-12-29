@@ -228,6 +228,10 @@ New optional input fields require a previously closed object without
 `patternProperties`. Otherwise the new field's schema could reject values
 that callers were already allowed to send under that name.
 
+An input number may get a higher `maximum`, because every value that callers
+could send stays valid. Its type, its `minimum`, and its default must stay the
+same. A number in a result keeps its bounds.
+
 Input unions may add or reorder variants when every old variant remains
 compatible under the same field and constraint checks. For a changed `oneOf`,
 the checker also requires proof that every pair of resulting variants is

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Button, Chip, Pane, SelectionBar, StatusRow, Table, Tabs, UnsavedBar, Workspace } from "../src/v2";
+import { Bar, Button, Chip, Notice, Pane, SelectionBar, StatusRow, Table, Tabs, Text, UnsavedBar, Workspace } from "../src/v2";
 
 // An article list as in the approved mockup (cloud-dev/selection-bar): views in the head, the list's statement and its
 // filters in the status row, a table that chooses rows, the floating bar of what is chosen, and the save bar of a
@@ -11,12 +11,21 @@ declare global {
     __k2Mounted?: boolean;
     /** Set before the fixture mounts: the list stands in a split inside a column whose status row holds the filters. */
     __selNested?: boolean;
+    /** Set before the fixture mounts: the list is a column of a split that scrolls, a notice over its endless table. */
+    __selSplit?: boolean;
+    /**
+     * Set before the fixture mounts: the list stands inside a column of a split, under a line of text, in a split of its
+     * own or in a plain pane. That outer column scrolls, not the list's.
+     */
+    __selDeep?: "split" | "pane";
     /** Set before the fixture mounts: the head's end holds a second deed beside the primary, as a busy list's head does. */
     __selHead?: boolean;
     /** Set before the fixture mounts: what is chosen and whether a change waits as the page opens. */
     __selStart?: { chosen: number; unsaved: boolean };
     __sel: {
       choose: (count: number) => void;
+      /** A number of its own for the bar, past the rows of this list. */
+      count: (count: number) => void;
       all: () => void;
       words: (long: boolean) => void;
       unsaved: (on: boolean) => void;
@@ -50,10 +59,13 @@ const root = document.getElementById("root");
 if (!root) throw new Error("selection-bar: #root is missing");
 // the list in a split inside a column whose status row holds the filters, as Files does
 const nested = window.__selNested === true;
+const split = window.__selSplit === true;
+const deep = window.__selDeep;
 const start = window.__selStart;
 render(() => {
   const [chosen, setChosen] = createSignal<readonly string[]>(rows.slice(0, start?.chosen ?? 0).map((row) => row.id));
   const [everything, setEverything] = createSignal(false);
+  const [number, setNumber] = createSignal<number>();
   const [words, setWords] = createSignal(short);
   const [unsaved, setUnsaved] = createSignal(start?.unsaved ? 1 : 0);
   const [failed, setFailed] = createSignal(false);
@@ -61,7 +73,9 @@ render(() => {
   const [locked, setLocked] = createSignal<{ label?: string; reason?: string }>({});
   const did: string[] = [];
   window.__sel = {
+    count: setNumber,
     choose: (count) => {
+      setNumber(undefined);
       setEverything(false);
       setChosen(rows.slice(0, count).map((row) => row.id));
     },
@@ -116,8 +130,14 @@ render(() => {
         />
       }
     >
+      {split ? (
+        <Notice tone="warn" title="2 Lieferungen warten">
+          Sie kamen am Montag an.
+        </Notice>
+      ) : undefined}
       <Table
         label="Artikel"
+        virtual={split ? {} : undefined}
         rows={rows}
         rowKey={(row) => row.id}
         select={{
@@ -140,7 +160,7 @@ render(() => {
       />
       <UnsavedBar changes={{ count: unsaved, discard: () => setUnsaved(0), save: async () => setUnsaved(0) }} />
       <SelectionBar
-        count={chosen().length}
+        count={number() ?? chosen().length}
         all={chosen().length === rows.length ? { total: 312, selected: everything(), onSelect: () => setEverything(true) } : undefined}
         actions={words().map((action, index) => ({
           ...action,
@@ -166,7 +186,24 @@ render(() => {
   );
   return (
     <Workspace primary={{ label: "Neuer Artikel", icon: "plus" }}>
-      {nested ? (
+      {deep ? (
+        <Pane.Split>
+          <Pane label="Ablage">
+            <Text>Alle Artikel im Lager Süd.</Text>
+            {deep === "split" ? <Pane.Split>{list()}</Pane.Split> : list()}
+          </Pane>
+          <Pane label="Artikel im Detail">
+            <Button>Öffnen</Button>
+          </Pane>
+        </Pane.Split>
+      ) : split ? (
+        <Pane.Split>
+          {list()}
+          <Pane label="Artikel im Detail">
+            <Button>Öffnen</Button>
+          </Pane>
+        </Pane.Split>
+      ) : nested ? (
         <Pane
           label="Ablage"
           status={

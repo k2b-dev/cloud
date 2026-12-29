@@ -143,7 +143,7 @@ const orderOf = (el: Element | null): number => (el ? (openedAt.get(el) ?? order
 const closing = () => (openLayers() ?? []).filter((layer) => layer.onEscape && !layer.releases && layer.active());
 
 /** Whether `other` opened inside `el` or after it. What `el` itself stands in never did. */
-const inFrontOf = (el: Element, other?: Element): boolean =>
+export const inFrontOf = (el: Element, other?: Element): boolean =>
   !!other && !other.contains(el) && (el.contains(other) || orderOf(other) > orderOf(el));
 
 /**

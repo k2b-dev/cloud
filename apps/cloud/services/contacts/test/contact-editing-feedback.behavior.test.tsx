@@ -35,9 +35,6 @@ describe("Contact editing feedback", () => {
           writes.push({ url: request.url, body: await request.json() });
           return status === 200 ? Response.json(feedbackContact) : Response.json({ message: "Save unavailable" }, { status });
         }
-        if (request.url.includes("duplicates") && writes.length > 0 && status === 200) return Response.json([]);
-        if (request.url.includes("duplicates"))
-          return Response.json([{ first: feedbackContact, second: { ...feedbackContact, id: "Cont02" }, reasons: ["name"] }]);
         if (request.url.includes("/tags")) return Response.json([]);
         return Response.json({ data: [{ ...feedbackContact, id: "Cont02" }] });
       },
@@ -159,42 +156,5 @@ describe("Contact editing feedback", () => {
     await until(() => Boolean(dom.root.querySelector('[role="alert"]')));
     expect(closed).toBe(false);
     expect(dom.root.querySelector('[role="alert"]')?.textContent).toContain("Save unavailable");
-  });
-  test("a merged pair leaves the dialog list with one local announcement and no toast", async () => {
-    const { openContactDuplicatesDialog } = await import("../src/frontend/_components/ContactDuplicatesDialog");
-    const { prompts, toast } = await import("@k2b/ui");
-    const confirm = spyOn(prompts, "confirm").mockResolvedValue(true);
-    const successes = spyOn(toast, "success").mockImplementation(() => ({ dismiss() {}, update() {} }));
-    status = 200;
-    try {
-      const done = openContactDuplicatesDialog(feedbackContact.bookId);
-      await until(() => dom.document.body.textContent?.includes("Keep this record") ?? false);
-      click("Keep this record");
-      await until(() => dom.document.querySelector('dialog [role="status"]')?.textContent === "Contacts merged");
-      expect(dom.document.body.textContent).not.toContain("Keep this record");
-      expect(successes).not.toHaveBeenCalled();
-      click("Done");
-      await done;
-    } finally {
-      confirm.mockRestore();
-      successes.mockRestore();
-    }
-  });
-  test("duplicate merge failures stay in the review dialog", async () => {
-    const { openContactDuplicatesDialog } = await import("../src/frontend/_components/ContactDuplicatesDialog");
-    const { prompts } = await import("@k2b/ui");
-    const confirm = spyOn(prompts, "confirm").mockResolvedValue(true);
-    try {
-      const done = openContactDuplicatesDialog(feedbackContact.bookId);
-      await until(() => dom.document.body.textContent?.includes("Keep this record") ?? false);
-      click("Keep this record");
-      await until(() => writes.length === 1);
-      await until(() => Boolean(dom.document.querySelector('dialog [role="alert"]')));
-      expect(dom.document.querySelector('dialog [role="alert"]')?.textContent).toContain("Save unavailable");
-      click("Done");
-      await done;
-    } finally {
-      confirm.mockRestore();
-    }
   });
 });

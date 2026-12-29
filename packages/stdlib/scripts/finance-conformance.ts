@@ -12,6 +12,7 @@ import { datev, einvoice, type Invoice, sepa } from "../src/finance";
 import { createDatevXmlPackage, validateInvoiceXml, validateSepaXml } from "../src/finance/validate";
 import { unwrap } from "../src/result";
 import { ensureDatevXmlFixtures } from "./datev-xml-fixtures";
+import { download } from "./download";
 
 const artifacts = [
   {
@@ -29,14 +30,7 @@ const cache = join(tmpdir(), "stdlib-finance-conformance");
 await mkdir(cache, { recursive: true });
 for (const artifact of artifacts) {
   const path = join(cache, artifact.sha256 + "-" + artifact.name);
-  if (!(await Bun.file(path).exists())) {
-    const response = await fetch(artifact.url, { signal: AbortSignal.timeout(60_000) });
-    if (!response.ok) throw new Error(`Download failed: ${artifact.url}: ${response.status}`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== artifact.sha256)
-      throw new Error(`Integrity failure: ${artifact.name}`);
-    await Bun.write(path, bytes);
-  }
+  if (!(await Bun.file(path).exists())) await Bun.write(path, await download(artifact));
   if (new Bun.CryptoHasher("sha256").update(await Bun.file(path).bytes()).digest("hex") !== artifact.sha256)
     throw new Error(`Cached integrity failure: ${artifact.name}`);
 }

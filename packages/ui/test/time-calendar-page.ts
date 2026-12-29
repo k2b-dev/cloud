@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../scripts/v2-island-css";
 import { launchBrowser, pageErrors, settled, waitInPage } from "./browser";
 import { bundleV2Entry } from "./v2-bundle";
 import type { CalendarScene } from "./v2-time-calendar.fixture";
@@ -27,7 +28,6 @@ export type CalendarPages = {
 };
 type Size = { width: number; height?: number; touch?: boolean; reducedMotion?: "reduce"; dark?: boolean };
 
-const styles = ["../styles/segmented-tokens.css", "v2.css", "time-calendar/time-calendar.css"];
 /**
  * The trial views and the icons, whose font is not part of the library. Before the calendar is measured the page gives the
  * weeks their height and cuts off those that do not fit, as the real ones do it.
@@ -57,7 +57,7 @@ export const calendarPages = async (): Promise<CalendarPages> => {
   ]);
   await Bun.write(file, serverCode);
   const server: { render: (scene: CalendarScene) => string; script: string } = await import(file);
-  const css = styles.map((name) => readFileSync(resolve(import.meta.dir, "../src/v2", name), "utf8")).join("\n");
+  const css = shippedV2Sheet(resolve(import.meta.dir, ".."));
   return {
     async open(scene, { width, height = 820, touch = false, reducedMotion, dark = false }, run, { early } = {}) {
       const page = await browser.newPage({
@@ -98,28 +98,34 @@ export const calendarPages = async (): Promise<CalendarPages> => {
   };
 };
 
-/** What axe finds wrong in the calendar as it stands. Targets that match `low` are smaller than it wants by design. */
-export const axeFaults = async (page: Page, low: string): Promise<string[]> => {
+/**
+ * What axe finds wrong in the calendar as it stands. Targets that match `low` are smaller than it wants by design, and what
+ * lies in `faded` stands back on purpose.
+ */
+export const axeFaults = async (page: Page, low: string, faded?: string): Promise<string[]> => {
   if (!(await page.evaluate(() => "axe" in window))) await page.addScriptTag({ content: axeSource });
-  return page.evaluate(async (low) => {
-    // The face of the slider is cut out of a box as wide as all steps. axe does not see the cut and measures every word on
-    // that box. As in the first picture of the server, the chosen step gets the color itself, and the others lie on the track.
-    const slider = document.querySelector(".k2-tcal-slider[data-placed]")!;
-    slider.removeAttribute("data-placed");
-    const result = await window.axe!.run(document.querySelector("#root")!, {
-      elementRef: true,
-      // It wants the words in the order they stand on the screen. A name here begins with the title or the whole weekday.
-      rules: { "label-content-name-mismatch": { enabled: false } },
-      resultTypes: ["violations"],
-      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-    });
-    slider.setAttribute("data-placed", "");
-    return result.violations.flatMap(({ id, nodes }) =>
-      nodes
-        .filter(({ element }) => !(id === "target-size" && element?.matches(low)))
-        .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
-    );
-  }, low);
+  return page.evaluate(
+    async ({ low, faded }) => {
+      // The face of the slider is cut out of a box as wide as all steps. axe does not see the cut and measures every word on
+      // that box. As in the first picture of the server, the chosen step gets the color itself, and the others lie on the track.
+      const slider = document.querySelector(".k2-tcal-slider[data-placed]")!;
+      slider.removeAttribute("data-placed");
+      const result = await window.axe!.run(document.querySelector("#root")!, {
+        elementRef: true,
+        // It wants the words in the order they stand on the screen. A name here begins with the title or the whole weekday.
+        rules: { "label-content-name-mismatch": { enabled: false } },
+        resultTypes: ["violations"],
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      });
+      slider.setAttribute("data-placed", "");
+      return result.violations.flatMap(({ id, nodes }) =>
+        nodes
+          .filter(({ element }) => !(id === "target-size" && element?.matches(low)) && !(faded && element?.closest(faded)))
+          .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
+      );
+    },
+    { low, faded },
+  );
 };
 
 /**

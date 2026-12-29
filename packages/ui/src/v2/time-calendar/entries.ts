@@ -102,10 +102,13 @@ export const changedTimes = (entry: Entry, next: Pick<Entry, "from" | "to" | "al
   };
 };
 
-/** Moves an entry on the clock. Its length stays what the clock shows, and a start in a missing hour goes behind it. */
-export const movedBy = (entry: Entry, minutes: number, zone: Zone): Pick<Entry, "from" | "to" | "allDay"> => {
-  const from = entry.allDay ? entry.from + minutes : zone.existing(entry.from + minutes);
-  return { from, to: from + entry.to - entry.from, allDay: entry.allDay };
+/** Moves an entry on the clock. `length` stays what the clock shows, and a start or an end in a missing hour goes behind it. */
+export const movedBy = (entry: Entry, minutes: number, length: number, zone: Zone): Pick<Entry, "from" | "to" | "allDay"> => {
+  const { from, to, allDay } = entry;
+  if (minutes === 0) return { from, to, allDay };
+  if (allDay) return { from: from + minutes, to: from + minutes + length, allDay };
+  const next = zone.existing(from + minutes);
+  return { from: next, to: zone.existing(next + length), allDay };
 };
 
 /** The order of every list and lane: bars by their day and length, then the timed ones by the clock, then by title. */
@@ -142,6 +145,7 @@ export type EntryIndex = {
 
 const NONE: readonly Entry[] = [];
 
+/** Whether two things of an application hold the same, down to their last field. */
 const sameValue = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;

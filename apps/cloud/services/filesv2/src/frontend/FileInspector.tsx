@@ -65,7 +65,6 @@ export type InspectorProps = {
   onCopy: (entry: FileEntry) => void;
   onTrash: (entry: FileEntry) => void;
   onShare?: (entry: FileEntry) => void;
-  onShareInbox?: (entry: FileEntry) => void;
   onChanged: (selectPath?: string | null) => void | Promise<void>;
   history?: InspectorHistory;
 };
@@ -191,9 +190,6 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
           ? [{ label: t().shareSelection, icon: "ti ti-world-share", disabled, action: () => props.onShare?.(item) }]
           : []),
         ...cloudId.items(entryRef(item)),
-        ...(props.onShareInbox && item.directory && !readOnly(item)
-          ? [{ label: t().shareInbox, icon: "ti ti-inbox", disabled, action: () => props.onShareInbox?.(item) }]
-          : []),
       ],
       [
         ...(props.onMoveToNewFolder

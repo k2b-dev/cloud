@@ -4,7 +4,6 @@ apps/cloud/services/accounts/src/frontend/overview/overview-requests.browser.tes
 apps/cloud/services/accounts/src/frontend/users/detail/user-screen.browser.test.ts | 1
 apps/cloud/services/assistant/src/frontend/composer-insert.browser.test.ts | 1
 apps/cloud/services/chat/src/frontend/ChatChannels.browser.test.ts | 2
-apps/cloud/services/chat/src/frontend/ChatQuotes.browser.test.ts | 1
 apps/cloud/services/chat/src/frontend/ChatSystemChats.browser.test.ts | 3
 apps/cloud/services/chat/src/frontend/v2/ChatV2.worst.browser.test.ts | 1
 packages/cloud/src/access/AppAccessEditor.browser.test.ts | 4

@@ -20,7 +20,7 @@ const suggestions = (locale: string) => {
     dom.cleanup();
   }
 };
-const added = "PRODUCT IFS ROUNDUP ROUNDDOWN DATEADD YEAR MONTH DAY WEEKDAY WEEK".split(" ");
+const added = "PRODUCT RANK SUMIFS COUNTIFS LOOKUP JOIN IFS ROUNDUP ROUNDDOWN DATEADD YEAR MONTH DAY WEEKDAY WEEK".split(" ");
 
 test("every suggested function exists, and the new ones explain themselves with an example in both languages", () => {
   for (const locale of ["en", "de"]) {
