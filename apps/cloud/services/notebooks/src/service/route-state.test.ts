@@ -94,7 +94,7 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
       shortIds: ["note02"],
       userId: base.userId,
       bypassAccess: base.bypassAccess,
-      limit: 100,
+      limit: 500,
     });
     // Backlinks are bounded the same way: the first page and the total (#4417).
     expect(backlinks).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });

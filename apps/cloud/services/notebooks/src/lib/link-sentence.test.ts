@@ -22,6 +22,7 @@ test("the spaces around the link are the note's own, and marks around it leave n
     [`Two [Plan](note://${id})s of "[Plan](note://${id})"`, 'Two Plans of "Plan"'],
     [`Read **[Plan](note://${id})** and *[Plan](note://${id}) today*`, "Read Plan and Plan today"],
     [`| Gate | [Plan](note://${id}) | 12 |`, "Gate Plan 12"],
+    [`| Ada\`s | **All** of [Plan](note://${id}) | 12. Ben\`s |`, "Ada`s All of Plan 12. Ben`s"],
   ])
     expect(linkSentence(line!, id)).toBe(sentence!);
 });

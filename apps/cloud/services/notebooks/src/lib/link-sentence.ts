@@ -9,21 +9,33 @@ export const SENTENCE_REACH = 400;
 const LENGTH = 84;
 const BEFORE = 30;
 
-/** Stands where the link begins and ends while the line loses its marks. No note holds this character. */
+/** Stands where the link begins and ends while the line loses its marks. No note holds this character or the next. */
 const LINK = "\u0001";
+/** Stands where a cell of a table begins. */
+const CELL = "\u0002";
 
 /** The link of `line` that holds the address at `at`; its line reads as one text, or as the cells of a table. */
-const linkAt = (line: string, at: number): { from: number; to: number; label: string } | null => {
+const linkAt = (line: string, at: number): { from: number; to: number; label: string; cells: boolean } | null => {
   const [left, right] = [line.lastIndexOf("|", at) + 1, line.indexOf("|", at)];
-  for (const [from, to] of [
-    [0, line.length],
-    [left, right < 0 ? line.length : right],
+  for (const [from, to, cells] of [
+    [0, line.length, false],
+    [left, right < 0 ? line.length : right, true],
   ] as const)
     for (const piece of inlinePieces(line.slice(from, to)))
       if (piece.kind === "link" && from + piece.from <= at && at < from + piece.to)
-        return { from: from + piece.from, to: from + piece.to, label: piece.label };
+        return { from: from + piece.from, to: from + piece.to, label: piece.label, cells };
   return null;
 };
+
+/** A row whose cells were read one by one also loses its marks one by one: a backtick in two cells is no code. */
+const cellsToPlainText = (row: string): string =>
+  row
+    .split("|")
+    // A cell begins no list, so its number stays.
+    .map((cell) => toPlainText(`${CELL}${cell}`).slice(CELL.length))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
 
 /**
  * The words around the link to `noteId` in a part of another note's Markdown, cut between words. `null` when the
@@ -46,7 +58,8 @@ export const linkSentence = (excerpt: string | null, noteId: string, near = 0): 
   const after = line.slice(link.to);
   // The line loses its marks as a whole, so the spaces around the link and marks on both sides of it stay as they belong.
   // A table's cell is the sentence of its row.
-  const marked = toPlainText(`${before.replace(/\|/g, " ")}${LINK}${link.label}${LINK}${after.replace(/\|/g, " ")}`);
+  const row = `${before}${LINK}${link.label}${LINK}${after}`;
+  const marked = link.cells ? cellsToPlainText(row) : toPlainText(row.replace(/\|/g, " "));
   const parts = marked.split(LINK);
   // A link inside a tag goes with it.
   const [head, name, tail] = parts.length === 3 ? (parts as [string, string, string]) : ["", "", marked];
