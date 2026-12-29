@@ -30,6 +30,7 @@ import {
   isTotalRow,
   type ProgressValue,
   parseProgressValue,
+  textOfHtml,
 } from "@k2b/editor/formula";
 import type { MarkedExtension, Tokens } from "marked";
 import { escapeHtml } from "../shared";
@@ -77,7 +78,8 @@ const renderCell = (alignCls: string, originalText: string, ctx: EvalContext, ht
   return `<td><span class="md-table-cell md-formula-error${alignCls}" title="${escapeHtml(tooltip)}">⚠ ${escapeHtml(formulaErrorText(originalText, result))}</span></td>`;
 };
 
-export function tablesExtension(plain = false): MarkedExtension {
+/** `clean` is what the page does with the finished HTML before anybody reads it. */
+export function tablesExtension(plain: boolean, clean: (html: string) => string): MarkedExtension {
   return {
     renderer: {
       table(token: Tokens.Table): string {
@@ -96,11 +98,16 @@ export function tablesExtension(plain = false): MarkedExtension {
           return `<table><thead><tr>${header}</tr></thead><tbody>${rows}</tbody></table>`;
         }
 
-        // Build the EvalContext once per table — formulas reference
-        // raw cell text, not other formulas' results, so a single pass
-        // through the source rows is enough.
+        // One context per table, so that every formula of it is calculated once.
         const headers = token.header.map((h) => cellText(h));
         const rawRows = token.rows.map((row) => row.map((c) => cellText(c)));
+        // Formulas calculate with the source of a cell; `&` and JOIN write what the page shows for it.
+        const tokens = new Map([...token.header, ...token.rows.flat()].map((cell) => [cellText(cell), cell.tokens]));
+        const showCell = (typed: string) => {
+          const html = this.parser.parseInline(tokens.get(typed) ?? []);
+          // The page takes a script or a style out together with its text. Only a typed tag can hold one.
+          return textOfHtml(/<[a-z]/i.test(typed) ? clean(html) : html);
+        };
 
         const headerCells = token.header
           .map((cell, i) => {
@@ -118,7 +125,7 @@ export function tablesExtension(plain = false): MarkedExtension {
                 const alignCls = alignClass(align[colIdx] ?? null);
                 const original = cellText(cell);
                 const htmlContent = this.parser.parseInline(cell.tokens);
-                const ctx: EvalContext = { headers, rows: rawRows, currentRow: rowIdx, currentCol: colIdx };
+                const ctx: EvalContext = { headers, rows: rawRows, currentRow: rowIdx, currentCol: colIdx, showCell };
                 return renderCell(alignCls, original, ctx, htmlContent);
               })
               .join("");

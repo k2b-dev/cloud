@@ -1,14 +1,16 @@
-import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, For, on, onCleanup, onMount, Show } from "solid-js";
 import { safeProps } from "../safe-props";
 import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from "./calendar";
 import { createChanges } from "./changes";
 import { watchClicks } from "./clicks";
 import { browserClock, type Clock } from "./clock";
+import { createEditing, EditingLayer } from "./editing";
+import { watchFingers } from "./fingers";
 import { keepFocus } from "./focus";
 import { EASE_CSS, GLIDE, isStill } from "./glide";
 import { Head } from "./head";
 import { watchKeys } from "./keys";
-import { asPhone, drawsBoth } from "./phone-first";
+import { firstPictures, inRooms } from "./phone-first";
 import type { SliderHandle } from "./slider";
 import { SmallWindows } from "./small-windows";
 import type { ScaleStep } from "./steps";
@@ -39,6 +41,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
   const clock = props.clock ?? browserClock;
   const calendar = createCalendar(props, clock, (view) => props.views.some(({ name }) => name === view));
   const save = createChanges(calendar);
+  const editing = createEditing(calendar, save);
   let root!: HTMLElement;
   let head!: HTMLElement;
   let area!: HTMLDivElement;
@@ -46,7 +49,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
 
   onMount(() => {
     const touch = matchMedia("(pointer: coarse)");
-    /** The calendar was hidden since it was measured last. */
+    /** The calendar was hidden since its views last found their place. */
     let missed = false;
     let focus: ReturnType<typeof keepFocus> | undefined;
     const measure = () => {
@@ -54,6 +57,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       // A hidden page has no size. What stood there stays, and the next one that shows is measured.
       if (!width || !height) {
         missed = true;
+        calendar.vanish();
         return;
       }
       measureCalendar(calendar, { width, height, head: head.offsetHeight, touch: touch.matches }, () => area.getBoundingClientRect().top);
@@ -63,6 +67,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       focus?.appear();
     };
     const watch = new ResizeObserver(measure);
+    // Also true for the moment in which it shows already and Safari reports scrolling, but no view has its place back.
     calendar.isHidden = () => {
       if (missed || (root.clientWidth && root.clientHeight)) return missed;
       missed = true;
@@ -92,7 +97,6 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
         slider?.lean(weeks === undefined ? undefined : placeOfWeeks(weeks, calendar.bandSteps()));
       },
     });
-    calendar.endZoom = zoom.end;
     const wheel = createWheel({
       use: () => calendar.handle()?.wheel,
       zoom,
@@ -101,15 +105,18 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       locked: calendar.kept,
     });
     let scale = 1;
+    let dropped = false;
     const pinchStart = (event: Event) => {
       event.preventDefault();
       scale = 1;
+      dropped = false;
     };
     const pinch = (event: Event) => {
       event.preventDefault();
       const { scale: next, clientX: x, clientY: y } = event as PinchEvent;
       const factor = next / scale;
       scale = next;
+      if (dropped) return;
       if (factor > 0 && Number.isFinite(factor) && !calendar.kept()) zoom.by(factor, { x, y });
     };
     const pinchEnd = (event: Event) => {
@@ -128,19 +135,36 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
           },
           { passive: false, signal: stop.signal },
         );
-      on("wheel", (event) => wheel(event as WheelEvent & WheelStep, coverOf?.(event)));
+      on("wheel", (event) => wheel.step(event as WheelEvent & WheelStep, coverOf?.(event)));
       on("gesturestart", pinchStart);
       on("gesturechange", pinch);
       on("gestureend", pinchEnd);
       return () => stop.abort();
     };
     listen(area);
+    const fingers = watchFingers(area, { by: (factor, at) => calendar.kept() || zoom.by(factor, at), end: zoom.end });
+    calendar.endZoom = () => {
+      zoom.drop();
+      fingers.drop();
+      dropped = true;
+    };
+    const unwatchZoom = calendar.moves(calendar.endZoom);
+    const unwatchWheel = calendar.moves(wheel.drop);
     calendar.cover = (window) => listen(window, ({ target }) => ({ scrolls: scrollsWithin(window, target) }));
-    const clicks = watchClicks(root, calendar, save);
-    const unwatchKeys = watchKeys(root, calendar, clicks);
+    const clicks = watchClicks(root, calendar, save, editing);
+    const unwatchKeys = watchKeys(root, calendar, clicks, editing);
     focus = keepFocus(root, calendar, clicks);
+    const controller = editing.attach(root, area, clicks);
+    props.controller?.({
+      ...controller,
+      // The help comes with the calendar's commands (`onCommandsChange`).
+      openShortcuts: () => Promise.reject(new Error("TimeCalendar has no help with its shortcuts yet")),
+    });
     onCleanup(() => {
       unwatchKeys();
+      unwatchZoom();
+      unwatchWheel();
+      fingers.dispose();
       focus?.dispose();
       clicks.dispose();
       watch.disconnect();
@@ -179,12 +203,14 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
     return entry?.view({
       calendar: own.calendar,
       ready: (handle) => {
+        // One of the first pictures that goes away before anybody can use it.
+        if (own.calendar !== calendar) return;
         mine = handle;
         calendar.attach(handle);
       },
     });
   };
-  const both = createMemo(() => drawsBoth(calendar));
+  const pictures = createMemo(() => firstPictures(calendar));
   return (
     <CalendarProvider value={calendar}>
       <section
@@ -197,18 +223,27 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       >
         <Head ref={(element) => (head = element)} slider={(handle) => (slider = handle)} />
         <div ref={area} class="k2-tcal-area">
-          <div class="k2-tcal-picture" data-wide={both() ? "" : undefined}>
+          <div
+            class="k2-tcal-picture"
+            data-rooms={pictures().length > 1 ? "" : undefined}
+            style={pictures().length > 1 ? inRooms(pictures()[0]!.rooms) : undefined}
+          >
             <Show when={calendar.picture()} keyed>
               {(_picture) => <Picture calendar={calendar} />}
             </Show>
           </div>
-          <Show when={both()}>
-            <div class="k2-tcal-picture" data-narrow="">
-              <Picture calendar={asPhone(calendar)} />
-            </div>
-          </Show>
+          <For each={pictures().slice(1)}>
+            {(first) => (
+              <div class="k2-tcal-picture" data-rooms="" style={inRooms(first.rooms)}>
+                <CalendarProvider value={first.calendar}>
+                  <Picture calendar={first.calendar} />
+                </CalendarProvider>
+              </div>
+            )}
+          </For>
         </div>
         <SmallWindows />
+        <EditingLayer editing={editing} />
       </section>
     </CalendarProvider>
   );

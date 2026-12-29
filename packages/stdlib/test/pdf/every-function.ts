@@ -17,6 +17,8 @@ export const everyFunction = async (file: string): Promise<string[]> => {
     info,
     await pdf.reorderPages(bytes, pages.toReversed()),
     await pdf.rotatePages(bytes, { degrees: 90 }),
+    await pdf.extractPages(bytes, pages.slice(-1)),
+    await pdf.split(bytes, [pages.slice(0, 1), pages.slice(-2)]),
     await pdf.rotatePages(bytes, { degrees: 90 }, { signal: AbortSignal.abort() }),
   ];
   if (encode(bytes) !== file) throw new Error("the input was changed");

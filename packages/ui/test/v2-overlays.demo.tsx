@@ -162,6 +162,7 @@ function Order() {
         </For>
       </Dialog>
       {/* a secret shown once: a stray press outside must not lose it; title and foot change once it is made */}
+      {/* `<html data-buttons-only>`: Escape does not close it either */}
       {/* `<html data-sign>`: the dialog is about one thing and carries its sign and one line of facts in its head */}
       <Dialog
         title={
@@ -178,7 +179,7 @@ function Order() {
           setSecret(next);
           if (!next) setMade(false);
         }}
-        dismissible={false}
+        dismissible={document.documentElement.dataset.buttonsOnly !== undefined ? "buttons" : false}
         foot={
           <Show
             when={made()}

@@ -47,13 +47,15 @@ export const visibleInvitationAttendees = (draft: Pick<MailDraft, "to" | "cc">, 
   return [...recipients.values()];
 };
 
-type IntegrationFailure = { message: string; status: number };
+type IntegrationFailure = { code: string; message: string; status: number };
 
 const integrationFailure = (result: IntegrationFailure) => {
   if (result.status === 400) return fail(err.badInput(result.message));
   if (result.status === 403) return fail(err.forbidden(result.message));
   if (result.status === 404) return fail(err.notFound(result.message));
-  if (result.status === 409) return fail(err.conflict(result.message));
+  // What became of the key of a request is something its sender has to tell apart from a draft that changed.
+  if (result.status === 409)
+    return fail({ ...err.conflict(result.message), ...(result.code.startsWith("IDEMPOTENCY_") ? { code: result.code } : {}) });
   return fail(err.internal(result.message));
 };
 

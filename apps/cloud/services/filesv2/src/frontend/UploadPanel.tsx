@@ -405,7 +405,9 @@ function UploadRowView(props: { row: UploadRow; folder: boolean; total: number; 
   const share = () => (props.row.size ? Math.min(1, props.row.sent / props.row.size) : 0);
   const hint = () => (
     <>
-      <strong>{props.row.reason}</strong> {u().retryHint}
+      <strong>{props.row.reason}</strong>
+      <br />
+      {u().retryHint}
     </>
   );
   return (

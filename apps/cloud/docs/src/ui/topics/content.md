@@ -292,13 +292,16 @@ import { Lightbox } from "@k2b/ui/v2";
 - Left and Right arrow: previous or next file. In a playing video or audio file they seek.
 - `+`, `-` and `0`: zoom in, zoom out, reset. They also change the size of a text, which has no zoom buttons.
 - Space: play or pause a video or audio file. For other files it closes the viewer, as Escape does.
+- `i`: open or close the panel with the details.
 - In a PDF: Home and End for the first and last page, Ctrl or Command with F to search and with P to print.
 
-**PDF:** `initialPages` opens or closes the page thumbnails, and `initialFit` fits the page or its width. By default the thumbnails open on a wide screen, for a single page too, and stay closed in a pane. The button at the start of the head opens and closes them. For a protected PDF the viewer offers the original in a new tab, where the browser asks for the password. A scanned image can have up to 36 million pixels, enough for an A4 page at 600 dpi. Above that the viewer offers the original file in a new tab.
+**Panel:** one panel on the right shows the pages of a PDF, the sheets of a workbook, the settings of a CSV file, and the details of every file. The **Details** button in the head opens and closes it. By default it is open in a viewer wider than 1120 px and closed in a pane; `initialPages` changes that. Up to 880 px it comes from below, and with `compact` there is none. Pass `facts` on an item to add what your application knows, such as who changed the file and when. [Panel](/en/ui/content/media#panel) shows an example.
+
+**PDF:** the panel shows small pictures of the pages, and `initialFit` fits the page or its width. For a protected PDF the viewer offers the original in a new tab, where the browser asks for the password. A scanned image can have up to 36 million pixels, enough for an A4 page at 600 dpi. Above that the viewer offers the original file in a new tab.
 
 **New tab:** the viewer opens pictures, video, audio and PDFs in a tab of their own. When `src` is a function, it runs once more for the tab, so an address that has run out does no harm. Set `newTab: false` on an item when your server offers the file only as a download. An SVG gets no such button, because it could run scripts there.
 
-**Tables:** the viewer detects delimiter and encoding, and people can change both. A workbook has one tab per sheet. The limits are 2 MiB for CSV and TSV, and 64 MiB for XLSX (128 MiB unpacked).
+**Tables:** the viewer detects delimiter and encoding, and people can change both in the panel or read the file as text. A workbook has one tab per sheet, and the panel lists the sheets with their number of rows. The limits are 2 MiB for CSV and TSV, and 64 MiB for XLSX (128 MiB unpacked).
 
 <Props of="Lightbox" />
 

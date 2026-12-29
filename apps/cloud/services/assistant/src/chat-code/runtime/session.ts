@@ -51,6 +51,7 @@ export function createArtifactSession(
   const viewIndexes = new Set<number>();
   let approvals = 0;
   let waits = 0;
+  let writingFile = false;
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   const emit = (patch: Partial<RunSnapshot>) => {
     state = { ...state, ...patch };
@@ -61,7 +62,8 @@ export function createArtifactSession(
   // The start watchdog stops a script that neither finishes nor reports progress, but never while it waits on Cloud.
   const arm = () => {
     clearTimeout(watchdog);
-    if (state.status !== "starting" || state.work?.status === "running" || state.pendingRequests || approvals || waits) return;
+    if (state.status !== "starting" || state.work?.status === "running" || state.pendingRequests || approvals || waits || writingFile)
+      return;
     // runtime-timer: watchdog of one script already in flight; never a periodic background worker.
     watchdog = setTimeout(() => {
       emit({ status: "error", error: timeLimitMessage(15000) });
@@ -88,6 +90,11 @@ export function createArtifactSession(
     files: inputFiles.map(({ name, ...file }) => ({ path: name, ...file })),
     pending: (pendingRequests) => {
       emit({ pendingRequests });
+      arm();
+    },
+    writingFile: (writing) => {
+      if (writing === writingFile) return;
+      writingFile = writing;
       arm();
     },
     work: (work) => {

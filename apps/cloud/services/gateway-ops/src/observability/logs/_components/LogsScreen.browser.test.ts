@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, readThroughRows, settled } from "../../../../../../../../packages/ui/test/browser";
 import { LOGS_PER_PAGE, logSearchOf, logsApiParams, logsQuery, parseLogsAddress } from "../query";
 import { FIXTURE_NOW, fixtureEntries, fixtureSearch } from "./logs-fixture-data";
 
@@ -150,8 +150,16 @@ const open = async (view: View, address: string, options: { locale?: string; sta
 };
 
 const listRequest = (request: { url(): string }) => new URL(request.url()).pathname.replace(/\/$/, "") === "/api/logging";
+/** Every drawn row's text, found and read in one step: a row that a table removes between two steps loses its line breaks (#6799). */
 const rowTexts = (tab: Page) =>
-  tab.locator('[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap), [data-k2-part="Table"] [role="row"]').allInnerTexts();
+  tab.evaluate(() =>
+    Array.from(
+      window.document.querySelectorAll<HTMLElement>(
+        '[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap), [data-k2-part="Table"] [role="row"]',
+      ),
+      (row) => row.innerText,
+    ),
+  );
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
@@ -625,22 +633,8 @@ describe("the log list on v2", () => {
       expect(await tab.getByRole("link", { name: "Newest entries" }).isVisible()).toBe(true);
       // Group heads change how many rows fit. Compare the entire page across its windows.
       const allRounds = async () => {
-        const grid = tab.locator('[data-k2-part="Table"]');
-        const rounds = new Set<string>();
-        const dimensions = await grid.evaluate((node) => ({ height: node.clientHeight, total: node.scrollHeight }));
-        expect(dimensions.height).toBeGreaterThan(0);
-        for (let top = 0; top < dimensions.total; top += dimensions.height) {
-          await grid.evaluate((node, offset) => {
-            node.scrollTop = offset;
-          }, top);
-          await settled(tab);
-          for (const row of await rowTexts(tab)) if (row.includes("Abgleich")) rounds.add(row);
-        }
-        await grid.evaluate((node) => {
-          node.scrollTop = 0;
-        });
-        await settled(tab);
-        return [...rounds];
+        const rows = await readThroughRows(tab.locator('[data-k2-part="Table"]'), (row) => row.innerText);
+        return [...rows.values()].filter((row) => row.includes("Abgleich"));
       };
       const before = await allRounds();
       expect(before.length).toBeGreaterThan(0);

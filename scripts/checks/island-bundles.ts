@@ -44,7 +44,10 @@ const budgets = [
   // with #6802: 2,474,929 B (2,462,064 B without it, +12,865 B: one parser for names and addresses, and the functions).
   // Chat Markdown evaluates formulas on its first frame; the code that moves addresses stays out. Together
   // with #6998 it is 2,475,727 B; thirteen more KiB than there, 1,329 B headroom.
-  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2419 },
+  // Measured 2026-12-28 on the test VM after table formulas can join text and take conditions (#6946): 2,481,341 B
+  // (2,473,599 B without it: SUMIFS, COUNTIFS, LOOKUP, JOIN, RANK and `&`, and the reader that finds the words in the HTML
+  // of a cell). Chat Markdown evaluates formulas on its first frame. Six more KiB, 1,859 B headroom.
+  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2425 },
   // The web Assistant renders chat Markdown; KaTeX loads only for math, so it stays out of the static closure.
   // Measured 2026-11-07 with first-use table controls: 3,058,884 B (KaTeX remains on demand).
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 3,062,712 B.
@@ -85,14 +88,24 @@ const budgets = [
   // Measured 2026-12-27 on the test VM after table formulas know cell addresses and 10 more functions (#6946): 3,509,396 B
   // together with #6802, the same growth as in the Assistant part above; with #6998 it is
   // 3,510,194 B; nine more KiB, 1,102 B headroom.
-  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3429 },
+  // Measured 2026-12-28 in the merge queue: 3,511,187 B, 109 B below the limit, after a note opens with its whole first
+  // screen (#6950, +412 B) and the dialogs for keys, tools and accounts (#7086, +68 B). The finished pull requests that
+  // follow add 938 B, nearly all of it sentences: files written in pieces (#7098) 578 B, the dialogs of #7099, #7104
+  // and #7096 together 360 B. Two more KiB, 1,219 B headroom.
+  // Measured 2026-12-28 on the test VM after table formulas can join text and take conditions (#6946): 3,519,728 B
+  // (3,511,986 B without it), the same growth as in the Assistant part above. Eight more KiB, 1,808 B headroom.
+  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3439 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "apps/cloud/services/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },
   // The Spaces part: "My tasks", a Space as a list per status, one task with its pickers (status, due date, people),
   // and the shared "+" menu of Spaces with its catalog; the quick add field loads when it opens.
   // Measured 2026-11-05: 1,079,170 B.
-  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1152 },
+  // Measured 2026-12-28 in the merge queue: 1,179,096 B, 552 B below the limit. Two finished pull requests that follow
+  // add 2,128 B: deleting and moving "this and the following ones" of a series (#6996) 977 B, and the dialogs with
+  // picture cards (#7104) 1,151 B, for an input that keeps its height, a card with room for its other sentence and the
+  // texts of the date cards. Three more KiB, 1,496 B headroom.
+  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1155 },
 ];
 const manifestSchema = z.object({ entries: z.record(z.string(), z.array(z.string())) });
 

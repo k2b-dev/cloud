@@ -1,9 +1,9 @@
 /// <reference path="../types/k2b-ui-fonts.d.ts" />
 import fontPreset from "@k2b/ui/fonts/onest.css" with { type: "text" };
 
-const preloadLink = (weight: string) => {
-  const file = new RegExp(`url\\(\\./fonts/(onest-latin-${weight}-normal-[0-9a-f]+\\.woff2)\\)`).exec(fontPreset)?.[1];
-  if (!file) throw new Error(`The @k2b/ui Onest preset has no Latin Onest ${weight} face`);
+const preloadLink = (face: string) => {
+  const file = new RegExp(`url\\(\\./fonts/(${face}-normal-[0-9a-f]+\\.woff2)\\)`).exec(fontPreset)?.[1];
+  if (!file) throw new Error(`The @k2b/ui Onest preset has no face ${face}`);
   return `<link rel="preload" href="/public/fonts/${file}" as="font" type="font/woff2" crossorigin>`;
 };
 
@@ -24,17 +24,24 @@ const preloadLink = (weight: string) => {
  * content-hashed file names (`apps/cloud/services/core/scripts/font-assets.ts`). The
  * preset is bundled as text, so production servers need no `node_modules`.
  */
-export const FONT_PRELOAD_LINKS = ["400", "500", "600"].map(preloadLink).join("\n    ");
+export const FONT_PRELOAD_LINKS = ["onest-latin-400", "onest-latin-500", "onest-latin-600"].map(preloadLink).join("\n    ");
 
-const BOLD_PRELOAD_LINK = preloadLink("700");
+const BOLD_PRELOAD_LINK = preloadLink("onest-latin-700");
+const MONO_PRELOAD_LINK = preloadLink("geist-mono-latin-400");
 /**
  * The preload tags of one page: the faces above, and the 700 face when the server's text is bold somewhere (`strong`,
- * `b`, a table's header cell). Without it the bold words of a note or an answer stay in the fallback font beside Onest
- * on every visit, also with the face in the cache, because layout asks for it after the first frame has begun. A page
- * without bold text does not load it.
+ * `b`, a table's header cell), and Geist Mono when it holds code (`code`, `pre`). Without them the bold words and
+ * the code of a note or an answer stay in the fallback font beside Onest on every visit, also with the face in the
+ * cache, because layout asks for it after the first frame has begun; a stylesheet that a script adds later then makes
+ * them change their width. A page without such text does not load them. Keys (`kbd`) do not count: the frame of every
+ * page holds the shortcut of the search, and no page should load a face for that alone.
  */
 export const fontPreloadLinks = (body: string) =>
-  /<(?:strong|b|th)[\s>]/.test(body) ? `${FONT_PRELOAD_LINKS}\n    ${BOLD_PRELOAD_LINK}` : FONT_PRELOAD_LINKS;
+  [
+    FONT_PRELOAD_LINKS,
+    ...(/<(?:strong|b|th)[\s>]/.test(body) ? [BOLD_PRELOAD_LINK] : []),
+    ...(/<(?:code|pre)[\s>]/.test(body) ? [MONO_PRELOAD_LINK] : []),
+  ].join("\n    ");
 
 /**
  * A page whose first frame missed a preloaded Onest face keeps the fallback, in Chromium and in WebKit.

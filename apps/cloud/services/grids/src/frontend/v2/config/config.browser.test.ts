@@ -150,7 +150,7 @@ describe("Konfiguration › Felder", () => {
       await tab.getByRole("option", { name: "Abschneiden" }).click();
       await settled(tab);
       expect(await words(editor)).toContain("3,000 × 0,3333 € = 0,9999 € → 0,99 €");
-      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      expect(await bar(tab).textContent()).toContain("1 Änderung");
       await shoot(tab, "config-positionen-change-light-1440");
       await bar(tab).getByRole("button", { name: "Vorschau" }).click();
       const dialog = tab.getByRole("dialog", { name: "„Positionen“ ändert sich" });
@@ -160,7 +160,7 @@ describe("Konfiguration › Felder", () => {
       expect(await dialog.innerText()).not.toContain("Sicherung");
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await dialog.waitFor({ state: "detached" });
-      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      expect(await bar(tab).textContent()).toContain("1 Änderung");
       expect(await bar(tab).getByRole("alert").count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
@@ -194,7 +194,7 @@ describe("Konfiguration › Felder", () => {
       expect(await change.isDisabled()).toBe(false);
       await change.click();
       await dialog.waitFor({ state: "detached" });
-      await tab.getByText("Version 5 gespeichert").waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText("Version 5 gespeichert").waitFor();
       await bar(tab).waitFor({ state: "detached" });
       expect(await tab.locator(".gv-ometa").innerText()).toContain("Schema-Version 5");
       await tab.getByRole("button", { name: "Versionen" }).click();
@@ -368,7 +368,7 @@ describe("Konfiguration › Felder", () => {
       await shoot(tab, "field-type-light-1440");
       await tab.getByRole("menuitem", { name: "Datum" }).click();
       await tab.getByRole("complementary", { name: "Neues Feld" }).waitFor();
-      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      expect(await bar(tab).textContent()).toContain("1 Änderung");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -471,7 +471,7 @@ describe("Konfiguration › Felder", () => {
       // a colour turns the words into a chip, never changing the line's height or the lines under it
       expect((await line("Bar").boundingBox())?.height).toBe(before?.height);
       expect((await line("Bar").boundingBox())?.y).toBe(before?.y);
-      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      expect(await bar(tab).textContent()).toContain("1 Änderung");
       await shoot(tab, "config-option-colors-picked-light-1440");
       await expectClean(tab);
       expect(await axeViolations(tab)).toEqual([]);
@@ -481,7 +481,7 @@ describe("Konfiguration › Felder", () => {
       expect(await dialog.innerText()).toContain("Kein gespeicherter Wert ändert sich.");
       await dialog.getByRole("button", { name: "Ändern" }).click();
       await dialog.waitFor({ state: "detached" });
-      await tab.getByText("Version 5 gespeichert").waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText("Version 5 gespeichert").waitFor();
       await bar(tab).waitFor({ state: "detached" });
       expect([await tint("Karte"), await tint("Bar")]).toEqual([BLUE, EMERALD]);
       // "Keine Farbe" takes the colour away again, by keyboard too: the panel opens on the chosen colour, Home goes to
@@ -499,12 +499,12 @@ describe("Konfiguration › Felder", () => {
       await swatches("Karte").waitFor({ state: "hidden" });
       expect([await tint("Karte"), await tint("Bar")]).toEqual(["", EMERALD]);
       expect(await line("Karte").innerText()).toBe("Karte");
-      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      expect(await bar(tab).textContent()).toContain("1 Änderung");
       await bar(tab).getByRole("button", { name: "Vorschau" }).click();
       await dialog.waitFor();
       await dialog.getByRole("button", { name: "Ändern" }).click();
       await dialog.waitFor({ state: "detached" });
-      await tab.getByText("Version 6 gespeichert").waitFor();
+      await tab.locator('[data-k2-part="Toast"]').getByText("Version 6 gespeichert").waitFor();
       await bar(tab).waitFor({ state: "detached" });
       expect([await tint("Karte"), await tint("Bar")]).toEqual(["", EMERALD]);
       // the chips in the dark: the colour mixes with the dark surface and stays readable

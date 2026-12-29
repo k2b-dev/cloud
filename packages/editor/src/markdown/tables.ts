@@ -57,7 +57,7 @@ import { type EditorState, type Extension, Prec, type Range, RangeSet, StateFiel
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { i18n } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
-import { type EvalContext, type EvalResult, evaluateFormula, isFormula } from "../formula";
+import { type EvalResult, isFormula } from "../formula";
 import {
   holdsDecorations,
   markdownEditorFocused,
@@ -67,10 +67,18 @@ import {
   selectionIntersectsRange,
   treeOrDocChanged,
 } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
+import { HtmlWidget } from "./_lib/html-widget";
 import { splitTableLineCells, tableCellText } from "./_lib/table-cell";
 import { isNamedBlockHandle } from "./lib/named-blocks";
 import { applyLigatures } from "./ligatures";
-import { formatFormulaError, formatFormulaValue, type PrettyTableOptions, renderPrettyTableHtml } from "./pretty-table";
+import {
+  evaluatePrettyTable,
+  formatFormulaError,
+  formatFormulaValue,
+  type PrettyTableOptions,
+  renderPrettyTableHtml,
+} from "./pretty-table";
 
 type Align = "left" | "right" | "center" | null;
 
@@ -157,7 +165,7 @@ const formulaCopyMessages = i18n.define({
 // Clipboard work and its timer therefore belong to the DOM lifetime.
 const formulaPreviewCopies = new WeakMap<HTMLElement, { timer?: number; destroyed: boolean }>();
 
-class FormulaPreviewWidget extends WidgetType {
+class FormulaPreviewWidget extends HtmlWidget {
   constructor(
     private text: string,
     private isError: boolean,
@@ -166,22 +174,20 @@ class FormulaPreviewWidget extends WidgetType {
     super();
   }
 
-  override toDOM() {
-    const span = document.createElement("span");
-    span.className = this.isError ? "cm-formula-preview cm-formula-preview-error" : "cm-formula-preview";
-    span.textContent = ` → ${this.text} `;
-
+  override html() {
+    const text = escapeHtml(` → ${this.text} `);
     // Errors aren't copyable — no sensible value to put on the clipboard.
-    if (this.isError) return span;
+    if (this.isError) return `<span class="cm-formula-preview cm-formula-preview-error">${text}</span>`;
+    const { copy } = formulaCopyMessages.resolve(this.locale ? [this.locale] : []).t;
+    return `<span class="cm-formula-preview" aria-live="polite" role="button" aria-label="${escapeHtml(copy)}" tabindex="0">${text}</span>`;
+  }
 
+  protected override connect(span: HTMLElement) {
+    if (this.isError) return;
     const valueText = this.text;
     const copyState: { timer?: number; destroyed: boolean } = { destroyed: false };
     formulaPreviewCopies.set(span, copyState);
     const messages = formulaCopyMessages.resolve(this.locale ? [this.locale] : []).t;
-    span.setAttribute("aria-live", "polite");
-    span.setAttribute("role", "button");
-    span.setAttribute("aria-label", messages.copy);
-    span.tabIndex = 0;
     span.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
@@ -221,8 +227,6 @@ class FormulaPreviewWidget extends WidgetType {
           span.textContent = ` → ${valueText} · ${messages.failed} `;
         });
     });
-
-    return span;
   }
 
   override destroy(dom: HTMLElement) {
@@ -258,6 +262,8 @@ const buildLivePreviewDecorations = (state: EditorState, tableNode: { from: numb
   const decorations: Range<Decoration>[] = [];
   const startLine = state.doc.lineAt(tableNode.from);
   const endLine = state.doc.lineAt(tableNode.to);
+  const locale = typeof document === "undefined" ? undefined : document.documentElement.lang;
+  const evaluated = evaluatePrettyTable(data, { locale });
   // Lines: [0]=header, [1]=separator, [2..]=body rows
   for (let lineNum = startLine.number + 2; lineNum <= endLine.number; lineNum++) {
     const line = state.doc.line(lineNum);
@@ -268,14 +274,8 @@ const buildLivePreviewDecorations = (state: EditorState, tableNode: { from: numb
       if (colIdx >= data.headers.length) return;
       const trimmed = tableCellText(cell.text);
       if (!isFormula(trimmed)) return;
-      const ctx: EvalContext = {
-        headers: data.headers,
-        rows: data.rows,
-        currentRow: bodyRowIdx,
-        currentCol: colIdx,
-      };
-      const result = evaluateFormula(trimmed, ctx);
-      const locale = typeof document === "undefined" ? undefined : document.documentElement.lang;
+      const result = evaluated[bodyRowIdx]?.cells[colIdx]?.result;
+      if (!result) return;
       decorations.push(
         Decoration.widget({
           widget: formulaPreviewWidget(result, locale),
@@ -311,8 +311,7 @@ class TableWidget extends WidgetType {
     const container = document.createElement("div");
     container.className = "cm-table-widget";
     container.setAttribute("contenteditable", "false");
-    container.innerHTML = renderTable(this.data, this.presentation);
-    applyLigatures(container);
+    container.innerHTML = applyLigatures(renderTable(this.data, this.presentation));
     container.onmousedown = (event) => {
       const wrap = event.target;
       if (wrap instanceof HTMLElement && wrap.matches(".md-table-wrap")) {

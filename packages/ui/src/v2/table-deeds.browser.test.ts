@@ -211,16 +211,16 @@ test("in levels the row takes the focus: it names Shift+F10, its keys run there,
       expect(await first.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
       await first.focus();
       await page.keyboard.press("ArrowDown");
-      await page.waitForFunction(() => document.activeElement?.textContent?.includes("Angebot"));
+      await row(page, "Angebot").and(page.locator(":focus")).waitFor();
       await page.keyboard.press("F2");
       await page.keyboard.press("ArrowDown");
-      await page.waitForFunction(() => document.activeElement?.textContent?.includes("Aufmaß"));
+      await row(page, "Aufmaß").and(page.locator(":focus")).waitFor();
       await page.keyboard.press("Delete");
       await page.keyboard.press("Shift+F10");
       await menu(page).getByRole("menuitem", { name: "Duplizieren" }).click();
       await menu(page).waitFor({ state: "hidden" });
       expect(await deeds(page)).toEqual(["rename:angebot", "trash:aufmass", "duplicate:aufmass"]);
-      await page.waitForFunction(() => document.activeElement?.textContent?.includes("Aufmaß"));
+      await row(page, "Aufmaß").and(page.locator(":focus")).waitFor();
     },
     { search: "?tree" },
   );
@@ -238,7 +238,7 @@ test("rows that open nothing take the focus themselves: Tab reaches them, they n
       expect(await row(page, "Fotos").getAttribute("aria-description")).toBe("Aktionen: lange drücken oder Umschalt+F10");
       await page.keyboard.press("F2");
       await page.keyboard.press("Tab");
-      await page.waitForFunction(() => document.activeElement?.textContent?.includes("Angebot"));
+      await row(page, "Angebot").and(page.locator(":focus")).waitFor();
       await page.keyboard.press("Shift+F10");
       await menu(page).getByRole("menuitem", { name: "Herunterladen" }).click();
       await menu(page).waitFor({ state: "hidden" });

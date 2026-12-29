@@ -16,7 +16,7 @@ const toasts = Symbol.for("k2b.ui.v2.toastStack");
 const placed = Symbol.for("k2b.ui.v2.trayPlaced");
 
 /** The heights of the layers of one kind an element owns, kept on the element under `key`. */
-const stackOf = (owner: HTMLElement, key: symbol): Map<Element, number> => {
+export const stackOf = (owner: HTMLElement, key: symbol): Map<Element, number> => {
   const found: unknown = Reflect.get(owner, key);
   if (found instanceof Map) return found;
   const made = new Map<Element, number>();
@@ -25,24 +25,42 @@ const stackOf = (owner: HTMLElement, key: symbol): Map<Element, number> => {
 };
 
 /** Writes the highest of them, and `gap` above it, as `property` on their owner; none while all are 0. */
-const write = (owner: HTMLElement, stack: Map<Element, number>, property: string, gap: number) => {
+export const writeStack = (owner: HTMLElement, stack: Map<Element, number>, property: string, gap: number) => {
   const height = Math.max(0, ...stack.values());
   if (height > 0) owner.style.setProperty(property, `${Math.ceil(height) + gap}px`);
   else owner.style.removeProperty(property);
 };
 
 /** Measures `layer` into its owner's stack of `key` until the returned function takes it back. */
-const measure = (layer: HTMLElement, owner: HTMLElement, key: symbol, property: string, gap: number): (() => void) => {
+export const measureLayer = (
+  layer: HTMLElement,
+  owner: HTMLElement,
+  key: symbol,
+  property: string,
+  gap: number,
+  /**
+   * For a bar: its padding counts too (it grows its own when it fails), and what it takes is written in the next frame,
+   * because that may resize a layer higher up the page, such as the tray, which is measured itself.
+   */
+  bar = false,
+): (() => void) => {
   const stack = stackOf(owner, key);
-  const observer = new ResizeObserver(() => {
+  let frame = 0;
+  const take = () => {
     stack.set(layer, layer.getBoundingClientRect().height);
-    write(owner, stack, property, gap);
+    writeStack(owner, stack, property, gap);
+  };
+  const observer = new ResizeObserver(() => {
+    if (!bar) return take();
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(take);
   });
-  observer.observe(layer);
+  observer.observe(layer, bar ? { box: "border-box" } : undefined);
   return () => {
+    cancelAnimationFrame(frame);
     observer.disconnect();
     stack.delete(layer);
-    write(owner, stack, property, gap);
+    writeStack(owner, stack, property, gap);
   };
 };
 
@@ -54,7 +72,7 @@ const measure = (layer: HTMLElement, owner: HTMLElement, key: symbol, property: 
 export const measureToasts = (region: HTMLElement): (() => void) => {
   const root = region.ownerDocument.documentElement;
   if (typeof ResizeObserver === "undefined") return () => {};
-  return measure(region, root, toasts, "--k2-stack-toasts", 0);
+  return measureLayer(region, root, toasts, "--k2-stack-toasts", 0);
 };
 
 /** What stands at the bottom of a column: a pane's foot, a SelectionBar with entries chosen, an UnsavedBar. */
@@ -180,7 +198,7 @@ export const placeTray = (tray: HTMLElement): (() => void) => {
   const stops: (() => void)[] = [() => Reflect.deleteProperty(tray, placed)];
   // what stands on it, a toast, stands above its height: the workspace's room of its trays
   const workspace = tray.closest<HTMLElement>(".k2-ws");
-  if (workspace && typeof ResizeObserver !== "undefined") stops.push(measure(tray, workspace, trays, "--k2-stack-tray", 8));
+  if (workspace && typeof ResizeObserver !== "undefined") stops.push(measureLayer(tray, workspace, trays, "--k2-stack-tray", 8));
   // An on-screen keyboard shrinks only the visible part of the window: the tray stands above it (`--keyboard-inset`,
   // the height it covers, as the behaviour layer writes it on a popup), so the work stays in sight while a field is
   // typed in.

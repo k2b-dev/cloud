@@ -44,7 +44,7 @@ const byId = (element: HTMLElement, id: string) => {
  * `aria-labelledby` names, `aria-label`, the words, `title`. A control without a name, or with a label that cannot be
  * found, has none and matches nothing.
  */
-const nameOf = (element: HTMLElement) => {
+export const nameOf = (element: HTMLElement) => {
   const by = element.getAttribute("aria-labelledby")?.trim();
   let name: string | undefined;
   if (by) {
@@ -57,11 +57,11 @@ const nameOf = (element: HTMLElement) => {
   name = name?.trim();
   return name ? `${element.tagName}:${element.getAttribute("role") ?? ""}:${name}` : undefined;
 };
-const controlsOf = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(controls)];
+export const controlsOf = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(controls)];
 const takes = (element: HTMLElement) =>
   !element.matches(":disabled, [inert], [inert] *") && element.checkVisibility({ visibilityProperty: true });
 
-const uniqueName = (candidates: HTMLElement[], name: string | undefined) => {
+export const uniqueName = (candidates: HTMLElement[], name: string | undefined) => {
   if (!name) return;
   const found = candidates.filter((each) => nameOf(each) === name);
   return found.length === 1 ? found[0] : undefined;

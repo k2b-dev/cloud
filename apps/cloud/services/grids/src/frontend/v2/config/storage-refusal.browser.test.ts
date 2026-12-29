@@ -68,7 +68,10 @@ test("an edit made while the dry run runs asks for a new preview; nothing unchec
     await Promise.all([tab.waitForRequest("**/fields/preview"), unsaved.getByRole("button", { name: "Vorschau" }).click()]);
     await name.fill("Firma");
     answer.resolve();
-    await tab.getByText(v2Messages.resolve(["de"]).t.checkAgain, { exact: true }).waitFor();
+    await tab
+      .locator('[data-k2-part="Toast"]')
+      .getByText(v2Messages.resolve(["de"]).t.checkAgain, { exact: true })
+      .waitFor();
     expect(await tab.getByRole("dialog").count()).toBe(0);
     expect(await name.inputValue()).toBe("Firma");
     // the next preview is about what stands there now
@@ -120,7 +123,7 @@ test("a change holds its dialog until the base answers, and a new field stays on
     expect(await dialog.getByRole("button", { name: "Abbrechen" }).isDisabled()).toBe(true);
     answer.resolve();
     await dialog.waitFor({ state: "detached" });
-    await tab.getByText("Version 5 gespeichert").waitFor();
+    await tab.locator('[data-k2-part="Toast"]').getByText("Version 5 gespeichert").waitFor();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("Neues Feld");
     // the draft's own id is gone with the save: no second field, nothing unsaved
@@ -193,7 +196,7 @@ test("the base's live read of a change that comes before the change's own answer
     await read;
     await settled(tab);
     answer.resolve();
-    await tab.getByText("Version 5 gespeichert").waitFor();
+    await tab.locator('[data-k2-part="Toast"]').getByText("Version 5 gespeichert").waitFor();
     await dialog.waitFor({ state: "detached" });
     // the draft's own field is the stored one: it stands there once, and nothing is left to save
     await unsaved.waitFor({ state: "detached" });
@@ -246,7 +249,7 @@ test("storage refusals preserve the field draft and show the recovery action at 
           await tab.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Vorschau" }).click();
           const dialog = tab.getByRole("dialog", { name: /Kundenname/ });
           await dialog.getByRole("button", { name: "Ändern", exact: true }).click();
-          await tab.getByText(message, { exact: true }).waitFor();
+          await tab.locator('[data-k2-part="Toast"]').getByText(message, { exact: true }).waitFor();
           expect(await tab.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Kundenname");
         } else {
           await tab.getByRole("heading", { name: "Tabellen richtest du am Computer ein" }).waitFor();
@@ -316,7 +319,7 @@ test("restore destruction barriers explain the durable result and keep the field
             .getByRole("alertdialog", { name: /Sicherung vor Version/ })
             .getByRole("button", { name: "Zurückholen", exact: true })
             .click();
-          await tab.getByText(message, { exact: true }).waitFor();
+          await tab.locator('[data-k2-part="Toast"]').getByText(message, { exact: true }).waitFor();
           expect(await tab.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Kundenname");
           expect(await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
         } else {

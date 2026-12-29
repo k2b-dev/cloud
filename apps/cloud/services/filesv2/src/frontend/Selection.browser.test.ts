@@ -333,7 +333,7 @@ describe("Files share dialog", () => {
     const { tab, dialog, finish } = await share({ url: null, passwordProtected: false });
     try {
       finish();
-      await dialog.getByText("The share was created without a link. Revoke it in Shares before you try again.").waitFor();
+      await dialog.getByText("The share was created without a link. Revoke it under Shares before you try again.").waitFor();
       expect(await dialog.getByRole("button", { name: "Copy link" }).count()).toBe(0);
       expect(await tab.locator(".k2b-toast").count()).toBe(0);
     } finally {

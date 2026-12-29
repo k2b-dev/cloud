@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, un
 import { useCalendar } from "./calendar";
 import { isStill } from "./glide";
 import { weeksAt } from "./measures";
-import { asPhone, drawsBoth } from "./phone-first";
+import { byLooks, inRooms } from "./phone-first";
 import {
   LOW_HEIGHT,
   type ScaleStep,
@@ -44,8 +44,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   const [near, setNear] = createSignal<ScaleStep>();
   const listed = () => calendar.step() === "list";
   const checked = createMemo(() => near() ?? (listed() ? undefined : (calendar.step() as ScaleStep)));
-  /** The step that the first picture of a phone shows, as long as nobody knows the width. */
-  const onPhone = createMemo(() => (drawsBoth(calendar) ? asPhone(calendar).step() : undefined));
+  /** The rooms that show another step than the chosen one, as long as nobody knows the size. */
+  const instead = createMemo(() => byLooks(calendar, (room) => room.step()).slice(1));
   // Before the size is known these are all steps, and CSS hides the ones without room.
   const steps = calendar.offered;
   const stop = () => {
@@ -109,6 +109,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
 
   onMount(() => {
     props.ref({ lean });
+    // A step that the pull itself opens does not end it.
+    onCleanup(calendar.moves(() => opening || end()));
     const watch = new ResizeObserver(() => root.clientWidth > 0 && measure());
     watch.observe(root);
     onCleanup(() => watch.disconnect());
@@ -147,6 +149,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     | { id: number; x: number; left: number; moving: boolean; release?: () => void; stretching?: boolean; step?: ScaleStep }
     | undefined;
   let swallow = false;
+  let opening = false;
   const down = (event: PointerEvent) => {
     swallow = false;
     if (event.button || !event.isPrimary || calendar.phone() || calendar.kept() || !widths()) return;
@@ -156,11 +159,11 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     if (!drag || event.pointerId !== drag.id) return;
     if (!drag.moving) {
       if (Math.abs(event.clientX - drag.x) < DRAG) return;
+      calendar.begin();
       drag.moving = true;
       drag.release = calendar.hold();
       swallow = true;
       root.setPointerCapture(drag.id);
-      calendar.begin();
     }
     const place = sliderPlace(event.clientX - drag.left - rim, slotsFor(undefined));
     const step = steps()[Math.round(place)]!;
@@ -180,18 +183,24 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       stretch.to(calendar.bandRoom() / weeks);
     } else if (step !== calendar.step() || drag.stretching) {
       drag.stretching = false;
+      opening = true;
       calendar.open(step);
+      opening = false;
     }
     lean(place);
   };
-  const up = (event: PointerEvent) => {
-    if (!drag || event.pointerId !== drag.id) return;
+  const end = () => {
+    if (!drag?.moving) return;
     const ended = drag;
     drag = undefined;
-    if (!ended.moving) return;
     if (ended.stretching && ended.step) calendar.restBand(ended.step);
     lean(undefined);
     ended.release?.();
+  };
+  const up = (event: PointerEvent) => {
+    if (event.pointerId !== drag?.id) return;
+    end();
+    drag = undefined;
   };
 
   const keydown = (event: KeyboardEvent) => {
@@ -210,6 +219,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
 
   const Step = (item: { step: ScaleStep; at?: number }) => {
     const name = () => stepName(item.step, calendar.words().messages);
+    const standsIn = () => instead().flatMap(({ calendar: room, rooms }) => (room.step() === item.step ? rooms : []));
     return (
       <button
         type="button"
@@ -218,11 +228,11 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
         data-step={item.step}
         data-point={item.at === undefined ? undefined : ""}
         aria-checked={checked() === item.step}
-        data-narrow-checked={onPhone() === item.step ? "" : undefined}
+        data-instead={standsIn().length > 0 ? "" : undefined}
         aria-label={name()}
         title={item.at === undefined ? undefined : name()}
         tabindex={stop() === item.step ? 0 : -1}
-        style={item.at === undefined ? undefined : pointStyle(item.at)}
+        style={item.at === undefined ? (standsIn().length > 0 ? inRooms(standsIn()) : undefined) : pointStyle(item.at)}
         onClick={(event) => {
           if (swallow && event.detail > 0) return;
           calendar.open(item.step);

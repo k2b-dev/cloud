@@ -47,10 +47,9 @@ render(() => {
             editor={flags.has("office") ? { documentFormat: "odf" } : undefined}
             onEdit={() => {}}
             onOpenDirectory={(path) => host.setAttribute("data-opened", path)}
-            onShare={(paths) => {
-              host.setAttribute("data-shared", JSON.stringify(paths));
-              if (flags.has("share"))
-                void openShareDialog({ baseId: base.id, kind: "download", defaultTitle: paths[0]!.split("/").at(-1)!, paths });
+            onShare={(entries) => {
+              host.setAttribute("data-shared", JSON.stringify(entries.map((entry) => entry.path)));
+              if (flags.has("share")) void openShareDialog({ baseId: base.id, defaultTitle: entries[0]!.name, entries });
             }}
             onChanged={async () => {
               setDirectory(await listing());

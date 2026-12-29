@@ -74,6 +74,8 @@ A button without words needs a `label`. It is the button's name and its tip. If 
 
 **Variants.** `secondary` is the default. `ghost` and `text` are for quiet actions. `ai` marks an action the assistant does with the person, such as “Investigate” on a failed run, and may stand beside the primary one. Write only the verb: assistive technology adds “Assistant” by itself.
 
+**A day or number that changes.** Set `evenDigits` where the words name a value that changes while the button shows, such as “Extend until 04/01/2027”. All digits then have one width, and the button keeps its place.
+
 **Tip.** A button without words shows its `label` in a tip: on hover after a moment, on the next button at once, and on keyboard focus at once. A press, Escape or an open menu closes it, and a touch never opens it. Use `tip` for shorter words, such as `label="Open invoice IN-1840"` with `tip="Open"` in a list. On a button with words, `tip` adds what the words leave out. For a symbol you draw yourself, set `aria-label` and `data-k2-tip={tipText()}`; never use the browser's `title`. Older code that still has a `title` on a button or link without visible words gets the same tip: the page takes the `title` over on the first hover or focus and uses it as the name where there is none.
 
 **Links.** Give a button that leads to an address an `href`, never an `onClick`. It is then a real link that also opens in a new tab. Add `onNavigate` when the page changes only a part of itself, such as another view of the same list.
@@ -136,7 +138,7 @@ Every icon button needs a `label`. For a choice of views, give the group a `labe
 
 Use it for the actions on one item that people read or scroll through, such as a message in a search preview. For actions on several selected rows use a [`SelectionBar`](/en/ui/v2/actions-and-menus/selection-bar); on a page with a head, put the actions in the head instead.
 
-Place it last in the scrolling column, for example as the last child of a `Pane`. Mark at most one action as `primary`.
+Place it last in the scrolling column, for example as the last child of a `Pane`. Mark at most one action as `primary`. It is a white pill like the other floating bars; the primary action has blue words.
 
 #### Details
 
@@ -151,14 +153,17 @@ Use it for what people can do with the rows they selected in a list or table. Fo
 
 Place it last in the `Pane` of the list and keep it there while `count` is `0`. It then appears without moving the rows.
 
+The bar is a small white pill. The number of selected rows stands in a blue circle on the left, and a screen reader hears it as "5 selected". The `primary` action has blue words; every other action shows its symbol and names itself in a tooltip. The tooltip of the button that clears the selection names the Escape key.
+
 #### Details
 
-- **Too little room:** the actions lose their words first and then move into the “…” menu, the last one first. The words stay as a hint, so every action needs an `icon`.
-- **Deleting:** put it in `more` with `danger` and ask first. Among the `actions` it keeps the ink of the blue bar and turns red only in the “…” menu.
+- **Too little room:** the other actions move into the “…” menu, the last one first, then “Select all”. After that the words of the `primary` action end in an ellipsis; they stay its accessible name and its tooltip. The `primary` action, the number and the button that clears the selection always stay. Every action needs an `icon`.
+- **Long list:** where the list does not scroll by itself, such as on the phone or with a `Pane side` column below it, the bar stays at the bottom of the window while rows are selected, also once the list is scrolled out of view. It stands above the other bars at the bottom. The app needs no CSS for this.
+- **Deleting:** put it in `more` with `danger` and ask first. Among the `actions` it has a red symbol, and red words if it is the main one.
 - **Keyboard:** the bar is one Tab stop and the arrow keys move inside it. Escape calls `onClear`, but closes an open menu or dialog first.
 - **Not possible now:** set `disabled` and say why in `reason`, such as “One of the entries is locked”. The reason shows on hover, focus and touch, screen readers read it, and in the “…” menu it stands under the action.
 - **While an action is `busy`**, the rest of the bar and the filters of the list are locked.
-- **Failure:** keep the selection and pass `failure` with the reason and a retry. The bar shows it in place of the actions.
+- **Failure:** keep the selection and pass `failure` with the reason and a retry. The bar shows a red sign in place of the number, the reason, and “Try again”.
 - **The whole list:** pass `all` only if the server can act on every matching row, not just on the loaded ones.
 - **New filter or sort order:** decide in the app whether the selection still holds; the bar does not clear it.
 

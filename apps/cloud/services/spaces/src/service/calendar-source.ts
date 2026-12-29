@@ -17,6 +17,7 @@ import { z } from "zod";
 import type { CalendarItem } from "../contracts";
 import { buildSpaceItemHref } from "../routes";
 import { buildSpacePrincipalCondition } from "./access";
+import { allDayRange } from "./all-day";
 import { readCalendarSourcePage } from "./items";
 import { projectSpaces } from "./public-resources";
 import { listPage } from "./spaces";
@@ -77,15 +78,10 @@ export const listSourceCalendars = async (raw: CalendarListInput, context: Sourc
   };
 };
 
-const nextDay = (key: string) => new Date(Date.parse(`${key}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-/** The old calendar stores all-day ends at 23:59:59.999; imported events may use exclusive midnight. */
 const eventTime = (item: CalendarItem, dateConfig: DateContext) => {
   if (!item.startsAt || !item.endsAt) throw new CalendarSourceError("CALENDAR_AMBIGUOUS_TIME");
   if (!item.allDay) return { kind: "instant" as const, start: item.startsAt, end: item.endsAt, timeZone: dateConfig.timeZone ?? "UTC" };
-  const start = dates.formatDateKey(item.startsAt, dateConfig);
-  const endKey = dates.formatDateKey(item.endsAt, dateConfig);
-  const atMidnight = dates.startOfDay(item.endsAt, dateConfig).getTime() === Date.parse(item.endsAt);
-  return { kind: "date" as const, start, end: atMidnight && endKey > start ? endKey : nextDay(endKey) };
+  return { kind: "date" as const, ...allDayRange(item.startsAt, item.endsAt, dateConfig) };
 };
 export const projectSourceItem = (item: CalendarItem, version: string, rule: string | null, dateConfig: DateContext): SourceItem => {
   const seriesId = item.recurringEventId;

@@ -1,22 +1,29 @@
 import { createComputed, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack, useContext } from "solid-js";
 import { useLocale } from "../intl/locale";
+import { BarsCount, BarsFailed, barsChars, barsNumber, barsRoom } from "./bars-count";
 import { Button } from "./button";
-import { Icon } from "./marks";
 import { Menu, type MenuEntry, type MenuItem } from "./menu";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { useSelectionMessages } from "./selection-messages";
+import { pinInView } from "./selection-pin";
 
 /** One deed on what is chosen. */
 export type SelectionAction = {
-  /** The words, such as "Move"; they stay its name where the bar shows only its symbol. */
+  /**
+   * The words, such as "Move". They stay its name where the bar shows only its symbol or cuts them, and stand in "…".
+   */
   label: string;
-  /** A Tabler icon name without the `ti-` prefix: in a narrow column the action is its symbol. */
+  /** A Tabler icon name without the `ti-` prefix: every action but the `primary` one is its symbol. */
   icon: string;
-  /** The main action, if any. In a touch workspace all actions have a quiet fill. */
+  /**
+   * The main action, if any: blue words beside its sign, also on the phone, and it never goes into "…". Where the words
+   * have no room they are cut with an ellipsis; they stay its name and its tip. Every other action is its sign, named by
+   * its tip.
+   */
   primary?: boolean;
   /**
-   * Deletes, removes or revokes: red in the "…" and in the pane's `StatusRow`. On the solid bar every word keeps the
-   * bar's own ink, where red would not read. Ask with `Dialog.confirm` first.
+   * Deletes, removes or revokes: red in the bar, in "…" and in the pane's `StatusRow`. Ask with `Dialog.confirm`
+   * first.
    */
   danger?: boolean;
   onClick: () => void;
@@ -40,7 +47,10 @@ export type SelectionBarProps = {
    * all chosen (`selected` false) the bar offers "Select all 312"; once taken (`selected`) it says "All 312 selected". Leave it out where the server cannot act on the whole list.
    */
   all?: { total: number; selected: boolean; onSelect: () => void };
-  /** The deeds on what is chosen, in their order; at most one `primary`. What has no room goes into "…" from the end. */
+  /**
+   * The deeds on what is chosen, in their order; at most one `primary`. What has no room goes into "…" from the end,
+   * never the `primary` one.
+   */
   actions: readonly SelectionAction[];
   /**
    * The rare deeds, always in "…" after the actions that had no room. A deed that destroys stands best here, where
@@ -83,14 +93,19 @@ const wake = (part: HTMLElement) => {
 };
 
 /**
- * The floating bar of what is chosen in a list or table (approved mockup cloud-dev/selection-bar): the count, the deeds
- * on it, "…" and "Clear" with Escape, at the bottom of its pane in the middle, in the shape of the `UnsavedBar`; on
- * the phone across the pane above the safe area and the keyboard, in place of the floating main action. Put it last
+ * The floating bar of what is chosen in a list or table: the number, the deeds on it, "…" and the × that clears (also
+ * Escape), a small white pill at the bottom of its pane in the middle, as the `UnsavedBar`; on the phone above the safe
+ * area and the keyboard, in place of the floating main action. Where the list's column does not scroll by itself (on
+ * the phone, a column that wraps under the list such as `Pane side`, a list in a scrolling column), the bar stays at
+ * the bottom of what is visible while entries are chosen, also once the list is scrolled out of view, above any other
+ * floating bar there. Put it last
  * in the `Pane` of the list, also while nothing is chosen: the room of the bar stays at the end of the list, so the
  * last entry stands above it scrolled to the end and nothing moves when it comes.
  *
- * - The bar measures its pane: below 600 px the actions keep their symbols; what still has no room goes whole into
- *   "…" from the end, before the rare deeds (`more`). The count and the way out never go.
+ * - The bar measures its pane. What has no room gives way in this order: the other actions go into "…" from the end,
+ *   before the rare deeds (`more`), then "Select all", then the words of the main action are cut with an ellipsis. The
+ *   number, the main action and the way out never go. The number also stays where the words of the main action hold it:
+ *   free text cannot tell it apart from "Day 3".
  * - Views and filters stay available until an action starts. Its owner resets selection when the result changes.
  * - One floating bar at a time: while the pane's `UnsavedBar` shows, what is chosen stands in the pane's `StatusRow`.
  * - A toolbar with one Tab stop: the arrows, Home and End move in it. The count is said politely. Escape belongs to an
@@ -113,20 +128,31 @@ export const SelectionBar = (props: SelectionBarProps) => {
   const onClear = createMemo(() => props.onClear);
   const busy = () => actions().some((action) => action.busy);
   const count = () => (props.all?.selected ? t().all({ count: number(props.all.total) }) : t().chosen({ count: number(props.count) }));
+  const shownNumber = () => barsNumber(props.all?.selected ? props.all.total : props.count, locale());
 
-  // how many actions stand in the bar; the rest is in "…" (measured below)
-  const [shown, setShown] = createSignal(Number.POSITIVE_INFINITY);
+  // what has no room in the bar and stands in "…": actions by their place, and "Select all" (measured below)
+  const [away, setAway] = createSignal<{ actions: ReadonlySet<number>; all: boolean }>({ actions: new Set(), all: false });
+  const offered = () => props.all !== undefined && !props.all.selected && !props.failure;
   const menu = createMemo((): MenuEntry[] => {
     const folded: MenuItem[] = props.failure
       ? []
-      : props.actions.slice(shown()).map((action) => ({
-          label: action.label,
-          icon: action.icon,
-          danger: action.danger,
-          disabled: action.disabled || busy(),
-          description: reasonOf(action),
-          onClick: action.onClick,
-        }));
+      : props.actions
+          .filter((_, index) => away().actions.has(index))
+          .map((action) => ({
+            label: action.label,
+            icon: action.icon,
+            danger: action.danger,
+            disabled: action.disabled || busy(),
+            description: reasonOf(action),
+            onClick: action.onClick,
+          }));
+    if (away().all && offered())
+      folded.unshift({
+        label: t().selectAll({ count: number(props.all?.total ?? 0) }),
+        icon: "checks",
+        disabled: busy(),
+        onClick: () => all()?.onSelect(),
+      });
     const rare = props.more ?? [];
     return [...folded, ...(folded.length && rare.length ? ["separator" as const] : []), ...rare];
   });
@@ -173,6 +199,8 @@ export const SelectionBar = (props: SelectionBarProps) => {
     if (!bar) return;
     const own = bar;
     const pane = own.closest<HTMLElement>(".k2-pane") ?? own.parentElement ?? own;
+    // the room around the bar follows its real height, a failure's reason included
+    onCleanup(barsRoom(own));
 
     // keep an in-flight action on its original result
     createEffect(() => {
@@ -198,34 +226,43 @@ export const SelectionBar = (props: SelectionBarProps) => {
       });
     });
 
-    // The bar measures its pane: with every action at its whole width, how many fit beside the count and the way out.
+    // the bar stays in view where the list does not scroll by itself
+    onCleanup(pinInView(own));
+
+    // The bar measures its pane: with every action at its whole width, which fit beside the count and the way out.
     const fit = () => {
       // until the first fit (the server's picture, a page not yet alive) v2.css shows only the actions whose whole
       // width has room
       own.setAttribute("data-k2-fitted", "");
       // measured: its actions may now take the focus (until then those without room stood out of sight)
       own.querySelector(":scope > .k2-selbar-acts")?.removeAttribute("inert");
-      if (!on() || failed()) return setShown(Number.POSITIVE_INFINITY);
+      if (!on() || failed()) return setAway({ actions: new Set(), all: false });
       own.setAttribute("data-k2-measuring", "");
       const items = [...own.querySelectorAll<HTMLElement>(":scope > .k2-selbar-acts > .k2-selbar-item")];
       const style = getComputedStyle(own);
       const gap = Number.parseFloat(style.columnGap);
       const widths = items.map((item) => item.getBoundingClientRect().width + gap);
       const whole = own.getBoundingClientRect().width;
-      const more = own.querySelector(":scope > .k2-selbar-more")
-        ? 0
-        : Number.parseFloat(style.getPropertyValue("--k2-selbar-button")) + gap;
+      const selectAll = own.querySelector(":scope > .k2-selbar-all");
+      const more = own.querySelector(":scope > .k2-selbar-more") ? 0 : Number.parseFloat(style.getPropertyValue("--k2-bars-control")) + gap;
       own.removeAttribute("data-k2-measuring");
       // 12 px from the pane's edges, as the UnsavedBar
       const room = pane.clientWidth - 24 - (Number.parseFloat(getComputedStyle(own).getPropertyValue("--k2-nav-room")) || 0);
-      let fits = items.length;
+      const folded = new Set<number>();
       let need = whole;
-      while (fits > 0 && need > room + 0.5) {
-        fits -= 1;
-        need -= widths[fits]!;
-        if (fits === items.length - 1) need += more;
+      const giveWay = (width: number) => {
+        need -= width;
+        // the first to go brings "…" with it
+        need += folded.size === 0 ? more : 0;
+      };
+      for (let index = items.length - 1; index >= 0 && need > room + 0.5; index -= 1) {
+        if (items[index]!.hasAttribute("data-primary")) continue;
+        giveWay(widths[index]!);
+        folded.add(index);
       }
-      setShown(fits);
+      // then "Select all"; what is still too wide, the stylesheet takes from the main action's words
+      const foldAll = selectAll !== null && need > room + 0.5;
+      setAway({ actions: folded, all: foldAll });
     };
     let frame = 0;
     const later = () => {
@@ -310,21 +347,24 @@ export const SelectionBar = (props: SelectionBarProps) => {
       aria-label={t().region}
       data-on={on() ? "" : undefined}
       data-failed={props.failure ? "" : undefined}
-      // no action in sight (all folded into "…", or none): the line before the actions goes with them (v2.css)
-      data-k2-bare={!props.failure && Math.min(shown(), props.actions.length) === 0 ? "" : undefined}
+      style={barsChars(shownNumber())}
       inert={!on()}
     >
+      {/* fills the frame a pinned bar is fixed in (selection-pin.ts) */}
+      <span class="k2-selbar-origin" aria-hidden="true" />
       <Show
         when={props.failure}
         fallback={
-          <span class="k2-selbar-count" aria-live="polite">
-            {count()}
+          // the eye reads the number, assistive technology the whole of "5 selected"
+          <span class="k2-selbar-count" aria-live="polite" aria-atomic="true">
+            <BarsCount value={shownNumber()} hidden />
+            <span class="k2-hidden-text">{count()}</span>
           </span>
         }
       >
         {(failure) => (
           <span class="k2-selbar-fail" role="alert">
-            <Icon name="alert-circle" />
+            <BarsFailed />
             <span class="k2-selbar-why">
               <b>{failure().title}</b>
               <span class="k2-selbar-colon">: </span>
@@ -333,12 +373,13 @@ export const SelectionBar = (props: SelectionBarProps) => {
           </span>
         )}
       </Show>
-      <Show when={props.all && !props.all.selected && !props.failure}>
-        <Button variant="text" disabled={busy()} onClick={() => all()?.onSelect()}>
-          {t().selectAll({ count: number(props.all?.total ?? 0) })}
-        </Button>
+      <Show when={offered()}>
+        <span class="k2-selbar-all" data-folded={away().all ? "" : undefined}>
+          <Button variant="text" disabled={busy()} onClick={() => all()?.onSelect()}>
+            {t().selectAll({ count: number(props.all?.total ?? 0) })}
+          </Button>
+        </span>
       </Show>
-      <span class="k2-selbar-sep" aria-hidden="true" />
       {/* until the first fit none of its actions takes the focus: one that wrapped out of sight would be reached */}
       <span class="k2-selbar-acts" inert>
         <Show
@@ -346,7 +387,11 @@ export const SelectionBar = (props: SelectionBarProps) => {
           fallback={
             <For each={props.actions}>
               {(action, index) => (
-                <span class="k2-selbar-item" data-folded={index() >= shown() ? "" : undefined}>
+                <span
+                  class="k2-selbar-item"
+                  data-primary={action.primary ? "" : undefined}
+                  data-folded={away().actions.has(index()) ? "" : undefined}
+                >
                   <Button
                     variant={action.primary ? "primary" : "ghost"}
                     icon={action.icon}
@@ -354,6 +399,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
                     tip={action.label}
                     disabled={action.disabled || (busy() && !action.busy)}
                     reason={reasonOf(action)}
+                    danger={action.danger}
                     busy={action.busy}
                     onClick={() => action.onClick()}
                   >
@@ -366,7 +412,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
         >
           {(failure) => (
             <span class="k2-selbar-item">
-              <Button variant="ghost" icon="refresh" label={t().retry} tip={t().retry} onClick={() => failure().onRetry()}>
+              <Button variant="primary" icon="refresh" label={t().retry} tip={t().retry} onClick={() => failure().onRetry()}>
                 {t().retry}
               </Button>
             </span>
@@ -378,14 +424,8 @@ export const SelectionBar = (props: SelectionBarProps) => {
           <Menu label={t().more} items={menu()} disabled={busy()} />
         </span>
       </Show>
-      <span class="k2-selbar-sep" aria-hidden="true" />
-      <span class="k2-selbar-clear">
-        <Button variant="ghost" icon="x" label={t().clearSelection} tip={t().clearSelection} disabled={busy()} onClick={clear}>
-          <span>{t().clear}</span>
-          <kbd aria-hidden="true" data-k2-glyph="">
-            Esc
-          </kbd>
-        </Button>
+      <span>
+        <Button variant="ghost" icon="x" label={t().clearSelection} tip={t().clearTip} disabled={busy()} onClick={clear} />
       </span>
     </div>
   );

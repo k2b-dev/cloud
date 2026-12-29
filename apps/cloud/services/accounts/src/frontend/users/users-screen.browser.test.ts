@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, readThroughRows, settled } from "../../../../../../../packages/ui/test/browser";
 import "../../../../../../../packages/ui/test/solid-ssr-preload";
 import type { AccountDirectoryEntry } from "@k2b/cloud/contracts";
 import { parseUsersAddress, USERS_PER_PAGE, usersQuery } from "./query";
@@ -162,26 +162,18 @@ const open = async (view: View, address: string, options: { failed?: boolean; sa
 };
 
 /** Read every window of a short sample, including repeated names and sticky headings in their original positions. */
-const readRows = (tab: Page, headings: boolean) =>
-  tab.locator(".k2-table-scroll:visible").evaluate(async (view, headings) => {
-    const rows = new Map<number, string>();
-    const frame = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
-    const start = view.scrollTop;
-    const { scrollHeight, clientHeight } = view;
-    if (!clientHeight) throw new Error("Missing table viewport");
-    for (let top = 0; top < scrollHeight; top += clientHeight) {
-      view.scrollTop = top;
-      await frame();
-      for (const tr of view.querySelectorAll("tbody tr[data-virtual-index]")) {
-        if (tr.hasAttribute("data-group") !== headings) continue;
-        const cell = headings ? tr : tr.querySelector("td:first-child [data-k2-part=Text]");
-        if (cell) rows.set(Number(tr.getAttribute("data-virtual-index")), cell.textContent ?? "");
-      }
-    }
-    view.scrollTop = start;
-    await frame();
-    return [...rows].sort(([a], [b]) => a - b).map(([, name]) => name);
-  }, headings);
+const readRows = async (tab: Page, headings: boolean) => {
+  const rows = await readThroughRows(
+    tab.locator(".k2-table-scroll:visible"),
+    (tr, headings) => {
+      if (tr.hasAttribute("data-group") !== headings) return undefined;
+      const cell = headings ? tr : tr.querySelector("td:first-child [data-k2-part=Text]");
+      return cell ? (cell.textContent ?? "") : undefined;
+    },
+    headings,
+  );
+  return [...rows.values()].filter((name) => name !== undefined);
+};
 const names = (tab: Page) => readRows(tab, false);
 const groupHeads = (tab: Page) => readRows(tab, true);
 const waitForRows = (tab: Page, count: number) =>

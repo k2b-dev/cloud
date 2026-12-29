@@ -63,6 +63,13 @@ export const noteContentHash = (content: string | null | undefined): string =>
     .update(content ?? "")
     .digest("hex")}`;
 
+/**
+ * The hash that `ifBlockHash` compares. A table, list or section used to be hashed without its first and last
+ * line; the NUL byte, which no note can hold, keeps such a hash from matching again. Data hashes are unchanged.
+ */
+export const noteBlockHash = (content: string, block: NamedBlock): string =>
+  noteContentHash(`${block.type === "data" ? "" : "\0"}${namedBlockBody(content, block)}`);
+
 const linesWithOffsets = (content: string): LineInfo[] => {
   const lines: LineInfo[] = [];
   let from = 0;
@@ -161,7 +168,7 @@ export const summarizeNoteEditBlocks = (content: string | null | undefined): Not
     line: block.line + 1,
     startLine: block.startLine + 1,
     endLine: block.endLine + 1,
-    hash: noteContentHash(namedBlockBody(content ?? "", block)),
+    hash: noteBlockHash(content ?? "", block),
   }));
 
 const applyOne = (content: string, operation: NoteEditOperation): string => {
@@ -229,7 +236,7 @@ export const applyNoteEdits = (
     );
     if (!blockOperation) throw new NoteEditError("ifBlockHash requires a block edit operation.", "invalid");
     const block = resolveBlock(before, blockOperation);
-    const blockHash = noteContentHash(namedBlockBody(before, block));
+    const blockHash = noteBlockHash(before, block);
     if (blockHash !== preconditions.ifBlockHash) {
       throw new NoteEditError(`Block @${block.name} hash mismatch. Expected ${preconditions.ifBlockHash}, got ${blockHash}.`, "conflict");
     }

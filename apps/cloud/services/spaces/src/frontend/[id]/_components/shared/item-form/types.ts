@@ -1,14 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
-import type {
-  Recurrence,
-  Space,
-  SpaceColumn,
-  SpaceItem,
-  SpaceItemResourceReferenceInput,
-  SpaceItemTemplate,
-  SpaceTag,
-  UpdateItem,
-} from "@/contracts";
+import type { Space, SpaceColumn, SpaceItem, SpaceItemResourceReferenceInput, SpaceItemTemplate, SpaceTag, UpdateItem } from "@/contracts";
 
 export type Priority = "low" | "medium" | "high" | "urgent";
 export type ItemType = "task" | "event";
@@ -24,7 +15,7 @@ export type ItemFormData = {
   startsAt?: string;
   endsAt?: string;
   allDay?: boolean;
-  recurrence?: Recurrence | null;
+  recurrence?: UpdateItem["recurrence"];
   deadline?: string;
   estimatedDurationMinutes?: number | null;
   priority?: Priority | null;

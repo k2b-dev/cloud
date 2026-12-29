@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../test/browser";
+import { browserName, launchBrowser, marksOnceOver, recordMarks, settled } from "../../test/browser";
 
 // Keeping the reading position is a layout result: rows measure in a real engine, and the probe reads every row's
 // place at the end of each frame, after the feed's measure-and-correct pass and right before paint.
@@ -730,6 +730,7 @@ describe(`VirtualFeed in ${browserName}`, () => {
   test("jumps to an item by key, highlights it briefly, and nothing moves afterwards", async () => {
     const page = await open({ count: 2000 });
     expect(await page.evaluate(() => feed.controller.scrollToKey("missing"))).toBe(false);
+    await page.evaluate(recordMarks, { selector: "[data-highlighted]", name: "data-key" });
     // The probe starts right after the jump, so its first frame is the landing.
     const jumped = await page.evaluate(() => {
       const found = feed.controller.scrollToKey("m300", { highlight: true });
@@ -749,14 +750,13 @@ describe(`VirtualFeed in ${browserName}`, () => {
     expect(Math.abs(landed.top - landed.bottom)).toBeLessThanOrEqual(2);
     expect(run.drift).toBeLessThanOrEqual(1);
     expect(run.spread).toBeLessThanOrEqual(1);
-    await page.waitForFunction(() => !document.querySelector('[data-key="m300"]')?.hasAttribute("data-highlighted"), null, {
-      timeout: 10_000,
-    });
-    const settled = await page.evaluate(() => {
+    expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual(["m300"]);
+    await settled(page);
+    const after = await page.evaluate(() => {
       const row = document.querySelector<HTMLElement>('[data-key="m300"]')!.getBoundingClientRect();
       return row.top - feed.viewport().getBoundingClientRect().top;
     });
-    expect(Math.abs(settled - landed.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(after - landed.top)).toBeLessThanOrEqual(1);
     await close(page);
   }, 30_000);
 

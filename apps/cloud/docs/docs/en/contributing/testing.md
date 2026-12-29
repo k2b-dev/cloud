@@ -65,6 +65,11 @@ parallel as the run's share of memory allows (about 8 GiB per parallel type
 checker). Before a pull request, the focused checks in
 [What CI runs](#what-ci-runs) are usually enough.
 
+The `sql-number-separators` check rejects numbers such as `30_000` in SQL
+text: an `sql` or `tx` template, a text given to `unsafe(...)`, or a `.sql`
+file. PostgreSQL reads them only from version 16 on, so write `30000`. Inside
+`${…}` the code is TypeScript and may use them.
+
 The `app-navigation` check covers built-in applications. It checks declared
 page prefixes against `pageSwap` and flags direct changes to the URL or
 the parent location, direct `popstate` listeners, and inline anchors that

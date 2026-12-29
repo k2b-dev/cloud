@@ -13,7 +13,7 @@ import { harmful } from "./harmful";
 // A browser must give the same bytes, notices and errors as Bun, where pdf.test.ts reads every result with a second
 // program. Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(120_000);
 const ORIGIN = "http://pdf.test";
 let browser: Browser;
 let script: string;
@@ -55,7 +55,7 @@ for (const [group, samples] of Object.entries(groups))
           [`${ORIGIN}/every-function.js`, file],
         );
         const here = await everyFunction(file);
-        expect(inPage).toHaveLength(4);
+        expect(inPage).toHaveLength(6);
         for (const [index, result] of here.entries()) expect(`${name} ${index}: ${inPage[index]}`).toBe(`${name} ${index}: ${result}`);
       }
     } finally {
