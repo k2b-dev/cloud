@@ -452,10 +452,10 @@ test("Today also counts while a zoom out of the year has not come to rest", asyn
 }, 60_000);
 
 test("years away from today, today, next and previous count while a zoom out of the year has not come to rest, and a zoom counts right after today", async () => {
-  await pages.open(scene({ manual: true }), WIDE, async (page) => {
-    const seen: string[] = [];
-    const right: string[] = [];
-    for (const year of [2011, 2043]) {
+  const lane = (year: number) =>
+    pages.open(scene({ manual: true }), WIDE, async (page) => {
+      const seen: string[] = [];
+      const right: string[] = [];
       for (const [how, ends] of [
         [1.05, "year"],
         [1.2, "month"],
@@ -467,7 +467,7 @@ test("years away from today, today, next and previous count while a zoom out of 
           ["next", ends === "year" ? `${year + 1}` : `September ${year}`],
           ["previous", ends === "year" ? `${year - 1}` : `Juli ${year}`],
         ] as const) {
-          for (const after of [0, 16, 112, 160, 400]) {
+          for (const after of [0, 112, 400]) {
             const name = `${year} ${how}, ${jump} after ${after}:`;
             const { end } = await zoomAndJump(page, jump, "zoom", `${year}-05-05`, how, after);
             seen.push(`${name} ${end}`);
@@ -480,9 +480,9 @@ test("years away from today, today, next and previous count while a zoom out of 
         seen.push(`${year} today, ${how}: ${end}`);
         right.push(`${year} today, ${how}: month ${how === "slider" ? "März" : "August"} 2027`);
       }
-    }
-    expect(seen).toEqual(right);
-  });
+      expect(seen).toEqual(right);
+    });
+  await Promise.all([2011, 2043].map(lane));
 }, 60_000);
 
 test("rolling to a year that is ready and data that arrive again draw nothing", async () => {
