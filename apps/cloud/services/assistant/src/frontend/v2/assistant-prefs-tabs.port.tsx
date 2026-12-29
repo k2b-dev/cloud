@@ -21,7 +21,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createMemo, createResource, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createResource, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
 import type { AiSkillImport } from "../assistant-skill-files";
@@ -326,7 +326,22 @@ export function SkillsTab(props: {
   /** The search field: it has the focus again after "clear the search", which leaves with its state. */
   let searchField: HTMLInputElement | HTMLTextAreaElement | undefined;
   const [busyId, setBusyId] = createSignal<string | null>(null);
+  const [importing, setImporting] = createSignal(false);
+  const busy = () => busyId() !== null || importing();
+  // An editor, another tab and a chat all take the list's place.
+  let left = false;
+  onCleanup(() => {
+    left = true;
+  });
   const fail = (words: string, retry: () => unknown) => toast(words, { status: "bad", retry });
+  let addPlace: HTMLDivElement | undefined;
+  /** The button that adds a Skill gives way to one that says the import is under way; the focus stays there. */
+  const showImport = (value: boolean) => {
+    const focused = addPlace?.contains(document.activeElement);
+    setImporting(value);
+    if (focused) addPlace?.querySelector("button")?.focus();
+  };
+  /** Opens the editor on a file's Skill, unless the person went on meanwhile: what they do now is never replaced. */
   const importSkill = async () => {
     let file: File;
     try {
@@ -334,17 +349,23 @@ export function SkillsTab(props: {
     } catch {
       return; // the person closed the file picker
     }
+    showImport(true);
     try {
       const files = await loadSkillFiles();
-      if (files) props.onOpenEditor({ imported: await files.readAiSkillImport(file) });
+      const imported = await files?.readAiSkillImport(file);
+      if (!imported) return;
+      if (left) toast(text("Skill not imported because you left the list. Import the file again."));
+      else props.onOpenEditor({ imported });
     } catch (error) {
       // The file itself is wrong (no SKILL.md, broken Markdown, too large): its reason, and no retry, which could not help.
       toast(error instanceof Error && error.message ? error.message : text("Failed to import skill"), { status: "bad" });
+    } finally {
+      showImport(false);
     }
   };
   /** Runs a deed on a Skill; a change reads the list again after it, and a failed read says so in the list's place. */
   const deed = async (skill: AiSkillSummary, run: () => Promise<unknown>, done: string | null, failed: string, rereads: boolean) => {
-    if (busyId()) return;
+    if (busy()) return;
     setBusyId(skill.id);
     try {
       await run();
@@ -441,7 +462,7 @@ export function SkillsTab(props: {
                 />
               }
             >
-              <ul class="gs-rows" aria-busy={Boolean(busyId()) || props.loading}>
+              <ul class="gs-rows" aria-busy={busy() || props.loading}>
                 <For each={props.filtered}>
                   {(skill) => (
                     <li class="gs-r">
@@ -464,7 +485,7 @@ export function SkillsTab(props: {
                       </span>
                       <Menu
                         label={`${text("Actions for")} ${skill.name}`}
-                        disabled={busyId() !== null}
+                        disabled={busy()}
                         items={[
                           {
                             label: text(skill.permission === "read" ? "View" : "Edit"),
@@ -479,14 +500,14 @@ export function SkillsTab(props: {
                           {
                             label: text("Export ZIP"),
                             icon: "download",
-                            onClick: () => void download(skill, (files, detail) => files.downloadAiSkillZip(detail)),
+                            onClick: () => download(skill, (files, detail) => files.downloadAiSkillZip(detail)),
                           },
                           ...(skill.referenceCount === 0
                             ? [
                                 {
                                   label: text("Download SKILL.md"),
                                   icon: "file-type-md",
-                                  onClick: () => void download(skill, (files, detail) => files.downloadAiSkillMarkdown(detail)),
+                                  onClick: () => download(skill, (files, detail) => files.downloadAiSkillMarkdown(detail)),
                                 },
                               ]
                             : []),
@@ -509,19 +530,28 @@ export function SkillsTab(props: {
               </ul>
             </Show>
           </Show>
-          <div>
-            <Menu
-              variant="secondary"
-              icon="plus"
-              label={text("Add skill")}
-              disabled={busyId() !== null}
-              items={[
-                { label: text("Create skill"), icon: "plus", onClick: () => props.onOpenEditor({}) },
-                { label: text("Import skill"), icon: "upload", onClick: () => void importSkill() },
-              ]}
+          <div ref={addPlace}>
+            <Show
+              when={!importing()}
+              fallback={
+                <Button icon="upload" busy>
+                  {text("Import skill")}
+                </Button>
+              }
             >
-              {text("Add")}
-            </Menu>
+              <Menu
+                variant="secondary"
+                icon="plus"
+                label={text("Add skill")}
+                disabled={busy()}
+                items={[
+                  { label: text("Create skill"), icon: "plus", onClick: () => props.onOpenEditor({}) },
+                  { label: text("Import skill"), icon: "upload", onClick: () => void importSkill() },
+                ]}
+              >
+                {text("Add")}
+              </Menu>
+            </Show>
           </div>
         </div>
       </section>

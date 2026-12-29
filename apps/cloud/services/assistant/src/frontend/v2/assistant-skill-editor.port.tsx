@@ -487,9 +487,9 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                 <Menu
                   label={`${text("Actions for")} ${s().name}`}
                   items={[
-                    { label: text("Export ZIP"), icon: "download", onClick: () => void exportZip() },
+                    { label: text("Export ZIP"), icon: "download", onClick: exportZip },
                     ...(s().referenceCount === 0
-                      ? [{ label: text("Download SKILL.md"), icon: "file-type-md", onClick: () => void exportMarkdown(s()) }]
+                      ? [{ label: text("Download SKILL.md"), icon: "file-type-md", onClick: () => exportMarkdown(s()) }]
                       : []),
                     ...(s().permission === "admin"
                       ? ["separator" as const, { label: text("Delete"), icon: "trash", danger: true, onClick: () => void remove() }]

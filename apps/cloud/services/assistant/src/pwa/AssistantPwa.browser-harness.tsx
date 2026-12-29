@@ -2,6 +2,8 @@ import type { AiConversation, AiOpenQuestion, AiQueuedMessage, AiStoredMessage, 
 import type { AiPeopleModels } from "@k2b/cloud/shared";
 import { ButtonLink, LocaleProvider, MobileShell, Placeholder, TabBar, type TabBarItem } from "@k2b/ui";
 import { render } from "solid-js/web";
+import { mapFixture } from "../../../../../../packages/cloud/src/ai/map.test-fixture";
+import { aiMapToolResult } from "../../../../../../packages/cloud/src/ai/map-contracts";
 import { installTestMicrophone } from "../frontend/recording.browser-fixture";
 import AssistantPwa, { type AssistantPwaProps } from "./AssistantPwa.island";
 import { type PwaAddress, pwaAddress } from "./paths";
@@ -249,6 +251,7 @@ const CODE_VERSION_FULL = {
   database: true,
 };
 type Detail = NonNullable<AssistantPwaProps["initialDetail"]>;
+const MAP = { ...mapFixture("places"), conversationId: "messe" };
 const detailOf = (id: string): Detail | null => {
   const conversation = CHATS.find((entry) => entry.id === id);
   if (!conversation) return null;
@@ -316,6 +319,18 @@ const detailOf = (id: string): Detail | null => {
           },
         ],
       },
+    };
+  // `map=1`: the chat holds a map, as the server stores it: a reference, whose places the browser reads.
+  if (id === "messe" && params.get("map"))
+    return {
+      ...base,
+      messages: [
+        stored(id, 1, { role: "user", content: [{ type: "text", text: "Welche Museen gibt es dort?" }] }),
+        stored(id, 2, { role: "assistant", content: [{ type: "tool_call", id: "map", name: "map", args: {} }] }),
+        stored(id, 3, { role: "tool_result", callId: "map", name: "map", result: aiMapToolResult(MAP, true) }),
+        stored(id, 4, { role: "assistant", content: [{ type: "text", text: "Sechs Museen liegen nah beieinander." }] }),
+      ],
+      activeTurn: null,
     };
   if (id === "pflege")
     return {
@@ -685,6 +700,10 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     created += 1;
     return json(chat(`neu-${created}`, "Neuer Chat", 0));
   }
+  if (url.pathname === `/api/ai/conversations/messe/maps/${MAP.id}`) return json({ map: MAP });
+  // The background map of the dialog: one plain colour.
+  if (url.pathname === "/api/geo/style")
+    return json({ version: 8, sources: {}, layers: [{ id: "land", type: "background", paint: { "background-color": "#e8eddf" } }] });
   const detail = /^\/api\/ai\/conversations\/([^/]+)$/.exec(url.pathname);
   if (detail) {
     const found = detailOf(decodeURIComponent(detail[1]!));

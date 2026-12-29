@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { pinAssistantPwaClock, startAssistantPwaHarness } from "./AssistantPwa.browser-fixture";
 
 // Which columns stand side by side, where the field sits, and whether the tab bar steps aside are layout results of the
@@ -34,6 +35,11 @@ const open = async (query: string, size = PHONE): Promise<Page> => {
   await page.goto(`${harness.url}?${query}`);
   await page.waitForSelector("body[data-ready]", { state: "attached" });
   return page;
+};
+/** Screenshots only when asked for. */
+const shots = process.env.GUSTAV_SCREENSHOTS?.trim();
+const shot = async (page: Page, name: string) => {
+  if (shots) await page.screenshot({ path: resolve(shots, `${name}.png`) });
 };
 const field = (page: Page) => page.locator("textarea[aria-label]:visible");
 const box = async (page: Page, selector: string) => {
@@ -74,6 +80,43 @@ describe("The Assistant part on a phone", () => {
       await page.context().close();
     }
   }, 30_000);
+
+  test("a chat with a map opens at its end through Back and Forward, and the map opens large", async () => {
+    const page = await open("screen=start&map=1");
+    try {
+      const errors = pageErrors(page);
+      const tile = page.locator(".ai-map .k2b-map-tile__open:enabled");
+      const chatAtItsEnd = async () => {
+        await tile.waitFor();
+        expect(await page.locator(".ai-map").innerText()).toContain("6 Orte");
+        await page.getByText("Sechs Museen liegen nah beieinander.").waitFor();
+        await settled(page);
+        expect(await page.locator(".k2b-chat-timeline__latest").count()).toBe(0);
+        expect(await page.locator(".ai-map").evaluate((map) => map.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      };
+      await page.click("a[href='/pwa/assistant/c/messe']");
+      await chatAtItsEnd();
+      for (let turn = 0; turn < 2; turn++) {
+        await page.goBack();
+        await page.locator(".assistant-pwa-row").first().waitFor();
+        expect(await page.locator(".ai-map").count()).toBe(0);
+        await page.goForward();
+        await chatAtItsEnd();
+      }
+      await page.locator('.ai-map .k2b-map-view[data-state="ready"]').waitFor();
+      await settled(page);
+      await shot(page, "390-phone-map");
+      await tile.click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.getByRole("option", { name: /Kunsthalle am Münster/ }).waitFor();
+      await dialog.locator('.k2b-map-view[data-state="ready"]').waitFor();
+      await settled(page);
+      await shot(page, "390-phone-map-open");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
 
   test("loading, a failed list and no chats keep the field where it is", async () => {
     const places: number[] = [];
