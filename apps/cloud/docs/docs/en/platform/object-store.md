@@ -400,9 +400,13 @@ reported at once, because you can still answer with an error then. Read the firs
 bytes before you send the headers.
 
 After that, a failure breaks the stream. The person's connection then breaks as
-well, so a part of a file never looks complete. If S3 is so slow that a piece
-takes more than 10 seconds, the reader gets the bytes that are there. So there
-are never more than about 30 seconds without traffic because of S3.
+well, so a part of a file never looks complete.
+
+If the reader has waited 10 seconds for the next piece, a third of `silentMs`, they
+get the bytes of it that are there. If none are there, the download stops its requests
+for the pieces ahead until this piece is complete, and keeps what has arrived of
+them. So S3 causes at most about 40 seconds without traffic. Then the reader gets
+bytes, or the download ends.
 
 The interval has to be nonempty and fit the operator's limit. Your HTTP
 connection has a limit of its own for a reader who takes nothing, see

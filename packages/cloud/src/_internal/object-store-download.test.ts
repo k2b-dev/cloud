@@ -25,18 +25,32 @@ const download = (range = { start: 0, endExclusive: content.length }, options: {
     silentMs: SILENT,
     ...options,
   });
-/** Everything until the end or the failure, whichever comes. */
-const arrived = async (stream: ReadableStream<Uint8Array>) => {
+/** Everything until the end or the failure, whichever comes, and the longest time without a byte. */
+const arrived = async (stream: ReadableStream<Uint8Array>, hears: (received: number) => void = () => {}) => {
   const parts: Uint8Array[] = [];
   const start = performance.now();
   let failure: unknown;
+  let received = 0;
+  let last = start;
+  let longest = 0;
+  const waited = () => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  };
   try {
-    for await (const part of stream) parts.push(part);
+    for await (const part of stream) {
+      waited();
+      parts.push(part);
+      received += part.length;
+      hears(received);
+    }
   } catch (error) {
     failure = error;
   }
+  waited();
   const bytes = Buffer.concat(parts);
-  return { size: bytes.length, right: bytes.equals(content.subarray(0, bytes.length)), failure, ms: performance.now() - start, parts };
+  const right = bytes.equals(content.subarray(0, bytes.length));
+  return { size: bytes.length, right, failure, ms: performance.now() - start, longest };
 };
 const until = async (reached: () => boolean) => {
   for (let round = 0; !reached() && round < 500; round++) await Bun.sleep(10);
@@ -95,19 +109,41 @@ describe("the pieces of a download", () => {
 describe("a store that is slow", () => {
   test("a piece may take much longer than the limit for silence, and the reader hears something meanwhile", async () => {
     store.state.bytesPerSecond = PIECE / 2;
-    const reader = download({ start: 0, endExclusive: 2 * PIECE }).getReader();
-    const parts: Uint8Array[] = [];
-    let longest = 0;
-    for (let last = performance.now(); ; last = performance.now()) {
-      const next = await reader.read();
-      longest = Math.max(longest, performance.now() - last);
-      if (next.done) break;
-      parts.push(next.value);
-    }
-    expect(Buffer.concat(parts).equals(content.subarray(0, 2 * PIECE))).toBe(true);
+    const got = await arrived(download({ start: 0, endExclusive: 2 * PIECE }));
+    expect(got).toMatchObject({ size: 2 * PIECE, right: true, failure: undefined });
     expect(store.asked).toHaveLength(2);
-    expect(longest).toBeLessThan(SILENT);
+    expect(got.longest).toBeLessThan(SILENT);
   }, 20_000);
+
+  test.each<[string, "arrives" | "breaks off", { newest?: true; fault?: Fault }]>([
+    ["serves the newest request first", "arrives", { newest: true }],
+    ["refuses the next piece while it serves the ones ahead", "arrives", { fault: { status: 503 } }],
+    ["sends nothing of the next piece while it serves the ones ahead", "breaks off", { fault: { silent: true } }],
+  ])(
+    "one that %s: the file %s, and the reader does not wait for the pieces ahead",
+    async (_name, end, { newest, fault }) => {
+      // Longer than the longest wait before a piece is asked for again.
+      const silentMs = 4_500;
+      if (newest) store.state.inTurn = "newest";
+      // After the first piece the line is so slow that even one piece ahead would take twelve seconds.
+      store.state.fault = ({ start }) => {
+        if (store.asked.length === 2) store.state.bytesPerSecond = PIECE / 12;
+        return start === PIECE && (store.asked.length <= PIECES || store.open() > 1) ? fault : undefined;
+      };
+      const got = await arrived(download({ start: 0, endExclusive: 4 * PIECE }, { silentMs }), (received) => {
+        // Not at the first few bytes, which can come before the pieces ahead are even asked for.
+      if (received > PIECE * 1.05) store.state.bytesPerSecond = Number.POSITIVE_INFINITY;
+      });
+      expect(got.longest).toBeLessThan((silentMs * 4) / 3 + 1_000);
+      if (end === "breaks off") expect(got).toMatchObject({ size: PIECE, right: true, failure: { name: "TimeoutError" } });
+      else {
+        expect(got).toMatchObject({ size: 4 * PIECE, right: true, failure: undefined });
+        // What had arrived of the pieces ahead was kept, and only the rest is asked for again.
+        expect(store.asked.some(({ start }) => start > 2 * PIECE && start % PIECE > 0)).toBe(true);
+      }
+    },
+    30_000,
+  );
 
   test("14 readers share the line, and all get everything", async () => {
     store.state.bytesPerSecond = 14 * PIECE;
@@ -119,7 +155,7 @@ describe("a store that is slow", () => {
   }, 20_000);
 
   test("a store that answers one request after the other is not silent, although each one waits longer than the limit", async () => {
-    Object.assign(store.state, { inTurn: true, bytesPerSecond: PIECE / 1.5 });
+    Object.assign(store.state, { inTurn: "oldest", bytesPerSecond: PIECE / 1.5 });
     expect(await arrived(download({ start: 0, endExclusive: 3 * PIECE }))).toMatchObject({
       size: 3 * PIECE,
       right: true,

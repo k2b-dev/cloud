@@ -24,7 +24,9 @@ type Piece = ObjectRange & {
   /** What is here and not with the reader yet, as it arrived. The reader may have the first `ready` of these. */
   chunks: Uint8Array[];
   ready: number;
-  state: "coming" | "complete" | { failed: unknown };
+  state: "coming" | "stopped" | "complete" | { failed: unknown };
+  /** Ends its request, and keeps what is here. */
+  stop: () => void;
   /** Wakes the reader that waits for this piece. */
   changed: () => void;
 };
@@ -41,12 +43,14 @@ const passes = (error: unknown): boolean => {
  *
  * | State | Clock |
  * | --- | --- |
- * | A piece is coming, or waits to be asked for again | The one of the store: `silentMs` since the last byte of any piece |
- * | The reader waits for the next piece | The same one, and no other. After a third of `silentMs` they get what is there |
+ * | Pieces are coming, or wait to be asked for again | The one of the store: `silentMs` since the last byte of any of them |
+ * | The reader has waited a third of `silentMs` for the next piece, and something of it is here | The same. They get it |
+ * | The same, and nothing of it is here | The same, but only the next piece still counts: the requests for the pieces ahead stop until it is complete |
  * | The reader takes nothing, and all pieces ahead are here | None. No request is open. The HTTP server watches the reader |
  *
- * So a reader who pauses does not make the store silent. A slow store does not make the reader look absent either: they
- * hear something at least every `silentMs` and a bit, far within the time that an HTTP server waits for them.
+ * So a reader who pauses does not make the store silent. A slow store does not make the reader look absent either: bytes
+ * that the reader cannot have yet never hide for long that the next ones stay away. The reader hears something within
+ * `silentMs` and a third of it, or the download ends. That is far within the time that an HTTP server waits for them.
  *
  * All pieces come from the object that answered first (`If-Match`). When it has changed, or when a piece stays away, the
  * stream fails after the bytes before it. It never ends early as if it were complete.
@@ -75,8 +79,8 @@ export const downloadObjectRange = (
   };
 
   /** One request for what is still missing of a piece. */
-  const receive = async (piece: Piece) => {
-    const answer = await open({ start: piece.received, endExclusive: piece.endExclusive }, etag, wanted);
+  const receive = async (piece: Piece, signal: AbortSignal) => {
+    const answer = await open({ start: piece.received, endExclusive: piece.endExclusive }, etag, signal);
     if (answer.etag === null || (etag !== undefined && answer.etag !== etag)) {
       await answer.body.cancel();
       throw new S3RequestFailure("download", 206, "PreconditionFailed");
@@ -84,6 +88,8 @@ export const downloadObjectRange = (
     etag = answer.etag;
     fill();
     for await (const chunk of answer.body) {
+      // A piece that was stopped may have another request by now, and that one brings these bytes.
+      signal.throwIfAborted();
       if (chunk.length === 0) continue;
       if (chunk.length > piece.endExclusive - piece.received) throw new S3RequestFailure("download", 206, "InvalidRangeResponse");
       piece.chunks.push(chunk);
@@ -92,29 +98,36 @@ export const downloadObjectRange = (
       piece.changed();
     }
   };
-  const complete = async (piece: Piece) => {
-    for (let attempt = 0; ; attempt++) {
+  const complete = async (piece: Piece, signal: AbortSignal) => {
+    for (let attempt = 0; piece.received < piece.endExclusive; attempt++) {
+      // Nothing of what is asked for again has reached the reader: they have only bytes that stay.
+      if (attempt > 0) await sleep(RETRY_MS[Math.min(attempt, RETRY_MS.length) - 1], undefined, { signal });
       try {
-        await receive(piece);
+        await receive(piece, signal);
       } catch (error) {
-        wanted.throwIfAborted();
+        signal.throwIfAborted();
         // Before the first answer the reader knows nothing yet, so a refusal can still reach them as one.
         if (etag === undefined || !passes(error)) throw error;
       }
-      if (piece.received === piece.endExclusive) return;
-      // Nothing of what is asked for again has reached the reader: they have only bytes that stay.
-      await sleep(RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)], undefined, { signal: wanted });
     }
   };
   const request = (piece: Piece) => {
-    pieces.push(piece);
+    const stopped = new AbortController();
+    const signal = AbortSignal.any([wanted, stopped.signal]);
+    piece.state = "coming";
+    piece.stop = () => {
+      piece.state = "stopped";
+      stopped.abort();
+    };
     if (coming++ === 0) listen();
-    awaitNetworkOperation(complete(piece), wanted)
+    awaitNetworkOperation(complete(piece, signal), signal)
       .then(
-        () => (piece.state = "complete"),
-        (failed: unknown) => (piece.state = { failed }),
+        () => "complete" as const,
+        (failed: unknown) => ({ failed }),
       )
-      .finally(() => {
+      .then((state) => {
+        // A piece that was stopped may have another request by now.
+        if (!stopped.signal.aborted) piece.state = state;
         if (--coming === 0) clearTimeout(silence);
         piece.changed();
       });
@@ -122,8 +135,10 @@ export const downloadObjectRange = (
   /** Asks for the pieces ahead of the reader. The first one goes alone, because it says which object the others belong to. */
   const fill = () => {
     while (!wanted.aborted && next < endExclusive && pieces.length < (etag === undefined ? 1 : DOWNLOAD_PIECES)) {
-      const piece = { start: next, endExclusive: Math.min(next + DOWNLOAD_PIECE_BYTES, endExclusive), received: next };
-      request({ ...piece, chunks: [], ready: 0, state: "coming", changed: () => {} });
+      const range = { start: next, endExclusive: Math.min(next + DOWNLOAD_PIECE_BYTES, endExclusive) };
+      const piece: Piece = { ...range, received: next, chunks: [], ready: 0, state: "stopped", stop: () => {}, changed: () => {} };
+      pieces.push(piece);
+      request(piece);
       next = piece.endExclusive;
     }
   };
@@ -131,12 +146,14 @@ export const downloadObjectRange = (
   const take = async (piece: Piece): Promise<Uint8Array> => {
     if (piece.ready === 0) {
       let late = false;
-      const timer = setTimeout(() => {
-        late = true;
-        piece.changed();
-      }, silentMs / 3);
       // The last bytes always wait for the end of the answer, which shows whether the piece is right.
       const partly = () => late && piece.chunks.length > 0 && piece.received < piece.endExclusive;
+      const timer = setTimeout(() => {
+        late = true;
+        // The store serves the pieces ahead and not this one. It gets the line for itself.
+        if (!partly()) for (const ahead of pieces) if (ahead !== piece && ahead.state === "coming") ahead.stop();
+        piece.changed();
+      }, silentMs / 3);
       try {
         while (piece.state === "coming" && !partly()) await new Promise<void>((resolve) => (piece.changed = resolve));
       } finally {
@@ -148,7 +165,10 @@ export const downloadObjectRange = (
     const chunk = piece.chunks.shift();
     if (!chunk) throw new Error("A piece of a download has ended without its bytes.");
     piece.ready--;
-    if (piece.state === "complete" && piece.chunks.length === 0) pieces.shift();
+    if (piece.state === "complete" && piece.chunks.length === 0) {
+      pieces.shift();
+      for (const ahead of pieces) if (ahead.state === "stopped") request(ahead);
+    }
     return chunk;
   };
 

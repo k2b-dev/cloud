@@ -133,4 +133,31 @@ suite("An object storage that sends slowly but steadily", () => {
     },
     LONG,
   );
+
+  test(
+    "7,000 bytes a second, and the next piece is refused while the pieces ahead are served",
+    async () => {
+      const owner = await createPerson();
+      const storage = (await createStorageOf(owner)).id;
+      const size = 3 * MiB;
+      const file = await versionOf(storage, content.length);
+      const servers = listenWithGateway();
+      source.asked.length = 0;
+      source.state.bytesPerSecond = Number.POSITIVE_INFINITY;
+      source.state.fault = ({ start }) => {
+        if (source.asked.length === 2) source.state.bytesPerSecond = 7_000;
+        return start === MiB && (source.asked.length <= 3 || source.open() > 1) ? { status: 503 } : undefined;
+      };
+      try {
+        const headers = headersOf(owner, `bytes=0-${size - 1}`);
+        const read = answerAtPace(contentUrl(servers.ways["through the gateway"], file.id), headers, () => 0);
+        const result = await measured("next piece refused, 7,000 bytes a second", content.subarray(0, size), read);
+        expect(result).toMatchObject({ same: true, complete: true });
+      } finally {
+        source.state.fault = () => undefined;
+        await servers.stop();
+      }
+    },
+    LONG,
+  );
 });

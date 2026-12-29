@@ -22,8 +22,8 @@ export type StoreRequest = Interval & { ifMatch: string | undefined; at: number 
 
 /**
  * An object storage with one content, for tests about its line. All its answers together get `bytesPerSecond`, in equal
- * shares and steadily, however many there are; with `inTurn` the oldest one gets everything. `fault` says for each
- * request what goes wrong with it.
+ * shares and steadily, however many there are; with `inTurn` the oldest or the newest one gets everything. `fault` says
+ * for each request what goes wrong with it.
  */
 export const pacedObjectStore = async (content: Uint8Array, initial: { bytesPerSecond?: number; port?: number } = {}) => {
   type Sending = { response: ServerResponse; from: number; until: number; credit: number; then: "silence" | "break" | "end" };
@@ -32,7 +32,7 @@ export const pacedObjectStore = async (content: Uint8Array, initial: { bytesPerS
   const asked: StoreRequest[] = [];
   const state = {
     bytesPerSecond: initial.bytesPerSecond ?? Number.POSITIVE_INFINITY,
-    inTurn: false,
+    inTurn: undefined as "oldest" | "newest" | undefined,
     etag: '"stored"',
     fault: (_request: StoreRequest, _count: number): Fault | undefined => undefined,
   };
@@ -49,7 +49,8 @@ export const pacedObjectStore = async (content: Uint8Array, initial: { bytesPerS
   let last = performance.now();
   const pump = setInterval(() => {
     const now = performance.now();
-    const served = [...sending].slice(0, state.inTurn ? 1 : undefined);
+    const all = [...sending];
+    const served = state.inTurn === "oldest" ? all.slice(0, 1) : state.inTurn === "newest" ? all.slice(-1) : all;
     const share = (state.bytesPerSecond * (now - last)) / 1000 / served.length;
     last = now;
     for (const item of served) {

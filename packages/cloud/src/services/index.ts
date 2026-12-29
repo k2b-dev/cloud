@@ -328,6 +328,7 @@ export type {
   ObjectWriteData,
   ObjectWriteOptions,
   ObjectReadOptions,
+  ObjectDownloadOptions,
   ObjectCopyOptions,
   ObjectWriteOutcome,
   ObjectWriteErrorCode,
