@@ -84,7 +84,6 @@ type EntityListItem =
       serviceAccount: {
         id: string;
         name: string;
-        kind: "user_delegated" | "resource_bound" | "standalone" | "agent";
         status: ServiceAccountStatus;
       };
       relation?: { direct?: boolean };
@@ -193,33 +192,6 @@ type AuditResponse = {
   pagination: Pagination;
 };
 
-type ServiceAccountCredential = {
-  id: string;
-  serviceAccountId: string;
-  name: string;
-  status: "active" | "revoked";
-  tokenPrefix: string;
-  scopes: string[];
-  expiresAt: string | null;
-  lastUsedAt: string | null;
-  createdAt: string;
-  serviceAccount: {
-    id: string;
-    name: string;
-    kind: "user_delegated" | "resource_bound" | "standalone" | "agent";
-    status: ServiceAccountStatus;
-  };
-  owner:
-    | { type: "user"; userId: string; uid: string; displayName: string; mail: string | null }
-    | { type: "resource"; appId: string; resourceType: string; resourceId: string }
-    | { type: "standalone"; serviceAccountId: string; name: string; kind: "standalone" | "agent" };
-};
-
-type ServiceAccountsResponse = {
-  credentials: ServiceAccountCredential[];
-  pagination: Pagination;
-};
-
 type UserAppDevicesResponse = {
   devices: Array<{ id: string; name: string; platform: "ios" | "android" | "other"; createdAt: string; lastUsedAt: string }>;
 };
@@ -237,8 +209,6 @@ const REQUEST_STATUSES = ["pending", "completed", "denied"] as const;
 const REQUEST_SCOPES = ["open", "processed", "all"] as const;
 const AUDIT_OUTCOMES = ["allowed", "denied", "failed"] as const;
 const AUDIT_ACTION_GROUPS = ["service_accounts"] as const;
-const SERVICE_ACCOUNT_KINDS = ["user_delegated", "resource_bound", "standalone", "agent"] as const;
-const CREDENTIAL_STATUSES = ["active", "revoked"] as const;
 
 const apiPath = (path = "") => `/api/accounts${path}`;
 
@@ -373,7 +343,7 @@ const entityRows = (items: EntityListItem[]) =>
       };
     }
     return {
-      kind: item.serviceAccount.kind,
+      kind: "service_account",
       name: item.serviceAccount.name,
       provider: "",
       profile: item.serviceAccount.status,
@@ -416,26 +386,6 @@ const auditRows = (items: AuditEvent[], locale?: string) =>
               )
             : (event.target.label ?? event.target.id ?? ""),
     error: truncate(event.errorMessage ?? event.reason, 72),
-  }));
-
-const serviceAccountRows = (ctx: CloudCliContext, items: ServiceAccountCredential[]) =>
-  items.map((credential) => ({
-    status:
-      credential.status === "active" && credential.serviceAccount.status === "waiting"
-        ? cliText(ctx, { en: "waiting for its app", de: "wartet auf die App" })
-        : credential.status,
-    name: credential.name,
-    owner:
-      credential.owner.type === "user"
-        ? credential.owner.uid
-        : credential.owner.type === "standalone"
-          ? credential.owner.name
-          : `${credential.owner.appId}:${credential.owner.resourceType}`,
-    kind: credential.serviceAccount.kind,
-    prefix: credential.tokenPrefix,
-    expiresAt: credential.expiresAt ?? "",
-    lastUsedAt: credential.lastUsedAt ?? "",
-    id: credential.id,
   }));
 
 const userCandidates = (items: BaseUser[]): string =>
@@ -638,7 +588,6 @@ export default defineCliCommands({
     audit: "Inspect account administration audit events",
     groups: "Create, inspect, and manage groups",
     requests: "Review and resolve account requests",
-    "service-accounts": "Inspect and revoke API keys",
     users: "Create, inspect, and manage user accounts",
     "groups managers": "Manage group managers",
     "groups members": "Manage group membership",
@@ -1267,7 +1216,7 @@ export default defineCliCommands({
       },
     }),
     command("groups members add", {
-      summary: "Add a user, group, or standalone/agent member",
+      summary: "Add a user, a group, or a service account of the organization",
       args: { group: arg.required({ valueLabel: "group" }) },
       flags: {
         user: flag.string({ description: "User id, uid, email, or exact display name" }),
@@ -1446,52 +1395,6 @@ export default defineCliCommands({
           { key: "target" },
           { key: "error" },
         ]);
-      },
-    }),
-
-    command("service-accounts list", {
-      summary: "List API keys",
-      flags: {
-        ...paginationFlags({ defaultPerPage: 50, maxPerPage: 100 }),
-        search: flag.string({ aliases: ["q"] }),
-        kind: flag.enum(SERVICE_ACCOUNT_KINDS),
-        status: flag.enum(CREDENTIAL_STATUSES),
-        user: flag.string({ description: "Filter user-delegated keys by user id, uid, email, or exact display name" }),
-        userId: flag.string({ name: "user-id" }),
-      },
-      async run({ ctx, flags }) {
-        if (flags.user && flags.userId) throw new Error("Pass only one of --user or --user-id.");
-        const userId = flags.user ? (await resolveUserRef(ctx, flags.user)).id : flags.userId;
-        const response = await apiGet<ServiceAccountsResponse>(
-          ctx,
-          `/service-accounts${queryString({
-            ...pageQuery(flags),
-            search: flags.search,
-            kind: flags.kind,
-            status: flags.status,
-            userId,
-          })}`,
-        );
-        printJsonOrTable(ctx, response, serviceAccountRows(ctx, response.credentials), [
-          { key: "status" },
-          { key: "name" },
-          { key: "owner" },
-          { key: "kind" },
-          { key: "prefix" },
-          { key: "expiresAt" },
-          { key: "lastUsedAt" },
-          { key: "id" },
-        ]);
-      },
-    }),
-    command("service-accounts revoke", {
-      summary: "Revoke an API key",
-      args: { credential: arg.required({ valueLabel: "credential-id" }) },
-      flags: { yes: confirmFlag("Confirm revoking this API key") },
-      async run({ ctx, args, flags }) {
-        if (!flags.yes) throw new Error("Refusing to revoke an API key without --yes.");
-        const result = await apiJson<MessageResponse>(ctx, "DELETE", `/service-accounts/credentials/${encode(args.credential)}`);
-        printMessage(ctx, result, "API key revoked.");
       },
     }),
   ],

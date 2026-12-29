@@ -68,9 +68,7 @@ suite("machine API keys from the administrator route", () => {
           body: JSON.stringify(body),
         });
         expect(response.status).toBe(201);
-        return z
-          .object({ token: z.string(), credential: z.object({ id: z.string(), scopes: z.array(z.string()) }) })
-          .parse(await response.json());
+        return z.object({ token: z.string(), credential: z.looseObject({ id: z.string() }) }).parse(await response.json());
       };
       try {
         const issued = await serviceAccountCredentials.createApiToken({
@@ -80,8 +78,10 @@ suite("machine API keys from the administrator route", () => {
         });
         if (!issued.ok) throw new Error("Fixture key failed");
         const before = await serviceAccountCredentials.getOverview({ id: issued.data.credential.id });
-        const full = await create({ name: "Full", access: "full" });
-        expect(full.credential.scopes).toEqual(["read", "write", "admin"]);
+        // a new key has no scopes: its account alone decides, and no answer names any
+        const full = await create({ name: "Full" });
+        expect(full.credential).not.toHaveProperty("scopes");
+        expect((await serviceAccountCredentials.getOverview({ id: full.credential.id }))?.scopes).toBeNull();
         expect(await serviceAccountCredentials.getOverview({ id: issued.data.credential.id })).toEqual(before);
         const authority = await authorityOf(full.token);
         expect(await usableAppIds(authority, [signedIn, app])).toEqual(new Set([signedIn.id]));
@@ -107,24 +107,36 @@ suite("machine API keys from the administrator route", () => {
         expect(await aiProjects.get(privateProject.id, authority)).toBeNull();
         expect(await aiProjects.update(project.id, authority, { description: "Allowed" })).not.toBeNull();
 
-        const narrow = await create({ name: "Narrow", access: "full", scopes: ["read"] });
-        expect(narrow.credential.scopes).toEqual(["read"]);
+        // a key from before keeps the limit it was given
+        const former = async (limit: { scopes: string[] } | { access: "models" }) => {
+          const key = await serviceAccountCredentials.createStandaloneApiToken({
+            serviceAccountId: account.data.id,
+            actor,
+            name: "Former",
+            ...limit,
+          });
+          if (!key.ok) throw new Error("Fixture key failed");
+          return key.data;
+        };
+        const narrow = await former({ scopes: ["read"] });
         const reader = await authorityOf(narrow.token);
         expect((await aiProjects.get(project.id, reader))?.permission).toBe("read");
         expect(await aiProjects.update(project.id, reader, { description: "Denied" })).toBeNull();
 
-        const empty = await routes.request(`/service-accounts/${account.data.id}/api-keys`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ name: "Explicit empty", access: "full", scopes: [] }),
-        });
-        expect(empty.status).toBe(400);
+        // the choices of before are refused, not ignored
+        for (const choice of [{ access: "full" }, { access: "models" }, { scopes: [] }, { scopes: ["read"] }, { kind }]) {
+          const refused = await routes.request(`/service-accounts/${account.data.id}/api-keys`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name: "Former choice", ...choice }),
+          });
+          expect(refused.status).toBe(400);
+        }
         expect(await usableAppIds(await authorityOf(issued.data.token), [signedIn, app])).toEqual(new Set());
         expect((await serviceAccountCredentials.getOverview({ id: issued.data.credential.id }))?.scopes).toEqual([]);
         expect((await serviceAccountCredentials.getOverview({ id: narrow.credential.id }))?.scopes).toEqual(["read"]);
 
-        const models = await create({ name: "Models", access: "models" });
-        expect(models.credential.scopes).toEqual(["ai:inference"]);
+        const models = await former({ access: "models" });
         expect(await usableAppIds(await authorityOf(models.token), [signedIn, app])).toEqual(new Set());
       } finally {
         for (const id of projectIds) await aiProjects.admin.delete(id);
@@ -136,7 +148,7 @@ suite("machine API keys from the administrator route", () => {
       }
     });
 
-  test("an agent's key list and revoke reach only that agent's keys", async () => {
+  test("the key list and the revoke of an account reach only the keys of that account", async () => {
     const suffix = crypto.randomUUID();
     const [admin] = await sql<{ id: string }[]>`
       INSERT INTO auth.users(uid,provider,profile,admin) VALUES (${`key-admin-${suffix}`},'local','user',true) RETURNING id`;

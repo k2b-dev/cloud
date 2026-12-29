@@ -45,12 +45,17 @@ export const snapshotTitle = (
   if (showsOverview(params, snapshot.bases.items.length)) return [{ title: appName, href: filesUrl() }, { title: messages.allStorage }];
   const view = params.get("view");
   const editor = snapshot.editor;
-  if (view === "edit" && editor) {
-    const path = editor.entry.path;
+  const file = params.get("file");
+  if (view === "edit" && (editor || file)) {
+    // The address names the document also where no editor was handed out, so the way up and the title stand then too.
+    const path = editor?.entry.path ?? file!;
+    const id = editor?.base.id ?? params.get("base") ?? "";
+    const base = editor?.base ?? snapshot.bases.items.find((item) => item.id === id);
     return filesTitle(
       appName,
-      { id: editor.base.id, label: baseLabel(editor.base, messages, locale) },
-      { folder: path.split("/").slice(0, -1).join("/"), document: { name: editor.entry.name, path } },
+      // a storage this person cannot see has no name of its own here
+      { id, label: base ? baseLabel(base, messages, locale) : appName },
+      { folder: path.split("/").slice(0, -1).join("/"), document: { name: path.split("/").at(-1)!, path } },
     );
   }
   if (view === "activity" && messages.activity) return [{ title: appName, href: filesUrl() }, { title: messages.activity }];

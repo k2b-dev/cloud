@@ -15,7 +15,7 @@ export type AvatarStackPerson = {
   src?: string | null;
   /** Shown instead of initials when there is no picture. */
   icon?: string;
-  /** `square` for agents and service accounts. */
+  /** `square` for service accounts. */
   shape?: AvatarShape;
   /** A short tag after the name, such as "Agent". */
   badge?: JSX.Element;

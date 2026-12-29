@@ -280,7 +280,7 @@ export function ServiceAccountDialog(props: {
           return Promise.resolve(change);
         };
         await openProfilePictureDialog({
-          subject: "agent",
+          subject: "service_account",
           name: shownName(),
           signal: gone.signal,
           load: () => Promise.resolve(picture()),
@@ -293,7 +293,7 @@ export function ServiceAccountDialog(props: {
       const route = routes[":accountId"].avatar;
       const at = { param: { ...param, accountId: known.id } };
       const changed = await openProfilePictureDialog({
-        subject: "agent",
+        subject: "service_account",
         name: known.name,
         signal: gone.signal,
         load: async () => (await accepted(route.$get(at))).json(),

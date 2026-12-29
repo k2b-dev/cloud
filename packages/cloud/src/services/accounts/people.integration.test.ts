@@ -32,7 +32,7 @@ suite("the people of Administration › Sign-in (integration)", () => {
         RETURNING id`;
       return row!.id;
     };
-    const agent = async (name: string) => {
+    const account = async (name: string) => {
       const [row] = await sql<{ id: string }[]>`
         INSERT INTO auth.service_accounts (name, kind) VALUES (${`${name} ${tag}`}, 'agent') RETURNING id`;
       return row!.id;
@@ -44,8 +44,8 @@ suite("the people of Administration › Sign-in (integration)", () => {
     await user("Emil", { profile: "guest", created: day(-34) });
     await user("Finn", { status: "locked", seen: day(-200) });
     await user("Gero", { source: "freeipa", seen: day(-3), expires: "2026-12-04T23:59:59Z" });
-    const key = await agent("Import");
-    const quiet = await agent("Quiet");
+    const key = await account("Import");
+    const quiet = await account("Quiet");
     for (const [account, expires] of [
       [key, day(5)],
       [quiet, day(200)],
@@ -84,10 +84,16 @@ suite("the people of Administration › Sign-in (integration)", () => {
       // whoever needs someone first, by why and when: ends, key, away administrator, unused invitation
       expect(await names()).toEqual(["Ben", "Cleo", "Import", "Dora", "Emil", "Ada", "Finn", "Gero", "Quiet"]);
       expect(await names({ kind: "guest" })).toEqual(["Ben", "Emil"]);
-      expect(await names({ kind: "agent" })).toEqual(["Import", "Quiet"]);
+      expect(await names({ kind: "service_account" })).toEqual(["Import", "Quiet"]);
       const byName = new Map((await list({ search: tag })).items.map((entry) => [entry.name.split(" ")[0], entry]));
       expect(byName.get("Ben")).toMatchObject({ kind: "guest", need: { reason: "ends" }, source: "core", locked: false });
-      expect(byName.get("Import")).toMatchObject({ kind: "agent", mail: null, handle: null, need: { reason: "key" }, groupCount: 1 });
+      expect(byName.get("Import")).toMatchObject({
+        kind: "service_account",
+        mail: null,
+        handle: null,
+        need: { reason: "key" },
+        groupCount: 1,
+      });
       expect(byName.get("Dora")).toMatchObject({ admin: true, need: { reason: "admin" } });
       expect(byName.get("Emil")).toMatchObject({ lastSeen: null, need: { reason: "invited" } });
       // Cloud never deletes a FreeIPA account, and a locked account waits for nobody
@@ -113,7 +119,7 @@ suite("the people of Administration › Sign-in (integration)", () => {
       if (!result.ok) throw new Error(result.error.message);
       expect(result.data.guest.ends[1]).toBeGreaterThanOrEqual(1);
       expect(result.data.person.ends[10]).toBeGreaterThanOrEqual(1);
-      expect(result.data.agent.needs).toBeGreaterThanOrEqual(1);
+      expect(result.data.service_account.needs).toBeGreaterThanOrEqual(1);
       expect(result.data.guest.ends).toHaveLength(30);
 
       // only an administrator reads it

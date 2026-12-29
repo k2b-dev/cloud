@@ -12,11 +12,12 @@ type AccountFacts = {
   managedBy?: ServiceAccountManager | null;
 };
 
-/** The account of a Code. It acts only through the mandate of its Code. */
+/**
+ * The account of a Code. It acts only through the mandate of its Code. One whose Code is gone has no manager any more, and
+ * one from very long ago not even an owner: only the older `kind` still says what it was.
+ */
 export const isCodeAccount = (account: AccountFacts): boolean =>
-  account.managedBy === undefined
-    ? account.kind === "code"
-    : account.managedBy?.appId === "core" && account.managedBy.for?.type === "core.code";
+  account.kind === "code" || (account.managedBy?.appId === "core" && account.managedBy.for?.type === "core.code");
 
 /** The account has no rights of its own and uses all current rights of the person who owns it. */
 export const usesOwnerRights = (account: AccountFacts): boolean =>
@@ -30,4 +31,4 @@ export const isOwnAccountOfPerson = (account: Pick<AccountFacts, "owner" | "acce
 export const isOrganizationAccount = (account: AccountFacts): boolean =>
   account.owner === undefined || account.managedBy === undefined
     ? account.kind === "standalone" || account.kind === "agent"
-    : account.owner.kind === "organization" && account.managedBy === null;
+    : account.owner.kind === "organization" && account.managedBy === null && !isCodeAccount(account);

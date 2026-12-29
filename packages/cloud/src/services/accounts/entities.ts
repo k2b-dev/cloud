@@ -14,6 +14,7 @@ import { buildBaseGroup, personalOwnerJoin } from "./base-group";
 import { buildBaseUser } from "./base-user";
 import {
   buildManagedGroupScopeCondition,
+  organizationAccountSql,
   ownAccountOfPersonSql,
   recursiveGroupIdsSubquery,
   recursiveServiceAccountGroupIdsSubquery,
@@ -44,6 +45,8 @@ export type EntityListParams = {
   groupIds?: string[];
   serviceAccountIds?: string[];
   serviceAccountKinds?: ServiceAccountKind[];
+  /** Only service accounts that the organization owns. */
+  serviceAccountOwner?: "organization";
   serviceAccountStatus?: ServiceAccountStatus;
   excludeUserIds?: string[];
   excludeGroupIds?: string[];
@@ -464,9 +467,9 @@ export const list = async (
       : params.visibility.type === "directory_shares"
         ? sql`EXISTS (
             SELECT 1 FROM auth.directory_shares share
-            JOIN auth.service_accounts recipient ON recipient.id = share.recipient_id
-            WHERE recipient.id = ${params.visibility.serviceAccountId}::uuid
-              AND recipient.kind IN ('standalone', 'agent') AND recipient.status = 'active'
+            JOIN auth.service_accounts sa ON sa.id = share.recipient_id
+            WHERE sa.id = ${params.visibility.serviceAccountId}::uuid
+              AND ${organizationAccountSql()} AND sa.status = 'active'
               AND ((entity_rows.kind = 'user' AND share.user_id = entity_rows.id)
                 OR (entity_rows.kind = 'group' AND share.group_id = entity_rows.id)
                 OR (entity_rows.kind = 'service_account' AND share.service_account_id = entity_rows.id))
@@ -521,7 +524,7 @@ export const list = async (
   // Machine management is direct only; membership never implies management.
   const otherRelation = Boolean(params.parentGroupId || params.managedByUserId);
   const machineRelation = params.memberOfGroupId
-    ? sql`sa.kind IN ('standalone', 'agent') AND EXISTS (
+    ? sql`${organizationAccountSql()} AND EXISTS (
         SELECT 1 FROM auth.groups target
         WHERE target.id = ${params.memberOfGroupId}::uuid AND target.provider = 'local'
           AND ${
@@ -532,7 +535,7 @@ export const list = async (
           }
       )`
     : params.managerOfGroupId
-      ? sql`sa.kind IN ('standalone', 'agent') AND EXISTS (
+      ? sql`${organizationAccountSql()} AND EXISTS (
         SELECT 1 FROM auth.group_manager_service_accounts gm JOIN auth.groups g ON g.id = gm.group_id
         WHERE gm.service_account_id = sa.id AND gm.group_id = ${params.managerOfGroupId}::uuid AND g.provider = 'local'
       )`
@@ -679,8 +682,7 @@ export const list = async (
           NULL::text AS label,
           CASE
             WHEN sa.kind = 'user_delegated' THEN 'Personal automation keys'
-            WHEN sa.kind = 'agent' THEN 'Agent'
-            WHEN sa.kind = 'standalone' THEN 'Service account'
+            WHEN ${organizationAccountSql()} THEN 'Service account'
             ELSE CONCAT_WS(' · ', sa.app_id, sa.resource_type, sa.resource_id)
           END AS description,
           NULL::int AS gid_number,
@@ -705,6 +707,7 @@ export const list = async (
             WHEN sa.kind = 'code' THEN ${codeHandle}::text IS NOT NULL AND sa.handle = ${codeHandle}
             ELSE TRUE
           END AND (${personalAccounts} OR sa.account_access <> 'owner') AND NOT ${otherRelation} AND ${machineRelation}
+            AND ${params.serviceAccountOwner ? organizationAccountSql() : sql`TRUE`}
       ),
       entity_rows AS (
         SELECT * FROM user_rows

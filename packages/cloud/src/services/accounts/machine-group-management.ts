@@ -1,3 +1,4 @@
+import { isOrganizationAccount } from "../../access/service-account-facts";
 import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 
@@ -5,6 +6,7 @@ import { signedInScopes } from "../../server/credential-scope";
 import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
 import { err, fail, ok, type Result } from "../../server/services";
 import { audit } from "../audit";
+import { organizationAccountSql } from "./group-sql";
 import * as localGroups from "./local-groups";
 
 /** Runs the existing local membership operation while its direct management grant is locked. */
@@ -32,8 +34,7 @@ export async function mutateMachineGroupMember(params: {
     expiration == null || (typeof expiration === "string" ? Date.parse(expiration) : expiration.getTime()) > Date.now();
   const denied = () => fail(err.forbidden("A current management grant for this group and write scope are required"));
   if (
-    actor.delegatedUser ||
-    !["standalone", "agent"].includes(actor.serviceAccount.kind ?? "") ||
+    !isOrganizationAccount(actor.serviceAccount) ||
     !(actor.scopes.some((scope) => scope === "write" || scope === "admin") || signedInScopes({ actor, scopes: actor.scopes }) === null) ||
     !unexpired(actor.credentialExpiresAt) ||
     (!actor.credentialId && (!actor.oauthClientId || !actor.credentialExpiresAt))
@@ -45,8 +46,8 @@ export async function mutateMachineGroupMember(params: {
     // addMember's reentrant acquisition then cannot reverse the lock order.
     if (params.operation === "add" && params.groupId) await localGroups.lockLocalGroupNesting(db);
     // Account -> credential -> group -> grant matches the group deletion cascade.
-    const [account] = await db`SELECT id FROM auth.service_accounts
-      WHERE id = ${actor.serviceAccount.id}::uuid AND status = 'active' AND kind IN ('standalone','agent') FOR SHARE`;
+    const [account] = await db`SELECT sa.id FROM auth.service_accounts sa
+      WHERE sa.id = ${actor.serviceAccount.id}::uuid AND sa.status = 'active' AND ${organizationAccountSql()} FOR SHARE`;
     let allowed = Boolean(account);
     let storedExpiration: Date | null = null;
     if (allowed && actor.credentialId) {

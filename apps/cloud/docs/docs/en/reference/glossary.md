@@ -5,7 +5,7 @@ section: Reference
 order: 1245
 description: Use one English and one German term for each Cloud product concept in interface text.
 tags: [glossary, terminology, writing, english, german]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # Cloud glossary
@@ -24,15 +24,15 @@ messages, and notifications. The developer vocabulary is in
 | access | Zugriff | What a person, group, or service account can do with a resource. Write “give access”, „Zugriff geben“. | `permission`, `permissions`, `rights`, `privilege`, `privileges`, `grant`, `grants`, `granted`, `granting` | `Berechtigung*`, `Zugriffsrecht*`, `Rechte`, `Rechten` |
 | **View**, **Edit**, **Manage** | **Ansehen**, **Bearbeiten**, **Verwalten** | The shared access levels. Write “**Edit** access”, „Zugriff **Bearbeiten**“. An app with its own level labels quotes those labels. | `read access`, `write access`, `admin access`, `admin rights` | `Lesezugriff`, `Schreibzugriff`, `Adminzugriff`, `Leserecht*`, `Schreibrecht*`, `Adminrecht*`, `Administratorrecht*`, `Verwaltungsrecht*`, `Bearbeitungsrecht*` |
 | administrator | Administration | The role that manages the Cloud installation in the admin area. A person with **Manage** access to one resource is not an administrator. | `admin`, `admins`, `sysadmin` | `Admin`, `Admins`, `Administrator`, `Administratoren`, `Administratorin*` |
-| account | Konto | A person, an agent, or a service account. | — | `Account`, `Benutzerkonto*` |
-| service account | Dienstkonto | The account that Code of a resource or an app runs as. It has no sign-in and no API key. | `service user`, `technical user`, `bot`, `bots` | `Servicekonto*`, `Service-Account*`, `Dienstaccount*`, `Bot`, `Bots` |
-| agent | Agent | An account without a person that an administrator creates for programs. It signs in with an API key or an OAuth client. | — | — |
+| account | Konto | A person or a service account. | — | `Account`, `Benutzerkonto*` |
+| service account | Dienstkonto | The account of a program. A person, an object, or the organization owns it. The account that Code runs as has no sign-in and no API key. | `service user`, `technical user`, `bot`, `bots` | `Servicekonto*`, `Service-Account*`, `Dienstaccount*`, `Bot`, `Bots` |
+| agent | Agent | Gustav, or a program that works by itself. Never an account; that is a service account. | — | — |
 | handle | Kennung | The copyable identifier of a service account, such as code-7k2q9m4xwt. | — | `Handle` |
 | sign in, sign out | anmelden, abmelden | Start or end a session. | `log in`, `log out`, `logged in`, `login`, `logon` | `einloggen`, `ausloggen`, `eingeloggt`, `ausgeloggt`, `Login` |
 | API key | API Key | A secret that an integration uses instead of a password. | `API token`, `API tokens` | `API-Token*`, `API-Key*`, `API-Schlüssel*` |
 
-The API and the CLI keep the technical name `service_account` for agents and
-service accounts, such as `cld … --service-account`. Interface text
+The API and the CLI keep the technical name `service_account` for
+service accounts, such as `cld … --service-account`. Interface texts
 use the terms above.
 
 ## Sharing and work

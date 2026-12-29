@@ -35,6 +35,7 @@ const credential = (): AuthenticatedServiceAccountCredential => ({
     name: "Ingest",
     kind: "api_token",
     status: "active",
+    state: "active",
     tokenPrefix: "0123456789abcdef01234567",
     scopes: ["pulse:ingest"],
     expiresAt: null,

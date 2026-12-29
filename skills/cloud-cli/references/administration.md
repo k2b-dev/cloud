@@ -11,11 +11,13 @@ The default login includes `read` and `write` for routine diagnostics and settin
 - `on --no-quiesce` resumes background work while maintenance stays active. Token renewal and maintenance commands remain available. Blocked application requests can cause exit `75`.
 - Treat the personal link from `cld admin maintenance bypass` as a secret. Deliver only to the requesting administrator through an approved private channel. Never paste it into chat, issues or logs.
 
-## Agent accounts and API keys
+## Service accounts and API keys
 
-- `cld --profile ADMIN admin agents create NAME --profile DESTINATION --yes` creates an account and stores client credentials. Confirm the name and destination first. Check `cld profile list` for conflicts. Use a fresh destination.
-- The client requests `admin` scope. Grant resource access separately. If provisioning fails, check `cld admin agents ls --json` before retrying.
-- `cld admin agents keys create AGENT --name NAME` prints a token once. Route stdout to approved secret storage. A full key acts as the agent. Add `--models` to restrict the key to model access.
+- `cld --profile ADMIN admin service-accounts create NAME --profile DESTINATION --yes` creates an account of the organization and stores its client credentials. Confirm the name and destination first. Check `cld profile list` for conflicts. Use a fresh destination.
+- The client requests `admin` scope. Grant resource access separately. If provisioning fails, check `cld admin service-accounts list --json` before retrying.
+- `cld admin service-accounts keys create ACCOUNT --name NAME` prints a token once. Route stdout to approved secret storage. The key has no scopes: it can do what the grants of its account allow.
+- `cld admin service-accounts keys list --json` lists every API key with its account and owner. Name an account to see only its keys. Confirm the owner before `keys revoke ACCOUNT KEY_ID --yes`.
+- `disable ACCOUNT --yes` stops every key, secret and token of the account at once. For an account of a person or an object, pass the ID. It refuses the account with which an app signs in (use `cld admin app-credentials disable APP --yes`) and an account of Code (stop the Code under **Administration → Code**). `enable` brings back no revoked or expired key. An account that waits for its app cannot be enabled by hand.
 
 ## Settings and secrets
 

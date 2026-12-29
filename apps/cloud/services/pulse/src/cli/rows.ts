@@ -1,3 +1,4 @@
+import { apiKeyStateCell } from "@k2b/cloud/shared/api-key-state";
 import type { PulseBase, PulseSource, PulseSourceScrape } from "../contracts";
 import { compactId, formatDate, yesNo } from "./shared";
 import type { PulseSourceApiKey } from "./types";
@@ -36,12 +37,13 @@ export const scrapeRows = (scrapes: PulseSourceScrape[]) =>
     error: scrape.errorMessage ?? "",
   }));
 
-export const keyRows = (keys: PulseSourceApiKey[]) =>
+export const keyRows = (keys: PulseSourceApiKey[], locale: string | undefined) =>
   keys.map((key) => ({
     id: compactId(key.id),
     name: key.name,
     prefix: key.tokenPrefix,
     permission: key.permission,
+    state: apiKeyStateCell(key.state, locale),
     expiresAt: formatDate(key.expiresAt),
     lastUsedAt: formatDate(key.lastUsedAt),
     createdAt: key.createdAt,

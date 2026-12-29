@@ -6,7 +6,6 @@ import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Empty, Failed, Illustration, Loading, Notice, Row, Section } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, Show } from "solid-js";
-import { useAccountsMessages } from "../messages";
 import { directoryMessages } from "./directory-messages";
 import { useApiKeyMessages } from "./messages";
 
@@ -19,9 +18,9 @@ type ExactPrincipal = Exclude<Principal, { type: "authenticated" } | { type: "pu
 const entryMark = (entry: DirectoryEntry): { icon: string; color: string } =>
   entry.principal.type === "group"
     ? { icon: "users-group", color: "#0d9488" }
-    : entry.serviceAccountKind === "resource_bound"
+    : entry.serviceAccountOwner === "object"
       ? { icon: "plug-connected", color: "#0891b2" }
-      : entry.serviceAccountKind === "user_delegated"
+      : entry.serviceAccountOwner === "person"
         ? { icon: "user-key", color: "#2563eb" }
         : { icon: "robot", color: "#4f46e5" };
 
@@ -29,28 +28,27 @@ const entryMark = (entry: DirectoryEntry): { icon: string; color: string } =>
 export type DirectoryEntry = {
   id: string;
   label: string;
-  serviceAccountKind: string | null;
+  serviceAccountOwner: "person" | "object" | "organization" | null;
   principal: ExactPrincipal;
 };
 
-/** One page of an agent's directory shares: the answer of `directoryShares.list`. */
+/** One page of the directory shares of a service account: the answer of `directoryShares.list`. */
 export type DirectoryPage = { items: readonly DirectoryEntry[]; total: number; page: number; perPage: number };
 
 export type DirectoryAccessSectionProps = {
-  /** The agent (a standalone service account) whose directory access this is. */
+  /** The service account of the organization whose directory access this is. */
   account: { id: string; name: string };
   /** The first page the record's server read, so the first picture needs no loading; without it the section loads it. */
   initial?: DirectoryPage;
 };
 
 /**
- * Which directory entries an agent may find by name, as a section of its record: the shared people, groups and
+ * Which directory entries a service account may find by name, as a section of its record: the shared people, groups and
  * accounts, one row each with a way to remove it, and the identity picker to add one. A failed change keeps the
  * entries and offers to repeat it; a page that failed to load offers a retry in its place.
  */
 export default function DirectoryAccessSection(props: DirectoryAccessSectionProps) {
   const locale = useLocale();
-  const accountsText = useAccountsMessages();
   const words = useApiKeyMessages();
   const t = () => directoryMessages.resolve([locale()]).t;
   const [page, setPage] = createSignal(1);
@@ -96,12 +94,8 @@ export default function DirectoryAccessSection(props: DirectoryAccessSectionProp
   });
   const loading = () => entries.loading() || entries.refreshing() || change.loading();
   const blocked = () => loading() || Boolean(entries.error());
-  const kindWord = (kind: string | null) =>
-    kind === "resource_bound"
-      ? accountsText().resourceBoundServiceAccount
-      : kind === "user_delegated"
-        ? accountsText().userBoundServiceAccount
-        : accountsText().agentServiceAccount;
+  const ownerWord = (owner: DirectoryEntry["serviceAccountOwner"]) =>
+    owner === "object" ? t().ofObject : owner === "person" ? t().ofPerson : t().ofOrganization;
 
   return (
     <>
@@ -146,7 +140,7 @@ export default function DirectoryAccessSection(props: DirectoryAccessSectionProp
                       lines={[
                         principalLabel({ principal: entry.principal, displayName: entry.label }, locale()),
                         entry.principal.type === "service_account"
-                          ? kindWord(entry.serviceAccountKind)
+                          ? ownerWord(entry.serviceAccountOwner)
                           : entry.principal.type === "group"
                             ? words().entryGroup
                             : words().entryPerson,

@@ -27,7 +27,7 @@ const de: Record<string, SettingCopy> = {
   "ai.openai_api_enabled": {
     label: "OpenAI-kompatible API",
     description:
-      "Personen können persönliche Modellschlüssel erstellen, Administratoren auch Schlüssel für eigenständige Konten und Agenten. Schlüssel nutzen nur die Modelle, die ihrem Konto freigegeben sind. Gilt bei jeder Anfrage: Ausschalten stoppt auch bestehende Schlüssel. Modelle ohne Referenzpreis haben kein Nutzungslimit; sie werden nur durch das Anfragelimit und die Grenze für gleichzeitige Anfragen geschützt.",
+      "Personen können persönliche Modellschlüssel erstellen. Schlüssel nutzen nur die Modelle, die ihrem Konto freigegeben sind. Gilt bei jeder Anfrage: Ausschalten stoppt auch bestehende Schlüssel. Modelle ohne Referenzpreis haben kein Nutzungslimit; sie werden nur durch das Anfragelimit und die Grenze für gleichzeitige Anfragen geschützt.",
   },
   "ai.openai_api_max_concurrent_requests": {
     label: "Gleichzeitige Anfragen pro Konto (OpenAI-API)",

@@ -200,17 +200,17 @@ the SQL and parameters with the returned `cursor` while one exists. Each page
 reruns SQL and costs one question. Check `truncated` even on the final page.
 A single oversized row can be skipped.
 
-## Let an agent create and write telemetry
+## Let a program create and write telemetry
 
-Credential scopes cap grants. By default, people and agents with write scope
+Credential scopes cap grants. By default, people and service accounts with write scope
 can create bases. Cloud administrators can restrict creation to people or
-Cloud administrators. Service accounts count as agents even when delegated.
+Cloud administrators. A personal API key counts as a service account here.
 Resource-bound credentials and Code service accounts acting on their own
 cannot create bases.
 
 1. Choose an existing writable base or call `base.create` with `name` and an
    optional `description`. The creating account receives admin access. For a
-   delegated agent, its person receives access. Wait for `active`.
+   personal API key, its person receives access. Wait for `active`.
 2. Call `source.create` with `{"kind":"http_ingest","name":"Worker"}`.
    Use `source.read` to get the current revision. Only the access subject that
    created the source can use `ingest.write`. Create a new source if the old

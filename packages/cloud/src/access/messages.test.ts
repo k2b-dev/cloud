@@ -13,10 +13,10 @@ describe("accessMessages", () => {
     expect(en.allUsers).toBe("All signed-in people");
     expect(de.allUsers).toBe("Alle angemeldeten Personen");
     expect(en.signedInPermission({ level: "view" })).toBe(
-      "Everyone with an account may view, including guests. Agents and service accounts need their own grant.",
+      "Everyone with an account may view, including guests. Service accounts need their own grant.",
     );
     expect(de.signedInPermission({ level: "ansehen" })).toBe(
-      "Alle Personen mit Konto dürfen ansehen, auch Gäste. Agenten und Dienstkonten brauchen ein eigenes Recht.",
+      "Alle Personen mit Konto dürfen ansehen, auch Gäste. Dienstkonten brauchen ein eigenes Recht.",
     );
   });
 
@@ -32,20 +32,13 @@ describe("accessMessages", () => {
   });
 });
 
-// Concept v28 words: "Dienstkonto" (service account) is only the account Code runs as. A picker finds people, groups and
-// agents by name, never a service account, so its placeholder never offers one.
-test("picker placeholders name agents, never service accounts", () => {
-  for (const [catalog, locale] of [
-    [accessMessages.resolve(["en"]).t, "en"],
-    [accessMessages.resolve(["de"]).t, "de"],
-  ] as const)
-    for (const text of [catalog.addAll, catalog.addService]) {
-      expect(text).not.toMatch(/Dienstkonto|service account/i);
-      expect(text).toContain(locale === "de" ? "Agenten" : "agent");
-    }
+// A picker finds people, groups and service accounts by name; none of them is called an agent.
+test("picker placeholders name service accounts, never agents", () => {
   for (const locale of ["en", "de"]) {
-    const text = appAccessMessages.resolve([locale]).t.add;
-    expect(text).not.toMatch(/Dienstkonto|service account/i);
-    expect(text).toContain(locale === "de" ? "Agenten" : "agent");
+    const { t } = accessMessages.resolve([locale]);
+    for (const text of [t.addAll, t.addService, appAccessMessages.resolve([locale]).t.add]) {
+      expect(text).toContain(locale === "de" ? "Dienstkonto" : "service account");
+      expect(text).not.toMatch(/agent/i);
+    }
   }
 });

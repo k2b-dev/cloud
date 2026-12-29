@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fail, ok } from "@k2b/stdlib";
 import type { MiddlewareHandler } from "hono";
-import { generateSpecs } from "hono-openapi";
 import type { AuthContext } from "../server";
 import { createAdminIdentityRoutes } from "./admin-identity";
 
@@ -17,16 +16,28 @@ const authenticateAdmin: MiddlewareHandler<AuthContext> = async (c, next) => {
 
 type Dependencies = NonNullable<Parameters<typeof createAdminIdentityRoutes>[1]>;
 const STANDALONE_ID = "44444444-4444-4444-8444-444444444444";
-type StandaloneAccount = Awaited<ReturnType<Dependencies["serviceAccounts"]["listStandalone"]>>["items"][number];
-const standaloneAccount = (overrides: Partial<StandaloneAccount> = {}): StandaloneAccount => ({
+type StoredAccount = NonNullable<Awaited<ReturnType<Dependencies["serviceAccounts"]["getByResource"]>>>;
+type ShownAccount = Awaited<ReturnType<Dependencies["serviceAccounts"]["listStandalone"]>>["items"][number];
+const storedAccount = (overrides: Partial<StoredAccount> = {}): StoredAccount => ({
   id: STANDALONE_ID,
-  name: "Release agent",
+  name: "Release bot",
   kind: "agent",
   status: "active",
   delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
+  createdBy: ADMIN_ID,
+  createdAt: "2026-09-02T00:00:00.000Z",
+  ...overrides,
+});
+const shownAccount = (overrides: Partial<ShownAccount> = {}): ShownAccount => ({
+  id: STANDALONE_ID,
+  name: "Release bot",
+  status: "active",
+  waitsForApp: false,
+  owner: { kind: "organization" },
+  managedBy: null,
   createdBy: ADMIN_ID,
   createdAt: "2026-09-02T00:00:00.000Z",
   ...overrides,
@@ -39,7 +50,7 @@ const dependencies = (overrides: Partial<Dependencies> = {}): Dependencies => ({
   revoke: async () => false,
   serviceAccounts: {
     getByResource: async ({ appId, resourceType, resourceId }) => ({
-      ...standaloneAccount(),
+      ...storedAccount(),
       id: SERVICE_ACCOUNT_ID,
       kind: "resource_bound",
       appId,
@@ -59,14 +70,14 @@ const dependencies = (overrides: Partial<Dependencies> = {}): Dependencies => ({
         createdBy: createdBy ?? null,
         createdAt: "2026-09-02T00:00:00.000Z",
       }),
-    createStandalone: async ({ name, kind, createdBy }) => ok(standaloneAccount({ name, kind, createdBy: createdBy ?? null })),
-    listStandalone: async () => ({ items: [standaloneAccount()], page: 1, perPage: 100, total: 1, hasNext: false }),
-    get: async ({ id }) => (id === STANDALONE_ID ? standaloneAccount() : null),
+    createStandalone: async ({ name, createdBy }) => ok(storedAccount({ name, createdBy: createdBy ?? null })),
+    listStandalone: async () => ({ items: [shownAccount()], page: 1, perPage: 100, total: 1, hasNext: false }),
+    get: async ({ id }) => (id === STANDALONE_ID ? storedAccount() : null),
+    getForAdmin: async ({ id }) => (id === STANDALONE_ID ? shownAccount() : null),
     setStatus: async ({ status }) => ok(status),
-    isFromBeforeChangeover: async () => false,
   },
   credentials: {
-    createStandaloneApiToken: async ({ serviceAccountId, name, scopes, expiresAt, actor, access }) =>
+    createStandaloneApiToken: async ({ serviceAccountId, name, expiresAt, actor }) =>
       ok({
         credential: {
           id: CREDENTIAL_ID,
@@ -74,8 +85,9 @@ const dependencies = (overrides: Partial<Dependencies> = {}): Dependencies => ({
           name,
           kind: "api_token",
           status: "active",
+          state: "active",
           tokenPrefix: "cld_standalone_preview",
-          scopes: access === "models" ? ["ai:inference"] : (scopes ?? []),
+          scopes: null,
           expiresAt: expiresAt ?? null,
           lastUsedAt: null,
           createdBy: actor.id,
@@ -93,6 +105,7 @@ const dependencies = (overrides: Partial<Dependencies> = {}): Dependencies => ({
           name,
           kind: "api_token",
           status: "active",
+          state: "active",
           tokenPrefix: "cld_live_preview",
           scopes: scopes ?? [],
           expiresAt: expiresAt ?? null,
@@ -160,16 +173,38 @@ describe("identity key administration", () => {
     expect(effects).toBe(2);
   });
 
-  test("refuses the reserved inference scope on standalone API keys", async () => {
-    const routes = createAdminIdentityRoutes(authenticateAdmin, dependencies());
-    const response = await routes.request(`/service-accounts/${STANDALONE_ID}/api-keys`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "forbidden", scopes: ["ai:inference"] }),
-    });
-    expect(response.status).toBe(400);
+  test("keys of an account have no scopes and no purpose: the former fields are refused before a key exists", async () => {
+    const base = dependencies();
+    const issued: unknown[] = [];
+    const routes = createAdminIdentityRoutes(
+      authenticateAdmin,
+      dependencies({
+        credentials: {
+          ...base.credentials,
+          createStandaloneApiToken: async (input) => {
+            issued.push(input);
+            return base.credentials.createStandaloneApiToken(input);
+          },
+        },
+      }),
+    );
+    const post = (body: unknown) =>
+      routes.request(`/service-accounts/${STANDALONE_ID}/api-keys`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    for (const former of [{ access: "models" }, { access: "full" }, { scopes: ["ai:inference"] }, { scopes: ["read"] }, { scopes: [] }])
+      expect((await post({ name: "ci", ...former })).status).toBe(400);
+    expect(issued).toEqual([]);
+    const created = await post({ name: "ci" });
+    expect(created.status).toBe(201);
+    expect(issued).toEqual([{ serviceAccountId: STANDALONE_ID, name: "ci", actor: admin, expiresAt: undefined }]);
+    const { credential } = await created.json();
+    expect(credential).toMatchObject({ serviceAccountId: STANDALONE_ID, name: "ci" });
+    expect(credential).not.toHaveProperty("scopes");
   });
-  test("names of agents and API keys hold 120 characters; a longer one is refused before anything is created", async () => {
+  test("names of accounts and API keys hold 120 characters; a longer one is refused before anything is created", async () => {
     let created = 0;
     const base = dependencies();
     const routes = createAdminIdentityRoutes(
@@ -194,61 +229,22 @@ describe("identity key administration", () => {
     const post = (path: string, body: unknown) =>
       routes.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const keys = `/service-accounts/${STANDALONE_ID}/api-keys`;
-    expect((await post("/service-accounts", { name: "a".repeat(121), kind: "agent" })).status).toBe(400);
+    expect((await post("/service-accounts", { name: "a".repeat(121) })).status).toBe(400);
     expect((await post(keys, { name: "k".repeat(121) })).status).toBe(400);
     expect(created).toBe(0);
-    expect((await post("/service-accounts", { name: "a".repeat(120), kind: "agent" })).status).toBe(201);
+    expect((await post("/service-accounts", { name: "a".repeat(120) })).status).toBe(201);
     expect((await post(keys, { name: "k".repeat(120) })).status).toBe(201);
     expect(created).toBe(2);
   });
-  test("P15: omitted scopes reach issuance; explicit scopes are preserved", async () => {
-    const base = dependencies();
-    const calls: Array<{ scopes?: string[]; access?: string }> = [];
-    const routes = createAdminIdentityRoutes(
-      authenticateAdmin,
-      dependencies({
-        credentials: {
-          ...base.credentials,
-          createStandaloneApiToken: async (input) => {
-            calls.push(input);
-            return base.credentials.createStandaloneApiToken(input);
-          },
-        },
-      }),
-    );
-    for (const body of [{ name: "ci" }, { name: "ci", access: "full" }, { name: "ci", access: "full", scopes: ["read"] }]) {
-      const response = await routes.request(`/service-accounts/${STANDALONE_ID}/api-keys`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      expect(response.status).toBe(201);
-      expect(calls.at(-1)?.scopes).toEqual(body.scopes);
-      expect(calls.at(-1)?.access).toBe("full");
-    }
-  });
-  test("an explicitly empty scope list is still refused; it could never enter an application", async () => {
-    const routes = createAdminIdentityRoutes(authenticateAdmin, dependencies());
-    for (const body of [
-      { name: "ci", scopes: [] },
-      { name: "ci", access: "full", scopes: [] },
-    ]) {
-      const response = await routes.request(`/service-accounts/${STANDALONE_ID}/api-keys`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      expect(response.status).toBe(400);
-    }
-  });
-  test("lists and revokes only the API keys of the named standalone account", async () => {
+  test("lists and revokes only the API keys of the named account", async () => {
     const base = dependencies();
     const created = await base.credentials.createStandaloneApiToken({ serviceAccountId: STANDALONE_ID, actor: admin, name: "ci" });
     if (!created.ok) throw new Error("Test credential setup failed");
     const overview = {
       ...created.data.credential,
-      serviceAccount: standaloneAccount(),
-      owner: { type: "standalone" as const, serviceAccountId: STANDALONE_ID, name: "Release robot", kind: "agent" as const },
+      serviceAccount: storedAccount(),
+      owner: { kind: "organization" as const },
+      waitsForApp: false,
     };
     const filters: unknown[] = [];
     const revoked: string[] = [];
@@ -271,8 +267,15 @@ describe("identity key administration", () => {
     );
     const listed = await routes.request(`/service-accounts/${STANDALONE_ID}/api-keys`);
     expect(listed.status).toBe(200);
-    expect(JSON.stringify(await listed.json())).not.toContain("only-once-secret");
-    expect(filters).toEqual([{ serviceAccountId: STANDALONE_ID, serviceAccountKind: standaloneAccount().kind }]);
+    const page = await listed.json();
+    expect(JSON.stringify(page)).not.toContain("only-once-secret");
+    expect(page.items[0]).toMatchObject({
+      serviceAccount: { id: STANDALONE_ID, name: "Release bot", status: "active", waitsForApp: false },
+      owner: { kind: "organization" },
+    });
+    expect(page.items[0]).not.toHaveProperty("scopes");
+    expect(page.items[0].serviceAccount).not.toHaveProperty("kind");
+    expect(filters).toEqual([{ serviceAccountId: STANDALONE_ID, ownAccountsOfPeople: "include" }]);
     expect((await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}/api-keys`)).status).toBe(404);
     const other = await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}/api-keys/${CREDENTIAL_ID}`, { method: "DELETE" });
     expect(other.status).toBe(404);
@@ -281,24 +284,17 @@ describe("identity key administration", () => {
     expect(own.status).toBe(200);
     expect(revoked).toEqual([CREDENTIAL_ID]);
   });
-  test("lists a resource-bound account's keys for its record; a person's delegated account stays out", async () => {
+  test("lists the keys of an account of an object and of a person as well; an unknown account has none", async () => {
     const base = dependencies();
-    type Account = NonNullable<Awaited<ReturnType<Dependencies["serviceAccounts"]["get"]>>>;
-    const kinds: Record<string, Account> = {
-      [SERVICE_ACCOUNT_ID]: {
-        ...standaloneAccount(),
-        id: SERVICE_ACCOUNT_ID,
-        name: "Postfach Einkauf",
-        kind: "resource_bound",
-        appId: "mail",
-      },
-      [CREDENTIAL_ID]: { ...standaloneAccount(), id: CREDENTIAL_ID, kind: "user_delegated", delegatedUserId: ADMIN_ID },
+    const accounts: Record<string, StoredAccount> = {
+      [SERVICE_ACCOUNT_ID]: storedAccount({ id: SERVICE_ACCOUNT_ID, kind: "resource_bound", appId: "mail" }),
+      [CREDENTIAL_ID]: storedAccount({ id: CREDENTIAL_ID, kind: "user_delegated", delegatedUserId: ADMIN_ID }),
     };
     const filters: unknown[] = [];
     const routes = createAdminIdentityRoutes(
       authenticateAdmin,
       dependencies({
-        serviceAccounts: { ...base.serviceAccounts, get: async ({ id }) => kinds[id] ?? null },
+        serviceAccounts: { ...base.serviceAccounts, get: async ({ id }) => accounts[id] ?? null },
         credentials: {
           ...base.credentials,
           listOverview: async (input) => {
@@ -308,39 +304,13 @@ describe("identity key administration", () => {
         },
       }),
     );
-    const listed = await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}/api-keys?page=2&perPage=50`);
-    expect(listed.status).toBe(200);
-    expect(filters).toEqual([{ serviceAccountId: SERVICE_ACCOUNT_ID, serviceAccountKind: "resource_bound" }]);
-    expect((await routes.request(`/service-accounts/${CREDENTIAL_ID}/api-keys`)).status).toBe(404);
-  });
-  test("OpenAPI deprecates explicit standalone key scopes", async () => {
-    const spec = await generateSpecs(createAdminIdentityRoutes(authenticateAdmin, dependencies()));
-    expect(spec.paths?.["/service-accounts/{id}/api-keys"]?.post?.requestBody).toMatchObject({
-      content: {
-        "application/json": {
-          schema: {
-            properties: {
-              scopes: {
-                deprecated: true,
-                description: "New keys act as their account; omit scopes.",
-              },
-            },
-          },
-        },
-      },
-    });
-  });
-  test("models purpose uses the administrator creation boundary and refuses mixed scopes", async () => {
-    const routes = createAdminIdentityRoutes(authenticateAdmin, dependencies());
-    for (const scopes of [[], ["files:read"]]) {
-      const response = await routes.request(`/service-accounts/${STANDALONE_ID}/api-keys`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "Model worker", access: "models", scopes }),
-      });
-      expect(response.status).toBe(scopes.length ? 400 : 201);
-      if (!scopes.length) expect(await response.json()).toMatchObject({ credential: { scopes: ["ai:inference"] } });
-    }
+    expect((await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}/api-keys?page=2&perPage=50`)).status).toBe(200);
+    expect((await routes.request(`/service-accounts/${CREDENTIAL_ID}/api-keys`)).status).toBe(200);
+    expect(filters).toEqual([
+      { serviceAccountId: SERVICE_ACCOUNT_ID, ownAccountsOfPeople: "include" },
+      { serviceAccountId: CREDENTIAL_ID, ownAccountsOfPeople: "include" },
+    ]);
+    expect((await routes.request(`/service-accounts/${STANDALONE_ID}/api-keys`)).status).toBe(404);
   });
   test("requires an administrator by default", async () => {
     expect((await createAdminIdentityRoutes().request("/keys")).status).toBe(401);
@@ -499,7 +469,8 @@ describe("identity key administration", () => {
     const overview = {
       ...credentialResult.data.credential,
       serviceAccount: serviceAccountResult.data,
-      owner: { type: "resource" as const, appId: "mail", resourceType: "cloud.app", resourceId: "mail" },
+      waitsForApp: false,
+      owner: { kind: "resource" as const, ref: { type: "cloud.app", id: "mail" } },
     };
     const revoked: string[] = [];
     const routes = createAdminIdentityRoutes(
@@ -592,10 +563,13 @@ test("lists app credentials across apps with bounded pagination and admin access
   expect((await routes.request("/workloads/credentials?perPage=501")).status).toBe(400);
 });
 
-describe("standalone service accounts", () => {
-  test("creates an account with the requested kind, audits it, and starts it without credentials", async () => {
+describe("service accounts", () => {
+  const send = (routes: ReturnType<typeof createAdminIdentityRoutes>, method: string, path: string, body: unknown) =>
+    routes.request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  test("creates an account of the organization without asking for a kind, audits it, and starts it without credentials", async () => {
     const base = dependencies();
-    const created: Parameters<Dependencies["serviceAccounts"]["createStandalone"]>[0][] = [];
+    const created: unknown[] = [];
     const audited: Parameters<Dependencies["audit"]["record"]>[0][] = [];
     const routes = createAdminIdentityRoutes(
       authenticateAdmin,
@@ -615,39 +589,21 @@ describe("standalone service accounts", () => {
       }),
     );
     expect((await createAdminIdentityRoutes().request("/service-accounts", { method: "POST" })).status).toBe(401);
+    for (const kind of ["agent", "standalone", "resource_bound"])
+      expect((await send(routes, "POST", "/service-accounts", { name: "Release bot", kind })).status).toBe(400);
+    expect(created).toEqual([]);
 
-    const response = await routes.request("/service-accounts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Release agent", kind: "agent" }),
-    });
+    const response = await send(routes, "POST", "/service-accounts", { name: "Release bot" });
     expect(response.status).toBe(201);
-    const body = await response.json();
-    expect(body).toMatchObject({ id: STANDALONE_ID, kind: "agent", status: "active", delegatedUserId: null, appId: null });
-    expect(JSON.stringify(body)).not.toContain("secret");
-    expect(created).toEqual([{ name: "Release agent", kind: "agent", createdBy: ADMIN_ID }]);
+    expect(await response.json()).toEqual(shownAccount());
+    expect(created).toEqual([{ name: "Release bot", createdBy: ADMIN_ID }]);
     expect(audited[0]).toMatchObject({ action: "service_account.create", actor: { userId: ADMIN_ID }, target: { id: STANDALONE_ID } });
-
-    const defaulted = await routes.request("/service-accounts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Integration" }),
-    });
-    expect(defaulted.status).toBe(201);
-    expect(created[1]?.kind).toBe("standalone");
-
-    const rejected = await routes.request("/service-accounts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Bound", kind: "resource_bound" }),
-    });
-    expect(rejected.status).toBe(400);
-    expect(created).toHaveLength(2);
   });
 
-  test("lists and reads only standalone kinds", async () => {
+  test("lists accounts of the organization without a kind to filter by, and answers any account by its ID", async () => {
     const base = dependencies();
-    let received: Parameters<Dependencies["serviceAccounts"]["listStandalone"]>[0] | undefined;
+    let received: unknown;
+    const ofObject = shownAccount({ id: SERVICE_ACCOUNT_ID, owner: { kind: "resource", ref: { type: "mail.mailbox", id: "m_1" } } });
     const routes = createAdminIdentityRoutes(
       authenticateAdmin,
       dependencies({
@@ -657,118 +613,163 @@ describe("standalone service accounts", () => {
             received = input;
             return base.serviceAccounts.listStandalone(input);
           },
-          get: async ({ id }) =>
-            id === STANDALONE_ID
-              ? standaloneAccount()
-              : id === SERVICE_ACCOUNT_ID
-                ? standaloneAccount({ id, kind: "resource_bound", appId: "mail", resourceType: "cloud.app", resourceId: "mail" })
-                : null,
+          getForAdmin: async ({ id }) => (id === STANDALONE_ID ? shownAccount() : id === SERVICE_ACCOUNT_ID ? ofObject : null),
         },
       }),
     );
-    const list = await routes.request("/service-accounts?kind=agent&status=active&perPage=20");
+    const list = await routes.request("/service-accounts?status=active&perPage=20");
     expect(list.status).toBe(200);
-    expect(received).toEqual({ page: 1, perPage: 20, kind: "agent", status: "active" });
-    expect(await list.json()).toMatchObject({ items: [{ id: STANDALONE_ID, kind: "agent" }], total: 1 });
-    expect((await routes.request("/service-accounts?kind=user_delegated")).status).toBe(400);
+    expect(received).toEqual({ page: 1, perPage: 20, status: "active" });
+    expect(await list.json()).toMatchObject({ items: [shownAccount()], total: 1 });
+    expect((await routes.request("/service-accounts?kind=agent")).status).toBe(400);
 
-    expect((await routes.request(`/service-accounts/${STANDALONE_ID}`)).status).toBe(200);
-    expect((await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}`)).status).toBe(404);
+    expect(await (await routes.request(`/service-accounts/${STANDALONE_ID}`)).json()).toEqual(shownAccount());
+    expect(await (await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}`)).json()).toEqual(ofObject);
     expect((await routes.request(`/service-accounts/${CREDENTIAL_ID}`)).status).toBe(404);
   });
 
-  test("disables an account centrally and mints an API key only for standalone kinds", async () => {
+  test("disables and enables an account of every owner; the status that it has afterwards is the answer", async () => {
     const base = dependencies();
-    const statusChanges: Parameters<Dependencies["serviceAccounts"]["setStatus"]>[0][] = [];
-    const audited: string[] = [];
+    const audited: unknown[] = [];
+    const accounts: Record<string, ShownAccount> = {
+      [STANDALONE_ID]: shownAccount(),
+      [SERVICE_ACCOUNT_ID]: shownAccount({
+        id: SERVICE_ACCOUNT_ID,
+        status: "waiting",
+        waitsForApp: true,
+        owner: { kind: "resource", ref: { type: "inventory.item", id: "i_1" } },
+      }),
+      [CREDENTIAL_ID]: shownAccount({
+        id: CREDENTIAL_ID,
+        owner: { kind: "person", userId: ADMIN_ID, uid: "ada", name: "Ada Example", mail: null },
+      }),
+    };
     const routes = createAdminIdentityRoutes(
       authenticateAdmin,
       dependencies({
         serviceAccounts: {
           ...base.serviceAccounts,
-          setStatus: async (input) => {
-            statusChanges.push(input);
-            return ok(input.status);
+          get: async ({ id }) => (accounts[id] ? storedAccount({ id }) : null),
+          getForAdmin: async ({ id }) => accounts[id] ?? null,
+          setStatus: async ({ id, status }) => {
+            const account = accounts[id]!;
+            if (account.status === "waiting" && status === "active")
+              return fail({ code: "SERVICE_ACCOUNT_WAITING", status: 409, message: "Waits for its app." });
+            accounts[id] = { ...account, status };
+            return ok(status);
           },
         },
         audit: {
           record: async (event) => {
-            audited.push(event.action);
+            audited.push(event);
           },
         },
       }),
     );
-    const disabled = await routes.request(`/service-accounts/${STANDALONE_ID}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status: "disabled" }),
-    });
-    expect(disabled.status).toBe(200);
-    expect(await disabled.json()).toMatchObject({ id: STANDALONE_ID, status: "disabled" });
-    expect(statusChanges).toEqual([{ id: STANDALONE_ID, status: "disabled" }]);
-    expect(audited).toEqual(["service_account.disable"]);
-    expect(
-      (
-        await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}`, {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ status: "disabled" }),
-        })
-      ).status,
-    ).toBe(404);
-    expect(statusChanges).toHaveLength(1);
-
-    const key = await routes.request(`/service-accounts/${STANDALONE_ID}/api-keys`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "ci", scopes: ["read"] }),
-    });
-    expect(key.status).toBe(201);
-    expect(await key.json()).toMatchObject({
-      credential: { serviceAccountId: STANDALONE_ID, scopes: ["read"] },
-      token: expect.any(String),
-    });
+    const patch = (id: string, status: string) => send(routes, "PATCH", `/service-accounts/${id}`, { status });
+    const enabled = await patch(SERVICE_ACCOUNT_ID, "active");
+    expect(enabled.status).toBe(409);
+    expect(await enabled.json()).toMatchObject({ code: "SERVICE_ACCOUNT_WAITING" });
+    // Nobody sets the wait by hand.
+    expect((await patch(SERVICE_ACCOUNT_ID, "waiting")).status).toBe(400);
+    expect(audited).toEqual([]);
+    for (const id of Object.keys(accounts)) expect(await (await patch(id, "disabled")).json()).toMatchObject({ id, status: "disabled" });
+    expect(audited).toMatchObject(Object.keys(accounts).map((id) => ({ action: "service_account.disable", target: { id } })));
+    expect(await (await patch(STANDALONE_ID, "active")).json()).toMatchObject({ status: "active" });
   });
-});
 
-test("an account from before the changeover is read and blocked here, and one that waits for its app stays waiting", async () => {
-  const base = dependencies();
-  const audited: unknown[] = [];
-  const routes = createAdminIdentityRoutes(
-    authenticateAdmin,
-    dependencies({
-      serviceAccounts: {
-        ...base.serviceAccounts,
-        get: async ({ id }) =>
-          standaloneAccount({ id, name: "Import", kind: "resource_bound", status: "waiting", appId: "inventory", resourceType: "item" }),
-        isFromBeforeChangeover: async ({ id }) => id === SERVICE_ACCOUNT_ID,
-        setStatus: async ({ status }) =>
-          status === "active" ? fail({ code: "SERVICE_ACCOUNT_WAITING", status: 409, message: "Waits for its app." }) : ok(status),
-      },
-      audit: {
-        record: async (event) => {
-          audited.push(event);
-        },
-      },
-    }),
-  );
-  const patch = (id: string, status: string) =>
-    routes.request(`/service-accounts/${id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status }),
+  test("an account that an app keeps for something of its own is stopped here", async () => {
+    const base = dependencies();
+    const kept = storedAccount({
+      kind: "resource_bound",
+      owner: { kind: "resource", ref: { type: "inventory.item", id: "i_1" } },
+      managedBy: { appId: "inventory", for: { type: "inventory.reminder", id: "r_1" } },
     });
-  expect(await (await routes.request(`/service-accounts/${SERVICE_ACCOUNT_ID}`)).json()).toMatchObject({ status: "waiting" });
-  const enabled = await patch(SERVICE_ACCOUNT_ID, "active");
-  expect(enabled.status).toBe(409);
-  expect(await enabled.json()).toMatchObject({ code: "SERVICE_ACCOUNT_WAITING" });
-  expect(audited).toEqual([]);
-  expect(await (await patch(SERVICE_ACCOUNT_ID, "disabled")).json()).toMatchObject({ id: SERVICE_ACCOUNT_ID, status: "disabled" });
-  expect(audited).toMatchObject([{ action: "service_account.disable" }]);
-  // Nobody sets the wait by hand, and an account of an object from after the changeover stays with its app.
-  expect((await patch(SERVICE_ACCOUNT_ID, "waiting")).status).toBe(400);
-  expect((await patch(CREDENTIAL_ID, "disabled")).status).toBe(404);
-  expect((await routes.request(`/service-accounts/${CREDENTIAL_ID}`)).status).toBe(404);
+    const changes: unknown[] = [];
+    const routes = createAdminIdentityRoutes(
+      authenticateAdmin,
+      dependencies({
+        serviceAccounts: {
+          ...base.serviceAccounts,
+          get: async () => kept,
+          setStatus: async (input) => {
+            changes.push(input);
+            return ok(input.status);
+          },
+        },
+      }),
+    );
+    for (const status of ["disabled", "active"])
+      expect((await send(routes, "PATCH", `/service-accounts/${STANDALONE_ID}`, { status })).status).toBe(200);
+    expect(changes).toEqual([
+      { id: STANDALONE_ID, status: "disabled" },
+      { id: STANDALONE_ID, status: "active" },
+    ]);
+  });
+
+  test("an app's own account and one of Code are read here and stopped in their own place", async () => {
+    const base = dependencies();
+    const changes: unknown[] = [];
+    const accounts: Record<string, StoredAccount> = {
+      [STANDALONE_ID]: storedAccount({
+        kind: "resource_bound",
+        owner: { kind: "resource", ref: { type: "cloud.app", id: "inventory" } },
+        managedBy: { appId: "inventory", for: null },
+      }),
+      [SERVICE_ACCOUNT_ID]: storedAccount({
+        id: SERVICE_ACCOUNT_ID,
+        kind: "code",
+        managedBy: { appId: "core", for: { type: "core.code", id: "c_1" } },
+      }),
+    };
+    const routes = createAdminIdentityRoutes(
+      authenticateAdmin,
+      dependencies({
+        serviceAccounts: {
+          ...base.serviceAccounts,
+          get: async ({ id }) => accounts[id] ?? null,
+          getForAdmin: async ({ id }) => (accounts[id] ? shownAccount({ id }) : null),
+          setStatus: async (input) => {
+            changes.push(input);
+            return ok(input.status);
+          },
+        },
+      }),
+    );
+    for (const [id, code] of [
+      [STANDALONE_ID, "SERVICE_ACCOUNT_OF_APP"],
+      [SERVICE_ACCOUNT_ID, "SERVICE_ACCOUNT_OF_CODE"],
+    ] as const) {
+      expect((await routes.request(`/service-accounts/${id}`)).status).toBe(200);
+      for (const status of ["disabled", "active"]) {
+        const refused = await send(routes, "PATCH", `/service-accounts/${id}`, { status });
+        expect(refused.status).toBe(409);
+        expect(await refused.json()).toMatchObject({ code });
+      }
+    }
+    expect(changes).toEqual([]);
+  });
+
+  test("nobody but an administrator reaches an account, its keys or its picture", async () => {
+    const asPerson: MiddlewareHandler<AuthContext> = async (c) => c.json({ message: "Administrator access required" }, 403);
+    const routes = createAdminIdentityRoutes(asPerson, dependencies());
+    const account = `/service-accounts/${STANDALONE_ID}`;
+    for (const [method, path] of [
+      ["GET", "/service-accounts"],
+      ["POST", "/service-accounts"],
+      ["GET", account],
+      ["PATCH", account],
+      ["GET", `${account}/api-keys`],
+      ["POST", `${account}/api-keys`],
+      ["DELETE", `${account}/api-keys/${CREDENTIAL_ID}`],
+      ["GET", `${account}/avatar`],
+      ["PUT", `${account}/avatar`],
+      ["DELETE", `${account}/avatar`],
+    ] as const) {
+      expect((await routes.request(path, { method })).status).toBe(403);
+      expect((await createAdminIdentityRoutes().request(path, { method })).status).toBe(401);
+    }
+  });
 });
 
 test("admin can restore the exact app workload account without issuing a token", async () => {

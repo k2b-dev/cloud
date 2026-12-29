@@ -15,7 +15,7 @@ const AccountsListResponseSchema = z.object({
 });
 
 /**
- * The administration's account list: people, agents and API key accounts, read from the same address as the list page
+ * The administration's account list: people and service accounts, read from the same address as the list page
  * at /app/accounts/users. `GET /api/accounts/users` stays the list of people with the people's fields.
  */
 const app = new Hono<AuthContext>().use(auth.requireRole("admin")).get(
@@ -24,9 +24,9 @@ const app = new Hono<AuthContext>().use(auth.requireRole("admin")).get(
     tags: ["Users"],
     summary: "List accounts",
     description:
-      "List people, agents and API key accounts with pagination, filters and sort, as the account list of Accounts reads its address. " +
-      "kind=person,agent,api-key (agent: service accounts of the kind agent or standalone; api-key: resource-bound service accounts; personal keys and code accounts are never listed); " +
-      "status=active,invited,expired,disabled (people are active, invited or expired; service accounts active or disabled); " +
+      "List people and service accounts with pagination, filters and sort, as the account list of Accounts reads its address. " +
+      "kind=person,organization,object (organization and object: service accounts by their owner; object includes the accounts with which apps sign in, whose object has the type cloud.app; accounts of a person and of Code are never listed); " +
+      "status=active,invited,expired,disabled,waiting (people are active, invited or expired; service accounts active, disabled or waiting for their app); " +
       "duplicate=yes|no (people whose email address another account shares); q searches names and email addresses. " +
       "role, member-of, login, passkey and provider work as on GET /api/accounts/users and narrow the list to people. " +
       "sort=name.asc|name.desc|login.desc|login.asc|mail.asc|mail.desc; login is a person's last sign-in and a service " +

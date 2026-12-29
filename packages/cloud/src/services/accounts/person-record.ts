@@ -8,7 +8,7 @@ const read = <T>(value: unknown): T => (typeof value === "string" ? JSON.parse(v
 const iso = (value: unknown): string | null => (value ? (value as Date).toISOString() : null);
 
 /**
- * One person, guest or agent with the groups they stand in, in one statement. Null when there is no such account in the
+ * One person, guest or service account of the organization with the groups they stand in, in one statement. Null when there is no such account in the
  * people list: personal keys, app keys and Code accounts are no people.
  */
 export const loadPersonRecord = async (id: string, now: Date = new Date()): Promise<PersonRecord | null> => {
@@ -16,9 +16,9 @@ export const loadPersonRecord = async (id: string, now: Date = new Date()): Prom
     WITH RECURSIVE person AS (
       SELECT p.*, ${needAtSql()} AS need_at FROM (${peopleSql(now)}) p WHERE p.id = ${id}::uuid
     ), direct AS (
-      SELECT ug.group_id AS id FROM auth.user_groups_v2 ug JOIN person p ON p.id = ug.user_id AND p.kind <> 'agent'
+      SELECT ug.group_id AS id FROM auth.user_groups_v2 ug JOIN person p ON p.id = ug.user_id AND p.kind <> 'service_account'
       UNION
-      SELECT sg.group_id FROM auth.service_account_groups sg JOIN person p ON p.id = sg.service_account_id AND p.kind = 'agent'
+      SELECT sg.group_id FROM auth.service_account_groups sg JOIN person p ON p.id = sg.service_account_id AND p.kind = 'service_account'
     ), above AS (
       SELECT d.id AS via, d.id AS group_id, g.source FROM direct d JOIN auth.groups g ON g.id = d.id
       UNION

@@ -5,7 +5,7 @@ section: Platform services
 order: 595
 description: Expose application operations through the shared cld command-line interface.
 tags: [cli, cld, automation, plugins]
-updated: 2026-11-04
+updated: 2026-12-28
 ---
 
 # Application CLI modules
@@ -413,7 +413,7 @@ do not establish sign-out. Older hosts may throw unclassified errors;
 long-running stream clients keep retrying those connection attempts.
 
 `profiles` is optional. A command that provisions a machine credential, such
-as `cld admin agents create`, hands the secret to `saveClientCredentials()`
+as `cld admin service-accounts create`, hands the secret to `saveClientCredentials()`
 and never prints it; the host stores it with the same protection as a refresh
 token. Fail before any remote call when the capability is missing.
 
@@ -676,8 +676,7 @@ explicitly enables them. Principal search uses the same Accounts endpoint as
 `PermissionEditor`.
 
 `access list` prints direct grants. Its table labels service accounts as
-`agent`, `user-bound`, or `service account`, following the kind labels of
-`PermissionEditor`, and hides grants whose `serviceAccountKind` is
+`user-bound` or `service account` and hides grants whose `serviceAccountKind` is
 `resource_bound`, which belong to resource API keys, unless the caller passes
 `--include-service-accounts`; those rows then show the type
 `resource-bound`. JSON output always contains every entry. Return entries

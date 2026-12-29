@@ -5,7 +5,7 @@ section: Operations
 order: 1132
 description: Verify application readiness and complete feature-specific upgrade checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-15
+updated: 2026-12-28
 ---
 
 # Verify deployment readiness
@@ -74,7 +74,7 @@ installation-wide `pgcrypto` extension other applications need. Updated app
 migrations no longer create that extension independently.
 
 Pulse base responses include `memberCount`, the number of configured person,
-group and agent grants with access. The sidebar reads this authorized base
+group and service account grants with access. The sidebar reads this authorized base
 metadata; group sizes and general-access rules are not expanded into a people
 count.
 
@@ -174,7 +174,7 @@ Spaces adds the nullable `spaces.items.deadline_date` DATE column and the `items
 Spaces adds a nullable `spaces.item_templates.icon` column on startup. Its check
 accepts Tabler classes such as `ti ti-report`, up to 80 characters. Existing
 templates use the default icon for their kind. Template creation, updates, and
-deletion now require Space write access, including agent credentials with write
+deletion now require Space write access, including credentials of service accounts with write
 scope. Readers can still list and read templates. No configuration is needed.
 After upgrading, verify that a writer can create, edit, and delete a template
 and that a reader cannot.

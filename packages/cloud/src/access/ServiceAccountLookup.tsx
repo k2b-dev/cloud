@@ -27,7 +27,7 @@ export function ServiceAccountLookup(props: {
   return (
     <section class="flex flex-col gap-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold text-primary">{t().serviceAccounts}</h3>
+        <h3 class="text-sm font-semibold text-primary">{t().codeAccounts}</h3>
         <Show when={!open()}>
           <Button size="sm" variant="secondary" disabled={props.disabled} onClick={() => setOpen(true)}>
             <i class="ti ti-plus" aria-hidden="true" />

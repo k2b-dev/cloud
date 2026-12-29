@@ -15,7 +15,7 @@ export const GroupRecordSchema = z.object({
   managers: listOf(
     z.object({
       id: z.string(),
-      kind: z.enum(["person", "guest", "agent", "group"]),
+      kind: z.enum(["person", "guest", "service_account", "group"]),
       name: z.string(),
       label: z.string().optional(),
       avatarHash: z.string().nullable(),

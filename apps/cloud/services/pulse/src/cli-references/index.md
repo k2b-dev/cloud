@@ -29,8 +29,8 @@ UUIDs are not public selectors. Commands with `[base]` accept a positional base
 or `--base <id-or-exact-name>`. Omit it after `use` selects a default.
 
 Each base has its own access, retention, and ClickHouse database. By default,
-people and agents with write or admin credential scope can create bases and
-receive `admin` access. A delegated agent creates for its person. Cloud
+people and service accounts with write or admin credential scope can create bases and
+receive `admin` access. A personal API key creates for its person. Cloud
 administrators can restrict this policy. Source-bound credentials cannot create
 bases. Managing source tokens remains limited to people.
 
@@ -85,8 +85,8 @@ for reservation, 24-hour lifetime, pending retries, and partial-write failures.
 ```sh
 cld pulse update --raw-retention-days 30 --rollup-retention-days 365 --sensitive-retention-hours 24
 cld pulse access list --json
-cld pulse access search-principals 'Release agent' --kind service_account --json
-cld pulse access set --service-account 'Release agent' --permission read
+cld pulse access search-principals 'Release bot' --kind service_account --json
+cld pulse access set --service-account 'Release bot' --permission read
 ```
 
 Shortening retention first returns a preview with cutoff, rows, and estimated
@@ -99,8 +99,8 @@ Over the API, `PULSE_RETENTION_CONFIRMATION_REQUIRED` carries
 if retention changed in the meantime, Pulse answers `409 PULSE_BASE_CHANGED`.
 `--confirm-shorter-retention` confirms against the current settings.
 
-Base access levels are `read`, `write`, and `admin`. An agent's effective
-access is capped by its credential scopes. Managing access, deleting, or
+Base access levels are `read`, `write`, and `admin`. The effective access of a
+service account is capped by its credential scopes. Managing access, deleting, or
 clearing needs base `admin` access and an `admin` credential scope.
 
 Choose one principal with `--user`, `--group`, `--service-account`, or

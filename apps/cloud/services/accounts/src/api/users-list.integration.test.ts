@@ -116,7 +116,7 @@ suite("the account list's statement budget on its real paths (integration)", () 
     }
   }, 60_000);
 
-  test("GET /api/accounts/accounts and the SSR list read people and agents in one count and one page", async () => {
+  test("GET /api/accounts/accounts and the SSR list read people and service accounts in one count and one page", async () => {
     // a mark of its own, so the user list test beside it never sees these accounts
     const mark = `${tag}-acc`;
     const adminId = await person("Ida", true, mark);
@@ -124,21 +124,30 @@ suite("the account list's statement budget on its real paths (integration)", () 
     await sql`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Bot ${mark}`}, 'agent'), (${`Keys ${mark}`}, 'standalone'),
       (${`code:demo.item:${mark}`}, 'code')`;
     await sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-      VALUES (${`Space ${mark}`}, 'resource_bound', 'spaces', 'space', ${`space-${mark}`})`;
+      VALUES (${`Space ${mark}`}, 'resource_bound', 'spaces', 'space', ${`space-${mark}`}),
+        (${`App ${mark}`}, 'resource_bound', ${`app-${mark}`}, 'cloud.app', ${`app-${mark}`})`;
     const headers = { cookie: `session_token=${await createTestSession(adminId)}`, "x-forwarded-for": uniqueCallerAddress() };
     const address = `q=${mark}&status=active,invited,disabled&sort=login.desc`;
     const api = () => accountsRoutes.request(`/?${address}`, { headers });
     expect((await api()).status).toBe(200);
     const meter = await meterSql();
     try {
-      let body: { accounts: { kind: string; name?: string; displayName?: string }[] } | undefined;
+      let body: { accounts: { kind: string; name?: string; displayName?: string; object?: unknown }[] } | undefined;
       const statements = await meter.during(async () => {
         const response = await api();
         expect(response.status).toBe(200);
         body = (await response.json()) as typeof body;
       });
-      // the standalone account is an agent, the resource-bound one an API key account; the code account never appears
-      expect(body?.accounts.map((entry) => entry.kind).sort()).toEqual(["agent", "agent", "api-key", "person", "person"]);
+      // both former kinds belong to the organization, the third to its object, the fourth to its app; the account of Code never appears
+      expect(body?.accounts.map((entry) => entry.kind).sort()).toEqual([
+        "object",
+        "object",
+        "organization",
+        "organization",
+        "person",
+        "person",
+      ]);
+      expect(body?.accounts.find((entry) => entry.name === `App ${mark}`)?.object).toEqual({ type: "cloud.app", id: `app-${mark}` });
       expect(listStatements(statements)).toHaveLength(2);
       const others = statements.filter((statement) => !listStatements([statement]).length);
       expect(others.map(kind)).toEqual(["session person"]);

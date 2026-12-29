@@ -31,6 +31,7 @@ const key = (scopes: string[] | null, delegated = false): AuthenticatedServiceAc
     name: "Fixture",
     kind: "api_token",
     status: "active",
+    state: "active",
     tokenPrefix: "0123456789abcdef01234567",
     scopes,
     expiresAt: null,

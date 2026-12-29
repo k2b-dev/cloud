@@ -41,6 +41,7 @@ const authenticated: AuthenticatedServiceAccountCredential = {
     name: "Models",
     kind: "api_token",
     status: "active",
+    state: "active",
     scopes: [AI_INFERENCE_SCOPE],
     tokenPrefix: "0123456789abcdef01234567",
     expiresAt: null,

@@ -19,11 +19,12 @@ export const sourceTokenCommands = [
         ctx,
         `/bases/${encodeURIComponent(base.id)}/sources/${encodeURIComponent(source.id)}/api-keys`,
       );
-      printJsonOrTable(ctx, keys, keyRows(keys), [
+      printJsonOrTable(ctx, keys, keyRows(keys, ctx.options.locale), [
         { key: "id" },
         { key: "name" },
         { key: "prefix" },
         { key: "permission" },
+        { key: "state" },
         { key: "expiresAt" },
         { key: "lastUsedAt" },
       ]);

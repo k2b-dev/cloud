@@ -27,8 +27,8 @@ cld --profile work filesv2 ls --json
 ```
 
 The last command lists your available storage and its status without changing
-anything. Use a location with status `existing`. An agent or standalone service
-account needs an explicit path grant; ownership and token scopes grant no
+anything. Use a location with status `existing`. A service account of the
+organization needs an explicit path grant; ownership and token scopes grant no
 access. Use its returned full area ID and the exact granted path. A narrow
 grant does not permit listing its parent.
 

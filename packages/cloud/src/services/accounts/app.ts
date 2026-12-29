@@ -402,7 +402,7 @@ const toUserDirectoryEntry = ({ kind: _kind, duplicateMail: _duplicate, ...entry
 export const accountsAppService = {
   account: {
     /**
-     * The administration's account list: people, agents and API key accounts with filters and sort, the one query the
+     * The administration's account list: people and the service accounts of the organization and of objects with filters and sort, the one query the
      * list page and its API share. It checks the administrator role itself; other service accounts are never listed.
      */
     directory: async (
@@ -416,13 +416,13 @@ export const accountsAppService = {
       return ok({ items: result.items, page, perPage, total: result.total, hasNext: page * perPage < result.total, ...summary });
     },
   },
-  /** The people of Administration › Sign-in: persons, guests and agents; administrators only, however it is reached. */
+  /** The people of Administration › Sign-in: persons, guests and service accounts of the organization; administrators only, however it is reached. */
   people: {
     list: async (config: { actor: AccountsActor; query: PeopleQuery; after?: string; now?: Date }): Promise<Result<PeoplePage>> =>
       isAdminActor(config.actor)
         ? ok(await listPeople(config.query, config.after, config.now))
         : fail(err.forbidden("Admin access required")),
-    /** One person, guest or agent of that list. */
+    /** One person, guest or service account of that list. */
     record: async (config: { actor: AccountsActor; id: string; now?: Date }): Promise<Result<PersonRecord>> => {
       if (!isAdminActor(config.actor)) return fail(err.forbidden("Admin access required"));
       const record = await loadPersonRecord(config.id, config.now);
@@ -1482,6 +1482,8 @@ export const accountsAppService = {
       groupIds?: string[];
       serviceAccountIds?: string[];
       serviceAccountKinds?: ServiceAccountKind[];
+      /** Only service accounts that the organization owns. */
+      serviceAccountOwner?: "organization";
       serviceAccountStatus?: ServiceAccountStatus;
       excludeUserIds?: string[];
       excludeGroupIds?: string[];
@@ -1523,6 +1525,7 @@ export const accountsAppService = {
         groupIds: config.groupIds,
         serviceAccountIds: config.serviceAccountIds,
         serviceAccountKinds: config.serviceAccountKinds,
+        serviceAccountOwner: config.serviceAccountOwner,
         serviceAccountStatus: config.serviceAccountStatus,
         excludeUserIds: config.excludeUserIds,
         excludeGroupIds: config.excludeGroupIds,

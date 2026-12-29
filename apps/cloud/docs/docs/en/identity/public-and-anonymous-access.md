@@ -5,7 +5,7 @@ section: Identity and access
 order: 360
 description: Expose selected routes without creating another identity or permission model.
 tags: [identity, public, anonymous, sharing]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Public and anonymous access
@@ -100,7 +100,7 @@ an anonymous request.
 | --- | --- |
 | A visitor without a sign-in | The level of the grant |
 | A person, also through a personal API key | The level of the grant, unless another grant gives more |
-| An account of the organization, such as an agent | The level of the grant, unless another grant gives more |
+| An account of the organization | The level of the grant, unless another grant gives more |
 | An API key at an object, also at an object of another application | The level of the grant, where the application accepts the key |
 | Code | `read`, also when the grant allows `write` or `admin` |
 

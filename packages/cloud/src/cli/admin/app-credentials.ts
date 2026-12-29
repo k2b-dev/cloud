@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ApiKeyStateSchema } from "../../contracts/shared";
+import { apiKeyStateCell } from "../../shared/api-key-state";
 import { arg, cliText, command, confirmFlag, flag, printStructured } from "../index";
 import { apiGet, apiJson } from "./shared";
 
@@ -10,7 +12,7 @@ const metadata = z.object({
   status: z.string(),
   tokenPrefix: z.string(),
   expiresAt: z.string().nullable(),
-  serviceAccount: z.object({ status: z.string() }).optional(),
+  state: ApiKeyStateSchema.optional(),
 });
 
 export const appCredentialCommands = [
@@ -35,7 +37,7 @@ export const appCredentialCommands = [
         .parse(await apiGet(ctx, `${path(args.app)}?page=${flags.page}&perPage=${flags.perPage}`));
       if (!printStructured(ctx, listing))
         ctx.table(
-          listing.items.map((item) => ({ ...item, status: item.serviceAccount?.status === "disabled" ? "disabled" : item.status })),
+          listing.items.map((item) => ({ ...item, status: apiKeyStateCell(item.state, ctx.options.locale) })),
           [
             { key: "id", label: "ID" },
             { key: "name", label: "Name" },

@@ -32,7 +32,7 @@ export const AUDIT_EVENTS: AuditEvent[] = [
   base(9, {
     action: "service_account_credential.create",
     actor: { userId: null, uid: null, provider: null, roles: [] },
-    target: { type: "service_account", id: SERVICE_ACCOUNT_ID, label: "Backup-Agent", provider: null },
+    target: { type: "service_account", id: SERVICE_ACCOUNT_ID, label: "Backup-Skript", provider: null },
     metadata: { serviceAccountId: SERVICE_ACCOUNT_ID },
   }),
   base(8, {
@@ -56,7 +56,7 @@ const DEEDS: [string, "user" | "group" | "service_account" | "ai_approval", stri
   ["accounts.user.create", "user", "jonas.kern", "allowed", null],
   ["accounts.group.member.add", "group", "werkstatt", "allowed", null],
   ["accounts.user.password_reset", "user", "mira.solberg", "denied", "Nur Administratoren dürfen Passwörter zurücksetzen."],
-  ["service_account_credential.create", "service_account", "Backup-Agent", "allowed", null],
+  ["service_account_credential.create", "service_account", "Backup-Skript", "allowed", null],
   ["accounts.user.send_login_link", "user", "tom.oswald", "failed", "SMTP: connection refused"],
   ["accounts.group.manager.add", "group", "lager-nord", "allowed", null],
   ["ai.approval.remember", "ai_approval", "Rechnungen buchen", "allowed", null],

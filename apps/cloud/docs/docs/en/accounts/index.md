@@ -50,7 +50,8 @@ sidebar to find a setting by name or by topic.
 - **API keys** (`/me/security?view=keys`) lets you create and revoke personal
   keys. The creation dialog defaults to 15 minutes. You can choose a
   different lifetime before creating the key. Copy the key when it appears.
-  Cloud shows it only once.
+  Cloud shows it only once. A key marked **Account disabled** was stopped by an
+  administrator, and only an administrator can start it again.
 
 Under **Profile → Screen**, choose the browser's appearance and when to hide
 your screen. Hiding the screen keeps you signed in. On a shared computer, turn

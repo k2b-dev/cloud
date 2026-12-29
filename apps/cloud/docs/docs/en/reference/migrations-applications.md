@@ -5,7 +5,7 @@ section: Reference
 order: 1251
 description: Apply the application migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-18
+updated: 2026-12-28
 ---
 
 # Application migrations
@@ -170,7 +170,7 @@ are unchanged: `notebooks.annotation.*` are the comments on the text, and
 Stopping a Mail conversation keep now requires a current Cloud administrator:
 a person with the platform `admin` role, signed in or using their own personal
 API key or OAuth token. People who manage the mailbox, the person who kept the
-conversation, agents, standalone and resource-bound service accounts, and
+conversation, service accounts without a person, and
 workflows or automations running under a mandate get `403 FORBIDDEN` on every
 path: the reader, `DELETE /api/mail/mailboxes/{mailboxId}/conversations/{conversationId}/keep`,
 the `conversation.keep.release` capability, and `cld mail unkeep`. A Cloud

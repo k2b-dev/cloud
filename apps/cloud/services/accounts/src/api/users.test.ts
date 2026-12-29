@@ -341,9 +341,9 @@ test("the user list reads the list's address: filters, search and sort reach the
     expect((await users.request("/?duplicate=yes&sort=mail.asc")).status).toBe(200);
     expect(directory).toHaveBeenLastCalledWith(expect.objectContaining({ duplicateMail: true, sort: { field: "mail", direction: "asc" } }));
     expect(directory.mock.lastCall?.[0]).not.toHaveProperty("kinds");
-    const agents = await users.request("/?kind=agent");
-    expect(agents.status).toBe(400);
-    expect(await agents.json()).toMatchObject({ message: expect.stringContaining("kind") });
+    const accounts = await users.request("/?kind=agent");
+    expect(accounts.status).toBe(400);
+    expect(await accounts.json()).toMatchObject({ message: expect.stringContaining("kind") });
     expect((await users.request("/?kind=person")).status).toBe(200);
     expect(directory).toHaveBeenCalledTimes(5);
   } finally {

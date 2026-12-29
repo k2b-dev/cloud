@@ -152,7 +152,7 @@ export const createAdminGroupRoutes = (
       describeRoute({
         tags: ["Groups"],
         summary: "Add a member to a Core group",
-        description: "A person, guest, agent or Core group. Administrators, and whoever manages the group.",
+        description: "A person, guest, service account of the organization or Core group. Administrators, and whoever manages the group.",
         ...requiresAuth,
         responses: { 200: jsonResponse(z.null(), "Added") },
       }),

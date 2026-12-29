@@ -1,6 +1,8 @@
 /**
  * Prometheus metrics snapshot, catalogue, and scrape tokens.
  */
+import type { ApiKeyState } from "../../contracts/shared";
+import { apiKeyStateCell } from "../../shared/api-key-state";
 import { arg, command, confirmFlag, flag } from "../index";
 import { parseExpiresAt } from "./notifications";
 import { apiGet, apiJson, formatMs, printJsonOrTable, truncate } from "./shared";
@@ -8,6 +10,7 @@ import { apiGet, apiJson, formatMs, printJsonOrTable, truncate } from "./shared"
 export type MetricsToken = {
   id: string;
   name: string;
+  state?: ApiKeyState;
   tokenPrefix: string;
   expiresAt: string | null;
   lastUsedAt: string | null;
@@ -108,11 +111,19 @@ export const metricsCommands = [
       const rows = result.items.map((token) => ({
         name: token.name,
         prefix: token.tokenPrefix,
+        state: apiKeyStateCell(token.state, ctx.options.locale),
         expires: token.expiresAt ?? "never",
         lastUsed: token.lastUsedAt ?? "never",
         id: token.id,
       }));
-      printJsonOrTable(ctx, result, rows, [{ key: "name" }, { key: "prefix" }, { key: "expires" }, { key: "lastUsed" }, { key: "id" }]);
+      printJsonOrTable(ctx, result, rows, [
+        { key: "name" },
+        { key: "prefix" },
+        { key: "state" },
+        { key: "expires" },
+        { key: "lastUsed" },
+        { key: "id" },
+      ]);
     },
   }),
   command("metrics tokens create", {

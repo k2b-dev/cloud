@@ -161,16 +161,16 @@ for (const kind of ["grant", "create"] as const) {
                   items: [
                     {
                       kind: "service_account",
-                      serviceAccount: { id: "focus-agent", name: "Focus Agent", kind: "agent", status: "active" },
+                      serviceAccount: { id: "focus-agent", name: "Focus Export", kind: "agent", status: "active" },
                     },
                   ],
                 },
               }),
             );
-            await dialog.getByRole("button", { name: kind === "grant" ? "Wer" : "Agent", exact: true }).click();
+            await dialog.getByRole("button", { name: kind === "grant" ? "Wer" : "Dienstkonto", exact: true }).click();
             const search = page.getByRole("searchbox");
             await search.fill("Focus");
-            await page.getByRole("option", { name: /Focus Agent/ }).click();
+            await page.getByRole("option", { name: /Focus Export/ }).click();
             await settled(page);
             const saved = page.waitForResponse(
               (response) => response.request().method() === "POST" && response.url().includes("/admin/machine-storage"),

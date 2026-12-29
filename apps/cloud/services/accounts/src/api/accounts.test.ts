@@ -34,12 +34,13 @@ afterAll(() => {
   authenticate.mockRestore();
 });
 
-const agent: AccountDirectoryEntry = {
-  kind: "agent",
+const account: AccountDirectoryEntry = {
+  kind: "organization",
   id: "0b2f5c7e-0000-4000-8000-000000000001",
   name: "Wochenbericht",
-  resource: null,
+  object: null,
   status: "active",
+  waitsForApp: false,
   avatarHash: null,
   lastUsed: null,
   createdAt: "2026-09-22T09:14:00.000Z",
@@ -48,17 +49,17 @@ const agent: AccountDirectoryEntry = {
 test("the account list reads the list's address: kinds, statuses, a shared address and the sort reach the one directory query", async () => {
   const directory = spyOn(accountsAppService.account, "directory").mockResolvedValue({
     ok: true,
-    data: { items: [agent], page: 1, perPage: 50, total: 1, hasNext: false },
+    data: { items: [account], page: 1, perPage: 50, total: 1, hasNext: false },
   });
   try {
-    const res = await accounts.request("/?kind=agent,api-key&status=active,disabled&q=woche&sort=login.desc&group=mail&per_page=50");
+    const res = await accounts.request("/?kind=organization,object&status=active,disabled&q=woche&sort=login.desc&group=mail&per_page=50");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ accounts: [agent], pagination: expect.objectContaining({ total: 1, per_page: 50 }) });
+    expect(await res.json()).toEqual({ accounts: [account], pagination: expect.objectContaining({ total: 1, per_page: 50 }) });
     expect(directory).toHaveBeenLastCalledWith(
       expect.objectContaining({
         // the service checks the caller itself
         actor: expect.objectContaining({ userId: adminId, roles: ["admin"] }),
-        kinds: ["agent", "api-key"],
+        kinds: ["organization", "object"],
         statuses: ["active", "disabled"],
         search: "woche",
         sort: { field: "lastLogin", direction: "desc" },
@@ -68,7 +69,7 @@ test("the account list reads the list's address: kinds, statuses, a shared addre
     expect((await accounts.request("/?duplicate=yes&sort=mail.asc")).status).toBe(200);
     expect(directory).toHaveBeenLastCalledWith(expect.objectContaining({ duplicateMail: true, sort: { field: "mail", direction: "asc" } }));
     // the address names the list's kinds, never a stored service account kind: anything else is refused, not dropped
-    for (const kind of ["user_delegated", "resource_bound", "code"]) {
+    for (const kind of ["user_delegated", "resource_bound", "code", "standalone", "agent", "api-key"]) {
       const refused = await accounts.request(`/?kind=${kind}`);
       expect(refused.status).toBe(400);
       expect(await refused.json()).toMatchObject({ message: expect.stringContaining("kind") });

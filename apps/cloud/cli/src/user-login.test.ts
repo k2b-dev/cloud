@@ -802,7 +802,7 @@ describe("absolute login expiry", () => {
     expectExpiry((await readConfig(longest)).profiles.portal?.oauth.loginExpiresAt, 90 * 86400, start, end);
   });
 
-  test("login refuses a profile with an agent's client credentials before any request", async () => {
+  test("login refuses a profile with the client credentials of a service account before any request", async () => {
     const { state, origin } = startServer();
     const config = await configPath();
     const agentConfig = JSON.stringify({
@@ -811,8 +811,8 @@ describe("absolute login expiry", () => {
     });
     await writeFile(config, agentConfig);
     for (const [locale, expected] of [
-      ["en", 'Profile "agent" holds an agent\'s client credentials. Run `cld logout --profile agent` first'],
-      ["de", 'Profil "agent" enthält die Client-Zugangsdaten eines Agents. Führe zuerst `cld logout --profile agent` aus'],
+      ["en", 'Profile "agent" holds the client credentials of a service account. Run `cld logout --profile agent` first'],
+      ["de", 'Profil "agent" enthält die Client-Zugangsdaten eines Dienstkontos. Führe zuerst `cld logout --profile agent` aus'],
     ] as const) {
       const result = await runCli(config, ["--locale", locale, "login", "agent", "--server", origin, "--user", "alice", "--ttl", "8h"]);
       expect(result.exitCode).toBe(1);

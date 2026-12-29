@@ -430,7 +430,6 @@ suite("Admin credential matrix", () => {
       const accountName = `${prefix}-${crypto.randomUUID()}`;
       const created = await request("core", identityRoutes.request, "/service-accounts", "POST", {
         name: accountName,
-        kind: "standalone",
       });
       const createdAccounts = await sql<{ id: string }[]>`
         SELECT id FROM auth.service_accounts WHERE name = ${accountName}

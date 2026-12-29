@@ -26,8 +26,8 @@ out to many recipients filters them in one batched query.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
-For machine inference, [models-only API keys](/en/docs/ai/openai-compatible-api#connect-a-machine-account)
-use the service account's explicit model grants and shared account allowance.
+The OpenAI-compatible API accepts only personal keys for AI models. A program without a
+person needs [such a key](/en/docs/ai/openai-compatible-api#connect-a-machine-account) too.
 
 ## Permission levels
 
@@ -83,14 +83,14 @@ type Principal =
 | --- | --- |
 | User | One user |
 | Group | Direct and nested members |
-| Service account | One machine identity: resource-bound, standalone, agent, Code, or owned by a person with rights of its own |
+| Service account | One machine identity: of the organization, of an object, of Code, or of a person with rights of its own |
 | Authenticated | Any signed-in person, including guests |
 | Public | Every caller, including anonymous requests; for Code accounts only up to `read` |
 
 The authenticated tier means **All signed-in people**. It matches only
 `AccessSubject.type === "user"`, including guests. Sessions, personal API keys
 (`user_delegated`), a person's OAuth credentials, invocations, and mandates
-retain that person's access subject. Agents and other service accounts need
+retain that person's access subject. Other service accounts need
 a direct or group grant: authenticating a machine does not make it a person.
 Public grants retain their existing behavior. Before upgrading, run the
 [people-only access inventory](/en/docs/operations/app-access-upgrade#all-signed-in-people).
@@ -109,12 +109,14 @@ or relation filters:
   act with all rights of a person;
 - guest accounts can find only themselves and their direct or recursively
   inherited groups;
-- standalone and agent accounts with a `read` scope find only exact entries
+- accounts of the organization with the right to read find only exact entries
   an administrator has shared through [Directory access](/en/docs/identity/directory-shares);
 - anonymous and resource-bound callers cannot search identities.
 
 An account of a person with rights of its own appears only in the results of the
-person who owns it. Nobody else finds it, not even with its exact name or ID.
+person who owns it. Nobody else finds it, not even with its exact name or ID. Only the administration shows it to
+administrators, in the [list of keys](/en/docs/identity/service-accounts#see-every-key-and-its-owner)
+and on the record of the person.
 
 An account that acts with all rights of a person, such as the account of a
 personal API key, carries a name that the person typed. The search leaves it out
@@ -135,12 +137,13 @@ queries retain disabled members so a group manager can remove them.
 | Query parameter | Values | Default |
 | --- | --- | --- |
 | `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds except `user_delegated`; an empty list means the same. Only administrators get `user_delegated` |
+| `service_account_owner` | `organization` | Every owner |
 | `service_account_status` | `active` or `disabled` | Both statuses |
 
 These filters apply only to service-account rows, before totals and pagination;
 users and groups remain eligible. Unknown kinds or statuses return `400`.
 For local group member selection, request
-`service_account_kinds=standalone,agent&service_account_status=active` so
+`service_account_owner=organization&service_account_status=active` so
 ineligible matches cannot displace eligible accounts. The shared `EntitySearch`
 component from `@k2b/cloud/account/ui` forwards `serviceAccountKinds` and
 `serviceAccountStatus` when `includeServiceAccounts` is enabled. Omit these
@@ -164,8 +167,8 @@ pagination; user and group results keep their existing visibility.
 
 ### Local group recipients
 
-Local Cloud groups accept people, nested local groups, and active `standalone`
-or `agent` service accounts. A machine member inherits grants to its group and
+Local Cloud groups accept people, nested local groups, and active service
+accounts of the organization. A machine member inherits grants to its group and
 the group's local ancestors. Removing membership or disabling the account ends
 that inherited access on the next authoritative lookup. Resource-bound and
 user-delegated accounts cannot join independently; a delegated credential uses
@@ -267,7 +270,7 @@ For a user subject it includes:
 - authenticated grants;
 - public grants.
 
-For a standalone or agent service account it includes:
+For a service account of the organization it includes:
 
 - the direct service-account grant;
 - direct and nested local group grants;
@@ -282,7 +285,7 @@ its basis does. The table in
 [Which shares count](/en/docs/identity/service-accounts#which-shares-count)
 lists every account.
 
-A standalone or agent account has no resource binding, so it is not capped to
+An account of the organization has no resource binding, so it is not capped to
 one resource; its grants and its credential scopes limit it.
 
 Do not pass `User.memberofGroupIds`. The shared resolver reads authoritative
@@ -351,7 +354,7 @@ renders the result.
 
 `getEffectiveGroups({ userId }, db?)` returns authoritative `{ id, name }`
 records ordered by name. `getEffectiveGroupIds` returns just their IDs. Both
-also accept `{ serviceAccountId }` for active standalone and agent accounts;
+also accept `{ serviceAccountId }` for active accounts of the organization;
 a null ID returns an empty list. Pass one identity kind at a time. Existing
 user lookups keep their directory/provider rules, while machine lookups
 expand only local groups.
@@ -391,17 +394,17 @@ Define `binding(authority, id)` on the grant rule. A resource-bound account
 fails closed without it. The context applies the credential ceiling to the
 result, including any floor.
 
-User and user-delegated actors use their user grants. Standalone, agent and
+User and user-delegated actors use their user grants. Accounts of the organization and
 resource-bound accounts are capped by their credential scopes, if the credential
 has any. An empty list allows them nothing. Code invocations use their verified
 mandate, exact account grants and public grants up to `read`; Code accounts have
 no credentials.
-Standalone, agent and Code accounts have no resource binding; resource-bound
+Accounts of the organization and of Code have no resource binding; resource-bound
 accounts must match the application, resource type and exact resource ID.
 Use the context's `app` option for application-qualified scopes.
 
 Collection and search endpoints must restrict a resource-bound credential's
-query to its bound resource or reject it. A standalone or agent account lists
+query to its bound resource or reject it. An account of the organization lists
 exactly what its grants cover, like a user; never reject it only because it is
 not user-backed. Authentication alone must not expose every item.
 
@@ -577,8 +580,7 @@ audiences and missing names, formats group names for the locale, and never
 falls back to an ID. Keep IDs beside the name in confirmations as described
 above. The permission editor uses this helper for names, avatars, and
 accessible labels. A missing person reads “Unknown person”, a missing group
-“Deleted group”, and a missing service account “Unknown service account”
-(or “Unknown agent” when its kind is known).
+“Deleted group”, and a missing service account “Unknown service account”.
 
 Return resolved entries from grant responses too: call
 `resolveDisplayNames([entry])` after authorizing the grant. The editor keeps
@@ -633,7 +635,7 @@ Pass `existing` to exclude already selected principals. Users and groups are
 searched through Accounts after two characters; personal Linux groups are left
 out, so people are granted directly. All signed-in users are
 available by default; `allowAuthenticated={false}` removes that option.
-Service accounts and agents are included by default. Set
+Service accounts are included by default. Set
 `allowServiceAccounts={false}` only for a documented identity requirement.
 Public selection requires `allowPublic`. `PrincipalPicker` leaves service-account
 kinds and status unrestricted unless `serviceAccountKinds` or
@@ -788,13 +790,13 @@ and lists the grants in full, one row each: the face, the name, what it is
 level. Use it where a settings page shows who has access as a list: its rows
 stand flush with the column around them, with small faces (`List flush`). Like the
 summary, it leaves out API keys and denials. In the v2 dialog, summary and
-list, people and agents show their avatar; groups, Code's accounts, API keys
+list, people and accounts of the organization show their avatar; groups, Code's accounts, API keys
 and the audiences show a mark in their kind's colour.
 
-The v2 dialog lists access by kind: **People**, **Groups**, **Agents**,
-**Service accounts**, **API keys**, **General**, and inherited access. One add
-field (a person with a plus, "Add a person, group or agent", "Add …" on the
-phone) adds a person, group or agent by name or a service account by its exact
+The v2 dialog lists access by kind: **People**, **Groups**, **Service accounts**,
+**Code accounts**, **API keys**, **General**, and inherited access. One add
+field (a person with a plus, "Person, group or service account", "Add …" on the
+phone) adds a person, group or service account by name or an account of Code by its exact
 handle; the level for new entries stands beside the field as "as View" and is
 chosen there before adding, and a level the principal may not have (Manage for
 Code) falls back to its first level. Results stand above the list while the
@@ -824,8 +826,8 @@ stored and shows off; turning it on changes the denial into the first offered
 level, and further entries of the audience appear in the list. Removing a denial
 asks nothing, because nobody loses access by it, and **Undo** is disabled when
 it would leave the resource without a manager.
-The search offers people, groups, and agents; it never finds the account of an
-object or app by name. Someone already on the list stays in the results, greyed
+The search offers people, groups, and service accounts of the organization; it never finds
+the account of an object or app by name. Someone already on the list stays in the results, greyed
 with their level, and a search without results names what was searched.
 
 Each row's level opens a menu of the offered levels, each with one sentence on
@@ -901,7 +903,7 @@ the rest.
 
 Settings open the dialog from a summary instead of a second list:
 `AccessSummary` from `@k2b/cloud/access/ui` shows a few faces and one line such
-as "3 people, groups and agents · All signed-in people: off · 1 service
+as "3 people, groups and service accounts · All signed-in people: off · 1 Code
 account". It counts each principal once, at its strongest grant, and leaves out
 a part without entries. API keys keep their own section. The faces open the
 full list with each level. Pass the same `allowedLevels`, `effectiveEntries`, and
@@ -950,8 +952,8 @@ Render each row with `AccessRowFrame`, `AccessRowControls` and
 gives the second line from the server's description, such as "Service account of
 a mailbox · may edit", and `serviceAccountLevels(locale)` the levels View and
 Edit; never offer Manage. Files machine storage keeps Code accounts in this
-section, each row with its path after the line, while people, groups, and agents
-stay in its path grants. `ServiceAccountLookup` remains for an inline editor
+section, each row with its path after the line, while people, groups, and accounts of
+the organization stay in its path grants. `ServiceAccountLookup` remains for an inline editor
 that only needs the button and the field.
 
 `PrincipalPicker` accepts a Code account supplied in a result. It does not add a
@@ -1096,13 +1098,13 @@ of two `admin` grants wins, the editor can lock a row whose change the service
 accepts.
 
 Pass the editor every entry that can count as a manager, and, with
-`effectiveEntries`, every entry that can shadow one, such as a `none`. Agents
-and standalone service accounts manage a resource like people do, so they keep
-their row and their kind label. Hide only entries that do neither: an editor
+`effectiveEntries`, every entry that can shadow one, such as a `none`. Service
+accounts of the organization manage a resource like people do, so they keep
+their row and their label. Hide only entries that do neither: an editor
 next to
 [`ResourceApiKeys`](/en/docs/identity/resource-api-keys#add-the-api-key-ui)
 hides the resource-bound entries that the key list manages. An editor that hid
-an agent with “Manage” would lock the person who manages next to it, although
+such an account with “Manage” would lock the person who manages next to it, although
 the service accepts their change. One that hid a shadowing `none` would count
 the manager it hides and offer a change the service refuses.
 
@@ -1121,8 +1123,7 @@ kind:
 
 | Kind | Icon | Label |
 | --- | --- | --- |
-| `agent` | `ti-robot` | Agent |
-| `standalone` | `ti-robot` | Agent |
+| `agent`, `standalone` | `ti-robot` | Service account |
 | `code` | `ti-code` | Code |
 | `resource_bound` | `ti-key` | API key |
 | `user_delegated` | `ti-user-key` | Personal |
@@ -1147,7 +1148,7 @@ fit, each gets an equal share and the shorter one stays whole.
 ### Show who a group grant reaches
 
 A group row has a “Members” toggle beside the group name. It expands a list
-below the row of the people and active standalone or agent accounts that
+below the row of the people and active accounts of the organization that
 currently receive access through the group: its direct members and the
 members of nested groups, using the same membership rules as access
 resolution. The count includes these recipients, with machine names and kind
@@ -1178,6 +1179,6 @@ For independently owned file storage and explicit path grants, see
 
 ## Local group management by machines
 
-Standalone and agent accounts can receive a direct, revocable local group
+Accounts of the organization can receive a direct, revocable local group
 management grant, separate from membership. A matching token scope is also
 required. See [Machine group management](./machine-group-management.md).

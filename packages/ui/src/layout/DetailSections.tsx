@@ -29,7 +29,7 @@ export type DetailPresencePerson = {
   shortName?: string;
   src?: string | null;
   icon?: string;
-  /** `square` for agents and service accounts. */
+  /** `square` for service accounts. */
   shape?: AvatarShape;
   /** The person's color, the same as their cursor and comments. Defaults to `personColor(name)`. */
   color?: string;

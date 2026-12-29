@@ -224,28 +224,28 @@ describe("changing the profile picture in a browser", () => {
       const drawn = await tab.evaluate(
         ({ config }) => {
           const art = window.avatarArt;
-          return { svg: art.renderAvatarSvg(config), robots: ["agent-0", "Ünïcødé 🤖"].map((seed) => art.robotAvatarFromSeed(seed)) };
+          return { svg: art.renderAvatarSvg(config), robots: ["account-0", "Ünïcødé 🤖"].map((seed) => art.robotAvatarFromSeed(seed)) };
         },
         { config: mara },
       );
       expect(drawn.svg).toBe(renderAvatarSvg(mara));
-      expect(drawn.robots).toEqual([robotAvatarFromSeed("agent-0"), robotAvatarFromSeed("Ünïcødé 🤖")]);
+      expect(drawn.robots).toEqual([robotAvatarFromSeed("account-0"), robotAvatarFromSeed("Ünïcødé 🤖")]);
     } finally {
       await context.close();
     }
   }, 30_000);
 
-  test("keeps the agent editor square and limited to photo and robot parts", async () => {
+  test("keeps the editor of a service account square and limited to photo and robot parts", async () => {
     const { context, tab } = await open(desktop, "en", initials());
     const t = profilePictureMessages.resolve(["en"]).t;
     try {
-      const robot = robotAvatarFromSeed("agent-0");
+      const robot = robotAvatarFromSeed("account-0");
       const result = tab.evaluate(async (built) => {
         const art = window.avatarArt;
         const state = { kind: "built" as const, built, hasPhoto: false, photo: null, avatarHash: null };
         return art.openProfilePictureDialog({
-          name: "Agent",
-          subject: "agent",
+          name: "Export",
+          subject: "service_account",
           load: async () => state,
           save: async (change) => ({ ...state, built: "built" in change ? change.built : built }),
           deletePhoto: async () => state,

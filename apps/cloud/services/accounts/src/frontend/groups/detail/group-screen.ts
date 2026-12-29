@@ -9,7 +9,7 @@ export type EntityType = "user" | "group" | "service_account";
 export type GroupMember = {
   /** `<type>:<id>`, unique in the list. */
   key: string;
-  kind: "user" | "group" | "agent" | "user-bound" | "resource-bound";
+  kind: "user" | "group" | "service_account";
   id: string;
   name: string;
   /** uid and email of a user, a group's description, the app of a bound account. */
@@ -21,11 +21,11 @@ export type GroupMember = {
   /** Stands in the group itself, not through a contained group; only such entries can be removed here. */
   direct: boolean;
   href: string | null;
-  /** The picture of a user or an agent. */
+  /** The picture of a user or a service account. */
   image?: string;
 };
 
-/** A face: a person, an agent with its robot, or a group (which shows its mark). */
+/** A face: a person, a service account with its robot, or a group (which shows its mark). */
 export type GroupPerson = { name: string; image?: string };
 
 /** One change of the group, as a sentence: who did what, to whom, when. */
@@ -35,7 +35,7 @@ export type GroupActivity = {
   actor: GroupPerson;
   /** Set when a service account made the change, alone or for a person. */
   via?: HistoryActorNames;
-  subject: { kind: "user" | "group" | "agent"; name: string } | null;
+  subject: { kind: "user" | "group" | "service_account"; name: string } | null;
   at: string;
   /** Formatted on the server, relative to the time of the answer. */
   time: string;
@@ -66,16 +66,16 @@ const ListedEntitiesSchema = z.object({
 export type EntitySearch = {
   kinds: EntityType[];
   provider?: "ipa" | "local";
-  exclude: { users: readonly string[]; groups: readonly string[]; agents: readonly string[] };
+  exclude: { users: readonly string[]; groups: readonly string[]; serviceAccounts: readonly string[] };
 };
 
 /**
  * Loads the Accounts directory for a lookup with the viewer's own visibility: the same request the directory search
- * has always made (kinds, one provider, active agents only, who is already there left out). Only agents can join a
+ * has always made (kinds, one provider, active service accounts of the organization only, who is already there left out). Only these can join a
  * group as machines; other service accounts never show.
  */
 export const loadEntities =
-  (search: EntitySearch, words: { agent: string }) =>
+  (search: EntitySearch, words: { serviceAccount: string }) =>
   async (query: string, context: { signal: AbortSignal; limit: number }): Promise<LookupLoadResult> => {
     const url = new URL("/api/accounts/entities", window.location.origin);
     if (query) url.searchParams.set("search", query);
@@ -84,9 +84,10 @@ export const loadEntities =
     if (search.provider) url.searchParams.set("provider", search.provider);
     if (search.exclude.users.length) url.searchParams.set("exclude_user_ids", search.exclude.users.join(","));
     if (search.exclude.groups.length) url.searchParams.set("exclude_group_ids", search.exclude.groups.join(","));
-    if (search.exclude.agents.length) url.searchParams.set("exclude_service_account_ids", search.exclude.agents.join(","));
+    if (search.exclude.serviceAccounts.length)
+      url.searchParams.set("exclude_service_account_ids", search.exclude.serviceAccounts.join(","));
     if (search.kinds.includes("service_account")) {
-      url.searchParams.set("service_account_kinds", "standalone,agent");
+      url.searchParams.set("service_account_owner", "organization");
       url.searchParams.set("service_account_status", "active");
     }
     const response = await fetch(url, { signal: context.signal, credentials: "same-origin" });
@@ -114,7 +115,7 @@ export const loadEntities =
               : {
                   value: `service_account:${item.serviceAccount.id}`,
                   label: item.serviceAccount.name,
-                  meta: words.agent,
+                  meta: words.serviceAccount,
                   face: { mark: { icon: "robot" } },
                 },
       ),

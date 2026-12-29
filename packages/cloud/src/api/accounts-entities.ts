@@ -47,6 +47,10 @@ const QuerySchema = z
     group_ids: z.string().optional(),
     service_account_ids: z.string().optional(),
     service_account_kinds: z.string().optional(),
+    service_account_owner: z
+      .literal("organization")
+      .optional()
+      .describe("Only service accounts that the organization owns; only these can be in groups."),
     service_account_status: ServiceAccountStatusSchema.optional(),
     exclude_user_ids: z.string().optional(),
     exclude_group_ids: z.string().optional(),
@@ -132,7 +136,7 @@ export const createAccountsEntitiesRoutes = (dependencies: AccountsEntitiesRoute
       tags: ["Accounts"],
       summary: "List visible directory entries",
       description:
-        "List visible users and groups with SQL-backed filtering and pagination. Accounts of personal API keys appear only for an administrator who asks for the kind user_delegated. Guest accounts see only themselves and their effective groups; relation filters require a full user account. Standalone and agent accounts with read scope see only explicitly shared directory entries and cannot query relationships. Personal Linux groups are excluded, including exact group IDs and relation filters. Inspect the owning user's Linux identity for diagnostic attributes.",
+        "List visible users and groups with SQL-backed filtering and pagination. Accounts of personal API keys appear only for an administrator who asks for the kind user_delegated. Guest accounts see only themselves and their effective groups; relation filters require a full user account. Service accounts of the organization see only explicitly shared directory entries and cannot query relationships. Personal Linux groups are excluded, including exact group IDs and relation filters. Inspect the owning user's Linux identity for diagnostic attributes.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(EntitiesListResponseSchema, "Paginated mixed entity list"),
@@ -186,6 +190,7 @@ export const createAccountsEntitiesRoutes = (dependencies: AccountsEntitiesRoute
         groupIds: groupIds.value,
         serviceAccountIds: serviceAccountIds.value,
         serviceAccountKinds: serviceAccountKinds.value,
+        serviceAccountOwner: query.service_account_owner,
         serviceAccountStatus: query.service_account_status,
         excludeUserIds: excludeUserIds.value,
         excludeGroupIds: excludeGroupIds.value,

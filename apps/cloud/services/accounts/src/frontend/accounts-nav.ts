@@ -39,7 +39,7 @@ export const accountsNavItems = (
       active: props.active === "requests",
       badge: props.pendingRequests > 0 ? String(props.pendingRequests) : undefined,
     },
-    // the one account list: people, agents and API key accounts, with views for agents and shared addresses
+    // the one account list: people and service accounts, with views for service accounts and shared addresses
     { href: "/app/accounts/users", icon: "ti ti-users", label: messages().accountList, active: props.active === "users" },
     // the audit log, notifications, reminders and deleted accounts are kinds of one list
     { href: "/app/accounts/activity", icon: "ti ti-activity", label: messages().activity, active: props.active === "activity" },

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Principal, ServiceAccountKind } from "../contracts/shared";
+import type { Principal } from "../contracts/shared";
 import { principalLabel } from "./principal-label";
 
 const id = "11111111-1111-4111-8111-111111111111";
@@ -11,19 +11,13 @@ describe("principalLabel", () => {
       );
     }
   });
-  const cases: { principal: Principal; serviceAccountKind?: ServiceAccountKind; en: string; de: string }[] = [
+  const cases: { principal: Principal; en: string; de: string }[] = [
     { principal: { type: "user", userId: id }, en: "Unknown person", de: "Unbekannte Person" },
     { principal: { type: "group", groupId: id }, en: "Deleted group", de: "Gelöschte Gruppe" },
     {
       principal: { type: "service_account", serviceAccountId: id },
-      en: "Unknown agent or service account",
-      de: "Unbekannter Agent oder unbekanntes Dienstkonto",
-    },
-    {
-      principal: { type: "service_account", serviceAccountId: id },
-      serviceAccountKind: "agent",
-      en: "Unknown agent",
-      de: "Unbekannter Agent",
+      en: "Unknown service account",
+      de: "Unbekanntes Dienstkonto",
     },
     { principal: { type: "authenticated" }, en: "All signed-in people", de: "Alle angemeldeten Personen" },
     { principal: { type: "public" }, en: "Public", de: "Öffentlich" },
@@ -37,8 +31,8 @@ describe("principalLabel", () => {
       }
     });
     test(`${locale}: audiences ignore names and groups use the locale's display form`, () => {
-      expect(principalLabel({ principal: { type: "public" }, displayName: "Public" }, locale)).toBe(cases[5]![locale]);
-      expect(principalLabel({ principal: { type: "authenticated" }, displayName: "Old English label" }, locale)).toBe(cases[4]![locale]);
+      expect(principalLabel({ principal: { type: "public" }, displayName: "Public" }, locale)).toBe(cases[4]![locale]);
+      expect(principalLabel({ principal: { type: "authenticated" }, displayName: "Old English label" }, locale)).toBe(cases[3]![locale]);
       expect(principalLabel({ principal: { type: "group", groupId: id }, displayName: "finance-team" }, locale)).toBe(
         locale === "de" ? "Finance-Team" : "finance-team",
       );

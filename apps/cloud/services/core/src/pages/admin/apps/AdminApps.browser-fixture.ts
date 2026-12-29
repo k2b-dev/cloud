@@ -247,7 +247,7 @@ export async function adminAppsBrowserFixture(options: { port?: number } = {}) {
                       id: "55555555-5555-4555-8555-555555555555",
                       name: "host-override",
                       tokenPrefix: "cst_7f3k",
-                      status: "active" as const,
+                      state: state === "keys-off" ? ("account_disabled" as const) : ("active" as const),
                       expiresAt: "2026-12-31T23:00:00.000Z",
                       lastUsedAt: "2026-10-27T10:00:00.000Z",
                     },

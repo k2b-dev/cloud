@@ -50,9 +50,9 @@ test("the members stand as one stack of five faces and +n, with the line of who 
   // nine members: Mia, Jonas once, Logistik and six more people
   expect(html).toContain("+4");
   expect(html).toContain("/api/accounts/users/10000000-0000-4000-8000-000000000001/avatar");
-  expect(html).toContain("9 people, groups and agents");
+  expect(html).toContain("9 people, groups and service accounts");
   expect(html).toContain("All signed-in people: View");
-  expect(html).toContain("1 service account");
+  expect(html).toContain("1 Code account");
 });
 
 test("German readers read German words", () => {
