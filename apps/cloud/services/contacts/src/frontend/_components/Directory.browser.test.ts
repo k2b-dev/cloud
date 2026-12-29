@@ -1798,7 +1798,7 @@ const holdReads = async (page: Page) => {
       await new Promise<void>((resolve) => held.heldReads.push(resolve));
       const { list, fails } = held.heldList;
       // the body is there at once: the new pair stands before the browser goes on to its next event
-      return Object.assign(new Response(null, { status: fails ? 500 : 200 }), { json: async () => (fails ? {} : list) });
+      return Object.assign(new Response(null, { status: fails ? 500 : 200 }), { json: async () => (fails ? {} : structuredClone(list)) });
     }, send);
     for (const type of ["pointerup", "keydown"])
       window.addEventListener(type, () => {
@@ -1882,15 +1882,15 @@ const openHeldReview = async () => {
   return { page, errors, reads, merges, review, answerMerges, close };
 };
 
-const moments = ["before the answer", "while the press is under way", "in the pause", "after the pause"] as const;
-for (const second of ["Zusammenführen", "Beide behalten"] as const)
-  test(`after a merge the focus stands on the new pair, wherever the next press on "${second}" falls`, async () => {
+const moments = ["before the answer", "that the answer overtakes", "in the pause", "after the pause"] as const;
+for (const moment of moments)
+  test(`after a merge the focus stands on the new pair, also with one more press ${moment}`, async () => {
     const { page, errors, reads, merges, review, answerMerges, close } = await openHeldReview();
     try {
       await answerMerges((route) => route.fulfill({ json: malin }));
       const seen: unknown[] = [];
       const expected: unknown[] = [];
-      for (const moment of moments)
+      for (const second of ["Zusammenführen", "Beide behalten"])
         for (const name of pressNames) {
           const { dialog, merge, both } = await review(many);
           const target = second === "Zusammenführen" ? merge : both;
@@ -1905,7 +1905,7 @@ for (const second of ["Zusammenführen", "Beide behalten"] as const)
             if (moment === "after the pause") await looked(dialog);
           }
           if (key) await target.focus();
-          if (moment === "while the press is under way") await reads.letGoAt(key ? "keydown" : "pointerup");
+          if (moment === "that the answer overtakes") await reads.letGoAt(key ? "keydown" : "pointerup");
           await press[name](page, at);
           if (moment === "before the answer") await reads.letGo();
           // the only press that is meant for the second pair
@@ -1915,7 +1915,7 @@ for (const second of ["Zusammenführen", "Beide behalten"] as const)
           const soon = await focused(page);
           await looked(dialog);
           seen.push({
-            moment,
+            second,
             name,
             pair: await dialog.getByText(/\d von 3/).innerText(),
             merges: merges.count,
@@ -1924,7 +1924,7 @@ for (const second of ["Zusammenführen", "Beide behalten"] as const)
           });
           const pair = keyOf(many[decides ? 2 : 1]!);
           expected.push({
-            moment,
+            second,
             name,
             pair: `Gleicher Name · ${decides ? 3 : 2} von 3`,
             merges: decides && second === "Zusammenführen" ? 2 : 1,
