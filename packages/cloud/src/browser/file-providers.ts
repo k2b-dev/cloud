@@ -20,6 +20,7 @@ import {
   fileProviderAcceptsContext,
   fileProviderEntryParts,
   fileProviderIssues,
+  fileProviderListsRecent,
   fileProviderSearchesTree,
 } from "../contracts/file-provider";
 import { LOCALE_HEADER } from "../shared/locale";
@@ -37,6 +38,8 @@ export type FileProviderSource = {
   context: boolean;
   /** Whether a name filter can also search every folder below the open one (`scope: "tree"`). */
   tree: boolean;
+  /** Whether it lists the files the person used last (`recent: true`). */
+  recent: boolean;
   /** The optional parts of an entry that the provider declares; the others are left out of its entries. */
   parts: readonly FileProviderEntryPart[];
   read: string;
@@ -173,6 +176,7 @@ export const fileProviderSources = (apps: readonly CapabilityCatalogApp[], local
           list: declaration.list,
           context: optsIn(app, fileProviderAcceptsContext),
           tree: optsIn(app, fileProviderSearchesTree),
+          recent: optsIn(app, fileProviderListsRecent),
           parts: partsOf(app),
           read: declaration.read,
           maxBytes: read.stream.maxBytes,
@@ -208,10 +212,10 @@ export type FileProviderPage = {
   incomplete: boolean;
 };
 
-/** One folder page. Without `parent` it is the provider's root. */
+/** One folder page. Without `parent` it is the provider's root; `recent` lists the files used last instead of a folder. */
 export const listProviderFolder = async (
   provider: FileProviderSource,
-  input: { parent?: string; query?: string; cursor?: string; context?: FileProviderContext; tree?: boolean },
+  input: { parent?: string; query?: string; cursor?: string; context?: FileProviderContext; tree?: boolean; recent?: boolean },
   caller: FileProviderCaller,
   signal?: AbortSignal,
 ): Promise<FileProviderPage> => {
@@ -226,6 +230,7 @@ export const listProviderFolder = async (
         ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
         ...(provider.context === true && input.context !== undefined ? { context: input.context } : {}),
         ...(provider.tree === true && input.tree === true && input.query ? { scope: "tree" } : {}),
+        ...(provider.recent === true && input.recent === true ? { recent: true } : {}),
         limit: FILE_PROVIDER_PAGE_SIZE,
       },
       signal,

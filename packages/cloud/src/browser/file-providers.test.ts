@@ -16,6 +16,7 @@ import {
   FileProviderListInputSchema,
   FileProviderPreviewListDataSchema,
   FileProviderReadInputSchema,
+  FileProviderRecentListInputSchema,
   FileProviderSaveDataSchema,
   FileProviderSaveInputSchema,
   FileProviderTreeListInputSchema,
@@ -84,6 +85,7 @@ const provider: FileProviderSource = {
   list: "folder.list",
   context: false,
   tree: false,
+  recent: false,
   parts: ["thumbnailHref", "detail"],
   read: "file.read",
   maxBytes: 1024,
@@ -120,6 +122,7 @@ describe("file provider discovery", () => {
         list: "folder.list",
         context: false,
         tree: false,
+        recent: false,
         parts: [],
         read: "file.read",
         maxBytes: 1024,
@@ -131,6 +134,7 @@ describe("file provider discovery", () => {
         list: "folder.list",
         context: false,
         tree: false,
+        recent: false,
         parts: [],
         read: "file.read",
         maxBytes: 2048,
@@ -886,6 +890,33 @@ test("provider discovery detects explicit tree search support", () => {
     { appId: "drive", tree: true },
     { appId: "vault", tree: false },
   ]);
+});
+
+test("asks for the files used last only from a provider that lists them", async () => {
+  const recent = app(
+    "drive",
+    "Drive",
+    defineCapabilities({
+      protocolVersion: 2,
+      queries: { "folder.list": { ...list, input: FileProviderRecentListInputSchema }, "file.read": read(1024) },
+      fileProvider: { list: "folder.list", read: "file.read" },
+    }),
+  );
+  const sources = fileProviderSources([recent, providerApp("alpha", "Alpha")], "en");
+  expect(sources.map((source) => [source.appId, source.recent])).toEqual([
+    ["alpha", false],
+    ["drive", true],
+  ]);
+  const calls: unknown[] = [];
+  const caller = {
+    locale: "en",
+    fetch: async (_url: string | URL | Request, init?: RequestInit) => {
+      calls.push(JSON.parse(String(init?.body)).input);
+      return json({ data: { writable: false, items: [], next: null } });
+    },
+  };
+  for (const source of sources) await listProviderFolder(source, { recent: true }, caller);
+  expect(calls).toEqual([{ limit: 50 }, { recent: true, limit: 50 }]);
 });
 
 test("asks for a tree search only from a supporting provider and only with a query, and cleans hit locations", async () => {
