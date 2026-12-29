@@ -787,8 +787,8 @@ class SideBySide {
         // Lists by number and by name are written in another shape. The tags themselves are compared.
         if (["ParentTree", "ParentTreeNextKey", "IDTree", "SigFlags", "XFA", "Type"].includes(shown)) continue;
         if (this.isEmpty(value)) continue;
-        // The result has the form of the first file.
-        if (isJoined && this.from.document! > 0 && this.notices.names([`${part}.${shown}`])) continue;
+        // The result has the form of the first file, and one notice stands for all of this one.
+        if (isJoined && this.from.document! > 0 && this.notices.names([part])) continue;
         this.entry(own!, shown, value, other?.get(key), [part]);
       }
     }
