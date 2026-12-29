@@ -2611,7 +2611,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   dialog moves up, then the content scrolls as little as shows the field.
   A sheet keeps its box (growing would move the field under the finger):
   two lines have their place, and only for a third the content gives the
-  room and scrolls. There is no other
+  room and scrolls. Content that loads ends this: the dialog takes the height
+  of that content, as far as the window allows, whether the status changed
+  before it or with it. What the person changes themselves (typing, a paste, a
+  part that a press opens) and a hint or an error under a field do not count
+  as loaded. There is no other
   place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
