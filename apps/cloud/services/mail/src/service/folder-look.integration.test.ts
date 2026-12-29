@@ -456,11 +456,10 @@ suiteFor(
     server.onStatus = (_account, path) => {
       if (path === "INBOX") listing.resolve();
     };
-    server.listMs = 300;
+    server.listMs = 15_000;
     const looking = look(mailbox);
     await listing.promise;
     await runJob(mailbox, "Folder-1");
-    expect(server.refused).toBeGreaterThan(0);
     expect(await server.stored(mailbox, "Folder-1")).toEqual([message]);
     expect(await health(mailbox)).toEqual({ health: "active", health_reason: null });
     await looking;

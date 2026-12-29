@@ -268,7 +268,7 @@ export const useCheckedMailboxes = () => {
         };
       }),
       spyOn(imapSmtpConnector, "getFolderStatuses").mockImplementation(async (config, paths, signal) => {
-        const until = performance.now() + 900;
+        const until = performance.now() + 800;
         await openConnection(config.username);
         // An aborted look loses its connection, as the connector closes it.
         const closed = Promise.withResolvers<never>();

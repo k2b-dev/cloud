@@ -68,8 +68,8 @@ alone, no look asks it either. The first try afterwards is made by a folder job.
 
 A server that offers `LIST-STATUS` reports all folders with one command. Mail asks
 any other server folder by folder. Folder jobs start only after the look, so a look
-takes less than a second. It also ends when the server needs more than half a second
-to connect or for one answer. Every folder that is left gets its job, and such a
+takes less than a second. It also ends when the server needs more than 0.5 seconds
+to connect or more than 0.3 seconds for one answer. Every folder that is left gets its job, and such a
 mailbox costs up to 15 entries a minute for each of them.
 
 A look closes its connection before the folder jobs start. A mailbox therefore needs

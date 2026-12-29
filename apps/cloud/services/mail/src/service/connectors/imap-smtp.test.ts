@@ -561,6 +561,30 @@ describe("Shared IMAP sessions", () => {
     expect(await check(0, true)).toMatchObject({ outcome: { exists: true }, logins: 1 });
   });
 
+  test("a server that says goodbye instead of a greeting, as at its limit of connections, is asked again", async () => {
+    let connections = 0;
+    const server = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        open: (socket) => {
+          connections += 1;
+          socket.write("* BYE Too many connections\r\n");
+          socket.end();
+        },
+        data: () => undefined,
+      },
+    });
+    try {
+      await expect(
+        withSharedImapSession(config, sessionFor(server.port), (session) => imapSmtpConnector.getMessageState(session, inboxMessage)),
+      ).rejects.toMatchObject({ reason: "Too many connections" });
+      expect(connections).toBe(3);
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("a session never waits for a kept connection, and keeps none when its caller declines", async () => {
     const { server, stats } = mailServer();
     try {

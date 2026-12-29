@@ -1237,9 +1237,10 @@ type FolderStatusClient = Pick<ImapFlow, "capabilities" | "close" | "enabled" | 
 
 const FOLDER_STATUS_QUERY = { messages: true, uidNext: true, uidValidity: true, highestModseq: true } as const;
 // The job of a folder waits until its look is over, so a look takes less than a second in all. It also ends
-// when a single answer, or connecting, takes too long: then the jobs would not be slower.
-const FOLDER_STATUSES_MS = 900;
-const FOLDER_STATUS_ANSWER_MS = 500;
+// when connecting or a single answer takes long, because then it would hold up the jobs for nothing.
+const FOLDER_STATUSES_MS = 800;
+const FOLDER_STATUSES_CONNECT_MS = 500;
+const FOLDER_STATUS_ANSWER_MS = 300;
 
 /** What `work` resolves to, or `null` when it takes longer than `ms`. */
 const answerWithin = async <T>(work: Promise<T>, ms: number): Promise<{ value: T } | null> => {
@@ -1296,7 +1297,7 @@ const getFolderStatuses: MailConnector["getFolderStatuses"] = async (config, fol
   const slow = new AbortController();
   const connecting = setTimeout(
     () => slow.abort(Object.assign(new Error("The mail server took too long to connect for a look"), { code: "FOLDER_LOOK_TIMEOUT" })),
-    FOLDER_STATUS_ANSWER_MS,
+    FOLDER_STATUSES_CONNECT_MS,
   );
   const read = async (client: ImapFlow): Promise<Map<string, FolderStatusSnapshot | null>> => {
     clearTimeout(connecting);
