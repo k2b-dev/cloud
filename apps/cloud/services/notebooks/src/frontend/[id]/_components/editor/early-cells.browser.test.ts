@@ -69,15 +69,18 @@ const WAYS = {
   "a triple click": { press: clicks(3), clicks: 3, selected: "Mutter gross", typed: (letters) => letters },
   "a drag in the cell": { press: dragTo("Mutter gros", "s", 12), selected: "gross", typed: word },
   "a drag into the next cell": { press: dragTo("sie", "ben"), typed: before },
-  "a drag out of the table": { press: dragTo("Letzte ", "Zeile"), typed: before },
+  "a drag out of the table": { press: dragTo("Zei", "le"), typed: before },
   "a click, with a key while the button is down": { press: clicks(1), typed: before, down: true },
   "a double click, with a key while the button is down": { press: clicks(2), clicks: 2, typed: word, down: true },
 } satisfies Record<string, Way>;
 const HELD = "the button still down when the editor is ready";
 const FINISHED = "the finished editor";
 type Moment = (typeof MOMENTS)[number] | typeof HELD | typeof FINISHED;
-/** Letters typed in the last line before, at once after the press, and once the editor is ready. */
-type Letters = { first?: boolean; soon?: boolean };
+/**
+ * Letters typed in the last line before, and after the press: at once, or once the editor stands there and takes no input
+ * yet. More of them follow in every case once it is ready.
+ */
+type Letters = { first?: boolean; soon?: "at once" | "in between" };
 type Case = { way: keyof typeof WAYS; moment: Moment; saved: Saved; width: number } & Letters;
 
 const run = async ({ way, moment, saved, first, soon, width }: Case) => {
@@ -91,6 +94,10 @@ const run = async ({ way, moment, saved, first, soon, width }: Case) => {
     );
     const ready = async () => {
       if (moment === MOMENTS[0]) await takeOver();
+      if (soon === "in between") {
+        await settle(page);
+        await page.keyboard.type("QQ");
+      }
       read();
       await page.locator(WRITABLE).waitFor();
       await settle(page);
@@ -108,7 +115,7 @@ const run = async ({ way, moment, saved, first, soon, width }: Case) => {
     if (moment === HELD) await ready();
     if (down) await page.keyboard.type("QQ");
     await page.mouse.up({ clickCount });
-    if (soon) await page.keyboard.type("QQ");
+    if (soon === "at once") await page.keyboard.type("QQ");
     if (moment === MOMENTS[0] || moment === MOMENTS[1]) await ready();
     await settle(page);
 
@@ -156,8 +163,10 @@ const CASES = (Object.keys(WAYS) as Case["way"][]).flatMap((way) => [
   { way, moment: FINISHED, saved: UNCHANGED, first: true, width: 1440 } as Case,
   ...BEFORE.flatMap((moment) =>
     (Object.keys(NOTES) as Saved[]).flatMap((saved, index) => {
-      const soon = index < 2 && moment !== HELD && !(WAYS[way] as Way).down;
-      return (soon ? [false, true] : [false]).map((soon) => ({ way, moment, saved, soon }));
+      const times: Letters["soon"][] = [undefined];
+      if (index < 2 && moment !== HELD && !(WAYS[way] as Way).down) times.push("at once");
+      if (index < 2 && moment === MOMENTS[0] && !(WAYS[way] as Way).down) times.push("in between");
+      return times.map((soon) => ({ way, moment, saved, soon }));
     }),
   ).map((one, index) => ({ ...one, first: index % 5 < 2, width: index % 5 === 1 || index % 5 === 3 ? 390 : 1440 })),
 ]);
@@ -172,7 +181,7 @@ for (const moment of [...BEFORE, FINISHED])
       Array.from({ length: 4 }, async () => {
         for (let next = waiting.shift(); next; next = waiting.shift()) {
           const { way, saved, first, soon, width } = next;
-          const what = `${way}${first ? ", letters before" : ""}${soon ? ", letters at once" : ""}, ${saved}, ${width} px`;
+          const what = `${way}${first ? ", letters before" : ""}${soon ? `, letters ${soon}` : ""}, ${saved}, ${width} px`;
           await run(next).catch((error) => wrong.push(`${what}: ${error}`));
         }
       }),
