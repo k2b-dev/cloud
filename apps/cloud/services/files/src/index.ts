@@ -1,5 +1,6 @@
 import { type AuthContext, middleware } from "@k2b/cloud/server";
 import { Hono } from "hono";
+import { websocket } from "hono/bun";
 import apiRoutes from "./api";
 import { app } from "./config";
 import frontend from "./frontend";
@@ -11,6 +12,8 @@ const router = new Hono<AuthContext>()
   .route("/api/files", apiRoutes)
   .route("/", frontend);
 
-export default await app.start({ fetch: router.fetch, openapi: apiRoutes, lifecycle: filesLifecycle });
+const result = await app.start({ fetch: router.fetch, openapi: apiRoutes, lifecycle: filesLifecycle });
+// `/api/files/live` upgrades through Bun, which needs the WebSocket handlers on the server definition.
+export default { ...result, websocket };
 export type { ApiType } from "./api";
 export { storagesService as service } from "./service";
