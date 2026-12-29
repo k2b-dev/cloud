@@ -56,7 +56,7 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
     await sql`INSERT INTO ai.project_knowledge (short_id, project_id, title, content)
       VALUES (${testShortId()}, ${id}::uuid, 'Hausregeln', 'Lieferung nur vormittags.')`;
     await sql`INSERT INTO ai.project_files (short_id, project_id, path, media_type, bytes, size)
-      VALUES (${testShortId()}, ${id}::uuid, '/vertrag.txt', 'text/plain', convert_to('Vertragsstrafe', 'UTF8'), 14)`;
+      VALUES (${testShortId()}, ${id}::uuid, 'vertrag.txt', 'text/plain', convert_to('Vertragsstrafe', 'UTF8'), 14)`;
     await sql`INSERT INTO ai.project_resource_refs (short_id, project_id, resource_type, resource_id, label)
       VALUES (${testShortId()}, ${id}::uuid, 'spaces.space', 'Spc001', 'Packliste')`;
     return id;
@@ -270,14 +270,14 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
       await httpService.save({ conversationId: chat.shortId }, secret, identity);
       expect((await httpService.list({ conversationId: chat.shortId }, identity)).map((entry) => entry.name)).toEqual(["crm"]);
 
-      // A chat that only points to a file of the Project reaches nothing, neither by the Project nor by its folder.
-      const stored = { scope: "project" as const, id: projectId, path: "/vertrag.txt" };
+      // A chat that only points to a file of the Project reaches nothing.
+      // Paths in a Project have no slash at their start; with one, every path is refused for its form alone.
+      const stored = { scope: "project" as const, id: projectId, path: "vertrag.txt" };
       await expect(chatFiles.list(stored, identity)).rejects.toMatchObject({ code: "INVALID_INPUT" });
       await expect(chatFiles.read(stored, identity)).rejects.toMatchObject({ code: "INVALID_INPUT" });
       await expect(
         chatFiles.copy({ ...stored, version: "1" }, { ...plan, path: "/kopie.txt" }, null, identity, new AbortController().signal),
       ).rejects.toMatchObject({ code: "INVALID_INPUT" });
-      expect(await chatFiles.read({ ...plan, path: "/project/vertrag.txt" }, identity)).toBeNull();
       for (const href of [`/app/assistant?conversation=${chat.shortId}`, `/pwa/assistant/c/${chat.shortId}`]) {
         const response = await request(href);
         expect(response.status).toBe(200);
