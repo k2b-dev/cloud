@@ -1,6 +1,7 @@
 import { AccessEditor } from "@k2b/cloud/access/v2";
 import type { AiSkill, AiSkillAccess, AiSkillExtraFrontmatter, AiSkillReferenceInput } from "@k2b/cloud/ai";
 import { isAiSkillManualOnly } from "@k2b/cloud/ai/browser";
+import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { LocaleProvider, MarkdownEditor, useLocale } from "@k2b/ui";
 import {
   Button,
@@ -25,7 +26,7 @@ import {
 import { createEffect, createResource, createSignal, For, type JSX, Show, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
-import { type AiSkillImport, downloadAiSkillMarkdown, downloadAiSkillZip } from "../assistant-skill-files";
+import type { AiSkillImport } from "../assistant-skill-files";
 import { SkillProjectsSection } from "../SkillProjectsSection";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
 
@@ -340,11 +341,14 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
     const from = s.source ? copy().fromApp({ app: s.source.appName }) : text(s.permission === "read" ? "Shared with you" : "Your Skill");
     return `${from} · ${s.permission === "read" ? text("read only") : `${text("last changed")} ${dateOf(s.updatedAt)}`}`;
   };
+  /** Writing a Skill's file needs code that only a person who exports one loads. */
+  const loadSkillFiles = () => importOnDemand(() => import("../assistant-skill-files"));
+  const exportMarkdown = async (s: AiSkill) => (await loadSkillFiles())?.downloadAiSkillMarkdown(s);
   const exportZip = async () => {
     const s = skill();
     if (!s) return;
     try {
-      await downloadAiSkillZip(s);
+      await (await loadSkillFiles())?.downloadAiSkillZip(s);
     } catch {
       toast(text("Failed to load skill"), { status: "bad", retry: () => exportZip() });
     }
@@ -485,7 +489,7 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                   items={[
                     { label: text("Export ZIP"), icon: "download", onClick: () => void exportZip() },
                     ...(s().referenceCount === 0
-                      ? [{ label: text("Download SKILL.md"), icon: "file-type-md", onClick: () => void downloadAiSkillMarkdown(s()) }]
+                      ? [{ label: text("Download SKILL.md"), icon: "file-type-md", onClick: () => void exportMarkdown(s()) }]
                       : []),
                     ...(s().permission === "admin"
                       ? ["separator" as const, { label: text("Delete"), icon: "trash", danger: true, onClick: () => void remove() }]

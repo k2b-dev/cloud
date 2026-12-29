@@ -481,6 +481,86 @@ describe.each([1440, 390, 768])("server render and mounted browser render at %i"
   });
 });
 
+/** Opens a chat whose map code does not arrive before `code` is settled: `true` lets it through, `false` cuts it off. */
+const openWithoutCode = async (scenario: string, width: number, extra = "") => {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", timezoneId: "Europe/Berlin" });
+  const page = await context.newPage();
+  const code = Promise.withResolvers<boolean>();
+  const asked = Promise.withResolvers<void>();
+  await page.route(`**/${fixture.mapCode}`, async (route) => {
+    asked.resolve();
+    await ((await code.promise) ? route.continue() : route.abort());
+  });
+  await page.goto(`${fixture.server.url}?scenario=${scenario}${extra}`);
+  await asked.promise;
+  await settled(page);
+  return { page, context, code };
+};
+/** Where the map and the answer below it stand. */
+const places = async (page: Page) => ({
+  map: await dimensions(page),
+  answer: await page.locator(".ai-turn__text").evaluate((element) => element.getBoundingClientRect().top),
+});
+
+describe.each([1440, 390])("the map's code on a slow line at %i", (width) => {
+  test("the server's tile stays as it is until the code is there", async () => {
+    const { page, context, code } = await openWithoutCode(`places-slow-${width}`, width);
+    try {
+      const summary = await page.locator(".ai-map .k2b-map-tile__summary").innerText();
+      expect(summary).toContain("6 Orte");
+      expect(await page.locator(".ai-map__placeholder").count()).toBe(0);
+      expect(await tile(page).isDisabled()).toBe(true);
+      const before = await places(page);
+      code.resolve(true);
+      await openDialog(page);
+      await page.keyboard.press("Escape");
+      expect(await places(page)).toEqual(before);
+      expect(await page.locator(".ai-map .k2b-map-tile__summary").innerText()).toBe(summary);
+    } finally {
+      code.resolve(true);
+      await context.close();
+    }
+  });
+  test("a map that arrives while somebody reads has its place before its code", async () => {
+    const { page, context, code } = await openWithoutCode(`places-arrives-${width}`, width, "&client");
+    try {
+      expect(await page.locator(".ai-map__placeholder").innerText()).toContain("werden geladen");
+      const before = await places(page);
+      expect(before.map.height).toBe(240);
+      code.resolve(true);
+      await tile(page).waitFor();
+      await settled(page);
+      expect(await places(page)).toEqual(before);
+    } finally {
+      code.resolve(true);
+      await context.close();
+    }
+  });
+});
+
+test("without its code the server's tile stays, and a map without a tile says so and loads after a reload", async () => {
+  const stored = await openWithoutCode("places-cut-off", 390);
+  try {
+    stored.code.resolve(false);
+    await stored.page.getByText("Ein Teil dieser Seite konnte nicht geladen werden.").waitFor();
+    expect(await stored.page.locator(".ai-map .k2b-map-tile__summary").innerText()).toContain("6 Orte");
+  } finally {
+    await stored.context.close();
+  }
+  const arrived = await openWithoutCode("places-cut-off", 390, "&client");
+  try {
+    arrived.code.resolve(false);
+    const place = arrived.page.locator(".ai-map__placeholder");
+    await place.getByText("konnten nicht geladen werden").waitFor();
+    expect((await dimensions(arrived.page)).height).toBe(240);
+    await arrived.page.unroute(`**/${fixture.mapCode}`);
+    await place.getByRole("button").click();
+    await openDialog(arrived.page);
+  } finally {
+    await arrived.context.close();
+  }
+});
+
 test("location denial keeps the map and offers an address route", async () => {
   const { page, context } = await open("places-location");
   try {

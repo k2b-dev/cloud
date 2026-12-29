@@ -1,4 +1,5 @@
 import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
+import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { files as browserFiles } from "@k2b/stdlib/browser";
 import { query as solidQuery } from "@k2b/stdlib/solid";
 import { LocaleProvider, useLocale } from "@k2b/ui";
@@ -23,7 +24,7 @@ import {
 import { createMemo, createResource, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
-import { type AiSkillImport, downloadAiSkillMarkdown, downloadAiSkillZip, readAiSkillImport } from "../assistant-skill-files";
+import type { AiSkillImport } from "../assistant-skill-files";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
 import type { SkillEditorSeed } from "./assistant-skill-editor.port";
 
@@ -51,6 +52,10 @@ export type AssistantPrefsSeed = {
 };
 /** Which Skill's editor to open: a stored one, or a new one (empty or from a file). */
 export type AssistantSkillEditorRequest = { skillId?: string; access?: boolean; imported?: AiSkillImport };
+
+/** Reads and writes a Skill's file. Only a person who imports or exports one needs it, so it loads then. */
+type SkillFiles = typeof import("../assistant-skill-files");
+const loadSkillFiles = () => importOnDemand((): Promise<SkillFiles> => import("../assistant-skill-files"));
 
 /** The tab shows where to connect; keys stay in the profile, so there is one place to review and revoke them. */
 export const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {
@@ -330,7 +335,8 @@ export function SkillsTab(props: {
       return; // the person closed the file picker
     }
     try {
-      props.onOpenEditor({ imported: await readAiSkillImport(file) });
+      const files = await loadSkillFiles();
+      if (files) props.onOpenEditor({ imported: await files.readAiSkillImport(file) });
     } catch (error) {
       // The file itself is wrong (no SKILL.md, broken Markdown, too large): its reason, and no retry, which could not help.
       toast(error instanceof Error && error.message ? error.message : text("Failed to import skill"), { status: "bad" });
@@ -351,8 +357,17 @@ export function SkillsTab(props: {
     setBusyId(null);
     if (rereads) props.reload();
   };
-  const download = (skill: AiSkillSummary, save: (detail: AiSkill) => void | Promise<void>) =>
-    deed(skill, async () => save(await assistantApi.getSkill(skill.id)), null, text("Failed to load skill"), false);
+  const download = (skill: AiSkillSummary, save: (files: SkillFiles, detail: AiSkill) => void | Promise<void>) =>
+    deed(
+      skill,
+      async () => {
+        const files = await loadSkillFiles();
+        if (files) await save(files, await assistantApi.getSkill(skill.id));
+      },
+      null,
+      text("Failed to load skill"),
+      false,
+    );
   const remove = async (skill: AiSkillSummary) => {
     const agreed = await confirm({ title: copy().deleteNamed({ name: skill.name }), confirm: text("Delete"), danger: true });
     if (agreed) await deed(skill, () => assistantApi.deleteSkill(skill.id), text("Skill deleted"), text("Failed to delete skill"), true);
@@ -461,13 +476,17 @@ export function SkillsTab(props: {
                             icon: skill.enabled ? "player-pause" : "player-play",
                             onClick: () => void setEnabled(skill, !skill.enabled),
                           },
-                          { label: text("Export ZIP"), icon: "download", onClick: () => void download(skill, downloadAiSkillZip) },
+                          {
+                            label: text("Export ZIP"),
+                            icon: "download",
+                            onClick: () => void download(skill, (files, detail) => files.downloadAiSkillZip(detail)),
+                          },
                           ...(skill.referenceCount === 0
                             ? [
                                 {
                                   label: text("Download SKILL.md"),
                                   icon: "file-type-md",
-                                  onClick: () => void download(skill, downloadAiSkillMarkdown),
+                                  onClick: () => void download(skill, (files, detail) => files.downloadAiSkillMarkdown(detail)),
                                 },
                               ]
                             : []),

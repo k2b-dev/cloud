@@ -688,6 +688,33 @@ test("an import of a file that is no Skill says why, and offers no retry that co
   expect(toast?.querySelector("button")?.textContent ?? "").not.toMatch(/try again|retry/i);
 });
 
+test("a Skill's SKILL.md downloads from the list, with the code that writes it loaded then", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const stored = { ...skill("s1", "release-notes"), instructions: "List what changed.", extraFrontmatter: {}, references: [] } as AiSkill;
+  const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(stored);
+  const written: Blob[] = [];
+  const address = spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    written.push(blob as Blob);
+    return "blob:skill";
+  });
+  cleanups.push(() => {
+    getSkill.mockRestore();
+    address.mockRestore();
+  });
+  const h = mount({ tab: "skills", skills: [skill("s1", "release-notes")] });
+  const item = () =>
+    [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) => entry.textContent?.trim() === "Download SKILL.md");
+  for (const button of h.root.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')) {
+    if (item()) break;
+    button.click();
+    await Bun.sleep(20);
+  }
+  await waitFor(() => item() !== undefined);
+  item()!.click();
+  await waitFor(() => written.length === 1);
+  expect(await written[0]!.text()).toStartWith("---\nname: release-notes\n");
+});
+
 test("a change in the Skills tab stays after another tab and back: the server's list is the first picture only", async () => {
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
   let enabled = true;
