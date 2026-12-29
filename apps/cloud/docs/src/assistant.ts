@@ -24,7 +24,7 @@ export const cloudAssistant = (provider: Parameters<typeof assistantPlugin>[0]["
       // One turn is one call of the model. Measured with the model of the website, common questions that get an answer
       // need up to 5 calls; two more are in reserve.
       maxTurns: 7,
-      // Fibel's default of 600 ends a longer answer without a message. The longest measured call used 1343 tokens,
+      // Fibel's default of 600 ends a longer answer without a message. The longest measured call used 1501 tokens,
       // reasoning included.
       maxOutputTokens: 2000,
       requestTimeoutMs: assistantAnswerSeconds * 1000,
