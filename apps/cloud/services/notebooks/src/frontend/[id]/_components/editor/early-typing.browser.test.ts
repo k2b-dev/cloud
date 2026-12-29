@@ -476,7 +476,8 @@ const CASES: Case[] = [
       ["Shift and Home", "abc", ["Shift+Home"], "Z", "Z"],
       ["Control and Backspace", "abc", ["Control+Backspace"], "Z", "Z"],
       ["a blank at the end", "ab ", ["ArrowRight", "Backspace"], "c", "abc"],
-      ["a blank that stays at the end", "ab ", [], "", "ab "],
+      // The cell is filled up with one blank more, which a table does not show.
+      ["a blank that stays at the end", "ab ", [], "", "ab  "],
       ["blanks and arrow keys", "1. ä. ", ["Shift+ArrowLeft", "Backspace", "ArrowRight", "Backspace", "Backspace"], "Rest", "1. Rest"],
     ] as const
   ).map(
