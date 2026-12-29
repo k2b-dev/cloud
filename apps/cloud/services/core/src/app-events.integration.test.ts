@@ -2,7 +2,10 @@ import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import type { AppEventEnvelope } from "@k2b/cloud/contracts/app-events";
+import { defineCapabilities } from "@k2b/cloud/contracts/capabilities";
 import type { CapabilityRegistryEntry } from "@k2b/cloud/contracts/registry";
+import { appEventGroup, appEvents } from "@k2b/cloud/events";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import {
   cancelResourceEventSubscriptions,
   createAppEventBroker,
@@ -672,6 +675,50 @@ suiteFor("database")("Core app event broker", () => {
     expect(envelopes.filter(({ id: eventId }) => eventId === id(201))).toEqual([
       { ...event(201), group },
       { ...event(201), group },
+    ]);
+  });
+  test("one application publishes an event with a group and one without, and a subscriber gets both as declared", async () => {
+    const types = {
+      parcel: { title: "Parcel", description: "One parcel on its way." },
+      order: { title: "Order", description: "What a customer bought together." },
+    };
+    const fact = { version: 1, description: "Something happened to a parcel.", subject: "parcel", schema };
+    const shop = defineCapabilities({
+      protocolVersion: 2,
+      types,
+      events: { arrived: { ...fact, title: "Arrived", group: "order" }, packed: { ...fact, title: "Packed" } },
+    });
+    const seen: unknown[] = [];
+    const run = async (received: AppEventEnvelope) => {
+      seen.push({ type: received.type, group: received.group, belongsTo: appEventGroup(received) });
+    };
+    const reader = defineCapabilities({
+      protocolVersion: 2,
+      subscribes: { "groupshop.arrived": { version: 1, schema, run }, "groupshop.packed": { version: 1, schema, run } },
+    });
+    const shopApp = createAppEventTestHarness("groupshop", shop);
+    const readerApp = createAppEventTestHarness("groupreader", reader);
+    entries = [
+      { ...entry("groupshop"), manifest: shopApp.manifest },
+      { ...entry("groupreader"), manifest: readerApp.manifest },
+    ];
+    await sql.begin(async (tx) => {
+      const events = appEvents(shop);
+      await events.publish(tx, "arrived", { subject: id(400), group: "order-4", data: { id: id(400) } });
+      await events.publish(tx, "packed", { subject: id(401), data: { id: id(401) } });
+    });
+    const outbox = await sql<{ payload: AppEventEnvelope }[]>`
+      DELETE FROM events.outbox WHERE app_id = 'groupshop' RETURNING payload`;
+    for (const [index, row] of outbox.entries()) await broker.accept(row.payload, index + 1);
+    await broker.work();
+    for (const envelope of envelopes) await readerApp.deliver(envelope);
+    expect(seen.toSorted((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))).toEqual([
+      {
+        type: "groupshop.arrived",
+        group: { type: "groupshop.order", id: "order-4" },
+        belongsTo: { type: "groupshop.order", id: "order-4" },
+      },
+      { type: "groupshop.packed", group: undefined, belongsTo: { type: "groupshop.parcel", id: id(401) } },
     ]);
   });
   test("events that wait while a group is declared or removed are accepted and delivered as they were published", async () => {
