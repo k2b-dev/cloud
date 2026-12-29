@@ -1183,6 +1183,59 @@ const getFolderStatus = async (config: ProviderConnectionInput, folderPath: stri
     signal,
   );
 
+type FolderStatusClient = Pick<ImapFlow, "capabilities" | "enabled" | "list" | "status" | "usable">;
+
+const FOLDER_STATUS_QUERY = { messages: true, uidNext: true, uidValidity: true, highestModseq: true } as const;
+// Without a common command, the answers so far are passed on this often, so a folder at the front of
+// a long list does not wait for the ones behind it.
+const FOLDER_STATUS_PORTION_MS = 1_000;
+
+/** `getFolderStatuses` over a connected client; see there. */
+export const readFolderStatuses = async (
+  client: FolderStatusClient,
+  folderPaths: readonly string[],
+  consume: (statuses: ReadonlyMap<string, FolderStatusSnapshot | null>) => Promise<void>,
+  until: number,
+): Promise<void> => {
+  const complete = (status: StatusObject | false | undefined): FolderStatusSnapshot | null =>
+    status && status.uidValidity && status.uidNext ? folderStatusSnapshot(status) : null;
+  const ask = async (path: string): Promise<FolderStatusSnapshot | null> => {
+    try {
+      return complete(await client.status(path, FOLDER_STATUS_QUERY));
+    } catch (error) {
+      // Only this folder is refused, unless the connection is gone.
+      if (!client.usable) throw error;
+      return null;
+    }
+  };
+  // The first folder, usually the Inbox, never waits for the others.
+  const [first, ...others] = folderPaths;
+  if (first === undefined) return;
+  await consume(new Map([[first, await ask(first)]]));
+  if (others.length === 0) return;
+  // Only of a server that answers with one command (RFC 5819, part of IMAP4rev2): for any other
+  // one, ImapFlow's `list` asks folder by folder inside one call that nothing can end in between.
+  if (client.capabilities.has("LIST-STATUS") || client.enabled.has("IMAP4REV2")) {
+    const listed = new Map((await client.list({ statusQuery: FOLDER_STATUS_QUERY })).map((entry) => [entry.path, entry.status]));
+    await consume(new Map(others.map((path) => [path, complete(listed.get(path))])));
+    return;
+  }
+  let portion = new Map<string, FolderStatusSnapshot | null>();
+  let portionEnds = performance.now() + FOLDER_STATUS_PORTION_MS;
+  for (const path of others) {
+    if (performance.now() >= until) break;
+    portion.set(path, await ask(path));
+    if (performance.now() < portionEnds) continue;
+    await consume(portion);
+    portion = new Map();
+    portionEnds = performance.now() + FOLDER_STATUS_PORTION_MS;
+  }
+  if (portion.size > 0) await consume(portion);
+};
+
+const getFolderStatuses: MailConnector["getFolderStatuses"] = async (config, folderPaths, consume, { until, signal }) =>
+  withImapClient(config, (client) => readFolderStatuses(client, folderPaths, consume, until), signal);
+
 const fetchFlagChanges = async (
   config: ProviderConnectionInput,
   folderPath: string,
@@ -1779,6 +1832,7 @@ export const imapSmtpConnector: MailConnector = {
   discoverLimits,
   discoverFolders,
   getFolderStatus,
+  getFolderStatuses,
   fetchEnvelopeBatch,
   fetchFlagChanges,
   fetchUidWindow,

@@ -93,6 +93,7 @@ import {
   onParkedProviderWaiterWake,
   type ProviderLeasePriority,
   providerBreakerOpenForMs,
+  providerBreakerRemembers,
   providerBusyRetryAfterMs,
   providerLeaseWaitedFor,
   providerLeaseWaitedForByOtherWork,
@@ -1698,8 +1699,9 @@ const loadFolderRemoteResource = async (folderId: string): Promise<string | null
   return folder?.remote_resource_id ?? null;
 };
 
-const loadSyncFolder = async (folderId: string): Promise<FolderSyncRow | null> => {
-  const [folder] = await sql<FolderSyncRow[]>`
+/** The folders of these that still synchronize, in no particular order. */
+const loadSyncFolders = async (folderIds: readonly string[]): Promise<FolderSyncRow[]> => {
+  const folders = await sql<FolderSyncRow[]>`
     SELECT
       f.id AS folder_id,
       rr.mailbox_id,
@@ -1723,15 +1725,17 @@ const loadSyncFolder = async (folderId: string): Promise<FolderSyncRow | null> =
     FROM mail.folders f
     JOIN mail.remote_resources rr ON rr.id = f.remote_resource_id
     JOIN mail.mailboxes m ON m.id = rr.mailbox_id
-    WHERE f.id = ${folderId}::uuid
+    WHERE f.id = ANY(${toPgUuidArray([...folderIds])}::uuid[])
       AND f.selected_for_sync = true
       AND f.discovery_state = 'active'
       AND f.sync_status <> 'excluded'
       AND m.sync_enabled = true
       AND m.deleted_at IS NULL
   `;
-  return folder ?? null;
+  return [...folders];
 };
+
+const loadSyncFolder = async (folderId: string): Promise<FolderSyncRow | null> => (await loadSyncFolders([folderId]))[0] ?? null;
 
 const fetchEnvelopeStep = async (params: {
   cursor: EnvelopeCursor;
@@ -2242,6 +2246,15 @@ const mayBeUnchangedFolder = (cursor: EnvelopeCursor, draftsFolder: boolean): bo
   cursor.lastFullReconcileAt != null &&
   Date.now() - new Date(cursor.lastFullReconcileAt).getTime() < FULL_RECONCILE_INTERVAL_MS;
 
+/** STATUS names nothing beyond what the cursor recorded. */
+const matchesCursor = (cursor: EnvelopeCursor, status: FolderStatus): boolean =>
+  status.highestModseq != null &&
+  cursor.highestModseq != null &&
+  BigInt(status.highestModseq) === BigInt(cursor.highestModseq) &&
+  cursor.uidValidity === status.uidValidity &&
+  cursor.highestSeenUid === status.uidNext - 1 &&
+  cursor.countedMessages === status.messages;
+
 /** STATUS of a folder `mayBeUnchangedFolder` admits matches its cursor; see there. */
 const isUnchangedFolder = async (params: {
   cursor: EnvelopeCursor;
@@ -2250,16 +2263,7 @@ const isUnchangedFolder = async (params: {
   countDrafts: (maxUid: number) => Promise<number>;
 }): Promise<boolean> => {
   const { cursor, status } = params;
-  if (
-    status.highestModseq == null ||
-    cursor.highestModseq == null ||
-    BigInt(status.highestModseq) !== BigInt(cursor.highestModseq) ||
-    cursor.uidValidity !== status.uidValidity ||
-    cursor.highestSeenUid !== status.uidNext - 1 ||
-    cursor.countedMessages !== status.messages
-  ) {
-    return false;
-  }
+  if (!matchesCursor(cursor, status)) return false;
   const checked = structuredClone(cursor);
   await checkVanishedMessages({
     cursor: checked,
@@ -4320,6 +4324,12 @@ const startRediscoveryJob = async (): Promise<void> => {
 const RECENT_REQUEST_MS = 75_000;
 const recentRequestKey = (folderId: string): string => `mail:sync-recent:${folderId}`;
 
+/** Queues the folder's job, or leaves a running one the request to check for new mail once more. */
+const publishSyncFolderJob = async (input: { folderId: string; remoteResourceId: string }): Promise<void> => {
+  await redis.send("SET", [syncRequestKey(input.folderId), "1", "PX", String(FOLDER_SYNC_REQUEST_MS)]);
+  await syncFolderJob().submit({ coalesce: true, key: `folder:${input.folderId}`, input });
+};
+
 /** `remoteResourceId`, when the caller knows it, spares a new job its first database read. */
 const submitSyncFolderJob = async (
   folderId: string,
@@ -4341,15 +4351,11 @@ const submitSyncFolderJob = async (
   // Recorded even while this process stops and queues nothing: another one's scheduled sync of the
   // folder then records the run the command waits for.
   if (awaited) await redis.send("SET", [awaitedSyncKey(folderId), "1", "PX", String(FOLDER_SYNC_REQUEST_MS)]);
+  const input = { folderId, remoteResourceId };
   const submission = syncTasks.run(async () => {
     // Before the request marker, so a job that reads the request also finds the push.
     if (pushed) await redis.send("SET", [pushedSyncKey(folderId), "1", "PX", String(FOLDER_SYNC_REQUEST_MS)]);
-    await redis.send("SET", [syncRequestKey(folderId), "1", "PX", String(FOLDER_SYNC_REQUEST_MS)]);
-    await syncFolderJob().submit({
-      coalesce: true,
-      key: `folder:${folderId}`,
-      input: { folderId, ...(remoteResourceId ? { remoteResourceId } : {}) },
-    });
+    await publishSyncFolderJob(input);
     // Only a submitted request stands in for the scheduled sync.
     if (trigger !== "scheduled") await redis.send("SET", [recentRequestKey(folderId), "1", "PX", String(RECENT_REQUEST_MS)]);
   });
@@ -4447,18 +4453,19 @@ export const recoverInterruptedHydrations = async (): Promise<number> => {
 const DUE_FOLDER_SYNCS_PER_RUN = 500;
 const DUE_FOLDER_CURSOR_KEY = "mail:sync-due:folder-cursor";
 
-// The folder batches that took a mailbox's lease in a minute: what its lease serves. While folder
-// jobs of the mailbox still wait, a scheduler run adds no more than the last minute served
-// beyond them, so a mailbox with more folders than its lease serves in a minute checks its other
-// folders in turn instead of keeping them all waiting and asking for the lease.
+// The folder batches that took a mailbox's lease in a minute, and the folders in which a look found
+// nothing new: how many folders the mailbox gets through. While folder jobs of the mailbox still wait,
+// a scheduler run adds no more than the last minute served beyond them, so a mailbox with more folders
+// than its lease serves in a minute checks its other folders in turn instead of keeping them all
+// waiting and asking for the lease.
 const servedTurnsKey = (resource: string, minute: number): string => `mail:sync-served:{${resource}}:${minute}`;
 const SERVED_TURNS_TTL_MS = 3 * 60_000;
 const dueFolderCursorKey = (resource: string): string => `${DUE_FOLDER_CURSOR_KEY}:{${resource}}`;
 
-const countServedFolderTurn = async (resource: string): Promise<void> => {
+const countServedFolderTurn = async (resource: string, folders = 1): Promise<void> => {
   const key = servedTurnsKey(resource, Math.floor(Date.now() / 60_000));
   await redis
-    .send("INCR", [key])
+    .send("INCRBY", [key, String(folders)])
     .then(() => redis.send("PEXPIRE", [key, String(SERVED_TURNS_TTL_MS)]))
     .catch(() => undefined);
 };
@@ -4511,9 +4518,44 @@ const withoutUnreachableResources = async <F extends { remote_resource_id: strin
   return unreachable.size === 0 ? rows : rows.filter((row) => !unreachable.has(row.remote_resource_id));
 };
 
+/** Folder `f` of remote mailbox `rr` in mailbox `m` synchronizes over IMAP and its connection works. */
+const folderCanSync = () => sql`
+  rr.connector_kind = 'imap_smtp'
+  AND f.selected_for_sync = true
+  AND f.discovery_state = 'active'
+  AND f.sync_status <> 'excluded'
+  AND m.sync_enabled = true
+  AND m.deleted_at IS NULL
+  AND EXISTS (
+    SELECT 1
+    FROM mail.provider_bindings pb
+    JOIN mail.provider_connections pc ON pc.id = pb.connection_id
+    WHERE pb.remote_resource_id = rr.id
+      AND pb.state = 'active'
+      AND pb.verified_scope_fingerprint = rr.scope_fingerprint
+      AND pb.verified_secret_revision = pc.secret_revision
+      AND pc.status = 'active'
+      AND pc.encrypted_secret IS NOT NULL
+  )
+`;
+
+/** The folders of these that the scheduler would still queue, in the given order. */
+const stillDueFolders = async (folderIds: readonly string[]): Promise<string[]> => {
+  const rows = await sql<{ id: string }[]>`
+    SELECT f.id
+    FROM mail.folders f
+    JOIN mail.remote_resources rr ON rr.id = f.remote_resource_id
+    JOIN mail.mailboxes m ON m.id = rr.mailbox_id
+    WHERE f.id = ANY(${toPgUuidArray([...folderIds])}::uuid[]) AND ${folderCanSync()}
+  `;
+  const due = new Set(rows.map((row) => row.id));
+  return folderIds.filter((id) => due.has(id));
+};
+
 /**
- * Queues every eligible Inbox, then the next eligible folders after the one the previous run
- * stopped at, wrapping around to the first folder. Returns the queued folder ids in that order.
+ * Queues one look per remote mailbox (`lookIntoFolders`) that covers every eligible Inbox, then the
+ * next eligible folders after the one the previous run stopped at, wrapping around to the first
+ * folder. Returns the ids of the folders to look into in that order.
  */
 export const submitDueFolderSyncs = async (limit = DUE_FOLDER_SYNCS_PER_RUN): Promise<string[]> => {
   const after = (await redis.get(DUE_FOLDER_CURSOR_KEY)) ?? "00000000-0000-0000-0000-000000000000";
@@ -4522,23 +4564,7 @@ export const submitDueFolderSyncs = async (limit = DUE_FOLDER_SYNCS_PER_RUN): Pr
     FROM mail.folders f
     JOIN mail.remote_resources rr ON rr.id = f.remote_resource_id
     JOIN mail.mailboxes m ON m.id = rr.mailbox_id
-    WHERE rr.connector_kind = 'imap_smtp'
-      AND f.selected_for_sync = true
-      AND f.discovery_state = 'active'
-      AND f.sync_status <> 'excluded'
-      AND m.sync_enabled = true
-      AND m.deleted_at IS NULL
-      AND EXISTS (
-        SELECT 1
-        FROM mail.provider_bindings pb
-        JOIN mail.provider_connections pc ON pc.id = pb.connection_id
-        WHERE pb.remote_resource_id = rr.id
-          AND pb.state = 'active'
-          AND pb.verified_scope_fingerprint = rr.scope_fingerprint
-          AND pb.verified_secret_revision = pc.secret_revision
-          AND pc.status = 'active'
-          AND pc.encrypted_secret IS NOT NULL
-      )
+    WHERE ${folderCanSync()}
     ORDER BY f.role <> 'inbox', f.id <= ${after}::uuid, f.id
     LIMIT ${limit}
   `;
@@ -4557,7 +4583,8 @@ export const submitDueFolderSyncs = async (limit = DUE_FOLDER_SYNCS_PER_RUN): Pr
   // Likewise only a run that reaches every eligible folder bounds a mailbox: within a page, its
   // turn would keep landing on the same folders.
   const due = folders.length < limit ? await boundDueFolders(reachable) : reachable;
-  for (const folder of due) await submitSyncFolderJob(folder.id, "scheduled", false, false, folder.remote_resource_id);
+  for (const [remoteResourceId, folderIds] of Map.groupBy(due, (folder) => folder.remote_resource_id))
+    await submitFolderLook({ remoteResourceId, folderIds: folderIds.map((folder) => folder.id) });
   // A release wakes the parked folder job next in line. One that did not, because its process
   // stopped or the lease ran out, is woken here: at most one turn per mailbox and run. A mailbox
   // whose breaker is open is left alone; its jobs would only find the breaker.
@@ -4566,6 +4593,232 @@ export const submitDueFolderSyncs = async (limit = DUE_FOLDER_SYNCS_PER_RUN): Pr
   ))
     await wakeParkedProviderWaiter(resource);
   return due.map((folder) => folder.id);
+};
+
+type FolderLookInput = { remoteResourceId: string; folderIds: string[] };
+
+// Looks of this many mailboxes run beside each other in one process. A look holds no lease and none
+// of the places of folder jobs; it mostly waits for its mail server.
+const FOLDER_LOOK_CONCURRENCY = 16;
+// A server that needs longer for all folders is asked for the rest by a new look, the Inbox first.
+const FOLDER_LOOK_MS = 50_000;
+// A look ends when the server says nothing for this long, a little longer than connecting may take.
+// Then the folder jobs ask it, so a common command that is slower than that does not hold up mail.
+const FOLDER_LOOK_SILENCE_MS = 20_000;
+// When the process of a look dies, another one takes the look over after this long, before the
+// next run of the scheduler.
+const FOLDER_LOOK_ACK_WAIT_MS = 30_000;
+const FOLDER_LOOK_MAX_ATTEMPTS = 3;
+const folderLookJob = lazySync((sync) =>
+  sync.job<FolderLookInput>({
+    id: "mail:look-folders",
+    delivery: { ackWaitMs: FOLDER_LOOK_ACK_WAIT_MS, maxAttempts: FOLDER_LOOK_MAX_ATTEMPTS, backoffMs: [1_000, 5_000] },
+  }),
+);
+
+const submitFolderLook = async (input: FolderLookInput): Promise<void> => {
+  await syncTasks.run(() => folderLookJob().submit({ coalesce: true, key: `look:${input.remoteResourceId}`, input }));
+};
+
+/** Aborts while the runtime stops, so a look ends at once and another process takes it over. */
+let folderLookStop = new AbortController();
+const mailStopping = (): Error => Object.assign(new Error("Mail is stopping"), { name: "AbortError" });
+
+type LookedFolder = { folderId: string; path: string; cursor: EnvelopeCursor };
+
+/**
+ * What a look needs to ask for the folders of `rows` that may be unchanged, in their order, or
+ * `null` when it can ask for none. While the provider breaker remembers a window, the
+ * folder jobs try the server alone, one mailbox per process.
+ */
+const prepareFolderLook = async (remoteResourceId: string, rows: readonly FolderSyncRow[]) => {
+  const candidates = new Map<string, EnvelopeCursor>();
+  const awaited = rows.length > 0 ? await redis.mget(...rows.map((row) => awaitedSyncKey(row.folder_id))) : [];
+  for (const [index, row] of rows.entries()) {
+    const cursor = parseCursor(row.envelope_cursor);
+    if (cursor && awaited[index] == null && mayBeUnchangedFolder(cursor, row.is_drafts)) candidates.set(row.folder_id, cursor);
+  }
+  const mailboxId = rows[0]?.mailbox_id;
+  if (!mailboxId || candidates.size === 0 || (await providerBreakerRemembers(remoteResourceId))) return null;
+  const execution = await resolveMailExecution({
+    mailboxId,
+    operation: "backgroundSync",
+    folderRequirements: [...candidates.keys()].map((folderId) => ({ folderId, rights: ["read"] })),
+  });
+  if (!execution.ok || !execution.data.bindingId || !execution.data.connectionId || execution.data.secretRevision == null) return null;
+  const { bindingId, connectionId, secretRevision, folders } = execution.data;
+  return {
+    bindingId,
+    secretRevision,
+    reuseKey: `${connectionId}:${secretRevision}`,
+    runtime: await loadResolvedRuntime(connectionId, secretRevision),
+    folders: [...candidates].map(([folderId, cursor]): LookedFolder => ({ folderId, path: folders[folderId]!.path, cursor })),
+  };
+};
+
+/** Whether the folder is unchanged by the rules of a folder job, which confirms it in the same way. */
+const confirmLookedFolder = async (
+  { folderId, cursor }: LookedFolder,
+  status: FolderStatus,
+  look: { bindingId: string; secretRevision: number },
+): Promise<boolean> => {
+  // Counting the drafts of a folder selects it on the server, which only a folder job does.
+  let needsCount = false;
+  const countDrafts = async (): Promise<number> => {
+    needsCount = true;
+    return 0;
+  };
+  if (!(await isUnchangedFolder({ cursor, status, folderId, countDrafts })) || needsCount) return false;
+  return confirmUnchangedFolder({ folderId, ...look, cursor, status });
+};
+
+/**
+ * Looks into the due folders of one remote mailbox over one connection and without its provider
+ * lease. The lease orders work that changes something; a look changes neither the server nor what
+ * Mail stores, except for the time of the last sync. It reads the stored state, asks the server, and
+ * confirms that the stored state is still the same, so whatever commits meanwhile makes the folder
+ * count as changed. Every folder that is not certainly unchanged goes to its own job (`mail:sync-folder`):
+ * a changed one, Drafts, a folder without CONDSTORE, one that somebody waits for or that is due for a
+ * full reconciliation, one the server refuses, and all of them when the server cannot be asked. That
+ * job finds out about a failure and records it; a look records none. Returns in `rest` what the next
+ * look has to ask for when the server was too slow: the Inbox and the folders this one did not reach.
+ */
+export const lookIntoFolders = async (
+  { remoteResourceId, folderIds }: FolderLookInput,
+  options: { heartbeat?: () => Promise<void>; signal?: AbortSignal } = {},
+): Promise<{ unchanged: number; submitted: number; rest: string[] }> => {
+  const until = performance.now() + FOLDER_LOOK_MS;
+  const stored = new Map((await loadSyncFolders(folderIds)).map((row) => [row.folder_id, row]));
+  // In the order of the scheduler, which puts the Inbox first.
+  const rows = folderIds.flatMap((id) => stored.get(id) ?? []).filter((row) => row.remote_resource_id === remoteResourceId);
+  // Every folder leaves this set as unchanged, as submitted, or for the next look.
+  const open = new Set(rows.map((row) => row.folder_id));
+  const counts = { unchanged: 0, submitted: 0 };
+  // Everything that needs a job reaches the line of the mailbox together, the Inbox first. A mailbox
+  // that lost its connection meanwhile, for example to a new password, has nothing due. Published here
+  // and not through `syncTasks`, which refuses while the process stops.
+  const submit = async (ids: readonly string[]): Promise<void> => {
+    if (ids.length === 0) return;
+    const [first, ...others] = await stillDueFolders(ids);
+    if (first) await publishSyncFolderJob({ folderId: first, remoteResourceId });
+    await Promise.all(others.map((folderId) => publishSyncFolderJob({ folderId, remoteResourceId })));
+    for (const id of ids) open.delete(id);
+    const submitted = first ? others.length + 1 : 0;
+    counts.submitted += submitted;
+    countFolderSyncTrigger("scheduled", submitted);
+  };
+
+  let rest: string[] = [];
+  try {
+    const look = await prepareFolderLook(remoteResourceId, rows);
+    if (look) {
+      const asked = new Map(look.folders.map((folder) => [folder.path, folder]));
+      const waiting = new Set([...asked.values()].map((folder) => folder.folderId));
+      const silent = new AbortController();
+      const silence = setTimeout(
+        () =>
+          silent.abort(Object.assign(new Error("The mail server did not answer a look into its folders"), { code: "FOLDER_LOOK_TIMEOUT" })),
+        FOLDER_LOOK_SILENCE_MS,
+      );
+      const settle = async (statuses: ReadonlyMap<string, FolderStatus | null>): Promise<void> => {
+        silence.refresh();
+        const quiet: Array<{ folder: LookedFolder; status: FolderStatus }> = [];
+        for (const [path, status] of statuses) {
+          const folder = asked.get(path);
+          if (!folder) continue;
+          waiting.delete(folder.folderId);
+          if (status && matchesCursor(folder.cursor, status)) quiet.push({ folder, status });
+        }
+        const quietIds = new Set(quiet.map(({ folder }) => folder.folderId));
+        await submit([...open].filter((id) => !quietIds.has(id) && !waiting.has(id)));
+        const confirmed = await Promise.all(quiet.map(({ folder, status }) => confirmLookedFolder(folder, status, look)));
+        const unchanged = quiet.filter((_entry, index) => confirmed[index]).map(({ folder }) => folder.folderId);
+        for (const id of unchanged) open.delete(id);
+        counts.unchanged += unchanged.length;
+        await submit([...quietIds].filter((id) => open.has(id)));
+      };
+      await withLeaseHeartbeat({
+        intervalMs: Math.floor(FOLDER_LOOK_ACK_WAIT_MS / 3),
+        heartbeat: options.heartbeat ?? (async () => undefined),
+        work: (_assertLeaseActive, signal) =>
+          imapSmtpConnector.withSession(
+            look.runtime,
+            (runtime) =>
+              imapSmtpConnector.getFolderStatuses(runtime, [...asked.keys()], settle, {
+                until,
+                signal: AbortSignal.any([signal, silent.signal, ...(options.signal ? [options.signal] : [])]),
+              }),
+            {
+              reuseKey: look.reuseKey,
+              // For the first of the submitted jobs; without one, the connection ends here.
+              keep: async () => counts.submitted > 0 && !(await providerLeaseWaitedForByOtherWork(remoteResourceId)),
+            },
+          ),
+      }).finally(() => clearTimeout(silence));
+      for (const id of waiting) open.delete(id);
+      if (waiting.size > 0) rest = rows.filter((row) => row.role === "inbox" || waiting.has(row.folder_id)).map((row) => row.folder_id);
+    }
+  } catch (error) {
+    // The process stops: another one takes the look over, instead of a job for every folder.
+    if (options.signal?.aborted) throw error;
+    log.info("Mail could not look into all folders of a mailbox; their own jobs check them", {
+      remoteResourceId,
+      folders: open.size,
+      code: normalizeSyncErrorCode(error),
+      ...databaseFailure(error),
+    });
+  }
+  await submit([...open]);
+  if (counts.unchanged > 0) {
+    countFolderSyncTrigger("scheduled", counts.unchanged);
+    countFolderBatch("unchanged", counts.unchanged);
+    await countServedFolderTurn(remoteResourceId, counts.unchanged);
+  }
+  return { ...counts, rest };
+};
+
+/** Runs one `mail:look-folders` attempt. */
+const runFolderLookJob = async (
+  ctx: Pick<JobContext<FolderLookInput>, "input" | "heartbeat" | "resubmit" | "attempt" | "signal">,
+): Promise<void> => {
+  try {
+    const { rest } = await lookIntoFolders(ctx.input, {
+      heartbeat: () => ctx.heartbeat(),
+      signal: AbortSignal.any([ctx.signal, folderLookStop.signal]),
+    });
+    if (rest.length > 0) ctx.resubmit({ delayMs: 0, input: { ...ctx.input, folderIds: rest } });
+  } catch (error) {
+    if (ctx.attempt < FOLDER_LOOK_MAX_ATTEMPTS) throw error;
+    // The scheduler asks for a new look every minute; a dead letter would only repeat what the log says.
+    log.error("Mail look into folders gave up until the next minute", {
+      remoteResourceId: ctx.input.remoteResourceId,
+      code: normalizeSyncErrorCode(error),
+      ...databaseFailure(error),
+    });
+  }
+};
+
+let folderLookWorker: Worker | undefined;
+const startFolderLookJob = async (): Promise<void> => {
+  folderLookStop = new AbortController();
+  folderLookWorker = await folderLookJob().process({ concurrency: FOLDER_LOOK_CONCURRENCY }, runFolderLookJob);
+};
+
+/** Starts only the folder looks and the folder jobs, without the scheduler; exported for tests. */
+export const startFolderSyncRuntime = async (): Promise<void> => {
+  syncTasks.open();
+  await startSyncFolderJob();
+  await startFolderLookJob();
+};
+
+export const stopFolderSyncRuntime = async (): Promise<void> => {
+  folderLookStop.abort(mailStopping());
+  await stopRuntimeJobs(
+    syncTasks,
+    [syncFolderJobWorker, folderLookWorker].filter((worker): worker is Worker => worker !== undefined),
+  );
+  syncFolderJobWorker = undefined;
+  folderLookWorker = undefined;
 };
 
 const submitDueWork = async (): Promise<{
@@ -4756,6 +5009,7 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
     syncTasks.open();
     startFolderSyncActivityReport();
     await startSyncFolderJob();
+    await startFolderLookJob();
     await startHydrationJob();
     startHydrationPublisher();
     await startRediscoveryJob();
@@ -4856,8 +5110,9 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
   stop: async () => {
     stopHydrationPublisher();
     stopFolderSyncActivityReport();
-    for (const worker of [rediscoveryJobWorker, syncFolderJobWorker, hydrationJobWorker]) worker?.stop();
+    for (const worker of [rediscoveryJobWorker, syncFolderJobWorker, folderLookWorker, hydrationJobWorker]) worker?.stop();
     syncTasks.close();
+    folderLookStop.abort(mailStopping());
     try {
       await stopRuntimeResources([
         () =>
@@ -4868,7 +5123,9 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
         () =>
           stopRuntimeJobs(
             syncTasks,
-            [rediscoveryJobWorker, syncFolderJobWorker, hydrationJobWorker].filter((worker): worker is Worker => worker !== undefined),
+            [rediscoveryJobWorker, syncFolderJobWorker, folderLookWorker, hydrationJobWorker].filter(
+              (worker): worker is Worker => worker !== undefined,
+            ),
           ),
       ]);
     } finally {

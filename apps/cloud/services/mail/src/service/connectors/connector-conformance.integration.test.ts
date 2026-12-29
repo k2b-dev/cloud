@@ -129,6 +129,24 @@ const exerciseImapContract = async (params: { connector: MailConnector; config: 
     );
     expect(downloaded).toEqual([source]);
 
+    const missingPath = folderPath(personalPrefix, delimiter, `Cloud Conformance ${suffix} Missing`);
+    const statuses = new Map<string, unknown>();
+    await params.connector.getFolderStatuses(
+      params.config,
+      [destinationPath, sourcePath, missingPath],
+      async (portion) => {
+        for (const [path, status] of portion) statuses.set(path, status);
+      },
+      { until: performance.now() + 30_000 },
+    );
+    expect(statuses).toEqual(
+      new Map<string, unknown>([
+        [destinationPath, await params.connector.getFolderStatus(params.config, destinationPath)],
+        [sourcePath, await params.connector.getFolderStatus(params.config, sourcePath)],
+        [missingPath, null],
+      ]),
+    );
+
     const copied = await params.connector.copy(params.config, sourceTarget, destinationPath);
     const destinationStatus = await params.connector.getFolderStatus(params.config, destinationPath);
     const copiedUid = copied.destinationUid ?? (await findUid({ ...params, folderPath: destinationPath, messageId }));

@@ -225,6 +225,18 @@ export interface MailConnector {
   discoverLimits(config: ProviderConnectionInput): Promise<ProviderLimitSnapshot>;
   discoverFolders(config: ProviderConnectionInput, signal?: AbortSignal): Promise<RemoteFolder[]>;
   getFolderStatus(config: ProviderConnectionInput, folderPath: string, signal?: AbortSignal): Promise<FolderStatusSnapshot>;
+  /**
+   * The STATUS of many folders over one connection, without selecting any of them. `consume` gets
+   * them in portions, the first folder alone and the others in the order of `folderPaths`; a folder
+   * whose status the server refuses or leaves out comes as `null`. A server that answers folder by
+   * folder is asked for no further one once `until` (`performance.now()`) has passed.
+   */
+  getFolderStatuses(
+    config: ProviderConnectionInput,
+    folderPaths: readonly string[],
+    consume: (statuses: ReadonlyMap<string, FolderStatusSnapshot | null>) => Promise<void>,
+    options: { until: number; signal?: AbortSignal },
+  ): Promise<void>;
   fetchEnvelopeBatch(config: ProviderConnectionInput, request: EnvelopeBatchRequest, signal?: AbortSignal): Promise<EnvelopeBatch>;
   fetchFlagChanges(
     config: ProviderConnectionInput,

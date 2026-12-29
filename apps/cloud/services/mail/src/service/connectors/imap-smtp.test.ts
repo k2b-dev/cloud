@@ -26,6 +26,7 @@ import {
   normalizeImapQuotaEvidence,
   parseEnvelopeHeaders,
   parseReferences,
+  readFolderStatuses,
   renameImapFolder,
   runImapSession,
   selectUidBatch,
@@ -1764,6 +1765,157 @@ describe("IMAP folder status", () => {
       expect.objectContaining({ code: "INCOMPLETE_FOLDER_STATUS" }),
     );
   });
+});
+
+describe("IMAP status of many folders", () => {
+  const status = (path: string, messages = 1) => ({ path, messages, uidNext: messages + 1, uidValidity: 7n, highestModseq: 9n });
+  const snapshot = (messages = 1) => ({ messages, uidNext: messages + 1, uidValidity: "7", highestModseq: "9" });
+  const refusal = () => Object.assign(new Error("Command failed"), { responseStatus: "NO" });
+  type Client = Parameters<typeof readFolderStatuses>[0];
+
+  const read = async (client: Partial<Client>, paths: string[], until = Number.POSITIVE_INFINITY) => {
+    const portions: Array<Record<string, unknown>> = [];
+    const connected = { usable: true, enabled: new Set<string>(), capabilities: new Map(), ...client } as Client;
+    await readFolderStatuses(connected, paths, async (statuses) => void portions.push(Object.fromEntries(statuses)), until);
+    return portions;
+  };
+
+  test("asks for the first folder alone and for the others with one command", async () => {
+    const calls: string[] = [];
+    const portions = await read(
+      {
+        capabilities: new Map([["LIST-STATUS", true]]),
+        status: async (path) => {
+          calls.push(`STATUS ${path}`);
+          return status(String(path));
+        },
+        list: async () => {
+          calls.push("LIST");
+          // The server refuses one folder, leaves one out, and names one nobody asked for.
+          return [
+            { path: "INBOX", status: status("INBOX") },
+            { path: "A", status: status("A", 4) },
+            { path: "Refused", status: { path: "Refused", error: refusal() } },
+            { path: "Other", status: status("Other") },
+          ] as unknown as ListResponse[];
+        },
+      },
+      ["INBOX", "A", "Refused", "Gone"],
+    );
+    expect(calls).toEqual(["STATUS INBOX", "LIST"]);
+    expect(portions).toEqual([{ INBOX: snapshot() }, { A: snapshot(4), Refused: null, Gone: null }]);
+  });
+
+  test("a server without the common command is asked folder by folder, never through list", async () => {
+    const portions = await read(
+      {
+        status: async (path) => {
+          if (path === "Refused") throw refusal();
+          return status(String(path));
+        },
+        list: async () => {
+          throw new Error("list asks folder by folder inside one call that nothing can end");
+        },
+      },
+      ["INBOX", "A", "Refused", "B"],
+    );
+    expect(portions).toEqual([{ INBOX: snapshot() }, { A: snapshot(), Refused: null, B: snapshot() }]);
+  });
+
+  test("a server without the common command is asked for nothing more once the time is up", async () => {
+    const asked: string[] = [];
+    const portions = await read(
+      {
+        status: async (path) => {
+          asked.push(String(path));
+          return status(String(path));
+        },
+      },
+      ["INBOX", "A", "B"],
+      performance.now() - 1,
+    );
+    expect(asked).toEqual(["INBOX"]);
+    expect(portions).toEqual([{ INBOX: snapshot() }]);
+  });
+
+  test("a lost connection says nothing about the folder it was asked for", async () => {
+    const client = {
+      usable: true,
+      status: async (path: string) => {
+        if (path !== "B") return status(path);
+        client.usable = false;
+        throw new Error("Connection not available");
+      },
+    };
+    const portions: string[][] = [];
+    const failed = await readFolderStatuses(
+      Object.assign(client, { enabled: new Set<string>(), capabilities: new Map() }) as unknown as Client,
+      ["INBOX", "A", "B", "C"],
+      async (statuses) => void portions.push([...statuses.keys()]),
+      Number.POSITIVE_INFINITY,
+    ).catch((error) => error);
+    expect(failed).toEqual(new Error("Connection not available"));
+    expect(portions).toEqual([["INBOX"]]);
+  });
+
+  // The real client library against a scripted server, for the commands that reach the server.
+  for (const common of [true, false])
+    test(`reads every folder from the wire ${common ? "with one command" : "folder by folder"}`, async () => {
+      const folders = { INBOX: 1, A: 4, B: 2 };
+      const values = (messages: number) => `(MESSAGES ${messages} UIDNEXT ${messages + 1} UIDVALIDITY 7 HIGHESTMODSEQ 9)`;
+      const commands: string[] = [];
+      const server = Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+          open: (socket) => void socket.write("* OK fixture ready\r\n"),
+          data: (socket, data) => {
+            for (const line of data.toString().split("\r\n").filter(Boolean)) {
+              const [tag, command, name] = line.split(" ");
+              if (command === "CAPABILITY")
+                socket.write(`* CAPABILITY IMAP4rev1 CONDSTORE LIST-EXTENDED${common ? " LIST-STATUS" : ""}\r\n`);
+              if (command === "STATUS" || command === "LIST") commands.push(line.slice(tag!.length + 1));
+              if (command === "STATUS")
+                for (const [path, messages] of Object.entries(folders))
+                  if (name === path) socket.write(`* STATUS ${path} ${values(messages)}\r\n`);
+              if (command === "LIST" && line.includes("*"))
+                for (const [path, messages] of Object.entries(folders))
+                  socket.write(`* LIST () "/" ${path}\r\n${line.includes("STATUS (") ? `* STATUS ${path} ${values(messages)}\r\n` : ""}`);
+              socket.write(`${tag} OK done\r\n`);
+            }
+          },
+        },
+      });
+      const session = trackImapSession(
+        new ImapFlow({
+          host: "127.0.0.1",
+          port: server.port,
+          secure: false,
+          doSTARTTLS: false,
+          disableAutoIdle: true,
+          auth: { user: "user", pass: "fixture-password" },
+          logger: false,
+        }),
+      );
+      const read: Record<string, unknown> = {};
+      try {
+        await runImapSession(session, (client) =>
+          readFolderStatuses(
+            client,
+            ["INBOX", "B", "A"],
+            async (statuses) => void Object.assign(read, Object.fromEntries(statuses)),
+            Number.POSITIVE_INFINITY,
+          ),
+        );
+      } finally {
+        server.stop(true);
+      }
+      expect(read).toEqual({ INBOX: snapshot(1), A: snapshot(4), B: snapshot(2) });
+      const asked = commands
+        .filter((command) => command.includes("HIGHESTMODSEQ"))
+        .map((command) => command.split(" ").slice(0, 2).join(" "));
+      expect(asked).toEqual(common ? ["STATUS INBOX", 'LIST ""'] : ["STATUS INBOX", "STATUS B", "STATUS A"]);
+    });
 });
 
 describe("IMAP draft count", () => {
