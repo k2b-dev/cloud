@@ -912,7 +912,8 @@ for (const [form, look, width] of [
 
     test("while a button is down: uploads, live changes and a failure leave the entry under it", async () => {
       const files = slips(300);
-      // Playwright holds no finger down, so the phone's list is pressed with the mouse.
+      // Held for so long, a finger opens the menu of its row, so the phone's list is pressed with the mouse here. A finger
+      // that is held for a shorter time has its own test in Files.presses.
       await inFiles(files, { path, width }, async ({ tab, downloads }) => {
         const end = await slowUpload(tab, files);
         await scroll(tab, 1200);

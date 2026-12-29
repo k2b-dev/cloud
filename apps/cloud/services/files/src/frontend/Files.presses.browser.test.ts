@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { GARDEN, usual } from "./files-scenes.fixture";
 import { type FakeFiles, idOf } from "./files-server.fixture";
 import { openFiles, prepareShell } from "./files-shell.fixture";
@@ -19,6 +19,8 @@ afterAll(async () => {
 
 const STOOD_MS = 300;
 const DOUBLE_CLICK_MS = 500;
+/** Well before a finger that is held opens the menu of its row. */
+const MENU_MS = 450;
 /** A browser tells of a scroll a frame after it has moved the rows, so the page notes them that much later than this test. */
 const FRAME_MS = 50;
 const DELAYS = [0, 200, 400];
@@ -361,6 +363,147 @@ for (const [form, look, width] of [
         const [first, second] = [await pressAt(since, 220), await pressAt(since, 370)];
         await Bun.sleep(150);
         if (first < STOOD_MS && second - first < DOUBLE_CLICK_MS) expect({ first, second, asked }).toEqual({ first, second, asked: [] });
+      } finally {
+        await context.close();
+      }
+    });
+
+    /** Which files the page asks for, so what a press did something to. Each folder waits for `slow`. */
+    const asks = (files: FakeFiles) => {
+      const seen: { asked: string[]; slow?: Promise<void> } = { asked: [] };
+      files.before = ({ method, path }) => {
+        const id = method === "GET" && path.match(/^\/entries\/([^/]+)$/)?.[1];
+        // One that somebody deleted counts too, because the page may still ask for it.
+        if (id && files.entries.get(id)?.size !== null) seen.asked.push(id);
+        return path.endsWith("/view") ? seen.slow : undefined;
+      };
+      return seen;
+    };
+    /** The file under the last press, and whether it had stood there for long enough. */
+    const pressedFile = (tab: Page) =>
+      tab.evaluate((stood) => {
+        const { at, on, noted } = window.__press;
+        return { aimed: on.place?.match(/[0-9a-f-]{36}/)?.[0] ?? null, counts: at - noted.place > stood };
+      }, STOOD_MS + FRAME_MS);
+
+    // Only Chromium lets a test hold a finger down. The click comes after the finger is up, and a change can come between.
+    test.skipIf(!phone || browserName !== "chromium")(
+      "a finger does something only to the file it went down on, whenever a change comes",
+      async () => {
+        const files = chain();
+        const { tab, context, point } = await open(files);
+        try {
+          const finger = await context.newCDPSession(tab);
+          // A page that has much to do gets the click only later, and what waited for the finger can come before it.
+          await tab.evaluate(() => {
+            const busy = () => {
+              const end = performance.now() + 40;
+              while (performance.now() < end);
+            };
+            window.addEventListener("touchend", busy, { capture: true, passive: false });
+          });
+          const [x, y] = point;
+          const seen = asks(files);
+          let above = 0;
+          /** Each prepares its change and returns what lets it happen. */
+          const kinds = {
+            "somebody adds a file": async () => () => {
+              files.add(GARDEN, `AA ${99 - above++}.txt`, 5);
+              files.tell(GARDEN);
+            },
+            "somebody deletes this file": async () => {
+              const id = (await under(tab, point))!;
+              return () => {
+                files.entries.delete(id);
+                files.tell(GARDEN);
+              };
+            },
+            "a slow folder opens": async () => {
+              const wait = Promise.withResolvers<void>();
+              seen.slow = wait.promise;
+              await follow(tab, folder(1));
+              return wait.resolve;
+            },
+          };
+          const lines: string[] = [];
+          // Counted from the moment the finger goes down: before it, while it is down, and after it is up. In turns.
+          for (const [row, [kind, prepare]] of Object.entries(kinds).entries())
+            for (const [column, held] of [0, 50, 130, 400].entries())
+              for (const when of (row + column) % 2 ? [held / 2, held + 100] : [-20, held + 5]) {
+                await Bun.sleep(550);
+                const happen = await prepare();
+                await Bun.sleep(100);
+                const change = when < 0 ? happen() : undefined;
+                if (when < 0) await Bun.sleep(-when);
+                seen.asked = [];
+                // settled: the finger goes up and the change comes at set times, before the page is at rest
+                await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+                const down = performance.now();
+                const later = when < 0 ? change : Bun.sleep(when).then(happen);
+                await Bun.sleep(held);
+                await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+                const long = performance.now() - down;
+                await later;
+                await Bun.sleep(400);
+                const { aimed, counts } = await pressedFile(tab);
+                const { asked } = seen;
+                const result = { kind, held, when, asked };
+                lines.push(`${kind}, held ${held}, change at ${when}: ${asked.length ? "acts" : "nothing"}`);
+                // On a slow machine the finger may be down for so long that the menu of its row opens.
+                const menu = (await tab.getByRole("menu").count()) > 0;
+                if (menu) await tab.keyboard.press("Escape");
+                // While the finger is down nothing moves, so its file is the one that opens.
+                if (when >= 0 && when < held && counts && long < MENU_MS) expect(result).toEqual({ ...result, asked: [aimed!] });
+                else expect([[], [aimed]]).toContainEqual(asked);
+                seen.slow = undefined;
+                if (kind === "a slow folder opens") {
+                  await tab.waitForURL(`**/app/files/${folder(1)}*`);
+                  await tab.evaluate(() => history.back());
+                  await tab.waitForURL(`**${garden}*`);
+                  await settled(tab);
+                }
+              }
+          console.info(`${form} ${width} finger | ${lines.join(" | ")}`);
+        } finally {
+          await context.close();
+        }
+      },
+      // 24 presses, each with its waits.
+      240_000,
+    );
+
+    test.skipIf(phone)("a key while the button of the mouse is down, or between two presses, makes neither of them count", async () => {
+      const files = chain();
+      const { tab, context, changed, point } = await open(files);
+      try {
+        await tab.mouse.move(...point);
+        const seen = asks(files);
+        for (const [index, key] of ["Control", "Shift", "a"].entries()) {
+          await Bun.sleep(600);
+          seen.asked = [];
+          const pages = context.pages().length;
+          changed.clear();
+          files.add(GARDEN, `AA ${9 - index}.txt`, 5);
+          files.tell(GARDEN);
+          // settled: the press comes right after the change
+          await until("the change", () => changed.has("place"));
+          await tab.mouse.down();
+          await tab.keyboard.press(key);
+          await tab.mouse.up();
+          await Bun.sleep(200);
+          const stood = await tab.evaluate(() => window.__press.at - window.__since.place);
+          if (stood < STOOD_MS) expect({ key, asked: seen.asked, pages: context.pages().length }).toEqual({ key, asked: [], pages });
+          await Bun.sleep(700);
+          await settled(tab);
+          seen.asked = [];
+          const aimed = await under(tab, point);
+          await tab.mouse.click(...point);
+          await tab.keyboard.press(key);
+          await tab.mouse.click(...point);
+          await until("the file", () => seen.asked.length > 0);
+          await Bun.sleep(200);
+          expect({ key, asked: seen.asked, pages: context.pages().length }).toEqual({ key, asked: [aimed!], pages });
+        }
       } finally {
         await context.close();
       }
