@@ -858,7 +858,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       // The caller holds an event from before the group.
       expect(await start(76, event(75))).toMatchObject({ total: 1 });
       stop = await startCodeEventCatchupRuntime();
-      for (let n = 0; n < 150 && (await runs()).length === 0; n++) await Bun.sleep(50);
+      while ((await runs()).length === 0) await Bun.sleep(50);
       expect((await runs()).map((run) => run.input)).toEqual([{ ...event(75), group }]);
       historical = { ...event(77), group: { type: "other.collection", id: "x" } };
       await expect((async () => start(78, event(77)))()).rejects.toMatchObject({

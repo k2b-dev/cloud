@@ -431,9 +431,9 @@ test("a subscriber refuses a group of another application", async () => {
   const fixture = envelope();
   await deliverTestAppEvent(receiver, "core.user.created", { ...fixture, group: { type: "core.user", id: "team-1" } });
   await deliverTestAppEvent(receiver, "core.user.created", fixture);
-  await expect(deliverTestAppEvent(receiver, "core.user.created", { ...fixture, group: { type: "other.user", id: "team-1" } })).rejects.toThrow(
-    "namespaced types",
-  );
+  await expect(
+    deliverTestAppEvent(receiver, "core.user.created", { ...fixture, group: { type: "other.user", id: "team-1" } }),
+  ).rejects.toThrow("namespaced types");
   expect(seen).toEqual([{ type: "core.user", id: "team-1" }, undefined]);
 });
 
