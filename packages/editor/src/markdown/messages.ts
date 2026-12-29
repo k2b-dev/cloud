@@ -7,11 +7,22 @@ export const markdownMessages = i18n.define({
       invalidMermaid: "Invalid Mermaid syntax",
       showErrorDetails: "Show error details",
       loadingDiagram: "Loading diagram...",
+      showSource: "Show source",
+      data: "Data",
+      diagram: "Diagram",
+      formula: "Formula",
     },
     de: {
       invalidMermaid: "Ungültige Mermaid-Syntax",
       showErrorDetails: "Fehlerdetails anzeigen",
       loadingDiagram: "Diagramm wird geladen…",
+      showSource: "Quelltext anzeigen",
+      data: "Daten",
+      diagram: "Diagramm",
+      formula: "Formel",
     },
   },
 });
+
+/** The language of a page whose host names none. */
+export const pageLocale = () => (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");

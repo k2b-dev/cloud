@@ -178,8 +178,12 @@ export type Calendar = CalendarWindows & {
    * scroll only what is longer than its place in the window. Until the returned function runs.
    */
   cover: (window: HTMLElement) => () => void;
-  /** Every view says with it that its picture moved, and a small window says that a new movement closes it (`rolls.ts`). */
+  /**
+   * Every view says with it that its picture moved, the wheel that a person begins anew, and a small window that a new
+   * movement closes it (`rolls.ts`).
+   */
   readonly rolled: Rolls["rolled"];
+  readonly begins: Rolls["begins"];
   readonly closeOnRoll: Rolls["closeOnRoll"];
 
   /**
@@ -519,6 +523,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     touch();
   };
 
+  const rolls = createRolls(clock);
   const made = new Set<string>();
   const ownOf = new Map<string, string>();
   const calendar: Calendar = {
@@ -688,7 +693,9 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     },
     // The frame holds the wheel and sets this.
     cover: () => () => {},
-    ...createRolls(clock),
+    rolled: rolls.rolled,
+    begins: rolls.begins,
+    closeOnRoll: rolls.closeOnRoll,
     // The frame holds the element and sets this.
     isHidden: () => false,
     isResizing: () => false,
@@ -824,6 +831,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
         // It came from outside, so it is not reported back.
         told = placeNow();
         handle()?.show("jump", place.minute);
+        rolls.leaves();
         touch();
       },
       { defer: true },
