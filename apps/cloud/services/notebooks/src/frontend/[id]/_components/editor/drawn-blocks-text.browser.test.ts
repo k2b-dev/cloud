@@ -53,14 +53,17 @@ const differences = async (jobs: Job[], known: (job: Job) => boolean) => {
 };
 
 /** The same on `main`: the bullet of an item is drawn, and a delete at the start of the item takes all of it. The empty
- *  line below a table keeps its line break from a delete that the browser makes on its own. */
+ *  line beside a table keeps its line break from a delete that the browser makes on its own, and such a delete in front of
+ *  a heading meets the `##` that is not shown. */
 const DELETES_FORWARD = ["Delete", "Delete held", "delete a word", "cut", "the browser deletes"];
 const BROWSER_DELETES_BACK = ["the browser deletes back", "the browser deletes back twice", "a key without a name deletes back"];
 const LIKE_MAIN: Record<string, readonly string[]> = {
   "list, below": [...DELETES_FORWARD, ...BROWSER_DELETES_BACK],
   "list, end": ["the browser deletes"],
   "nested list, below": [...DELETES_FORWARD, ...BROWSER_DELETES_BACK],
+  "sections, below": ["the browser deletes"],
   "table, above": [...BROWSER_DELETES_BACK, "Backspace held"],
+  "table, below": ["the browser deletes"],
 };
 const likeMain = ({ block, place, edit }: Job) => LIKE_MAIN[`${block.name}, ${place}`]?.includes(edit) ?? false;
 
