@@ -97,6 +97,7 @@ describe("whose files the window shows and keeps", () => {
     },
     { name: "before the person comes back to Recent", ready: visitOffice, change: (page) => button(page, "Recent") },
     { name: "before a search", change: (page) => page.keyboard.type("photo") },
+    { name: "before the large view reads a file", change: (page) => page.keyboard.press(" ") },
     { name: "before Add", change: (page) => button(page, "Add") },
     {
       name: "before Add, with a file that the large view already read",

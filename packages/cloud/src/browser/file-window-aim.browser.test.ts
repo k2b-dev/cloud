@@ -70,7 +70,10 @@ const late: FakeApp = {
 };
 
 type Point = { x: number; y: number };
-/** `least` and `most` are the time the file stood there when the press began: the page looks once in every frame. */
+/**
+ * `least` and `most` are the time the file stood there when the press began: the page looks in every frame and after
+ * every change. The press that the page makes itself comes with the file, so its time is 0.
+ */
 type Press = { key: string; least: number; most: number; pointer: string; trusted: boolean };
 type Log = { presses: Press[]; details: number[] };
 /** What a file of any application here has in its key. */
@@ -93,7 +96,8 @@ const watch = (page: Page, point: Point, atOnce: boolean) =>
       const down = (event: PointerEvent) => {
         const hit = keyAt({ x: event.clientX, y: event.clientY });
         const began = event.timeStamp;
-        const [least, most] = hit === key ? [began - since, began - before] : [0, began - looked];
+        const least = hit === key ? began - since : 0;
+        const most = event.isTrusted ? began - (hit === key ? before : looked) : least;
         log.presses.push({ key: hit, least, most, pointer: event.pointerType, trusted: event.isTrusted });
       };
       const click = (event: MouseEvent) => {
@@ -114,12 +118,18 @@ const watch = (page: Page, point: Point, atOnce: boolean) =>
           }
         }
         looked = performance.now();
-        frame = requestAnimationFrame(look);
       };
+      const next = () => {
+        look();
+        frame = requestAnimationFrame(next);
+      };
+      const changes = new MutationObserver(look);
+      changes.observe(document.body, { childList: true, subtree: true });
       window.addEventListener("pointerdown", down, true);
       window.addEventListener("click", click, true);
-      frame = requestAnimationFrame(look);
+      frame = requestAnimationFrame(next);
       log.stop = () => {
+        changes.disconnect();
         cancelAnimationFrame(frame);
         window.removeEventListener("pointerdown", down, true);
         window.removeEventListener("click", click, true);
@@ -256,7 +266,8 @@ for (const { phone, by } of sizes)
             // Every round starts like the first one, without the recent files that this browser keeps.
             await page.evaluate(() => localStorage.clear());
             const gate = Promise.withResolvers<void>();
-            const slow = atOnce ? 450 : Math.round(random() * 700);
+            // Placeholders come after 300 ms. Another 400 ms later nothing else stood there for longer than the rule asks.
+            const slow = atOnce ? 700 : Math.round(random() * 700);
             if (!opens) {
               before?.(gate.promise);
               await attach();
