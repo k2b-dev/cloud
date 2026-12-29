@@ -71,7 +71,7 @@ export class FakeFiles {
   /** Runs before an answer: a test waits in it, or returns `"offline"` so that nothing answers. */
   before: (request: { method: string; path: string }) => Promise<"offline" | void> | "offline" | void = () => {};
   /** Runs when the deed is done: a test loses the answer in it, or puts another one in its place. */
-  after: (request: { method: string; path: string }) => Reply | "offline" | void = () => {};
+  after: (request: { method: string; path: string }) => Promise<Reply | "offline" | void> | Reply | "offline" | void = () => {};
   /** Every request, as "GET /storages". */
   asked: string[] = [];
   send: (event: FilesLiveEvent) => void = () => {};
@@ -110,6 +110,11 @@ export class FakeFiles {
   /** Somebody else changes what the person at the screen may do. */
   become(storage: string, permission: Storage["permission"]) {
     for (const each of this.storages) if (each.id === storage) each.permission = permission;
+    this.send({ type: "storage.changed", storageId: storage });
+  }
+  /** Another manager changes the storage itself. */
+  elsewhere(storage: string, change: Partial<Pick<Storage, "name" | "icon" | "deletedAt" | "removedAt">>) {
+    for (const each of this.storages) if (each.id === storage) Object.assign(each, change);
     this.send({ type: "storage.changed", storageId: storage });
   }
   add(
@@ -224,7 +229,7 @@ export class FakeFiles {
     const path = url.pathname.slice("/api/files".length);
     this.asked.push(`${method} ${path}`);
     const reply = await this.reply(method, path, url, body);
-    return reply === "offline" ? reply : (this.after({ method, path }) ?? reply);
+    return reply === "offline" ? reply : ((await this.after({ method, path })) ?? reply);
   }
   private async reply(method: string, path: string, url: URL, body: Buffer | null): Promise<Reply | "offline"> {
     if (method !== "GET")

@@ -1,7 +1,7 @@
 import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import { Button, Dialog, Field, IconInput, Input, List, Menu, type MenuEntry, Row, type RowProps, Section, Text } from "@k2b/ui/v2";
-import { createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 import {
   type ChangeStorage,
   type CreateStorage,
@@ -116,7 +116,7 @@ export const NewStorageDialog = (props: {
   /** The dialog goes while nobody knows whether the storage exists that was sent under this name. */
   onLeftUnsure: (name: string) => void;
   /** An attempt whose answer got lost has created this storage, and something else was asked for since. */
-  onFound: (id: string, reason: string) => void;
+  onFound: (sent: CreateStorage, id: string, reason: string) => void;
 }) => {
   const t = useFilesMessages();
   const form = createUniqueId();
@@ -134,6 +134,8 @@ export const NewStorageDialog = (props: {
    */
   const [unsure, setUnsure] = createSignal<CreateStorage | null>(null);
   const locked = () => busy() || unsure() !== null;
+  /** Asked while the name can still be changed. After that the list may hold the storage that this dialog has created. */
+  const taken = createMemo<boolean>((before) => (locked() ? before : name().trim() !== "" && props.isTaken(name())), false);
   const leave = () => {
     const sent = unsure();
     if (sent) props.onLeftUnsure(sent.name);
@@ -198,7 +200,7 @@ export const NewStorageDialog = (props: {
     if (!alive) return;
     setBusy(false);
     const { problem: refusal } = result;
-    if (refusal.code === "CREATED_BEFORE" && refusal.storage) return props.onFound(refusal.storage, reasonOf(t(), refusal));
+    if (refusal.code === "CREATED_BEFORE" && refusal.storage) return props.onFound(input, refusal.storage, reasonOf(t(), refusal));
     if (isUnsure(refusal.status)) {
       setUnsure(input);
       return setProblem({ other: t().notSure });
@@ -233,7 +235,7 @@ export const NewStorageDialog = (props: {
         form={form}
         name={name()}
         icon={icon()}
-        hint={name().trim() && !unsure() && props.isTaken(name()) ? t().sameName : undefined}
+        hint={taken() ? t().sameName : undefined}
         error={problem().field}
         disabled={locked()}
         onName={(value) => {
@@ -300,8 +302,8 @@ export const NewStorageDialog = (props: {
 export const StorageLooksDialog = (props: {
   storage: Pick<Storage, "name" | "icon">;
   isTaken: (name: string) => boolean;
-  /** Stores what changed. A refusal keeps the dialog open with what was typed. */
-  save: (change: ChangeStorage) => Promise<Answer<unknown>>;
+  /** Stores what is new in it. A refusal keeps the dialog open with what was typed. */
+  save: (wanted: Required<ChangeStorage>) => Promise<Answer<unknown>>;
   onClose: () => void;
 }) => {
   const t = useFilesMessages();
@@ -310,28 +312,21 @@ export const StorageLooksDialog = (props: {
   const [icon, setIcon] = createSignal(props.storage.icon);
   const [problem, setProblem] = createSignal<{ field?: string; other?: string }>({});
   const [busy, setBusy] = createSignal(false);
-  /** After a lost answer nobody knows which name and icon the storage has, so both are sent, also when they look unchanged. */
-  let unsure = false;
   let field: HTMLInputElement | undefined;
   let alive = true;
   onCleanup(() => {
     alive = false;
   });
   const submit = async () => {
-    const wanted = name().trim();
+    // As the server keeps it, so that the name it answers with can be told from another one.
+    const wanted = name().normalize("NFC").trim();
     if (busy() || !wanted) return;
-    const change = {
-      ...(wanted === props.storage.name && !unsure ? {} : { name: wanted }),
-      ...(icon() === props.storage.icon && !unsure ? {} : { icon: icon() }),
-    };
-    if (Object.keys(change).length === 0) return props.onClose();
     setBusy(true);
     setProblem({});
-    const result = await props.save(change);
+    const result = await props.save({ name: wanted, icon: icon() });
     if (!alive) return;
     setBusy(false);
     if (result.ok) return props.onClose();
-    unsure ||= isUnsure(result.problem.status);
     setProblem(explain(t(), result.problem));
     requestAnimationFrame(() => field?.focus());
   };

@@ -781,15 +781,15 @@ export const FilesScreen = (props: FilesScreenProps) => {
           onClose={tasks.close}
           onCreated={(storage, shared) => void tasks.created(storage, shared)}
           onLeftUnsure={tasks.leftUnsure}
-          onFound={(id, reason) => void tasks.found(id, reason)}
+          onFound={(sent, id, reason) => void tasks.found(sent, id, reason)}
         />
       </Show>
       <Show when={tasks.looks()} keyed>
-        {(storage) => (
+        {(open) => (
           <StorageLooksDialog
-            storage={storage}
-            isTaken={tasks.isTaken}
-            save={(change) => tasks.change(storage, change)}
+            storage={open.storage}
+            isTaken={(name) => tasks.isTaken(name, open.storage.id)}
+            save={(wanted) => tasks.change(open, wanted)}
             onClose={tasks.close}
           />
         )}
