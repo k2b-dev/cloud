@@ -463,27 +463,28 @@ describe("the window moves as a whole", () => {
       expect(counted).toEqual(Array.from({ length: 10 }, () => true));
       // In the frame after the move, faster than anyone aims.
       const before = await page.locator(".fw-chip").count();
-      const early = page.evaluate(
-        () =>
-          new Promise<void>((done) => {
-            const viewport = window.visualViewport!;
-            // settled: the frame in which the window moves is the subject
-            const spot = () => `${document.querySelector('[data-port="file-window"]')!.getBoundingClientRect().left} ${viewport.offsetTop}`;
-            const first = spot();
-            const look = () => {
-              if (spot() === first) return void requestAnimationFrame(look);
-              const target = document.querySelector('[role="option"][data-aim]')!;
-              const { left, top, width } = target.getBoundingClientRect();
-              const at = { bubbles: true, cancelable: true, clientX: left + width / 2, clientY: top + 40, detail: 1 };
-              target.dispatchEvent(new PointerEvent("pointerdown", at));
-              target.dispatchEvent(new MouseEvent("click", at));
-              done();
-            };
-            look();
-          }),
-      );
+      // The page watches before the window moves; a watcher that comes later would wait for a move that is over.
+      // settled: the frame in which the window moves is the subject
+      const early = await page.evaluateHandle(() => {
+        const viewport = window.visualViewport!;
+        const spot = () => `${document.querySelector('[data-port="file-window"]')!.getBoundingClientRect().left} ${viewport.offsetTop}`;
+        const first = spot();
+        const pressed = new Promise<void>((done) => {
+          const look = () => {
+            if (spot() === first) return void requestAnimationFrame(look);
+            const target = document.querySelector('[role="option"][data-aim]')!;
+            const { left, top, width } = target.getBoundingClientRect();
+            const at = { bubbles: true, cancelable: true, clientX: left + width / 2, clientY: top + 40, detail: 1 };
+            target.dispatchEvent(new PointerEvent("pointerdown", at));
+            target.dispatchEvent(new MouseEvent("click", at));
+            done();
+          };
+          look();
+        });
+        return { pressed };
+      });
       await move(page, 0);
-      await early;
+      await early.evaluate(({ pressed }) => pressed);
       await page.waitForTimeout(200);
       expect(await page.locator(".fw-chip").count()).toBe(before);
     }, 60_000);
