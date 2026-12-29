@@ -33,6 +33,7 @@ mock.module("../service", () => ({
 }));
 
 const { wopiApi } = await import("./wopi");
+const { s3SessionApi } = await import("./s3-sessions");
 
 const LIMIT = 20;
 const now = Date.parse("2026-12-28T12:00:00Z");
@@ -93,6 +94,20 @@ suite("requests of the office editor", () => {
     expect((await store("report", expired, "late")).status).toBe(429);
     const saved = await store("report", editorToken("report"), "typed");
     expect(saved.status).toBe(200);
+    expect(documents.get("report")).toBe("typed");
+  });
+
+  test("stores with a valid token after uploads from the same address used up the counter that both limits share", async () => {
+    const upload = () => s3SessionApi.request("/no-lease?segment=0", { method: "PUT", headers: { "x-forwarded-for": editorServer } });
+    for (let index = 0; index < LIMIT; index++) expect((await upload()).status).toBe(401);
+    expect((await upload()).status).toBe(429);
+    // Uploads and wrong editor tokens count together.
+    expect((await info("report", "wrong")).status).toBe(429);
+
+    const token = editorToken("report");
+    expect((await info("report", token)).status).toBe(200);
+    expect((await read("report", token)).status).toBe(200);
+    expect((await store("report", token, "typed")).status).toBe(200);
     expect(documents.get("report")).toBe("typed");
   });
 
