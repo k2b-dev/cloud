@@ -1061,8 +1061,17 @@
 }
 /* What comes and goes by itself under the column (`Pane below`): it takes its room from the end of the scroller. */
 .k2-ui .k2-pane > .k2-slot[data-slot="below"] {
+  display: block;
   flex: none;
   border-top: var(--k2-hairline);
+}
+.k2-ui .k2-pane > .k2-slot[data-slot="below"] > .k2-bar:last-child {
+  border-bottom: 0;
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-pane > .k2-slot[data-slot="below"] {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
 }
 /* A pane's foot (`Pane foot`): the buttons that end its form, the main one last, as in a dialog's foot (its height). On
    a wide screen a bar at the end of the content, its buttons at the end of the form's one column (600 px, as its
