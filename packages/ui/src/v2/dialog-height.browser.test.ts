@@ -78,6 +78,7 @@ const read = (page: Page) =>
       top: Math.round(dialog.top),
       height: Math.round(dialog.height),
       content: Math.round(shown.height),
+      whole: body.scrollHeight,
       hidden: body.scrollHeight - body.clientHeight,
       field: Math.round(field.top),
       covered: Math.max(0, Math.round(field.bottom - shown.top - body.clientHeight), Math.round(shown.top - field.top)),
@@ -89,9 +90,10 @@ const box = ({ top, height, content }: Place) => ({ top, height, content });
 
 const loads: [name: string, start: State, load: Partial<State>][] = [
   ["fields", { fields: 1 }, { fields: 5 }],
-  ["less than its placeholder", { fields: 5 }, { fields: 1 }],
+  ["less than its loading rows", { fields: 5 }, { fields: 1 }],
   ["a picture", { fields: 1 }, { picture: true }],
-  ["words a script fills in", { fields: 2, several: 1 }, { filled: `Wert${lines}` }],
+  // lines of their own: for words that wrap, WebKit does not make this field higher
+  ["words a script fills in", { fields: 2, several: 1 }, { filled: "Eins\nZwei\nDrei\nVier\nFünf\nSechs" }],
 ];
 const said: [name: string, from: string | undefined, to: string | undefined][] = [
   ["comes", undefined, long],
@@ -100,9 +102,13 @@ const said: [name: string, from: string | undefined, to: string | undefined][] =
   ["gets longer", short, long],
 ];
 for (const [width, height] of windows)
-  test(`${width} × ${height} px: loaded content makes the dialog as high as one that opens like that, before, with and after a status`, async () => {
-    await withPage(width, height, async (page) => {
-      for (const [content, start, load] of loads)
+  for (const [content, start, load] of loads)
+    test(`${width} × ${height} px: loaded content (${content}) makes the dialog as high as one that opens like that, before, with and after a status`, async () => {
+      await withPage(width, height, async (page) => {
+        await open(page, start);
+        const { whole } = await read(page);
+        await open(page, { ...start, ...load });
+        expect(Math.abs((await read(page)).whole - whole)).toBeGreaterThan(2);
         for (const [status, from, to] of said) {
           await open(page, { ...start, ...load, status: to });
           const fresh = size(await read(page));
@@ -113,7 +119,7 @@ for (const [width, height] of windows)
             ["after it", [{ status: to }, load]],
           ];
           for (const [order, steps] of orders) {
-            const name = `${content} ${order}, a status that ${status}`;
+            const name = `${order}, a status that ${status}`;
             await open(page, { ...start, status: from });
             for (const step of steps) await set(page, step);
             expect({ name, ...size(await read(page)) }).toEqual({ name, ...fresh });
@@ -123,8 +129,8 @@ for (const [width, height] of windows)
             expect({ name, ...size(await read(page)) }).toEqual({ name, ...back });
           }
         }
-    });
-  }, 60_000);
+      });
+    }, 30_000);
 
 for (const [width, height] of windows)
   test(`${width} × ${height} px: a font that arrives after a status gives the dialog its height`, async () => {
@@ -213,6 +219,7 @@ test("390 px: an error under a field that comes with a status is not loaded cont
   await withPage(390, 844, async (page) => {
     await open(page, { fields: 3 });
     await field(page, 1).click();
+    await settled(page);
     const before = await read(page);
     await set(page, { error: true, status: long });
     const { top, height } = await read(page);
