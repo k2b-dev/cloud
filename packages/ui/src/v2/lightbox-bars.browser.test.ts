@@ -882,7 +882,7 @@ describe("the floating bars of the viewer (#6893)", () => {
       await page.locator(".k2-lightbox-search input").fill("Line");
       await page.locator(".k2-lightbox-search [role=status]", { hasText: "1 / " }).waitFor();
       for (const selector of Object.values(BARS).filter((bar) => bar !== BARS.panel))
-        expect(await page.locator(`${selector}:not(.k2b-overlay-surface)`).count()).toBe(0);
+        expect(await page.locator(`${selector}:not(.k2-overlay-surface)`).count()).toBe(0);
       const found = await contrasts(page);
       expect(found.length).toBeGreaterThan(40);
       expect(found.filter(({ ratio, least }) => ratio < least)).toEqual([]);

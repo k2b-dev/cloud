@@ -18335,19 +18335,29 @@
   background-image: radial-gradient(circle, color-mix(in srgb, var(--k2-text) 10%, transparent) 1px, transparent 1.5px);
   background-size: 22px 22px;
 }
-/* The look of a bar. Its blur comes from the shared glass, `k2b-overlay-surface`, which a page without the styles of the
-   Cloud shell does not have; the words are readable on this ground alone. The bars of the photo editor
-   (packages/luma/src/editor/editor.css) have the same corners, ground, line and shadow: change both. */
+/* The glass of a layer that floats over a file. The words on it are readable on this ground alone. The bars of the photo
+   editor (packages/luma/src/editor/editor.css) have the same ground, line, shadow, blur and corners: change both. */
+.k2-ui .k2-overlay-surface {
+  background: color-mix(in srgb, var(--k2-surface) 84%, transparent);
+  box-shadow:
+    0 0 0 1px var(--k2-line),
+    var(--k2-float);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .k2-ui .k2-overlay-surface {
+    background: var(--k2-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
 .k2-ui .k2-lightbox[data-floating] :is(.k2-lightbox-leave, .k2-lightbox-name, .k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-strip, .k2-lightbox-search, .k2-lightbox-arrow) {
   box-sizing: border-box;
   height: 44px;
   padding: 4px;
   border: 0;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--k2-surface) 84%, transparent);
-  box-shadow:
-    0 0 0 1px var(--k2-line),
-    var(--k2-float);
   pointer-events: auto;
 }
 .k2-ui .k2-lightbox[data-floating] :is(.k2-lightbox-head, .k2-lightbox-tools, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn {
@@ -18595,11 +18605,6 @@
 @container k2-lightbox (width <= 1000px) {
   .k2-ui .k2-lightbox[data-floating] .k2-lightbox-name small {
     display: none;
-  }
-}
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .k2-ui .k2-lightbox[data-floating] :is(.k2-lightbox-leave, .k2-lightbox-name, .k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-strip, .k2-lightbox-search, .k2-lightbox-arrow) {
-    background: var(--k2-surface);
   }
 }
 /* shadows and dots are gone there, so each bar gets a line of its own */

@@ -729,7 +729,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
 
   const Search: PdfControls["Search"] = (own) => (
     <Show when={searching()}>
-      <div class="k2-lightbox-search" classList={{ "k2b-overlay-surface": own.floating }}>
+      <div class="k2-lightbox-search" classList={{ "k2-overlay-surface": own.floating }}>
         <input
           type="search"
           aria-label={t().search}

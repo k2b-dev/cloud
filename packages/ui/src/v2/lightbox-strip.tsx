@@ -69,7 +69,7 @@ export const LightboxStrip = (props: {
     <nav
       ref={strip}
       class="k2-lightbox-strip"
-      classList={{ "k2b-overlay-surface": props.floating }}
+      classList={{ "k2-overlay-surface": props.floating }}
       data-k2-part="Lightbox.Strip"
       aria-label={t().files}
       on:keydown={keys}

@@ -375,7 +375,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   /** Its bars float around the file. */
   const floating = createMemo(() => whole() && width() > NARROW);
   /** The shared glass of a layer over a file. */
-  const glass = () => ({ "k2b-overlay-surface": floating() });
+  const glass = () => ({ "k2-overlay-surface": floating() });
   /** As on a phone: flat, with one strip, and the tools stand in "…". */
   const single = createMemo(() => whole() && width() > 0 && width() <= NARROW);
   // the bars of the other look are other elements; the keys stay with the viewer when the focused one leaves
@@ -905,7 +905,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         <Show when={!props.compact}>
           <div class="k2-lightbox-start">
             <Show when={floating()}>
-              <span class="k2-lightbox-leave k2b-overlay-surface" classList={{ "k2-lightbox-size": props.embedded }}>
+              <span class="k2-lightbox-leave k2-overlay-surface" classList={{ "k2-lightbox-size": props.embedded }}>
                 {leaveButton()}
               </span>
             </Show>

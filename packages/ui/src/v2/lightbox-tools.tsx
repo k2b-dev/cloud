@@ -48,7 +48,7 @@ export const LightboxTools = (props: {
     <div
       ref={props.ref}
       class="k2-lightbox-tools"
-      classList={{ "k2b-overlay-surface": props.floating }}
+      classList={{ "k2-overlay-surface": props.floating }}
       data-k2-part="Lightbox.Tools"
       data-ready={props.ready ? "" : undefined}
       role="group"
@@ -126,7 +126,7 @@ export const LightboxTools = (props: {
 export const LightboxSheetTools = (props: { name: string; entries: readonly MenuEntry[] }): JSX.Element => {
   const t = useLightboxMessages();
   return (
-    <div class="k2-lightbox-tools k2b-overlay-surface" data-k2-part="Lightbox.Tools" data-ready="" role="group" aria-label={t().view}>
+    <div class="k2-lightbox-tools k2-overlay-surface" data-k2-part="Lightbox.Tools" data-ready="" role="group" aria-label={t().view}>
       <div class="k2-lightbox-sheet-name">
         <Show when={props.entries.length > 0} fallback={<span data-k2-tip={tipText(props.name)}>{props.name}</span>}>
           <ActionMenu variant="ghost" name={t().sheets} title={`${t().sheets}: ${props.name}`} items={props.entries}>
