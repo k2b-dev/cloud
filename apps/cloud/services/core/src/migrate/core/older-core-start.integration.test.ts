@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { createAccess, getEffectivePermission } from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
+import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 
 /**
@@ -311,6 +312,33 @@ databaseSuite()("an older Core that starts after the migration", () => {
     await add("other");
     const code = sql`INSERT INTO auth.service_accounts (name, kind) VALUES ('code:inventory.item:ended', 'code')`;
     await expect(code.execute()).rejects.toMatchObject(ended);
+  });
+
+  test("an agent still keeps its kind, its levels and its account, and ends with its person", async () => {
+    const agents = prepareAgents();
+    const refused = { errno: "23514" };
+    const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+    const personal = await agents.addPersonal(anna, { isDefault: true });
+    const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: ben }, level: "read" }] });
+    const grant = idOf(await sql`SELECT access_id AS id FROM ai.agent_access WHERE agent_id = ${team.id}::uuid`);
+    const spare = idOf(await sql`INSERT INTO auth.access (user_id, permission) VALUES (${ben}::uuid, 'read') RETURNING id`);
+    for (const statement of [
+      sql`UPDATE ai.agents SET private_chats = true WHERE id = ${team.id}::uuid`,
+      sql`UPDATE auth.access SET permission = 'write' WHERE id = ${grant}::uuid`,
+      sql`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${personal.id}::uuid, ${spare}::uuid, 'spare')`,
+      sql`UPDATE auth.service_accounts SET managed_for_id = 'other' WHERE id = ${team.accountId}::uuid`,
+      sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${team.accountId}::uuid, 'admin')`,
+    ])
+      await expect(statement.execute()).rejects.toMatchObject(refused);
+    await expect(sql`DELETE FROM auth.service_accounts WHERE id = ${personal.accountId}::uuid`.execute()).rejects.toMatchObject({
+      errno: "23503",
+    });
+
+    expect(await sql`DELETE FROM auth.users WHERE id = ${anna}::uuid RETURNING id`).toHaveLength(1);
+    const left = await sql<{ id: string }[]>`SELECT id FROM ai.agents`;
+    expect(left.map((agent) => agent.id)).toEqual([team.id]);
+    expect(await sql`SELECT id FROM auth.service_accounts WHERE id = ${personal.accountId}::uuid`).toHaveLength(0);
+    await agents.cleanUp();
   });
 
   test("the key of an app still belongs only to the account of an app", async () => {

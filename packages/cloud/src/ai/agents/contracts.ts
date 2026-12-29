@@ -1,0 +1,58 @@
+import type { AvatarConfig } from "../../contracts/avatar";
+import type { AiModelRequest } from "../../shared/ai-models";
+
+/** How a reference names an agent, and what its service account is managed for. The id is the `shortId`. */
+export const AGENT_RESOURCE_TYPE = "core.agent";
+
+/** The levels of a grant at a shared agent: "Use" and "Manage". The database refuses every other level. */
+export const AGENT_ACCESS_LEVELS = ["read", "admin"] as const;
+export type AgentAccessLevel = (typeof AGENT_ACCESS_LEVELS)[number];
+
+/** For one action or query of an app: the agent does it alone, it asks, or it never does it. */
+export const AGENT_RULE_LEVELS = ["auto", "ask", "never"] as const;
+export type AgentRuleLevel = (typeof AGENT_RULE_LEVELS)[number];
+
+/** The levels that a place can note. The account of an agent never gets "Manage" at an object. */
+export const AGENT_PLACE_LEVELS = ["read", "write"] as const;
+export type AgentPlaceLevel = (typeof AGENT_PLACE_LEVELS)[number];
+
+/** An agent as `ai.agents` stores it. What its kind has says `AGENT_KINDS[agentKindOf(agent)]`. */
+export type Agent = {
+  id: string;
+  /** The public id, also in references of the type `core.agent`. */
+  shortId: string;
+  ownerUserId: string | null;
+  privateChats: boolean;
+  isDefault: boolean;
+  /** Its one service account. It ends with the agent. */
+  accountId: string;
+  name: string;
+  avatar: AvatarConfig | null;
+  summary: string;
+  instructions: string;
+  /** `null`: the model that Cloud uses when nobody has chosen one. */
+  model: AiModelRequest | null;
+  revision: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+/** A setting that somebody has made. An action or query without a row has none. */
+export type AgentRule = {
+  agentId: string;
+  /** The full name from the directory of capabilities, such as `mail.send`. */
+  capability: string;
+  level: AgentRuleLevel;
+  revision: number;
+  setBy: string | null;
+};
+
+/** A reminder of where somebody has added a shared agent. It gives no access: only the app that owns the object does. */
+export type AgentPlace = {
+  agentId: string;
+  type: string;
+  id: string;
+  title: string;
+  level: AgentPlaceLevel;
+  addedBy: string | null;
+};

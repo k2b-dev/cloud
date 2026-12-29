@@ -241,8 +241,7 @@ live pointer. Each member's Assistant reads the current resource with that
 member's own access, so a member who cannot open the resource gets a failed
 read and nothing else. Adding a reference only checks that its qualified type,
 such as `notebooks.note` or `grids.base`, has a canonical reader; it does not
-grant access to the resource. For agents that configure Assistant through the
-CLI, `cld assistant reference how-it-works.md` summarizes these rules.
+grant access to the resource.
 
 Users with `write` access manage basic metadata, knowledge, files, and Cloud
 resource references. Because Project instructions and the default model change
@@ -525,7 +524,7 @@ Turns that continue after an approval get no instruction.
 After a yes to a Skill offer, the model loads `skill-creator` and drafts from
 the conversation. Its template first picks the lightest place: memory for a
 fact or preference, a workflow default for always using one mailbox or Space,
-Project instructions, a Skill for a recurring procedure or format, or reviewed
+a Skill for a recurring procedure or format, or reviewed
 personal Code for a set time or an interactive tool. A Skill draft
 keeps only the procedure, the output format, the capability IDs that worked,
 the user's corrections as positive rules, and inputs named by role and title.

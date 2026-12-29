@@ -31,6 +31,39 @@ scripts and applications:
 
 The stored Projects stay in the database, and `/api/ai/projects` and `aiProjects` still work.
 
+## Tables for agents
+
+Core creates the tables of agents when it starts. Cloud does not write to them yet, and
+people notice nothing.
+
+| Table in the schema `ai` | What it holds |
+| --- | --- |
+| `agents` | An agent with its person, its one service account, its name, instructions and model |
+| `agent_access` | Who has "Use" (`read`) or "Manage" (`admin`) at a shared agent |
+| `agent_rules` | For an action or query that somebody has set: `auto`, `ask` or `never` |
+| `agent_places` | A reminder of where somebody added a shared agent. It gives no access |
+| `agent_changeover` | One row that says when the conversion of old data ran |
+
+The database refuses a state that an agent must never have, also when somebody writes
+with plain SQL:
+
+- a change of the kind, the person or the account of an agent
+- a second default agent of one person, or a shared agent as the default
+- a grant or a place at a personal agent
+- the level "Edit" (`write`) at any agent, also when a grant that exists is changed
+- an account that was not made for exactly this agent
+
+An account ends with its agent. A personal agent ends with its person. You cannot delete
+the row of an account that still has an agent.
+
+Only Core uses these tables. An application with a database role of its own needs no
+rights on them.
+
+As the last step of its start, Core converts old data to agents. The conversion runs once,
+in one transaction. If a step fails, all data stays as it was, Core does not start, and the
+log names the step. In this release the conversion has no steps, and Core only records that
+it ran.
+
 ## Code downloads come from the checker, not the route's name
 
 The UI v2 Code page lists a route as a download only when the checker proved
