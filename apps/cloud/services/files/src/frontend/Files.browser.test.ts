@@ -880,14 +880,19 @@ for (const [form, look, width] of [
       const files = slips(60);
       await inFiles(files, { path, width }, async ({ tab }) => {
         const box = (await main(tab).boundingBox())!;
-        files.add(GARDEN, "AAA zuerst.txt", 5);
-        files.tell(GARDEN);
-        const [started, wanted] = [performance.now(), entry(tab, idNamed(files, "AAA zuerst.txt"))];
-        for (let step = 0; (await wanted.count()) === 0; step++) {
-          if (performance.now() - started > 2_000) throw new Error("The change never showed");
+        const move = async (step: number) => {
           if (!phone) await tab.mouse.move(box.x + 60 + (step % 30) * 6, 400);
           else await tab.locator('[data-scroll-preserve="files"]').evaluate((column) => column.scrollBy(0, 6));
           await Bun.sleep(50);
+        };
+        // It moves already when the change comes.
+        for (let step = 0; step < 5; step++) await move(step);
+        files.add(GARDEN, "AAA zuerst.txt", 5);
+        files.tell(GARDEN);
+        const [started, wanted] = [performance.now(), entry(tab, idNamed(files, "AAA zuerst.txt"))];
+        for (let step = 5; (await wanted.count()) === 0; step++) {
+          if (performance.now() - started > 2_000) throw new Error("The change never showed");
+          await move(step);
         }
       });
     });
@@ -1127,6 +1132,9 @@ for (const [form, look, width] of [
         // The list needs this many to lose the row far away; tiles do so earlier, and drawing 5,000 takes long.
         const files = slips(form === "tiles" ? 400 : 5_000);
         await inFiles(files, { path, width }, async ({ tab }) => {
+          // The page brings the first 200, and each read up to 1,000 more.
+          await until("the whole folder", () => files.reads.length >= Math.ceil((files.entries.size - 200) / 1_000));
+          await settled(tab);
           if (phone) {
             await openMenu(tab, slip(1));
             await press(tab.getByRole("menuitem", { name: "Umbenennen" }), how);

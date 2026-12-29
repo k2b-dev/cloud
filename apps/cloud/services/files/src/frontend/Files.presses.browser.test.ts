@@ -18,6 +18,8 @@ afterAll(async () => {
 });
 
 const STOOD_MS = 300;
+/** A browser tells of a scroll a frame after it has moved the rows, so the page notes them that much later than this test. */
+const FRAME_MS = 50;
 const DELAYS = [0, 200, 400];
 const folder = (number: number) => idOf(0x30000 + number);
 const garden = `/app/files/${GARDEN}`;
@@ -265,7 +267,7 @@ for (const [form, look, width] of [
           const asked = seen.filter(({ id, view }) => !view || (list && files.entries.get(id)?.parent === list)).map(({ id }) => id);
           lines.push(`${delay} ms: ${Math.round(stood)} ms after the change, ${asked.length ? "acts" : "nothing"}`);
           if (stood < STOOD_MS) expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [] });
-          else if (at - noted[what] > STOOD_MS && hit) expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [hit] });
+          else if (at - noted[what] > STOOD_MS + FRAME_MS && hit) expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [hit] });
           files.before = answer;
           const opened = asked.find((id) => files.entries.get(id)?.size === null);
           if (opened) {
