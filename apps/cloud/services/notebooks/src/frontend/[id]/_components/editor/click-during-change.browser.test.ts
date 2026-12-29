@@ -72,6 +72,7 @@ for (const [width, height] of [
         const first = await pointAt(page, pressed, 3);
         // The first click into a cell places the caret at its end, also when nobody else writes.
         if (where === "a cell of a table") await page.mouse.click(first.x, first.y);
+        await settled(page);
         const at = await pointAt(page, pressed, 3);
         await page.mouse.move(at.x, at.y);
         await page.mouse.down();
