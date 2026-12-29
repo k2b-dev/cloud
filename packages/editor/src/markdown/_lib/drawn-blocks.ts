@@ -29,7 +29,16 @@ import {
   type SelectionRange,
   type StateField,
 } from "@codemirror/state";
-import { type Command, Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type WidgetType } from "@codemirror/view";
+import {
+  type Command,
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  keymap,
+  ViewPlugin,
+  type ViewUpdate,
+  type WidgetType,
+} from "@codemirror/view";
 import { tablesIn } from "@k2b/ui/text-editor";
 import {
   type CursorZoneRange,
@@ -112,11 +121,14 @@ export const drawInPlace = (
   const cut = above && zone.from === from && state.doc.lineAt(from).from === from;
   if (above) edges.push(breakAbove.range(zone.from - 1));
   if (cut) edges.push(edgeLine.range(from));
-  // Below it an empty line.
+  // Below it a line that ends with the source.
   const below = caretStandsAt(zone.to + 1);
-  if (below) edges.push(edgeLine.range(to));
+  if (below) edges.push(edgeLine.range(to - 1));
   return {
-    block: Decoration.replace({ widget, block: true, inclusiveStart: !cut, inclusiveEnd: !below }).range(cut ? from + 1 : from, to),
+    block: Decoration.replace({ widget, block: true, inclusiveStart: !cut, inclusiveEnd: !below }).range(
+      cut ? from + 1 : from,
+      below ? to - 1 : to,
+    ),
     edges,
   };
 };
@@ -272,6 +284,16 @@ const vertically =
 /** Marks each button `</>`, in a drawn block and in an open source. */
 export const SOURCE_TOGGLE = "cm-source-toggle";
 
+/** Carries the name of the button on the first line of an open source. */
+const TOGGLE_LABEL = "data-source-toggle";
+/** The line that a button of an open source belongs to now. */
+const toggledLine = new WeakMap<Element, HTMLElement>();
+/** Where the block of a button `</>` stands in the text. */
+const toggledAt = (view: EditorView, button: Element): number => {
+  const line = toggledLine.get(button);
+  return line ? view.posAtDOM(line, line.childNodes.length) : view.posAtDOM(button);
+};
+
 /** The button `</>` alone, for a kind that has a place of its own for it. */
 export const toggleHtml = (label: string, pressed: boolean): string =>
   `<button type="button" class="k2b-button k2b-icon-button ${SOURCE_TOGGLE}" data-size="sm" data-variant="ghost" aria-label="${escapeHtml(label)}" aria-pressed="${pressed}"><span class="k2b-button__label"><i class="ti ti-code" aria-hidden="true"></i></span></button>`;
@@ -285,8 +307,8 @@ const TAKES_PRESS =
 
 /** Nobody can write here, so the text takes no focus: it goes from one button of the block to the other. */
 const focusToggle = (view: EditorView, block: CursorZoneRange) => {
-  for (const button of view.contentDOM.querySelectorAll<HTMLElement>(`.${SOURCE_TOGGLE}`))
-    if (holds(block, view.posAtDOM(button))) return button.focus({ preventScroll: true });
+  for (const button of view.scrollDOM.querySelectorAll<HTMLElement>(`.${SOURCE_TOGGLE}`))
+    if (holds(block, toggledAt(view, button))) return button.focus({ preventScroll: true });
 };
 
 /** Every block that follows the rule, drawn or open. */
@@ -346,38 +368,84 @@ const closeSource = (view: EditorView, position: number): boolean => {
   return true;
 };
 
-/** Rests on the first line of an open source, without taking room from its text. */
-class SourceToggleWidget extends HtmlWidget {
-  constructor(private readonly label: string) {
-    super();
+/** Marks the first line of a source that shows, for the button that leads back to the drawing. `label` is its name. */
+export const openSourceToggle = (state: EditorState, from: number, label: string): Range<Decoration>[] => [
+  Decoration.line({ class: "cm-block-source-line", attributes: { [TOGGLE_LABEL]: label } }).range(state.doc.lineAt(from).from),
+];
+
+/**
+ * The buttons that lead back from an open source, each over the end of its first line. They lie outside of the text: a
+ * browser that deletes on its own next to an element in a line deletes the element, and the letter stays.
+ */
+class SourceToggles {
+  private buttons: HTMLElement[] = [];
+
+  constructor(private readonly view: EditorView) {
+    this.docViewUpdate();
   }
-  override eq(other: WidgetType) {
-    return other instanceof SourceToggleWidget && other.label === this.label;
+
+  update({ geometryChanged }: ViewUpdate) {
+    if (geometryChanged && this.buttons.length > 0) this.place();
   }
-  override html() {
-    return `<span class="cm-block-source-toggle">${toggleHtml(this.label, true)}</span>`;
+
+  docViewUpdate() {
+    const lines = [...this.view.contentDOM.querySelectorAll<HTMLElement>(`[${TOGGLE_LABEL}]`)];
+    for (const button of this.buttons.splice(lines.length)) button.parentElement?.remove();
+    for (const [index, line] of lines.entries()) {
+      const button = this.buttons[index] ?? this.add();
+      this.buttons[index] = button;
+      toggledLine.set(button, line);
+      const label = line.getAttribute(TOGGLE_LABEL)!;
+      if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
+      // In the text Escape does the same.
+      button.tabIndex = this.view.state.facet(EditorView.editable) ? -1 : 0;
+    }
+    if (lines.length > 0) this.place();
   }
-  protected override connect(element: HTMLElement, view: EditorView) {
-    // In the text Escape does the same, and a button that takes the focus out of the text would close the source.
-    if (view.state.facet(EditorView.editable)) element.querySelector("button")!.tabIndex = -1;
-    element.addEventListener("mousedown", (event) => event.stopPropagation());
-    element.addEventListener("click", () => closeSource(view, view.posAtDOM(element)));
-    element.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && closeSource(view, view.posAtDOM(element))) event.preventDefault();
+
+  destroy() {
+    for (const button of this.buttons) button.parentElement?.remove();
+  }
+
+  private add() {
+    const { view } = this;
+    const wrapper = document.createElement("span");
+    wrapper.className = "cm-block-source-toggle";
+    wrapper.innerHTML = toggleHtml("", true);
+    const button = wrapper.querySelector("button")!;
+    button.addEventListener("mousedown", (event) => {
+      event.stopPropagation();
+      // The focus stays in the text: without it the source would close before the button comes up.
+      event.preventDefault();
+    });
+    button.addEventListener("click", () => closeSource(view, toggledAt(view, button)));
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && closeSource(view, toggledAt(view, button))) event.preventDefault();
+    });
+    view.scrollDOM.append(wrapper);
+    return button;
+  }
+
+  private place() {
+    const { scrollDOM } = this.view;
+    this.view.requestMeasure({
+      key: this,
+      read: () => {
+        const scroller = scrollDOM.getBoundingClientRect();
+        return this.buttons.map((button) => {
+          const line = toggledLine.get(button)!.getBoundingClientRect();
+          return { top: line.top - scroller.top + scrollDOM.scrollTop, right: scroller.right - line.right - scrollDOM.scrollLeft };
+        });
+      },
+      write: (places) => {
+        for (const [index, { top, right }] of places.entries()) {
+          const { style } = this.buttons[index]?.parentElement ?? {};
+          if (style) Object.assign(style, { top: `${top}px`, right: `${right}px` });
+        }
+      },
     });
   }
-  override ignoreEvent() {
-    return true;
-  }
 }
-
-const sourceLine = Decoration.line({ class: "cm-block-source-line" });
-
-/** The way back to the drawing, on the first line of a source that shows. */
-export const openSourceToggle = (state: EditorState, from: number, label: string): Range<Decoration>[] => {
-  const line = state.doc.lineAt(from);
-  return [sourceLine.range(line.from), Decoration.widget({ widget: new SourceToggleWidget(label), side: 1 }).range(line.to)];
-};
 
 /** A press beside a drawn block would end at the nearest place in the text, which is the edge of the block. */
 const pressBeside = (view: EditorView) => (event: MouseEvent) => {
@@ -425,6 +493,7 @@ const keys: Extension = [
       },
     },
   ]),
+  ViewPlugin.fromClass(SourceToggles),
   ViewPlugin.define((view) => {
     const press = pressBeside(view);
     view.scrollDOM.addEventListener("mousedown", press, true);

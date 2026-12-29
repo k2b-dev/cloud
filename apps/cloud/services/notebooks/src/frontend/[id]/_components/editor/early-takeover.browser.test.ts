@@ -303,6 +303,37 @@ test("a selection made in the early view stays when the editor takes over", asyn
   }
 }, 30_000);
 
+test("a click on a drawn block in the early view leaves the block drawn and the caret out of it, as in the editor", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    const { preview, takeOver } = await openEarly(page, "kinds&page");
+    await preview
+      .locator(".cm-katex-block")
+      .first()
+      .click({ position: { x: 6, y: 6 } });
+    await takeOver();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await settle(page);
+    const state = () =>
+      page.evaluate(() => ({
+        drawn: document.querySelectorAll(".cm-content .cm-katex-block").length,
+        open: document.querySelectorAll(".cm-block-source-toggle").length,
+        inBlock: !!document.getSelection()?.anchorNode?.parentElement?.closest(".cm-content .cm-katex-block"),
+      }));
+    const after = await state();
+    expect(after).toEqual({ drawn: after.drawn, open: 0, inBlock: false });
+    expect(after.drawn).toBeGreaterThan(0);
+    await page
+      .locator(".cm-content .cm-katex-block")
+      .first()
+      .click({ position: { x: 6, y: 6 } });
+    await settle(page);
+    expect(await state()).toEqual(after);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 test("where a reader scrolled and what they selected stays when the note can be written in", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   let open = () => {};

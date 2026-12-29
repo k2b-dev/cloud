@@ -416,6 +416,8 @@ export const takeEarlySelection = (view: EditorView, noteId: string, text: strin
   const ends = endsOf(selected, (place) => editorRow(view, place));
   if (!ends) return;
   const [anchor, head] = [ends.anchor, ends.head].map(({ node, offset }) => view.posAtDOM(node, offset));
+  // As in the editor, a click on a block with a button for its source places no caret. Words selected there stay.
+  if (anchor === head && selected.head.block && editorRow(view, selected.head)?.querySelector(".cm-source-toggle")) return;
   view.dispatch({ selection: { anchor: anchor!, head: head! } });
   // An editor without focus leaves the page's own selection alone.
   select(ends);

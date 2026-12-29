@@ -407,10 +407,10 @@ function Harness() {
         for (const set of state.facet(EditorView.decorations)) {
           if (typeof set === "function") continue;
           set.between(0, state.doc.length, (from, to, { spec }) => {
-            // The caret goes into the cells of a table. Below the caret's line the first character of a source stands in a
-            // line of no height.
+            // The caret goes into the cells of a table. Beside the caret's line one character of a source stands in a line
+            // of no height.
             if (spec.block && spec.widget && from < to && !tables.some((table) => table.from <= from && to <= table.to))
-              drawn.push([spec.inclusiveStart ? from : from - 1, to]);
+              drawn.push([spec.inclusiveStart === false ? from - 1 : from, spec.inclusiveEnd === false ? to + 1 : to]);
           });
         }
         const { anchor, head } = state.selection.main;

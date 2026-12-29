@@ -380,14 +380,10 @@
   overflow: hidden;
   padding-block: 0;
 }
-/* The way back from a block's source rests on its first line and takes no room from the text. */
-.cm-block-source-line {
-  position: relative;
-}
+/* The way back from a block's source lies over its first line and takes no room from the text. */
 .cm-block-source-toggle {
   position: absolute;
-  top: 0;
-  right: 0;
+  z-index: 1;
 }
 .cm-block-source-toggle .k2b-button[aria-pressed="true"] {
   color: var(--k2b-action);

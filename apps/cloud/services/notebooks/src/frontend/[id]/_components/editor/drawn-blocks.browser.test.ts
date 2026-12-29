@@ -388,10 +388,16 @@ test("no key reaches what is hidden beside a block: a table, and a folded sectio
 
     await folded.locator(".cm-line", { hasText: "One" }).locator(".note-section-arrow").click({ force: true });
     await caret(folded, "## Two", 6);
-    await folded.keyboard.press("ArrowUp");
-    expect((await at(folded)).caret).toStartWith("## One");
-    await folded.keyboard.press("ArrowDown");
-    expect((await at(folded)).caret).toStartWith("## Two");
+    // The empty line below a folded section shows.
+    for (const [key, reached] of [
+      ["ArrowUp", "|"],
+      ["ArrowUp", "## One|"],
+      ["ArrowDown", "|"],
+      ["ArrowDown", "## Two|"],
+    ] as const) {
+      await folded.keyboard.press(key);
+      expect((await at(folded)).caret, key).toBe(reached);
+    }
   } finally {
     await Promise.all([page.close(), folded.close()]);
   }
