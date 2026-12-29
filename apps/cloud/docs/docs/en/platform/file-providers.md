@@ -82,7 +82,10 @@ successful list is shared by choosing and saving for this document.
   the signed-in person and is removed when they sign out. It is shown until
   the providers answer. It is never access: the provider authorizes every
   folder and file again, and a folder that is gone leaves the list. What a
-  provider answered for a `context` is not kept.
+  provider answered for a `context` is not kept, neither its places nor its
+  recent files. Before the window shows or keeps any of this, it asks the
+  server whose session it is. If someone else signed in meanwhile, the open
+  window starts from the beginning and keeps nothing more.
 - **`accept`** (`<input accept>` syntax) limits what can be chosen. Provider
   files that do not match are shown disabled with the reason. If you accept
   only pictures, other files are left out and counted instead.
@@ -569,7 +572,8 @@ without `parent`, are the places of your source. A window shows them in your
 order, with the `name` and `icon` of each folder. Put the folder that most
 people need first: a group shows as many places as fit, at least three, and
 the rest behind **Show all**. Files that lie directly in your root are behind
-one more place, **All files**. There is no second list to fill.
+one more place in front of your folders, **All files**. There is no second list
+to fill.
 
 Declare the other parts with the schemas of the contract:
 
@@ -660,7 +664,8 @@ resource types, for example the contacts a mail goes to.
 Your provider decides how to use these hints. An invoice provider can show only
 invoices for matching customers and nothing without a matching customer. An
 empty `refs` array means the caller supplied context but nothing matched.
-The files of your root are one click away under **All files**. When the root
+The files of your root are one click away under **All files**, which is the
+first place of your group whenever a consumer passes `context`. When the root
 has no files or further pages, the window says "There is no matching file
 here." or shows the caller's `noMatchingFiles`. Empty subfolders still say
 "This folder is empty". Keep the context unchanged across cursor pages.

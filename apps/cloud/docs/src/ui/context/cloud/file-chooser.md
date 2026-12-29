@@ -76,8 +76,9 @@ the files again on the server.
   with the smaller limit.
 - `maxFiles` and `maxTotalBytes` bound one choice, for example the
   attachments a draft can still take and Mail's attachment limit. Above
-  them, **Add** stays disabled and the window says why and offers to leave
-  out the file chosen last. They count over all applications together. A file above
+  them, **Add** stays disabled and the window says why. If the files are too
+  large together, it also offers to leave out the largest one. If there are
+  too many, the person removes some. Both count over all applications together. A file above
   `maxTotalBytes` is disabled like one above `maxBytes`. Without them, only
   the limit per file applies. Files picked or dropped from this device meet
   the same limits: the window says why and stays open; without
@@ -113,8 +114,9 @@ full-height sheet below. Its size stays the same in every step.
   the application gives itself. A group shows the folders of the application's
   root as places, as many as fit without scrolling and at least three, and the
   rest behind **Show all 31**. An opened group stays open, also next time.
-  Files that lie directly in the root are behind one more place, **All
-  files**.
+  Files that lie directly in the root are behind one more place in front of the
+  folders, **All files**. A provider that received `context` always has this
+  place, so its matching files are one click away.
 - **Recent** mixes the newest files of all applications that offer them. Above
   them stand up to three folders the person took a file from last. The window
   opens here. Without a provider that offers recent files, it opens in the
@@ -136,14 +138,16 @@ full-height sheet below. Its size stays the same in every step.
   [`Lightbox`](/en/ui/content/media#lightbox) with its normal renderers. A
   button in it selects the file. Escape leads back to the same file.
 - **On a phone,** the buttons **Photos**, **Camera**, and **From device** stand
-  above the tabs **Recent** and **Places**.
+  above the tabs **Recent** and **Places**. In a low window, such as a phone on
+  its side or with its keyboard open, they stand beside the tabs.
 - **Files from this device** can also be dropped or pasted anywhere in the
   window. Alone they are the whole answer. When files of an application are
   selected, they join the selection.
 
-A click counts only for what stood under the pointer for at least 0.3
-seconds. Late answers move nothing: newer files wait behind **Show 3 newer
-files**. An application that fails or needs more than 10 seconds is marked
+A click does nothing if something else could be clicked in the same place
+during the last 0.3 seconds. This holds for every part of the window, also for
+one that goes, such as a notice. Late answers move nothing: newer files wait
+behind **Show 3 newer files**. An application that fails or needs more than 10 seconds is marked
 **Not responding** in its group, with **Try again**, while the others work.
 
 After **Add**, each file shows its progress. At most three are read at once.
@@ -161,7 +165,8 @@ selects a file or opens a folder, and adds the selection when the marked file
 is already selected. Control and Enter adds the selection from anywhere. Space
 opens the large view. Alt and the left arrow key, or Backspace in an empty
 field, lead one folder up. Typing anywhere searches. In the sidebar, the arrow
-keys move from place to place.
+keys move from place to place. If a button that has the focus goes, such as
+**Try again**, the focus moves to the search field, or to the files on a phone.
 
 Files that cannot be chosen stay in the list, marked `aria-disabled`, and
 their reason is read out. Each folder change is announced with its name and
