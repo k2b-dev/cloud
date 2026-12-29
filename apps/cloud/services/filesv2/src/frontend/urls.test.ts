@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { adminHref, parseAdminLocation } from "./admin-location";
 import { searchState } from "./search-state";
-import { filesUrl, pathCrumbs, showsOverview, unlistedReason } from "./urls";
+import { filesUrl, pathCrumbs, showsOverview } from "./urls";
 
 test("navigation retains opaque identities and filenames as query values", () => {
   const url = new URL(filesUrl("freeipa:group:123", "Budget #1/über uns?", "next/+="), "https://cloud.test");
@@ -139,13 +139,4 @@ test("Activity folder scope survives reload and exact scope remains exact", asyn
   for (const bad of ["base=b&path=Docs&scope=tree", "base=b&scope=folder", "path=Docs&scope=folder"]) {
     expect(parseActivityFilters(new URLSearchParams(bad))).toBeNull();
   }
-});
-
-test("a storage that is not listed is unreachable only when its own area says so", () => {
-  const down = { area: "cloud", code: "unavailable" };
-  expect(unlistedReason([down], "cloud:users:a")).toBe("unavailable");
-  expect(unlistedReason([{ area: "cloud", code: "local_linux_disabled" }, down], "cloud:groups:a")).toBe("unavailable");
-  expect(unlistedReason([], "cloud:users:a")).toBe("not_found");
-  expect(unlistedReason([down], "freeipa:users:a")).toBe("load_failed");
-  expect(unlistedReason([{ area: "cloud", code: "area_disabled" }], "cloud:users:a")).toBe("load_failed");
 });

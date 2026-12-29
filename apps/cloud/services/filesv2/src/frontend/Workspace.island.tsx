@@ -53,7 +53,7 @@ import { useStartMessages } from "./start/start-messages";
 import TrashView from "./TrashView";
 import { snapshotTitle } from "./trail";
 import { UploadSurface } from "./UploadPanel";
-import { activityUrl, editorUrl, filesUrl, leavesWorkspace, parseActivityFilters, showsOverview, unlistedReason } from "./urls";
+import { activityUrl, editorUrl, filesUrl, leavesWorkspace, parseActivityFilters, showsOverview } from "./urls";
 import { FilesColumns, FilesFrame } from "./v2/FilesFrame";
 import { FilesPhoneNav, type FilesPlace } from "./v2/files-nav";
 import { createQuickAccess } from "./v2/quick-access";
@@ -72,6 +72,8 @@ class LoadError extends Error {
   constructor(
     message: string,
     readonly code: string,
+    /** The list of storages as just read, where it no longer holds the one the address names. */
+    readonly bases?: WorkspaceSnapshot["bases"],
   ) {
     super(message);
   }
@@ -134,7 +136,7 @@ export default function Workspace(props: {
       const requested = new URL(source, "https://files.invalid").searchParams.get("base");
       return {
         source,
-        bases: previousSnapshot.bases,
+        bases: (error instanceof LoadError && error.bases) || previousSnapshot.bases,
         selectedId: requested ?? previousSnapshot.selectedId,
         directory: null,
         errorCode: error instanceof LoadError ? error.code : "unavailable",
@@ -160,10 +162,7 @@ export default function Workspace(props: {
         : requested
           ? bases.items.find((base) => base.id === requested)
           : (bases.items.find((base) => base.status === "existing") ?? bases.items[0]);
-    if (requested && !selected) {
-      const reason = unlistedReason(bases.issues, requested);
-      throw new LoadError(issueMessage(reason, t), reason);
-    }
+    if (requested && !selected) throw new LoadError(t().missingDescription, "not_found", bases);
     const view = url.searchParams.get("view");
     const file = url.searchParams.get("file");
     let directory: WorkspaceSnapshot["directory"] = null;
@@ -830,10 +829,11 @@ export default function Workspace(props: {
   const wayOn = () => {
     const code = workspace.failure() ? null : snapshot().errorCode;
     if (code === "signed_out") return { href: `/auth/login?redirectTo=${encodeURIComponent(retryHref())}`, label: b().signIn };
-    if (!code || !LASTING.has(code))
-      return { href: retryHref(), replace: true, label: code === "load_failed" ? t().refresh : b().retry, onNavigate };
-    // the storage itself may be gone, or the folder only
+    if (!code || !LASTING.has(code)) return { href: retryHref(), replace: true, label: b().retry, onNavigate };
     const storage = selected();
+    // A storage that is not in the list may be gone, not the person's to see, or its file server away: nothing here
+    // tells them apart. The page is loaded again, which shows the same message until the storage is there.
+    if (code === "not_found" && !storage) return { href: retryHref(), label: t().refresh };
     const inFolder = new URL(retryHref(), "https://files.invalid").searchParams.get("path");
     const inside = storage && inFolder ? filesUrl(storage.id) : "/app/filesv2";
     return { href: inside, replace: true, label: b().backToFiles, onNavigate };

@@ -26,16 +26,6 @@ export function filesUrl(
 export const editorUrl = (baseId: string, path: string) =>
   `${filesUrl(baseId, path.split("/").slice(0, -1).join("/"), null, path)}&view=edit`;
 
-/**
- * Why a storage that an address names is not in the list of storages. An area whose file server does not answer leaves
- * its storages out and says so as an issue; a storage's id starts with its area. From outside, a missing storage and one
- * the person may not see look alike: without an issue it is missing, and beside any other issue Files cannot tell.
- */
-export const unlistedReason = (issues: readonly { area: string; code: string }[], baseId: string) => {
-  if (!issues.length) return "not_found";
-  return issues.some((issue) => issue.code === "unavailable" && baseId.startsWith(`${issue.area}:`)) ? "unavailable" : "load_failed";
-};
-
 export function pathCrumbs(path: string) {
   const parts = path.split("/").filter(Boolean);
   return parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join("/") }));

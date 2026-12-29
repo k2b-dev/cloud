@@ -52,8 +52,6 @@ export function issueMessage(code: string | null, t: ReturnType<typeof useFilesM
     case "binding_conflict":
     case "conflict":
       return t().conflictDescription;
-    case "load_failed":
-      return t().loadFailed;
     default:
       return t().unavailable;
   }
