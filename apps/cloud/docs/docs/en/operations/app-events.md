@@ -49,8 +49,8 @@ Workload pause or revision replacement cancels pending deliveries with
 
 An application can say which larger thing an event belongs to, its
 [group](/en/docs/platform/app-events#say-what-belongs-together). Releases from
-before this field do not know it. Update Core first, as always. No event is lost
-if an application is ahead or behind:
+before this field do not know it. Update Core first, as always. An application
+may then be ahead of Core or behind it:
 
 - **The application is newer than Core.** An older Core would drop the group. The
   application therefore keeps its events with a group in its outbox and sends
@@ -66,10 +66,48 @@ if an application is ahead or behind:
   the declaration says by now. Core refuses only a group of another application, with
   `reference_mismatch`, and `cld events status` lists that.
 
-While Core restarts in several copies, an old copy can still accept an event
-after the new one has prepared the database. That event arrives, but without its
-group. The same happens after you roll Core back, so stop the event producers
-first, as described above.
+### Roll Core back while applications name groups
+
+A Core from before this field cannot read an event that is already stored with a
+group. After a rollback, it depends on where the event waits:
+
+| Where the event waits | What happens |
+| --- | --- |
+| For delivery to an application | An application that knows the field gets the event with its group. One from an earlier release refuses it, and the delivery fails at once with `schema_mismatch`. |
+| For delivery to Code | The older Core cannot start a run. After eight attempts, in just under two hours, the delivery fails with `attempts_exhausted`. |
+| In a Code run that has not started | The run fails with `code_event_undeclared`. |
+| In the outbox of its application | The application sends it, because the database stays as the newer Core left it. The event arrives without its group. If you roll the application back too, its older copy cannot read the event. The event then waits until a newer copy runs, and later events about the same subject wait behind it. |
+| Not yet accepted by Core | The older Core accepts it, and it arrives without its group. This also holds for every event published after the rollback. |
+
+Later events about the same subject wait behind a failed delivery. The same can
+happen while an older and a newer copy of Core run side by side.
+
+Before the rollback:
+
+1. Stop the event producers.
+2. Deliver failed deliveries again or accept that they stay, because events
+   behind them stay `pending`.
+3. Keep Core running until no Code run waits and both of these commands list
+   nothing else:
+
+   ```sh
+   cld events deliveries --state pending
+   cld events deliveries --state retrying
+   ```
+
+After the next update of Core:
+
+1. List the failed deliveries with `cld events deliveries --state failed`. The
+   newest comes first.
+2. Deliver each one again with `cld events redeliver <delivery-id> --yes`, and
+   start with the oldest. It then arrives as it was published: with its group, or without
+   it at an application that does not know the field. The events that waited
+   behind it follow. The limits in [Recover a delivery](#recover-a-delivery)
+   apply.
+3. Open each Code run that failed with `code_event_undeclared` and choose
+   **Run again**.
+
+An event that already arrived without its group stays without it.
 
 ## Inspect readiness and failures
 

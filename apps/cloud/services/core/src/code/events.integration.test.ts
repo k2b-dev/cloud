@@ -831,6 +831,31 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       { event_subject_key: `${place.type}:${place.id}` },
     ]);
   });
+  test("an event with a group that an earlier Core failed for Code runs when it is delivered or started again", async () => {
+    const group = { type: "fixture.collection", id: "collection-b" };
+    const undelivered = { ...event(78, "item-a"), group };
+    const admitted = { ...event(79, "item-b"), group };
+    await broker.accept(undelivered, ++sequence);
+    // The earlier Core refuses the field it does not know in each of its eight attempts.
+    await sql`UPDATE events.app_deliveries SET state = 'failed', code = 'attempts_exhausted', attempts = 8,
+      last_error = 'Unrecognized key: "group"'`;
+    const [failed] = (await broker.deliveries({ state: "failed" })).items;
+    await broker.redeliver(String(failed!.id), { uid: "operator" });
+    await broker.work();
+    expect((await runs()).map((run) => run.input)).toEqual([undelivered]);
+    await sql`UPDATE code.runs SET state = 'succeeded', ended_at = clock_timestamp()`;
+    // A run that was already waiting fails there before it starts.
+    await broker.accept(admitted, ++sequence);
+    await broker.work();
+    const waiting = (await runs()).at(-1)!;
+    await sql`UPDATE code.runs SET state = 'failed', outcome = 'code_event_undeclared', ended_at = clock_timestamp() WHERE id = ${waiting.id}::uuid`;
+    await startCodeRun(
+      { codeId, entrypoint: "event:fixture.changed@1", input: admitted, rerunOf: waiting.id, idempotencyKey: "after-the-update" },
+      createCodeResourceContext(editor),
+    );
+    const [claimed] = await claimCodeRuns(1, limits);
+    expect(claimed?.input).toEqual(z.json().parse(admitted));
+  });
   test("catch-up takes the group from the source and refuses one of another application", async () => {
     const group = { type: "fixture.collection", id: "collection-b" };
     const catalog = spyOn(catalogProvider, "getCapabilityCatalogApp").mockResolvedValue({
