@@ -161,10 +161,7 @@ const hear = (event: Event) => {
   const list = row && listOf(row);
   if (!row || !(list || row.matches(".k2-chip-x"))) return;
   taken = { list, row, box: row.getBoundingClientRect(), x: event.clientX, y: event.clientY, since: performance.now() };
-  if (!list) return;
-  // as soon as the choice is drawn, for a finger that is already on its way, and once a popup has followed its field
-  setTimeout(stay);
-  stayFor(3);
+  if (list) stayFor(3);
 };
 /** The person types, goes on with the keys or scrolls: what they press next is new to them. */
 const moveOn = (event: Event) => {
