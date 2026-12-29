@@ -116,6 +116,7 @@ suiteFor(
       locale: "en-GB",
       timezoneId: "Europe/Berlin",
       colorScheme: "light",
+      reducedMotion: "reduce",
       extraHTTPHeaders: { "x-forwarded-for": uniqueCallerAddress() },
       ...(record && film ? { recordVideo: { dir: film, size: viewport } } : {}),
     });
