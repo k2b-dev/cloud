@@ -266,8 +266,9 @@ it keeps access: review it in the owning app. The result does not depend on
 the session's `search_path`.
 `assistant.artifact_machine_rights` is grant metadata, not another object
 link. The second result lists grants for all signed-in people that no table
-links with a foreign key. An application keeps their IDs elsewhere; ask its
-owner which resources they belong to. Mail's assigned-conversation
+links with a foreign key. Either an application that Cloud does not ship keeps
+their IDs elsewhere; then ask its owner which resources they belong to. Or they are
+left over from an object that is already deleted, and need no action. Mail's assigned-conversation
 links are included for any stored audience grants; mailbox-wide alternatives
 exclude them only at an equal or higher permission, and conversation assignments
 still restrict actual reads.

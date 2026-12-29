@@ -71,10 +71,14 @@ WHERE share.user_id IS NULL AND share.group_id IS NULL AND share.service_account
 ORDER BY object.app, object.name;
 ```
 
-A row without a name belongs to another application. If the list is empty, there is nothing
-to do here. Otherwise ask the people who manage these objects whether a program writes
-there with a key of an object. If it does, give the account of the new key **Edit** at the
-object that it changes, because it can write only with a permission of its own.
+A row without a name belongs to an application that Cloud does not ship, or it is left over
+from an object that is already deleted. If no such application runs in your installation, all
+rows without a name are left over. They need no action.
+
+If the list is empty or holds only such leftovers, there is nothing to do here. Otherwise ask
+the people who manage these objects whether a program writes there with a key of an object. If
+it does, give the account of the new key **Edit** at the object that it changes, because it
+can write only with a permission of its own.
 
 ### Update
 
