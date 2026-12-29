@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import { createPermissionContext, TIMEZONE_COOKIE } from "@k2b/cloud/server";
 import { accounts, serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
-import type { BrowserContext, Page } from "playwright";
+import type { BrowserContext } from "playwright";
 import spacesApi from "@/api";
 import { newShortId } from "@/lib/short-id";
 import { migrate } from "@/migrate";
@@ -187,18 +187,3 @@ export const createStoredSpaces = () => {
   };
   return { start, stop: screen.stop, createSpace, clear };
 };
-
-/** What the week shows, as "title day hour": every entry once for each place it stands at. */
-export const shownEvents = (tab: Page) =>
-  tab.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("[data-front] > .k2-tcal-hour-day[data-day]")]
-      .flatMap((day) => {
-        const { y, height } = day.getBoundingClientRect();
-        return [...day.querySelectorAll<HTMLElement>("[data-entry]")].map((entry) => {
-          const quarter = Math.round(((entry.getBoundingClientRect().y - y) / height) * 96);
-          const title = entry.querySelector(".k2-tcal-title")?.textContent ?? entry.textContent;
-          return `${title} ${day.dataset.day} ${quarter / 4}`;
-        });
-      })
-      .sort(),
-  );

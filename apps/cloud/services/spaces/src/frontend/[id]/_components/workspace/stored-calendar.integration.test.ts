@@ -3,7 +3,7 @@ import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { databaseSuite } from "../../../../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../../../../scripts/fixtures/authorization-preload";
-import { at, createStoredSpaces, DAYS, shownEvents, TOAST } from "./stored-space.test-fixture";
+import { at, createStoredSpaces, DAYS, TOAST } from "./stored-space.test-fixture";
 
 // The calendar of a Space in a real browser before the real API and its database: where an event was dropped is where the
 // server has it, and what a deletion leaves is counted in the database. No event is lost, doubled or put anywhere else.
@@ -23,6 +23,21 @@ const gate = () => {
   const { promise, resolve } = Promise.withResolvers<void>();
   return { held: promise, release: resolve };
 };
+
+/** What the week shows, as "title day hour": every entry once for each place it stands at. */
+const shownEvents = (tab: Page) =>
+  tab.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("[data-front] > .k2-tcal-hour-day[data-day]")]
+      .flatMap((day) => {
+        const { y, height } = day.getBoundingClientRect();
+        return [...day.querySelectorAll<HTMLElement>("[data-entry]")].map((entry) => {
+          const quarter = Math.round(((entry.getBoundingClientRect().y - y) / height) * 96);
+          const title = entry.querySelector(".k2-tcal-title")?.textContent ?? entry.textContent;
+          return `${title} ${day.dataset.day} ${quarter / 4}`;
+        });
+      })
+      .sort(),
+  );
 
 /**
  * A place on the event where nothing lies above it and no edge is pulled, and the size of a day and an hour. As far from
