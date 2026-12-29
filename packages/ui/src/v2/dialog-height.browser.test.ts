@@ -103,7 +103,7 @@ const said: [name: string, from: string | undefined, to: string | undefined][] =
 ];
 for (const [width, height] of windows)
   for (const [content, start, load] of loads)
-    test(`${width} × ${height} px: loaded content (${content}) makes the dialog as high as one that opens like that, before, with and after a status`, async () => {
+    test(`${width} × ${height} px: loaded content (${content}) makes the dialog as high as one that opens like that, with and after a status`, async () => {
       await withPage(width, height, async (page) => {
         await open(page, start);
         const { whole } = await read(page);
@@ -112,8 +112,6 @@ for (const [width, height] of windows)
         for (const [status, from, to] of said) {
           await open(page, { ...start, ...load, status: to });
           const fresh = size(await read(page));
-          await open(page, { ...start, ...load, status: from });
-          const back = size(await read(page));
           const orders: [string, Partial<State>[]][] = [
             ["with it", [{ ...load, status: to }]],
             ["after it", [{ status: to }, load]],
@@ -123,34 +121,95 @@ for (const [width, height] of windows)
             await open(page, { ...start, status: from });
             for (const step of steps) await set(page, step);
             expect({ name, ...size(await read(page)) }).toEqual({ name, ...fresh });
-            // with fewer words again nothing of the longer ones is left
-            if (status === "goes") continue;
-            await set(page, { status: from });
-            expect({ name, ...size(await read(page)) }).toEqual({ name, ...back });
           }
         }
       });
     }, 30_000);
 
+// A load is over once the dialog has its height: a status that changes later holds the field in use, as in a dialog that
+// opened with this content.
+const later: [name: string, status: string | undefined][] = [
+  ["a short status", short],
+  ["no status", undefined],
+  ["the long one again", long],
+];
+test("1440 × 900 px: after a load under a status, the next status does not move the field of a person who pressed before", async () => {
+  await withPage(1440, 900, async (page) => {
+    await open(page, { fields: 2 });
+    await field(page, 1).click();
+    await set(page, { status: long });
+    await set(page, { fields: 9 });
+    const before = await read(page);
+    for (const [, status] of later) {
+      await set(page, { status });
+      expect((await read(page)).field).toBe(before.field);
+    }
+  });
+}, 20_000);
+
+// A height that changes where nothing came is no load: under a status that changed, the dialog keeps its box.
 for (const [width, height] of windows)
-  test(`${width} × ${height} px: a font that arrives after a status gives the dialog its height`, async () => {
+  test(`${width} × ${height} px: a font that arrives and larger letters are not loaded, under a status the dialog keeps its box`, async () => {
     await withPage(width, height, async (page) => {
-      const late = async () => {
-        await page.addStyleTag({
-          content: `@font-face { font-family: Late; size-adjust: 250%; src: url(data:font/woff2;base64,${font.toString("base64")}); }`,
-        });
-        await page.evaluate(() => document.fonts.load("16px Late"));
-        await settled(page);
-      };
       await open(page, { fields: 2, letters: true });
       await set(page, { status: long });
       const before = await read(page);
-      await late();
-      const now = size(await read(page));
-      await open(page, { fields: 2, letters: true, status: long });
-      const fresh = await read(page);
-      expect(fresh.height + fresh.hidden).toBeGreaterThan(before.height + before.hidden);
-      expect(now).toEqual(size(fresh));
+      await page.addStyleTag({
+        content: `@font-face { font-family: Late; size-adjust: 250%; src: url(data:font/woff2;base64,${font.toString("base64")}); }`,
+      });
+      await page.evaluate(() => document.fonts.load("16px Late"));
+      await settled(page);
+      const late = await read(page);
+      expect(late.whole).toBeGreaterThan(before.whole);
+      expect(box(late)).toEqual(box(before));
+      await page.addStyleTag({ content: ".k2-dialog-body label { line-height: 40px !important; }" });
+      await settled(page);
+      const larger = await read(page);
+      expect(larger.whole).toBeGreaterThan(late.whole);
+      expect(box(larger)).toEqual(box(before));
+    });
+  }, 20_000);
+
+for (const [width, height] of windows)
+  test(`${width} × ${height} px: after a load, a status that changes finds the dialog as one that opened like that`, async () => {
+    await withPage(width, height, async (page) => {
+      const places = async (start: State, load?: Partial<State>) => {
+        await open(page, start);
+        if (load) await set(page, load);
+        const seen = [{ name: "loaded", ...(await read(page)) }];
+        for (const [name, status] of later) {
+          await set(page, { status });
+          seen.push({ name, ...(await read(page)) });
+        }
+        return seen;
+      };
+      const opened = await places({ fields: 5, status: long });
+      expect(await places({ fields: 1, status: long }, { fields: 5 })).toEqual(opened);
+      expect(await places({ fields: 1 }, { fields: 5, status: long })).toEqual(opened);
+      // above 1024 px the dialog stands free, so the field in use does not move at all
+      if (width > 1024) expect(new Set(opened.slice(0, 3).map(({ field }) => field)).size).toBe(1);
+    });
+  }, 20_000);
+
+for (const height of [844, 420])
+  test(`390 × ${height} px: a phone that is turned loads nothing, a status that changes then holds the sheet as before`, async () => {
+    await withPage(390, height, async (page) => {
+      const places = async (turned: boolean) => {
+        await page.setViewportSize({ width: turned ? 390 : 700, height });
+        await open(page, { fields: 5, note: true, status: long });
+        await field(page, 1).click();
+        await page.keyboard.type("!");
+        await page.setViewportSize({ width: 700, height });
+        await settled(page);
+        await settled(page);
+        const seen = [box(await read(page))];
+        for (const status of [short, long]) {
+          await set(page, { status });
+          seen.push(box(await read(page)));
+        }
+        return seen;
+      };
+      expect(await places(true)).toEqual(await places(false));
     });
   }, 20_000);
 

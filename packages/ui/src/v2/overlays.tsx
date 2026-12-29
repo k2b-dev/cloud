@@ -277,107 +277,124 @@ const DialogRoot = (incoming: DialogProps) => {
     // status change is kept (this only reads)
     const read = (content: HTMLElement, box: HTMLElement) => {
       rest = { dialog: box.offsetHeight, foot: bar.offsetHeight, body: content.offsetHeight, words: words() };
-      known = tall(content);
     };
     const sizes = new ResizeObserver(() => {
       const box = dialogOf();
-      if (!kept && body && box && !props.stage) read(body, box);
+      if (kept || !body || !box || props.stage) return;
+      read(body, box);
     });
-    // Loaded is what changes the height of the content, apart from the lines under a field, while no key, press or input
-    // of the person is being handled. Typing, a paste, an undo and a part that a press opens change it inside their own
-    // event, so what the person does is measured right after it (`own`) and is never taken for loaded content.
-    let known = { parts: 0, lines: 0 };
-    let own = false;
-    // whether the field in use was in sight before the content came: one the person scrolled away is not brought back
-    let seen = true;
-    // content was loaded since the dialog opened: with fewer words in the foot, nothing is kept
-    let late = false;
-    /** The height of the content's parts, without open lists and menus, and that of the hints and errors under fields. */
-    const tall = (content: HTMLElement) => {
-      let parts = 0;
-      let lines = 0;
-      for (const part of content.children)
-        if (part instanceof HTMLElement && !/fixed|absolute/.test(getComputedStyle(part).position)) parts += part.offsetHeight;
-      for (const line of content.querySelectorAll<HTMLElement>(".k2-field-message"))
-        if (line.closest(".k2-dialog, .k2-pop") === dialogOf())
-          lines += line.offsetHeight + Number.parseFloat(getComputedStyle(line).marginTop);
-      return { parts, lines };
-    };
-    const loaded = (content: HTMLElement) => {
-      const before = known;
-      known = tall(content);
-      const grown = known.parts - before.parts;
-      // a line under a field makes its field higher by itself at most (2 px for rounding)
-      const line = known.lines - before.lines;
-      return !own && (grown > Math.max(0, line) + 2 || grown < Math.min(0, line) - 2);
-    };
-    // the top a dialog keeps is where it stands now, not where it stood before the content came
-    const stay = (box: HTMLElement) => {
-      if (anchor !== undefined) anchor = Number.parseFloat(box.style.marginTop) || anchor;
-    };
-    // the dialog stands as high as one that opens with this content and these words, and the field in use whole in sight
-    const settle = (content: HTMLElement, box: HTMLElement) => {
-      late = true;
-      if (kept) stay(box);
-      release();
-      read(content, box);
-      const field = fieldIn(content);
-      if (field && seen && field.offsetHeight <= content.clientHeight) reveal(content, field);
-    };
-    const check = () => {
-      const box = dialogOf();
-      if (rest && body && box && loaded(body)) settle(body, box);
-    };
-    // a size observer must not set a size inside its own round
-    resettle = () => {
-      if (kept) requestAnimationFrame(check);
-      else check();
-    };
-    const came = new MutationObserver(() => {
-      if (kept) check();
-    });
-    const look = () => {
-      const field = body && fieldIn(body);
-      const shown = body?.getBoundingClientRect();
-      const at = field?.getBoundingClientRect();
-      seen = !shown || !at || (at.bottom > shown.top && at.top < shown.bottom);
-    };
-    const deed = (event: Event) => {
-      if (own || !event.isTrusted) return;
-      // what was loaded just before; an `input` comes when the text is changed already
-      if (event.type !== "input") check();
-      own = true;
-      setTimeout(() => {
-        if (rest && body) loaded(body);
-        own = false;
-        look();
-      });
-    };
-    const deeds = new AbortController();
     const said = new MutationObserver(() => {
       const box = dialogOf();
       if (!rest || !body || !box || props.stage) return;
-      // the height at rest is from before the content that came
-      if (loaded(body)) return settle(body, box);
-      if (late) stay(box);
       const grown = bar.offsetHeight - rest.foot;
       // the status takes its first room again: the dialog and its content get their own height back
-      if (Math.abs(grown) < 0.5 || (late && grown < 0)) {
+      if (Math.abs(grown) < 0.5) {
         if (kept) release();
         return;
       }
       if (!kept && words() === rest.words) return;
       kept = true;
       fit(body, box, rest, grown);
-      known = tall(body);
     });
+    // Content that is loaded: something came (the content's elements or words changed, a script filled in a text, a picture
+    // got its size) and changed the height, apart from the lines under a field, and it came by itself, not while a key, a
+    // press or an input of the person was handled. A height that changes where nothing came is no load: a window that is
+    // turned or zoomed, a keyboard, another text size, a font that arrives.
+    let known: ReturnType<typeof tall> | undefined;
+    // an event of the person was handled just now, or a window changes its size
+    let acting = false;
+    let turning = false;
+    // whether the field in use was in sight before the content came: one the person scrolled away is not brought back;
+    // and how far the content was scrolled, before a status that came with it made it scroll
+    let seen = true;
+    let scrolled = 0;
+    /** The height of the content's parts, without open lists and menus, that of the lines under fields, and what fills it. */
+    const tall = (content: HTMLElement) => {
+      let parts = 0;
+      let lines = 0;
+      let filled = "";
+      for (const part of content.children)
+        if (part instanceof HTMLElement && !/fixed|absolute/.test(getComputedStyle(part).position)) parts += part.offsetHeight;
+      for (const line of content.querySelectorAll<HTMLElement>(".k2-field-message"))
+        if (line.closest(".k2-dialog, .k2-pop") === dialogOf())
+          lines += line.offsetHeight + Number.parseFloat(getComputedStyle(line).marginTop);
+      for (const part of content.querySelectorAll<HTMLTextAreaElement | HTMLImageElement>("textarea, img"))
+        filled += `${part instanceof HTMLImageElement ? part.naturalHeight : part.value}\n`;
+      return { parts, lines, filled };
+    };
+    const note = () => {
+      if (body) known = tall(body);
+    };
+    // Loaded content gives the dialog its own height, once, and with it a new rest; from there a status is met as ever.
+    // Where the dialog has that height already, nothing changes.
+    const check = (came: boolean) => {
+      const box = dialogOf();
+      if (!body || !box || props.stage) return;
+      const before = known;
+      known = tall(body);
+      if (turning || !rest || !before || !(came || (!acting && known.filled !== before.filled))) return;
+      const grown = known.parts - before.parts;
+      // a line under a field makes its field higher by itself at most (2 px for rounding)
+      const line = known.lines - before.lines;
+      if (grown <= Math.max(0, line) + 2 && grown >= Math.min(0, line) - 2) return;
+      if (kept) {
+        const { height } = body.style;
+        const stood = box.offsetHeight;
+        body.style.height = "";
+        if (box.offsetHeight === stood) body.style.height = height;
+        else {
+          release();
+          // the top a dialog keeps is the one it has now, or the next status would move it to the one before the content
+          if (anchor !== undefined) anchor = Number.parseFloat(box.style.marginTop);
+          body.scrollTop = scrolled;
+        }
+      }
+      if (!kept) read(body, box);
+      const field = fieldIn(body);
+      if (field && seen && field.offsetHeight <= body.clientHeight) reveal(body, field);
+    };
+    // what the person's event changes, it changes while it is the window's event, also in the microtasks after its handler
+    const came = new MutationObserver(() => {
+      if (acting && window.event) note();
+      else check(true);
+    });
+    // a size observer must not set a size inside its own round
+    resettle = () => {
+      if (kept) requestAnimationFrame(() => check(false));
+      else check(false);
+    };
+    const look = () => {
+      scrolled = body?.scrollTop ?? 0;
+      const field = body && fieldIn(body);
+      const shown = body?.getBoundingClientRect();
+      const at = field?.getBoundingClientRect();
+      seen = !shown || !at || (at.bottom > shown.top && at.top < shown.bottom);
+    };
+    const deed = (event: Event) => {
+      if (acting || !event.isTrusted) return;
+      acting = true;
+      setTimeout(() => {
+        note();
+        look();
+        acting = false;
+      });
+    };
+    const deeds = new AbortController();
     // a window that changes size: once per frame, a kept change ends and the dialog stands as its words lay it out
     // (within the window, as at rest), its new rest; at every step the field that has the focus stays whole in sight
     let pending = 0;
     const resized = () => {
       if (pending) return;
+      // the content is laid out anew in this frame, and parts that fit themselves to their width follow in the next one
+      turning = true;
       pending = requestAnimationFrame(() => {
         pending = 0;
+        requestAnimationFrame(() =>
+          setTimeout(() => {
+            note();
+            turning = pending !== 0;
+          }),
+        );
         const box = dialogOf();
         if (!body || !box) return;
         // a new window centres the dialog again, until the next press or key in it
@@ -387,7 +404,6 @@ const DialogRoot = (incoming: DialogProps) => {
           box.style.removeProperty("margin-top");
           box.style.removeProperty("margin-bottom");
         }
-        late = false;
         if (kept) {
           release();
           read(body, box);
