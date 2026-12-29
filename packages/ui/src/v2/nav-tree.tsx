@@ -120,6 +120,9 @@ const showRow = (place: Element) => {
   if (delta !== 0) view.scrollBy(0, delta);
 };
 
+/** The keys that move up and down a tree. */
+const STEPS = new Set(["ArrowUp", "ArrowDown", "Home", "End"]);
+
 // set while such a `focus()` runs: the call says itself whether its row shows
 let calling = false;
 
@@ -175,6 +178,10 @@ const keepRowsInPlace = (tree: HTMLElement) => {
   const key = (event: KeyboardEvent) => {
     release();
     kept = null;
+    const at = event.target;
+    // at either end the key moves no focus, so no `focus()` brings back a row that the wheel took out of view
+    if (at instanceof Element && tree.contains(at) && at.matches('[role="treeitem"]') && STEPS.has(event.key))
+      setTimeout(() => page.activeElement === at && showRow(at));
     if (event.key !== "Tab") return;
     stood = tree.scrollTop;
     // the focus the key moves arrives before this; a release may never come

@@ -262,6 +262,10 @@ for (const { width, touch } of phones) {
       }
       await page.keyboard.press("End");
       await expectRowShown(page, "Ende 6");
+      // at the last entry already, scrolled away: the key moves no focus and still shows it
+      await scrollTo(page, 0);
+      await page.keyboard.press("End");
+      await expectRowShown(page, "Ende 6");
       await page.keyboard.press("Home");
       await expectRowShown(page, "Zettel 1");
       expect(await scrollTop(page)).toBeLessThanOrEqual(4);
