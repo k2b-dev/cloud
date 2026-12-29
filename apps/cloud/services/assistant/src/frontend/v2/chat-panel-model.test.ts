@@ -132,7 +132,7 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     });
     expect(model.live.groups.map((group) => [group.label, group.rows.map((row) => row.title)])).toEqual([
       ["Zuletzt hinzugefügt", ["Ergebnis b", "Ergebnis c", "Notiz.txt"]],
-      ["Verwendeter Kontext", ["Buchhaltung 2026"]],
+      ["Verwendeter Kontext", ["Kontext"]],
       ["Wecker", ["Wecker w1"]],
     ]);
     // A result's row shows it in the chat while pointing; a file's downloads.
@@ -172,7 +172,7 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
         { key: "2026-11-26T09:27:00.000Z", path: "/chart.view.json", name: "chart.view.json", view: true, audio: false, mail: false },
       ],
       ["Foto.jpg", { key: "1:2026-11-26T09:20:00.000Z", path: "/Foto.jpg", name: "Foto.jpg", view: false, audio: false, mail: false }],
-      ["Buchhaltung 2026", null],
+      ["Kontext", null],
     ]);
   });
 
@@ -193,7 +193,7 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     });
     expect(model.live.groups.map((group) => [group.label, group.rows.map((row) => row.title)])).toEqual([
       ["Zuletzt hinzugefügt", ["Ergebnis a", "Ergebnis link"]],
-      ["Verwendeter Kontext", ["Buchhaltung 2026", "Nur den aktuellen Monat"]],
+      ["Verwendeter Kontext", ["Nur den aktuellen Monat"]],
       ["Code", ["hello.ts"]],
     ]);
     expect(model.live.groups[0]!.rows[0]!.act?.kind).toBe("jump");

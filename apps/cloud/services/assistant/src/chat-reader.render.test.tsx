@@ -42,17 +42,9 @@ test("the server draws a chat preview as the search shows it: details, Gustav's 
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ")
     .replace(/\s+/g, " ");
-  for (const part of [
-    "Projekt",
-    "Buchhaltung",
-    "Zuletzt",
-    "16:40",
-    "Letzte Antwort",
-    "Ergebnisse im Chat",
-    "Zahlungserinnerung.pdf",
-    "Datei",
-  ])
+  for (const part of ["Zuletzt", "16:40", "Letzte Antwort", "Ergebnisse im Chat", "Zahlungserinnerung.pdf", "Datei"])
     expect(shown).toContain(part);
+  expect(shown).not.toMatch(/projekt/i);
   expect(html).toContain("<strong>8.493,20 €</strong>");
   expect(shown.indexOf("Letzte Antwort")).toBeLessThan(shown.indexOf("Ergebnisse im Chat"));
 });

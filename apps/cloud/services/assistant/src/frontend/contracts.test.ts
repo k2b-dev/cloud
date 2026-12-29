@@ -25,7 +25,6 @@ describe("Assistant frontend contracts", () => {
   test("keeps chat context inside the Assistant workspace", async () => {
     const [workspace, context] = await Promise.all([read("./assistant-workspace.tsx"), read("./AssistantChatContext.tsx")]);
 
-    expect(workspace).toContain("swapPage(assistantConversationHref");
     expect(workspace).toContain("<AssistantChatContextPlaces");
     expect(workspace).toContain('class="assistant-chat-layout"');
     expect(workspace).toContain('class="assistant-chat-messages min-h-0 overflow-hidden"');
@@ -96,7 +95,7 @@ describe("Assistant frontend contracts", () => {
   test("Attach files reads from Cloud apps only within what the draft can still take", async () => {
     const workspace = await read("./assistant-workspace.tsx");
 
-    expect(workspace).toContain("choose: () => trackComposerFileChoice(chooseComposerFiles(sessionKey()))");
+    expect(workspace).toContain("choose: () => trackComposerFileChoice(chooseComposerFiles(composerSessionKey()))");
     expect(workspace).toContain("aiComposerChooseMaxBytes(composerPartCount(sessionKey))");
     expect(workspace).toContain("chooseFiles({ multiple: true, accept: aiComposerFileAccept, maxTotalBytes })");
   });

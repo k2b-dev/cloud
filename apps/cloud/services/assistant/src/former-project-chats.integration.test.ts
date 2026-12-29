@@ -58,7 +58,8 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
     const readable = await project("Messe Hannover");
     const [grant] = await sql<{ id: string }[]>`
       INSERT INTO auth.access (user_id, permission) VALUES (${ownerUserId}::uuid, 'admin') RETURNING id`;
-    await sql`INSERT INTO ai.project_access (project_id, access_id) VALUES (${readable}::uuid, ${grant!.id}::uuid)`;
+    await sql`INSERT INTO ai.project_access (project_id, access_id, short_id)
+      VALUES (${readable}::uuid, ${grant!.id}::uuid, ${testShortId()})`;
     const closed = await project("Umzug Lager");
 
     for (const [index, [key, title, projectId]] of (
@@ -156,7 +157,7 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
     const props = await read<AssistantWorkspaceProps>("/app/assistant", "initialConversations");
     expect(props.initialConversations.map((chat) => chat.id)).toEqual(ids("newer", "mine", "lost", "older", "done"));
     expect(props.initialDoneCount).toBe(1);
-    expect(props.initialCounts.hasArchived).toBe(true);
+    expect(props.initialCounts?.hasArchived).toBe(true);
   });
 
   test("stands on the phone in the start, in all chats and in the archive", async () => {

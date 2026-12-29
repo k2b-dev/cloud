@@ -67,9 +67,12 @@ test("chat file routes list bounded metadata, stat exact versions and reject ret
 });
 test("chat file copy checks the exact source version, and a Project is no place to copy from or to", async () => {
   const f = fixture();
-  spyOn(ai, "readAiConversationFile").mockResolvedValue({ bytes: new Uint8Array([1]), mediaType: "text/csv", version: 1 } as Awaited<
-    ReturnType<typeof ai.readAiConversationFile>
-  >);
+  // Only the source exists: nothing stands at the destination.
+  spyOn(ai, "readAiConversationFile").mockImplementation(async ({ path }) =>
+    path === "/input.csv"
+      ? ({ bytes: new Uint8Array([1]), mediaType: "text/csv", version: 1 } as Awaited<ReturnType<typeof ai.readAiConversationFile>>)
+      : null,
+  );
   const stat = await (await f.request("code_file_stat", { file: { scope: "chat", id: chatId, path: "/input.csv" } })).json();
   const source = stat.data.data.reference;
   const input = { source, destination: { scope: "chat", id: chatId, path: "/copy.csv" }, expectedVersion: null };
