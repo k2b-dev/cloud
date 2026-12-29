@@ -5,6 +5,8 @@ const catalog = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      keptSeriesEvents: ({ count }: { count: number }) =>
+        count === 1 ? "One changed event stays as a single event." : `${count} changed events stay as single events.`,
       deletedSeries: ({ title }: { title: string }) => `Deleted the series “${title}” with all its events.`,
       deletedOccurrence: ({ title }: { title: string }) => `Deleted the event “${title}” from its series. The other events stay.`,
       deletedFollowing: ({ title }: { title: string }) => `Deleted “${title}” and the following events of its series.`,
@@ -17,6 +19,10 @@ const catalog = i18n.define({
         `Permanently delete “${title}” on ${date} and all following events of its series, also changed ones.`,
     },
     de: {
+      keptSeriesEvents: ({ count }) =>
+        count === 1
+          ? "Ein geänderter Termin bleibt als einzelner Termin stehen."
+          : `${count} geänderte Termine bleiben als einzelne Termine stehen.`,
       deletedSeries: ({ title }) => `Serie „${title}“ mit allen Terminen gelöscht.`,
       deletedOccurrence: ({ title }) => `Den Termin „${title}“ aus seiner Serie gelöscht. Die anderen Termine bleiben.`,
       deletedFollowing: ({ title }) => `„${title}“ und die folgenden Termine der Serie gelöscht.`,

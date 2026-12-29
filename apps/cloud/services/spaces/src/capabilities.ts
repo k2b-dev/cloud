@@ -2208,7 +2208,7 @@ const runEventUpdate = async (input: z.infer<typeof EventUpdateInputSchema>, con
       (item) =>
         [
           itemUpdateSummary(resolved.data.item, item, input, context),
-          ...(item.keptEvents ? [spacesMessages(context.locale).keptSeriesEvents({ count: item.keptEvents })] : []),
+          ...(item.keptEvents ? [seriesDeleteMessages(context.locale).keptSeriesEvents({ count: item.keptEvents })] : []),
         ].join(" "),
       context,
     );
