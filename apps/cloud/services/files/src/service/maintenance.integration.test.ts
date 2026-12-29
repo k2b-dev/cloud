@@ -39,7 +39,7 @@ suite("The daily work", () => {
     const entries = (await accessOf(id)).map((entry) => entry.id);
     expect(entries).toHaveLength(2);
     expect(await run(at(30 * DAY - HOUR))).toEqual({ abandoned: 0, removed: 0, entries: 0, failed: 0 });
-    expect((await send(owner, "GET", `/storages/${id}`)).status).toBe(200);
+    expect(await storageOf(id)).toMatchObject({ deleted_at: start });
     expect(await run(at(30 * DAY))).toEqual({ abandoned: 0, removed: 1, entries: 1, failed: 0 });
     expect(await storageOf(id)).toBeUndefined();
     for (const entry of entries) expect(await sql`SELECT 1 FROM auth.access WHERE id = ${entry}::uuid`).toHaveLength(0);
@@ -55,8 +55,10 @@ suite("The daily work", () => {
   test("a storage that was brought back on the last day stays", async () => {
     const owner = await createPerson();
     const id = await deletedAtStart(owner);
+    // The server asks the clock of the database whether the time is over.
+    await sql`UPDATE files.storages SET deleted_at = now() - interval '29 days 23 hours' WHERE id = ${id}::uuid`;
     expect((await send(owner, "POST", `/storages/${id}/restore`)).status).toBe(200);
-    expect(await run(at(60 * DAY))).toMatchObject({ removed: 0 });
+    expect(await run(new Date(Date.now() + 60 * DAY))).toMatchObject({ removed: 0 });
     expect((await send(owner, "GET", `/storages/${id}`)).status).toBe(200);
   });
 
