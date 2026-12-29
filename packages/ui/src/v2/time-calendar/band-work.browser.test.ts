@@ -249,12 +249,12 @@ test("the browser skips the weeks beside the picture while the rows stretch, but
   });
 }, 30_000);
 
-/** Runs in the page: waits until nothing has moved for a while, and says where the first week stands. */
+/** Runs in the page: waits until nothing has moved for longer than the band takes to go to a week by itself, and says where the first week stands. */
 const rested = async () => {
   const band = () => document.querySelector<HTMLElement>(".k2-tcal-band")!;
   const at = () => `${band().scrollTop} ${band().style.gridAutoRows} ${band().dataset.free} ${band().dataset.held}`;
   const begin = performance.now();
-  for (let [since, last] = [begin, at()]; performance.now() - since < 900; ) {
+  for (let [since, last] = [begin, at()]; performance.now() - since < 1200; ) {
     if (performance.now() - begin > 8000) throw new Error(`never rested: ${at()}`);
     await new Promise(requestAnimationFrame);
     if (at() !== last) [since, last] = [performance.now(), at()];
@@ -300,6 +300,26 @@ test("the month that opens out of the year is the one under the pointer", async 
       expect(await page.locator(".k2-tcal-heading h2").innerText()).toBe(title);
     });
   }
+}, 30_000);
+
+test("a band that the browser leaves 1 px beside a week goes there by itself, with rows of any height", async () => {
+  const seen = await Promise.all(
+    [780, 806, 832, 858, 884, 910].map(async (height) => {
+      let end: unknown;
+      await pages.open(scene(0), { width: 1440, height }, async (page) => {
+        await settled(page);
+        await page.locator(".k2-tcal-band").evaluate((band) => {
+          band.style.scrollSnapType = "none";
+          band.scrollTop += 1;
+        });
+        // settled: `rested` waits itself
+        const { off, first } = await page.evaluate(rested);
+        end = { height, off, first };
+      });
+      return end;
+    }),
+  );
+  expect(seen).toEqual([780, 806, 832, 858, 884, 910].map((height) => ({ height, off: 0, first: "2027-03-01" })));
 }, 30_000);
 
 test("the wheel and Today rest on a week right after the month has opened out of the year", async () => {

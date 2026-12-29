@@ -154,7 +154,8 @@ export const createBand = (options: BandOptions) => {
     cancelHeld = clock.frame(settleHeld);
   };
   /** Between two weeks, or at another one than it glides to: a busy Safari drops the glide on its way. */
-  const isAway = () => held === undefined && Math.abs(position() - (target ?? topRow())) * height >= 1;
+  /** A whole px beside it counts. A number like 0.999… comes out for that, because the place is divided by the height first. */
+  const isAway = () => held === undefined && Math.abs(position() - (target ?? topRow())) * height > 0.99;
   const settle = () => {
     if (free || brake.finger() || rolled.running()) return;
     if (isAway()) {
