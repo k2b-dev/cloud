@@ -161,7 +161,13 @@ export const NewStorageDialog = (props: {
       items: LEVELS.map(({ value, means }) => ({ value, label: t()[value], description: t()[means] })),
     },
     "separator",
-    { label: t().remove, icon: "x", onClick: () => remove(principal) },
+    {
+      label: t().remove,
+      icon: "x",
+      // Nothing is stored yet, so nobody loses anything.
+      danger: false,
+      onClick: () => remove(principal),
+    },
   ];
 
   const submit = async () => {

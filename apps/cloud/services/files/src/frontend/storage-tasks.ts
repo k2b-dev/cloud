@@ -170,7 +170,7 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
         new Date(storage.removedAt ?? storage.createdAt),
       ),
     });
-  const restore = async (storage: Pick<Storage, "id" | "name">) => {
+  const restore = async (storage: Pick<Storage, "id" | "name">): Promise<void> => {
     const result = await restoreStorage(storage.id);
     if (!result.ok) return failed(result.problem, () => restore(storage));
     const here = options.missing() === storage.id;
@@ -181,7 +181,7 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     });
   };
   let removing = false;
-  const remove = async (storage: Known) => {
+  const remove = async (storage: Known): Promise<void> => {
     if (removing) return;
     removing = true;
     try {
