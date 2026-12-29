@@ -103,6 +103,8 @@ const catalogs = {
   V2Reveal: (await import("../v2/reveal-messages")).checkRevealMessages,
   V2TimeCalendar: (await import("../v2/time-calendar/messages")).checkTimeCalendarMessages,
   TimeCalendarEntry: (await import("../v2/time-calendar/entry-messages")).checkEntryMessages,
+  TimeCalendarList: (await import("../v2/time-calendar/views/list-messages")).checkListMessages,
+  TimeCalendarYear: (await import("../v2/time-calendar/views/year-messages")).checkYearMessages,
   TimeCalendarEdit: (await import("../v2/time-calendar/edit-messages")).checkEditMessages,
   TimeCalendarHours: (await import("../v2/time-calendar/hours-messages")).checkHoursMessages,
 };

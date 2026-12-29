@@ -5,7 +5,7 @@ section: Contributing
 order: 1306
 description: Where dependencies are declared, which root overrides and patches exist, why, and when each one can go.
 tags: [contributing, dependencies, security]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 
 # Dependency policy
@@ -89,6 +89,8 @@ cannot be upstreamed.
 | `hucre@1.1.0` | The ODS reader skipped rows nested in `table-row-group`, `table-header-rows`, and `table-rows`; Assistant code mode read incomplete workbooks. Added in `feat(assistant): read ODS workbooks in code mode`. | An upstream `hucre` release walks nested row containers. |
 | `domutils@4.1.2` | Version 4 no longer passes on the node checks of `domhandler` that the packages behind Mail's CSS inliner import from it, and without them no outgoing HTML mail renders. The patch exports them again; `apps/cloud/services/mail/src/service/compose-renderer.test.ts` renders through the inliner. | The `domutils` override goes. |
 | `bun-plugin-tailwind@0.1.2` | Bun 1.4.2 keeps only the first of adjacent `@supports` rules with the same condition ([oven-sh/bun#24770](https://github.com/oven-sh/bun/issues/24770)), so Tailwind's `color-mix()` polyfill lost mixed colors. The root patch keeps only the `@property` polyfill; `packages/cloud/src/styles/tokens.test.ts` checks mixed tokens and no color-mix polyfill. Standalone apps use `@k2b/cloud/scripts/tailwind.ts` through build and preload to remove generated color-mix fallbacks before bundling; Tailwind v4's supported browsers implement `color-mix()`. Wrapper tests in `packages/cloud/scripts/tailwind.test.ts` cover Tailwind 4.3.3's flat and the plugin's bundled 4.1.14 `& { }` shapes, shorthand/gradient values, matching importance, and byte-identical passthrough for mismatched importance. `scripts/check-cloud-packed-consumer.ts` builds a standalone app with the published, unpatched plugin. See [Styling and accessibility](/en/docs/frontend/styling-and-accessibility#mix-semantic-colors). | Bun merges same-condition `@supports` rules ([oven-sh/bun#38589](https://github.com/oven-sh/bun/pull/38589)) and mixed-value tests pass without either workaround; remove the color-mix transform, root patch, and polyfill-removal assertions, including the packed-consumer's no-polyfill assertion. Keep mixed-value assertions. |
+| `zod@4.6.7` | The JSON Schema importer compiled `pattern` and `patternProperties` without Unicode mode, so capability validation rejected names with letters such as `C` or `p` and let invisible control characters pass. `tests/capability-pattern-roundtrip.test.ts` compares both. | The importer of an upstream `zod` release compiles these patterns in Unicode mode. |
+| `@k2b/fibel@0.12.1` | The documentation website's assistant gave up after 15 seconds without a first byte and after a pause of 30 seconds; a site cannot set either, and the patch raises both to 60 seconds. Its waiting dots also need CSS escapes, because Bun's build writes other characters of a `String.raw` literal as `\u2022`. `apps/cloud/docs/src/assistant.test.ts` checks both. | A `@k2b/fibel` release waits at least as long or lets a site set both limits, and writes the dots as CSS escapes. |
 
 The Cloud build and preload also align the plugin's generated `@property`
 fallback with Tailwind 4.3.5. WebKit supports registered properties and

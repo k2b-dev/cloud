@@ -1,4 +1,5 @@
 import { MarkdownField } from "@k2b/editor/field";
+import { dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -21,6 +22,7 @@ import { batch, createSignal, For, onMount, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { apiClient } from "@/api/client";
 import type { SpaceItem, SpaceItemAssignee, UpdateItem } from "@/contracts";
+import { repeatSentence, sameRecurrence } from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
 import { ChangedMeanwhileError, changedMeanwhile, readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
@@ -33,6 +35,7 @@ import { useItemFormMessages } from "./item-form/messages";
 import { OrganizeFields } from "./item-form/OrganizeFields.port";
 import { PlanFields } from "./item-form/PlanFields.port";
 import { RepeatFields } from "./item-form/RepeatFields.port";
+import { repeatDraft, repeatRule, sameRepeat } from "./item-form/repeat";
 import { TimeFields } from "./item-form/TimeFields.port";
 import { createTemplateChoice } from "./item-form/template-choice";
 import { BLANK_TEMPLATE, browserTimeZone, MAX_TEMPLATE_CHIPS } from "./item-form/templates";
@@ -40,8 +43,10 @@ import type { DateProposals, FieldErrors, ItemFormData, ItemFormProps } from "./
 
 export type { ItemFormData } from "./item-form/types";
 
-/** In the order the server checks them. */
-const TEXTS = ["title", "description"] as const satisfies readonly ItemText[];
+/** What a save replaces only once the person saw what someone else made of it, in the order the server checks it. */
+const GUARDED = ["title", "description", "repeat"] as const satisfies readonly (ItemText | "repeat")[];
+type Guarded = (typeof GUARDED)[number];
+const REFUSED = { TITLE_CONFLICT: "title", DESCRIPTION_CONFLICT: "description", RECURRENCE_CONFLICT: "repeat" } as const;
 
 /**
  * The one dialog that creates and edits a task or an event. A new item chooses its kind; an existing one keeps it.
@@ -87,11 +92,11 @@ export default function ItemForm(props: ItemFormProps) {
 
   /** The texts a save replaces: those the form opened with, or those its status has named since. */
   const [replaced, setReplaced] = createStore({ title: props.item?.title ?? null, description: props.item?.description ?? null });
-  /** The text the server refused because someone else changed it. */
-  const [refused, setRefused] = createSignal<ItemText>();
-  /** How often it did; each time the form reads the new texts. */
+  /** What the server refused because someone else changed it. */
+  const [refused, setRefused] = createSignal<Guarded>();
+  /** How often it did; each time the form reads the item as it is by now. */
   const [refusals, setRefusals] = createSignal(0);
-  const textsRead = query.create<number, Pick<SpaceItem, ItemText> | null>({
+  const itemRead = query.create<number, Pick<SpaceItem, ItemText | "recurrence" | "startsAt"> | null>({
     source: refusals,
     enabled: () => refusals() > 0,
     load: async (_, { abortSignal }) => {
@@ -104,16 +109,37 @@ export default function ItemForm(props: ItemFormProps) {
       return response.json();
     },
   });
-  const current = (text: ItemText) => (textsRead.data() ?? replaced)[text];
-  /** What the status says about a text; one the person did not change is not saved, so nothing replaces it. */
-  const textState = (text: ItemText) =>
-    draft.textChanged(text) ? changedMeanwhile(replaced[text], current(text), refused() === text) : undefined;
-  /** One text at a time: the status names it, and only then may the next save replace it. */
-  const changedText = () => TEXTS.find((text) => textState(text));
-  const changedNotice = (text: ItemText) => {
-    const named = textState(text) === "named";
-    const words = current(text) ?? "";
-    if (text === "title") return named ? spaces.titleChangedMeanwhile({ title: words }) : spaces.titleChangedUnread;
+  const current = (text: ItemText) => (itemRead.data() ?? replaced)[text];
+  /** How the event repeats by now, or `undefined` while that is what the person's changes start from. */
+  const newRepeat = () => {
+    const read = itemRead.data();
+    if (!read || sameRecurrence(draft.knownRepeat(), read.recurrence, dateConfig)) return undefined;
+    const day = dates.formatDateKey(new Date(read.recurrence?.dtstart ?? read.startsAt ?? time.startsAt()), dateConfig);
+    const theirs = repeatDraft(read.recurrence, dateConfig);
+    return {
+      repetition: repeatSentence(repeatRule(theirs), day, locale()),
+      replaces: draft.repeatChanged() && !sameRepeat(draft.repeat, theirs, dateConfig),
+    };
+  };
+  /**
+   * What the status says about a change by someone else. A text the person did not change is not saved, so nothing
+   * replaces it; the repetition also counts for a new time, which moves the whole series.
+   */
+  const changeState = (part: Guarded) => {
+    if (part !== "repeat") return draft.textChanged(part) ? changedMeanwhile(replaced[part], current(part), refused() === part) : undefined;
+    if (!isEvent() || !(time.changed() || draft.repeatChanged())) return undefined;
+    return newRepeat() ? "named" : refused() === part ? "unread" : undefined;
+  };
+  /** One at a time: the status names it, and only then may the next save replace it. */
+  const changedPart = () => GUARDED.find((part) => changeState(part));
+  const changedNotice = (part: Guarded) => {
+    if (part === "repeat") {
+      const now = newRepeat();
+      return now ? spaces.repetitionChangedMeanwhile(now) : spaces.repetitionChangedUnread;
+    }
+    const named = changeState(part) === "named";
+    const words = current(part) ?? "";
+    if (part === "title") return named ? spaces.titleChangedMeanwhile({ title: words }) : spaces.titleChangedUnread;
     return named ? spaces.descriptionChangedMeanwhile({ description: words }) : spaces.descriptionChangedUnread;
   };
 
@@ -128,7 +154,7 @@ export default function ItemForm(props: ItemFormProps) {
       setFailure(t.notSaved({ reason: error instanceof TypeError ? t.noConnection : error.message }));
       setAgain(true);
       if (!(error instanceof ChangedMeanwhileError)) return;
-      setRefused(error.code === "TITLE_CONFLICT" ? "title" : "description");
+      setRefused(REFUSED[error.code]);
       setRefusals((count) => count + 1);
     });
   const save = mutation.create({
@@ -141,9 +167,12 @@ export default function ItemForm(props: ItemFormProps) {
   const typed = createTypedFields();
   const submit = async () => {
     if (save.loading() || confirming) return;
-    // The person read this text in the status, so this save may replace it.
-    const read = failure() ? changedText() : undefined;
-    if (read && textState(read) === "named") setReplaced(read, current(read));
+    // The person read this in the status, so this save may replace it.
+    const read = failure() ? changedPart() : undefined;
+    const now = itemRead.data();
+    if (read === "repeat") {
+      if (now) draft.readRepeat(now.recurrence);
+    } else if (read && changeState(read) === "named") setReplaced(read, current(read));
     setRefused(undefined);
     setErrors({});
     setFailure("");
@@ -260,10 +289,10 @@ export default function ItemForm(props: ItemFormProps) {
       onOpenChange={(open) => !open && props.onCancel()}
       status={
         failure() ? (
-          <Show when={changedText()} fallback={failureText(failure())}>
-            {(text) => (
-              <Canvas label={spaces[text()]}>
-                <ChangedText>{failureText(t.notSaved({ reason: changedNotice(text()) }))}</ChangedText>
+          <Show when={changedPart()} fallback={failureText(failure())}>
+            {(part) => (
+              <Canvas label={{ title: spaces.title, description: spaces.description, repeat: t.repeat }[part()]}>
+                <ChangedText>{failureText(t.notSaved({ reason: changedNotice(part()) }))}</ChangedText>
               </Canvas>
             )}
           </Show>

@@ -77,6 +77,12 @@ test("a short note shows no outline, no tags row, and no empty opening", () => {
   expect(noteReaderView({ ...source, tags: [], markdown: "" }).blocks.map((block) => block.kind)).toEqual(["Detail"]);
 });
 
+test("the outline shows the words of each heading, and none of their signs begins anything in it", () => {
+  const markdown = "# Plan\n\n## 1\\. snake_case_name\n\n## See [Harbour](https://example.test) `<b>`";
+  const outline = noteReaderView({ ...source, tags: [], markdown }).blocks[1];
+  expect(outline).toMatchObject({ children: [{ text: "- 1\\. snake\\_case\\_name\n- See Harbour \\<b\\>" }] });
+});
+
 test("a long note stays a bounded preview", () => {
   const long = Array.from({ length: 200 }, (_, index) => `## Abschnitt ${index}\n${"Text ".repeat(40)}`).join("\n");
   const tags = Array.from({ length: 40 }, (_, index) => `tag${index}`);

@@ -1,8 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { once } from "node:events";
 import { type AddressInfo, connect, createServer } from "node:net";
+import { holdAddress } from "../../../../../scripts/fixtures/held-address";
 import { kernelConnections } from "./kernel-connections";
-import { holdAddress, onOnePort, openSilentAddress } from "./silent-address.test-fixture";
+import { onOnePort, openSilentAddress } from "./silent-address.test-fixture";
 
 const serveHolder = () => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
 

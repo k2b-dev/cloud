@@ -33,7 +33,10 @@ const person = {
 } satisfies User;
 
 /** Real SSR Cloud Layout around the existing Chat REST/live fixture; no copied shell markup or CSS. */
-export const chatShellPage = async (snapshot: (request: Request) => ChatWorkspaceProps, options: { ui?: "v2" } = {}) => {
+export const chatShellPage = async (
+  snapshot: (request: Request) => ChatWorkspaceProps,
+  options: { ui?: "v2"; accent?: `#${string}` } = {},
+) => {
   const root = mkdtempSync(resolve(tmpdir(), "chat-shell-browser-"));
   registerSsrTestPlugin({ dev: true, rootDir: root });
 
@@ -50,6 +53,7 @@ export const chatShellPage = async (snapshot: (request: Request) => ChatWorkspac
     description: "Chat browser fixture",
     routes: ["/app/chat"],
     nav: { href: "/app/chat", section: "primary" as const },
+    ...(options.accent ? { appearance: { accent: options.accent } } : {}),
   };
   const app = defineApp({ ...chat, baseUrl: "http://chat:3000" });
   // The nightly smoke registers these three apps. Let the real shell project
