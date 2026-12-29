@@ -85,14 +85,17 @@ successful list is shared by choosing and saving for this document.
   provider answered for a `context` is not kept, neither its places nor its
   recent files. Before the window shows or keeps any of this, it asks the
   server whose session it is.
-- **When someone else signs in** while the window is open, it says so and
-  starts from the beginning, without the selection and with the applications
-  of the new person. The window asks the server whose session it is after each
-  answer of a provider, when the person comes back to **Recent**, to a folder,
-  or to the browser tab, and before it hands files over. So a call never
-  resolves with provider files of two people. If the server cannot say who is
-  signed in, the window goes on and keeps nothing, but **Add** says so, offers
-  **Try again**, and hands nothing over.
+- **When someone else signs in** or the person signs out while the window is
+  open, the window closes and the call resolves `[]`. A short message says why,
+  and that the files can be chosen again. The next call opens a window for
+  whoever is signed in then, with their applications. The window asks the
+  server whose session it is after each answer of a provider, when the person
+  comes back to **Recent**, to a folder, or to the browser tab, and after
+  **Add**, while the files are still being read. So a call never resolves with
+  provider files of two people. If the server cannot say who is signed in, the
+  window goes on and keeps nothing, but **Add** says so, offers **Try again**,
+  and hands nothing over. On a page that names no person, such as one of the
+  phone app, the window belongs to the first person the server names.
 - **`accept`** (`<input accept>` syntax) limits what can be chosen. Provider
   files that do not match are shown disabled with the reason. If you accept
   only pictures, other files are left out and counted instead.

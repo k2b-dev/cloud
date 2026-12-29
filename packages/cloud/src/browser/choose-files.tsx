@@ -5,6 +5,7 @@ import { deviceFilesProblem } from "./choice-limits";
 import type { ChooseFilesOptions, FileProviderList } from "./choose-files-options";
 import { fileActionMessages } from "./file-action-messages";
 import type { FileProviderCaller, FileProviderSource } from "./file-providers";
+import type { FilePage } from "./file-window-memory";
 import type { ProviderList } from "./provider-list";
 import { importOnDemand } from "./reload";
 import { signOutGeneration } from "./user-storage";
@@ -19,8 +20,13 @@ export const createFileChoosing = (
   list: ProviderList,
   caller: () => FileProviderCaller = () => ({ locale: document.documentElement.lang || "en" }),
 ) => {
-  // Read as the page loads: after a sign-out this page no longer shows or keeps anything of the person.
-  const generation = signOutGeneration();
+  // Read as the page loads: after a sign-out this page no longer belongs to the person.
+  const page: FilePage = { generation: signOutGeneration(), changed: false };
+  /** The session is someone else's now. The next window begins as on a new page, with the applications of that person. */
+  const changeHands = () => {
+    Object.assign(page, { userId: undefined, generation: signOutGeneration(), changed: true } satisfies FilePage);
+    list.forget();
+  };
   const chooseFiles = (options: ChooseFilesOptions = {}): Promise<File[]> => {
     const { signal } = options;
     if (signal?.aborted) return Promise.resolve([]);
@@ -101,7 +107,8 @@ export const createFileChoosing = (
                 providers={providers}
                 retryProviders={load}
                 caller={caller}
-                generation={generation}
+                page={page}
+                onOther={changeHands}
                 ready={focus}
                 close={close}
               />

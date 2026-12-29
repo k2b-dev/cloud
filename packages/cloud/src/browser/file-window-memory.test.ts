@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createFileWindowMemory, type FileWindowMemory, rememberFolder } from "./file-window-memory";
+import { createFileWindowMemory, type FilePage, type FileWindowMemory, rememberFolder } from "./file-window-memory";
 import type { Place, WindowFile } from "./file-window-model";
 import { endUserStorage, signOutGeneration } from "./user-storage";
 
@@ -43,7 +43,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const place = (id: string): Place => ({ appId: "drive", steps: [{ id, name: id }] });
 const file = (id: string, extra: Partial<WindowFile> = {}): WindowFile => ({ kind: "file", id, name: `${id}.txt`, size: 1, ...extra });
 const open = (userId: string | undefined, session = sessions(userId ?? null)) =>
-  createFileWindowMemory({ userId, generation: signOutGeneration() }, session.caller);
+  createFileWindowMemory({ userId, generation: signOutGeneration(), changed: false }, session.caller);
 const nothing: FileWindowMemory = { view: "tiles", open: [], folders: [], apps: {} };
 const stored = () => localStorage.getItem("cloud:user:ada:file-window");
 
@@ -77,7 +77,7 @@ describe("what the window remembers", () => {
     expect(Object.keys((await open("ada").recall()).apps)).toEqual(["drive", "letters"]);
   });
 
-  test("three folders, the last one first, each once; a gone one is forgotten", async () => {
+  test("three folders, the last one first, each once; a gone one is ended", async () => {
     let folders: Place[] = [];
     for (const id of ["a", "b", "c", "a", "d"]) folders = rememberFolder(folders, place(id));
     expect(folders.map((folder) => folder.steps[0]!.id)).toEqual(["d", "a", "c"]);
@@ -101,17 +101,17 @@ describe("what the window remembers", () => {
 });
 
 describe("whose data it is", () => {
-  /** Ada's window has kept something, and tells when it has to forget. */
+  /** Ada's window has kept something, and tells when it is over. */
   const kept = async (...then: Parameters<typeof sessions>) => {
     const session = sessions("ada", "ada", ...then);
     const window = open("ada", session);
-    let forgotten = 0;
-    window.onOther(() => forgotten++);
+    let ended = 0;
+    window.onOther(() => ended++);
     await window.recall();
     window.rememberApp("drive", { recent: [file("of-ada")] });
     await settle();
     expect(stored()).toContain("of-ada");
-    return { window, session, forgotten: () => forgotten };
+    return { window, session, ended: () => ended };
   };
 
   test("another person, a visitor and the same person after a sign-out start with nothing", async () => {
@@ -136,26 +136,26 @@ describe("whose data it is", () => {
     expect(stored()).toBe(before);
   });
 
-  test("between two answers: the second person's answer is not kept, and the window forgets the first one's", async () => {
-    const { window, session, forgotten } = await kept("ben");
+  test("between two answers: the second person's answer is not kept, and the window is over", async () => {
+    const { window, session, ended } = await kept("ben");
     const before = stored();
     window.rememberApp("letters", { recent: [file("of-ben")] });
     await settle();
     expect(stored()).toBe(before);
-    expect(forgotten()).toBe(1);
-    // Nothing more is read or written. An answer still asks once, because the person may change again.
+    expect(ended()).toBe(1);
+    // Nothing more is asked, read or written.
     const asked = session.asked.length;
     window.rememberApp("letters", { recent: [file("later")] });
     expect(await window.recall()).toEqual(nothing);
     await settle();
-    expect(session.asked.length).toBe(asked + 1);
+    expect(session.asked.length).toBe(asked);
     expect(stored()).toBe(before);
-    expect(forgotten()).toBe(1);
+    expect(ended()).toBe(1);
   });
 
   test("during a write: an answer that comes while the server is asked waits for a question of its own", async () => {
     const asking = Promise.withResolvers<string>();
-    const { window, forgotten } = await kept(asking.promise, "ben");
+    const { window, ended } = await kept(asking.promise, "ben");
     window.rememberApp("letters", { recent: [file("still-ada")] });
     window.rememberApp("boards", { recent: [file("of-ben")] });
     await settle();
@@ -165,34 +165,80 @@ describe("whose data it is", () => {
     await settle();
     expect(stored()).toContain("still-ada");
     expect(stored()).not.toContain("of-ben");
-    expect(forgotten()).toBe(1);
+    expect(ended()).toBe(1);
   });
 
-  test("at a step that neither reads nor writes: every change of the person is told, also a second one", async () => {
-    const { window, forgotten } = await kept("ada", 503, "ben", "ben", null, "ben", "ada");
+  test("at a step that neither reads nor writes: a change is told once, also when the first person comes back", async () => {
+    const { window, ended } = await kept("ada", 503, "ben", "ada");
     const seen: [boolean, number][] = [];
-    for (let step = 0; step < 7; step++) seen.push([await window.check(), forgotten()]);
-    expect(seen).toEqual([
-      [true, 0],
-      // The server did not say.
-      [false, 0],
-      [false, 1],
-      // From now on the window shows Ben's files.
-      [true, 1],
-      [false, 2],
-      [false, 3],
-      [false, 4],
-    ]);
-    // The first person is back, but this window has shown others since: it stays without what is kept.
+    for (let step = 0; step < 4; step++) seen.push([await window.check(), ended()]);
+    // The server did not say at the second step.
+    expect(seen.map(([same]) => same)).toEqual([true, false, false, false]);
+    expect(ended()).toBe(1);
     window.change(() => ({ view: "list" }));
     await settle();
     expect(stored()).not.toContain('"list"');
   });
 
-  test("the page of a visitor asks nobody", async () => {
-    const session = sessions(401);
-    expect(await open(undefined, session).check()).toBe(true);
-    expect(session.asked).toEqual([]);
+  test("a visitor costs one question, until applications are there: then somebody signed in", async () => {
+    const session = sessions(null, "ben");
+    const window = open(undefined, session);
+    let [listed, ended] = [false, 0];
+    window.describe({ listed: () => listed, holds: () => false });
+    window.onOther(() => ended++);
+    expect(await window.recall()).toEqual(nothing);
+    window.change(() => ({ view: "list" }));
+    expect([await window.check(), await window.confirm()]).toEqual([true, true]);
+    expect(session.asked.length).toBe(1);
+    listed = true;
+    expect(await window.check()).toBe(false);
+    await settle();
+    expect(ended).toBe(1);
+  });
+
+  test("on a page that names nobody, the window belongs to the first person the server names", async () => {
+    await kept();
+    const page: FilePage = { generation: signOutGeneration(), changed: false };
+    const first = createFileWindowMemory(page, sessions("ada").caller);
+    expect((await first.recall()).apps.drive!.recent).toEqual([file("of-ada")]);
+    first.change(() => ({ view: "list" }));
+    await settle();
+    expect(stored()).toContain('"list"');
+    // The next window of the page knows the person before it asks.
+    expect(page.userId).toBe("ada");
+    let ended = 0;
+    const next = createFileWindowMemory(page, sessions("ben").caller);
+    next.onOther(() => ended++);
+    expect(await next.recall()).toEqual(nothing);
+    await settle();
+    expect(ended).toBe(1);
+  });
+
+  test("a selection from before anybody was named belongs to nobody, on a page that changed hands", async () => {
+    for (const [changed, holds, same] of [
+      [true, true, false],
+      [true, false, true],
+      [false, true, true],
+    ] as const) {
+      const session = sessions(503, "ben");
+      const window = createFileWindowMemory({ generation: signOutGeneration(), changed }, session.caller);
+      let ended = 0;
+      window.describe({ listed: () => true, holds: () => holds });
+      window.onOther(() => ended++);
+      expect(await window.recall()).toEqual(nothing);
+      expect(await window.confirm()).toBe(same);
+      await settle();
+      expect(ended).toBe(same ? 0 : 1);
+    }
+  });
+
+  test("the question before files are handed over goes out at once, beside one that hangs", async () => {
+    const { window, session } = await kept(new Promise<string>(() => {}), "ada");
+    const asked = session.asked.length;
+    void window.check();
+    await settle();
+    expect(await window.confirm()).toBe(true);
+    expect(session.asked.length).toBe(asked + 2);
   });
 
   test("steps that come while the server is asked share one more question", async () => {
@@ -208,21 +254,21 @@ describe("whose data it is", () => {
   });
 
   test("before what is kept is shown once more, such as after Try again", async () => {
-    const { window, forgotten } = await kept("ada", "ben");
+    const { window, ended } = await kept("ada", "ben");
     expect((await window.recall()).apps.drive!.recent).toEqual([file("of-ada")]);
     expect(await window.recall()).toEqual(nothing);
-    expect(forgotten()).toBe(1);
+    expect(ended()).toBe(1);
   });
 
   test("in a second tab: a sign-out ends the window without a question, also one that is running", async () => {
-    const { window, session, forgotten } = await kept();
+    const { window, session, ended } = await kept();
     endUserStorage("ada");
     const asked = session.asked.length;
     window.rememberApp("drive", { recent: [file("late")] });
     await settle();
     expect(session.asked.length).toBe(asked);
     expect(stored()).toBeNull();
-    expect(forgotten()).toBe(1);
+    expect(ended()).toBe(1);
     const asking = Promise.withResolvers<string>();
     const running = open("ada", sessions(asking.promise));
     running.change(() => ({ view: "list" }));
@@ -231,21 +277,21 @@ describe("whose data it is", () => {
     await settle();
     expect(stored()).toBeNull();
     // A new window on the page that was made before the sign-out.
-    const stale = createFileWindowMemory({ userId: "ada", generation: "before" }, sessions("ada").caller);
+    const stale = createFileWindowMemory({ userId: "ada", generation: "before", changed: false }, sessions("ada").caller);
     stale.change(() => ({ view: "list" }));
     await settle();
     expect(stored()).toBeNull();
   });
 
-  test("nobody signed in counts as someone else; without an answer nothing is written and nothing forgotten", async () => {
+  test("nobody signed in counts as someone else; without an answer nothing is written and nothing ended", async () => {
     const gone = await kept(null);
     gone.window.change(() => ({ view: "list" }));
     await settle();
-    expect(gone.forgotten()).toBe(1);
+    expect(gone.ended()).toBe(1);
     const silent = await kept(503, "ada");
     silent.window.change(() => ({ view: "list" }));
     await settle();
-    expect(silent.forgotten()).toBe(0);
+    expect(silent.ended()).toBe(0);
     const later = await silent.window.recall();
     expect(later.view).toBe("tiles");
     expect(later.apps.drive!.recent).toEqual([file("of-ada")]);

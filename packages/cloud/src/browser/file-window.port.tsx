@@ -4,7 +4,7 @@
    and every rule are in `file-window-state.ts`. */
 import { dates, fileIcons } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { lightboxRenderers } from "@k2b/ui";
+import { lightboxRenderers, toast } from "@k2b/ui";
 import {
   Button,
   Empty,
@@ -118,8 +118,8 @@ export type FileWindowProps = {
   caller: () => FileProviderCaller;
   memory: FileWindowMemoryStore;
   order: readonly string[];
-  /** This window took the place of one whose person is no longer signed in. */
-  startedOver: boolean;
+  /** The session turned out to belong to someone else. The window closes by itself. */
+  onOther: () => void;
   /** The window is there and may take the focus. */
   ready?: (target: HTMLElement | null) => void;
   close: (files: File[]) => void;
@@ -152,6 +152,16 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     closed = true;
     props.close(files);
   };
+  onCleanup(() => {
+    closed = true;
+  });
+  // The window belongs to one person: the next one gets none of it, neither its files nor its selection.
+  props.memory.onOther(() => {
+    props.onOther();
+    if (closed) return;
+    toast.error(t().personChanged);
+    close([]);
+  });
 
   const state: FileWindowState = createFileWindow({
     options: props.options,
@@ -198,16 +208,13 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     observer.observe(scroller);
     onCleanup(() => observer.disconnect());
     // On a phone the first look is at the files; its keyboard opens once the person taps the field.
-    const first = home();
-    if (props.startedOver) first?.focus({ preventScroll: true });
-    else props.ready?.(first ?? null);
+    props.ready?.(home() ?? null);
     keepFocus(root, { home, free: () => !closed && !large(), pressed: () => !phone() });
     look = guardAim(root, () => large() !== undefined);
   });
   const home = () => (phone() ? scroller : field);
   /** Reads anew where everything stands, after the window itself covered or uncovered it. */
   let look = () => {};
-  if (props.startedOver) state.say({ text: t().startedOver });
 
   // ── Marks and keys: the focus stays in the search field, the arrows move the mark ──
   const indexOf = createMemo(() => new Map(state.rows().map((row, index) => [row.key, index])));
@@ -216,6 +223,13 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
   createEffect(
     on(state.mark, () => {
       markedAt = performance.now();
+    }),
+  );
+  /** Since when the main area shows what it shows: what comes, or what came. */
+  let cameAt = 0;
+  createEffect(
+    on(state.arriving, () => {
+      cameAt = performance.now();
     }),
   );
   const markIndex = () => {
@@ -290,11 +304,17 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     state.toggle(item, row.from);
   };
   const enter = (pressed: number) => {
+    // Enter was meant for what the person opened, also while the old list still stands there until the new one comes.
+    if (state.busy() || (state.arriving() && !state.searching())) return;
     // The mark goes to the first hit by itself, and it goes away in a new view. Enter right after that was meant for
     // what was marked before.
     if (!state.moved() && pressed - markedAt < AIM_MS) return;
     const row = state.rows()[markIndex()];
-    if (!row) return state.searching() ? undefined : void state.add(state.picks());
+    if (!row) {
+      // Without a mark Enter hands the selection over, but not right after something came, for the same reason.
+      if (state.searching() || pressed - cameAt < AIM_MS) return;
+      return void state.add(state.picks());
+    }
     if (row.more !== undefined || row.item.entry.kind === "folder") return openRow(row);
     if (multiple && state.chosen().has(row.key)) return void state.add(state.picks());
     const why = state.reason(row.item);
@@ -419,6 +439,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
           <Button
             variant={multiple && chosen() ? "secondary" : "primary"}
             icon={multiple && chosen() ? "check" : undefined}
+            disabled={state.busy()}
             onClick={press}
           >
             {multiple ? (chosen() ? t().isSelected : t().select) : t().take}
@@ -432,10 +453,10 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
   const pick = (input: HTMLInputElement) => input.click();
   /**
    * Opens a dialog of the device, which hands over and changes nothing by itself. So `data-opens-device` lets a press on
-   * it count at once, also right after the window opened.
+   * it count at once, also right after the window opened. While files are being added nothing new is taken.
    */
   const DeviceButton = (button: { picker: () => HTMLInputElement; class?: string; children: JSX.Element }) => (
-    <button type="button" class={button.class} data-opens-device="" onClick={() => pick(button.picker())}>
+    <button type="button" class={button.class} data-opens-device="" disabled={state.busy()} onClick={() => pick(button.picker())}>
       {button.children}
     </button>
   );
@@ -447,11 +468,16 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
   onMount(() => {
     const paste = (event: ClipboardEvent) => {
       const files = [...(event.clipboardData?.files ?? [])];
-      if (!files.length || large()) return;
+      if (!files.length) return;
       event.preventDefault();
       state.takeDevice(files);
     };
+    // The place for dropping is off during a transfer. A drop then says why nothing came of it.
+    const drop = (event: DragEvent) => {
+      if (state.busy()) state.takeDevice([...(event.dataTransfer?.files ?? [])]);
+    };
     document.addEventListener("paste", paste);
+    root.addEventListener("drop", drop);
     onCleanup(() => document.removeEventListener("paste", paste));
   });
   /** What of the choice are pictures, for the phone's photos and camera; nothing when no picture is possible. */
@@ -949,7 +975,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
             <Empty
               illustration={<Illustration name="folder" />}
               text={t().nothingRecent}
-              inlineAction={{ label: t().fromDevice, onClick: () => pick(devicePicker) }}
+              inlineAction={{ label: t().fromDevice, onClick: () => pick(devicePicker), busy: state.busy() }}
             />
           }
         >
@@ -1019,7 +1045,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     <>
       {/* What is possible here: how to add and the limits. The chosen files take its place. */}
       <Show when={state.picks().length === 0}>
-        <p class="fw-hint">{[...(phone() ? [] : [t().hint({ multiple })]), ...limits()].join(" · ")}</p>
+        <p class="fw-hint">{[...(phone() || state.busy() ? [] : [t().hint({ multiple })]), ...limits()].join(" · ")}</p>
       </Show>
       <Show when={state.picks().length > 0}>
         <ul class="fw-strip" data-scrolls ref={strip} aria-label={t().selected}>
@@ -1255,7 +1281,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
                     <Empty
                       illustration={<Illustration name="upload" />}
                       text={t().noApps}
-                      inlineAction={{ label: t().fromDevice, onClick: () => pick(devicePicker) }}
+                      inlineAction={{ label: t().fromDevice, onClick: () => pick(devicePicker), busy: state.busy() }}
                     />
                   </Full>
                 </Match>

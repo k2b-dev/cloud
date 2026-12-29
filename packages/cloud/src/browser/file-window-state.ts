@@ -1,6 +1,6 @@
 import { text } from "@k2b/stdlib";
 import { checkMimeType } from "@k2b/stdlib/browser";
-import { announce } from "@k2b/ui";
+import { announce, toast } from "@k2b/ui";
 import { type Accessor, batch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
 import { FILE_PROVIDER_CONTEXT_MAX_REFS, type FileProviderContext } from "../contracts/file-provider";
 import { CloudResourceRefSchema } from "../contracts/resource-reference";
@@ -156,6 +156,7 @@ export const createFileWindow = (props: {
   close: (files: File[]) => void;
 }) => {
   const { options, memory, t } = props;
+  memory.describe({ listed: () => apps().length > 0, holds: () => picks().length > 0 || busy() });
   const multiple = options.multiple ?? false;
   const pictures = onlyPictures(options.accept);
   const life = new AbortController();
@@ -688,6 +689,13 @@ export const createFileWindow = (props: {
   // Once the first tiles stand, nothing is left to wait for: an application that never answers shows no placeholders.
   const recentLoading = createMemo(() => !remembered() || (recents().length === 0 && recentAsking()));
 
+  /** What was asked for is still to come: the applications, the first files, or the folder that was opened. */
+  const arriving = createMemo(
+    () =>
+      props.providers().state === "loading" ||
+      (apps().length > 0 && (state() === "waiting" || state() === "loading" || (shown()?.kind === "recent" && recentLoading()))),
+  );
+
   const placeName = (place: Place) => place.steps.at(-1)?.name ?? t().allFiles;
   const stepInto = (item: Item, from?: Place): Place => ({
     appId: item.appId,
@@ -1029,6 +1037,10 @@ export const createFileWindow = (props: {
     // whichever answer comes first.
     let used = totalSize(files);
     const failed: { pick: Pick; why: "size" | "type" | "total" | "failed" }[] = [];
+    // Whose session it is, is asked as soon as the last file has been asked for: the answer covers all of them, and
+    // nobody waits for the files first and for the answer after them.
+    let confirmed = missing.length === 0 ? memory.confirm() : undefined;
+    let unasked = missing.length;
     await eachLimited(missing, FILE_PROVIDER_PARALLEL_READS, async ({ pick, item }) => {
       const source = app(item.appId)?.source();
       if (pending.signal.aborted || !source) return;
@@ -1036,7 +1048,7 @@ export const createFileWindow = (props: {
       let overTotal = false;
       setOne(pick.key, { state: "loading", share: 0 });
       try {
-        const file = await readProviderFile(source, item.entry, {
+        const reading = readProviderFile(source, item.entry, {
           ...props.caller(),
           maxBytes: limitOf(item.appId),
           accept: options.accept,
@@ -1053,6 +1065,8 @@ export const createFileWindow = (props: {
             if (!pending.signal.aborted) setOne(pick.key, { state: "loading", share: size ? loaded / size : 1 });
           },
         });
+        if (--unasked === 0) confirmed = memory.confirm();
+        const file = await reading;
         if (pending.signal.aborted) return;
         ready.set(pick.key, file);
         setOne(pick.key, { state: "done", share: 1 });
@@ -1068,13 +1082,13 @@ export const createFileWindow = (props: {
       }
     });
     if (pending.signal.aborted) return;
-    // Asked last and only then handed over, so the files of two people never go out together.
-    const confirmed = failed.length > 0 || (await memory.check());
+    // Only a clear yes hands the files over, so those of two people never go out together.
+    const same = failed.length > 0 || (await confirmed) === true;
     if (pending.signal.aborted) return;
-    if (failed.length === 0 && confirmed) return finish(files, ready);
+    if (failed.length === 0 && same) return finish(files, ready);
     for (const [key, file] of ready) read.set(key, file);
     setBusy(false);
-    if (!confirmed) return say({ text: t().personUnknown, lasting: true, actions: [{ label: t().retry, run: () => void add(files) }] });
+    if (!same) return say({ text: t().personUnknown, lasting: true, actions: [{ label: t().retry, run: () => void add(files) }] });
     const { pick, why } = failed[0]!;
     const words =
       failed.length > 1
@@ -1118,7 +1132,9 @@ export const createFileWindow = (props: {
   let deviceCount = 0;
   /** Files from this device meet the same limits. Alone and within them they are the whole answer, as from the device's dialog. */
   const takeDevice = (files: readonly File[], ruledOut: readonly File[] = []) => {
-    if (busy()) return;
+    if (files.length === 0 && ruledOut.length === 0) return;
+    // The window may close at any moment now, so a toast says it.
+    if (busy()) return void toast.error(t().notWhileAdding({ name: (files[0] ?? ruledOut[0]!).name }));
     const { accept } = options;
     const good = accept ? files.filter((file) => checkMimeType(file, accept)) : [...files];
     const wrong = [...ruledOut, ...files.filter((file) => !good.includes(file))];
@@ -1150,6 +1166,7 @@ export const createFileWindow = (props: {
     shortReason,
     offersRecent,
     recentLoading,
+    arriving,
     recentAsking,
     recentSilent: () => recentApps().filter((entry) => entry.latest() === "failed"),
     waiting,

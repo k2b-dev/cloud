@@ -102,7 +102,9 @@ export const fileWindowMessages = i18n.define({
       withoutThem: "Add the others",
       loadingFiles: ({ done, total }: { done: number; total: number }) => `${done} of ${total} files loaded`,
       close: "Close",
-      startedOver: "The signed-in person has changed. The window starts from the beginning.",
+      personChanged: "The signed-in person has changed, so nothing was added. Choose the files again.",
+      notWhileAdding: ({ name }: { name: string }) =>
+        `“${name}” was not added, because other files are being added. Choose it again afterwards.`,
       personUnknown: "It is unclear who is signed in, so nothing was added.",
       folder: "Folder",
     },
@@ -201,7 +203,9 @@ export const fileWindowMessages = i18n.define({
       withoutThem: "Die anderen hinzufügen",
       loadingFiles: ({ done, total }) => `${done} von ${total} Dateien geladen`,
       close: "Schließen",
-      startedOver: "Die Anmeldung hat sich geändert. Das Fenster beginnt von vorn.",
+      personChanged: "Die Anmeldung hat sich geändert. Deshalb wurde nichts hinzugefügt. Wähle die Dateien noch einmal aus.",
+      notWhileAdding: ({ name }) =>
+        `„${name}“ wurde nicht hinzugefügt, weil gerade andere Dateien hinzugefügt werden. Wähle die Datei danach noch einmal aus.`,
       personUnknown: "Es ist unklar, wer angemeldet ist. Deshalb wurde nichts hinzugefügt.",
       folder: "Ordner",
     },

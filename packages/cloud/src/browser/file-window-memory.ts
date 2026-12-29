@@ -2,7 +2,7 @@ import { z } from "zod";
 import { FileProviderEntrySchema } from "../contracts/file-provider";
 import { type FileProviderCaller, providerIcon, providerThumbnailHref } from "./file-providers";
 import { type AppPlaces, type Place, placeKey, type WindowEntry, type WindowFile } from "./file-window-model";
-import { signOutGeneration, userEpochKey, userStoragePrefix } from "./user-storage";
+import { signOutGeneration, userStoragePrefix } from "./user-storage";
 
 /** The folders the window offers first. */
 export const REMEMBERED_FOLDERS = 3;
@@ -62,19 +62,14 @@ const parse = (text: string | null): FileWindowMemory => {
 export const rememberFolder = (folders: readonly Place[], place: Place): Place[] =>
   [place, ...folders.filter((folder) => placeKey(folder) !== placeKey(place))].slice(0, REMEMBERED_FOLDERS);
 
-type Person = {
-  /** The signed-in person; a visitor has none and nothing is kept. */
+/** Whose page the window opens on. The windows of one page share it. */
+export type FilePage = {
+  /** The person the page names. Where it names nobody, the first window writes down whom the server names. */
   userId?: string;
-  /** `signOutGeneration()` as the page loaded: after a sign-out the page no longer belongs to the person. */
+  /** `signOutGeneration()` as the page began to belong to someone: after a sign-out it no longer does. */
   generation: string | null;
-};
-
-const epochOf = (userId: string) => {
-  try {
-    return localStorage.getItem(userEpochKey(userId));
-  } catch {
-    return null;
-  }
+  /** The page belonged to someone else before, so what it still says about the person is out of date. */
+  changed: boolean;
 };
 
 /** Longer than this nobody waits for the answer whose session it is; it then counts as unknown. */
@@ -84,7 +79,8 @@ const SESSION_LIMIT_MS = 10_000;
 const sessionOf = async (caller: FileProviderCaller): Promise<string | null | undefined> => {
   try {
     const url = `${(caller.baseUrl ?? "/api").replace(/\/$/, "")}/me`;
-    const init = { headers: { accept: "application/json" }, signal: AbortSignal.timeout(SESSION_LIMIT_MS) };
+    // Without the cache, because a browser lets a second question for the same address wait there for the first one.
+    const init: RequestInit = { headers: { accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(SESSION_LIMIT_MS) };
     const response = await (caller.fetch ?? fetch)(url, init);
     if (response.status === 401 || response.status === 403) return null;
     if (!response.ok) return undefined;
@@ -95,51 +91,58 @@ const sessionOf = async (caller: FileProviderCaller): Promise<string | null | un
   }
 };
 
+const keyOf = (userId: string) => `${userStoragePrefix(userId)}file-window`;
+
 type Update = (memory: FileWindowMemory) => Partial<FileWindowMemory>;
 
 /**
- * What the window keeps for the person in this browser, among the entries that `endUserStorage` removes as they sign
- * out. Nothing of one person is ever kept for or shown to another, who can sign in without a sign-out, after a session
- * ended, also in another tab. So every reading and every writing goes through one question here: does the session still
- * belong to the person of this page? What is written is fixed before the question, because an answer that arrives after
- * it may be someone else's. Without a clear yes nothing is read or written. Once it is someone else, this window reads and
- * writes nothing more.
- *
- * The open window asks the same question with `check` at every step, because what it shows and hands over belongs to one
- * person too. `onOther` hears of every change of the person, also of a second one.
+ * What the window keeps for its person in this browser, among the entries that `endUserStorage` removes as they sign
+ * out, and the one answer to whose window it is. A window belongs to one person: to the one the page names, or else to
+ * the first one the server names. Someone else can sign in without a sign-out, after a session ended, also in another
+ * tab. So every reading and every writing here, and every step of the window that shows or hands over files, goes
+ * through one question: does the session still belong to that person? What is written is fixed before the question,
+ * because an answer that arrives after it may be someone else's. Without a clear yes nothing is read or written. Once
+ * the session is someone else's, or a sign-out happened, `onOther` runs once and the window is over.
  */
-export const createFileWindowMemory = (person: Person, caller: () => FileProviderCaller) => {
-  const { userId } = person;
-  const key = userId ? `${userStoragePrefix(userId)}file-window` : undefined;
-  const epoch = userId ? epochOf(userId) : null;
-  const signedOut = () => signOutGeneration() !== person.generation || (userId !== undefined && epochOf(userId) !== epoch);
-  let ended = key === undefined;
+export const createFileWindowMemory = (page: FilePage, caller: () => FileProviderCaller) => {
+  const { generation, changed } = page;
+  /** `null` for a visitor, `undefined` until somebody is named. */
+  let owner: string | null | undefined = page.userId;
+  let over = false;
   let tell: (() => void) | undefined;
+  let shown = { listed: () => false, holds: () => false };
   let updates: Update[] = [];
-  /** Whose files the window shows; `undefined` after a sign-out, until the server names the next person. */
-  let shownTo: string | null | undefined = userId;
-  const startOver = (next: string | null | undefined) => {
-    shownTo = next;
-    ended = true;
+  const end = () => {
+    if (over) return false;
+    over = true;
     updates = [];
-    tell?.();
+    // Even the very first question may end it, before the window stands and listens.
+    queueMicrotask(() => tell?.());
     return false;
   };
+  const signedOut = () => signOutGeneration() !== generation;
   const question = async (): Promise<boolean> => {
-    if (!ended && signedOut()) return startOver(undefined);
+    // On a page that changed hands, files that someone selected before anybody was named may be of yet another person.
+    const doubtful = owner === undefined && changed && shown.holds();
     const session = await sessionOf(caller());
-    if (!ended && signedOut()) return startOver(undefined);
+    if (over || signedOut()) return end();
     if (session === undefined) return false;
-    if (shownTo === undefined) shownTo = session;
-    return shownTo === session || startOver(session);
+    if (owner === undefined && !doubtful) {
+      owner = session;
+      page.userId ??= session ?? undefined;
+    }
+    return owner === session || end();
   };
   let asked: Promise<unknown> = Promise.resolve();
   let next: Promise<boolean> | undefined;
   /**
-   * Whether the server says that the session is still of the person whose files the window shows. One question at a
-   * time: whoever comes while one is out needs a later answer, and all of them share the next one.
+   * Whether the window still belongs to its person; `false` also when the server does not say. One question at a time:
+   * whoever comes while one is out needs a later answer, and all of them share the next one. A visitor costs one
+   * question, because without applications there is nothing of anybody.
    */
-  const samePerson = (): Promise<boolean> => {
+  const check = async (): Promise<boolean> => {
+    if (over || signedOut()) return end();
+    if (owner === null && !shown.listed()) return true;
     next ??= asked.then(() => {
       next = undefined;
       const answer = question();
@@ -150,7 +153,7 @@ export const createFileWindowMemory = (person: Person, caller: () => FileProvide
   };
   const kept = (): FileWindowMemory => {
     try {
-      return key ? parse(localStorage.getItem(key)) : nothing();
+      return owner ? parse(localStorage.getItem(keyOf(owner))) : nothing();
     } catch {
       // A browser that keeps nothing starts as if the window opened for the first time.
       return nothing();
@@ -163,10 +166,10 @@ export const createFileWindowMemory = (person: Person, caller: () => FileProvide
     while (updates.length > 0) {
       const ready = updates;
       updates = [];
-      if (!(await samePerson()) || ended || !key) continue;
+      if (!(await check()) || !owner) continue;
       const next = ready.reduce((memory, update) => ({ ...memory, ...update(memory) }), kept());
       try {
-        localStorage.setItem(key, JSON.stringify(next));
+        localStorage.setItem(keyOf(owner), JSON.stringify(next));
       } catch {
         // Storage may be full or switched off; the window works without it.
       }
@@ -174,19 +177,19 @@ export const createFileWindowMemory = (person: Person, caller: () => FileProvide
     writing = false;
   };
   const change = (update: Update) => {
-    // Nothing is kept any more, but the window still has to hear of the next person.
-    if (ended) return void (userId && samePerson());
     updates.push(update);
     void write();
   };
   return {
     /** What is kept, asked for anew each time it is about to be shown. */
-    recall: async (): Promise<FileWindowMemory> => (!ended && (await samePerson()) && !ended ? kept() : nothing()),
-    /**
-     * Asks whose session it is, at a step that neither reads nor writes what is kept. `false` when it is someone else's
-     * or the server does not say. The page of a visitor belongs to nobody, so there is nothing to ask.
-     */
-    check: async (): Promise<boolean> => !userId || (await samePerson()),
+    recall: async (): Promise<FileWindowMemory> => ((await check()) ? kept() : nothing()),
+    /** Asks whose session it is, at a step that neither reads nor writes what is kept. */
+    check,
+    /** The same before files are handed over. The question goes out at once and waits for no earlier one. */
+    confirm: async (): Promise<boolean> => {
+      if (over || signedOut()) return end();
+      return owner === null && !shown.listed() ? true : question();
+    },
     /** Changes what is kept. The update may hold only values, because it runs later. */
     change,
     rememberApp: (appId: string, answer: Partial<RememberedApp>) =>
@@ -203,9 +206,13 @@ export const createFileWindowMemory = (person: Person, caller: () => FileProvide
     /** A folder that is gone, or that the person may no longer open, is forgotten without a word. */
     forgetFolder: (place: Place) =>
       change(({ folders }) => ({ folders: folders.filter((folder) => placeKey(folder) !== placeKey(place)) })),
-    /** Runs each time the session turns out to belong to someone else: the window forgets what it holds. */
-    onOther: (forget: () => void) => {
-      tell = forget;
+    /** What the window says about itself: whether it lists applications, and whether it holds a selection. */
+    describe: (state: typeof shown) => {
+      shown = state;
+    },
+    /** Runs once, when the session turns out to belong to someone else. */
+    onOther: (leave: () => void) => {
+      tell = leave;
     },
   };
 };

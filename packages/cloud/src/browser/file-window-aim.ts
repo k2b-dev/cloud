@@ -65,6 +65,11 @@ export const guardAim = (root: HTMLElement, covered: () => boolean) => {
     names.set(element, known);
     return known;
   };
+  /** Where a point of the page stands on the screen: zooming in and the keyboard of a phone move the page there. */
+  const onScreen = (x: number, y: number): Point => {
+    const { offsetLeft = 0, offsetTop = 0, scale = 1 } = window.visualViewport ?? {};
+    return { x: (x - offsetLeft) * scale, y: (y - offsetTop) * scale };
+  };
   const look = () => {
     if (covered()) return aim.see([]);
     aim.see(
@@ -77,13 +82,15 @@ export const guardAim = (root: HTMLElement, covered: () => boolean) => {
           right: Math.min(right, view.right),
           bottom: Math.min(bottom, view.bottom),
         };
-        return seen.left < seen.right && seen.top < seen.bottom ? [{ key: keyOf(element), ...seen }] : [];
+        if (seen.left >= seen.right || seen.top >= seen.bottom) return [];
+        const [start, end] = [onScreen(seen.left, seen.top), onScreen(seen.right, seen.bottom)];
+        return [{ key: keyOf(element), left: start.x, top: start.y, right: end.x, bottom: end.y }];
       }),
     );
   };
-  // Whatever moves something: what is drawn, the size of the window, scrolling, and the end of an animation.
+  // Whatever moves something inside: what is drawn, the size of the window, scrolling, and the end of an animation.
   const changes = new MutationObserver(look);
-  changes.observe(root, { childList: true, characterData: true, subtree: true });
+  changes.observe(root, { childList: true, characterData: true, subtree: true, attributeFilter: ["style", "class"] });
   const sizes = new ResizeObserver(look);
   sizes.observe(root);
   let frame = 0;
@@ -93,10 +100,24 @@ export const guardAim = (root: HTMLElement, covered: () => boolean) => {
   };
   const moving = ["scroll", "animationend", "transitionend"] as const;
   for (const name of moving) document.addEventListener(name, later, true);
+  // And whatever moves the window as a whole, which most of the time no event tells: another size of the browser, zoom,
+  // the keyboard of a phone, a bar of the browser, or something else on the page. So its place is compared in every frame.
+  let place = "";
+  let following = 0;
+  const follow = () => {
+    const { left, top } = root.getBoundingClientRect();
+    const [start, one] = [onScreen(left, top), onScreen(left + 1, top)];
+    const now = `${start.x} ${start.y} ${one.x}`;
+    if (now !== place) look();
+    place = now;
+    following = requestAnimationFrame(follow);
+  };
+  follow();
   onCleanup(() => {
     changes.disconnect();
     sizes.disconnect();
     cancelAnimationFrame(frame);
+    cancelAnimationFrame(following);
     for (const name of moving) document.removeEventListener(name, later, true);
   });
 
@@ -115,7 +136,7 @@ export const guardAim = (root: HTMLElement, covered: () => boolean) => {
       const key = hitOf(event);
       look();
       const free = elementOf(event)?.matches(FREE) === true;
-      const counts = (key: string) => free || aim.means(key, { x: event.clientX, y: event.clientY }, event.timeStamp);
+      const counts = (key: string) => free || aim.means(key, onScreen(event.clientX, event.clientY), event.timeStamp);
       pressed = key === undefined ? undefined : { key, counts: counts(key) };
     },
     true,

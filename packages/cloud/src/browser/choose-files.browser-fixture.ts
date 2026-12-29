@@ -155,6 +155,8 @@ export type Scene = {
   query?: string;
   /** The signed-in person; `null` is a visitor. */
   userId?: string | null;
+  /** A page without the data of the shell, such as one of the phone app: it names nobody. */
+  nameless?: boolean;
   rail?: Rail;
   dark?: boolean;
   phone?: boolean;
@@ -203,6 +205,8 @@ export const createStage = async (launch: typeof launchBrowser) => {
     catalogs: 0,
     /** How often the server was asked whose session it is. */
     asked: 0,
+    /** The applications a person may use; everybody else may use all of them. */
+    allowed: new Map<string, readonly string[]>(),
     signIn: (userId: string | null) => {
       sessionUser = userId;
     },
@@ -211,6 +215,7 @@ export const createStage = async (launch: typeof launchBrowser) => {
       stage.errors.clear();
       stage.brokenPictures.clear();
       stage.contents.clear();
+      stage.allowed.clear();
       Object.assign(stage, { catalog: 200, catalogGate: undefined, readGate: undefined, pictureGate: undefined, codeGate: undefined });
       Object.assign(stage, { lists: [], announced: [], reads: [], pictures: [], peakReads: 0, catalogs: 0, asked: 0, ended: [] });
       sessionUser = "person-1";
@@ -254,9 +259,11 @@ export const createStage = async (launch: typeof launchBrowser) => {
     }
     if (url.pathname === "/api/capabilities/v1/catalog") {
       stage.catalogs++;
+      const allowed = stage.allowed.get(sessionUser ?? "");
       await stage.catalogGate;
       if (stage.catalog !== 200) return json({ code: "UNAVAILABLE", message: "No catalog" }, stage.catalog);
-      const apps = scene.apps.map((app) => ({
+      const offered = scene.apps.filter((app) => allowed?.includes(app.id) ?? true);
+      const apps = offered.map((app) => ({
         appId: app.id,
         appName: app.name,
         appIcon: app.icon,
@@ -332,7 +339,8 @@ export const createStage = async (launch: typeof launchBrowser) => {
     return `${appId} ${id}`.padEnd(20, ".").slice(0, 20);
   };
   const shell = () => {
-    const { userId = "person-1", rail, apps } = scene;
+    const { userId = "person-1", nameless, rail, apps } = scene;
+    if (nameless) return "";
     const links = apps.map((app) => ({
       id: app.id,
       label: app.name,
@@ -434,7 +442,7 @@ const countQuestions = () => {
 };
 /**
  * Someone else signs in, once the folder that was asked for shows and every question whose session it is has its answer.
- * Otherwise the window may start over because of an earlier step, while the test still aims at something of the old one.
+ * Otherwise the window may close because of an earlier step, while the test still aims at something in it.
  */
 export const switchPerson = async (stage: Stage["stage"], page: Page, userId: string | null) => {
   await page.waitForFunction(
@@ -503,6 +511,26 @@ export const answered = async (page: Page, count = 1) => {
   return (await chosen(page)).at(-1)!.map((entry) => entry.name);
 };
 
+/** Drops or pastes files over an element of the window, as a browser does. */
+export const bring = (page: Page, how: "drop" | "paste", selector: string, files: { name: string; type: string; size: number }[]) =>
+  page.evaluate(
+    ({ how, selector, files }) => {
+      const data = new DataTransfer();
+      for (const { name, type, size } of files) data.items.add(new File(["a".repeat(size)], name, { type }));
+      const target = document.querySelector(selector)!;
+      if (how === "paste") {
+        const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data });
+        // WebKit leaves out the files of a made event.
+        if (!event.clipboardData?.files.length) Object.defineProperty(event, "clipboardData", { value: data });
+        target.dispatchEvent(event);
+        return;
+      }
+      for (const type of ["dragenter", "dragover", "drop"])
+        target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: data }));
+    },
+    { how, selector, files },
+  );
+
 /** Waits for something the server saw, or for a state only repeated work reaches. */
 export const poll = async (holds: () => boolean | undefined | Promise<boolean | undefined>) => {
   const end = performance.now() + 10_000;
@@ -519,7 +547,16 @@ export const poll = async (holds: () => boolean | undefined | Promise<boolean | 
  * press on what has just moved, so a click after a fixed time would depend on how fast the applications answer.
  */
 export const aimed = async (target: Locator): Promise<Locator> => {
-  await target.scrollIntoViewIfNeeded();
+  // An answer can redraw the element between finding it and scrolling to it; the next look finds the new one.
+  await poll(() =>
+    target.scrollIntoViewIfNeeded().then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof Error && error.message.includes("not attached")) return false;
+        throw error;
+      },
+    ),
+  );
   await poll(() =>
     target.evaluate(
       (element) =>

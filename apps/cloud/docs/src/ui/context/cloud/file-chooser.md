@@ -146,7 +146,8 @@ full-height sheet below. Its size stays the same in every step.
 
 A press counts only for something that stood under the pointer, at this place,
 for 0.3 seconds before the press began. It makes no difference what was there
-before: nothing, a placeholder, another file, or the page below the window.
+before: nothing, a placeholder, another file, or the page below the window. The
+same holds after the whole window moved, for example with the size of the browser.
 This holds for every part of the window except the buttons for this device,
 which count at once because they only open a dialog of the device. Keys and
 screen readers that press without a pointer count at once too. Late answers move nothing: newer files wait
@@ -154,7 +155,9 @@ behind **Show 3 newer files**. An application that fails or needs more than 10 s
 **Not responding** in its group, with **Try again**, while the others work.
 
 After **Add**, each file shows its progress. At most three are read at once.
-**Cancel** stops them and keeps the selection. If a file fails, the window
+**Cancel** stops them and keeps the selection. Meanwhile the window takes
+nothing new: the buttons for this device, dropping, and pasting are off, and a
+file that still comes is named in a message. If a file fails, the window
 names it and offers **Try again** and **Add the others**.
 
 The code of the window loads with the first call. Until then the window stands
@@ -165,7 +168,9 @@ in its final size, says **Loading the files…**, and can be cancelled.
 The search field has the focus from the start, except on phones. The arrow
 keys move the mark through the files while the focus stays in the field. Enter
 selects a file or opens a folder, and adds the selection when the marked file
-is already selected. Control and Enter adds the selection from anywhere. Space
+is already selected. Without a marked file, Enter adds the selection, but not
+while a folder, a search, or the first files are loading. Control and Enter
+adds the selection from anywhere, like the button **Add**. Space
 opens the large view. Alt and the left arrow key, or Backspace in an empty
 field, lead one folder up. Typing anywhere searches. In the sidebar, the arrow
 keys move from place to place. If a button that has the focus goes, such as

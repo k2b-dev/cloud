@@ -397,6 +397,98 @@ test("a press and an Enter that a busy page hears late count for what stood ther
   await poll(async () => (await here()) === "House 1");
 }, 45_000);
 
+/** Waits until the window has stood in one place for as long as the rule asks, measured in the page. */
+const stands = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const spot = () => JSON.stringify(document.querySelector('[data-port="file-window"]')!.getBoundingClientRect());
+        let [last, since] = [spot(), performance.now()];
+        const look = () => {
+          const now = spot();
+          if (now !== last) [last, since] = [now, performance.now()];
+          if (performance.now() - since > 320) return done();
+          requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
+describe("the window moves as a whole", () => {
+  type Move = { name: string; phone?: boolean; move: (page: Page, round: number) => Promise<unknown> };
+  const shift = (page: Page, value: string) =>
+    page.evaluate((value) => {
+      // Without an event: something else on the page pushes it aside.
+      document.querySelector<HTMLElement>("dialog[open]")!.style.translate = value;
+    }, value);
+  const moves: Move[] = [
+    {
+      name: "the browser gets another width",
+      move: (page, round) => page.setViewportSize({ width: round % 2 ? 1440 : 1220, height: 900 }),
+    },
+    { name: "something else on the page pushes it", move: (page, round) => shift(page, round % 2 ? "0px 0px" : "-130px 0px") },
+    {
+      name: "the keyboard of a phone moves the page on the screen",
+      phone: true,
+      move: (page, round) =>
+        page.evaluate(
+          (offset) => {
+            Object.defineProperty(window.visualViewport!, "offsetTop", { value: offset, configurable: true });
+          },
+          round % 2 ? 0 : 160,
+        ),
+    },
+  ];
+  for (const { name, phone, move } of moves)
+    test(`${name}: at once a press does nothing, and 300 ms later 10 of 10 first presses count`, async () => {
+      const { page, attach } = await start({ apps: [houses], phone });
+      await attach();
+      const tile = page.getByRole("option", { name: "Recent 1.pdf" }).first();
+      await aimed(tile);
+      const press = async () => {
+        const box = (await tile.boundingBox())!;
+        const [x, y] = [box.x + box.width / 2, box.y + 40];
+        if (phone) await page.touchscreen.tap(x, y);
+        else await page.mouse.click(x, y);
+      };
+      const counted: boolean[] = [];
+      for (let round = 0; round < 10; round++) {
+        const before = await page.locator(".fw-chip").count();
+        await move(page, round);
+        await stands(page);
+        await page.waitForTimeout(320);
+        await press();
+        await page.waitForTimeout(100);
+        counted.push((await page.locator(".fw-chip").count()) !== before);
+      }
+      expect(counted).toEqual(Array.from({ length: 10 }, () => true));
+      // In the frame after the move, faster than anyone aims.
+      const before = await page.locator(".fw-chip").count();
+      const early = page.evaluate(
+        () =>
+          new Promise<void>((done) => {
+            const viewport = window.visualViewport!;
+            // settled: the frame in which the window moves is the subject
+            const spot = () => `${document.querySelector('[data-port="file-window"]')!.getBoundingClientRect().left} ${viewport.offsetTop}`;
+            const first = spot();
+            const look = () => {
+              if (spot() === first) return void requestAnimationFrame(look);
+              const target = document.querySelector('[role="option"][data-aim]')!;
+              const { left, top, width } = target.getBoundingClientRect();
+              const at = { bubbles: true, cancelable: true, clientX: left + width / 2, clientY: top + 40, detail: 1 };
+              target.dispatchEvent(new PointerEvent("pointerdown", at));
+              target.dispatchEvent(new MouseEvent("click", at));
+              done();
+            };
+            look();
+          }),
+      );
+      await move(page, 0);
+      await early;
+      await page.waitForTimeout(200);
+      expect(await page.locator(".fw-chip").count()).toBe(before);
+    }, 60_000);
+});
+
 describe("keys", () => {
   test("Enter and Space take nothing that is still behind placeholders", async () => {
     const { page, click, attach } = await start({ apps: [houses], query: "?single" });

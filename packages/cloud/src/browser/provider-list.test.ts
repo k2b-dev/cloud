@@ -94,3 +94,34 @@ test("a load stopped by its dialog is not the answer of the next one", async () 
   expect(signals).toHaveLength(2);
   expect(list.requested()).toBe(true);
 });
+
+describe("the page belongs to someone else", () => {
+  test("neither the kept list nor an answer that is still under way comes back", async () => {
+    const answers = Array.from({ length: 4 }, () => Promise.withResolvers<FileProviderSource[]>());
+    let loads = 0;
+    const list = createProviderList(() => answers[loads++]!.promise);
+    // The very first load is still out.
+    const first = list.providers();
+    list.forget();
+    const second = list.providers();
+    expect(loads).toBe(2);
+    answers[0]!.resolve([source("of-the-first")]);
+    await first;
+    expect(list.known()).toBeUndefined();
+    answers[1]!.resolve([source("drive")]);
+    await second;
+    // A refresh is out, behind the kept list.
+    const refresh = list.refresh();
+    list.forget();
+    expect(list.known()).toBeUndefined();
+    const last = list.refresh();
+    expect(loads).toBe(4);
+    answers[2]!.resolve([source("of-the-first")]);
+    await refresh;
+    expect(list.known()).toBeUndefined();
+    answers[3]!.reject(new TypeError("Failed to fetch"));
+    await expect(last).rejects.toThrow();
+    expect(list.known()).toBeUndefined();
+    expect(list.requested()).toBe(false);
+  });
+});

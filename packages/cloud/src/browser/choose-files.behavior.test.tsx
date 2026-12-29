@@ -188,7 +188,7 @@ const openState = async (options: ChooseFilesOptions, providers: readonly FilePr
       options,
       providers: () => ({ state: "ready", providers }),
       caller,
-      memory: createFileWindowMemory({ generation: null }, caller),
+      memory: createFileWindowMemory({ generation: null, changed: false }, caller),
       order: [],
       room: () => ({ row: 34, head: 34, height: 500 }),
       placesShown: () => true,

@@ -241,7 +241,7 @@
 [data-port="file-window"] .fw-all {
   color: var(--k2-subtle);
 }
-[data-port="file-window"] .fw-place:not([data-waits], [aria-current]):hover {
+[data-port="file-window"] .fw-place:not([data-waits], [aria-current], :disabled):hover {
   background: var(--k2-n100);
 }
 [data-port="file-window"] .fw-place[aria-current] {
@@ -896,8 +896,9 @@
 [data-port="file-window"] .fw-chip-remove:hover {
   color: var(--k2-text);
 }
-[data-port="file-window"] .fw-chip-remove:disabled {
-  opacity: 0.3;
+[data-port="file-window"] :is(.fw-own, .fw-device button, .fw-chip-remove):disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 [data-port="file-window"] .fw-chip[data-failed] {
   background: var(--k2-bad-tint);

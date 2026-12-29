@@ -12,6 +12,8 @@ const refused = (error: unknown) => error instanceof FileProviderError && (error
  *
  * `refresh` reads the catalog again behind a kept list, once per dialog: the kept list shows at once, and the answer
  * replaces it when it arrives. A failed refresh keeps the list; a refusal empties it.
+ *
+ * `forget` drops all of it once the page belongs to someone else, also the answers that are still under way.
  */
 export const createProviderList = (loadProviders: (signal?: AbortSignal) => Promise<FileProviderSource[]>) => {
   let request: Promise<readonly FileProviderSource[]> | undefined;
@@ -28,13 +30,14 @@ export const createProviderList = (loadProviders: (signal?: AbortSignal) => Prom
     const started: Promise<readonly FileProviderSource[]> = loadProviders(signal).then(
       (list) => {
         signal?.removeEventListener("abort", stopped);
-        setKnown(list);
+        if (request === started) setKnown(list);
         return list;
       },
       (error: unknown) => {
+        const current = request === started;
         stopped();
         if (!refused(error)) throw error;
-        setKnown([]);
+        if (current) setKnown([]);
         return [];
       },
     );
@@ -44,25 +47,21 @@ export const createProviderList = (loadProviders: (signal?: AbortSignal) => Prom
   const refresh = (signal?: AbortSignal): Promise<readonly FileProviderSource[]> => {
     const kept = known();
     if (!request || kept === undefined) return providers(signal);
-    refreshing ??= loadProviders(signal)
-      .then(
-        (list) => {
-          setKnown(list);
-          return list;
-        },
-        (error: unknown) => {
-          if (!refused(error)) return kept;
-          setKnown([]);
-          return undefined;
-        },
-      )
-      .then((list) => {
-        // Like a first load, a refusal keeps no request, so the next one asks again.
-        request = list && Promise.resolve(list);
-        refreshing = undefined;
-        return list ?? [];
-      });
-    return refreshing;
+    if (refreshing) return refreshing;
+    const settle = (list: readonly FileProviderSource[], again: boolean) => {
+      if (refreshing !== started) return list;
+      setKnown(list);
+      request = again ? undefined : Promise.resolve(list);
+      refreshing = undefined;
+      return list;
+    };
+    const started: Promise<readonly FileProviderSource[]> = loadProviders(signal).then(
+      (list) => settle(list, false),
+      // Like a first load, a refusal keeps no request, so the next one asks again.
+      (error: unknown) => (refused(error) ? settle([], true) : settle(kept, false)),
+    );
+    refreshing = started;
+    return started;
   };
   return {
     providers,
@@ -70,6 +69,11 @@ export const createProviderList = (loadProviders: (signal?: AbortSignal) => Prom
     known,
     /** Whether a load is running or kept; only a refusal or a failure leaves none behind. */
     requested: () => request !== undefined,
+    forget: () => {
+      request = undefined;
+      refreshing = undefined;
+      setKnown(undefined);
+    },
     prefetch: () => void providers().catch(() => undefined),
   };
 };

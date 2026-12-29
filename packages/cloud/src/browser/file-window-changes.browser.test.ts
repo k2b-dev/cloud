@@ -4,6 +4,7 @@ import { launchBrowser } from "../../../ui/test/browser";
 import {
   aimed,
   answered,
+  bring,
   chosen,
   createStage,
   moved,
@@ -52,25 +53,48 @@ const useOffice = async (page: Page, phone = false) => {
   await answered(page);
   await poll(async () => (await kept(page))?.folders.length === 1);
 };
-const startedOver = "The signed-in person has changed. The window starts from the beginning.";
+const personChanged = "The signed-in person has changed, so nothing was added. Choose the files again.";
+/** The window closed by itself, said why, and answered with no files. */
+const closedFor = async (page: Page, results = 1) => {
+  await until(page, personChanged);
+  await page.locator('[data-port="file-window"]').waitFor({ state: "detached" });
+  await poll(async () => (await chosen(page)).length === results);
+  expect((await chosen(page)).at(-1)).toEqual([]);
+};
+/** What `endUserStorage` does as the first person signs out in another tab. */
+const signOutElsewhere = async (page: Page, context: Awaited<ReturnType<typeof start>>["context"]) => {
+  const second = await context.newPage();
+  await second.goto(page.url());
+  await second.evaluate(() => {
+    localStorage.setItem("cloud:user-epoch:person-1", "ended");
+    localStorage.setItem("cloud:sign-out-generation", "ended");
+    localStorage.removeItem("cloud:user:person-1:file-window");
+  });
+  await page.bringToFront();
+};
 
 describe("whose files the window shows and keeps", () => {
-  test("someone else signed in before the window opens: nothing of the first person is shown", async () => {
-    const { page, attach } = await start({ apps: [drive, letters] });
-    await useOffice(page);
-    const before = await kept(page);
-    s.stage.signIn("person-2");
-    const held = Promise.withResolvers<void>();
-    for (const app of ["drive", "letters"]) s.stage.gates.set(app, held.promise);
-    await attach();
-    await until(page, startedOver);
-    expect(await page.getByRole("option").filter({ visible: true }).count()).toBe(0);
-    expect(await lastUsed(page).count()).toBe(0);
-    held.resolve();
-    await until(page, "Notes.txt");
-    await until(page, "Mira Summer");
-    expect(await kept(page)).toEqual(before);
-  }, 45_000);
+  for (const nameless of [false, true])
+    test(`someone else signed in before the window opens, on a page that names ${nameless ? "nobody" : "the first person"}`, async () => {
+      const { page, attach } = await start({ apps: [drive, letters], nameless });
+      await useOffice(page);
+      const before = await kept(page);
+      s.stage.signIn("person-2");
+      await page.locator("#attach").click();
+      await closedFor(page, 2);
+      const held = Promise.withResolvers<void>();
+      for (const app of ["drive", "letters"]) s.stage.gates.set(app, held.promise);
+      await attach();
+      await until(page, "Drive");
+      expect(await page.getByRole("option").filter({ visible: true }).count()).toBe(0);
+      expect(await lastUsed(page).count()).toBe(0);
+      held.resolve();
+      await until(page, "Notes.txt");
+      await until(page, "Mira Summer");
+      // The window belongs to the second person now, and keeps for them.
+      await poll(async () => (await kept(page, "person-2"))?.apps.letters !== undefined);
+      expect(await kept(page)).toEqual(before);
+    }, 45_000);
 
   type Moment = {
     name: string;
@@ -125,7 +149,7 @@ describe("whose files the window shows and keeps", () => {
     },
   ];
   for (const { name, hold, error, ready, change } of moments)
-    test(`someone else signs in ${name}: the window starts over, without the selection, and keeps nothing more`, async () => {
+    test(`someone else signs in ${name}: the window closes, says why, hands nothing over and keeps nothing more`, async () => {
       const gate = Promise.withResolvers<void>();
       if (hold) s.stage.gates.set(hold, gate.promise);
       if (error) s.stage.errors.set("letters", error);
@@ -147,17 +171,18 @@ describe("whose files the window shows and keeps", () => {
       await switchPerson(s.stage, page, "person-2");
       await change(page);
       gate.resolve();
-      await until(page, startedOver);
-      // Asked before the test presses anything in the new window, because a pressed button has the focus for two frames. Typing still searches.
-      expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("combobox");
-      expect(await page.locator(".fw-chip").count()).toBe(0);
-      // The applications are asked again, now for the person who is signed in.
+      await closedFor(page);
+      // The focus goes back in the frame after the window went.
+      await poll(() => page.evaluate(() => document.activeElement?.id === "attach"));
+      expect(await kept(page)).toEqual(before);
+      // The next window begins as on a new page: with the applications of the person who is signed in, asked anew.
+      await attach();
       await poll(() => s.stage.lists.length >= asked + 4);
       expect(s.stage.catalogs).toBe(catalogs + 1);
-      expect(await chosen(page)).toEqual([]);
-      await until(page, "Notes.txt");
-      await click("Show as list", { where: "button" });
-      await page.locator(".fw-row").first().waitFor();
+      expect(await page.locator(".fw-chip").count()).toBe(0);
+      await click("Notes.txt");
+      await click("Add", { where: "button" });
+      expect(await answered(page, 2)).toEqual(["Notes.txt"]);
       expect(await kept(page)).toEqual(before);
     }, 45_000);
 
@@ -180,15 +205,13 @@ describe("whose files the window shows and keeps", () => {
     await page.waitForTimeout(300);
     expect(await chosen(page)).toEqual([]);
     silent.resolve();
-    await until(page, startedOver);
-    expect(await page.locator(".fw-chip").count()).toBe(0);
-    expect(await chosen(page)).toEqual([]);
+    await closedFor(page);
   }, 45_000);
 
-  test("the window starts over each time the person changes, also back to the first one", async () => {
+  test("every window belongs to one person, also when the first one comes back", async () => {
     const { page, attach, click } = await start({ apps: [drive, letters] });
-    await attach();
-    for (const next of ["person-2", null, "person-1"]) {
+    for (const [index, next] of ["person-2", null, "person-1"].entries()) {
+      await attach();
       await click("Notes.txt");
       expect(await page.locator(".fw-chip").count()).toBe(1);
       // Every answer of an application sets off a question, so all of them have to be there before the person changes.
@@ -196,31 +219,110 @@ describe("whose files the window shows and keeps", () => {
       await until(page, "Mira Summer");
       await switchPerson(s.stage, page, next);
       await click("Office", { where: "place" });
-      await until(page, startedOver);
-      expect(await page.locator(".fw-chip").count()).toBe(0);
-      await click("Close", { where: "button" });
+      await closedFor(page, index + 1);
     }
   }, 45_000);
 
-  test("someone else signs in before the first answers of a window that started over", async () => {
-    const { page, attach, click } = await start({ apps: [drive, letters] });
+  test("after a sign-out, files that were selected before the server named anybody go to nobody", async () => {
+    const { page, context, attach, click } = await start({ apps: [drive, letters] });
     await attach();
     await click("Notes.txt");
-    await poll(async () => Object.keys((await kept(page))?.apps ?? {}).length === 2);
-    await switchPerson(s.stage, page, "person-2");
-    const held = Promise.withResolvers<void>();
-    for (const answer of ["drive/", "drive/recent", "letters/", "letters/recent"]) s.stage.gates.set(answer, held.promise);
-    const asked = s.stage.lists.length;
+    await until(page, "Mira Summer");
+    await signOutElsewhere(page, context);
+    s.stage.errors.set("me", 503);
+    s.stage.signIn("person-2");
     await click("Office", { where: "place" });
-    await until(page, startedOver);
-    // One for the folder and four of the new window.
-    await poll(() => s.stage.lists.length === asked + 5);
-    await switchPerson(s.stage, page, "person-3");
-    held.resolve();
-    // The third window asks for its own person.
-    await poll(() => s.stage.lists.length === asked + 9);
-    await until(page, startedOver);
+    await closedFor(page);
+    await attach();
+    await click("Notes.txt");
+    await click("Add", { where: "button" });
+    await until(page, "It is unclear who is signed in, so nothing was added.");
+    s.stage.signIn("person-3");
+    s.stage.errors.delete("me");
+    await click("Try again", { where: "button" });
+    await closedFor(page, 2);
+    await attach();
+    await click("Notes.txt");
+    await click("Add", { where: "button" });
+    expect(await answered(page, 3)).toEqual(["Notes.txt"]);
   }, 45_000);
+
+  test("the applications of the first person are gone, also when those of the next one cannot be loaded", async () => {
+    s.stage.allowed.set("person-1", ["drive", "boards"]);
+    s.stage.allowed.set("person-2", ["letters"]);
+    const { page, attach, click } = await start({ apps: [drive, boards, letters] });
+    await attach();
+    await until(page, "Boards");
+    await switchPerson(s.stage, page, "person-2");
+    await click("Office", { where: "place" });
+    await closedFor(page);
+    s.stage.catalog = 503;
+    await attach();
+    await page.getByText("The apps could not be loaded.").waitFor();
+    expect(await page.locator(".fw-app").count()).toBe(0);
+    s.stage.catalog = 200;
+    await click("Try again", { where: "button" });
+    await until(page, "Mira Summer");
+    expect(await page.locator(".fw-app h3").allInnerTexts()).toEqual(["Letters"]);
+  }, 45_000);
+
+  test("the applications of the first person that are still under way never reach the next window", async () => {
+    s.stage.allowed.set("person-1", ["drive", "boards"]);
+    s.stage.allowed.set("person-2", ["letters"]);
+    const { page, attach } = await start({ apps: [drive, boards, letters] });
+    const [me, first] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    s.stage.gates.set("me", me.promise);
+    s.stage.catalogGate = first.promise;
+    await attach();
+    await poll(() => s.stage.catalogs === 1);
+    s.stage.signIn("person-2");
+    me.resolve();
+    await closedFor(page);
+    s.stage.catalogGate = undefined;
+    await attach();
+    await until(page, "Mira Summer");
+    first.resolve();
+    await page.waitForTimeout(300);
+    expect(await page.locator(".fw-app h3").allInnerTexts()).toEqual(["Letters"]);
+    await page.keyboard.press("Escape");
+    await attach();
+    await until(page, "Mira Summer");
+    expect(await page.locator(".fw-app h3").allInnerTexts()).toEqual(["Letters"]);
+  }, 45_000);
+
+  for (const phone of [false, true])
+    test(`a page that names nobody asks the server: the view and the last folder come back, ${phone ? "390" : "1440"} px`, async () => {
+      const { page, context, attach, click } = await start({ apps: [drive, letters], nameless: true, phone });
+      await useOffice(page, phone);
+      await attach();
+      await click("Show as list", { where: "button" });
+      await poll(async () => /"view":"list"/.test(JSON.stringify(await kept(page))));
+      const next = await start({ apps: [drive, letters], nameless: true, phone, context: await context.storageState() });
+      await next.attach();
+      await next.page.locator(".fw-row").first().waitFor();
+      if (phone) await tab(next.page, "Places");
+      await lastUsed(next.page).filter({ visible: true, hasText: "Office" }).waitFor();
+      if (phone) await tab(next.page, "Recent");
+      await next.click("Notes.txt");
+      await switchPerson(s.stage, next.page, "person-2");
+      await next.click("Add", { where: "button" });
+      await closedFor(next.page);
+    }, 45_000);
+
+  test("a visitor of a page without a person costs one question", async () => {
+    s.stage.signIn(null);
+    s.stage.catalog = 401;
+    const { page, attach } = await start({ apps: [], nameless: true, userId: null });
+    await attach();
+    await page.getByText("No app offers files.").waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await bring(page, "drop", ".fw-main", [
+      { name: "one.txt", type: "text/plain", size: 4 },
+      { name: "two.txt", type: "text/plain", size: 4 },
+    ]);
+    expect(await answered(page)).toEqual(["one.txt", "two.txt"]);
+    expect(s.stage.asked).toBe(1);
+  }, 30_000);
 
   test("while the server cannot say who is signed in, nothing is handed over, and Try again does it", async () => {
     const { page, attach, click } = await start({ apps: [drive] });
@@ -239,24 +341,16 @@ describe("whose files the window shows and keeps", () => {
     expect(s.stage.reads.length).toBe(2);
   }, 45_000);
 
-  test("a sign-out in a second tab: the open window starts over and leaves nothing behind", async () => {
+  test("a sign-out in a second tab closes the open window as soon as the person comes back, and leaves nothing behind", async () => {
     const { page, context, attach, click } = await start({ apps: [drive, letters] });
     await attach();
     await click("Notes.txt");
     await poll(async () => (await kept(page))?.apps.letters !== undefined);
-    const second = await context.newPage();
-    await second.goto(page.url());
-    // What `endUserStorage` does as someone signs out there.
-    await second.evaluate(() => {
-      localStorage.setItem("cloud:user-epoch:person-1", "ended");
-      localStorage.setItem("cloud:sign-out-generation", "ended");
-      localStorage.removeItem("cloud:user:person-1:file-window");
-    });
-    await switchPerson(s.stage, page, null);
-    await page.bringToFront();
-    await click("Show as list", { where: "button" });
-    await until(page, startedOver);
-    expect(await page.locator(".fw-chip").count()).toBe(0);
+    await signOutElsewhere(page, context);
+    // Also when the server says nothing any more.
+    s.stage.gates.set("me", new Promise(() => {}));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await closedFor(page);
     expect(await kept(page)).toBeNull();
   }, 45_000);
 

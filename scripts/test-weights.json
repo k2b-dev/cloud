@@ -24,6 +24,7 @@
     "@k2b/cloud src/browser/CloudResourceSearch.browser.test.ts": 56.3,
     "@k2b/cloud src/browser/choose-files.browser.test.ts": 117.2,
     "@k2b/cloud src/browser/file-window.browser.test.ts": 86.9,
+    "@k2b/cloud src/browser/file-window-add.browser.test.ts": 60,
     "@k2b/cloud src/browser/file-window-aim.browser.test.ts": 200,
     "@k2b/cloud src/browser/file-window-changes.browser.test.ts": 90.9,
     "@k2b/cloud src/browser/file-window-focus.browser.test.ts": 61.7,

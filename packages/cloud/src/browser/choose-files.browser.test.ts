@@ -4,6 +4,7 @@ import { launchBrowser } from "../../../ui/test/browser";
 import {
   aimed,
   answered,
+  bring,
   chosen,
   createStage,
   type FakeApp,
@@ -54,25 +55,6 @@ const openPlace = async (page: Page, name: string) => {
 const notice = (page: Page) => page.locator(".fw-notice > span").innerText();
 const add = (page: Page, count = 1) => page.getByRole("button", { name: count > 1 ? `Add ${count}` : "Add", exact: true });
 const local = (name: string, size: number, mimeType = "text/plain") => ({ name, mimeType, buffer: Buffer.alloc(size, "a") });
-/** Drops or pastes files over an element of the window, as a browser does. */
-const bring = (page: Page, how: "drop" | "paste", selector: string, files: { name: string; type: string; size: number }[]) =>
-  page.evaluate(
-    ({ how, selector, files }) => {
-      const data = new DataTransfer();
-      for (const { name, type, size } of files) data.items.add(new File(["a".repeat(size)], name, { type }));
-      const target = document.querySelector(selector)!;
-      if (how === "paste") {
-        const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data });
-        // WebKit leaves out the files of a made event.
-        if (!event.clipboardData?.files.length) Object.defineProperty(event, "clipboardData", { value: data });
-        target.dispatchEvent(event);
-        return;
-      }
-      for (const type of ["dragenter", "dragover", "drop"])
-        target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: data }));
-    },
-    { how, selector, files },
-  );
 const sized: FakeApp = {
   id: "sized",
   name: "Sized",
