@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import ts from "@typescript/typescript6";
 import { compileCapabilities } from "../../packages/cloud/src/_internal/capabilities";
 import type { CapabilityDefinitions } from "../../packages/cloud/src/contracts/capabilities";
 import { appIds, packageDir } from "../workspace";
 import { PLACES, type Places } from "./app-neutral-agents/places";
+import { ACTION_ROW, ACTION_TABLES, EXAMPLE_FOLDERS, exampleBlocks, TESTED_SKILL } from "./app-neutral-agents/skill-examples";
 import { declarationOf } from "./capability-presentation";
 import { isTestFile, listFiles, parseSource, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
@@ -29,9 +30,12 @@ import type { Finding, Rule } from "./rule";
  *   `capabilityId`, `call("…")`), and wherever a text is a type, query, action or event that the app declares. So
  *   `"files.zip"` alone stays free, and a type of such an app alone (`"chat.message"`) does too, because the runner has
  *   an operation of that name.
- * - The code blocks of a Skill whose folder has an `examples.test.ts`, and the rows of its tables for each action. That
- *   test holds them against the SDK and demands the rows, so a number here would only stop correct work. The sentences
- *   and all other rows of the same Skill count.
+ * - What `examples.test.ts` of the Skill `code-authoring` reads: its code blocks with a `check` or `fixture` line, and
+ *   the rows of its tables for each action. That test holds them against the SDK and demands the rows, so a number here
+ *   would only stop correct work. Both use the patterns in `app-neutral-agents/skill-examples.ts`. Everything else in
+ *   the Skill counts, but not a comment in such a block or the words in the middle of such a row.
+ * - A thing of an app, except the singular of its id with a capital letter in the middle of a sentence, such as "Space".
+ *   Not seen are "Space" at the beginning of a sentence, "notebook" in small letters, and "mailbox" or "task".
  * - The name of an app that differs from its id, such as "Files" for `filesv2`, except beside `appName`.
  * - An app that is only named as a value and not decided on, such as `callingAppId: "assistant"` or an argument of an
  *   ordinary function.
@@ -166,6 +170,11 @@ const patternsFor = ({ apps, capabilities }: Workspace, own: string | undefined)
     // The whole id of a capability inside a sentence.
     capability: new RegExp(
       `(?<![\\w./@~:-])(?:(?:${alternatives(clear)})(?:\\.[a-z][\\w-]*){2,}|(?:${alternatives(operations)})(?!\\.?[\\w-]))`,
+      "g",
+    ),
+    // `Space`, one thing of the app `spaces`: a capital letter in the middle of a sentence, where only a name has one.
+    thing: new RegExp(
+      `(?<=[\\w,;)"'\`–](?:[ \\t]+|\\n[ \\t]*)\\(?)(?:${alternatives(clear.filter((app) => app.endsWith("s")).map((app) => title(app.slice(0, -1))))})(?![\\w-])`,
       "g",
     ),
     prose: new RegExp(
@@ -564,7 +573,9 @@ export const appPlaces = (
           // A constant inside the text is read where it is written.
           const own = textOf(node, unwrap) ?? text;
           // Only a model is told to use `mail.message.list`, whatever holds the text.
-          each("instruction", own.matchAll(isModelText(node) ? patterns.prose : patterns.capability), own);
+          const forModel = isModelText(node);
+          each("instruction", own.matchAll(forModel ? patterns.prose : patterns.capability), own);
+          if (forModel) each("instruction", own.matchAll(patterns.thing), own);
         }
       }
     }
@@ -591,30 +602,23 @@ export const appPlaces = (
   return { places: [...places.values()].sort((a, b) => a.line - b.line), findings };
 };
 
-/** What a test of a Skill already holds against the apps. */
-export type Tested = {
-  /** Its code blocks are checked against the SDK. */
-  examples: boolean;
-  /** Its tables must have a row for each action of the apps. */
-  actionRows: boolean;
-};
+/** A text without a part that a test reads. Its lines stay, so that every other line keeps its number. */
+const without = (text: string, part: string, index: number) =>
+  text.slice(0, index) + part.replace(/[^\n]/g, " ") + text.slice(index + part.length);
 
-/** Every line of a built-in Skill that names an app or one of its capabilities. */
-export const skillPlaces = (source: string, workspace: Workspace, own?: string, tested?: Tested): Place[] => {
-  const { prose, address } = patternsFor(workspace, own);
-  let fence: { mark: string; example: boolean } | undefined;
-  return source.split("\n").flatMap((text, index): Place[] => {
-    const [, mark, language] = /^\s*(`{3,}|~{3,})\s*(\w*)/.exec(text) ?? [];
-    if (fence) {
-      const { example } = fence;
-      if (mark?.startsWith(fence.mark) && !language) fence = undefined;
-      if (example) return [];
-    } else if (mark) {
-      fence = { mark, example: tested?.examples === true && /^(?:tsx?|json)$/.test(language ?? "") };
-      return [];
-    } else if (tested?.examples && /^<!-- (?:check: .+|fixture) -->$/.test(text)) return [];
-    else if (tested?.actionRows && /^\| `[a-z0-9._-]+` \|.*\| [a-zA-Z ]+ \|$/.test(text)) return [];
-    const match = addressesIn(text, address, workspace.coreRoutes)[0]?.[0] ?? text.match(prose)?.[0];
+/** Every line of a built-in Skill that names an app or one of its capabilities. `file` is its path below the Skills. */
+export const skillPlaces = (source: string, workspace: Workspace, own?: string, file = ""): Place[] => {
+  const { prose, thing, address } = patternsFor(workspace, own);
+  const [, skill, name = ""] = /^([^/]+)\/(.+)$/.exec(file) ?? [];
+  let text = source;
+  if (skill === TESTED_SKILL && (name === "SKILL.md" || EXAMPLE_FOLDERS.some((folder) => dirname(name) === folder)))
+    for (const { whole, index, tested } of exampleBlocks(source)) if (tested) text = without(text, whole, index);
+  if (skill === TESTED_SKILL && name === ACTION_TABLES)
+    for (const row of text.matchAll(ACTION_ROW)) text = without(text, row[0], row.index);
+  // The line before says whether a word at the beginning of a line stands in the middle of a sentence.
+  const things = new Map([...text.matchAll(thing)].map((match) => [text.slice(0, match.index).split("\n").length, match[0]]));
+  return text.split("\n").flatMap((line, index): Place[] => {
+    const match = addressesIn(line, address, workspace.coreRoutes)[0]?.[0] ?? line.match(prose)?.[0] ?? things.get(index + 1);
     return match ? [{ line: index + 1, kind: "instruction", text: match }] : [];
   });
 };
@@ -636,13 +640,6 @@ const ordinaryCapabilities = async (workspaceRoot: string, apps: readonly string
     ids.push(...[...types, ...queries, ...actions, ...(events ?? [])].map(({ localId }) => `${app}.${localId}`));
   }
   return ids;
-};
-
-/** A Skill whose folder has `examples.test.ts` is held against the SDK by that test. */
-const testedBy = (workspaceRoot: string, path: string): Tested => {
-  const skill = path.slice(SKILLS.length + 1).split("/")[0]!;
-  const examples = existsSync(join(workspaceRoot, SKILLS, skill, "examples.test.ts"));
-  return { examples, actionRows: examples && path.endsWith("/references/capabilities.md") };
 };
 
 /** The list `routes` in the configuration of Core. */
@@ -732,7 +729,7 @@ export const rule: Rule = {
       const source = readFileSync(file, "utf8");
       const own = /^apps\/cloud\/services\/([^/]+)\//.exec(path)?.[1];
       if (file.endsWith(".md")) {
-        const places = skillPlaces(source, workspace, own, testedBy(workspaceRoot, path));
+        const places = skillPlaces(source, workspace, own, relative(join(workspaceRoot, SKILLS), file));
         if (places.length) found.set(path, places);
         continue;
       }

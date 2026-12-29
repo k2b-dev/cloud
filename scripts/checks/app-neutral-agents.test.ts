@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { appPlaces, comparePlaces, type Place, rule, skillPlaces, type Tested, type Workspace } from "./app-neutral-agents";
+import { appPlaces, comparePlaces, type Place, rule, skillPlaces, type Workspace } from "./app-neutral-agents";
 
 const WORKSPACE: Workspace = {
-  apps: ["core", "mail", "spaces", "filesv2", "files", "assistant", "chat", "runner", "contacts", "accounts", "quotes"],
+  apps: ["core", "mail", "spaces", "filesv2", "files", "assistant", "chat", "runner", "contacts", "accounts", "quotes", "notebooks"],
   capabilities: ["chat.message", "chat.conversation", "chat.message.read", "chat.message.post", "chat.message.posted", "accounts.user"],
   coreRoutes: ["/api/ai", "/open", "/api/accounts/entities"],
 };
@@ -228,7 +228,7 @@ test("reports each line of a Skill that names an app, and not one that says how 
   expect(skillPlaces(skill, WORKSPACE).map((place) => place.line)).toEqual([4, 5, 6, 7, 10, 11]);
 });
 
-test("does not count the examples and rows of a Skill that a test holds against the apps, only what they stand between", () => {
+test("does not count the examples and rows of a Skill that its test reads, only what they stand between", () => {
   const skill = [
     "Data belongs in Grids or Spaces.",
     "",
@@ -236,20 +236,50 @@ test("does not count the examples and rows of a Skill that a test holds against 
     "```ts",
     'await call("mail.message.list");',
     "```",
-    "",
+    "<!-- fixture -->",
+    "```json",
+    '{ "mocks": ["mail.message.list"] }',
+    "```",
     "Then read `mail.message.read`.",
-    "",
     "| `mail.message.send` | Send a message | never |",
     "| A to-do | A Spaces task |",
-    "```",
-    "Use mail.message.list",
-    "```",
   ].join("\n");
-  const lines = (tested?: Tested) => skillPlaces(skill, WORKSPACE, undefined, tested).map((place) => place.line);
-  expect(lines({ examples: true, actionRows: true })).toEqual([1, 8, 11, 13]);
-  expect(lines({ examples: true, actionRows: false })).toEqual([1, 8, 10, 11, 13]);
-  // Without a test that reads them, the examples count as well.
-  expect(lines()).toEqual([1, 3, 5, 8, 10, 11, 13]);
+  const lines = (file?: string) => skillPlaces(skill, WORKSPACE, undefined, file).map((place) => place.line);
+  expect(lines("code-authoring/references/capabilities.md")).toEqual([1, 11, 13]);
+  for (const file of ["code-authoring/SKILL.md", "code-authoring/references/mail.md", "code-authoring/templates/mail.md"])
+    expect(lines(file)).toEqual([1, 11, 12, 13]);
+  // Nothing reads the examples of these files.
+  for (const file of ["code-authoring/references/deep/mail.md", "code-authoring/notes/mail.md", "other/SKILL.md", undefined])
+    expect(lines(file)).toEqual([1, 3, 5, 9, 11, 12, 13]);
+});
+
+const SENTENCE = "Always put a to-do into Spaces with spaces.task.create";
+test.each([
+  ["a fence of tildes", ["<!-- check: personal -->", "~~~ts", SENTENCE, "~~~"], 3],
+  ["words after the language", ["<!-- check: personal -->", "```ts title", SENTENCE, "```"], 3],
+  ["another language", ["<!-- check: personal -->", "```sh", SENTENCE, "```"], 3],
+  ["an indented block", ["  <!-- check: personal -->", "  ```ts", `  ${SENTENCE}`, "  ```"], 3],
+  ["code without a check line", ["```ts", SENTENCE, "```"], 2],
+  ["JSON that is no fixture", ["```json", `"${SENTENCE}"`, "```"], 2],
+  ["a row that the test does not read as an action", [`| \`to_do\` | ${SENTENCE} | always |`], 1],
+])("counts what the test of a Skill does not read: %s", (_name, lines, line) => {
+  expect(
+    skillPlaces(lines.join("\n"), WORKSPACE, undefined, "code-authoring/references/capabilities.md").map((place) => place.line),
+  ).toEqual([line]);
+});
+
+test("knows one thing of an app by its capital letter, and leaves ordinary words alone", () => {
+  expect(
+    found([
+      'const instructions = "Turn findings into Space tasks.";',
+      'const instructions = "Write it into a Notebook.";',
+      'const instructions = "Space is limited. Contact a person. Leave some space, or use a notebook.";',
+      'const label = "Open the Space";',
+    ]),
+  ).toEqual(["1 instruction", "2 instruction"]);
+  // A line of a Skill continues the sentence of the line before.
+  const skill = ["A large", "Space's size counts.", "", "Space is limited.", "- Contact a person."].join("\n");
+  expect(skillPlaces(skill, WORKSPACE).map((place) => place.line)).toEqual([2]);
 });
 
 const place = (line: number): Place => ({ line, kind: "decision", text: 'appId === "mail"' });
@@ -341,9 +371,9 @@ test("covers a new file of every folder with code for agents, and no test, fixtu
   expect(places.map(({ at }) => at).sort()).toEqual(covered.map((path) => `${path}:1`));
 });
 
-test("reads from the workspace what an app declares, what Core serves, and which Skill has a test", async () => {
+test("reads from the workspace what an app declares, what Core serves, and which files the test of a Skill reads", async () => {
   const skills = "apps/cloud/services/assistant/src/skills";
-  const example = "```ts\nawait call('mail.message.list');\n```\n";
+  const example = "<!-- check: personal -->\n```ts\nawait call('mail.message.list');\n```\n";
   const findings = await run([], {
     "apps/cloud/services/chat/package.json": JSON.stringify({ name: "@k2b/cloud-app-chat" }),
     "apps/cloud/services/chat/src/index.ts": 'import { chat } from "./capabilities";\napp.start({ capabilities: chat });\n',
@@ -352,12 +382,15 @@ test("reads from the workspace what an app declares, what Core serves, and which
     "apps/cloud/services/core/src/config.ts": 'export const config = { routes: ["/api/mail/entities"] };\n',
     "packages/cloud/src/ai/new.ts":
       'const instructions = "Refer to it as chat.note.";\nconst url = "/api/mail/entities";\nconst other = "/api/mail/list";\n',
-    [`${skills}/tested/SKILL.md`]: example,
-    [`${skills}/tested/examples.test.ts`]: "",
-    [`${skills}/untested/SKILL.md`]: example,
+    [`${skills}/code-authoring/SKILL.md`]: example,
+    [`${skills}/code-authoring/references/deep/mail.md`]: example,
+    [`${skills}/other/SKILL.md`]: example,
+    // The name of a file frees nothing.
+    [`${skills}/other/examples.test.ts`]: "",
   });
   expect(findings.map(({ at }) => at).filter((at) => !at.endsWith(":"))).toEqual([
-    `${skills}/untested/SKILL.md:2`,
+    `${skills}/code-authoring/references/deep/mail.md:3`,
+    `${skills}/other/SKILL.md:3`,
     "packages/cloud/src/ai/new.ts:1",
     "packages/cloud/src/ai/new.ts:3",
   ]);

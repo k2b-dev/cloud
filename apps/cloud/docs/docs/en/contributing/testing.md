@@ -306,17 +306,17 @@ the entry when nothing is left. Do not add an entry for new code.
 
 A built-in Skill may need an example with a real application:
 
-- In a Skill with an `examples.test.ts` in its folder, such as `code-authoring`,
-  write the example as a code block with its `<!-- check: … -->` line. The test
-  checks it against the SDK, and the check does not count it. The row that the
-  test demands for each action in `references/capabilities.md` does not count
-  either.
+- In the Skill `code-authoring`, write the example as a code block with its
+  `<!-- check: … -->` line, in `SKILL.md`, `references/`, or `templates/`. Its
+  `examples.test.ts` checks the block against the SDK, and the check does not
+  count it. The row that the test demands for each action in
+  `references/capabilities.md` does not count either.
 - A sentence or any other table row that sends the model to one application
   counts everywhere. Describe how the model finds the application instead, or
   write it into the Skill that the application brings.
-- In a Skill without such a test, code blocks count too. Use an invented
-  application or `core` there. If the example needs a real one, raise the number
-  in the entry of the file and say why in the pull request.
+- Everywhere else, code blocks count too. Use an invented application or `core`
+  there. If the example needs a real one, raise the number in the entry of the
+  file and say why in the pull request.
 
 ## Pin the clock
 
