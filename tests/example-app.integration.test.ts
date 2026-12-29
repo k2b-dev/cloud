@@ -188,7 +188,7 @@ suiteFor(
       expect(tomato).toMatchObject({
         title: "Tomato by the door",
         status: null,
-        href: full ? `/open/${app().id}.plant/plant-tomato` : null,
+        href: full ? `/open/${app().id}.plant/~plant-tomato` : null,
       });
     });
 

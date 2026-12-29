@@ -40,7 +40,7 @@ describe.each([...EXAMPLE_APP_VERSIONS])("the %s example app", (version) => {
     const entry = exampleAppEntry(example);
     const answer = addCloudResourceHrefs(await callExampleApp(example, "plant.list", {}), [entry]);
     const tomato = collectConversationResourceObservations(answer).find(({ ref }) => ref.id === "plant-tomato");
-    const href = `/open/${example.id}.plant/plant-tomato`;
+    const href = `/open/${example.id}.plant/~plant-tomato`;
     expect(tomato).toEqual({
       ref: { type: `${example.id}.plant`, id: "plant-tomato" },
       title: "Tomato by the door",

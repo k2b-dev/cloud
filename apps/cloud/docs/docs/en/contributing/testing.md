@@ -213,10 +213,10 @@ it. Integration files keep their 30 s integration timeout.
 
 ## Test with an app that Cloud does not know
 
-Code for agents names no application. It uses what an application declares, so
-an application of your own works like a built-in one. The example app in
-`tests/fixtures/example-app` proves that. It is a small greenhouse with beds and
-plants, with types, queries, actions, events, and a view. It exists in tests
+Code for agents must not name an application. It uses what an application
+declares, so an application of your own works like a built-in one. The example
+app in `tests/fixtures/example-app` is there to test that. It is a small
+greenhouse with types, queries, actions, events, and a view. It exists in tests
 only, and `tests/example-app-ships-nowhere.test.ts` fails as soon as an image, a
 package, or a built-in application would contain it.
 
