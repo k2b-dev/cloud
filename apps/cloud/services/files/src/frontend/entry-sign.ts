@@ -4,7 +4,8 @@ type Sign = { icon: string; color: string };
 
 const kinds: [extensions: string[], sign: Sign][] = [
   [["pdf"], { icon: "file-type-pdf", color: "#dc2626" }],
-  [["xls", "xlsx", "ods", "csv"], { icon: "file-type-xls", color: "#15803d" }],
+  [["xls", "xlsx", "ods"], { icon: "file-type-xls", color: "#15803d" }],
+  [["csv"], { icon: "file-type-csv", color: "#15803d" }],
   [["doc", "docx", "odt", "rtf"], { icon: "file-type-doc", color: "#1d4ed8" }],
   [["ppt", "pptx", "odp"], { icon: "file-type-ppt", color: "#c2410c" }],
   [["md"], { icon: "markdown", color: "#52525b" }],

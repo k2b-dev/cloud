@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { loadShellAssets, SHELL_ORIGIN, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
+import { loadShellAssets, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { Hono } from "hono";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "playwright";
 import { pageErrors, settled } from "../../../../../../packages/ui/test/browser";
@@ -146,6 +146,29 @@ const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ s
   }
 };
 
+/** The files of the page opened last. A browser takes a download past the routes of the page, so a real server hands them out. */
+let handsOut: FakeFiles | undefined;
+let origin: string | undefined;
+const startServer = () => {
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      const id = new URL(request.url).pathname.match(/^\/api\/files\/entries\/([^/]+)\/content$/)?.[1];
+      const name = id && handsOut?.entries.get(id)?.name;
+      if (!name) return new Response("Not Found", { status: 404 });
+      return new Response(`content of ${name}`, {
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+        },
+      });
+    },
+  });
+  server.unref();
+  return server.url.origin;
+};
+
 export type OpenFiles = { tab: Page; context: BrowserContext; errors: string[]; downloads: string[] };
 
 /** Opens an address of Files as somebody signed in would see it. The clock of the page stands still at `NOW`. */
@@ -160,6 +183,8 @@ export const openFiles = async (
   }: { path?: string; width?: number; locale?: string; wait?: boolean } = {},
 ): Promise<OpenFiles> => {
   const { harness, assets } = await prepareShell();
+  origin ??= startServer();
+  handsOut = files;
   const phone = width < 600;
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
@@ -200,7 +225,7 @@ export const openFiles = async (
   await context.route("**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.origin !== SHELL_ORIGIN) return route.abort("blockedbyclient");
+    if (url.origin !== origin) return route.abort("blockedbyclient");
     // The page's own scripts: the harness stands in for the island of Files, the others stay as the server drew them.
     if (url.pathname.startsWith("/app/files/_ssr/")) return route.fulfill({ contentType: "text/javascript", body: "" });
     if (/^\/app\/files(\/|$)/.test(url.pathname)) {
@@ -209,15 +234,7 @@ export const openFiles = async (
     }
     const script = harness.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
-    const content = url.pathname.match(/^\/api\/files\/entries\/([^/]+)\/content$/)?.[1];
-    if (content) {
-      const name = files.entries.get(content)?.name ?? "missing";
-      return route.fulfill({
-        contentType: "application/octet-stream",
-        headers: { "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}` },
-        body: `content of ${name}`,
-      });
-    }
+    if (/^\/api\/files\/entries\/[^/]+\/content$/.test(url.pathname)) return route.continue();
     if (url.pathname.startsWith("/api/files/")) {
       const reply = await files.answer(request.method(), url, request.postDataBuffer());
       if (reply === "offline") return route.abort("connectionrefused").catch(() => {});
@@ -248,11 +265,10 @@ export const openFiles = async (
     } as DateConstructor;
   }, Date.parse(NOW));
   const errors = pageErrors(tab);
-  // A browser takes a download past the routes of the page, so it is counted where it arrives.
   tab.on("download", (download) => void downloads.push(download.url().split("/").at(-2) ?? ""));
   const traces: string[] = [];
   tab.on("pageerror", (error) => void traces.push(error.stack ?? error.message));
-  await tab.goto(`${SHELL_ORIGIN}${path}`);
+  await tab.goto(`${origin}${path}`);
   await tab.waitForSelector("body[data-ready]", { state: "attached" }).catch(async (error: unknown) => {
     const shown = (await tab.content()).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, "").slice(0, 2_000);
     throw new Error(`Files did not start: ${traces.join("\n")}\n${shown}`, { cause: error });

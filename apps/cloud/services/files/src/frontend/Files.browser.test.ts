@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
-import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { first, GARDEN, MINE, many, PLANS, PRICES, SPRING, thousands, usual } from "./files-scenes.fixture";
 import { type FakeFiles, idOf } from "./files-server.fixture";
 import { type OpenFiles, openFiles, prepareShell } from "./files-shell.fixture";
@@ -500,6 +500,23 @@ describe("New, upload, download and rename", () => {
     });
   });
 
+  test("the end of an upload takes no focus from a field somebody types in", async () => {
+    const files = many();
+    await inFiles(files, { path: garden }, async ({ tab }) => {
+      const wait = Promise.withResolvers<void>();
+      files.before = ({ path }) => (path.endsWith("/files") ? wait.promise : undefined);
+      await choose(tab, [file("Notizen.txt")]);
+      await tab.getByText("„Notizen.txt“ wird hochgeladen").waitFor();
+      const search = tab.getByRole("searchbox");
+      await search.fill("Bien");
+      wait.resolve();
+      await tab.getByRole("link", { name: "Notizen.txt" }).waitFor();
+      await settled(tab);
+      await tab.keyboard.type("en");
+      expect(await search.inputValue()).toBe("Bienen");
+    });
+  });
+
   test("leaving during an upload asks first, a download does not", async () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab }) => {
@@ -676,8 +693,10 @@ describe("The whole way", () => {
     const files = first();
     files.add(MINE, "Vorhanden", null, { id: idOf(0x800) });
     await inFiles(files, {}, async ({ tab }) => {
-      await tab.keyboard.press("Tab");
-      for (let step = 0; step < 40 && !(await focused(tab))?.includes(idOf(0x800)); step++) await tab.keyboard.press("Tab");
+      // Safari reaches links with the Tab key only together with Alt.
+      const next = browserName === "webkit" ? "Alt+Tab" : "Tab";
+      await tab.keyboard.press(next);
+      for (let step = 0; step < 40 && !(await focused(tab))?.includes(idOf(0x800)); step++) await tab.keyboard.press(next);
       await focusOn(tab, idOf(0x800));
       await tab.keyboard.press("Enter");
       await tab.getByText("Der Ordner ist leer").waitFor();
@@ -713,6 +732,15 @@ describe("The whole way", () => {
   test("by touch on a phone: open, create a folder, upload, download, rename", async () => {
     const files = usual();
     await inFiles(files, { path: garden, width: 390 }, async ({ tab }) => {
+      await settled(tab);
+      const menus = await tab.locator(".k2-row").evaluateAll((rows) =>
+        rows.map((row) => {
+          const middle = (box: DOMRect) => box.y + box.height / 2;
+          const signs = [...row.querySelectorAll('.k2-icon[data-name="dots"]')].map((sign) => sign.getBoundingClientRect());
+          return signs.filter(({ width }) => width > 0).map((sign) => Math.abs(middle(sign) - middle(row.getBoundingClientRect())) <= 1);
+        }),
+      );
+      expect(menus).toEqual(menus.map(() => [true])); // one "…" in each row, beside both lines
       await tab.locator(`a[href="${plans}"]`).last().tap();
       await tab.waitForURL(`**${plans}`);
       await tab.getByRole("button", { name: "Neu", exact: true }).tap();

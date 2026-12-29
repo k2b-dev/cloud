@@ -94,7 +94,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
   /** The entry that stands out: a file the address names, or one the person has just made. */
   const [marked, setMarked] = createSignal<string | null>(props.view?.fileId ?? null);
   /** The row to bring into view and give the focus, as soon as it is loaded. */
-  let wantedRow: { id: string; made?: true } | null = null;
+  let wantedRow: { id: string; made?: true; late?: boolean } | null = null;
   const remember = (place: Place) => focusMemory.set(listKey(place), rows()?.focused() ?? null);
   const list = createFolderList({
     place: start,
@@ -137,7 +137,11 @@ export const FilesScreen = (props: FilesScreenProps) => {
     if (!wanted || !now) return;
     if (now.items.some((item) => item.id === wanted.id)) {
       wantedRow = null;
-      queueMicrotask(() => rows()?.reveal(wanted.id));
+      queueMicrotask(() => {
+        // What ends after a while takes no focus from where the person is by then, such as a field they type in.
+        if (wanted.late && document.activeElement && document.activeElement !== document.body) return;
+        rows()?.reveal(wanted.id);
+      });
     } else if (now.complete && !wanted.made) wantedRow = null;
   };
   createEffect(
@@ -198,10 +202,10 @@ export const FilesScreen = (props: FilesScreenProps) => {
   };
   const [task, setTask] = createSignal<NameTask | null>(null);
   /** Runs what an answer to a deed changes on the screen, unless the person has gone on to another folder meanwhile. */
-  const showEntry = async (folderId: string, id: string) => {
+  const showEntry = async (folderId: string, id: string, late = false) => {
     if (here()?.id !== folderId) return;
     setMarked(id);
-    const wanted = { id, made: true } as const;
+    const wanted = { id, made: true, late } as const;
     wantedRow = wanted;
     await list.refresh();
     settleRow();
@@ -246,7 +250,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
     const last = stored.at(-1);
     if (last) {
       toast(stored.length === 1 ? t().uploaded({ name: last.name ?? "" }) : t().uploadedMany({ count: stored.length }), { status: "ok" });
-      void showEntry(target.id, last.id);
+      void showEntry(target.id, last.id, true);
     }
     for (const { job, problem } of failed) {
       if (problem !== "too large" && problem.code === "NAME_TAKEN") {

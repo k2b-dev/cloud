@@ -6607,6 +6607,19 @@
 .k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) > .k2-row-marks {
   grid-area: marks;
 }
+/* A row whose marks hold its "…" shows it always, beside both lines, so the one of the table's own `menu` stays away. */
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) {
+  grid-template-areas: "lead l1 marks" "lead l2 marks";
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) > .k2-row-marks {
+  grid-area: marks;
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) > .k2-row-l2 {
+  grid-column-end: auto;
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) > .k2-row-end {
+  display: none;
+}
 /* a tap on a shortcut draws no box, as the pointer draws none in the table; the symbol alone stands there */
 .k2-ui .k2-table-phone .k2-row-end > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible):active,
 .k2-ui .k2-table-phone .k2-row-end > .k2-row-edit > .k2-btn[data-icon-only]:not(:focus-visible):active {
