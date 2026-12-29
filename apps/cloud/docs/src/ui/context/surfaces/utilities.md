@@ -139,8 +139,8 @@ solid; forced colors draw a real border. `--k2b-overlay-surface`,
 `--k2b-overlay-surface-hover`, `--k2b-overlay-edge`, `--k2b-overlay-ring`,
 `--k2b-overlay-lift`, and `--k2b-overlay-solid` hold the values. A stage that
 is always dark sets dark values on itself; the `Lightbox` follows the theme. The
-`glass-surfaces` check keeps backdrop blur on this class and on dialog
-backdrops.
+`glass-surfaces` check keeps backdrop blur on this class, on
+`k2-overlay-surface` for v2 pages, and on dialog backdrops.
 
 ```tsx
 <div class="k2b-overlay-surface" style={{ "border-radius": "0.75rem", padding: "0.25rem" }}>

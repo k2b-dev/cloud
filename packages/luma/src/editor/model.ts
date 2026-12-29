@@ -22,7 +22,7 @@ export const createModel = (
     close?: () => void;
   },
 ) => {
-  const { photo, session, output, saving } = edits;
+  const { photo, session, output } = edits;
   const [area, setArea] = options.pictures.area;
   /** Where the line between before and after stands, as a share of the picture, while the person compares. */
   const [split, setSplit] = createSignal<number>();
@@ -47,7 +47,7 @@ export const createModel = (
     session.settle();
     setArea(next);
   };
-  // A save found a wrong number. Its field is in "Export" and takes the focus there.
+  // An export found a wrong number. Its field is in "Export" and takes the focus there.
   createEffect(() => {
     if (output.size.pointedAt()) untrack(() => goTo("export"));
   });
@@ -60,7 +60,12 @@ export const createModel = (
     place,
     /** The tool, the selected mark, and what a person does with marks. */
     marking,
-    saving,
+    /** Whether the caller can store the photo. */
+    canSave: edits.canSave,
+    /** Stores the photo, and gives the person a file. Ctrl+S does the main one. */
+    saving: edits.saving,
+    exporting: edits.exporting,
+    main: edits.main,
     /** The fonts that the texts of this photo wait for. */
     fonts: edits.fonts,
     pictures: options.pictures,

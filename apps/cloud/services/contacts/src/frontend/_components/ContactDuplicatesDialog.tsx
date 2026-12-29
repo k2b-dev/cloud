@@ -207,19 +207,25 @@ function DuplicateReviewDialog(props: { bookId: string; close: (outcome: ReviewO
     const match = pair();
     return match ? [pairKey(match), match.first.updatedAt, match.second.updatedAt].join(" ") : "none";
   });
-  const gate = createQuestionGate(question);
   const focusPair = () => {
     const match = pair();
     const choices = match ? document.querySelectorAll<HTMLInputElement>(`input[name="keep-${pairKey(match)}"]`) : [];
     [...choices].find((choice) => choice.checked)?.focus();
   };
+  const gate = createQuestionGate(question, { busy, refused: focusPair });
   // The focus goes to the new question, never on to a button that decides it: a key pressed again does nothing there, and
   // a screen reader reads the new pair.
   createEffect(on(question, focusPair));
-  /** Answers with a press that counts. One that came too early leaves the focus on the pair, where the next one starts. */
+  // Every read makes the cards anew, also those of the same pair, and a read that failed or starts again takes the button
+  // under the focus away. Only a focus that got lost that way comes back: whoever moved on to another button stays there.
+  createEffect(
+    on([matches.data, reloadFailed], () => {
+      if (document.activeElement?.matches("body, :disabled")) focusPair();
+    }),
+  );
+  /** Answers with a press that counts. */
   const answer = (event: MouseEvent, decide: () => void) => {
     if (gate.accepts(event) && !finished()) decide();
-    else focusPair();
   };
   // The page says that contacts were merged, as this dialog is gone then. It waits for the gate as well, so a press meant
   // for the last pair does not reach what lies below.

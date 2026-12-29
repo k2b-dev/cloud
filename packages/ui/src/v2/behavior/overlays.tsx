@@ -307,6 +307,11 @@ export function usePopover(
   } = () => ({}),
 ): PopoverParts {
   let surface: HTMLElement | undefined;
+  /**
+   * Of the element someone else rendered: one that takes the place of another while the popover is open is still the
+   * trigger that opened it. It says so, and has the focus back.
+   */
+  let boundId: string | undefined;
   const handle = usePrimitive(popoverPrimitive, () => {
     const given = options();
     return {
@@ -320,7 +325,10 @@ export function usePopover(
   const Content = popupComponent(handle, "content");
   return {
     Trigger: slotComponent(handle, "trigger", "button"),
-    bindTrigger: (element, props = {}) => bindSlot(handle, "trigger", { id: partId(), disabled: !!props.disabled }, element),
+    bindTrigger: (element, props = {}) => {
+      boundId ??= partId();
+      return bindSlot(handle, "trigger", { id: boundId, disabled: !!props.disabled }, element);
+    },
     // as a sheet on the phone it holds its bottom when its content changes height, as a dialog's sheet does
     Popup: (props) => (
       <Content

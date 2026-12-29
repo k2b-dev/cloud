@@ -18,7 +18,8 @@ import { type Shown, show } from "./chat-v2-show";
 
 type Member = z.infer<typeof MemberSchema>;
 
-export { openAddPeopleDialog, openChannelDialog, openNewChatDialog } from "./ChatCreateDialogsV2";
+export { openAddPeopleDialog, openChannelDialog } from "./ChatCreateDialogsV2";
+export { openNewChatDialog } from "./NewChatDialogV2";
 
 export const openThreadDialog = (props: ThreadDialogProps) => show(props.locale, ThreadDialogV2, props);
 export const openChatDetailsDialog = (props: DetailsProps) => show(props.locale, ChatDetailsDialogV2, props);

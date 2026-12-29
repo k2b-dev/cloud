@@ -4,20 +4,25 @@ import { openPhoto, reopenPhoto } from "../photo";
 import { ownFormat, type SavedPhoto } from "../save";
 import { createEdits, type Edits } from "./edits";
 import { type FailureCode, failureOf } from "./errors";
+import { nameAs } from "./fileName";
 import { createLeave } from "./leave";
-import type { EditorMessages } from "./messages";
+import { type EditorMessages, wordsOf } from "./messages";
 import type { EditorArea } from "./model";
 import { painted } from "./painted";
 import { type EditorPhoto, fileOf, keyOf, type PhotoKey } from "./photos";
 import { createStandIn, keptStandIn, type StandIn } from "./standIn";
 import { createThumbs } from "./thumbs";
 
-/**
- * Takes a finished file. The editor waits for it, and keeps the edits when it rejects. Resolve to `"started"` where nothing
- * says whether the file arrived, as after a download: the editor then says that the download was started, never that the
- * file was saved.
- */
-export type SavePhoto = (saved: SavedPhoto, options: { photo: EditorPhoto; signal: AbortSignal }) => unknown;
+/** A photo with its edits, ready to be stored. */
+export type StoredPhoto = SavedPhoto & {
+  /**
+   * The name of the photo. Where no browser can write its format, such as HEIC, `blob` has another type, and the name ends with
+   * that one: `IMG_1.heic` is `IMG_1.jpg`.
+   */
+  name: string;
+};
+/** Stores a photo. The editor waits for it, and keeps the edits when it rejects. */
+export type SavePhoto = (saved: StoredPhoto, options: { photo: EditorPhoto; signal: AbortSignal }) => unknown;
 
 type Shown = {
   /** The photo that the person chose. */
@@ -31,15 +36,14 @@ type Shown = {
 };
 type Kept = { edits: Edits; dispose: () => void };
 
-/** Whether nothing of a photo would be missing if it were opened anew: no step to undo, no setting, and no save. */
-const isUntouched = ({ session, output, saving }: Edits) =>
+/** Whether nothing of a photo would be missing if it were opened anew: no step to undo, no setting, and nothing on its way. */
+const isUntouched = ({ session, output, saving, exporting }: Edits) =>
   !session.canUndo() &&
   !session.canRedo() &&
   output.isUsual() &&
   output.settings().format === undefined &&
   output.size.choice() === "original" &&
-  !saving.running() &&
-  !saving.failure();
+  [saving, exporting].every((way) => !way.running() && !way.failure());
 
 /**
  * All photos of the editor, and which one is open. Each photo keeps its edits while another one is open, and a save goes on.
@@ -53,7 +57,8 @@ export const createPictures = (
   options: {
     photos: () => readonly EditorPhoto[];
     first: () => PhotoKey | undefined;
-    onSave: SavePhoto;
+    /** The way to save, if the caller has one. */
+    onSave: () => SavePhoto | undefined;
     onKept: (photos: readonly EditorPhoto[]) => void;
   },
   t: () => EditorMessages,
@@ -89,7 +94,9 @@ export const createPictures = (
   const placeOf = (key: PhotoKey | undefined) => (key === undefined ? -1 : (places().get(key) ?? -1));
   const find = (key: PhotoKey | undefined) => photos()[placeOf(key)];
   const nameOf = (key: PhotoKey) => find(key)?.name || t().picture(placeOf(key) + 1);
-  const mayLeave = createLeave({ keys, edits, nameOf }, t);
+  const canSave = () => options.onSave() !== undefined;
+  const thumbs = createThumbs(() => !shown().opening || isLoading());
+  const mayLeave = createLeave({ keys, edits, nameOf, find, thumbs, canSave }, t);
 
   /** The edits outlive the view of their photo, so they have a root of their own. */
   const keep = async (given: EditorPhoto, signal: AbortSignal) => {
@@ -105,19 +112,32 @@ export const createPictures = (
     if (signal.aborted) return photo.close();
     createRoot((dispose) => {
       const isOpen = () => shown().key === key;
-      const edits = createEdits(photo, {
-        format,
-        onSave: (saved, { signal }) => options.onSave(saved, { photo: find(key) ?? given, signal }),
-        isExporting: () => isOpen() && area[0]() === "export",
-      });
-      const { saving } = edits;
-      createEffect(on(saving.running, (running) => running && isOpen() && announce(t().saving), { defer: true }));
-      const arrived = () => {
-        const name = nameOf(key);
-        if (saving.started()) return isOpen() ? t().started : t().startedOther({ name });
-        return isOpen() ? t().saved : t().savedOther({ name });
-      };
-      createEffect(on(saving.done, (done) => done && announce(arrived()), { defer: true }));
+      const edits = createEdits(
+        photo,
+        {
+          format,
+          name: () => nameOf(key),
+          canSave,
+          store: (picture, { isConverted, signal }) => {
+            const photo = find(key) ?? given;
+            // A name that is there stays as it is, whatever it ends with, as long as the format does.
+            const name = photo.name && !isConverted ? photo.name : nameAs(nameOf(key), picture.blob.type);
+            return options.onSave()?.({ ...picture, name }, { photo, signal });
+          },
+          isExporting: () => isOpen() && area[0]() === "export",
+        },
+        t,
+      );
+      for (const way of [edits.saving, edits.exporting]) {
+        const words = () => wordsOf(t(), way.isSave());
+        createEffect(on(way.running, (running) => running && isOpen() && announce(words().running), { defer: true }));
+        const arrived = () => {
+          const name = nameOf(key);
+          if (way.started()) return isOpen() ? t().started : t().startedOther({ name });
+          return isOpen() ? words().done : words().doneOther({ name });
+        };
+        createEffect(on(way.done, (done) => done && announce(arrived()), { defer: true }));
+      }
       setKept((kept) => new Map(kept).set(key, { edits, dispose }));
     }, owner);
   };
@@ -139,7 +159,7 @@ export const createPictures = (
       const isAsGiven = !photo.source && isUntouched(known);
       return { ...keptStandIn(known, isAsGiven ? photo.thumbnail : undefined), dispose: () => {} };
     }
-    return photo.source ? undefined : createRoot((dispose) => ({ ...createStandIn(photo), dispose }), owner);
+    return photo.source ? undefined : createRoot((dispose) => ({ ...createStandIn(photo, canSave, t), dispose }), owner);
   };
 
   const open = async (key: PhotoKey | undefined) => {
@@ -239,13 +259,18 @@ export const createPictures = (
     retry: () => open(shown().key),
     /** Asks before a person loses something by leaving, whichever photo it belongs to. */
     mayLeave: () => mayLeave(keys()),
-    /** Photos that could not be saved, apart from the open one, which says so itself. */
-    missed: createMemo(() => others(({ saving }) => saving.failure())),
+    /** Photos that could not be saved, and those that could not be exported, apart from the open one, which says so itself. */
+    missed: {
+      save: createMemo(() => others((edits) => edits.main().failure())),
+      export: createMemo(() => others((edits) => edits.canSave() && edits.exporting.failure())),
+    },
     /** Photos apart from the open one with a text whose chosen font could not be loaded, until the person has read it. */
-    withoutFont: createMemo(() => others(({ fonts, saving }) => fonts.missing().length && !fonts.read() && !saving.failure())),
+    withoutFont: createMemo(() =>
+      others(({ fonts, saving, exporting }) => fonts.missing().length && !fonts.read() && !saving.failure() && !exporting.failure()),
+    ),
     /** The tools that are open. They stay when the person goes to another photo. */
     area,
-    thumbs: createThumbs(() => !shown().opening || isLoading()),
+    thumbs,
   };
 };
 export type Pictures = ReturnType<typeof createPictures>;
