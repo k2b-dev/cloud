@@ -146,11 +146,11 @@ export const createCarry = (options: CarryOptions) => {
     const isAtCalendar = (at: Point): boolean => {
       const box = (held.item ? area : root).getBoundingClientRect();
       const now = [box.left, box.top, box.right, box.bottom].join(" ");
-      if (isIn(box, at)) isLeft = false;
+      const inside = isIn(box, at);
+      if (inside) isLeft = false;
       else if (stood !== undefined && stood !== now) isLeft = true;
       stood = now;
-      if (isIn(box, at)) return true;
-      if (isLeft || held.item) return false;
+      if (inside || isLeft || held.item) return inside;
       // Past the edge of the window there is nothing else to point at, so there it counts as being at that edge.
       const { clientWidth, clientHeight } = document.documentElement;
       return isIn(box, { x: clamp(at.x, 0, clientWidth), y: clamp(at.y, 0, clientHeight) });

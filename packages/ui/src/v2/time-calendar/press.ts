@@ -27,6 +27,8 @@ export type Pressed = {
   on?: { element: Element; click: () => void };
 };
 
+/** What can come after a press, until it ends. */
+const STEPS = ["pointermove", "pointerup", "pointercancel"] as const;
 const MOUSE_WAY = 4;
 const FINGER_HOLD = 380;
 /** A finger that holds still moves up to this many px. */
@@ -243,7 +245,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   root.addEventListener("touchmove", held, { passive: false });
   root.addEventListener("touchend", untouched, { passive: false });
   window.addEventListener("keydown", escape, true);
-  for (const type of ["pointermove", "pointerup", "pointercancel"] as const) window.addEventListener(type, beside, true);
+  for (const type of STEPS) window.addEventListener(type, beside, true);
   return {
     carrying: () => state?.carried !== undefined,
     take(event, pressed) {
@@ -265,7 +267,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       root.removeEventListener("touchmove", held);
       root.removeEventListener("touchend", untouched);
       window.removeEventListener("keydown", escape, true);
-      for (const type of ["pointermove", "pointerup", "pointercancel"] as const) window.removeEventListener(type, beside, true);
+      for (const type of STEPS) window.removeEventListener(type, beside, true);
     },
   };
 };

@@ -278,16 +278,15 @@ test("when the application has moved or deleted the event itself, the calendar d
   });
 }, 40_000);
 
-test("Alt and an arrow move an event in the open list of a day into the picture as well", async () => {
+test("Alt and an arrow move it on once it stands in the picture", async () => {
   await pages.open(scene(), WIDE, async (page) => {
-    await openList(page, OLD, [known[0]!, ...others, on(OLD)], false);
-    await page.locator(`${window_} [data-entry="rest"]`).focus();
+    await moveOut(page, PICTURES[0]!);
+    await answer(page, 0);
+    await page.locator('.k2-tcal-area [data-entry="rest"]').focus();
     await page.keyboard.press("Alt+ArrowRight");
     await nextFrames(page);
-    expect({ heard: await changes(page), days: await daysOf(page, PICTURES[0]!) }).toEqual({
-      heard: ["move rest 2027-03-10T12:30 2027-03-10T13:15"],
-      days: ["2027-03-10"],
-    });
+    expect(await changes(page)).toEqual([...told, "move rest 2027-03-12T12:30 2027-03-12T13:15"]);
+    expect(await daysOf(page, PICTURES[0]!)).toEqual(["2027-03-12"]);
   });
 }, 20_000);
 
