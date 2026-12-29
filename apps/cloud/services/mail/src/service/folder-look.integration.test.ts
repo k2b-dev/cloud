@@ -133,8 +133,6 @@ suiteFor(
     };
     const lookedInto = (mailbox: CheckedMailbox): boolean =>
       server.statuses.some((status) => status.look && status.account === mailbox.account);
-    const nothingWaits = (mailbox: CheckedMailbox) =>
-      waitFor(async () => (await leases.providerLeaseWaiterCount(mailbox.resourceId, "sync-folder:")) === 0, "the folder jobs");
 
     // The guard of #7077: what a quiet mailbox costs the broker does not grow with its folders.
     test("quiet folders cost the broker nothing", async () => {
