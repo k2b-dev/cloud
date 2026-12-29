@@ -431,20 +431,27 @@ for (const width of [1440, 390])
     }
   }, 60_000);
 
-/** The line at the top edge of the note, and how far below the edge it begins. */
-const placeIn = (page: Page) =>
-  page.evaluate(() => {
+/**
+ * The line at the top edge of the note, and how far below the edge it begins. With `known`, the row with those words that
+ * is nearest to that place: where the edge falls between two rows, a part of a pixel decides which one is the first.
+ */
+const placeIn = (page: Page, known?: { line: string; below: number }) =>
+  page.evaluate((known) => {
     const early = document.querySelector("#notebook-note-preview .notebook-note-preview__rows");
     const root = early ?? document.querySelector(".cm-content")!;
     const port = root.closest(".k2b-scroll-area")!;
     if (port.scrollTop < 1) return { line: "the top", below: 0 };
+    const placeOf = (row: Element) => ({ line: row.textContent!.slice(0, 40), below: row.getBoundingClientRect().top - edge });
     const edge = port.getBoundingClientRect().top;
     const rows = [...root.children].flatMap((row) => (row.matches(".notebook-note-preview__later") ? [...row.children] : [row]));
-    const row = rows.find((row) => row.getBoundingClientRect().bottom > edge)!;
-    return { line: row.textContent!.slice(0, 40), below: row.getBoundingClientRect().top - edge };
-  });
+    const first = placeOf(rows.find((row) => row.getBoundingClientRect().bottom > edge)!);
+    if (!known) return first;
+    const far = ({ below }: { below: number }) => Math.abs(below - known.below);
+    const same = rows.map(placeOf).filter(({ line }) => line === known.line);
+    return same.sort((a, b) => far(a) - far(b))[0] ?? first;
+  }, known);
 const expectPlace = async (page: Page, expected: Awaited<ReturnType<typeof placeIn>>, what: string) => {
-  const place = await placeIn(page);
+  const place = await placeIn(page, expected);
   expect(place.line, what).toBe(expected.line);
   expect(Math.abs(place.below - expected.below), what).toBeLessThanOrEqual(1);
 };
