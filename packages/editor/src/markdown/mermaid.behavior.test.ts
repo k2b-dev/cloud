@@ -76,14 +76,14 @@ describe("Mermaid editor widget", () => {
     }
   });
 
-  test("text above moves a diagram with what is open in it, and a press shows its source where it stands now", async () => {
+  test("text above moves a diagram with what is open in it, and its button shows its source where it stands now", async () => {
     const { dom, view } = await mount("flowchart LR\n  G-->H");
     try {
       await waitForDiagram(dom.root);
       const widget = dom.root.querySelector<HTMLElement>(".cm-mermaid-widget")!;
       view.dispatch({ changes: { from: 0, insert: "Before\n\n" } });
       expect(dom.root.querySelector(".cm-mermaid-widget") === widget).toBe(true);
-      widget.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      widget.querySelector<HTMLButtonElement>('button[aria-label="Show source"]')!.click();
       expect(view.state.selection.main.anchor).toBe(view.state.doc.toString().indexOf("```mermaid"));
       view.destroy();
       expect(dom.document.querySelector(".k2b-zoom-pan")).toBeNull();
@@ -101,7 +101,7 @@ describe("Mermaid editor widget", () => {
     dom.cleanup();
   });
 
-  test("a press edits at fit; zoomed in, only a click without dragging edits", async () => {
+  test("a press leaves the caret where it is, at fit and zoomed in, and the button shows the source", async () => {
     const { dom, view } = await mount();
     try {
       await waitForDiagram(dom.root);
@@ -110,7 +110,8 @@ describe("Mermaid editor widget", () => {
       const block = doc.indexOf("```mermaid");
 
       let widget = dom.root.querySelector<HTMLElement>(".cm-mermaid-widget")!;
-      // The zoom controls never enter edit mode.
+      press(widget.querySelector("svg")!);
+      expect(view.state.selection.main.head).toBe(0);
       const zoomIn = widget.querySelector<HTMLButtonElement>('button[aria-label="Zoom in"]')!;
       press(zoomIn);
       zoomIn.click();
@@ -119,16 +120,18 @@ describe("Mermaid editor widget", () => {
       expect(viewport.dataset.zoomed).toBe("true");
 
       press(viewport.querySelector("svg")!);
-      expect(view.state.selection.main.head).toBe(0);
       viewport.querySelector("svg")!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }) as unknown as Event);
+      expect(view.state.selection.main.head).toBe(0);
+      const showSource = () => widget.querySelector<HTMLButtonElement>('button[aria-label="Show source"]')!.click();
+      showSource();
       expect(view.state.selection.main.head).toBe(block);
 
-      // Leave the block again; the re-created widget starts at fit and edits on press.
+      // Leave the block again; the re-created widget starts at fit.
       view.dispatch({ selection: { anchor: 0 } });
       await Bun.sleep(20);
       widget = dom.root.querySelector<HTMLElement>(".cm-mermaid-widget")!;
       expect(widget.querySelector(".k2b-zoom-pan")?.hasAttribute("data-zoomed")).toBe(false);
-      press(widget.querySelector("svg")!);
+      showSource();
       expect(view.state.selection.main.head).toBe(block);
     } finally {
       view.destroy();

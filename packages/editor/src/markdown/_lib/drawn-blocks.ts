@@ -99,7 +99,9 @@ class BreakWidget extends HtmlWidget {
   }
 }
 const breakAbove = Decoration.widget({ widget: new BreakWidget(), block: true, side: 1 });
-const edgeLine = Decoration.line({ class: "cm-drawn-block-edge", attributes: { "aria-hidden": "true" } });
+/** The one character of the source in a line of no height. A decoration of the line itself would get lost in an update,
+ *  because such a line can begin in the middle of a line of the note. */
+const restOfSource = Decoration.mark({ class: "cm-drawn-block-rest", attributes: { "aria-hidden": "true" } });
 
 /**
  * Draws a block in place of its source. A browser that deletes on its own, without telling the editor of a key, takes the
@@ -120,10 +122,10 @@ export const drawInPlace = (
   const above = caretStandsAt(zone.from - 1) && state.doc.lineAt(zone.from).from === zone.from;
   const cut = above && zone.from === from && state.doc.lineAt(from).from === from;
   if (above) edges.push(breakAbove.range(zone.from - 1));
-  if (cut) edges.push(edgeLine.range(from));
+  if (cut) edges.push(restOfSource.range(from, from + 1));
   // Below it a line that ends with the source.
   const below = caretStandsAt(zone.to + 1);
-  if (below) edges.push(edgeLine.range(to - 1));
+  if (below) edges.push(restOfSource.range(to - 1, to));
   return {
     block: Decoration.replace({ widget, block: true, inclusiveStart: !cut, inclusiveEnd: !below }).range(
       cut ? from + 1 : from,
@@ -370,7 +372,7 @@ const closeSource = (view: EditorView, position: number): boolean => {
 
 /** Marks the first line of a source that shows, for the button that leads back to the drawing. `label` is its name. */
 export const openSourceToggle = (state: EditorState, from: number, label: string): Range<Decoration>[] => [
-  Decoration.line({ class: "cm-block-source-line", attributes: { [TOGGLE_LABEL]: label } }).range(state.doc.lineAt(from).from),
+  Decoration.line({ attributes: { [TOGGLE_LABEL]: label } }).range(state.doc.lineAt(from).from),
 ];
 
 /**

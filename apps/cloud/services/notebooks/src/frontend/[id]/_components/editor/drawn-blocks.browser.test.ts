@@ -58,8 +58,9 @@ const kindsNote = [
 ].join("\n\n");
 
 /** Where the blocks between two lines of the note stand once it holds still, and how far it is scrolled. */
-const measure = (page: Page, kind: string) =>
-  page.evaluate(
+const measure = async (page: Page, kind: string) => {
+  await settled(page);
+  return page.evaluate(
     async ([first, last]) => {
       await window.noteHarness.settle();
       const children = [...document.querySelector(".cm-content")!.children];
@@ -76,9 +77,11 @@ const measure = (page: Page, kind: string) =>
     },
     [begins(kind), ends(kind)] as const,
   );
+};
 /** Puts the caret above the blocks of a kind and tells where to press on one of them, unless something there takes the press. */
-const spotOn = (page: Page, kind: string, block: number, place: "left" | "middle" | "right") =>
-  page.evaluate(
+const spotOn = async (page: Page, kind: string, block: number, place: "left" | "middle" | "right") => {
+  await settled(page);
+  return page.evaluate(
     async ([first, last, block, place]) => {
       window.noteHarness.placeCaret(first, 0);
       window.noteHarness.showText(first);
@@ -99,6 +102,7 @@ const spotOn = (page: Page, kind: string, block: number, place: "left" | "middle
     },
     [begins(kind), ends(kind), block, place] as const,
   );
+};
 
 for (const [index, width] of [1440, 390].entries())
   test(`a click into or beside a block of every kind moves nothing at ${width} px`, async () => {
@@ -224,6 +228,7 @@ test(
         await caret(page, "The end.");
         await showSource(page).click();
         expect(await at(page)).toEqual({ ...drawn, caret: `|${first}`, drawn: 0 });
+        await settled(page);
         expect(Math.abs((await line.boundingBox())!.y - box.y), "the source stands where the block stood").toBeLessThanOrEqual(1);
         await page.locator(".cm-block-source-toggle button").click();
         expect(await at(page)).toEqual(below);
@@ -460,6 +465,7 @@ test("a person drags a zoomed diagram, and presses a link in a block, without mo
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 20, { steps: 4 });
     await page.mouse.up();
+    await settled(page);
     expect(await stage(), "the diagram follows the pointer").not.toBe(before);
     expect(await at(page)).toMatchObject({ caret: "Above|", drawn: 2 });
     // This page has no headings to go to; the block says so when its link gets the click.

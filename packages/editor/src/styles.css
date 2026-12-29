@@ -375,7 +375,7 @@
   right: 2.5rem;
 }
 /* Keeps the browser's own deletion away from the block beside the caret, without taking room. */
-.cm-content > .cm-drawn-block-edge {
+.cm-content > :is(.cm-drawn-block-edge, .cm-line:has(.cm-drawn-block-rest)) {
   height: 0;
   overflow: hidden;
   padding-block: 0;
