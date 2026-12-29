@@ -146,8 +146,10 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
         if (label !== "ungranted") {
           await aiSkills.admin.grantAccess(skill.id, {
             principal: { type: "service_account", serviceAccountId: accountId },
-            permission: "admin",
+            permission: "write",
           });
+          // An entry from before Cloud refused "Manage" for the account of another object.
+          await sql`UPDATE auth.access SET permission = 'admin' WHERE service_account_id = ${accountId}::uuid`;
         }
       }
       const [own, other, ungranted] = skills;

@@ -23,7 +23,9 @@ import { isAiImage } from "./file-media-type";
 import { mountAiProjectFilePath } from "./file-mount";
 import { pickStoredAiFilePath } from "./files-store";
 import {
+  AiAccessRefusedError,
   type AiResourceContext,
+  accessChanged,
   aiPermissions,
   aiResourceAccessSubject,
   aiResourceEntry,
@@ -348,7 +350,7 @@ const createProjectAccess = async (
 ): Promise<AiProjectAccess> => {
   AuthenticatedPrincipalSchema.parse(input.principal);
   const created = await createAccess(input, db);
-  if (!created.ok) throw new Error(created.error.message);
+  if (!created.ok) throw new AiAccessRefusedError(created.error);
   let shortId = "";
   await withAiShortIdForDb(db, "idx_ai_project_access_short_id", (attempt, candidate) => {
     shortId = candidate;
@@ -376,7 +378,7 @@ const updateProjectAccess = async (projectId: string, accessId: string, permissi
     after: before.map((entry) => (entry.shortId === accessId ? { ...entry, permission } : entry)),
   });
   if (!guarded.ok) throw new AiProjectLastAdminError();
-  return (await updateAccess({ id: bound.id, permission }, db)).ok;
+  return accessChanged(await updateAccess({ id: bound.id, permission }, db));
 };
 
 const revokeProjectAccess = async (projectId: string, accessId: string, db: SQL): Promise<boolean> => {
@@ -460,7 +462,7 @@ export const aiProjects = {
       `,
       );
       const created = await createAccess({ principal: principalForSubject(input.subject), permission: "admin" }, tx);
-      if (!created.ok) throw new Error(created.error.message);
+      if (!created.ok) throw new AiAccessRefusedError(created.error);
       await withAiShortIdForDb(
         tx,
         "idx_ai_project_access_short_id",

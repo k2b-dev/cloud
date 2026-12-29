@@ -4,6 +4,7 @@ import { createOwnedAppAccessRoutes } from "../api/app-access";
 import { createAppEventDeliveryRoutes } from "../api/app-event-delivery";
 import { APP_MIGRATION_TRIGGER_PATH, createAppMigrationTriggerRoutes } from "../api/app-migration-trigger";
 import { createResourceAppAccessRoutes } from "../api/app-resource-access";
+import { createObjectServiceAccountRoutes, objectServiceAccountsPath } from "../api/object-service-accounts";
 import { createSettingsOpsRoutes, settingsInvocationOperation } from "../api/settings-ops";
 import { type AppAccessDeclaration, compileAppAccess } from "../contracts/app-access";
 import { assertAssistantPlaceSkills } from "../contracts/assistant-place";
@@ -1292,6 +1293,9 @@ export const defineApp = <
         ),
       );
 
+      const objectAccounts = createObjectServiceAccountRoutes(meta.id, startOpts.capabilities);
+      if (objectAccounts) server.route(objectServiceAccountsPath(meta), objectAccounts);
+
       if (opts.cli && cliModules.length > 0) server.route(CLOUD_CLI_PLUGIN_ROUTE, createCliPluginRoutes(meta.id, opts.cli));
 
       // OpenAPI spec mount. Registered on the framework server (before the
@@ -1299,7 +1303,12 @@ export const defineApp = <
       // middleware on the api router — the spec must stay reachable without
       // a session for legacy apps. Declared app access is enforced above.
       if (advertiseOpenapi) {
-        const spec = await openApiDocument(startOpts.openapi!, meta, opts.openapi!);
+        const spec = await openApiDocument(
+          startOpts.openapi!,
+          meta,
+          opts.openapi!,
+          objectAccounts ? { router: objectAccounts, path: objectServiceAccountsPath(meta) } : undefined,
+        );
         server.get(opts.openapi!, (c) => c.json(spec));
       }
 

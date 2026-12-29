@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { aiAppSkills } from "../ai/app-skill-store";
+import { AiAccessRefusedError } from "../ai/projects-authorization";
 import { AiSkillInputError, AiSkillLastAdminError, AiSkillRevisionConflictError, aiSkills } from "../ai/skills";
 import { AuthenticatedPrincipalSchema } from "../contracts/shared";
 import { type AuthContext, auth, err, fail, getLocale, ok, respond, v } from "../server";
@@ -33,6 +34,10 @@ const installAppSkill = async (c: Parameters<typeof respond>[0], install: () => 
 
 export const createAdminAiSkillsRoutes = (authenticate: MiddlewareHandler<AuthContext> = auth.requireRole("admin")) =>
   new Hono<AuthContext>()
+    .onError((error, c) => {
+      if (error instanceof AiAccessRefusedError) return respond(c, fail(error.refusal));
+      throw error;
+    })
     .use("*", noTransform())
     .use("*", authenticate)
     .get("/", v("query", ListSkillsSchema), async (c) => {

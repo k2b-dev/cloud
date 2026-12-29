@@ -6,11 +6,14 @@ import { settings } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
-import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor, testInfra } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
 import "./frontend/ssr-test-plugin";
 import { newShortId } from "./lib/short-id";
+
+// Only the application itself can end its objects.
+if (testInfra.database) await initializeTestPlatform("venue");
 
 const { default: pageRoutes } = await import("./frontend");
 

@@ -31,7 +31,12 @@ describe("localized audit labels", () => {
       "service_account_credential.create",
       "service_account_credential.replace",
       "service_account_credential.revoke",
+      "service_account.create",
+      "service_account.update",
+      "service_account.avatar.update",
+      "service_account.avatar.clear",
       "service_account.disable",
+      "service_account.delete",
       "service_account_credential.authenticate",
     ]);
     expect(sections.at(-1)).toEqual({

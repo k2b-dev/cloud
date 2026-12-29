@@ -5,7 +5,7 @@ import { accounts, serviceAccounts } from "@k2b/cloud/services";
 import { ok, type Result } from "@k2b/stdlib";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { type ContactPermissions, contactBook } from "../permissions";
 import { createBookContext } from "../permissions.test-fixture";
 import "../../../../../../scripts/fixtures/authorization-preload";
@@ -13,6 +13,9 @@ import { newShortId } from "../lib/short-id";
 import { type BookCaller, contactsService } from ".";
 import { contactsLiveChannels } from "./live-channels";
 import * as notes from "./notes";
+
+// Only the application itself can end its objects.
+if (testInfra.database) await initializeTestPlatform("contacts");
 
 const suite = suiteFor("database", "nats", "valkey");
 setDefaultTimeout(30_000);
@@ -506,6 +509,25 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
       expect((await operation.run(await entry(caller, fresh), fresh)).ok).toBeTrue();
     });
   }
+
+  test("the accounts of a book may manage it and end with it", async () => {
+    const fresh = await makeFixture();
+    const account = await serviceAccounts.createResourceBound({
+      name: "Import",
+      appId: "contacts",
+      resourceType: "contact_book",
+      resourceId: fresh.bookId,
+    });
+    if (!account.ok) throw new Error(account.error.message);
+    // Its own account may manage it, because the application names the object.
+    const asAdmin = { ...(await entry(bookAdmin, fresh)), bookId: fresh.bookId, permission: "admin" as const };
+    const principal = { type: "service_account" as const, serviceAccountId: account.data.id };
+    const granted = await contactsService.book.access.grant({ ...asAdmin, principal });
+    if (!granted.ok) throw new Error(granted.error.message);
+    expect(await contactsService.book.access.update({ ...asAdmin, accessId: granted.data.id })).toMatchObject({ ok: true });
+    expect((await contactsService.book.remove({ ...(await entry(bookAdmin, fresh)), id: fresh.bookId })).ok).toBeTrue();
+    expect(await serviceAccounts.get({ id: account.data.id })).toBeNull();
+  });
 
   for (const move of [contactsService.contact.move, contactsService.contact.bulk.move]) {
     test("moves require write on both exact books", async () => {

@@ -111,6 +111,21 @@ suite("Project and Skill credential limits and manager eligibility", () => {
     expect(response.status).toBe(201);
     return z.object({ access: GrantSchema }).parse(await response.json()).access;
   };
+  /** "Manage" for the account of an object. The route refuses it now, but an entry from before can still be there. */
+  const grantFromBefore = async (headers: Record<string, string>, path: string, serviceAccountId: string) => {
+    const send = (method: string, route: string, body: unknown) => request(headers, `${path}/access${route}`, method, body);
+    const principal = { type: "service_account", serviceAccountId };
+    const refused = { code: "ACCOUNT_MANAGES_ONLY_ITS_OBJECT" };
+    const created = await send("POST", "", { principal, permission: "admin" });
+    expect({ status: created.status, body: await created.json() }).toMatchObject({ status: 403, body: refused });
+    const response = await send("POST", "", { principal, permission: "write" });
+    expect(response.status).toBe(201);
+    const { access } = z.object({ access: GrantSchema }).parse(await response.json());
+    const raised = await send("PATCH", `/${access.id}`, { permission: "admin" });
+    expect({ status: raised.status, body: await raised.json() }).toMatchObject({ status: 403, body: refused });
+    await sql`UPDATE auth.access SET permission = 'admin' WHERE service_account_id = ${serviceAccountId}::uuid`;
+    return access;
+  };
   const ownerEntry = async (headers: Record<string, string>, path: string) => {
     const response = await request(headers, `${path}/access`);
     expect(response.status).toBe(200);
@@ -174,7 +189,7 @@ suite("Project and Skill credential limits and manager eligibility", () => {
           resource === "projects" ? await aiProjects.getByShortId(fixture.id, subject) : await aiSkills.getByShortId(fixture.id, subject);
         expect(result?.permission).toBe(permission);
       }
-      expect((await request(person.headers, `${fixture.path}/access/${access.id}`, "PATCH", { permission: "admin" })).status).toBe(404);
+      expect((await request(person.headers, `${fixture.path}/access/${access.id}`, "PATCH", { permission: "admin" })).status).toBe(400);
       expect((await request(person.headers, `${fixture.path}/access/${access.id}`, "DELETE")).status).toBe(200);
       expect(
         await serviceAccountCredentials.createApiToken({ serviceAccountId: machine.id, name: "Forbidden", scopes: ["read"] }),
@@ -315,7 +330,7 @@ suite("Project and Skill credential limits and manager eligibility", () => {
       const fixture = await create(resource, person.headers);
       const machine = await account("resource_bound", person.id, resource, fixture.id);
       const headers = await machine.token(["openid", "admin"]);
-      await grant(person.headers, fixture.path, machine.id);
+      await grantFromBefore(person.headers, fixture.path, machine.id);
       expect((await request(headers, fixture.path)).status).toBe(404);
       expect(await (await request(headers, `/${resource}`)).json()).toMatchObject({ [resource]: [] });
       expect((await request(headers, `${fixture.path}/access`)).status).toBe(resource === "skills" ? 403 : 404);
@@ -341,7 +356,8 @@ suite("Project and Skill credential limits and manager eligibility", () => {
         const fixture = await create(resource, person.headers);
         const machine = await account(kind, person.id, resource, fixture.id);
         const headers = await machine.token(["openid", "admin"]);
-        const machineAccess = await grant(person.headers, fixture.path, machine.id);
+        const giveManage = kind === "resource_bound" ? grantFromBefore : grant;
+        const machineAccess = await giveManage(person.headers, fixture.path, machine.id);
         const ownerId = await ownerEntry(person.headers, fixture.path);
         const eligible = kind === "standalone" || kind === "agent";
         const status = eligible ? 200 : 409;

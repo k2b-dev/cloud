@@ -23,7 +23,7 @@ import {
   type AiProjectReference,
   aiProjects,
 } from "./projects";
-import { AiResourceCredentialError } from "./projects-authorization";
+import { AiAccessRefusedError, AiResourceCredentialError } from "./projects-authorization";
 
 const ProjectFieldsSchema = z.object({
   name: z.string().trim().min(1).max(AI_PROJECT_NAME_MAX_CHARS),
@@ -85,6 +85,7 @@ const buildAiProjectsRoutes = (dependencies: AiProjectsRouteDependencies = {}) =
   new Hono<ProjectEnv>()
     .onError((error, c) => {
       if (error instanceof AiResourceCredentialError) return respond(c, fail(err.forbidden(error.message)));
+      if (error instanceof AiAccessRefusedError) return respond(c, fail(error.refusal));
       if (error instanceof HTTPException) return error.getResponse();
       throw error;
     })

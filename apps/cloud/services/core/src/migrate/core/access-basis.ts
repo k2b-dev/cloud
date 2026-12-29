@@ -1,5 +1,9 @@
 import { sql } from "@k2b/cloud";
-import { ACCESS_BASIS_INHERITED_ROWS_SETTING, ACCESS_BASIS_ROWS_SETTING } from "@k2b/cloud/services/access-basis";
+import {
+  ACCESS_BASIS_INHERITED_ROWS_SETTING,
+  ACCESS_BASIS_REFUSED_CONSTRAINT,
+  ACCESS_BASIS_ROWS_SETTING,
+} from "@k2b/cloud/services/access-basis";
 import { addColumns, createIndexes, replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
@@ -89,7 +93,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
           RAISE EXCEPTION 'The basis is not named as a grant of the same object' USING ERRCODE = '23514';
         END IF;
         IF NOT auth.access_basis_counts(NEW.basis_id, NEW.service_account_id) THEN
-          RAISE EXCEPTION 'The person does not manage the object through this basis' USING ERRCODE = '23514';
+          RAISE EXCEPTION 'The person does not manage the object through this basis'
+            USING ERRCODE = '23514', CONSTRAINT = '${ACCESS_BASIS_REFUSED_CONSTRAINT}';
         END IF;
         RETURN NEW;
       END $$ LANGUAGE plpgsql;

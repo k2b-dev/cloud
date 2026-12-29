@@ -1915,6 +1915,14 @@ databaseSuite()("Core Code data and Query authorization", () => {
       registry.mockRestore();
     }
   });
+  test("a new Code whose owner has ended since the application answered is not found", async () => {
+    const ref = { type: "example.mailbox", id: "ended" };
+    await sql`INSERT INTO auth.ended_resources (type, id) VALUES (${ref.type}, ${ref.id})`;
+    await expect(createCode({ owner: { kind: "resource", ref }, title: "Late" }, ctx(ids.admin))).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(await sql`SELECT 1 FROM code.codes WHERE owner_id = ${ref.id}`).toHaveLength(0);
+  });
   test("final Code deletion cascades versions, runs and access entries", async () => {
     const grants = await sql<{ access_id: string }[]>`SELECT access_id FROM code.shares WHERE code_id=${code.id}`;
     // Owner deletion enters the durable lifecycle; this storage suite covers its final owned-record deletion.

@@ -34,7 +34,7 @@ export const recipeFixtures: RecipeFixture[] = [
   { page: "identity/permission-context.md", fixtures: ["server-permission-context.ts"] },
   {
     page: "identity/resource-api-keys.md",
-    fixtures: ["identity-resource-api-keys.tsx"],
+    fixtures: ["identity-object-service-accounts.ts", "identity-resource-api-keys.tsx"],
   },
   {
     page: "server/http.md",

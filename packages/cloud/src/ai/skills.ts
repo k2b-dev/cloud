@@ -22,7 +22,9 @@ import { toPgTextArray, toPgUuidArray } from "../services/postgres";
 import { mountAiSkillFilePath } from "./file-mount";
 import { authorizeProject, lockProject, projectAccessMatch, projectIdFor } from "./projects";
 import {
+  AiAccessRefusedError,
   type AiResourceContext,
+  accessChanged,
   aiResourceAccessSubject,
   aiResourceApp,
   aiResourcePermissionCap,
@@ -485,7 +487,7 @@ export const createSkillAccess = async (
 ): Promise<AiSkillAccess> => {
   AuthenticatedPrincipalSchema.parse(input.principal);
   const created = await createAccess(input, db);
-  if (!created.ok) throw new Error(created.error.message);
+  if (!created.ok) throw new AiAccessRefusedError(created.error);
   let shortId = "";
   try {
     await withAiShortIdForDb(db, "idx_ai_skill_access_short_id", (attempt, candidate) => {
@@ -522,7 +524,7 @@ const updateSkillAccess = async (skillId: string, accessId: string, permission: 
     after: before.map((entry) => (entry.shortId === accessId ? { ...entry, permission } : entry)),
   });
   if (!guarded.ok) throw new AiSkillLastAdminError();
-  return (await updateAccess({ id: bound.id, permission }, db)).ok;
+  return accessChanged(await updateAccess({ id: bound.id, permission }, db));
 };
 
 const revokeSkillAccess = async (skillId: string, accessId: string, db: SQL): Promise<boolean> => {

@@ -18,6 +18,7 @@ import { migrateSchema as migrateServiceAccountChangeoverSchema } from "./servic
 import { migrate as migrateServiceAccountFacts } from "./service-account-facts";
 import { migrate as migrateServiceAccountGroupManagers } from "./service-account-group-managers";
 import { migrate as migrateServiceAccountGroups } from "./service-account-groups";
+import { migrate as migrateServiceAccountObjects } from "./service-account-objects";
 
 const AVATAR_HASH = "'^[a-f0-9]{64}$'";
 const AVATAR_DATA_URL = "'^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$'";
@@ -922,20 +923,12 @@ export const migrate = async (): Promise<void> => {
   await migrateAppKeys();
   await migrateApiKeys();
   await sql`
-    -- Exempt is only the account with which an app itself signs in.
-    CREATE OR REPLACE FUNCTION auth.is_managed_without_keys(account auth.service_accounts) RETURNS boolean AS $$
-      SELECT account.managed_by_app IS NOT NULL AND (account.owned_by_type = 'cloud.app'
-        AND account.owned_by_id = account.managed_by_app AND account.managed_for_type IS NULL) IS NOT TRUE
-    $$ LANGUAGE sql IMMUTABLE;
     CREATE OR REPLACE FUNCTION auth.check_service_account_credential_owner() RETURNS trigger AS $$
     DECLARE account auth.service_accounts%ROWTYPE;
     BEGIN
       SELECT * INTO account FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
       IF account.kind = 'code' THEN
         RAISE EXCEPTION 'Code accounts cannot hold credentials' USING ERRCODE = '23514';
-      END IF;
-      IF auth.is_managed_without_keys(account) THEN
-        RAISE EXCEPTION 'An app manages this account, so it cannot hold credentials' USING ERRCODE = '23514';
       END IF;
       IF NEW.kind = 'app_key' AND NOT (
         account.kind = 'resource_bound' AND account.resource_type = 'cloud.app'
@@ -952,7 +945,7 @@ export const migrate = async (): Promise<void> => {
     CREATE OR REPLACE FUNCTION auth.check_service_account_credential_transition() RETURNS trigger AS $$
     BEGIN
       IF EXISTS (SELECT 1 FROM auth.service_account_credentials c WHERE c.service_account_id = NEW.id AND (
-        NEW.kind = 'code' OR auth.is_managed_without_keys(NEW) OR (c.kind = 'app_key' AND NOT (
+        NEW.kind = 'code' OR (c.kind = 'app_key' AND NOT (
           NEW.kind = 'resource_bound' AND NEW.resource_type = 'cloud.app' AND NEW.resource_id = NEW.app_id
         ))
       )) THEN
@@ -962,8 +955,7 @@ export const migrate = async (): Promise<void> => {
     END;
     $$ LANGUAGE plpgsql;
     CREATE OR REPLACE TRIGGER service_account_credential_transition
-      BEFORE UPDATE OF kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, managed_by_app, managed_for_type
-      ON auth.service_accounts
+      BEFORE UPDATE OF kind, app_id, resource_type, resource_id ON auth.service_accounts
       FOR EACH ROW EXECUTE FUNCTION auth.check_service_account_credential_transition();
   `.simple();
   // An account of a person with rights of its own has no kind, so the two checks above cannot say that it is not the account
@@ -1106,39 +1098,7 @@ export const migrate = async (): Promise<void> => {
     CREATE INDEX IF NOT EXISTS idx_access_authenticated
     ON auth.access(id) WHERE user_id IS NULL AND group_id IS NULL AND service_account_id IS NULL AND authenticated_only = true
   `.simple();
-  await sql`
-    -- An app looks after a managed account, also after the account of a Code, and may remove it at any time.
-    CREATE OR REPLACE FUNCTION auth.check_code_access_permission() RETURNS trigger AS $$
-    DECLARE manager TEXT;
-    BEGIN
-      SELECT managed_by_app INTO manager FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
-      IF manager IS NOT NULL AND NEW.permission = 'admin' THEN
-        RAISE EXCEPTION 'An account that an app looks after cannot receive admin access' USING ERRCODE = '23514';
-      END IF;
-      RETURN NEW;
-    END;
-    $$ LANGUAGE plpgsql;
-    CREATE OR REPLACE TRIGGER code_access_permission
-      BEFORE INSERT OR UPDATE OF service_account_id, permission ON auth.access
-      FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_permission();
-    CREATE OR REPLACE FUNCTION auth.check_code_access_transition() RETURNS trigger AS $$
-    BEGIN
-      IF NEW.managed_by_app IS NOT NULL AND EXISTS (
-        SELECT 1 FROM auth.access WHERE service_account_id = NEW.id AND permission = 'admin'
-      ) THEN
-        RAISE EXCEPTION 'An account that an app looks after cannot keep admin access' USING ERRCODE = '23514';
-      END IF;
-      RETURN NEW;
-    END;
-    $$ LANGUAGE plpgsql;
-  `.simple();
-  // Runs after the update, because another trigger of the table may fill managed_by_app before it.
-  await replaceTrigger(
-    sql,
-    "auth.service_accounts",
-    "code_access_transition",
-    "CREATE TRIGGER code_access_transition AFTER UPDATE ON auth.service_accounts FOR EACH ROW WHEN (((new.managed_by_app IS NOT NULL) AND (new.managed_by_app IS DISTINCT FROM old.managed_by_app))) EXECUTE FUNCTION auth.check_code_access_transition()",
-  );
+  await migrateServiceAccountObjects();
   await migrateAccessBasis();
   console.log("  ✓ auth.access table");
 

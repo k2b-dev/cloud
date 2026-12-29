@@ -584,7 +584,8 @@ suite("Administration", () => {
     for (const principal of [admin.principal, own.principal])
       expect(await name(principal)).toMatchObject({ status: 409, body: { code: "OWN_ACCESS" } });
     const bound = await createAccount(["read"], id);
-    expect((await name(bound.principal)).status).toBe(400);
+    // Files offers no accounts for its storages, so it never names a storage as the object that such an account may manage.
+    expect(await name(bound.principal)).toMatchObject({ status: 403, body: { code: "ACCOUNT_MANAGES_ONLY_ITS_OBJECT" } });
     expect((await name({ type: "user", userId: crypto.randomUUID() })).status).toBe(404);
     expect(await audited(id)).toEqual([]);
     expect(await accessOf(id)).toHaveLength(1);

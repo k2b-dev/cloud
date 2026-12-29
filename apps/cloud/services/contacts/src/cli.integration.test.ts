@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
+import { connectTestNats, initializeTestPlatform, testFor, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
 import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 
 /** The contacts module as a package plugin in a private config home; cld loads it like any installed module. */
@@ -81,6 +81,8 @@ if (process.env.CONTACTS_CLI_CHILD !== "1") {
   };
 
   beforeAll(async () => {
+    // Only the application itself can end its objects.
+    await initializeTestPlatform("contacts");
     const { bindProcessSync, unbindProcessSync } = await import("@k2b/cloud");
     const { createSync } = await import("@k2b/sync");
     const { jetstreamManager } = await import("@nats-io/jetstream");

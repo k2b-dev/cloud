@@ -170,8 +170,7 @@ describe("application entry rules", () => {
     expect(enters("person", true, true)).toEqual({ ...admitted, admins: true });
     expect(enters("agent", true)).toEqual(admitted);
     expect(enters("agent", false)).toEqual(refused);
-    // The key of an object without scopes stays in the application of the object.
-    expect(enters("object", true)).toEqual({ ...refused, ownApp: true });
+    expect(enters("object", true)).toEqual(admitted);
     expect(enters("object", false)).toEqual(refused);
   });
   test("a personal key opens everything only without a limit; prefixed scopes remain bounded", () => {

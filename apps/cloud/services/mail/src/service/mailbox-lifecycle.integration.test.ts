@@ -278,6 +278,11 @@ suite("reversible mailbox lifecycle", () => {
     expect((await deleteMailbox(ownerContext, mailboxId)).ok).toBe(true);
     expect((await getMailbox(ownerContext, mailboxId)).ok).toBe(false);
     expect((await resolveMailExecution({ mailboxId, operation: "actorRead", context: ownerContext })).ok).toBe(false);
+    // Until the restore nobody can add a service account or Code to the mailbox.
+    const [{ short_id: publicId } = { short_id: "" }] = await sql<{ short_id: string }[]>`
+      SELECT short_id FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
+    const ended = () => sql<{ type: string }[]>`SELECT type FROM auth.ended_resources WHERE id = ${publicId}`;
+    expect([...(await ended())]).toEqual([{ type: "mail.mailbox" }]);
     const [linkState] = await sql<{ revoked: boolean; grants: number }[]>`
       SELECT
         link.revoked_at IS NOT NULL AS revoked,
@@ -319,6 +324,7 @@ suite("reversible mailbox lifecycle", () => {
     expect(restored.ok).toBe(true);
     if (!restored.ok) return;
     expect(restored.data).toMatchObject({ syncEnabled: false, health: "paused" });
+    expect([...(await ended())]).toEqual([]);
     expect(restored.data.composeSafety).toEqual({ internalDomains: ["restored.example"], largeRecipientThreshold: 42 });
     expect((await restoreMailbox(ownerContext, mailboxId)).ok).toBe(true);
     const readExecution = await resolveMailExecution({ mailboxId, operation: "actorRead", context: ownerContext });

@@ -15,6 +15,9 @@ import { sql } from "../runtime/clients";
 export const ACCESS_BASIS_ROWS_SETTING = "cloud.access_basis_rows";
 export const ACCESS_BASIS_INHERITED_ROWS_SETTING = "cloud.access_basis_inherited_rows";
 
+/** What the database names when the person lost the right to manage while the grant was written. */
+export const ACCESS_BASIS_REFUSED_CONSTRAINT = "access_basis_counts";
+
 export type AccessBasisColumns = {
   basisId: SQLQuery;
   basisInherited: SQLQuery;

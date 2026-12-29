@@ -3,7 +3,7 @@
 "@k2b/cloud-product": minor
 ---
 
-**Breaking:** At its first start, the new Core converts the service accounts and API keys that are there, once. Stop all applications, back up the database, start Core, and then start the others. If your applications have separate database roles, give them read access to three tables before you start them; the update notes name the grants. The way back is the backup.
+**Breaking:** At its first start, the new Core converts the service accounts and API keys that are there, once. Stop all applications, back up the database, start Core, and then start the others. If your applications have separate database roles, give them rights on four tables before you start them: read access to all four, and on `auth.ended_resources` also the right to add and delete rows. The update notes name the grants. The way back is the backup.
 
 - **These keys end:** keys of people with any scope, keys of agents without `admin`, and all keys that only open AI models. Run `count-service-accounts.ts` before the update: it lists them with their owners.
 - **These keys go on with the same rights:** personal keys with full access, keys of agents with `admin`, and keys of applications. Every personal key gets an account of its own that carries its name.

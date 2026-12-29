@@ -29,7 +29,7 @@ import { type ResourceReader, resolveResourceReaders } from "@k2b/cloud/services
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import type { AccessEntry } from "../contracts";
-import { isSpaceResourceId, SPACE_RESOURCE_TYPE, SPACES_APP_ID, spaceRule } from "../permissions";
+import { isSpaceResourceId, SPACE_RESOURCE_TYPE, SPACES_APP_ID, spaceObject, spaceRule } from "../permissions";
 import { publishSpaceChange, spacesLive } from "./live";
 
 // ==========================
@@ -292,7 +292,7 @@ const mutateSpaceAccess = async (params: {
     const changed =
       params.permission === undefined
         ? await deleteAccess({ id: accessId }, tx)
-        : await updateAccess({ id: accessId, permission: params.permission }, tx);
+        : await updateAccess({ id: accessId, permission: params.permission, object: spaceObject(spaceId) }, tx);
     if (changed.ok) {
       if (caller)
         await audit.record(
@@ -392,7 +392,7 @@ export const grantSpaceAccess = async (params: {
         message: "This principal already has access to this space",
         status: 409,
       });
-    const created = await createAccess({ principal, permission }, tx);
+    const created = await createAccess({ principal, permission, object: spaceObject(spaceId) }, tx);
     if (!created.ok) return created;
     await tx`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${spaceId}::uuid, ${created.data.id}::uuid)`;
     if (params.caller)

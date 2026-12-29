@@ -9,7 +9,7 @@ import { preserveTestSettings, useTestSettings } from "@k2b/cloud/services/setti
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import { tinyJpeg, withCameraMetadata } from "../../../../../scripts/fixtures/image-metadata";
-import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
 import { MAX_PUBLIC_SECTIONS, type PublicSection, type VenueDashboard } from "./contracts";
@@ -117,6 +117,9 @@ suiteFor(
   beforeAll(async () => {
     await settings.set("security.rate_limit_per_second", 1000);
   });
+
+  // Only the application itself can end its objects.
+  beforeAll(() => initializeTestPlatform("venue"));
 
   const trackedVenue = async (admin: Caller, adminId: string, name: string) => {
     const id = await createVenue(admin, adminId, name);

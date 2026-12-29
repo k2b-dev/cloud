@@ -22,6 +22,10 @@ const refuseNewerTables = async () => {
 export const withoutFacts = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts`.simple();
+  await sql`DROP TRIGGER IF EXISTS service_account_object_ended ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS managed_account_transition ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS managed_account_permission ON auth.access;
+    DROP TRIGGER IF EXISTS valid_account_tied ON code.codes`.simple();
   await sql`DROP TRIGGER IF EXISTS room_own_account_deadline ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS access_basis ON auth.access`.simple();
   await sql`DROP FUNCTION IF EXISTS auth.fill_service_account_facts()`.simple();
@@ -37,6 +41,8 @@ export const withoutFacts = async () => {
       END IF;
       RETURN NEW;
     END $$ LANGUAGE plpgsql;
+    CREATE OR REPLACE TRIGGER code_access_permission BEFORE INSERT OR UPDATE OF service_account_id, permission ON auth.access
+      FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_permission();
     CREATE OR REPLACE FUNCTION auth.check_code_access_transition() RETURNS trigger AS $$
     BEGIN
       IF NEW.kind = 'code' AND EXISTS (SELECT 1 FROM auth.access WHERE service_account_id = NEW.id AND permission = 'admin') THEN
@@ -70,11 +76,13 @@ export const toReleaseSchema = async () => {
     DROP TABLE auth.deleted_service_accounts;
     ALTER TABLE auth.service_account_credentials ALTER COLUMN scopes SET NOT NULL;
     CREATE UNIQUE INDEX uniq_service_accounts_user_delegated ON auth.service_accounts(delegated_user_id)
-      WHERE kind = 'user_delegated' AND delegated_user_id IS NOT NULL;
-    CREATE OR REPLACE FUNCTION auth.is_managed_without_keys(account auth.service_accounts) RETURNS boolean AS $$
-      SELECT false
-    $$ LANGUAGE sql IMMUTABLE`.simple();
+      WHERE kind = 'user_delegated' AND delegated_user_id IS NOT NULL`.simple();
   await withoutFacts();
+  // The rules for the accounts of objects and for the accounts that an app looks after.
+  await sql`DROP TRIGGER service_account_credential_unmanaged ON auth.service_account_credentials;
+    DROP FUNCTION auth.refuse_account_of_ended_object(), auth.refuse_key_of_managed_account(),
+      auth.refuse_manage_of_managed_account(), auth.refuse_managed_account_with_rights();
+    DROP TABLE auth.ended_resources`.simple();
   // What an account of a person with rights of its own needs. Core writes it again: the last part with `room-access-events`.
   await sql`DROP TRIGGER service_account_credential_without_kind ON auth.service_account_credentials;
     DROP TRIGGER service_account_without_kind_transition ON auth.service_accounts;

@@ -42,10 +42,14 @@ tells the cases apart:
   acts with the person's current access. A person has one such account for each
   key.
 - `resource_bound` carries an API key at one resource, such as a Space or a
-  Pulse source, and reaches that resource. A key without scopes enters only the
-  application that owns the resource. A key with scopes can also sign in to other
-  applications, where it gets only what is public or shared with this account; see
-  [Which shares count](#which-shares-count).
+  Pulse source, and reaches that resource. The key can also sign in to other
+  applications that are open to all signed-in people. There it gets only what is
+  public or shared with this account; see [Which shares count](#which-shares-count).
+  An account that an application keeps for an automation has this kind too, but no key.
+  Applications [offer these accounts](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
+  for their objects. Such an account can have `admin` only at
+  [its own object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object),
+  and it [ends with the object](/en/docs/identity/resource-api-keys#end-the-accounts-with-the-object).
 - `code` is a service account for Code.
 - `null` is an account of a person with rights of its own. None of the other
   cases fits it, so ask for `owner` and `access` instead of the kind.
@@ -130,6 +134,7 @@ const created = await createAccess(
   with the object.
 - If the owner does not manage the object through one of these entries, the answer
   is `403` with the code `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
+- The answer is the same if the owner loses **Manage** at the same moment.
 - Without `resourceAccess`, `createAccess()` refuses such an account. For
   every other recipient the option changes nothing.
 

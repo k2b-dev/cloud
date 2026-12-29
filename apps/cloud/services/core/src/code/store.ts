@@ -13,6 +13,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { authorizedId, buildAccessPrincipalCondition, createAccess, type PermissionLevel, type Principal } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
+import { isObjectEndedError } from "@k2b/cloud/services/resource-end";
 import type { SQL, TransactionSQL } from "bun";
 import type { z } from "zod";
 import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codePermissionFromGrant, codePerson, readCodeOwner } from "./access";
@@ -368,6 +369,8 @@ export const createCode = async (
       return mapCode({ ...row, service_account_handle: accountHandle });
     });
   } catch (error) {
+    // The application said yes before this transaction. The database asks again whether the object has ended.
+    if (isObjectEndedError(error)) throw new CodeDataError("NOT_FOUND", "Code owner not found.");
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505")
       throw new CodeDataError("CONFLICT", "Owner already has Code.");
     throw error;

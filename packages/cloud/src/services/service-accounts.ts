@@ -1,12 +1,15 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { withTransaction } from "../_internal/sql-transaction";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
+import { AccessMutationBusyError } from "../server/services/access";
 import { decodeAccountCategoryEnabled } from "./account-category-policy";
 import { isAccountExpired } from "./account-model";
 import { hasReservedEmergencyUid } from "./accounts/identity";
 import { isUniqueViolation } from "./postgres";
+import { isLockConflict, isObjectEndedError } from "./resource-end";
 
 export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalone" | "agent" | "code";
 /** `waiting`: the account belongs to an object since before the changeover, and its app has not taken it over yet. */
@@ -118,7 +121,7 @@ export const serviceAccountFacts = (row: ServiceAccountFactsRow): ServiceAccount
 
 /**
  * An app looks after this account `sa`, so it gets no API key. Exempt is only the account with which an app itself
- * signs in. The database refuses such a key too (`check_service_account_credential_owner`).
+ * signs in. The database refuses such a key too (`refuse_key_of_managed_account`).
  */
 export const managedWithoutApiKeysSql = () =>
   sql`(sa.managed_by_app IS NOT NULL AND (sa.owned_by_type = 'cloud.app' AND sa.owned_by_id = sa.managed_by_app
@@ -244,9 +247,9 @@ const STANDALONE_NAME_UNIQUE_CONSTRAINT = "uniq_service_accounts_standalone_name
 const MAX_NAME_LENGTH = 120;
 
 /**
- * The account of an app, which is the one that it looks after, or the oldest account at an object. An account at an object
- * from before the changeover does not count until its app has taken it over: a key there would open nothing. One that an
- * administrator disabled counts, so that nobody gets around the block with a second account.
+ * The account of an app, which is the one that it looks after, or the oldest account at an object that no app keeps for
+ * it. An account at an object from before the changeover does not count until its app has taken it over: a key there would
+ * open nothing. One that an administrator disabled counts, so that nobody gets around the block with a second account.
  */
 export const getByResource = async (params: {
   appId: string;
@@ -261,6 +264,7 @@ export const getByResource = async (params: {
       AND resource_type = ${params.resourceType}
       AND resource_id = ${params.resourceId}
       AND (sa.resource_type <> 'cloud.app' OR sa.managed_by_app = sa.app_id)
+      AND (sa.managed_by_app IS NULL OR sa.owned_by_type = 'cloud.app')
       AND sa.status <> 'waiting'
       AND NOT (sa.status = 'disabled' AND ${disabledByChangeoverSql()})
     ORDER BY sa.created_at ASC, sa.id ASC
@@ -269,8 +273,8 @@ export const getByResource = async (params: {
   return row ? mapServiceAccount(row) : null;
 };
 
-export const get = async (params: { id: string }): Promise<ServiceAccount | null> => {
-  const [row] = await sql<DbServiceAccount[]>`
+export const get = async (params: { id: string }, db: SQL = sql): Promise<ServiceAccount | null> => {
+  const [row] = await db<DbServiceAccount[]>`
     SELECT ${accountSql()}
     FROM auth.service_accounts sa
     WHERE id = ${params.id}::uuid
@@ -373,17 +377,23 @@ const insertResourceBound = async (params: ResourceBoundInput, claim: boolean, d
           AND other.app_id = ${appId} AND other.resource_type = 'cloud.app' AND other.resource_id = ${appId}) THEN ${appId} END`;
 
   try {
-    const [row] = await db<DbServiceAccount[]>`
+    // The database can refuse the account. In a transaction of the caller everything before it stays usable.
+    const [row] = await withTransaction(
+      db,
+      (tx) => tx<DbServiceAccount[]>`
       INSERT INTO auth.service_accounts AS sa
         (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access, managed_by_app, created_by)
       VALUES (${name}, 'resource_bound', ${appId}, ${resourceType}, ${resourceId}, ${owner.type},
         ${owner.id}, 'own', ${managedBy}, ${params.createdBy ?? null}::uuid)
       RETURNING ${accountSql()}
-    `;
+    `,
+    );
     return row ? ok(mapServiceAccount(row)) : fail(err.internal("Failed to create service account"));
   } catch (error) {
     if (isForeignKeyViolation(error)) return fail(err.notFound("Creator"));
     if (isUniqueViolation(error, MANAGED_UNIQUE_CONSTRAINT)) return null;
+    if (isObjectEndedError(error)) return fail(err.notFound("Object"));
+    if (isLockConflict(error)) throw new AccessMutationBusyError();
     throw error;
   }
 };
@@ -514,18 +524,6 @@ export const delete_ = async (params: { id: string }): Promise<Result<void>> => 
   return ok();
 };
 
-export const deleteForResource = async (params: { appId: string; resourceType: string; resourceId: string }): Promise<number> => {
-  const result = await sql`
-    DELETE FROM auth.service_accounts
-    WHERE kind = 'resource_bound'
-      AND app_id = ${params.appId}
-      AND resource_type = ${params.resourceType}
-      AND resource_id = ${params.resourceId}
-  `;
-  if (result.count > 0) wakeIdentityAccessChanged();
-  return result.count;
-};
-
 export const serviceAccounts = {
   get,
   isActive,
@@ -542,5 +540,4 @@ export const serviceAccounts = {
   setStatus,
   isFromBeforeChangeover,
   delete: delete_,
-  deleteForResource,
 };

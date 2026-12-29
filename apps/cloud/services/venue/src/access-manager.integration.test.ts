@@ -3,12 +3,15 @@ import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/cloud/server";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
-import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { databaseSuite, initializeTestPlatform, testInfra } from "../../../../../scripts/fixtures/test-infra";
 import { PublicSectionInputSchema } from "./contracts";
 import { newShortId } from "./lib/short-id";
 import { venueTestPermissions } from "./permissions.test-fixture";
 import { venueService } from "./service";
 import * as menuImages from "./service/menu-images";
+
+// Only the application itself can end its objects.
+if (testInfra.database) await initializeTestPlatform("venue");
 
 const suite = databaseSuite();
 const created = { venues: [] as string[], users: [] as string[], serviceAccounts: [] as string[] };
@@ -188,5 +191,19 @@ suite("Venue keeps a manager", () => {
     expect((await sql<{ permission: string }[]>`SELECT permission FROM auth.access WHERE id = ${third.access}::uuid`)[0]?.permission).toBe(
       "admin",
     );
+  });
+
+  test("the accounts of a venue may manage it and end with it", async () => {
+    const venueId = await insertVenue();
+    const manager = await bindAdmin(venueId, "user");
+    const key = await bindAdmin(venueId, "key");
+    // Its own account may manage it, because the application names the object.
+    const permissions = venueTestPermissions(manager.id);
+    const principal = { type: "service_account" as const, serviceAccountId: key.id };
+    expect(await venueService.access.update(venueId, permissions, key.access, "admin", manager)).toMatchObject({ ok: true });
+    expect(await venueService.access.revoke(venueId, permissions, key.access, manager)).toMatchObject({ ok: true });
+    expect(await venueService.access.grant(venueId, permissions, principal, "admin", manager)).toMatchObject({ ok: true });
+    expect(await venueService.venues.delete(venueId, venueTestPermissions(manager.id))).toMatchObject({ ok: true });
+    expect(await sql`SELECT id FROM auth.service_accounts WHERE id = ${key.id}::uuid`).toHaveLength(0);
   });
 });

@@ -1,4 +1,4 @@
-import { codeOwnerDeleted, codeOwnerTitleChanged, sql } from "@k2b/cloud";
+import { codeOwnerTitleChanged, resourceEnded, sql } from "@k2b/cloud";
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import {
   canBecomeFirstManager,
@@ -831,7 +831,7 @@ async function finishBasePurge(tx: TransactionSQL, row: TrashBaseRow, caller?: B
       message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
     });
   await publishBaseTrash(tx, row.id, row.deletion_id, "purge");
-  await codeOwnerDeleted(tx, { type: "grids.base", id: row.id });
+  await resourceEnded(tx, { type: "grids.base", id: row.id });
   await removeDirectoryRows(row.id, caller, tx);
   if (!caller)
     await audit.record(
