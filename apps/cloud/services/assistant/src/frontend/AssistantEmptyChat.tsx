@@ -1,4 +1,3 @@
-import type { AiProject } from "@k2b/cloud/ai";
 import { Button, useLocale } from "@k2b/ui";
 import { type JSX, Show } from "solid-js";
 import { assistantMessages } from "./messages";
@@ -38,13 +37,9 @@ export default function AssistantEmptyChat(props: {
   notices?: JSX.Element;
   /** A note about the chosen model; it takes the heading's place, so the composer stays where it is. */
   modelNote?: JSX.Element;
-  projects: readonly AiProject[];
-  selectedProjectId: string | null;
-  choosingProject?: boolean;
-  onChooseProject: () => void;
-  /** Without it, no suggestions show: the side panel keeps only the composer and its quiet row. */
+  /** Without it, no suggestions show: the side panel keeps only the composer and its quiet control. */
   onStarter?: (starter: AssistantStarterAction) => void;
-  /** Quiet control at the end of the row under the composer, such as the panel's "All chats". */
+  /** Quiet control under the composer, at its end, such as the panel's "All chats". */
   rowEnd?: JSX.Element;
   place?: AssistantEmptyPlace | null;
 }) {
@@ -71,7 +66,6 @@ export default function AssistantEmptyChat(props: {
     { label: t().discover, prompt: t().discoverPrompt, icon: "ti ti-sparkles", area: t().starterStartArea, title: t().starterStartTitle },
     { label: t().followMail, prompt: t().followMailPrompt, icon: "ti ti-mail", area: t().starterMailArea, title: t().starterMailTitle },
   ];
-  const selectedProject = () => props.projects.find((project) => project.id === props.selectedProjectId) ?? null;
 
   return (
     <section class="flex min-h-full items-center justify-center px-[var(--ui-space-section)] py-10" aria-labelledby="assistant-empty-title">
@@ -95,27 +89,9 @@ export default function AssistantEmptyChat(props: {
 
         {props.notices ? <div class="mb-2">{props.notices}</div> : null}
         {props.composer}
-        {/* A quiet control under the composer, aligned with its text: no tab or frame of its own. */}
-        <div class="assistant-start-project">
-          <Button
-            size="xs"
-            variant="ghost"
-            class="assistant-start-project-trigger"
-            // The visible choice names the button, so screen readers and voice control hear what is selected; the
-            // purpose follows as its description.
-            title={t().chooseProject}
-            disabled={props.choosingProject}
-            onClick={props.onChooseProject}
-          >
-            <i
-              class={`${props.choosingProject ? "ti ti-loader-2 k2b-spin" : selectedProject() ? "ti ti-folder-open" : "ti ti-folder"}`}
-              aria-hidden="true"
-            />
-            <span class="truncate">{selectedProject()?.name ?? t().noProject}</span>
-            <i class="ti ti-chevron-down" aria-hidden="true" />
-          </Button>
-          {props.rowEnd}
-        </div>
+        <Show when={props.rowEnd}>
+          <div class="assistant-start-row">{props.rowEnd}</div>
+        </Show>
 
         <Show when={props.place?.starters.length ? props.place : null} keyed>
           {(place) => (

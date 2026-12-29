@@ -58,7 +58,7 @@ const wakeup = (id: string, status: "active" | "missed", at: string, cron: strin
   revision: 1,
   rhythm: "einmalig",
 });
-const build = (snapshot: Partial<AssistantChatContextSnapshot>, project = true) =>
+const build = (snapshot: Partial<AssistantChatContextSnapshot>) =>
   buildChatPanel(
     { ...empty, ...snapshot },
     {
@@ -67,8 +67,7 @@ const build = (snapshot: Partial<AssistantChatContextSnapshot>, project = true) 
       t: chatPanelMessages.resolve(["de"]).t,
       fromYou: "von dir",
       fromGustav: "von Gustav",
-      project: project ? { name: "Buchhaltung 2026", icon: "ti ti-receipt", meta: "2 Erinnerungen" } : null,
-      context: project ? null : { meta: "Secrets und Freigaben" },
+      contextMeta: "Secrets und Freigaben",
     },
   );
 
@@ -201,17 +200,14 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     expect(model.live.more).toBe(false);
   });
 
-  test("a missed alarm needs the person first, with the one way out; a chat without a Project names its context", () => {
-    const model = build(
-      {
-        wakeups: {
-          items: [wakeup("w1", "active", "2026-11-30T08:00:00.000Z", "0 17 * * *"), wakeup("w2", "missed", "2026-11-21T11:00:00.000Z")],
-          limit: 5,
-          paused: false,
-        },
+  test("a missed alarm needs the person first, with the one way out", () => {
+    const model = build({
+      wakeups: {
+        items: [wakeup("w1", "active", "2026-11-30T08:00:00.000Z", "0 17 * * *"), wakeup("w2", "missed", "2026-11-21T11:00:00.000Z")],
+        limit: 5,
+        paused: false,
       },
-      false,
-    );
+    });
     expect(model.live.groups.map((group) => group.label)).toEqual(["Braucht dich", "Verwendeter Kontext", "Wecker"]);
     const missed = model.live.groups[0]!.rows[0]!;
     expect(missed.end).toEqual({ kind: "catch-up", id: "w2", label: "Nachholen" });

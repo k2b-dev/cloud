@@ -70,8 +70,8 @@ export type ContextBoxModel = {
 export type ContextBoxCopy = {
   results: string;
   sourcesSummary: (counts: { named: readonly string[]; pages: number; searches: number; items: number }) => string;
-  contextSummary: (parts: { project: string | null; skills: number; memories: number; routines: number }) => string;
-  /** The context line when the chat has no project, skills, memories, or routines. */
+  contextSummary: (parts: { skills: number; memories: number; routines: number }) => string;
+  /** The context line when the chat has no skills, memories, or routines. */
   contextFallback: string;
   showInChat: string;
 };
@@ -194,7 +194,6 @@ export const buildContextBoxModel = (
     locale: string;
     formatSize: (bytes: number) => string;
     copy: ContextBoxCopy;
-    project: string | null;
     /** The box already showed this chat's content, such as an alarm that has rung since: it stays a box, not the empty sentence. */
     filled?: boolean;
   },
@@ -215,7 +214,6 @@ export const buildContextBoxModel = (
   const routines = 0;
   // Always there: the tab "Context" also holds the chat's secrets and approvals.
   const summary = input.copy.contextSummary({
-    project: input.project,
     skills: snapshot.skills.length,
     memories: snapshot.memories.length,
     routines,
@@ -239,7 +237,7 @@ export const buildContextBoxModel = (
     ];
   });
   return {
-    // A chat with a project, Skills or memories is not empty, and a box that showed content keeps showing its lines when
+    // A chat with Skills or memories is not empty, and a box that showed content keeps showing its lines when
     // the last of it goes, such as a one-off alarm that rang: it never falls back to the empty sentence under the
     // person's eyes. A reload shows what the chat holds now.
     empty: !input.filled && snapshot.results.length === 0 && groups.every((group) => group.count === 0) && !sources && !summary,

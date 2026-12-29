@@ -62,10 +62,6 @@ test("the server renders the waiting row of every case as the first client frame
               timeline: [],
             },
             initialContext: null,
-            projects: [],
-            initialProject: null,
-            initialProjectChats: null,
-            initialProjectContext: null,
             approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
           });
         },

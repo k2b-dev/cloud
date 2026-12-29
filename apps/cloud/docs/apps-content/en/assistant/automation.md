@@ -5,7 +5,7 @@ section: Work
 order: 102
 description: Run a prompt from cld, review actions, schedule a briefing, and connect an app or editor to a private chat.
 tags: [assistant, gustav, automation, cli, code, capabilities]
-updated: 2026-12-13
+updated: 2026-12-29
 ---
 
 # Automate work with Gustav
@@ -46,8 +46,8 @@ cld --profile work assistant --chat CHAT --no-bash
 ```
 
 The last command starts an interactive session with local tools off. Use
-`/model` to choose a model and `/project` to change the Project for future
-requests. Use `/web` to open the chat and `/exit` to leave the session.
+`/model` to choose a model, `/web` to open the chat, and `/exit` to leave the
+session.
 An unsent web draft blocks CLI submissions until you send or clear it in Gustav.
 
 For scripts, `-p` means `--print`. Pass the message as an argument or pipe it
@@ -247,11 +247,10 @@ allowance. Stopping the run cancels pending calls.
 - To find an earlier answer, call `assistant.chat.search` and pass the ID of
   an `assistant.chat` result to `assistant.chat.read`. The preview contains up
   to 1,500 characters of the latest answer and five recent results. Scope the
-  search to that chat for older messages. `assistant.project.search` returns
-  accessible Projects without exposing other members' chats.
+  search to that chat for older messages.
 - To transfer a file, use `assistant.chat.file.read.v1` with the chat ID and
   path. Pass the single-use reference to an app that accepts the file within
-  ten minutes. Cloud checks chat and Project access again at transfer. The
+  ten minutes. Cloud checks access to the chat again at transfer. The
   destination checks write access. Request a fresh reference if the file
   changes or the reference expires.
 

@@ -2,7 +2,6 @@
 # Migrations lower counts and remove entries; the rule never raises counts or adds lines.
 # `bun scripts/check.ts settle-reads --fix` lowers counts whose findings are gone.
 apps/cloud/services/assistant/src/frontend/AssistantChatSidebar.browser.test.ts | 12
-apps/cloud/services/assistant/src/frontend/AssistantProjectView.browser.test.ts | 1
 apps/cloud/services/assistant/src/frontend/composer-insert.browser.test.ts | 2
 apps/cloud/services/chat/src/styles/app-host.browser.test.ts | 2
 packages/cloud/src/ai/chat/live-turn.browser.test.ts | 40

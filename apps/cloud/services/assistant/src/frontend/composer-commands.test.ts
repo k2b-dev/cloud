@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, mock, setSystemTime, spyOn, te
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AiProject, AiSkillSummary } from "@k2b/cloud/ai";
+import type { AiSkillSummary } from "@k2b/cloud/ai";
 import type { CloudResourcePickerItem } from "@k2b/cloud/browser/resource-picker";
 import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
@@ -52,82 +52,6 @@ const assistantBuiltInCommands = (input: Omit<Parameters<typeof builtInCommands>
   builtInCommands({ models: [{ id: "model", label: "Current" }], searchChat() {}, recording: false, ...input });
 const context = { setValue() {}, submit() {}, focus() {}, openModelSelection: async () => null };
 
-const project: AiProject = {
-  id: "project-1",
-  shortId: "Ab1234",
-  name: "Invoices",
-  description: "Accounts",
-  icon: "ti ti-folders",
-  instructions: "",
-  defaultModel: null,
-  permission: "read",
-  revision: 1,
-  createdAt: "",
-  updatedAt: "",
-};
-
-test("Project scope selection assigns once and explains an existing assignment", async () => {
-  const assigned: string[] = [];
-  const input = {
-    query: "inv",
-    scope: "project",
-    signal: new AbortController().signal,
-    locale: "en",
-    projects: [project],
-    running: false,
-    assignProject: async (id: string) => {
-      assigned.push(id);
-    },
-  };
-  const commands = await assistantComposerCommands(input);
-  expect(commands.map((command) => command.label)).toEqual(["Invoices"]);
-  await commands[0]!.action?.(context);
-  expect(assigned).toEqual([project.id]);
-  expect((await assistantComposerCommands({ ...input, projectId: project.id }))[0]?.reason).toBe("This chat already belongs to “Invoices”");
-  expect((await assistantComposerCommands({ ...input, projectId: "unlisted-project" }))[0]?.reason).toBe(
-    "This chat already belongs to a project",
-  );
-  expect((await assistantComposerCommands({ ...input, running: true }))[0]?.reason).toBe("Available when the response is done");
-});
-
-test.each(["project", "projekt"])("legacy /%s lists projects without searching other categories", async (query) => {
-  const listSkills = spyOn(assistantApi, "listSkills").mockResolvedValue([
-    {
-      id: "matching-skill",
-      shortId: "Sk1234",
-      name: query,
-      description: query,
-      permission: "read",
-      enabled: true,
-      revision: 1,
-      source: null,
-      manualOnly: false,
-      referenceCount: 0,
-      createdAt: "",
-      updatedAt: "",
-    },
-  ]);
-  const files = spyOn(assistantApi, "listChatFiles").mockResolvedValue([]);
-  const assigned: string[] = [];
-  const commands = await assistantComposerCommands({
-    query,
-    signal: new AbortController().signal,
-    locale: query === "projekt" ? "de" : "en",
-    conversationId: "chat-1",
-    projects: [project],
-    running: false,
-    assignProject: async (id) => {
-      assigned.push(id);
-    },
-  });
-  expect(commands.map((command) => command.id)).toEqual([`project:${project.id}`]);
-  expect(commands[0]?.label).toBe(project.name);
-  expect(listSkills).not.toHaveBeenCalled();
-  expect(files).not.toHaveBeenCalled();
-  await commands[0]!.action?.(context);
-  expect(assigned).toEqual([project.id]);
-});
-
 test("Skills are explicit stable references; disabled Skills are excluded", async () => {
   const skill = {
     id: "skill-1",
@@ -150,9 +74,7 @@ test("Skills are explicit stable references; disabled Skills are excluded", asyn
     scope: "skill",
     signal,
     locale: "en",
-    projects: [],
     running: false,
-    assignProject: async () => {},
   });
   expect(list).toHaveBeenCalledWith(signal, "invioces");
   expect(commands).toHaveLength(1);
@@ -160,7 +82,7 @@ test("Skills are explicit stable references; disabled Skills are excluded", asyn
   expect(commands[0]?.mention?.data).toMatchObject({ kind: "resource", ref: { type: "core.ai.skill", id: "Sk1234" } });
 });
 
-test("same-named files and Projects keep distinct row ids, so the composer does not merge them", async () => {
+test("same-named files keep distinct row ids, so the composer does not merge them", async () => {
   const file: Awaited<ReturnType<typeof assistantApi.listChatFiles>>[number] = {
     path: "/a/report.md",
     version: 1,
@@ -176,30 +98,17 @@ test("same-named files and Projects keep distinct row ids, so the composer does 
     signal: new AbortController().signal,
     locale: "de",
     conversationId: "chat-1",
-    projects: [],
     running: false,
-    assignProject: async () => {},
   });
   expect(commands.map((command) => command.name)).toEqual(["report.md", "report.md"]);
   expect(commands.map((command) => command.description)).toEqual(["Chat-Datei · /a/report.md", "Chat-Datei · /b/report.md"]);
   expect(new Set(commands.map((command) => command.id)).size).toBe(2);
-  const projects = await assistantComposerCommands({
-    query: "inv",
-    scope: "project",
-    signal: new AbortController().signal,
-    locale: "en",
-    projects: [project, { ...project, id: "project-2" }],
-    running: false,
-    assignProject: async () => {},
-  });
-  expect(projects.map((command) => command.id)).toEqual(["project:project-1", "project:project-2"]);
 });
 
 test("built-ins have plain localized labels, retain old names and multilingual search words", () => {
   for (const locale of ["de", "en"]) {
     const commands = assistantBuiltInCommands({
       copy: assistantCopyFor(locale),
-      projectComposer: false,
       running: false,
       hasMessages: true,
       hasAssistantMessage: true,
@@ -209,21 +118,20 @@ test("built-ins have plain localized labels, retain old names and multilingual s
     });
     expect(commands.map((command) => command.label)).toEqual(
       locale === "de"
-        ? ["Modell wählen", "Projekt zuordnen", "Chat kompaktieren", "Chat abzweigen", "In diesem Chat suchen", "Neuer Chat"]
-        : ["Choose model", "Assign to project", "Compact chat", "Fork chat", "Search this chat", "New chat"],
+        ? ["Modell wählen", "Chat kompaktieren", "Chat abzweigen", "In diesem Chat suchen", "Neuer Chat"]
+        : ["Choose model", "Compact chat", "Fork chat", "Search this chat", "New chat"],
     );
-    expect(commands.map((command) => command.id)).toEqual(["model", "project", "compact", "fork", "search", "new"]);
-    expect(commands.map((command) => command.name)).toEqual(["model", "project", "compact", "fork", "search", "new"]);
+    expect(commands.map((command) => command.id)).toEqual(["model", "compact", "fork", "search", "new"]);
+    expect(commands.map((command) => command.name)).toEqual(["model", "compact", "fork", "search", "new"]);
     expect(commands.map((command) => command.keywords)).toEqual([
       ["model", "modell", "ki", "ai", "llm"],
-      ["project", "projekt", "zuordnen", "assign"],
       ["compact", "kompaktieren", "kontext", "zusammenfassen", "platz"],
       ["fork", "abzweigen", "kopie", "verzweigen", "branch"],
       ["search", "suchen", "finden", "find", "durchsuchen"],
       ["new", "neu", "chat", "leer"],
     ]);
     // Matching itself is tested at the shared composer seam; these words support both /kompakt and /compact.
-    for (const query of ["kompakt", "compact"]) expect(commands[2]!.keywords!.some((word) => word.includes(query))).toBe(true);
+    for (const query of ["kompakt", "compact"]) expect(commands[1]!.keywords!.some((word) => word.includes(query))).toBe(true);
   }
 });
 
@@ -232,7 +140,6 @@ test("built-in reasons reflect prerequisites before a running response, and acti
     const copy = assistantCopyFor(locale);
     const input = {
       copy,
-      projectComposer: false,
       running: false,
       hasMessages: true,
       hasAssistantMessage: true,
@@ -241,18 +148,17 @@ test("built-in reasons reflect prerequisites before a running response, and acti
       newChat: async () => {},
     };
     for (const [state, reasons] of [
-      [{ projectComposer: true, running: true }, [copy.commandNeedsIdle, copy.commandNeedsIdle]],
       [{ hasMessages: false, hasAssistantMessage: false, running: true }, [copy.commandNeedsIdle, copy.commandNeedsIdle]],
       [{ hasAssistantMessage: false }, [undefined, copy.commandNeedsAnswer]],
       [{ running: true }, [copy.commandNeedsIdle, copy.commandNeedsIdle]],
       [{}, [undefined, undefined]],
     ] as const) {
       const commands = assistantBuiltInCommands({ ...input, ...state });
-      expect(commands.slice(2, 4).map((command) => command.reason)).toEqual([...reasons]);
+      expect(commands.slice(1, 3).map((command) => command.reason)).toEqual([...reasons]);
     }
     const commands = assistantBuiltInCommands(input);
-    expect(await commands[2]!.action!(context)).toEqual({ done: copy.compactDone });
-    expect(await commands[3]!.action!(context)).toEqual({ done: copy.forkDone });
+    expect(await commands[1]!.action!(context)).toEqual({ done: copy.compactDone });
+    expect(await commands[2]!.action!(context)).toEqual({ done: copy.forkDone });
     expect([
       copy.compactFailed({ reason: "Oops" }),
       copy.forkFailed({ reason: "Oops" }),
@@ -284,7 +190,6 @@ test("while recording, choose model narrows to the model list instead of opening
     const copy = assistantCopyFor(locale);
     const input = {
       copy,
-      projectComposer: false,
       running: false,
       recording: true,
       hasMessages: true,
@@ -324,19 +229,14 @@ test("sections and bilingual scope words agree, with each locale's narrowing wor
       pending: true,
     });
     for (const [word, id] of [
-      ["project", "project"],
-      ["projekt", "project"],
       ["file", "file"],
       ["dateien", "file"],
       ["skills", "skill"],
     ])
       expect(resolveChatCommandScope(word!, scopes)?.id).toBe(id);
-    expect(scopes.map((scope) => scope.words[0])).toEqual(
-      locale === "de" ? ["skill", "datei", "projekt", "modell"] : ["skill", "file", "project", "model"],
-    );
+    expect(scopes.map((scope) => scope.words[0])).toEqual(locale === "de" ? ["skill", "datei", "modell"] : ["skill", "file", "model"]);
     const commands = assistantBuiltInCommands({
       copy,
-      projectComposer: false,
       running: false,
       hasMessages: true,
       hasAssistantMessage: true,
@@ -345,7 +245,7 @@ test("sections and bilingual scope words agree, with each locale's narrowing wor
       newChat: async () => {},
     });
     const result = chatCommandListModel({
-      query: "project",
+      query: "projekt",
       scopes,
       sections: assistantCommandSections(copy),
       commands,
@@ -354,8 +254,8 @@ test("sections and bilingual scope words agree, with each locale's narrowing wor
       searchSettled: true,
       searching: false,
     });
-    expect(result.rows[0]?.command).toMatchObject({ id: "project", scope: "project" });
-    expect(result.rows[0]?.command.action).toBeUndefined();
+    // Projects are gone: the old word finds no command of the Assistant.
+    expect(result.rows).toEqual([]);
   }
 });
 
@@ -369,12 +269,10 @@ test("files stay out of overview and return through file scope or a search; lega
     signal: new AbortController().signal,
     locale: "en",
     conversationId: "chat",
-    projects: [project],
     running: false,
-    assignProject: async () => {},
   };
   const overview = await assistantComposerCommands(input);
-  expect(overview.every((command) => command.section !== "files" && !command.id?.startsWith("project:"))).toBe(true);
+  expect(overview.every((command) => command.section !== "files")).toBe(true);
   expect(listFiles).not.toHaveBeenCalled();
   for (const query of ["file", "datei"]) {
     const rows = await assistantComposerCommands({ ...input, query });
@@ -386,48 +284,9 @@ test("files stay out of overview and return through file scope or a search; lega
   expect(listSkills).toHaveBeenLastCalledWith(expect.any(AbortSignal));
 });
 
-test("assigned chats hide project assignment until searched and project scope explains the assignment in German", async () => {
-  const copy = assistantCopyFor("de");
-  const commands = assistantBuiltInCommands({
-    copy,
-    projectComposer: false,
-    projectName: project.name,
-    running: false,
-    hasMessages: true,
-    hasAssistantMessage: true,
-    compact: async () => {},
-    fork: async () => {},
-    newChat: async () => {},
-  });
-  expect(commands[1]).toMatchObject({
-    id: "project",
-    section: "chat",
-    hiddenUntilSearch: true,
-    reason: "Gehört schon zu Projekt „Invoices“",
-  });
-  const { chatCommandListModel } = await import("../../../../../../packages/ui/src/chat/command-search");
-  const input = { commands, searchResults: [], searchResultsFresh: true, searchSettled: true, searching: false };
-  expect(chatCommandListModel({ ...input, query: "" }).rows.some((row) => row.command.id === "project")).toBe(false);
-  expect(chatCommandListModel({ ...input, query: "projekt" }).rows[0]?.command.reason).toBe("Gehört schon zu Projekt „Invoices“");
-  const rows = await assistantComposerCommands({
-    query: "",
-    scope: "project",
-    locale: "de",
-    signal: new AbortController().signal,
-    projectId: project.id,
-    projects: [project],
-    running: false,
-    assignProject: async () => {
-      throw new Error("Must not assign");
-    },
-  });
-  expect(rows[0]?.reason).toBe("Dieser Chat gehört schon zu „Invoices“");
-});
-
 test("compact and fork hide in inapplicable contexts but remain visible with a running reason", () => {
   const input = {
     copy: assistantCopyFor("en"),
-    projectComposer: false,
     running: false,
     hasMessages: true,
     hasAssistantMessage: true,
@@ -435,15 +294,15 @@ test("compact and fork hide in inapplicable contexts but remain visible with a r
     fork: async () => {},
     newChat: async () => {},
   };
-  for (const context of [{ projectComposer: true }, { hasMessages: false, hasAssistantMessage: false }]) {
+  for (const context of [{ hasMessages: false, hasAssistantMessage: false }]) {
     const commands = assistantBuiltInCommands({ ...input, ...context });
-    expect(commands.slice(2, 4).map((row) => row.hiddenUntilSearch)).toEqual([true, true]);
+    expect(commands.slice(1, 3).map((row) => row.hiddenUntilSearch)).toEqual([true, true]);
     const running = assistantBuiltInCommands({ ...input, ...context, running: true });
-    expect(running.slice(2, 4).map((row) => row.hiddenUntilSearch)).toEqual([false, false]);
-    expect(running.slice(2, 4).map((row) => row.reason)).toEqual([input.copy.commandNeedsIdle, input.copy.commandNeedsIdle]);
+    expect(running.slice(1, 3).map((row) => row.hiddenUntilSearch)).toEqual([false, false]);
+    expect(running.slice(1, 3).map((row) => row.reason)).toEqual([input.copy.commandNeedsIdle, input.copy.commandNeedsIdle]);
   }
   const beforeAnswer = assistantBuiltInCommands({ ...input, hasAssistantMessage: false });
-  expect(beforeAnswer.slice(2, 4).map((row) => row.hiddenUntilSearch)).toEqual([false, true]);
+  expect(beforeAnswer.slice(1, 3).map((row) => row.hiddenUntilSearch)).toEqual([false, true]);
   expect(beforeAnswer.every((row) => row.section === "chat")).toBe(true);
 });
 
@@ -475,9 +334,7 @@ test.each(["en", "de"])("empty Skill scope offers retry when the full catalog fa
     scope: "skill",
     signal: new AbortController().signal,
     locale,
-    projects: [],
     running: false,
-    assignProject: async () => {},
   });
   const copy = assistantCopyFor(locale);
   expect(rows).toEqual([
@@ -630,9 +487,7 @@ test.each(["de", "de-AT", "en"])("built-in Skill menu copy follows the request l
     scope: "skill",
     signal: new AbortController().signal,
     locale,
-    projects: [],
     running: false,
-    assignProject: async () => {},
   });
   expect(rows).toHaveLength(1);
   expect(rows[0]!.label).toBe(locale.startsWith("de") ? "Wetter" : "cloud-weather");
@@ -657,9 +512,7 @@ test.each([null, { appId: "third-party", appName: "Custom" }])(
       scope: "skill",
       signal: new AbortController().signal,
       locale: "de",
-      projects: [],
       running: false,
-      assignProject: async () => {},
     });
     expect(rows[0]!.label).toBe(skill.name);
     expect(rows[0]!.description).toBe(`Skill · ${skill.description}`);
@@ -681,9 +534,7 @@ test("German Skill titles and descriptions are searchable without changing sourc
       scope: "skill",
       signal: new AbortController().signal,
       locale: "de",
-      projects: [],
       running: false,
-      assignProject: async () => {},
     });
     expect(rows.map((row) => row.label)).toEqual(["Wetter"]);
   }
@@ -703,9 +554,7 @@ test("an app Skill without menu translation keeps its source title and descripti
     scope: "skill",
     signal: new AbortController().signal,
     locale: "de",
-    projects: [],
     running: false,
-    assignProject: async () => {},
   });
   expect(rows[0]!.label).toBe(skill.name);
   expect(rows[0]!.description).toBe(`Skill · ${skill.description}`);
@@ -724,9 +573,7 @@ test.each(["en", "de"])("customized built-in descriptions remain visible (%s)", 
     scope: "skill",
     signal: new AbortController().signal,
     locale,
-    projects: [],
     running: false,
-    assignProject: async () => {},
   });
   expect(rows[0]!.label).toBe(skill.name);
   expect(rows[0]!.description).toBe(`Skill · ${skill.description}`);
@@ -747,9 +594,7 @@ test("translated Skill searches match separate words and deduplicate source matc
       scope: "skill",
       signal: new AbortController().signal,
       locale: "de",
-      projects: [],
       running: false,
-      assignProject: async () => {},
     });
     expect(rows.map((row) => row.label)).toEqual(["Mit E-Mails arbeiten"]);
   }

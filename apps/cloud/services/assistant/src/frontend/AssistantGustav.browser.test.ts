@@ -308,10 +308,6 @@ const propsOf = (scenario: Scenario, url: URL) => ({
   initialDetail: null,
   initialContext: null,
   initialContextClosed: true,
-  projects: [],
-  initialProject: null,
-  initialProjectChats: null,
-  initialProjectContext: null,
   approvals: scenario.waiting
     ? { page: { items: [approval], nextCursor: null, count: 1, elsewhere: 0 }, open: true }
     : { page: { items: [], nextCursor: null, count: 2, elsewhere: 0 }, open: false },
@@ -648,7 +644,6 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       return route.fulfill({
         json: {
           conversations: chats,
-          projects: [],
           doneCount: 4,
           questions: scenario.waiting ? waitingQuestions : { items: [], count: 0 },
         },

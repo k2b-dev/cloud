@@ -68,29 +68,19 @@ test("view route resolves the chat owner and returns only the stored reference",
   }
 });
 
-test("view route rejects missing, archived, restricted and unreadable Project chats", async () => {
+test("view route rejects missing, archived and restricted chats, and accepts a chat of a former Project", async () => {
   const chat = spyOn(ai.aiConversations, "getConversation");
-  const project = spyOn(ai.aiProjects, "get").mockResolvedValue(null);
   const save = spyOn(ai, "createAiConversationView").mockResolvedValue(ref);
   try {
-    for (const value of [
-      null,
-      { ...conversation, archivedAt: "2026-01-01" },
-      { ...conversation, allowedTools: ["chart"] },
-      { ...conversation, projectId: "project" },
-    ]) {
+    for (const value of [null, { ...conversation, archivedAt: "2026-01-01" }, { ...conversation, allowedTools: ["chart"] }]) {
       chat.mockResolvedValue(value);
       expect((await request()).status).toBe(403);
     }
     expect(save).not.toHaveBeenCalled();
-    expect(project).toHaveBeenCalledWith(
-      "project",
-      expect.objectContaining({ actor: identity.actor, accessSubject: identity.accessSubject }),
-      "read",
-    );
+    chat.mockResolvedValue({ ...conversation, projectId: "project" });
+    expect((await request()).status).toBe(200);
   } finally {
     chat.mockRestore();
-    project.mockRestore();
     save.mockRestore();
   }
 });

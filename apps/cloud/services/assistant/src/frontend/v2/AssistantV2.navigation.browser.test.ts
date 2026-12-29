@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { visibleCount } from "@k2b/ui/v2/testing";
-import type { Locator, Page } from "playwright";
+import type { Page } from "playwright";
 import { settled } from "../../../../../../../packages/ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW } from "../code-overview.fixture";
 import {
-  large,
   layoutProblems,
   narrow,
   ORIGIN,
@@ -86,164 +85,9 @@ describe("Assistant on v2", () => {
       }
     }, 60_000);
 
-  for (const view of [phone, wide])
-    test(`${view.name}: a Project's chats load at the list's end in the port's row, and a failed page says so there with its retry`, async () => {
-      const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj09", { state: "worst", open: false });
-      try {
-        const list = page.locator(".gp-chats");
-        await list.locator("[data-virtual-index]").first().waitFor();
-        // The port's row: 46 px and its line; where the Project is at most 600 px wide, the description stacks (50 px).
-        const stacked = await page.locator(".gp").evaluate((gp) => gp.getBoundingClientRect().width <= 600);
-        const row = stacked ? 51 : 47;
-        // Bring the list's end into view until the second server page's last chat stands in it.
-        const readTo = async (title: string) => {
-          for (let step = 0; step < 40 && (await list.getByRole("link", { name: title, exact: true }).count()) === 0; step++) {
-            await list.evaluate((element) => {
-              const items = element.querySelectorAll("[data-virtual-index]");
-              (element.querySelector(".k2-virtual-end") ?? items[items.length - 1])?.scrollIntoView({ block: "end" });
-            });
-            await page.waitForTimeout(100);
-          }
-        };
-        await readTo("Projektchat 40");
-        expect(await list.getByRole("link", { name: "Projektchat 40", exact: true }).count()).toBe(1);
-        const shape = await list.evaluate((element) => {
-          const items = [...element.querySelectorAll<HTMLElement>(".k2-virtual-item")];
-          return {
-            items: items.length,
-            loaded: Number(items[0]?.getAttribute("aria-setsize") ?? 0),
-            slots: [...new Set(items.map((item) => item.getBoundingClientRect().height))],
-            rows: [...new Set(items.map((item) => item.querySelector(".gp-r")!.getBoundingClientRect().height))],
-          };
-        });
-        // More pages follow, so the list's size is unknown; it draws only the rows near the view, not all it loaded.
-        expect(shape.loaded).toBe(-1);
-        expect(shape.items).toBeLessThan(60);
-        expect(shape.slots).toEqual([row]);
-        expect(shape.rows).toEqual([row]);
-        // No button grows the list.
-        expect(await page.getByRole("button", { name: /Weitere Chats laden/ }).count()).toBe(0);
-
-        // The fourth page fails: the list's end says so with its retry; the retry brings the page.
-        let fail = true;
-        await page.route("**/api/ai/conversations/page?*", (route) => {
-          const url = new URL(route.request().url());
-          if (fail && url.searchParams.get("page") === "4") return route.fulfill({ status: 503, json: { message: "Unavailable" } });
-          return route.fallback();
-        });
-        await readTo("Projektchat 60");
-        const failed = list.locator('.k2-virtual-end [data-k2-part="Failed"]');
-        for (let step = 0; step < 40 && (await failed.count()) === 0; step++) {
-          await list.evaluate((element) => element.querySelector(".k2-virtual-end")?.scrollIntoView({ block: "end" }));
-          await page.waitForTimeout(100);
-        }
-        await failed.waitFor();
-        fail = false;
-        await failed.getByRole("button").click();
-        await readTo("Projektchat 80");
-        expect(await list.getByRole("link", { name: "Projektchat 80", exact: true }).count()).toBe(1);
-        expect(errors).toEqual([]);
-        expect(unanswered).toEqual([]);
-      } finally {
-        await context.close();
-      }
-    }, 90_000);
-
-  test(`${phone.name}: a Project's stacked chat rows stand where they were first drawn; only the list's estimate corrects`, async () => {
-    const { context, page, errors } = await open(phone, "/app/assistant?project=Prj09", { state: "worst", open: false });
-    try {
-      // The rows as they are first put into the page, before any observer or measurement of the browser ran: the picture
-      // the server draws, since the server draws the same markup with the same styles.
-      await context.addInitScript(() => {
-        const seen = new MutationObserver(() => {
-          const rows = [...document.querySelectorAll<HTMLElement>(".gp-chats .k2-virtual-item[data-virtual-index]")];
-          if (rows.length === 0) return;
-          seen.disconnect();
-          Object.assign(window, {
-            firstRows: rows.map((row) => {
-              const rect = row.getBoundingClientRect();
-              return { index: row.dataset.virtualIndex, top: rect.top, height: rect.height };
-            }),
-          });
-        });
-        seen.observe(document, { childList: true, subtree: true });
-      });
-      await page.reload();
-      const list = page.locator(".gp-chats");
-      await list.locator("[data-virtual-index]").first().waitFor();
-      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-      await page.waitForTimeout(300);
-      const { first, now, viewport } = await page.evaluate(() => ({
-        first: (window as unknown as { firstRows: { index: string; top: number; height: number }[] }).firstRows,
-        now: [...document.querySelectorAll<HTMLElement>(".gp-chats .k2-virtual-item[data-virtual-index]")].map((row) => {
-          const rect = row.getBoundingClientRect();
-          return { index: row.dataset.virtualIndex, top: rect.top, height: rect.height };
-        }),
-        viewport: window.innerHeight,
-      }));
-      // the Project is narrower than 600 px here, so its rows stack: 50 px and their line from the first picture on
-      const shown = first.filter((row) => row.top < viewport);
-      expect(shown.length).toBeGreaterThan(0);
-      expect([...new Set(shown.map((row) => row.height))]).toEqual([51]);
-      for (const row of shown) expect(now.find((after) => after.index === row.index)).toEqual(row);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
-  for (const view of [phone, narrow, wide, large])
-    test(`${view.name}: a Project shows its object head and views, its chats under the composer, and its instructions and files`, async () => {
-      const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj03", { open: false });
-      try {
-        // Ported from mockup v2-assistant v2, screen 3: the Project's own head stands where the path bar stood.
-        const pane = page.locator('[data-k2-part="Pane"][aria-label="Buchhaltung 2026"]');
-        await pane.getByRole("heading", { level: 1, name: "Buchhaltung 2026" }).waitFor();
-        await settled(page);
-        await shoot(page, `${view.name}-project`);
-        // No path bar: the workspace keeps only its slot for the sidebar's toggle.
-        expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
-        // Its views, with what each holds from the server's read: three chats; two pieces of knowledge and two files.
-        const views = pane.getByRole("navigation", { name: "Ansichten des Projekts" });
-        expect((await views.getByRole("button").allTextContents()).map((label) => label.replace(/\s+/g, " ").trim())).toEqual([
-          "Chats 3",
-          "Kontext 4",
-          "Einstellungen",
-          ...(view === phone ? [] : ["Neuer Chat"]),
-        ]);
-        for (const title of ["Rechnung 2026-118 prüfen", "Mahnung an Kunde Berger formulieren", "Steuerberater: Fragen zur Umsatzsteuer"]) {
-          expect(await pane.getByRole("link", { name: title }).count()).toBe(1);
-          // Each chat's settings in its row's menu, as the mockup's ⋯.
-          const menu = pane.getByRole("button", { name: `Aktionen für „${title}“` });
-          expect(await menu.count()).toBe(1);
-          expect(await menu.evaluate((element) => element.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
-        }
-        expect(await page.getByPlaceholder("Neuen Chat in Buchhaltung 2026 beginnen").count()).toBe(1);
-        const side = pane.getByRole("complementary", { name: "Projektkontext" });
-        await side.waitFor({ state: view === phone ? "hidden" : "visible" });
-        if (view !== phone) {
-          expect(await side.locator(".gp-shead h2").allTextContents()).toEqual(["Anweisungen", "Dateien2"]);
-          expect(await side.getByRole("button", { name: "Oktober.pdf" }).count()).toBe(1);
-          // "Neuer Chat" starts the Project's chat where it is written: in its composer.
-          await views.getByRole("button", { name: "Neuer Chat" }).click();
-          await page.waitForFunction(() => Boolean(document.activeElement?.closest(".gp-composer")));
-        }
-        // Context holds everything else of the Project (v1's column), so no way of it is lost.
-        await views.getByRole("button", { name: /^Kontext/ }).click();
-        await pane.getByRole("button", { name: "Mahnstufen und Fristen", exact: true }).waitFor();
-        expect(await page.locator(".k2-fab:visible").count()).toBe(0);
-        expect(await layoutProblems(page)).toEqual([]);
-        expect(errors).toEqual([]);
-        expect(unanswered).toEqual([]);
-      } finally {
-        await context.close();
-      }
-    }, 60_000);
-
   // Inside a page-high `Canvas` a state is drawn small unless it says `fill`: easy to forget in a new pane.
   for (const view of [wide, phone])
     for (const [screen, address, words] of [
-      ["project", "/app/assistant?project=Prj03", "Hier erscheinen die Chats, die du in diesem Projekt beginnst."],
       ["code", "/app/assistant/code", "Sag Gustav, was regelmäßig für dich passieren soll"],
       ["skill", "/app/assistant?skill=gone01", "Der Skill konnte nicht geladen werden."],
     ] as const)
@@ -275,15 +119,7 @@ describe("Assistant on v2", () => {
   /** break-ui: every screen with the worst realistic data and with none; each break is named, by screen and width. */
   const SCREENS = [
     { name: "apps", address: "/app/assistant/code", pane: "Code", states: ["worst", "empty"] },
-    {
-      name: "project",
-      address: "/app/assistant?project=Prj09",
-      pane: "Sanierung Altbau Hauptstraße 12 mit Denkmalschutzauflagen und Fördermitteln",
-      states: ["worst"],
-    },
-    { name: "project-empty", address: "/app/assistant?project=Prj01", pane: "Werkstatt Angebote", states: ["empty"] },
     { name: "prefs", address: "/app/assistant?prefs=personalization", pane: "Personalisieren", states: ["worst", "empty"] },
-    { name: "project-settings", address: "/app/assistant?project=Prj09&settings=1", pane: "Projekt-Einstellungen", states: ["worst"] },
   ] as const;
   for (const view of [phone, wide])
     test(`${view.name} break-ui: every Assistant screen holds its worst and its empty data`, async () => {
@@ -587,12 +423,12 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
-  test("a Project's chat is archived from its settings after a red question that names the discarded queue", async () => {
-    const { context, page, errors, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
+  test("a chat beside the open one is archived from its settings after a red question that names the discarded queue", async () => {
+    const { context, page, errors, posted } = await open(wide, "/app/assistant");
     try {
-      const pane = page.locator('[data-k2-part="Pane"][aria-label="Buchhaltung 2026"]');
-      await pane.getByRole("button", { name: "Aktionen für „Rechnung 2026-118 prüfen“" }).click();
-      await page.getByRole("menuitem", { name: "Rechnung 2026-118 prüfen bearbeiten" }).click();
+      const row = page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Mahnung an Kunde Berger formulieren" });
+      await row.click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
       const dialog = page.locator('[data-k2-part="Dialog"]');
       await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
       await dialog.getByRole("button", { name: "Weitere Aktionen" }).click();
@@ -643,6 +479,44 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name}: the start, "/" and a chat from a former Project show no Project`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant", { open: false });
+      const visible = () => page.locator("body").innerText();
+      const former = fixtureConversations("usual").find((chat) => chat.id === FIXTURE_OPEN_ID)!;
+      expect(former.projectId).not.toBeNull();
+      try {
+        const field = page.locator(".assistant-chat-composer textarea").first();
+        await field.waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-former-project-start`);
+        expect(await visible()).not.toMatch(/proje[ck]t/i);
+
+        await field.fill("/");
+        await page.getByRole("option", { name: "Modell wählen" }).first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-former-project-slash`);
+        expect((await page.getByRole("option").allTextContents()).filter((label) => /proje[ck]t/i.test(label))).toEqual([]);
+        await field.fill("/projekt");
+        await page.getByRole("option", { name: "Modell wählen" }).first().waitFor({ state: "detached" });
+        expect(await page.getByRole("option").count()).toBe(0);
+        await field.fill("");
+
+        if (view === wide) await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: former.title }).first().click();
+        else await page.goto(`${ORIGIN}/app/assistant?conversation=${former.id}`);
+        await page.locator(".k2b-chat-message").first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-former-project-chat`);
+        expect(new URL(page.url()).searchParams.get("conversation")).toBe(former.id);
+        expect(await visible()).not.toMatch(/proje[ck]t/i);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("on the phone the shell's menu gets the sidebar's entries, chats with their deeds", async () => {
     const { context, page, errors } = await open(phone, "/app/assistant");
     try {
@@ -659,7 +533,9 @@ describe("Assistant on v2", () => {
       const chat = items?.items.find((item) => item.label === "Urlaubsplanung Dezember");
       expect(chat?.href).toBe("/app/assistant?conversation=Yes001");
       expect(chat?.actions?.map((action) => action.label)).toContain("Chat bearbeiten …");
-      expect(items?.items.some((item) => item.label === "Werkstatt Angebote")).toBe(true);
+      // A chat that was started in a Project stands there like every other one; no entry is about a Project.
+      expect(items?.items.find((item) => item.label === "Rechnung 2026-118 prüfen")?.href).toBe("/app/assistant?conversation=Tod003");
+      expect(items?.items.filter((item) => /proje[ck]t/i.test(item.label))).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -842,7 +718,7 @@ describe("Assistant on v2", () => {
         expect(Math.round(tabs[0]!.left - (await views.evaluate((nav) => nav.getBoundingClientRect().left)))).toBe(0);
         expect([Math.round(tabs[1]!.left - tabs[0]!.right), Math.round(tabs[2]!.left - tabs[1]!.right)]).toEqual([24, 24]);
         // The search narrows the page as the server does.
-        // The search and the project menu beside it stand in one control height, the platform's.
+        // The search and the filter beside it stand in one control height, the platform's.
         const toolHeights = () =>
           dialog.locator(".gc-tool").evaluate((tool) => {
             const search = tool.querySelector('.gc-search [data-k2-part="Input"]')!;
@@ -886,7 +762,7 @@ describe("Assistant on v2", () => {
         await until(() => posted.some((entry) => entry.path.endsWith("/restore")));
         expect(posted.some((entry) => entry.path.endsWith("/restore"))).toBe(true);
         // Below 1024 px v2's fields grow to the finger's height; the search grows with them (no height of its own), and
-        // the project menu, stacked under it on the phone, keeps the platform's button height.
+        // the filter, stacked under it on the phone, keeps the platform's button height.
         await page.setViewportSize({ width: 390, height: 844 });
         await settled(page);
         const [phoneSearch, phoneMenu] = await toolHeights();
@@ -1060,32 +936,23 @@ describe("Assistant on v2", () => {
       }
     }, 60_000);
 
-  test("phone: Gustav's settings and a Project's settings keep the v2 rules: one column, the words above the fields", async () => {
-    for (const [name, address, heading] of [
-      ["prefs", "/app/assistant?prefs=personalization", "Gustav-Einstellungen"],
-      ["project-settings", "/app/assistant?project=Prj03&settings=1", "Buchhaltung 2026"],
-    ] as const) {
-      const { context, page, errors, unanswered } = await open(phone, address, { open: false });
-      try {
-        await page.getByRole("heading", { level: 1, name: heading }).waitFor();
-        await settled(page);
-        await shoot(page, `390-${name}`);
-        if (name === "project-settings") {
-          await page.locator('[data-k2-part="Select"]').first().scrollIntoViewIfNeeded();
-          await shoot(page, "390-project-settings-model");
-        }
-        // One column on the phone: a section's words stand above its fields, never beside them.
-        const columns = await page
-          .locator(".gs-sec")
-          .first()
-          .evaluate((section) => getComputedStyle(section).gridTemplateColumns.split(" ").length);
-        expect(columns).toBe(1);
-        expect(await layoutProblems(page)).toEqual([]);
-        expect(errors).toEqual([]);
-        expect(unanswered).toEqual([]);
-      } finally {
-        await context.close();
-      }
+  test("phone: Gustav's settings keep the v2 rules: one column, the words above the fields", async () => {
+    const { context, page, errors, unanswered } = await open(phone, "/app/assistant?prefs=personalization", { open: false });
+    try {
+      await page.getByRole("heading", { level: 1, name: "Gustav-Einstellungen" }).waitFor();
+      await settled(page);
+      await shoot(page, "390-prefs");
+      // One column on the phone: a section's words stand above its fields, never beside them.
+      const columns = await page
+        .locator(".gs-sec")
+        .first()
+        .evaluate((section) => getComputedStyle(section).gridTemplateColumns.split(" ").length);
+      expect(columns).toBe(1);
+      expect(await layoutProblems(page)).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
     }
   }, 60_000);
 
@@ -1173,168 +1040,45 @@ describe("Assistant on v2", () => {
 
   for (const view of [wide, phone])
     test(`${view.name}: in dark, Gustav's settings keep the platform's colours for their switches and marks`, async () => {
-      for (const [name, address, heading] of [
-        ["prefs", "/app/assistant?prefs=personalization", "Gustav-Einstellungen"],
-        ["project-settings", "/app/assistant?project=Prj03&settings=1", "Buchhaltung 2026"],
-      ] as const) {
-        const { context, page, errors, unanswered } = await open(view, address, { open: false, theme: "dark" });
-        try {
-          await page.getByRole("heading", { level: 1, name: heading }).waitFor();
-          await settled(page);
-          await shoot(page, `${view.name}-${name}-dark`);
-          const seen = await page.evaluate(() => {
-            const roots = [...document.querySelectorAll<HTMLElement>(".gs")];
-            // the platform's blue where the settings stand, read outside any settings root
-            const probe = document.createElement("i");
-            probe.style.background = "var(--k2-blue)";
-            roots[0]?.parentElement?.append(probe);
-            const platform = getComputedStyle(probe).backgroundColor;
-            probe.remove();
-            return {
-              // no settings root re-points the platform's blue (the colour of every other mark and focus ring)
-              blue: roots.every(
-                (root) =>
-                  getComputedStyle(root).getPropertyValue("--k2-blue") ===
-                  getComputedStyle(root.parentElement!).getPropertyValue("--k2-blue"),
-              ),
-              platform,
-              fills: [...document.querySelectorAll<HTMLElement>(".gs .k2-switch[data-checked]")].map(
-                (mark) => getComputedStyle(mark).backgroundColor,
-              ),
-            };
-          });
-          expect(seen.blue).toBe(true);
-          // the memories' switch is on, and filled as every v2 switch is
-          if (name === "prefs") expect(seen.fills.length).toBeGreaterThan(0);
-          expect(seen.fills.every((fill) => fill === seen.platform)).toBe(true);
-          expect(errors).toEqual([]);
-          expect(unanswered).toEqual([]);
-        } finally {
-          await context.close();
-        }
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant?prefs=personalization", {
+        open: false,
+        theme: "dark",
+      });
+      try {
+        await page.getByRole("heading", { level: 1, name: "Gustav-Einstellungen" }).waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-prefs-dark`);
+        const seen = await page.evaluate(() => {
+          const roots = [...document.querySelectorAll<HTMLElement>(".gs")];
+          // the platform's blue where the settings stand, read outside any settings root
+          const probe = document.createElement("i");
+          probe.style.background = "var(--k2-blue)";
+          roots[0]?.parentElement?.append(probe);
+          const platform = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return {
+            // no settings root re-points the platform's blue (the colour of every other mark and focus ring)
+            blue: roots.every(
+              (root) =>
+                getComputedStyle(root).getPropertyValue("--k2-blue") ===
+                getComputedStyle(root.parentElement!).getPropertyValue("--k2-blue"),
+            ),
+            platform,
+            fills: [...document.querySelectorAll<HTMLElement>(".gs .k2-switch[data-checked]")].map(
+              (mark) => getComputedStyle(mark).backgroundColor,
+            ),
+          };
+        });
+        expect(seen.blue).toBe(true);
+        // the memories' switch is on, and filled as every v2 switch is
+        expect(seen.fills.length).toBeGreaterThan(0);
+        expect(seen.fills.every((fill) => fill === seen.platform)).toBe(true);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
       }
     }, 60_000);
-  test("changing project views respects dirty settings and New chat focuses the mounted field", async () => {
-    const { page, context } = await open(wide, "/app/assistant?project=Prj03&settings=1", { open: false });
-    try {
-      const field = page.getByRole("textbox", { name: "Name", exact: true });
-      await field.fill("Entwurf");
-      for (const name of [/^Chats/, /^Kontext/, /^Neuer Chat/]) {
-        await page.locator(".gp-tabs").getByRole("button", { name }).click();
-        await page
-          .getByRole("dialog", { name: "Ungespeicherte Änderungen" })
-          .getByRole("button", { name: "Abbrechen", exact: true })
-          .click();
-        expect(await field.inputValue()).toBe("Entwurf");
-        await page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
-        expect(page.url()).toContain("settings=1");
-      }
-      await page.locator(".gp-tabs").getByRole("button", { name: "Neuer Chat" }).click();
-      await page.getByRole("dialog", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Verwerfen", exact: true }).click();
-      await page.waitForFunction(() => Boolean(document.activeElement?.closest(".gp-composer")));
-      expect(new URL(page.url()).search).toBe("?project=Prj03");
-    } finally {
-      await context.close();
-    }
-  }, 60000);
-  test("phone Back commits the opened project address", async () => {
-    const { page, context } = await open(phone, "/app/assistant?conversation=" + FIXTURE_OPEN_ID, { results: true });
-    try {
-      await page.locator('[data-k2-part="Back"]').getByRole("link", { name: "Buchhaltung 2026" }).click();
-      await page.locator(".gp-chats").waitFor();
-      expect(new URL(page.url()).search).toBe("?project=Prj03");
-      await page.reload();
-      await page.locator(".gp-chats").waitFor();
-    } finally {
-      await context.close();
-    }
-  }, 60000);
-
-  test("a Project's settings open as a page from its head, save, and return to the Project", async () => {
-    const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
-    try {
-      await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
-      const pane = page.locator('[data-k2-part="Pane"][aria-label="Projekt-Einstellungen"]');
-      const name = pane.getByRole("textbox", { name: "Name" });
-      await name.waitFor();
-      expect(new URL(page.url()).search).toBe("?project=Prj03&settings=1");
-      expect(await name.inputValue()).toBe("Buchhaltung 2026");
-      await settled(page);
-      await shoot(page, "1440-project-settings");
-      // The default model is v2's Select, as wide as the name above it: one field width on the page.
-      const width = (locator: Locator) => locator.evaluate((element) => Math.round(element.getBoundingClientRect().width));
-      expect(await width(pane.locator('[data-k2-part="Select"]'))).toBe(await width(pane.locator('[data-k2-part="Input"]').first()));
-      expect(await layoutProblems(page)).toEqual([]);
-      await name.fill("Buchhaltung 2027");
-      await pane.getByRole("button", { name: "Speichern" }).click();
-      await until(() => posted.some((entry) => entry.path === "/api/ai/projects/Prj03"));
-      expect(posted.find((entry) => entry.path === "/api/ai/projects/Prj03")?.body).toMatchObject({ name: "Buchhaltung 2027" });
-      await until(() => !page.url().includes("settings=1"));
-      expect(new URL(page.url()).search).toBe("?project=Prj03");
-      expect(errors).toEqual([]);
-      expect(unanswered).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
-  test("from one Project's settings page another Project opens as itself, and its settings read its own access", async () => {
-    const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant?project=Prj03&settings=1", { open: false });
-    try {
-      const settings = page.locator('[data-k2-part="Pane"][aria-label="Projekt-Einstellungen"]');
-      await settings.getByRole("textbox", { name: "Name" }).waitFor();
-      // The server's seed served this page: no read of its access.
-      expect(calls.filter((call) => call.startsWith("GET /api/ai/projects/Prj03/access"))).toEqual([]);
-      await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Werkstatt Angebote" }).click();
-      await until(() => new URL(page.url()).search === "?project=Prj01");
-      await page.getByRole("button", { name: "Einstellungen", exact: true }).waitFor();
-      expect(await settings.count()).toBe(0);
-      await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
-      expect(await settings.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt Angebote");
-      await until(() => calls.some((call) => call.startsWith("GET /api/ai/projects/Prj01/access")));
-      expect(errors).toEqual([]);
-      expect(unanswered).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
-  test("Back from another Project to a Project's settings shows only that Project's settings, and reads no other access", async () => {
-    const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant?project=Prj03&settings=1", { open: false });
-    try {
-      const settings = page.locator('[data-k2-part="Pane"][aria-label="Projekt-Einstellungen"]');
-      const name = settings.getByRole("textbox", { name: "Name" });
-      await name.waitFor();
-      await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Werkstatt Angebote" }).click();
-      await until(() => new URL(page.url()).search === "?project=Prj01");
-      await page.getByRole("button", { name: "Einstellungen", exact: true }).waitFor();
-      // Every name the settings page shows on its way back, picture by picture.
-      await page.evaluate(() => {
-        const seen: string[] = [];
-        (window as unknown as { assistantV2SettingsNames: string[] }).assistantV2SettingsNames = seen;
-        const look = () => {
-          const field = document.querySelector<HTMLInputElement>('[data-k2-part="Pane"][aria-label="Projekt-Einstellungen"] input');
-          if (field) seen.push(field.value);
-          requestAnimationFrame(look);
-        };
-        look();
-      });
-      await page.goBack();
-      await until(() => new URL(page.url()).search === "?project=Prj03&settings=1");
-      await name.waitFor();
-      expect(await name.inputValue()).toBe("Buchhaltung 2026");
-      await settled(page);
-      const seen = await page.evaluate(() => (window as unknown as { assistantV2SettingsNames: string[] }).assistantV2SettingsNames);
-      expect(seen.length).toBeGreaterThan(0);
-      expect(seen.filter((value) => value !== "Buchhaltung 2026")).toEqual([]);
-      expect(calls.filter((call) => call.startsWith("GET /api/ai/projects/Prj01/access"))).toEqual([]);
-      expect(errors).toEqual([]);
-      expect(unanswered).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
   test("chats at places that could not be listed keep their folder with a failure line, and Try again lists them", async () => {
     const { context, page, errors, unanswered, calls, recoverPlaces } = await open(wide, "/app/assistant", { placesFailed: true });
     try {

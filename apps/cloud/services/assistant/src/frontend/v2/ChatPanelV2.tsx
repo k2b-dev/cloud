@@ -1,4 +1,3 @@
-import type { AiProject } from "@k2b/cloud/ai";
 import { conversationFileSource } from "@k2b/cloud/ai/solid";
 import { Button, ButtonLink, FileDropTarget, formatFileViewSize, IconButton, useLocale } from "@k2b/ui";
 import {
@@ -21,7 +20,6 @@ import { type ContextBoxActions, createHeldContextSnapshot } from "../AssistantC
 import { type ChatSidebarActions, type ChatSidebarState, createReadingFreeze } from "../AssistantChatSidebar";
 import { PreviewHead } from "../AssistantFilePreview";
 import { chatSidebarMessages } from "../chat-sidebar-messages";
-import { iconName } from "./assistant-nav";
 import { assistantV2Messages } from "./assistant-v2-messages";
 import { ChatPanelTabs } from "./ChatPanelTabs";
 import { useChatPanelGrip } from "./chat-panel-grip";
@@ -43,12 +41,7 @@ const FRESH_MS = 2250;
  * The chat's panel model from its snapshot, held while the person reads it (news wait behind "New · n" while the
  * pointer or focus is in the panel, so no row moves under them), with the rows and tabs that came since.
  */
-export const createChatPanel = (props: {
-  state: ChatSidebarState;
-  project: Accessor<AiProject | null | undefined>;
-  frozen: Accessor<boolean>;
-  onFirstFile?: () => void;
-}) => {
+export const createChatPanel = (props: { state: ChatSidebarState; frozen: Accessor<boolean>; onFirstFile?: () => void }) => {
   const locale = useLocale();
   const t = () => chatPanelMessages.resolve([locale()]).t;
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
@@ -59,18 +52,15 @@ export const createChatPanel = (props: {
   const model = createMemo((): ChatPanelModel | null => {
     const snapshot = held.shown();
     if (!snapshot) return null;
-    const project = props.project();
     const meta =
-      box().boxContextSummary({ project: null, skills: snapshot.skills.length, memories: snapshot.memories.length, routines: 0 }) ||
-      box().secrets;
+      box().boxContextSummary({ skills: snapshot.skills.length, memories: snapshot.memories.length, routines: 0 }) || box().secrets;
     return buildChatPanel(snapshot, {
       locale: locale(),
       formatSize: size,
       t: t(),
       fromYou: v2().fromYou,
       fromGustav: v2().fromGustav,
-      project: project ? { name: project.name, icon: `ti ti-${iconName(project.icon, "folder")}`, meta } : null,
-      context: project ? null : { meta },
+      contextMeta: meta,
     });
   });
   const chatId = createMemo(() => held.shown()?.chatId);
@@ -127,8 +117,6 @@ export const createChatPanel = (props: {
   return {
     chatId,
     model,
-    state: props.state,
-    project: props.project,
     pending,
     held,
     fresh,
@@ -539,12 +527,7 @@ export function ChatPanelContent(props: {
             <Show when={current() === "context" || !shown().tabs.length ? props.panel.held.shown() : null}>
               {(snapshot) => (
                 <Suspense fallback={<span class="gv-inline__wait" aria-hidden="true" />}>
-                  <ContextDetails
-                    snapshot={snapshot()}
-                    project={props.panel.project() ?? null}
-                    state={props.panel.state}
-                    actions={props.actions.sidebar}
-                  />
+                  <ContextDetails snapshot={snapshot()} actions={props.actions.sidebar} />
                 </Suspense>
               )}
             </Show>
@@ -574,7 +557,6 @@ export const chatPanelHasContent = (model: ChatPanelModel | null | undefined) =>
 export function ChatPanelV2(props: {
   state: ChatSidebarState;
   actions: ChatPanelActions;
-  project?: AiProject | null;
   initial: ChatPanelLayout;
   request?: { chatId: string };
   /** Gustav's path, which the cookie is kept below. */
@@ -592,7 +574,6 @@ export function ChatPanelV2(props: {
   const [arrive, setArrive] = createSignal(false);
   const panel = createChatPanel({
     state: props.state,
-    project: () => props.project,
     frozen: freeze.frozen,
     onFirstFile: () => {
       setArrive(true);

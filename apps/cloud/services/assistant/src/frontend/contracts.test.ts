@@ -22,36 +22,9 @@ describe("Assistant frontend contracts", () => {
     expect(rareDialogs).toContain('import("./v2/AssistantChatSettingsV2")');
   });
 
-  test("keeps Projects and chat context inside the Assistant workspace", async () => {
-    const [workspace, sidebar, projectsDialog, project, context, projectSettings] = await Promise.all([
-      read("./assistant-workspace.tsx"),
-      read("./v2/assistant-nav.ts"),
-      read("./AssistantProjectsDialog.tsx"),
-      read("./AssistantProjectView.tsx"),
-      read("./AssistantChatContext.tsx"),
-      read("./AssistantProjectSettingsDialog.tsx"),
-    ]);
+  test("keeps chat context inside the Assistant workspace", async () => {
+    const [workspace, context] = await Promise.all([read("./assistant-workspace.tsx"), read("./AssistantChatContext.tsx")]);
 
-    // The v2 sidebar lists Projects as a group with their deeds, and offers a new one while there is none.
-    expect(sidebar).toContain("label: t().projects");
-    expect(sidebar).toContain("label: t().newProject");
-    expect(sidebar).not.toContain("onOpenProjects");
-    expect(projectsDialog).toContain("prompts.form");
-    expect(projectsDialog).not.toContain("divide-y");
-    expect(projectsDialog).not.toContain("rounded-lg border");
-    expect(projectsDialog).not.toContain("listProjects");
-    expect(project).toContain('import { openGlobalSearch } from "@k2b/cloud/browser/search"');
-    expect(project).toContain("openGlobalSearch(assistantProjectSearchOptions(props.project))");
-    expect(project).toContain("copy().searchChatsIn({ project: props.project.name })");
-    expect(project).not.toContain("TextInput");
-    expect(project).toContain("IntersectionObserver");
-    expect(project).toContain("<AssistantContextSection");
-    expect(project).not.toContain("<Paper");
-    expect(project).not.toContain("StatusBadge");
-    expect(project).not.toContain("admin access");
-    expect(project).toContain('props.project.permission !== "read"');
-    expect(workspace).toContain("sendProjectMessage");
-    expect(workspace).toContain("<AssistantComposer projectId=");
     expect(workspace).toContain("swapPage(assistantConversationHref");
     expect(workspace).toContain("<AssistantChatContextPlaces");
     expect(workspace).toContain('class="assistant-chat-layout"');
@@ -60,11 +33,8 @@ describe("Assistant frontend contracts", () => {
     expect(context).toContain("AssistantChatContextContent");
     expect(context).toContain("openAssistantContextFiles");
     expect(context).toContain("assistantFileLightboxItem");
-    expect(context).toContain("openAssistantKnowledgeSearch");
     expect(context).not.toContain("AssistantChatDetailPanel");
     expect(context).not.toContain("IconButton");
-    expect(projectSettings).toContain("createProjectSettings");
-    expect(projectSettings).toContain("<AccessEditor");
   });
 
   test("keeps contextual composer actions alongside shared slash commands", async () => {
@@ -80,7 +50,7 @@ describe("Assistant frontend contracts", () => {
     expect(workspace).toContain("catalog.ready(query, search, locale())");
     // Autosave waits for both attachment pickers and command preparation to settle.
     expect(workspace).toContain("const composerBusy = () => composerPicking() > 0 || pendingCommandSaves() > 0;");
-    expect(workspace).toContain("if (activeProject() || composerSubmitting() || composerBusy()) return;");
+    expect(workspace).toContain("if (composerSubmitting() || composerBusy()) return;");
     expect(workspace).toContain("track: trackComposerPicking");
     expect(workspace).toContain("commandFallback={insert().fallback}");
     expect(workspace).not.toContain("type / ...");

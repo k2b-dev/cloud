@@ -1,10 +1,10 @@
 # Explicit file references and transfers
 
-Chat file tools address a chat or Project. A location is
-`{scope:"chat"|"project",id,path}`. Studio App file stores are unavailable
+Chat file tools address a chat. A location is
+`{scope:"chat",id,path}`. Studio App file stores are unavailable
 through these tools; use discovered application capabilities for other files. A reference adds an opaque string
 `version`. The current chat ID is supplied as `Chat:` in the platform context;
-use it for `scope:"chat"` rather than guessing an ID. Reuse returned locations and references exactly; access to a location
+use it as `id` rather than guessing one. Reuse returned locations and references exactly; access to a location
 never grants access to its whole store or to another resource.
 
 Load only `code_files`, `code_file_stat`, and `code_file_copy` as needed.
@@ -20,16 +20,13 @@ Load only `code_files`, `code_file_stat`, and `code_file_copy` as needed.
    The result contains the destination `reference,size,mediaType`.
 
 Every copy receives fresh user review with the exact source, destination, and
-overwrite scope. Project files may be readable by other authorized
-users; copying a private chat attachment there is an explicit disclosure.
-Rejection does not copy anything. Source versions, destination versions, current
+overwrite scope. Rejection does not copy anything. Source versions, destination versions, current
 permissions, and the destination's byte limits are checked again during execution.
 After a conflict, inspect current state and prepare a new review before retrying.
 
-Project files require Read for sources and Write for destinations. Chat
-files require ownership. Transfers do not mount other chat attachments
-implicitly. Copy an exact returned source reference to an authorized chat or
-Project destination, then inspect the returned reference and version.
+Both chats must belong to the user. Transfers do not mount other chat attachments
+implicitly. Copy an exact returned source reference to an authorized chat
+destination, then inspect the returned reference and version.
 
 Known rejections return `CONFLICT` for an occupied or changed destination and
 `STORAGE_FULL` for a destination byte limit. No destination bytes were written.

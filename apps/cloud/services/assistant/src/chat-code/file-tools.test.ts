@@ -65,27 +65,22 @@ test("chat file routes list bounded metadata, stat exact versions and reject ret
   expect((await f.request("code_files", { scope: "chat", id: chatId })).status).toBe(403);
   expect(list).toHaveBeenCalledTimes(1);
 });
-test("chat file copy checks Project write access and exact source version before writing", async () => {
+test("chat file copy checks the exact source version, and a Project is no place to copy from or to", async () => {
   const f = fixture();
   spyOn(ai, "readAiConversationFile").mockResolvedValue({ bytes: new Uint8Array([1]), mediaType: "text/csv", version: 1 } as Awaited<
     ReturnType<typeof ai.readAiConversationFile>
   >);
-  const project = spyOn(ai.aiProjects, "get").mockResolvedValue(null);
-  const write = spyOn(ai.aiProjects, "writeFile");
   const stat = await (await f.request("code_file_stat", { file: { scope: "chat", id: chatId, path: "/input.csv" } })).json();
   const source = stat.data.data.reference;
-  const input = { source, destination: { scope: "project", id: projectId, path: "copy.csv" }, expectedVersion: null };
-  expect(await (await f.request("code_file_copy", input)).json()).toMatchObject({ ok: false, error: { code: "ACCESS_DENIED" } });
-  expect(project).toHaveBeenCalledWith(
-    projectId,
-    expect.objectContaining({ actor: identity.actor, accessSubject: identity.accessSubject }),
-    "write",
-  );
-  project.mockResolvedValue({ id: projectId, name: "Destination" } as Awaited<ReturnType<typeof ai.aiProjects.get>>);
-  spyOn(ai.aiProjects, "readFileByPath").mockResolvedValue(null);
+  const input = { source, destination: { scope: "chat", id: chatId, path: "/copy.csv" }, expectedVersion: null };
   expect(await (await f.request("code_file_copy", { ...input, source: { ...source, version: "stale" } })).json()).toMatchObject({
     ok: false,
     error: { code: "CONFLICT" },
   });
-  expect(write).not.toHaveBeenCalled();
+  const project = { scope: "project", id: projectId, path: "copy.csv" };
+  for (const refused of [
+    { ...input, destination: project },
+    { ...input, source: { ...project, version: source.version } },
+  ])
+    expect(await (await f.request("code_file_copy", refused)).json()).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
 });

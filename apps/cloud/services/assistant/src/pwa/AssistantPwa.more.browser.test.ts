@@ -42,6 +42,31 @@ const field = (page: Page) => page.locator("textarea[aria-label]:visible");
 type Harness = { requests: string[]; fail: Set<string> };
 const requests = (page: Page) => page.evaluate(() => (window as unknown as { harness: Harness }).harness.requests);
 
+describe("Chats from a former Project in the Cloud app", () => {
+  test("one stands in the list at its place in time and opens like every other, and nothing names a Project", async () => {
+    const page = await open("screen=start");
+    try {
+      const rows = page.locator(".assistant-pwa-row");
+      await rows.first().waitFor();
+      await settled(page);
+      await shot(page, "390-former-project-list");
+      const titles = await rows.allTextContents();
+      const index = (title: string) => titles.findIndex((text) => text.includes(title));
+      expect(index("Messe Köln: Standplan")).toBeGreaterThan(index("Rechnung 2026-118 prüfen"));
+      expect(await page.locator("body").innerText()).not.toMatch(/proje[ck]t/i);
+      await page.click("a[href='/pwa/assistant/c/messe']");
+      await page.waitForURL(/\/pwa\/assistant\/c\/messe$/);
+      await page.getByText("Messe Köln: Standplan").first().waitFor();
+      await field(page).waitFor();
+      await settled(page);
+      await shot(page, "390-former-project-chat");
+      expect(await page.locator("body").innerText()).not.toMatch(/proje[ck]t/i);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+});
+
 describe("Attachments in the Cloud app", () => {
   test("an attachment uploads while writing and shows its progress", async () => {
     const page = await open("screen=chat-x&chat=pflege&upload=progress");

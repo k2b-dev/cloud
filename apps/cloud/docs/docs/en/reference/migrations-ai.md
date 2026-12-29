@@ -5,12 +5,31 @@ section: Reference
 order: 1254
 description: Apply the ai and code migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-12
+updated: 2026-12-29
 ---
 
 # AI and Code migrations
 
 Continue from [Deprecations and migrations](/en/docs/reference/deprecations-and-migrations).
+
+## Projects are gone from the Assistant and `cld`
+
+**Breaking:** No page of the Assistant and no command of `cld` shows a Project any more. Chats
+that were started in a Project stay in the chat list of their owner. Remove these from your
+scripts and applications:
+
+| Removed | What to do |
+| --- | --- |
+| `cld assistant projects …` | Remove the call. There is no other command for it. |
+| `--project` of `cld assistant` and `cld assistant chats create` | Remove the option. Put instructions that you reuse into a Skill. |
+| `/project` in an interactive chat and in `cld acp` | Nothing to do. |
+| Query `assistant.project.search` and search tag `assistant-project` | Remove the call or the search context. |
+| Type `assistant.project` | Remove it as a scope of `assistant.chat.search` and `openGlobalSearch`. A stored reference shows as not available. |
+| `project` in the answer of `assistant.chat.read`, `projectId` in the JSON of `cld assistant chats diagnose` | Do not read the field. |
+| `GET /api/assistant/workspace/projects/<id>/context` | Remove the call. |
+| `scope: "project"` in `code_files`, `code_file_stat`, and `code_file_copy` | Use `scope: "chat"`. |
+
+The stored Projects stay in the database, and `/api/ai/projects` and `aiProjects` still work.
 
 ## Code downloads come from the checker, not the route's name
 

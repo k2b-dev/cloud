@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import * as cloudAi from "@k2b/cloud/ai";
-import { AI_WEBSITE_APPROVAL_TOOL, aiConversations, aiProjects, forgetAiToolApproval, rememberAiToolApproval } from "@k2b/cloud/ai";
+import { AI_WEBSITE_APPROVAL_TOOL, aiConversations, forgetAiToolApproval, rememberAiToolApproval } from "@k2b/cloud/ai";
 import * as capabilityClient from "@k2b/cloud/capabilities/server";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import type { ChatRunInput } from "@k2b/cloud/code/chat-run";
@@ -72,8 +72,6 @@ databaseSuite()("Assistant chat runner persistence", () => {
       CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,group_id uuid,service_account_id uuid,basis_id uuid,basis_inherited boolean NOT NULL DEFAULT false,authenticated_only boolean DEFAULT false,permission auth.permission_level,created_at timestamptz DEFAULT now());
       CREATE SCHEMA ai;
       CREATE TABLE ai.conversations(id uuid PRIMARY KEY,created_by_user_id uuid,archived_at timestamptz);
-      CREATE TABLE ai.projects(id uuid PRIMARY KEY,short_id text UNIQUE,name text,description text DEFAULT '',icon text DEFAULT '',instructions text DEFAULT '',default_model jsonb,revision integer DEFAULT 1,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
-      CREATE TABLE ai.project_access(project_id uuid,access_id uuid);
       CREATE TABLE ai.turns(id uuid PRIMARY KEY,status text,conversation_id uuid,run_config jsonb);
       CREATE TABLE ai.tool_approval_preferences(id uuid DEFAULT gen_random_uuid(),actor_user_id uuid,tool_name text,approval_scope text,
         conversation_id uuid REFERENCES ai.conversations(id) ON DELETE CASCADE,created_at timestamptz DEFAULT now(),last_used_at timestamptz,expires_at timestamptz);
@@ -924,22 +922,18 @@ databaseSuite()("Assistant chat runner persistence", () => {
     }
   });
 
-  test("every capability runtime route rechecks chat Project access before catalog, execution, results, or streams", async () => {
-    const projectId = "00000000-0000-4000-8000-000000000091";
+  test("every capability runtime route rechecks the chat before catalog, execution, results, or streams", async () => {
     const conversationId = "00000000-0000-4000-8000-000000000092";
-    await sql`INSERT INTO ai.projects(id,short_id,name) VALUES(${projectId}::uuid,'Prj234','Runtime access')`;
-    const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission)
-      VALUES(${owner.user.id}::uuid,'read') RETURNING id`;
-    await sql`INSERT INTO ai.project_access VALUES(${projectId}::uuid,${grant!.id}::uuid)`;
     const chat = {
       ...checkConversation(conversationId, owner.user.id),
       createdAt: "2026-10-22T00:00:00.000Z",
       updatedAt: "2026-10-22T00:00:00.000Z",
       lastUsedAt: "2026-10-22T00:00:00.000Z",
-      projectId,
+      // A former Project that the person can no longer read decides nothing: the chat is theirs.
+      projectId: "00000000-0000-4000-8000-000000000091",
       allowedTools: ["access.read", "access.write"],
     };
-    // This suite has a minimal conversation table; Project grants and capability-call storage are real.
+    // This suite has a minimal conversation table; capability-call storage is real.
     const conversation = spyOn(aiConversations, "getConversation").mockResolvedValue(chat);
     const short = spyOn(aiConversations, "getConversationByShortId").mockResolvedValue(chat);
     const sharedAccess = spyOn(chatAccess, "requireToolChat");
@@ -1005,7 +999,6 @@ databaseSuite()("Assistant chat runner persistence", () => {
     const rejectId = "00000000-0000-4000-8000-000000000095";
     const request = (id: string, name: string, reference = conversationId) => ({ id, name, input: {}, conversationId: reference });
     try {
-      expect((await aiProjects.get(projectId, owner, "read"))?.permission).toBe("read");
       expect((await post("/runtime/capabilities", request(readId, "access.read"))).status).toBe(200);
       for (const id of [pendingId, rejectId]) {
         expect(await (await post("/runtime/capabilities", request(id, "access.write"))).json()).toMatchObject({
@@ -1052,9 +1045,9 @@ databaseSuite()("Assistant chat runner persistence", () => {
             entry.tool,
           );
         }
-        // Revoke the real Project grant while keeping ownership, tool scope and call records intact.
-        await sql`DELETE FROM ai.project_access WHERE project_id=${projectId}::uuid`;
-        expect(await aiProjects.get(projectId, owner, "read")).toBeNull();
+        // The chat is no longer the person's to use, while its call records stay intact.
+        conversation.mockResolvedValue(null);
+        short.mockResolvedValue(null);
         catalog.mockClear();
         execute.mockClear();
         transfer.mockClear();
@@ -1081,8 +1074,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
         expect(catalog).not.toHaveBeenCalled();
         expect(execute).not.toHaveBeenCalled();
         expect(transfer).not.toHaveBeenCalled();
-        await sql`INSERT INTO ai.project_access VALUES(${projectId}::uuid,${grant!.id}::uuid)`;
-        // Revoking the target tool also denies every continuation, even with Project read restored.
+        // Revoking the target tool also denies every continuation, even with the chat readable again.
         conversation.mockResolvedValue({ ...chat, allowedTools: ["code_run"] });
         short.mockResolvedValue({ ...chat, allowedTools: ["code_run"] });
         for (const entry of cases) expect((await post(entry.path, entry.body)).status, entry.path).toBe(403);
@@ -1096,16 +1088,12 @@ databaseSuite()("Assistant chat runner persistence", () => {
       expect(await (await post(`/runtime/capabilities/${pendingId}/resolve`, { approved: true })).json()).toMatchObject({
         status: "completed",
       });
-      await sql`DELETE FROM ai.project_access WHERE project_id=${projectId}::uuid`;
       expect(await (await post(`/runtime/capabilities/${rejectId}/resolve`, { approved: false })).json()).toMatchObject({
         status: "denied",
       });
     } finally {
       for (const spy of [conversation, short, sharedAccess, catalog, execute, wording, transfer]) spy.mockRestore();
       await sql`DELETE FROM assistant.code_capability_calls WHERE conversation_id=${conversationId}`;
-      await sql`DELETE FROM ai.project_access WHERE project_id=${projectId}::uuid`;
-      await sql`DELETE FROM auth.access WHERE id=${grant!.id}::uuid`;
-      await sql`DELETE FROM ai.projects WHERE id=${projectId}::uuid`;
     }
   });
   test("two browsers cannot execute one tool call twice and interrupted claims never replay", async () => {

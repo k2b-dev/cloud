@@ -7,13 +7,11 @@ const copy = {
   results: "Ergebnisse",
   sourcesSummary: ({ named, pages, searches, items }: { named: readonly string[]; pages: number; searches: number; items: number }) =>
     [...named, `${items}/${pages}/${searches}`].join(", "),
-  contextSummary: ({ project, skills }: { project: string | null; skills: number; memories: number; routines: number }) =>
-    [project, skills ? `${skills} Skills` : null].filter(Boolean).join(", "),
+  contextSummary: ({ skills }: { skills: number; memories: number; routines: number }) => (skills ? `${skills} Skills` : ""),
   contextFallback: "Secrets & Freigaben",
   showInChat: "Im Chat zeigen",
 };
-const build = (snapshot = sidebarSnapshot(), project: string | null = null) =>
-  buildContextBoxModel(snapshot, { locale: "de", formatSize: (bytes) => `${bytes} B`, copy, project });
+const build = (snapshot = sidebarSnapshot()) => buildContextBoxModel(snapshot, { locale: "de", formatSize: (bytes) => `${bytes} B`, copy });
 
 describe("box model", () => {
   test("names the time of a result from the server's clock: today the time, this week the day, else the date", () => {
@@ -83,7 +81,7 @@ describe("box model", () => {
 
   test("a context line is always there; an empty chat is empty", () => {
     expect(build(sidebarSnapshot({ skills: [], memories: [] })).context).toBe("Secrets & Freigaben");
-    expect(build(sidebarSnapshot(), "Einkauf").context).toBe("Einkauf, 1 Skills");
+    expect(build(sidebarSnapshot()).context).toBe("1 Skills");
     const empty = build(sidebarSnapshot({ results: [], sources: [], sourceCount: 0, skills: [], memories: [] }));
     expect(empty.empty).toBe(true);
     // A chat whose only content is its context keeps the context line: when its last alarm has rung, the box does not
@@ -94,7 +92,7 @@ describe("box model", () => {
 
   test("a box that showed content keeps its lines when the last of it goes, such as a one-off alarm that rang", () => {
     const bare = sidebarSnapshot({ results: [], sources: [], sourceCount: 0, skills: [], memories: [] });
-    const options = { locale: "de", formatSize: (bytes: number) => `${bytes} B`, copy, project: null };
+    const options = { locale: "de", formatSize: (bytes: number) => `${bytes} B`, copy };
     expect(buildContextBoxModel(bare, options).empty).toBe(true);
     expect(buildContextBoxModel(bare, { ...options, filled: true })).toMatchObject({
       empty: false,

@@ -105,7 +105,7 @@ export function createChatAttachmentStream(dependencies = attachmentDependencies
         const caller = identity(context);
         const grant = Grant.parse(await dependencies.unseal(stream.id));
         if (grant.owner !== user(caller).id || grant.expiresAt <= Date.now()) throw new ArtifactError("ACCESS_DENIED");
-        // Recheck conversation ownership, archive state, Project access and allowed tools.
+        // Recheck conversation ownership, archive state and allowed tools.
         await dependencies.authorize(grant.reference.id, caller);
         context.signal.throwIfAborted();
         // Reserve single use before loading bytes, including simultaneous requests
@@ -142,7 +142,7 @@ const attachment = createChatAttachmentStream();
 export const chatAttachmentReadQuery = {
   title: "Read chat attachment",
   description:
-    "Open one file from your Gustav chat as a ten-minute single-use read stream. Current chat and Project access are checked again on transfer.",
+    "Open one file from your Gustav chat as a ten-minute single-use read stream. Current chat access is checked again on transfer.",
   input: ChatAttachmentInput,
   data: z.strictObject({ available: z.boolean() }),
   openWorld: false,

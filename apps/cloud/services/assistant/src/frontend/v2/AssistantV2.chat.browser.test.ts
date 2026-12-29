@@ -102,9 +102,8 @@ describe("Assistant on v2", () => {
           await settled(page);
           expect(await tab(panel, "Quellen").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
         } else {
-          // The chat's way back leads to its Project and stands alone: the chat's own row names the chat, once.
-          expect(await page.locator('[data-k2-part="Back"]').textContent()).toContain("Buchhaltung 2026");
-          expect(await page.locator(".gv-phead__title").count()).toBe(0);
+          // The chat was started in a Project: no way back leads there, and the chat's own row names the chat, once.
+          expect(await page.getByText("Buchhaltung 2026", { exact: true }).count()).toBe(0);
           // No room beside the chat: its row names it and opens the same tabs as a sheet.
           // On the phone no panel names the alarm, so its row above the field stays.
           await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
@@ -443,31 +442,6 @@ describe("Assistant on v2", () => {
           await context.close();
         }
       }, 60_000);
-  for (const view of [wide, phone])
-    for (const theme of ["light", "dark"] as const)
-      test(`${view.name} ${theme} small file viewer in the project dialog`, async () => {
-        const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj03", { open: false, theme });
-        try {
-          await page.route("**/projects/*/files/fi1", (route) =>
-            route.fulfill({
-              json: { file: { mediaType: "application/pdf" }, encoding: "base64", content: Buffer.from(pdfFixture(2)).toString("base64") },
-            }),
-          );
-          if (view.touch)
-            await page
-              .getByRole("button", { name: /^Kontext/ })
-              .first()
-              .click();
-          await page.getByRole("button", { name: "Oktober.pdf" }).first().click();
-          const dialog = page.locator(".k2b-content-file-browser");
-          await checkSmallViewer(page, dialog, dialog.getByRole("button", { name: /Große Vorschau öffnen|Open large preview/ }));
-          await shoot(page, `project-${theme}-${view.name}`);
-          expect(errors).toEqual([]);
-          expect(unanswered).toEqual([]);
-        } finally {
-          await context.close();
-        }
-      }, 30_000);
   test("1440: a result under Now unfolds in place with its preview, opens large and downloads from there, and folds again", async () => {
     const { context, page, errors, unanswered } = await open(wide, "/app/assistant", { results: true });
     try {

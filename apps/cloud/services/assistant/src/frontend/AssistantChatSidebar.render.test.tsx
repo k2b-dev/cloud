@@ -31,7 +31,7 @@ export const renderSidebar = (snapshot: AssistantChatContextSnapshot | null, loc
       locale,
       get children() {
         return createComponent(AssistantChatSidebarTab, {
-          state: { snapshot: () => snapshot, projectContext: () => null, error: () => undefined, refresh: async () => undefined },
+          state: { snapshot: () => snapshot, error: () => undefined, refresh: async () => undefined },
           actions,
         });
       },
