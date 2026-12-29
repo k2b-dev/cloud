@@ -172,7 +172,12 @@ describe("application startup readiness", () => {
           : []),
         ...(mode === "long-texts"
           ? [
-              spyOn(capabilityRevisions, "applyCapabilityRevisions").mockResolvedValue({ mandates: 0, codes: 0, activations: 0, lowered: 0 }),
+              spyOn(capabilityRevisions, "applyCapabilityRevisions").mockResolvedValue({
+                mandates: 0,
+                codes: 0,
+                activations: 0,
+                lowered: 0,
+              }),
               spyOn(logging, "logger").mockReturnValue({
                 debug: () => {},
                 info: () => {},

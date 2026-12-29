@@ -22,7 +22,7 @@ export const LANGUAGES = ["English", "German"] as const;
 type Language = (typeof LANGUAGES)[number];
 
 /**
- * Applications whose texts or old fields still wait for their own change: one application ID per line. The blank lines
+ * Applications whose texts or old fields still wait for their own change: one application ID per line. Blank lines
  * between them let two pull requests remove neighbors without a conflict.
  */
 const EXCEPTIONS = "scripts/checks/capability-presentation.baseline";
