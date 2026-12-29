@@ -1,4 +1,4 @@
-import { createSignal, type JSX, Show, untrack } from "solid-js";
+import { createSignal, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { readRailContext } from "../ssr/rail-context";
 import { projectRailNavigation } from "../ssr/rail-navigation";
 import { readShellData } from "../ssr/shell-data";
@@ -15,7 +15,8 @@ const barOrder = (locale: string): string[] => {
 
 /**
  * The window on a Cloud page: with the order of the person's app bar and what this browser keeps for them. Once the
- * session belongs to someone else, a new window takes the place of the open one, so nothing of the first person stays.
+ * session belongs to someone else, a new window with a list of applications of its own takes the place of the open one,
+ * so nothing of the first person stays.
  */
 export function FileWindowPage(
   props: Omit<FileWindowProps, "memory" | "order" | "startedOver"> & { generation: string | null },
@@ -23,14 +24,20 @@ export function FileWindowPage(
   const memory = untrack(() =>
     createFileWindowMemory({ userId: readShellData()?.profile?.userId, generation: props.generation }, () => props.caller()),
   );
-  const [startedOver, setStartedOver] = createSignal(false);
-  memory.onOther(() => setStartedOver(true));
-  const Window = (window: { startedOver: boolean }) => (
-    <FileWindow {...props} memory={memory} order={untrack(() => barOrder(props.caller().locale))} startedOver={window.startedOver} />
-  );
+  const [round, setRound] = createSignal(1);
+  memory.onOther(() => {
+    props.retryProviders();
+    setRound(round() + 1);
+  });
+  // Someone else signs in on another tab, so the person who comes back to this one may be the next.
+  const back = () => void memory.check();
+  addEventListener("focus", back);
+  onCleanup(() => removeEventListener("focus", back));
   return (
-    <Show when={startedOver()} fallback={<Window startedOver={false} />}>
-      <Window startedOver />
+    <Show when={round()} keyed>
+      {(current) => (
+        <FileWindow {...props} memory={memory} order={untrack(() => barOrder(props.caller().locale))} startedOver={current > 1} />
+      )}
     </Show>
   );
 }

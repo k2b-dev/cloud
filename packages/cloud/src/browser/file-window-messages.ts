@@ -103,6 +103,7 @@ export const fileWindowMessages = i18n.define({
       loadingFiles: ({ done, total }: { done: number; total: number }) => `${done} of ${total} files loaded`,
       close: "Close",
       startedOver: "The signed-in person has changed. The window starts from the beginning.",
+      personUnknown: "It is unclear who is signed in, so nothing was added.",
       folder: "Folder",
     },
     de: {
@@ -201,6 +202,7 @@ export const fileWindowMessages = i18n.define({
       loadingFiles: ({ done, total }) => `${done} von ${total} Dateien geladen`,
       close: "Schließen",
       startedOver: "Die Anmeldung hat sich geändert. Das Fenster beginnt von vorn.",
+      personUnknown: "Es ist unklar, wer angemeldet ist. Deshalb wurde nichts hinzugefügt.",
       folder: "Ordner",
     },
   },

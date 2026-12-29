@@ -143,7 +143,7 @@ describe("whose data it is", () => {
     await settle();
     expect(stored()).toBe(before);
     expect(forgotten()).toBe(1);
-    // Nothing more, also when the first person comes back meanwhile, and the server is not asked again.
+    // Nothing more, also when the first person comes back meanwhile, and the server is not asked for it.
     const asked = session.asked.length;
     window.rememberApp("letters", { recent: [file("later")] });
     expect(await window.recall()).toEqual(nothing);
@@ -166,6 +166,45 @@ describe("whose data it is", () => {
     expect(stored()).toContain("still-ada");
     expect(stored()).not.toContain("of-ben");
     expect(forgotten()).toBe(1);
+  });
+
+  test("at a step that neither reads nor writes: every change of the person is told, also a second one", async () => {
+    const { window, forgotten } = await kept("ada", 503, "ben", "ben", null, "ben", "ada");
+    const seen: [boolean, number][] = [];
+    for (let step = 0; step < 7; step++) seen.push([await window.check(), forgotten()]);
+    expect(seen).toEqual([
+      [true, 0],
+      // The server did not say.
+      [false, 0],
+      [false, 1],
+      // From now on the window shows Ben's files.
+      [true, 1],
+      [false, 2],
+      [false, 3],
+      [false, 4],
+    ]);
+    // The first person is back, but this window has shown others since: it stays without what is kept.
+    window.change(() => ({ view: "list" }));
+    await settle();
+    expect(stored()).not.toContain('"list"');
+  });
+
+  test("the page of a visitor asks nobody", async () => {
+    const session = sessions(401);
+    expect(await open(undefined, session).check()).toBe(true);
+    expect(session.asked).toEqual([]);
+  });
+
+  test("steps that come while the server is asked share one more question", async () => {
+    const asking = Promise.withResolvers<string>();
+    const { window, session } = await kept(asking.promise, "ada");
+    const asked = session.asked.length;
+    const first = window.check();
+    await settle();
+    const later = [window.check(), window.check(), window.recall()];
+    asking.resolve("ada");
+    await Promise.all([first, ...later]);
+    expect(session.asked.length - asked).toBe(2);
   });
 
   test("before what is kept is shown once more, such as after Try again", async () => {

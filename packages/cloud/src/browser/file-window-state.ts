@@ -248,6 +248,7 @@ export const createFileWindow = (props: {
       const enough = all ? page >= PLACE_PAGES : items.length > 0 || page >= PAGES_FOLLOWED;
       if (!answer.next || enough) {
         if (keep && given === undefined && !signal.aborted) memory.rememberApp(source.appId, keep(items));
+        else void memory.check();
         return { items, next: answer.next, incomplete };
       }
       cursor = answer.next;
@@ -594,8 +595,10 @@ export const createFileWindow = (props: {
     setView(target);
     const kept = pages.get(placeKey(place));
     // The view and its page name the same place object, so a page is never taken for the one of another view.
-    if (kept) show({ ...kept, place }, target, back);
-    else void loadPlace(place, target, back);
+    if (kept) {
+      show({ ...kept, place }, target, back);
+      void memory.check();
+    } else void loadPlace(place, target, back);
   };
   const openRecent = () => {
     request?.abort();
@@ -609,6 +612,7 @@ export const createFileWindow = (props: {
       if (!searching()) markAnew();
       if (again) sortRecent();
     });
+    if (again) void memory.check();
   };
   const retryView = () => {
     const current = view();
@@ -985,6 +989,7 @@ export const createFileWindow = (props: {
       for (const key of read.keys()) if (key !== lastRead) read.delete(key);
   };
   const keepRead = (key: string, file: File) => {
+    void memory.check();
     lastRead = key;
     read.set(key, file);
     pruneRead();
@@ -1014,7 +1019,6 @@ export const createFileWindow = (props: {
       if (known && known.size === pick.size) ready.set(pick.key, known);
     }
     const missing = files.flatMap((pick) => (pick.item && !ready.has(pick.key) ? [{ pick, item: pick.item }] : []));
-    if (missing.length === 0) return finish(files, ready);
     batch(() => {
       if (multiple) setPicks(files);
       setNotice(undefined);
@@ -1064,9 +1068,13 @@ export const createFileWindow = (props: {
       }
     });
     if (pending.signal.aborted) return;
-    if (failed.length === 0) return finish(files, ready);
+    // Asked last and only then handed over, so the files of two people never go out together.
+    const confirmed = failed.length > 0 || (await memory.check());
+    if (pending.signal.aborted) return;
+    if (failed.length === 0 && confirmed) return finish(files, ready);
     for (const [key, file] of ready) read.set(key, file);
     setBusy(false);
+    if (!confirmed) return say({ text: t().personUnknown, lasting: true, actions: [{ label: t().retry, run: () => void add(files) }] });
     const { pick, why } = failed[0]!;
     const words =
       failed.length > 1

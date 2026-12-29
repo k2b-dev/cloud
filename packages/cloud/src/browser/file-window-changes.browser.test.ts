@@ -1,7 +1,19 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchBrowser } from "../../../ui/test/browser";
-import { aimed, answered, createStage, moved, person, poll, type Scene, type Stage, spots, until } from "./choose-files.browser-fixture";
+import {
+  aimed,
+  answered,
+  chosen,
+  createStage,
+  moved,
+  person,
+  poll,
+  type Scene,
+  type Stage,
+  spots,
+  until,
+} from "./choose-files.browser-fixture";
 import { boards, drive, letters } from "./choose-files.scenes";
 
 // What changes while the window is open: the signed-in person, and parts that come and go under the pointer.
@@ -59,11 +71,46 @@ describe("whose files the window shows and keeps", () => {
     expect(await kept(page)).toEqual(before);
   }, 45_000);
 
-  const moments: { name: string; hold: string; error?: number; change: (page: Page) => Promise<void> }[] = [
+  type Moment = {
+    name: string;
+    hold?: string;
+    error?: number;
+    ready?: (page: Page) => Promise<void>;
+    change: (page: Page) => Promise<unknown>;
+  };
+  const place = (page: Page, name: string) => person(page).click(name, { where: "place" });
+  const button = (page: Page, name: string) => person(page).click(name, { where: "button" });
+  const visitOffice = async (page: Page) => {
+    await place(page, "Office");
+    await until(page, "Holidays 2027.xlsx");
+  };
+  const moments: Moment[] = [
     { name: "between two answers", hold: "letters", change: async () => {} },
+    { name: "before a folder opens", change: (page) => place(page, "Office") },
+    {
+      name: "before a folder opens that the window already read",
+      ready: async (page) => {
+        await visitOffice(page);
+        await button(page, "Recent");
+      },
+      change: (page) => place(page, "Office"),
+    },
+    { name: "before the person comes back to Recent", ready: visitOffice, change: (page) => button(page, "Recent") },
+    { name: "before a search", change: (page) => page.keyboard.type("photo") },
+    { name: "before Add", change: (page) => button(page, "Add") },
+    {
+      name: "before Add, with a file that the large view already read",
+      ready: async (page) => {
+        await page.keyboard.press(" ");
+        await page.getByText("drive notes").waitFor();
+        await page.keyboard.press("Escape");
+        await page.locator("dialog[open]").nth(1).waitFor({ state: "detached" });
+      },
+      change: (page) => button(page, "Add"),
+    },
+    { name: "and the person comes back to the tab", change: (page) => page.evaluate(() => window.dispatchEvent(new Event("focus"))) },
     {
       name: "before Try again",
-      hold: "",
       error: 503,
       change: async (page) => {
         s.stage.errors.clear();
@@ -72,11 +119,10 @@ describe("whose files the window shows and keeps", () => {
     },
     {
       name: "before the person changes the view",
-      hold: "",
       change: (page) => person(page).click("Show as list", { where: "button" }),
     },
   ];
-  for (const { name, hold, error, change } of moments)
+  for (const { name, hold, error, ready, change } of moments)
     test(`someone else signs in ${name}: the window starts over, without the selection, and keeps nothing more`, async () => {
       const gate = Promise.withResolvers<void>();
       if (hold) s.stage.gates.set(hold, gate.promise);
@@ -90,11 +136,12 @@ describe("whose files the window shows and keeps", () => {
       await poll(async () => {
         const apps = (await kept(page))?.apps ?? {};
         const written = (app: string) => (apps[app]?.recent.length ?? 0) > 0 && (apps[app]?.folders.length ?? 0) > 0;
-        return written("drive") && (hold !== "" || error !== undefined || written("letters"));
+        return written("drive") && (hold !== undefined || error !== undefined || written("letters"));
       });
+      await ready?.(page);
       const before = await kept(page);
       expect(await page.locator(".fw-chip").count()).toBe(1);
-      const asked = s.stage.lists.length;
+      const [asked, catalogs] = [s.stage.lists.length, s.stage.catalogs];
       s.stage.signIn("person-2");
       await change(page);
       gate.resolve();
@@ -102,12 +149,69 @@ describe("whose files the window shows and keeps", () => {
       expect(await page.locator(".fw-chip").count()).toBe(0);
       // The applications are asked again, now for the person who is signed in, and typing still searches.
       await poll(() => s.stage.lists.length >= asked + 4);
+      expect(s.stage.catalogs).toBe(catalogs + 1);
+      expect(await chosen(page)).toEqual([]);
       await until(page, "Notes.txt");
       expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("combobox");
       await click("Show as list", { where: "button" });
       await page.locator(".fw-row").first().waitFor();
       expect(await kept(page)).toEqual(before);
     }, 45_000);
+
+  test("files of two people are never handed over together, however late the server says who is signed in", async () => {
+    const { page, attach, click } = await start({ apps: [drive, letters] });
+    await attach();
+    await click("Notes.txt");
+    await until(page, "Mira Summer");
+    await poll(async () => Object.keys((await kept(page))?.apps ?? {}).length === 2);
+    s.stage.signIn("person-2");
+    const silent = Promise.withResolvers<void>();
+    s.stage.gates.set("me", silent.promise);
+    await click("Office", { where: "place" });
+    await until(page, "Holidays 2027.xlsx");
+    await click("Recent", { where: "button" });
+    await click("Office", { where: "place" });
+    await click("Holidays 2027.xlsx");
+    await click("Add 2", { where: "button" });
+    await poll(() => s.stage.reads.length === 2);
+    await page.waitForTimeout(300);
+    expect(await chosen(page)).toEqual([]);
+    silent.resolve();
+    await until(page, startedOver);
+    expect(await page.locator(".fw-chip").count()).toBe(0);
+    expect(await chosen(page)).toEqual([]);
+  }, 45_000);
+
+  test("the window starts over each time the person changes, also back to the first one", async () => {
+    const { page, attach, click } = await start({ apps: [drive, letters] });
+    await attach();
+    for (const next of ["person-2", null, "person-1"]) {
+      await click("Notes.txt");
+      expect(await page.locator(".fw-chip").count()).toBe(1);
+      s.stage.signIn(next);
+      await click("Office", { where: "place" });
+      await until(page, startedOver);
+      expect(await page.locator(".fw-chip").count()).toBe(0);
+      await click("Close", { where: "button" });
+    }
+  }, 45_000);
+
+  test("while the server cannot say who is signed in, nothing is handed over, and Try again does it", async () => {
+    const { page, attach, click } = await start({ apps: [drive] });
+    await attach();
+    await click("Notes.txt");
+    s.stage.errors.set("me", 503);
+    await click("Office", { where: "place" });
+    await click("Holidays 2027.xlsx");
+    await click("Add 2", { where: "button" });
+    await until(page, "It is unclear who is signed in, so nothing was added.");
+    expect(await chosen(page)).toEqual([]);
+    expect(await page.locator(".fw-chip").count()).toBe(2);
+    s.stage.errors.delete("me");
+    await click("Try again", { where: "button" });
+    expect(await answered(page)).toEqual(["Notes.txt", "Holidays 2027.xlsx"]);
+    expect(s.stage.reads.length).toBe(2);
+  }, 45_000);
 
   test("a sign-out in a second tab: the open window starts over and leaves nothing behind", async () => {
     const { page, context, attach, click } = await start({ apps: [drive, letters] });
@@ -153,14 +257,18 @@ describe("whose files the window shows and keeps", () => {
 
 /**
  * Presses as soon as an element is gone, in the same frame: faster than any person sees that it went. It takes the first
- * of the points where something stands then, because a point can lie in the gap between two tiles.
+ * of the points where something stands then, because a point can lie in the gap between two tiles. `comes` says that the
+ * element is still to come.
  */
-const pressOnceGone = (page: Page, selector: string, points: { x: number; y: number }[]) =>
+const pressOnceGone = (page: Page, selector: string, points: { x: number; y: number }[], comes = false) =>
   page.evaluate(
-    ({ selector, points }) =>
+    ({ selector, points, comes }) =>
       new Promise<string>((done) => {
+        let came = !comes;
         const press = () => {
-          if (document.querySelector(selector)) return;
+          const stands = document.querySelector(selector) !== null;
+          came ||= stands;
+          if (stands || !came) return;
           changes.disconnect();
           const hits = (at: { x: number; y: number }) => document.elementFromPoint(at.x, at.y)?.closest("[data-aim]");
           const point = points.find(hits) ?? points[0]!;
@@ -175,7 +283,7 @@ const pressOnceGone = (page: Page, selector: string, points: { x: number; y: num
         changes.observe(document.body, { childList: true, subtree: true });
         press();
       }),
-    { selector, points },
+    { selector, points, comes },
   );
 const middle = async (page: Page, selector: string) => {
   const box = (await page.locator(selector).first().boundingBox())!;
@@ -184,8 +292,7 @@ const middle = async (page: Page, selector: string) => {
 
 describe("something goes and the rest takes its place", () => {
   test("an application that refuses right after opening takes its group away, and a press on what follows does nothing", async () => {
-    const refusal = Promise.withResolvers<void>();
-    s.stage.gates.set("boards", refusal.promise);
+    s.stage.gates.set("boards", new Promise(() => {}));
     s.stage.errors.set("boards", 403);
     const slow = Promise.withResolvers<void>();
     s.stage.gates.set("me", slow.promise);
@@ -194,8 +301,18 @@ describe("something goes and the rest takes its place", () => {
     await until(page, "Training 2027");
     // Drive stands below Boards, so its first places come up to where the ones of Boards were.
     const point = await middle(page, '.fw-side [aria-label="Boards"] h3');
-    const pressed = pressOnceGone(page, '.fw-side [aria-label="Boards"]', [{ x: point.x, y: point.y + 60 }]);
-    refusal.resolve();
+    await page.keyboard.press("Escape");
+    await page.locator('[data-port="file-window"]').waitFor({ state: "detached" });
+    // A refusal takes the group away only while the sidebar is still new. So it comes by itself this time, soon after the
+    // answer of Drive, and does not wait for a test on a slow machine.
+    const asked = () => s.stage.lists.filter(({ app }) => app === "drive").length;
+    const before = asked();
+    s.stage.gates.set(
+      "boards",
+      poll(() => asked() > before).then(() => Bun.sleep(200)),
+    );
+    const pressed = pressOnceGone(page, '.fw-side [aria-label="Boards"]', [{ x: point.x, y: point.y + 60 }], true);
+    await attach();
     expect(await pressed).not.toBe("");
     await page.waitForTimeout(350);
     expect(await page.locator(".fw-side-top [aria-current]").innerText()).toBe("Recent");

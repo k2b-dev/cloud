@@ -63,7 +63,7 @@ export const createFileChoosing = (
       );
     const load = () => {
       setProviders({ state: "loading" });
-      void settle(list.providers(discovery.signal));
+      void settle(list.refresh(discovery.signal));
     };
     if (known) void settle(list.refresh(discovery.signal));
     else load();

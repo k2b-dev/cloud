@@ -80,18 +80,18 @@ const epochOf = (userId: string) => {
 /** Longer than this nobody waits for the answer whose session it is; it then counts as unknown. */
 const SESSION_LIMIT_MS = 10_000;
 
-/** Whose session it is now: still of the person the page was made for, of someone else or nobody, or not to be found out. */
-const sessionOf = async (userId: string, caller: FileProviderCaller): Promise<"same" | "other" | "unknown"> => {
+/** Whose session it is now: the person's ID, `null` for nobody, `undefined` when it is not to be found out. */
+const sessionOf = async (caller: FileProviderCaller): Promise<string | null | undefined> => {
   try {
     const url = `${(caller.baseUrl ?? "/api").replace(/\/$/, "")}/me`;
     const init = { headers: { accept: "application/json" }, signal: AbortSignal.timeout(SESSION_LIMIT_MS) };
     const response = await (caller.fetch ?? fetch)(url, init);
-    if (response.status === 401 || response.status === 403) return "other";
-    if (!response.ok) return "unknown";
+    if (response.status === 401 || response.status === 403) return null;
+    if (!response.ok) return undefined;
     const body: unknown = await response.json();
-    return typeof body === "object" && body !== null && "id" in body && body.id === userId ? "same" : "other";
+    return typeof body === "object" && body !== null && "id" in body && typeof body.id === "string" ? body.id : null;
   } catch {
-    return "unknown";
+    return undefined;
   }
 };
 
@@ -103,7 +103,10 @@ type Update = (memory: FileWindowMemory) => Partial<FileWindowMemory>;
  * ended, also in another tab. So every reading and every writing goes through one question here: does the session still
  * belong to the person of this page? What is written is fixed before the question, because an answer that arrives after
  * it may be someone else's. Without a clear yes nothing is read or written. Once it is someone else, this window reads and
- * writes nothing more, and `onOther` hears of it.
+ * writes nothing more.
+ *
+ * The open window asks the same question with `check` at every step, because what it shows and hands over belongs to one
+ * person too. `onOther` hears of every change of the person, also of a second one.
  */
 export const createFileWindowMemory = (person: Person, caller: () => FileProviderCaller) => {
   const { userId } = person;
@@ -113,17 +116,37 @@ export const createFileWindowMemory = (person: Person, caller: () => FileProvide
   let ended = key === undefined;
   let tell: (() => void) | undefined;
   let updates: Update[] = [];
-  const samePerson = async (): Promise<boolean> => {
-    if (ended || !userId) return false;
-    const session = signedOut() ? "other" : await sessionOf(userId, caller());
-    if (ended) return false;
-    const now = signedOut() ? "other" : session;
-    if (now === "same") return true;
-    if (now === "unknown") return false;
+  /** Whose files the window shows; `undefined` after a sign-out, until the server names the next person. */
+  let shownTo: string | null | undefined = userId;
+  const startOver = (next: string | null | undefined) => {
+    shownTo = next;
     ended = true;
     updates = [];
-    if (now === "other") tell?.();
+    tell?.();
     return false;
+  };
+  const question = async (): Promise<boolean> => {
+    if (!ended && signedOut()) return startOver(undefined);
+    const session = await sessionOf(caller());
+    if (!ended && signedOut()) return startOver(undefined);
+    if (session === undefined) return false;
+    if (shownTo === undefined) shownTo = session;
+    return shownTo === session || startOver(session);
+  };
+  let asked: Promise<unknown> = Promise.resolve();
+  let next: Promise<boolean> | undefined;
+  /**
+   * Whether the server says that the session is still of the person whose files the window shows. One question at a
+   * time: whoever comes while one is out needs a later answer, and all of them share the next one.
+   */
+  const samePerson = (): Promise<boolean> => {
+    next ??= asked.then(() => {
+      next = undefined;
+      const answer = question();
+      asked = answer;
+      return answer;
+    });
+    return next;
   };
   const kept = (): FileWindowMemory => {
     try {
@@ -140,7 +163,7 @@ export const createFileWindowMemory = (person: Person, caller: () => FileProvide
     while (updates.length > 0) {
       const ready = updates;
       updates = [];
-      if (!(await samePerson()) || !key) continue;
+      if (!(await samePerson()) || ended || !key) continue;
       const next = ready.reduce((memory, update) => ({ ...memory, ...update(memory) }), kept());
       try {
         localStorage.setItem(key, JSON.stringify(next));
@@ -157,7 +180,12 @@ export const createFileWindowMemory = (person: Person, caller: () => FileProvide
   };
   return {
     /** What is kept, asked for anew each time it is about to be shown. */
-    recall: async (): Promise<FileWindowMemory> => ((await samePerson()) ? kept() : nothing()),
+    recall: async (): Promise<FileWindowMemory> => (!ended && (await samePerson()) && !ended ? kept() : nothing()),
+    /**
+     * Asks whose session it is, at a step that neither reads nor writes what is kept. `false` when it is someone else's
+     * or the server does not say. The page of a visitor belongs to nobody, so there is nothing to ask.
+     */
+    check: async (): Promise<boolean> => !userId || (await samePerson()),
     /** Changes what is kept. The update may hold only values, because it runs later. */
     change,
     rememberApp: (appId: string, answer: Partial<RememberedApp>) =>
@@ -174,7 +202,7 @@ export const createFileWindowMemory = (person: Person, caller: () => FileProvide
     /** A folder that is gone, or that the person may no longer open, is forgotten without a word. */
     forgetFolder: (place: Place) =>
       change(({ folders }) => ({ folders: folders.filter((folder) => placeKey(folder) !== placeKey(place)) })),
-    /** Runs once, when the session turns out to belong to someone else: the window forgets what it holds. */
+    /** Runs each time the session turns out to belong to someone else: the window forgets what it holds. */
     onOther: (forget: () => void) => {
       tell = forget;
     },
