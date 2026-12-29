@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { createFibelApp, defaultPlugins } from "@k2b/fibel";
+import { lessonsPlugin } from "../plugins/lessons";
 
 const docs = join(import.meta.dir, "..");
 const page = await Bun.file(join(docs, "docs/en/operations/back-up-and-restore.md")).text();
@@ -27,7 +28,8 @@ test("the table names every service that keeps data", async () => {
     .map(([name]) => name);
   // A new service with a volume needs a row on the page, and its name here.
   expect(keeping.sort()).toEqual(Object.keys(stores).sort());
-  const rows = [...body.matchAll(/^\| ([^|]+) \|/gm)].map((match) => match[1]!);
+  const table = body.slice(0, body.indexOf("## Make a backup"));
+  const rows = [...table.matchAll(/^\| ([^|]+) \|/gm)].map((match) => match[1]!);
   for (const name of [...Object.values(stores), "Keys and settings", "Object storage"]) {
     expect(rows.filter((row) => row.startsWith(name))).toHaveLength(1);
   }
@@ -36,7 +38,7 @@ test("the table names every service that keeps data", async () => {
 test("the assistant reads the table and both orders, because it reads the first 5000 characters", () => {
   const read = body.slice(0, 5000);
   const restore = read.slice(read.indexOf("## Restore a backup"));
-  expect(read).toContain("| Valkey |");
+  expect(read).toContain("\n| Valkey |");
   expect(read).toContain("## Make a backup");
   // The next heading shows that the order of the restore is complete.
   expect(restore.slice(3)).toContain("\n## ");
@@ -54,7 +56,7 @@ test("the search finds the page first", async () => {
     ],
     defaultCollection: "docs",
     locales: [{ code: "en", label: "English" }],
-    plugins: defaultPlugins(),
+    plugins: [...defaultPlugins(), lessonsPlugin()],
   });
   for (const query of ["backup", "back up", "restore", "How do I back up Cloud?"]) {
     expect(app.context.services.search(query, "en", app.context)[0]?.href).toBe("/en/docs/operations/back-up-and-restore");

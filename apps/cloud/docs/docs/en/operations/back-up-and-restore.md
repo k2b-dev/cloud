@@ -18,16 +18,16 @@ them.
 settings, mailbox passwords, and access keys in the database. Without it, even a
 complete backup gives you none of them back.
 
-| Store | What is in it | When you have it | Lost without it |
-| --- | --- | --- | --- |
-| Keys and settings: `.env`, `secrets/`, your Compose and proxy files | `APP_SECRET`, `CLOUD_IDENTITY_KEY_ENCRYPTION_KEY`, passwords, app keys, release number | Always | See above. Without the identity key, Core does not become ready. App keys can be made again. |
-| PostgreSQL | Accounts, permissions, settings, and the content of the built-in apps | Always | Everything |
-| NATS JetStream, all streams | Last edits to notes and mail drafts, waiting jobs, attachments of waiting system mail | Always | The edits and attachments. Cloud also stops saving new edits to existing notes and mail drafts. |
-| Object storage, every bucket | Files kept there, attachments in Grids, contact photos, menu pictures, Mail files after their move | If connected | These files. The database holds only their names. Previews can be made again. |
-| RSQL | Tables and records of Grids, databases of Code projects | If you use Grids, or a Code project has a database | All of this |
-| Filegate: its folders and its state folder | Files of people, groups, and machines | If connected | These files. Without the state folder, saved links to files break. |
-| ClickHouse | Measurements in Pulse | If connected | The measurements |
-| Valkey | Caches, counters, sign-ins in progress | Always | Nothing you need. It can start empty. |
+| Store | What is in it, when you have it, and what is lost without it |
+| --- | --- |
+| Keys and settings: `.env`, `secrets/`, your Compose and proxy files | `APP_SECRET`, `CLOUD_IDENTITY_KEY_ENCRYPTION_KEY`, passwords, app keys, and the release number. Every installation has them. **Without `APP_SECRET`** you lose what it encrypts. **Without the identity key**, Core does not become ready. App keys can be made again. |
+| PostgreSQL | Accounts, permissions, settings, and the content of the built-in apps. Every installation has it. **Without it** you lose everything. |
+| NATS JetStream, all streams | The last edits to notes and mail drafts, waiting jobs, and attachments of waiting system mail. Every installation has it. **Without it** you lose these edits and attachments, and Cloud stops saving new edits to existing notes and mail drafts. |
+| Object storage, every bucket | Files kept there, attachments in Grids, contact photos, menu pictures, and Mail files after their move. You have it if you connected it. **Without it** you lose these files, because the database holds only their names. Previews can be made again. |
+| RSQL | Tables and records of Grids, and databases of Code projects. You have it if you use one of the two. **Without it** you lose all of this. |
+| Filegate: its folders and its state folder | Files of people, groups, and machines. You have it if you connected it. **Without it** you lose these files. Without the state folder, saved links to files break. |
+| ClickHouse | Measurements in Pulse. You have it if you connected it. **Without it** you lose the measurements. |
+| Valkey | Caches, counters, and sign-ins in progress. Every installation has it. **Without it** you lose nothing you need. It can start empty. |
 
 The containers of Cloud hold nothing to save. An app of another vendor can use
 these stores too, or have one of its own.
@@ -49,7 +49,8 @@ these stores too, or have one of its own.
 
 1. Keep the public address closed for everyone but you, and Cloud stopped.
 2. Put back the keys and settings, with the same release of Cloud.
-3. Restore every store from the same backup. Never mix two backups.
+3. Restore every store from the same backup. Never mix two backups. Start with an
+   empty Valkey.
 4. Start Core. When it is ready, start the other apps, and the gateway last. If
    maintenance is still on, run `cld admin maintenance off`.
 5. Sign in. Open a note, a file, and a table in Grids. Edit the note and reload
