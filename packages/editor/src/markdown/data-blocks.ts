@@ -62,7 +62,7 @@ export const dataBlocksExtension = (locale = pageLocale()): Extension => {
     // The data block widget draws its anchor label together with the block.
     blockAnchorsDrawnElsewhere.of("data"),
     stateField,
-    drawnFieldKeys(stateField),
+    drawnFieldKeys(stateField, "every line"),
     EditorView.theme({
       ".cm-data-block-widget": {
         display: "block",
@@ -78,7 +78,6 @@ export const dataBlocksExtension = (locale = pageLocale()): Extension => {
 
 const scanDataBlocks = (state: EditorState, locale: string): CursorZoneState => {
   const decorations: Range<Decoration>[] = [];
-  const blocks: Range<Decoration>[] = [];
   const text = state.doc.toString();
   const sources = extractDataBlocks(text).map((block) => ({ block, from: block.handleStart, to: block.blockEnd }));
 
@@ -89,12 +88,10 @@ const scanDataBlocks = (state: EditorState, locale: string): CursorZoneState => 
     }
     const drawn = drawInPlace(state, new DataBlockWidget(block, namedBlockBody(text, block), locale), from, to);
     decorations.push(drawn.block, ...drawn.edges);
-    blocks.push(drawn.block);
   }
 
   return {
     decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
-    atomicDecorations: blocks.length > 0 ? RangeSet.of(blocks, true) : Decoration.none,
     ranges: caretPlaces(
       state,
       sources.map(({ from, to }) => sourceZone(state, from, to)),

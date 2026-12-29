@@ -216,11 +216,6 @@ test(
           // How far a word goes is up to the platform; it never ends in the block.
           else expect([now.drawn, /^(Above|Below|\|)/.test(now.caret)], `${key} leads to ${now.caret}`).toEqual([1, true]);
         }
-        // With Shift the selection grows as it does in the source.
-        await caret(page, "Above", 5);
-        await page.keyboard.press("Shift+ArrowRight");
-        expect((await at(page)).selected).toBe("\n");
-
         // Three clicks select the line above with its break, up to the block, and a letter replaces no more than that.
         const note = await page.evaluate(() => window.noteHarness.editorText());
         await page.locator(".cm-line", { hasText: "Above" }).click({ clickCount: 3 });
@@ -251,11 +246,10 @@ test(
           expect(await at(page)).toEqual({ ...drawn, caret: `|${first}`, drawn: 0 });
           await page.keyboard.press("Escape");
         }
-        // By keys: Escape and Tab go on to its buttons, as everywhere in the text, and Escape closes the source.
+        // By keys: Escape and Tab go to its button, and Escape closes the source.
         await caret(page, "Above", 5);
         await page.keyboard.press("Escape");
-        for (let stop = 0; stop < 8 && !(await showSource(page).evaluate((button) => button === document.activeElement)); stop++)
-          await page.keyboard.press("Tab");
+        await page.keyboard.press("Tab");
         await page.keyboard.press("Enter");
         expect(await at(page)).toEqual({ ...drawn, caret: `|${first}`, drawn: 0 });
         await page.keyboard.press("Escape");
@@ -374,6 +368,73 @@ test(
     }),
   30_000,
 );
+
+test("with Shift the arrow keys select a block whole, or a formula and a data block letter by letter and line by line", async () => {
+  const page = await open("# Title");
+  try {
+    for (const [kind, source] of Object.entries(DRAWN_BLOCKS)) {
+      const letters = kind === "formula" || kind === "data";
+      const lines = source.split("\n");
+      for (const [text, offset, key, ...selected] of [
+        ["Above", 5, "ArrowRight", "\n", `\n${letters ? source[0] : source}`, `\n${letters ? source.slice(0, 2) : `${source}\n`}`],
+        ["Below", 0, "ArrowLeft", "\n", `${letters ? source.at(-1) : source}\n`, `${letters ? source.slice(-2) : `\n${source}`}\n`],
+        ["Above", 0, "ArrowDown", `Above\n${letters ? "" : `${source}\n`}`],
+        ["Below", 0, "ArrowUp", letters ? `${lines.at(-1)}\n` : `Above\n${source}\n`],
+      ] as const) {
+        await page.evaluate((note) => window.noteHarness.reset(note), `# Title\n\nAbove\n${source}\nBelow`);
+        await caret(page, text, offset);
+        const seen: string[] = [];
+        for (const _ of selected) {
+          await page.keyboard.press(`Shift+${key}`);
+          seen.push(
+            await page.evaluate(() => {
+              const { anchor, head } = window.noteHarness.blocks();
+              return window.noteHarness.editorText().slice(Math.min(anchor, head), Math.max(anchor, head));
+            }),
+          );
+        }
+        expect(seen, `${kind}: Shift+${key}`).toEqual(selected);
+      }
+    }
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("Escape and Tab lead from the line beside a block to its button, and from any other line out of the text", async () => {
+  const words = "Words with [a link](https://example.com) and #tag.";
+  const page = await open(`# Title\n\n${words}\n\n## One\n\n${formula}\nBetween\n${diagram}\n\n## Two\n\n${words}\n\n${toc}\n\nThe end.`);
+  const button = () =>
+    page.evaluate(() => {
+      const { activeElement } = document;
+      const element = activeElement?.closest(".cm-content > *");
+      return activeElement?.matches(".cm-source-toggle") ? element?.getAttribute("aria-label") : !!element;
+    });
+  try {
+    for (const [text, key, reached] of [
+      ["Between", "Tab", "Diagram"],
+      ["Between", "Shift+Tab", "Formula"],
+      ["The end.", "Shift+Tab", false],
+    ] as const) {
+      await caret(page, text, 3);
+      const before = await at(page);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press(key);
+      expect(await button(), `${key} from ${text}`).toBe(reached);
+      if (!reached) continue;
+      // The way back, and once more to the source.
+      await page.keyboard.press("Escape");
+      expect(await at(page)).toEqual(before);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press(key);
+      await page.keyboard.press("Enter");
+      expect(await at(page)).toMatchObject({ drawn: before.drawn - 1, focus: true });
+      await page.keyboard.press("Escape");
+    }
+  } finally {
+    await page.close();
+  }
+}, 15_000);
 
 test("a note of one block alone and a note that begins with one hold nobody", async () => {
   const [alone, begins] = await Promise.all([

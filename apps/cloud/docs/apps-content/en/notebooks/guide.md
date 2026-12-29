@@ -171,10 +171,12 @@ contents, charts, maps, data blocks, diagrams, and formulas on lines of
 their own appear in place of their source. You can click on them, next to
 them, and move past them with the arrow keys without changing the page.
 To edit one, choose **Show source** (`</>`) in its corner. To reach that
-button with the keyboard, press **Esc**, then **Tab**; for a block above the
-caret, press **Esc**, then **Shift+Tab**. **Esc** or the same button closes
-the source again. The source also opens when a search or an edit takes the
-caret into the block, or when the note has no text on that side of it.
+button with the keyboard, put the caret in the line right above the block and
+press **Esc**, then **Tab**. From the line right below the block, press
+**Esc**, then **Shift+Tab**. **Esc** or the same button closes the source
+again. The source also opens when a search or an edit takes the caret into the
+block, when a selection of more than the line above reaches it, or when the
+note has no text on that side of it.
 Invalid settings are marked at their source lines. Previewing a draft does
 not save it or change the saved data returned by queries.
 
@@ -183,6 +185,7 @@ On macOS, use the style menu for H3 because ⌘+Shift+3 takes a screenshot.
 **Ctrl/⌘+Shift+H** toggles highlight.
 
 Tab indents lists or moves between table cells. Press **Esc**, then **Tab** to
+leave the text for the next button or link, or **Esc**, then **Shift+Tab** to
 leave the editor. To keep Tab for focus movement, enable **Tab moves focus
 instead of indenting** under **Settings → Notebook → View & behavior**.
 **Indent**, **Outdent**, **Ctrl/⌘+]**, and **Ctrl/⌘+[** still work.

@@ -269,11 +269,13 @@ export const pointerSelectionMarkdownRefreshExtension = (): Extension => [
 export const cursorKey = (state: EditorState, ranges: readonly CursorZoneRange[]): string | null => {
   const carets = revealedSelection(state)?.ranges;
   if (ranges.length === 0 || !carets) return null;
-  const hits = ranges.flatMap(({ from, to }, index) =>
-    carets.some((caret) => (from === to ? caret.from === from || caret.to === from : selectionIntersectsRange(caret, from, to)))
-      ? [index]
-      : [],
-  );
+  const hits = ranges.flatMap(({ from, to }, index) => {
+    const caret = carets.find((caret) =>
+      from === to ? caret.from === from || caret.to === from : selectionIntersectsRange(caret, from, to),
+    );
+    // From where a selection comes to a place decides whether the source there shows.
+    return caret ? [from === to ? `${index}:${from - caret.from}` : `${index}`] : [];
+  });
   return hits.length > 0 ? hits.join(",") : null;
 };
 

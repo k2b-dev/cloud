@@ -132,7 +132,6 @@ const changesMightAffectMath = (tr: Transaction): boolean => {
 
 const buildKatexDecorations = (state: EditorState, locale: string): CursorZoneState => {
   const decorations: Range<Decoration>[] = [];
-  const atomicDecorations: Range<Decoration>[] = [];
   const cursor = revealedSelection(state)?.main;
   const doc = state.doc.toString();
   let hasSyntax = false;
@@ -156,7 +155,6 @@ const buildKatexDecorations = (state: EditorState, locale: string): CursorZoneSt
     }
     const { block, edges } = drawInPlace(state, new BlockMathWidget(latex, locale), from, to);
     decorations.push(block, ...edges);
-    atomicDecorations.push(block);
   };
 
   const codeRanges: { from: number; to: number }[] = [];
@@ -209,7 +207,6 @@ const buildKatexDecorations = (state: EditorState, locale: string): CursorZoneSt
 
   return {
     decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
-    atomicDecorations: atomicDecorations.length > 0 ? RangeSet.of(atomicDecorations, true) : Decoration.none,
     ranges,
     watched,
     sources,
@@ -244,5 +241,5 @@ export const katexExtension = (locale = pageLocale()): Extension => {
     },
   });
 
-  return [stateField, drawnFieldKeys(stateField), theme];
+  return [stateField, drawnFieldKeys(stateField, "lines"), theme];
 };

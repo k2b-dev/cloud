@@ -6,9 +6,9 @@ import type { CDPSession, Page } from "playwright";
 import { browserName } from "../../../../../../../../../packages/ui/test/browser";
 import { DRAWN_BLOCKS } from "./every-kind.fixture";
 
-/** Where the caret stands, or which line beside the block is selected with the break between the two. `<B>` is the block,
- *  which begins and ends a line. */
-type Place = "above" | "below" | "start" | "end" | "line above" | "line below";
+/** Where the caret stands, or what is selected up to the block: one line beside it or two, with the break between the two.
+ *  `<B>` is the block, which begins and ends a line. */
+type Place = "above" | "below" | "start" | "end" | "line above" | "line below" | "lines above" | "lines above, backward" | "lines below";
 export type Case = { name: string; note: string; from: number; to: number; places: readonly Place[] };
 
 const FENCE = "```math\na + b\n```";
@@ -20,7 +20,7 @@ const at = (name: string, note: string, source: string, places: readonly Place[]
 
 export const CASES: Case[] = [
   ...Object.entries({ ...DRAWN_BLOCKS, "one line": "$$a + b$$" }).map(([kind, source]) =>
-    at(kind, "# Title\n\nAbove\n<B>\nBelow\nEnd", source),
+    at(kind, "# Title\n\nFirst\nAbove\n<B>\nBelow\nLast\nEnd", source),
   ),
   at("formula, between empty lines", "Above\n\n<B>\n\nBelow", DRAWN_BLOCKS.formula, ["above", "below", "start", "end"]),
   at("diagram, between empty lines", "Above\n\n<B>\n\nBelow", DRAWN_BLOCKS.diagram),
@@ -37,8 +37,13 @@ export const CASES: Case[] = [
 ];
 
 const selectionOf = ({ note, from, to }: Case, place: Place): [anchor: number, head: number] => {
-  if (place === "line above") return [note.lastIndexOf("\n", from - 2) + 1, from];
-  if (place === "line below") return [to, `${note}\n`.indexOf("\n", to + 1)];
+  const above = note.lastIndexOf("\n", from - 2);
+  const below = `${note}\n`.indexOf("\n", to + 1);
+  if (place === "line above") return [above + 1, from];
+  if (place === "lines above") return [note.lastIndexOf("\n", above - 1) + 1, from];
+  if (place === "lines above, backward") return [from, note.lastIndexOf("\n", above - 1) + 1];
+  if (place === "line below") return [to, below];
+  if (place === "lines below") return [to, `${note}\n`.indexOf("\n", below + 1)];
   const caret = { above: from - 1, below: to + 1, start: from, end: to }[place];
   return [caret, caret];
 };

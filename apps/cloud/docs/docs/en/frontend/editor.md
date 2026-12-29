@@ -416,14 +416,18 @@ take focus, adds `placeMarkdownCaret.of()` to its transaction. The math extensio
 host to load KaTeX’s stylesheet and fonts.
 
 Block previews, data blocks, diagrams, and formulas on lines of their own show
-their source only while the caret stands in it or at its edge. A click on or
-beside such a block leaves the caret and the focus where they are, and the arrow
-keys go on to the next text that is visible, so nothing moves. The button `</>`
-in the block opens the source; the same button or **Esc** closes it and returns
-the caret to the text beside the block. Where the note has no text on that side,
-an arrow key goes to the edge of the block and opens it. These extensions only
-decide where a press and a key put the caret. They never change an edit, and an
-edit beside a block gives the same text as in the source.
+their source only while the caret stands in it or at its edge, or a selection
+reaches it. A selection within the one line above the block does not count. A
+click on or beside such a block leaves the caret and the focus where they are,
+and the arrow keys go on to the next text that is visible, so nothing moves. The
+button `</>` in the block opens the source; the same button or **Esc** closes it
+and returns the caret to the text beside the block. Where a key such as **Esc**,
+then **Tab** leaves the text, **Tab** goes from the line right above a block to
+this button, and **Shift+Tab** from the line right below. Where the note has no
+text on that side, an arrow key goes to the edge of the block and opens it. These
+extensions only decide where a press and a key put the caret, the selection, or
+the focus. They never change an edit, and an edit beside a block gives the same
+text as in the source.
 
 On iOS, CodeMirror uses the browser's native highlight for the main selection
 and draws selection handles. Other selections keep their editor highlights.

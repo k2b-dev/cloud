@@ -86,12 +86,15 @@ test("every edit beside and in a block of every kind", async () => {
   expect(await differences(jobs, likeMain)).toEqual([]);
 }, 120_000);
 
-test("an edit that replaces a selected line and the break between it and a block of any kind", async () => {
-  const jobs = CASES.filter(({ name }) => name in DRAWN_BLOCKS || name === "quote").flatMap((block) =>
-    (["line above", "line below"] as const).flatMap((place) =>
-      ["letter", "the browser deletes back"].map((edit) => ({ block, place, edit })),
-    ),
-  );
+test("an edit that replaces selected lines and the break between them and a block of any kind", async () => {
+  const jobs = CASES.filter(({ name }) => name in DRAWN_BLOCKS || name === "quote").flatMap((block) => [
+    ...(["line above", "line below", "lines above", "lines above, backward", "lines below"] as const).map((place) => ({
+      block,
+      place,
+      edit: "letter",
+    })),
+    ...(["line above", "line below", "lines above"] as const).map((place) => ({ block, place, edit: "the browser deletes back" })),
+  ]);
   expect(await differences(jobs, () => false)).toEqual([]);
 }, 30_000);
 

@@ -539,7 +539,7 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
     extension: [
       field,
       // The widget's box lives in app.css: the note's server preview reserves the same box for a chart.
-      drawnBlockKeys({ sources: (state) => state.field(field).ranges }),
+      drawnBlockKeys({ sources: (state) => state.field(field).ranges, selects: "whole" }),
     ],
     listener: EditorView.updateListener.of((event) => {
       if (!event.docChanged) return;

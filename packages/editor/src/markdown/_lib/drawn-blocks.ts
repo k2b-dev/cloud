@@ -17,6 +17,14 @@ import {
   cursorGroupRight,
   cursorSyntaxLeft,
   cursorSyntaxRight,
+  selectCharBackward,
+  selectCharForward,
+  selectCharLeft,
+  selectCharRight,
+  selectGroupLeft,
+  selectGroupRight,
+  selectSyntaxLeft,
+  selectSyntaxRight,
 } from "@codemirror/commands";
 import { foldedRanges } from "@codemirror/language";
 import {
@@ -51,9 +59,15 @@ import {
 import { escapeHtml } from "./escape-html";
 import { HtmlWidget } from "./html-widget";
 
+/**
+ * What the arrow keys select with Shift: a block as a whole, or from the lines right beside it on the lines of its source.
+ * In a note with a kind that selects every line, they go by lines of the note, also in a text that is wrapped.
+ */
+type Selects = "whole" | "lines" | "every line";
+
 type BlockKind =
   /** Every block of a kind that follows the rule above, drawn or open. */
-  | { sources: (state: EditorState) => readonly CursorZoneRange[] }
+  | { sources: (state: EditorState) => readonly CursorZoneRange[]; selects: Selects }
   /** The widgets that a kind draws now. Its blocks still open for a caret beside them. */
   | { drawn: (state: EditorState) => DecorationSet };
 
@@ -85,12 +99,15 @@ const replacedIn = StateField.define<readonly number[]>({
 });
 
 /**
- * Whether the source in this zone shows now: a caret stands in it or at its edge, or a selection reaches into it or goes on
- * from its end. A selection that only goes up to it does not count, because three clicks on the line above make one.
+ * Whether the source in this zone shows now: a caret stands in it or at its edge, or a selection reaches it. What a letter
+ * makes of a selection up to a drawn block is up to the browser, and it can take the block along or break its first line.
+ * Only a selection in the one line right above does not count, because three clicks on that line make one.
  */
 export const showsSource = (state: EditorState, { from, to }: CursorZoneRange): boolean =>
-  !!revealedSelection(state)?.ranges.some((range) => selectionIntersectsRange(range, from, to) || range.from === to) ||
-  !!state.field(replacedIn, false)?.includes(from);
+  !!revealedSelection(state)?.ranges.some(
+    (range) =>
+      (range.from <= to && range.to > from) || (range.to === from && (range.empty || range.from < state.doc.lineAt(from - 1).from)),
+  ) || !!state.field(replacedIn, false)?.includes(from);
 
 /** Everywhere that a caret or the end of a selection changes how these blocks are drawn: in the source, at its edges, and
  *  right in front of it and behind it. */
@@ -120,8 +137,8 @@ const restOfSource = Decoration.mark({ class: "cm-drawn-block-rest", attributes:
 /**
  * Draws a block in place of its source. A browser that deletes on its own, without telling the editor of a key, takes the
  * whole element next to its caret out of the page, and with it the source. The same happens to a block at the end of a
- * selection that a letter replaces. So while a caret stands right beside a block, or a selection goes up to it, something
- * of no height lies between the two, and the browser changes the same text as in the source.
+ * selection that a letter replaces. So while a caret stands right beside a block, or the line above is selected with its
+ * break, something of no height lies between the two, and the browser changes the same text as in the source.
  */
 export const drawInPlace = (
   state: EditorState,
@@ -152,6 +169,7 @@ export const drawInPlace = (
   };
 };
 
+/** A block between the lines of text. `follows` tells whether it follows the rule at the top. */
 type DrawnBlock = CursorZoneRange & { follows: boolean };
 
 /** The blocks that are drawn now, in their order. One inside another, or in a table, is part of what is drawn there. */
@@ -176,6 +194,12 @@ const drawnBlocks = (state: EditorState): DrawnBlock[] => {
     return true;
   });
 };
+
+/** The whole lines of a block. */
+const linesOf = ({ doc }: EditorState, { from, to }: CursorZoneRange): CursorZoneRange => ({
+  from: doc.lineAt(from).from,
+  to: doc.lineAt(to).to,
+});
 
 const holds = ({ from, to }: CursorZoneRange, position: number) => from <= position && position <= to;
 
@@ -253,6 +277,36 @@ const sideways =
     return select(view, caretAt(state, beyond(state, blocks, block, forward), forward));
   };
 
+/** What the arrow keys take in one step with Shift, whether it is drawn now or not: a block that the selection is not in. */
+const wholeBlocks = (state: EditorState, kind: BlockKind): CursorZoneRange[] => {
+  if ("sources" in kind) {
+    const { doc, selection } = state;
+    return kind.sources(state).filter(({ from, to }) => {
+      if (kind.selects === "whole") return !selectionIntersectsRange(selection.main, from, to);
+      const [first, last] = [doc.lineAt(Math.max(from - 1, 0)), doc.lineAt(Math.min(to + 1, doc.length))];
+      return !selectionIntersectsRange(selection.main, first.from, last.to);
+    });
+  }
+  const blocks: CursorZoneRange[] = [];
+  for (let cursor = kind.drawn(state).iter(); cursor.value; cursor.next())
+    if (cursor.from < cursor.to) blocks.push({ from: cursor.from, to: cursor.to });
+  return blocks;
+};
+
+/** An arrow key to the side with Shift: does what `command` does, but never ends inside of a block that it takes whole. */
+const sidewaysSelecting =
+  (command: Command): Command =>
+  (view) => {
+    const { state } = view;
+    const { main, ranges } = state.selection;
+    if (ranges.length > 1) return false;
+    const blocks = state.facet(blockKinds).flatMap((kind) => ("sources" in kind ? wholeBlocks(state, kind) : []));
+    const next = blocks.length > 0 ? selectionAfter(view, command) : undefined;
+    const block = next && blocks.find(({ from, to }) => from < next.head && next.head < to);
+    if (!block) return false;
+    return select(view, EditorSelection.range(main.anchor, next.head > main.head ? block.to : block.from));
+  };
+
 /** The caret in the line at `position`, in the column that the arrow keys come back to. */
 const caretInLine = (
   view: EditorView,
@@ -274,17 +328,13 @@ const caretInLine = (
 
 /** Arrow up and down: past every block that is drawn between this line and the next one with text. */
 const vertically =
-  (forward: boolean, extend = false): Command =>
+  (forward: boolean): Command =>
   (view) => {
     const { state } = view;
     const { main, ranges } = state.selection;
-    if (ranges.length > 1 || !(extend || main.empty)) return false;
+    if (ranges.length > 1 || !main.empty) return false;
     // A block takes whole lines, also behind the bullet of a list item.
-    const blocks = drawnBlocks(state).map((block) => ({
-      ...block,
-      from: state.doc.lineAt(block.from).from,
-      to: state.doc.lineAt(block.to).to,
-    }));
+    const blocks = drawnBlocks(state).map((block) => ({ ...block, ...linesOf(state, block) }));
     if (blocks.length === 0) return false;
     const line = visualLine(state, main.head);
     const beside = forward ? line.to + 1 : line.from - 1;
@@ -296,8 +346,44 @@ const vertically =
     // A long line goes on in its next row.
     if (!own && step.head !== main.head && holds(line, step.head)) return false;
     const past = beyond(state, blocks, block, forward);
-    const caret = caretInLine(view, past, forward, step.goalColumn ?? main.goalColumn, main.head - line.from);
-    return select(view, extend ? EditorSelection.range(main.anchor, caret.head, caret.goalColumn) : caret);
+    return select(view, caretInLine(view, past, forward, step.goalColumn ?? main.goalColumn, main.head - line.from));
+  };
+
+/** Arrow up and down with Shift: past the blocks that they take whole, and into the source of any other. */
+const verticallySelecting =
+  (forward: boolean): Command =>
+  (view) => {
+    const { state } = view;
+    const { main, ranges } = state.selection;
+    if (ranges.length > 1) return false;
+    const { from, to } = state.doc.lineAt(main.head);
+    const beside = forward ? to + 1 : from - 1;
+    const characters = main.head - from;
+    const selectTo = (head: number, goal?: number) => select(view, EditorSelection.range(main.anchor, head, goal));
+    const inLine = (position: number) => {
+      if (position < 0 || position > state.doc.length) return forward ? state.doc.length : 0;
+      const line = state.doc.lineAt(position);
+      return Math.min(line.from + characters, line.to);
+    };
+    for (const kind of state.facet(blockKinds)) {
+      const blocks = wholeBlocks(state, kind).map((block) => linesOf(state, block));
+      let position = beside;
+      for (let block = blocks.find((block) => holds(block, position)); block; block = blocks.find((block) => holds(block, position)))
+        position = forward ? block.to + 1 : block.from - 1;
+      if (position !== beside || ("sources" in kind && kind.selects === "every line" && kind.sources(state).length > 0))
+        return selectTo(inLine(position));
+    }
+    const block = drawnBlocks(state)
+      .map((block) => linesOf(state, block))
+      .find((block) => holds(block, beside));
+    if (!block) return false;
+    const step = view.moveVertically(EditorSelection.cursor(main.head, main.assoc, undefined, main.goalColumn), forward);
+    // A long line goes on in its next row.
+    if (step.head !== main.head && holds({ from, to }, step.head)) return false;
+    selectTo(inLine(beside), step.goalColumn);
+    if (characters === 0) return true;
+    // Now the source shows, and its line has columns.
+    return selectTo(caretInLine(view, beside, forward, step.goalColumn, characters).head, step.goalColumn);
   };
 
 /** Marks each button `</>`, in a drawn block and in an open source. */
@@ -324,10 +410,12 @@ export const sourceToggleHtml = (label: string): string => `<span class="cm-draw
 const TAKES_PRESS =
   'a, button, input, select, textarea, label, summary, canvas, [contenteditable="true"], [tabindex="0"]:not(.k2b-zoom-pan)';
 
-/** Nobody can write here, so the text takes no focus: it goes from one button of the block to the other. */
-const focusToggle = (view: EditorView, block: CursorZoneRange) => {
-  for (const button of view.scrollDOM.querySelectorAll<HTMLElement>(`.${SOURCE_TOGGLE}`))
-    if (holds(block, toggledAt(view, button))) return button.focus({ preventScroll: true });
+/** Puts the focus on the button of a block, drawn or open. A text that nobody can write in takes no focus itself. */
+const focusToggle = (view: EditorView, block: CursorZoneRange, options: FocusOptions = { preventScroll: true }): boolean => {
+  const buttons = [...view.scrollDOM.querySelectorAll<HTMLElement>(`.${SOURCE_TOGGLE}`)];
+  const button = buttons.find((button) => holds(block, toggledAt(view, button)));
+  button?.focus(options);
+  return !!button;
 };
 
 /** Every block that follows the rule, drawn or open. */
@@ -490,23 +578,57 @@ const pressBeside = (view: EditorView) => (event: MouseEvent) => {
   event.stopPropagation();
 };
 
+/**
+ * Tab where it leaves the text, as after Escape, goes from the line right above a block to the button of that block, and
+ * Shift+Tab from the line right below. From any other line both go where the browser takes them.
+ */
+const tabToToggle = (view: EditorView) => (event: KeyboardEvent) => {
+  if (event.key !== "Tab" || event.defaultPrevented || event.target !== view.contentDOM || !view.state.facet(EditorView.editable)) return;
+  if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+  const { state } = view;
+  const { from, to } = visualLine(state, state.selection.main.head);
+  const beside = event.shiftKey ? from - 1 : to + 1;
+  const block = drawnBlocks(state).find((block) => block.follows && holds(linesOf(state, block), beside));
+  if (block && focusToggle(view, block, { preventScroll: false })) event.preventDefault();
+};
+
 const keys: Extension = [
   replacedIn,
   Prec.highest(
     keymap.of([
-      { key: "ArrowUp", run: vertically(false), shift: vertically(false, true) },
-      { key: "ArrowDown", run: vertically(true), shift: vertically(true, true) },
-      { key: "ArrowLeft", run: sideways(cursorCharLeft) },
-      { key: "ArrowRight", run: sideways(cursorCharRight) },
-      { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: sideways(cursorGroupLeft) },
-      { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: sideways(cursorGroupRight) },
-      { key: "Alt-ArrowLeft", mac: "Ctrl-ArrowLeft", run: sideways(cursorSyntaxLeft) },
-      { key: "Alt-ArrowRight", mac: "Ctrl-ArrowRight", run: sideways(cursorSyntaxRight) },
+      { key: "ArrowUp", run: vertically(false), shift: verticallySelecting(false) },
+      { key: "ArrowDown", run: vertically(true), shift: verticallySelecting(true) },
+      { key: "ArrowLeft", run: sideways(cursorCharLeft), shift: sidewaysSelecting(selectCharLeft) },
+      { key: "ArrowRight", run: sideways(cursorCharRight), shift: sidewaysSelecting(selectCharRight) },
+      {
+        key: "Mod-ArrowLeft",
+        mac: "Alt-ArrowLeft",
+        run: sideways(cursorGroupLeft),
+        shift: sidewaysSelecting(selectGroupLeft),
+      },
+      {
+        key: "Mod-ArrowRight",
+        mac: "Alt-ArrowRight",
+        run: sideways(cursorGroupRight),
+        shift: sidewaysSelecting(selectGroupRight),
+      },
+      {
+        key: "Alt-ArrowLeft",
+        mac: "Ctrl-ArrowLeft",
+        run: sideways(cursorSyntaxLeft),
+        shift: sidewaysSelecting(selectSyntaxLeft),
+      },
+      {
+        key: "Alt-ArrowRight",
+        mac: "Ctrl-ArrowRight",
+        run: sideways(cursorSyntaxRight),
+        shift: sidewaysSelecting(selectSyntaxRight),
+      },
       // What the arrow keys do on a Mac, these do as well.
-      { mac: "Ctrl-p", run: vertically(false) },
-      { mac: "Ctrl-n", run: vertically(true) },
-      { mac: "Ctrl-b", run: sideways(cursorCharBackward) },
-      { mac: "Ctrl-f", run: sideways(cursorCharForward) },
+      { mac: "Ctrl-p", run: vertically(false), shift: verticallySelecting(false) },
+      { mac: "Ctrl-n", run: vertically(true), shift: verticallySelecting(true) },
+      { mac: "Ctrl-b", run: sideways(cursorCharBackward), shift: sidewaysSelecting(selectCharBackward) },
+      { mac: "Ctrl-f", run: sideways(cursorCharForward), shift: sidewaysSelecting(selectCharForward) },
     ]),
   ),
   // After everything else that Escape closes.
@@ -523,7 +645,15 @@ const keys: Extension = [
   ViewPlugin.define((view) => {
     const press = pressBeside(view);
     view.scrollDOM.addEventListener("mousedown", press, true);
-    return { destroy: () => view.scrollDOM.removeEventListener("mousedown", press, true) };
+    const tab = tabToToggle(view);
+    // Around the text, so that a key which indents there is already taken.
+    view.scrollDOM.addEventListener("keydown", tab);
+    return {
+      destroy: () => {
+        view.scrollDOM.removeEventListener("mousedown", press, true);
+        view.scrollDOM.removeEventListener("keydown", tab);
+      },
+    };
   }),
 ];
 
@@ -531,5 +661,5 @@ const keys: Extension = [
 export const drawnBlockKeys = (kind: BlockKind): Extension => [blockKinds.of(kind), keys];
 
 /** The same for a kind that keeps its blocks in a cursor-zone field. */
-export const drawnFieldKeys = (field: StateField<CursorZoneState>): Extension =>
-  drawnBlockKeys({ sources: (state) => state.field(field).sources ?? [] });
+export const drawnFieldKeys = (field: StateField<CursorZoneState>, selects: Selects): Extension =>
+  drawnBlockKeys({ sources: (state) => state.field(field).sources ?? [], selects });

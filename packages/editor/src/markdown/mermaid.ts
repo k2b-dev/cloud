@@ -224,5 +224,5 @@ export const mermaidExtension = (options: MermaidOptions): Extension => {
 
   const mermaidField = cursorZoneStateField(decorate);
 
-  return [mermaidField, drawnFieldKeys(mermaidField)];
+  return [mermaidField, drawnFieldKeys(mermaidField, "whole")];
 };
