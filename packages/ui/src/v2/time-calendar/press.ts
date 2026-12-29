@@ -218,16 +218,23 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     event.preventDefault();
     event.stopPropagation();
   };
+  /** Whether the window that was pressed in was still open when the last Escape came. */
+  let stood = false;
   const escape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    stood = state?.within?.isConnected === true;
     // Something that opened meanwhile, such as a question of the page or a card, takes the key first.
-    if (event.key !== "Escape" || !state?.carried || !isShown(root) || !isInFront(state.layer)) return;
+    if (!state?.carried || !isShown(root) || !isInFront(state.layer)) return;
     event.preventDefault();
     event.stopPropagation();
     cancel();
   };
-  /** Asked once everybody has heard the key: when it closed the window, it takes back what was pressed in there as well. */
+  /**
+   * Asked once everybody has heard the key: when it closed the window, it takes back what was pressed in there as well. A
+   * window that was gone before, such as the list that something was dragged out of, says nothing about this key.
+   */
   const escaped = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || !state?.within || state.within.isConnected) return;
+    if (event.key !== "Escape" || !stood || state?.within?.isConnected !== false) return;
     cancel();
     swallow = true;
   };

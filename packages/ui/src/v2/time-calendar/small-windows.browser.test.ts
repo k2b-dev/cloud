@@ -2,7 +2,19 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../test/browser";
 import { openingEvents } from "../../../test/time-calendar-events";
-import { type At, atRest, changes, finger, inDay, newWindow, nextFrames, soon, standing } from "../../../test/time-calendar-hand";
+import {
+  type At,
+  atRest,
+  changes,
+  finger,
+  inDay,
+  leftovers,
+  newWindow,
+  nextFrames,
+  pull,
+  soon,
+  standing,
+} from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 
@@ -47,6 +59,12 @@ const windows: Record<"new" | "card" | "day" | "menu", (page: Page) => Promise<v
   },
 };
 const names = Object.keys(windows) as (keyof typeof windows)[];
+/** The page asks something, in front of everything else. */
+const question = async (page: Page) => {
+  await page.evaluate(() => window.calendarPage.ask("v2"));
+  await page.getByRole("alertdialog").waitFor();
+  await settled(page);
+};
 /** What is open, and whether someone sees it: whether it lies on top in its own middle. */
 const shownAbove = (page: Page) =>
   page.evaluate(() =>
@@ -336,5 +354,46 @@ test("Escape for something in front of the card leaves a press on Open alone", a
     // free places are still free
     await page.mouse.click(...(Object.values(await inDay(page, "2027-03-23")) as [number, number]));
     expect((await standing(page)).shown).toEqual([]);
+  });
+}, 20_000);
+
+test("Escape for a question of the page leaves alone what was dragged out of the list of a day, and any other puts it back", async () => {
+  for (const asks of [true, false]) {
+    await pages.open(scene(), WIDE, async (page) => {
+      await windows.day(page);
+      await atRest(page);
+      const box = (await page.locator(".k2-tcal-window [data-entry='full 2']").boundingBox())!;
+      await pull(page, { x: box.x + 40, y: box.y + box.height / 2 }, await inDay(page, "2027-03-19", 0.5));
+      expect([asks, (await standing(page)).shown]).toEqual([asks, []]);
+      if (asks) await question(page);
+      await page.keyboard.press("Escape");
+      await page.getByRole("alertdialog").waitFor({ state: "detached" });
+      await nextFrames(page);
+      expect([asks, (await leftovers(page)).includes("carrying move")]).toEqual([asks, asks]);
+      await page.mouse.up();
+      await nextFrames(page);
+      // midnight of 19 March in Berlin, as the page hears of it
+      const moved = [expect.stringContaining("move full 2 2027-03-18T23:00")];
+      // what is put back still glides to its old place
+      expect([asks, await soon(() => leftovers(page), []), await changes(page)]).toEqual([asks, [], asks ? moved : []]);
+    });
+  }
+}, 30_000);
+
+test("Escape for a question of the page leaves a press on Open alone when the card had closed before", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await windows.card(page);
+    await atRest(page);
+    const box = (await page.locator("[data-opens] :is(a, button)").boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    // another program comes to the front for a moment
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    expect(await soon(async () => (await standing(page)).shown, [])).toEqual([]);
+    await question(page);
+    await page.keyboard.press("Escape");
+    await page.getByRole("alertdialog").waitFor({ state: "detached" });
+    await page.mouse.up();
+    expect(await soon(() => page.evaluate(() => window.calendarPage.opened), ["link 23"])).toEqual(["link 23"]);
   });
 }, 20_000);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../test/browser";
+import { browserName, launchHookMs } from "../../../test/browser";
 import { openingEvents } from "../../../test/time-calendar-events";
 import { type At, atRest, atTime, inDay, newWindow, nextFrames, runClock, soon, standing } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
@@ -92,9 +92,10 @@ test("an event without an address opens with any held key, and one with an addre
       }),
     ),
   );
-  // "Open" in the card, by itself and after the card has opened from a list
+  // "Open" in the card, with the mouse and with Enter
   await pages.open(scene({ events: few, ...first!.rest }), WIDE, async (page) => {
     await listen(page);
+    const open = page.locator("[data-opens] :is(a, button)");
     for (const key of KEYS) {
       for (const [id, right] of outcomes) {
         // the click on the event shows its card, unless the browser has an address for the key
@@ -102,12 +103,162 @@ test("an event without an address opens with any held key, and one with an addre
           .locator(`.k2-tcal-area ${id}`)
           .first()
           .click({ modifiers: id === PLAIN ? [key] : [] });
-        await page.locator("[data-opens] :is(a, button)").click({ modifiers: [key] });
+        await open.click({ modifiers: [key] });
         expect([key, id, await opened(page), await left(page)]).toEqual([key, id, ...right]);
         await page.keyboard.press("Escape");
       }
+      // the card of an event in the picture, and of one in the list of a day; it has the focus on "Open" by itself
+      for (const from of ["picture", "list of a day"]) {
+        if (from !== "picture") await listOf(page);
+        await page
+          .locator(`${from === "picture" ? ".k2-tcal-area" : ".k2-tcal-window[data-kind='day']"} ${PLAIN}`)
+          .first()
+          .focus();
+        await page.keyboard.press("Enter");
+        await open.waitFor();
+        expect([key, from, await opened(page)]).toEqual([key, from, []]);
+        await page.keyboard.press(`${key}+Enter`);
+        expect([key, from, await opened(page), await left(page)]).toEqual([key, from, ["full 1"], []]);
+        await page.keyboard.press("Escape");
+      }
+    }
+    // A real keyboard sends a sign along, a line feed at most with a held key. With some the browser presses the button by itself.
+    if (browserName === "chromium") {
+      const keyboard = await page.context().newCDPSession(page);
+      const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+      for (const [key, modifiers] of [
+        ["none", 0],
+        ["Alt", 1],
+        ["Control", 2],
+        ["Meta", 4],
+        ["Shift", 8],
+      ] as const) {
+        for (const text of key === "none" || key === "Shift" ? ["\r"] : ["\r", "\n"]) {
+          await page.locator(`.k2-tcal-area ${PLAIN}`).first().focus();
+          await page.keyboard.press("Enter");
+          await open.waitFor();
+          await keyboard.send("Input.dispatchKeyEvent", { type: "keyDown", modifiers, text, ...enter });
+          await keyboard.send("Input.dispatchKeyEvent", { type: "keyUp", modifiers, ...enter });
+          await nextFrames(page);
+          expect([key, text, await opened(page)]).toEqual([key, text, ["full 1"]]);
+          await page.keyboard.press("Escape");
+        }
+      }
+    }
+    // keys that stay down open the card, and not the event right after it
+    await page.locator(`.k2-tcal-area ${PLAIN}`).first().focus();
+    await page.keyboard.down("Control");
+    for (let times = 0; times < 3; times++) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.up("Control");
+    expect([await opened(page), (await standing(page)).shown]).toEqual([[], ["card"]]);
+  });
+}, 60_000);
+
+test("Enter on an event shows its card in front of a typed text, with an address and without", async () => {
+  const events = [
+    { id: "plain", title: "Lieferung", start: "2027-03-11" },
+    { id: "address", title: "Adresse", start: "2027-03-12", href: "#address" },
+  ];
+  await pages.open(scene({ events }), WIDE, async (page) => {
+    await page.locator(".k2-tcal-week [data-day][tabindex='0']").focus();
+    await page.keyboard.press("n");
+    await page.keyboard.type("Regale");
+    for (const id of ["plain", "address"]) {
+      await page.locator(`.k2-tcal-area [data-entry='${id}']`).first().focus();
+      await page.keyboard.press("Enter");
+      expect([id, await soon(async () => (await standing(page)).shown, ["card", "new"])]).toEqual([id, ["card", "new"]]);
+      await page.keyboard.press("Escape");
+      expect([id, await standing(page)]).toEqual([id, { shown: ["new"], text: "Regale", typing: true }]);
     }
   });
+}, 20_000);
+
+test("Enter with any held key presses every button of the calendar and of its windows once", async () => {
+  const some: CalendarScene["events"] = [
+    ...openingEvents(),
+    { id: "todo", title: "Rechnung", start: "2027-03-10", kind: "task" },
+    { id: "listed", title: "Mahnung", start: "2027-03-16", kind: "task" },
+    { id: "plain", title: "Lieferung", start: "2027-03-12" },
+  ];
+  const PHONE = { width: 390, height: 844 };
+  const focusDay = (page: Page) => page.locator(".k2-tcal-area [data-day][tabindex='0']").first().focus();
+  /** What is open, and a button that has to be among those that are pressed there. */
+  const places: { name: string; rest: CalendarScene; size?: typeof WIDE; open?: (page: Page) => Promise<void>; has: string }[] = [
+    { name: "month", rest: { step: "month" }, has: "[data-more]" },
+    { name: "weeks", rest: { step: "2weeks" }, has: "[data-check]" },
+    { name: "week", rest: { step: "week" }, has: ".k2-tcal-arrow" },
+    { name: "year", rest: { step: "year" }, has: "[data-open-month]" },
+    { name: "list", rest: { step: "list" }, has: ".k2-tcal-list-button" },
+    { name: "phone", rest: { step: "month" }, size: PHONE, has: ".k2-tcal-today" },
+    {
+      name: "card",
+      rest: { step: "month" },
+      open: (page) => page.locator(".k2-tcal-area [data-entry='plain']").first().click(),
+      has: ".k2-tcal-window [data-opens] button",
+    },
+    {
+      name: "list of a day",
+      rest: { step: "month" },
+      open: (page) => page.locator(".k2-tcal-area [data-more='2027-03-16']").click(),
+      has: ".k2-tcal-window[data-kind='day'] [data-check='listed']",
+    },
+    {
+      name: "new event",
+      rest: { step: "month" },
+      async open(page) {
+        await focusDay(page);
+        await page.keyboard.press("n");
+        await page.keyboard.type("Regale");
+      },
+      has: ".k2-tcal-window button[type='submit']",
+    },
+  ];
+  await Promise.all(
+    places.map(({ name, rest, size, open, has }) =>
+      pages.open(scene({ events: some, checks: true, more: true, ...rest }), size ?? WIDE, async (page) => {
+        await atRest(page);
+        await open?.(page);
+        await nextFrames(page);
+        // one of every kind; the click is noted and goes no further, so that all of them stay
+        const kinds = await page.evaluate(() => {
+          const pressed: string[] = [];
+          Reflect.set(window, "pressed", pressed);
+          window.addEventListener(
+            "click",
+            (event) => {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              pressed.push((event.target as HTMLElement).dataset.kindOfButton ?? "something else");
+            },
+            true,
+          );
+          const kinds = new Set<string>();
+          for (const button of document.querySelectorAll<HTMLButtonElement>(".k2-tcal button:not(:disabled)")) {
+            if (button.closest("[aria-hidden='true'], [inert]") || !button.checkVisibility({ visibilityProperty: true })) continue;
+            const inside = button.closest<HTMLElement>(".k2-tcal-window")?.dataset.kind ?? "";
+            const kind = [inside, button.className, button.type, ...Object.keys(button.dataset).sort()].join(" ");
+            if (kinds.has(kind)) continue;
+            kinds.add(kind);
+            button.dataset.kindOfButton = kind;
+          }
+          return [...kinds];
+        });
+        expect([name, await page.locator(has).count()]).not.toEqual([name, 0]);
+        for (const kind of kinds) {
+          for (const key of KEYS) {
+            await page.evaluate((kind) => {
+              const all = [...document.querySelectorAll<HTMLElement>("[data-kind-of-button]")];
+              all.find((one) => one.dataset.kindOfButton === kind)!.focus({ preventScroll: true });
+            }, kind);
+            await page.keyboard.press(`${key}+Enter`);
+            const pressed = await page.evaluate(() => (Reflect.get(window, "pressed") as string[]).splice(0));
+            expect([name, key, pressed]).toEqual([name, key, [kind]]);
+          }
+        }
+      }),
+    ),
+  );
 }, 60_000);
 
 test("a press with a held key counts as well when new events draw its event again before the button is let go", async () => {
