@@ -110,16 +110,21 @@ const under = (tab: Page, [x, y]: readonly [number, number]) =>
         ?.match(/[0-9a-f-]{36}/)?.[0] ?? null,
     [x, y],
   );
-/** A point near the middle of the list that lies well inside an entry, and not in the gap between two tiles. */
+/** The point nearest to the middle of the list that lies well inside a file: another order, or a new file, moves no folder. */
 const spot = async (tab: Page): Promise<readonly [number, number]> => {
+  const y = await tab.evaluate(() => {
+    const area = document.querySelector('[data-scroll-preserve="files"]')!.getBoundingClientRect();
+    const middle = area.top + area.height * 0.55;
+    const files = [...document.querySelectorAll('[data-scroll-preserve="files"] :is(tr, .k2-tile, .k2-row)')].flatMap((entry) => {
+      const { left, right, top, bottom } = entry.getBoundingClientRect();
+      const there = entry.querySelector('a[href*="/content"]') && left < area.left + 70 && right > area.left + 70;
+      return there && top > area.top && bottom < area.bottom ? [{ top: top + 12, bottom: bottom - 12 }] : [];
+    });
+    const near = files.map(({ top, bottom }) => Math.min(Math.max(middle, top), bottom));
+    return Math.round(near.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0]!);
+  });
   const area = (await tab.locator('[data-scroll-preserve="files"]').boundingBox())!;
-  const [x, middle] = [area.x + 70, area.y + Math.round(area.height * 0.55)];
-  for (let away = 0; away < 100; away += 4)
-    for (const y of [middle + away, middle - away]) {
-      const [above, here, below] = [await under(tab, [x, y - 12]), await under(tab, [x, y]), await under(tab, [x, y + 12])];
-      if (here && above === here && below === here) return [x, y];
-    }
-  throw new Error("No entry in the middle of the list");
+  return [area.x + 70, y];
 };
 /** Follows a link without a pointer, so nothing but the change comes to the point. */
 const follow = (tab: Page, id: string) =>
