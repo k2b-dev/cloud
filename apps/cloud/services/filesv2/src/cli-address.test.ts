@@ -91,6 +91,12 @@ test("parses admin directory and archive addresses", () => {
     path: "trash/x.txt",
   });
   expect(parseAdminAddress(`freeipa/archive/${uuid("6")}`)).toEqual({ locator: { area: "freeipa", archiveId: uuid("6") }, path: "" });
+  expect(parseAdminAddress(`cloud/machines/${uuid("7")}:/in/x.txt`)).toEqual({
+    locator: { area: "cloud", kind: "users", name: `machine-${uuid("7")}` },
+    path: "in/x.txt",
+  });
+  for (const invalid of ["cloud/machines/scanner", `freeipa/machines/${uuid("7")}`])
+    expect(failure(() => parseAdminAddress(invalid)).en).toContain("not the storage of a machine account");
   for (const invalid of ["team:/x", "cloud/team", "cloud/other/team", "nfs/users/alice"])
     expect(failure(() => parseAdminAddress(invalid)).en).toContain("not a directory address");
 });

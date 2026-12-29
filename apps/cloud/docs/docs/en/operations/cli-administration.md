@@ -5,7 +5,7 @@ section: Operations
 order: 1166
 description: Read administrator diagnostics, configure settings, and approve dangerous actions through cld.
 tags: [cli, administration, security, operations]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Administer Cloud through the CLI
@@ -105,6 +105,7 @@ side effects as the UI run:
 | Log retention | `admin logs retention show\|set` |
 | Weather | `admin weather config set\|reset` |
 | Files | `filesv2 admin configuration get\|set\|reset` |
+| Save of a whole Files storage | `filesv2 admin files get --recursive` |
 | Files machine storage and grants | `admin files machines list\|create`, `machines grants list\|grant\|revoke` |
 | Contacts administration and recovery | `admin contacts list`, `contacts access list\|grant\|set\|revoke` |
 | Spaces administration and recovery | `admin spaces list`, `spaces access list\|grant\|set\|revoke`, `spaces delete` |

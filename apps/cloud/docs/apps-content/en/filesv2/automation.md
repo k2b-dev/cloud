@@ -5,7 +5,7 @@ section: Work
 order: 152
 description: Use the Files CLI, integrate capabilities and upload events, and administer storage safely.
 tags: [files, automation, cli, capabilities, filegate]
-updated: 2026-12-21
+updated: 2026-12-27
 ---
 
 # Automate Files
@@ -455,8 +455,12 @@ the delay for deleted objects. Ordinary users cannot perform it.
 `admin directories retire` stops Files access and automatic recreation while
 leaving files and Unix permissions unchanged. Use archival when filesystem
 access must also be restricted. Administrative file addresses are
-`<storage>/<users|groups>/<name>:/path` or
+`<storage>/<users|groups>/<name>:/path`, `cloud/machines/<account-id>:/path` or
 `<storage>/archive/<archive-id>:/path`.
+
+`admin files get <storage>:/ <folder> --recursive` saves a whole storage with a
+list of its checksums. See
+[Save files before an update](/en/docs/operations/files-save-before-update).
 
 Permanent CLI deletion needs `--yes` and `--confirm-path` matching the complete
 path returned by inventory or the administrator browser. Never derive it from

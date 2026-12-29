@@ -20,7 +20,16 @@ export async function activityFilegateCommand(args: string[], signal: AbortSigna
 
 /** Explicit local test target, or an isolated daemon in CI; never silently skip storage assertions. */
 export async function activityFilegate(): Promise<{ url: string; token: string; stop(): Promise<void> }> {
-  if (testInfra.filegate) return { url: testInfra.filegate, token: await localFilegateToken(), stop: async () => {} };
+  return testInfra.filegate ? { url: testInfra.filegate, token: await localFilegateToken(), stop: async () => {} } : ownFilegate();
+}
+
+/** `onDisk` runs a shell script beside the file server, for entries that nobody can make through it. The roots lie in /data. */
+export async function ownFilegate(): Promise<{
+  url: string;
+  token: string;
+  stop(): Promise<void>;
+  onDisk(script: string): Promise<string>;
+}> {
   const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
   const port = reservation.port;
   reservation.stop(true);
@@ -141,7 +150,9 @@ roots:
         await Bun.sleep(250);
       }
     }
-    return { url, token, stop };
+    const onDisk = (script: string) =>
+      activityFilegateCommand(["exec", `${name}-holder`, "bash", "-euc", script], AbortSignal.timeout(10_000));
+    return { url, token, stop, onDisk };
   } catch (error) {
     try {
       await stop();

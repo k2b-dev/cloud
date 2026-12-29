@@ -179,6 +179,7 @@ const messages: Record<string, [string, string]> = {
     "Use a relative path without empty, parent or private segments.",
     "Verwende einen relativen Pfad ohne leere, übergeordnete oder private Abschnitte.",
   ],
+  control_character: ["The name contains a control character.", "Der Name enthält ein Steuerzeichen."],
   overlapping_paths: [
     "Home, group and archive paths must not overlap.",
     "Nutzer-, Gruppen- und Archivpfade dürfen sich nicht überschneiden.",

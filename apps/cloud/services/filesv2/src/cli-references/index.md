@@ -608,11 +608,13 @@ stop. Do not create public shares or construct storage URLs.
 
 These commands require a Cloud administrator account and use the same server
 authorization as the administration UI. `--storage` is `cloud` (default) or
-`freeipa`; `--kind` is `users` (default) or `groups`.
+`freeipa`; `--kind` is `users` (default) or `groups`, and `admin inventory` also
+takes `machines` for the storage of machine accounts.
 
 ```bash
 cld filesv2 admin inventory --storage cloud --kind users --json
 cld filesv2 admin inventory --storage freeipa --kind groups --status orphaned --search alumni --after '<next>' --json
+cld filesv2 admin inventory --kind machines --json
 cld filesv2 admin configuration get --json
 cld filesv2 admin adopt <identity-uuid> --storage cloud --kind users --yes --json
 ```
@@ -630,6 +632,10 @@ byte totals are known only for complete observed scans; `observation` exposes
 Root statistics cover the whole root, including when a prefix is configured.
 An unknown state does not prove an identity or directory was deleted.
 
+`--kind machines` returns `{items, next}`. Each item has `address`, `name` and
+`identityId` of the machine account, `baseId` and `state`. `address` is what the
+file commands below take. `--search` and `--status` do not work with it.
+
 Before `admin adopt`, inspect the inventory entry and verify its `identityId`,
 `path`, and `actions.adopt`. Adoption binds an existing directory to its
 current eligible identity and leaves its files in place. Read inventory again
@@ -641,6 +647,7 @@ Administrator file commands address a directory, not an area:
 
 - `<storage>/<users|groups>/<name>` for a current directory, for example
   `cloud/groups/team`, with the exact name from inventory;
+- `cloud/machines/<account-id>` for the storage of a machine account;
 - `<storage>/archive/<archive-id>` for an archived directory;
 - followed by `:/path` for an entry inside it: `cloud/groups/team:/trash/old.pdf`.
 
@@ -654,6 +661,54 @@ Unlike `ls`, `admin files ls` shows the reserved `trash` folder. It returns
 `basePath`, the current relative `path`, entries, and `next`; entry paths are
 relative to `basePath`. Downloads use the same direct lease and no-overwrite
 rules as `get`.
+
+### Save a whole storage
+
+```bash
+cld filesv2 admin files get cloud/users/alex:/ ./save/alex --recursive
+cld filesv2 admin files get cloud/machines/<account-uuid>:/ ./save/scanner --recursive
+cld filesv2 admin files get freeipa/archive/<archive-uuid>:/ ./save/archive --recursive --json
+```
+
+`get --recursive` writes the tree to `files/` in the folder and `list.jsonl`
+beside it, with path, size, SHA-256 and date of every file and with every folder.
+Files and folders keep their dates. It never overwrites a local file. It names
+every entry in which the folder differs from the storage, goes on with the rest,
+and exits non-zero. JSON output is `{source, folder, list, files, folders, bytes,
+kept, trashLeftOut, neverListed, problems}`; `problems` holds `{path, reason}` for
+each of these entries, and the path `/` means the saved folder itself. The list
+holds the same entries as lines of the type `missing` or `extra`. Report success
+only when the command exits zero.
+
+A name that is not UTF-8 is named, but not saved. The file server sends the
+character � for each byte that it cannot read, so several names can arrive as one
+path. Such a problem also holds `entries`, the number of entries behind the path.
+Add these numbers when you count what is missing.
+
+A name with a control character is named, but not saved, because Cloud refuses it.
+The text output shows such characters in a written form, such as `\r`, and a real
+backslash as `\\`. JSON and the list hold the name itself. In a name of the local
+folder, `\x80` to `\xff` is a byte that is not UTF-8; JSON and the list write it as
+`\udc80` to `\udcff`, as Python does. A socket, a pipe or a device makes the file
+server refuse its whole folder. The page "Save files before an update" has the
+commands that find all of these on the file server.
+
+The file server never lists symbolic links, names with a backslash, names that
+begin with `.fg-` and the name `.filegate`. The command can neither save nor name
+them, also when it exits zero. Say this when you report a save. A file server with
+an index also does not list files that somebody put there without Cloud after the
+index was built.
+
+A refused address leaves the folder free for another one. A folder that holds a save
+takes only the address of that save.
+
+Run the same command again after an interruption or to load what was named. Do not
+change the folder in between. A save sends one request for each file, so 100,000
+files need at least 28 minutes at the default limit. Earlier versions, trash,
+shares, public links, permissions, favorites and tags are not part of a save.
+Machine storage can only be read this way, not changed. No command saves all storages.
+How to list them, and what to watch for, is in the documentation under "Save files
+before an update".
 
 ### Create, archive, or retire a directory
 
@@ -669,7 +724,7 @@ eligibility and path boundaries again for every action. Archiving moves the
 directory under the archive path, which is relative to the storage's configured
 prefix; omit `--archive-path` to use the configured archive. Retirement leaves
 the data and Unix permissions in place, blocks access through Files, and
-prevents automatic recreation; administrators can still browse it.
+prevents automatic recreation; administrators can still browse and save it.
 
 Lifecycle responses include `{id, state, path}`. `state: "pending"` means the
 operation is not complete; keep the ID and inspect inventory or the archive

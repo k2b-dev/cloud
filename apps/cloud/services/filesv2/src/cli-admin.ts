@@ -14,6 +14,8 @@ import { z } from "zod";
 import type { ApiType } from "./api";
 import { CliAddressError, parseAdminAddress } from "./cli-address";
 import { downloadFile } from "./cli-download";
+import { inReadableLines } from "./cli-tree-common";
+import { saveTree } from "./cli-tree-get";
 import {
   type AdminBrowseResult,
   type AdminResult,
@@ -28,6 +30,18 @@ import {
   type SharePage,
   type ShareView,
 } from "./contracts";
+import type { MachineStorage } from "./machine-contracts";
+
+/** Machine storage in the shape of an inventory row, with the address that the other commands take. */
+const machineRow = (item: MachineStorage) => ({
+  kind: "machines" as const,
+  area: item.area,
+  identityId: item.owner.id,
+  name: item.owner.name,
+  baseId: item.baseId,
+  address: `${item.area}/machines/${item.owner.id}`,
+  state: item.state,
+});
 
 const versionDefaults = Object.entries(DEFAULT_VERSION_RETENTION)
   .map(([field, number]) => `${field} ${number}`)
@@ -76,8 +90,8 @@ export function adminCommands(locale?: string) {
     }),
   });
   const directoryText = t({
-    en: "<storage>/<users|groups>/<name> or <storage>/archive/<archive-id>",
-    de: "<ablage>/<users|groups>/<name> oder <ablage>/archive/<archiv-id>",
+    en: "<storage>/<users|groups>/<name>, cloud/machines/<account-id> or <storage>/archive/<archive-id>",
+    de: "<ablage>/<users|groups>/<name>, cloud/machines/<konto-id> oder <ablage>/archive/<archiv-id>",
   });
   const directory = arg.required({ valueLabel: "directory", description: directoryText });
   const entry = arg.required({
@@ -134,12 +148,40 @@ export function adminCommands(locale?: string) {
       throw new Error(t({ en: "Use the identity UUID from admin inventory.", de: "Verwende die Identitäts-UUID aus admin inventory." }));
     return parsed.data;
   };
+  const machines = async (
+    ctx: CloudCliContext,
+    flags: { storage?: "cloud" | "freeipa"; after?: string; search?: string; status?: InventoryState },
+  ) => {
+    if (flags.status || flags.search || flags.storage === "freeipa")
+      throw new Error(
+        t({
+          en: "Machine storage is listed without --search and --status, and only in the storage cloud.",
+          de: "Ablagen von Maschinenkonten werden ohne --search und --status aufgelistet und liegen nur in der Ablage cloud.",
+        }),
+      );
+    const page = await ctx.readJson<{ items: MachineStorage[]; next: string | null }>(
+      await api(ctx).admin["machine-storage"].$get({ query: { after: flags.after } }),
+    );
+    const items = page.items.map(machineRow);
+    printRows(ctx, ctx.options.output === "jsonl" ? items : { items, next: page.next }, items, [
+      { key: "address", label: t({ en: "Address", de: "Adresse" }) },
+      { key: "name", label: "Name" },
+      { key: "state", label: "Status" },
+    ]);
+    next(ctx, page.next);
+  };
   return [
     command("admin inventory", {
       summary: t({ en: "Inspect filesystem inventory and root statistics", de: "Dateisystembestand und Root-Statistiken prüfen" }),
       flags: {
         storage,
-        kind,
+        kind: flag.enum(["users", "groups", "machines"], {
+          default: "users",
+          description: t({
+            en: "Whose storage: users, groups or machine accounts",
+            de: "Wessen Ablage: Konten, Gruppen oder Maschinenkonten",
+          }),
+        }),
         after,
         search,
         status: flag.enum(InventoryStateSchema.options, {
@@ -147,6 +189,7 @@ export function adminCommands(locale?: string) {
         }),
       },
       async run({ ctx, flags }) {
+        if (flags.kind === "machines") return machines(ctx, flags);
         const value = await admin(ctx, {
           area: flags.storage,
           kind: flags.kind,
@@ -543,21 +586,87 @@ export function adminCommands(locale?: string) {
       },
     }),
     command("admin files get", {
-      summary: t({ en: "Download a current or archived file directly", de: "Aktuelle oder archivierte Datei direkt herunterladen" }),
+      summary: t({
+        en: "Save a file, or a whole storage with --recursive",
+        de: "Eine Datei oder mit --recursive eine ganze Ablage sichern",
+      }),
+      description: t({
+        en: "With --recursive the folder receives the tree in files/ and list.jsonl with path, size and SHA-256 of every file and with every folder. Nothing is overwritten. Everything in which the folder differs from the storage is named at the end, and the command then ends with an error. Run it again to save only what is missing. Files and folders keep their dates. Earlier versions, trash, shares, public links, permissions, favorites and tags are not saved. The file server never lists symbolic links, names with a backslash, names that begin with .fg- and the name .filegate. With an index it does not list files that were put there without Cloud after the index was built. The command cannot save or name any of these. A name that is not UTF-8 is named, but not saved. Several such names can look the same; the command then says how many entries share the name. A name with a control character is named too, but not saved. The text output shows such characters in a written form, such as \\r.",
+        de: "Mit --recursive erhält der Ordner den Baum in files/ und list.jsonl mit Pfad, Größe und SHA-256 jeder Datei und mit jedem Ordner. Nichts wird überschrieben. Jede Abweichung des Ordners von der Ablage wird am Ende genannt, und der Befehl endet dann mit einem Fehler. Ein neuer Lauf sichert nur, was fehlt. Dateien und Ordner behalten ihr Datum. Frühere Versionen, Papierkorb, Freigaben, öffentliche Links, Berechtigungen, Favoriten und Tags werden nicht gesichert. Der Dateiserver listet symbolische Links, Namen mit Backslash, Namen mit .fg- am Anfang und den Namen .filegate nie auf. Mit Index listet er auch Dateien nicht auf, die nach dessen Aufbau ohne Cloud dort abgelegt wurden. All das kann der Befehl weder sichern noch nennen. Ein Name, der nicht UTF-8 ist, wird genannt, aber nicht gesichert. Mehrere solche Namen können gleich aussehen; der Befehl sagt dann, wie viele Einträge sich den Namen teilen. Auch ein Name mit einem Steuerzeichen wird genannt, aber nicht gesichert. Die Textausgabe zeigt solche Zeichen ausgeschrieben, etwa als \\r.",
+      }),
       args: {
         file: entry,
         local: arg.required({
           valueLabel: "local",
-          description: t({ en: "New local file; never overwritten", de: "Neue lokale Datei; wird nie überschrieben" }),
+          description: t({
+            en: "New local file, or the folder for --recursive; nothing is overwritten",
+            de: "Neue lokale Datei oder der Ordner für --recursive; nichts wird überschrieben",
+          }),
         }),
       },
-      async run({ ctx, args }) {
-        const { locator, path } = address(args.file);
-        const value = await downloadFile(ctx, args.local, async (signal) =>
-          ctx.readJson<DownloadLease>(await api(ctx).admin.download.$post({ json: { ...locator, path } }, { init: { signal } })),
-        );
-        if (!printStructured(ctx, value)) ctx.print(`${t({ en: "Saved", de: "Gespeichert" })}: ${value.path} (${value.bytes} bytes)`);
+      flags: {
+        recursive: flag.boolean({
+          aliases: ["r"],
+          description: t({ en: "Save a folder with everything in it", de: "Einen Ordner mit allem darin sichern" }),
+        }),
       },
+      examples: [
+        "cld filesv2 admin files get cloud/users/alex:/report.pdf ./report.pdf",
+        "cld filesv2 admin files get cloud/users/alex:/ ./save/alex --recursive",
+        "cld filesv2 admin files get cloud/machines/<account-id>:/ ./save/scanner --recursive",
+        "cld filesv2 admin files get cloud/archive/<archive-id>:/ ./save/archive --recursive",
+      ],
+      run: ({ ctx: raw, args, flags }) =>
+        inReadableLines(raw, async (ctx) => {
+          const { locator, path } = address(args.file);
+          if (!flags.recursive) {
+            const value = await downloadFile(ctx, args.local, async (signal) =>
+              ctx.readJson<DownloadLease>(await api(ctx).admin.download.$post({ json: { ...locator, path } }, { init: { signal } })),
+            );
+            if (!printStructured(ctx, value)) ctx.print(`${t({ en: "Saved", de: "Gespeichert" })}: ${value.path} (${value.bytes} bytes)`);
+            return;
+          }
+          const source = `${args.file.replace(/:.*$/s, "")}:/${path}`;
+          const saved = await saveTree(ctx, { locator, path, source, output: args.local });
+          const different = saved.problems.reduce((sum, problem) => sum + (problem.entries ?? 1), 0);
+          if (!printStructured(ctx, saved)) {
+            if (different) {
+              ctx.error(`${t({ en: "Not as in the storage", de: "Nicht wie in der Ablage" })} (${different}):`);
+              for (const problem of saved.problems) ctx.error(`  ${problem.path}: ${problem.reason}`);
+            }
+            const files = `${saved.files} (${(saved.bytes / 1024 ** 2).toFixed(1)} MiB)`;
+            ctx.print(`${t({ en: "Saved in", de: "Gesichert in" })} ${saved.folder}`);
+            ctx.print(
+              t({
+                en: `Files: ${files}, complete before this run: ${saved.kept}`,
+                de: `Dateien: ${files}, schon vor diesem Lauf vollständig: ${saved.kept}`,
+              }),
+            );
+            ctx.print(`${t({ en: "Folders", de: "Ordner" })}: ${saved.folders}`);
+            ctx.print(`${t({ en: "List", de: "Liste" })}: ${saved.list}`);
+            if (saved.trashLeftOut)
+              ctx.print(
+                t({
+                  en: "The trash of this storage is not part of the save.",
+                  de: "Der Papierkorb dieser Ablage gehört nicht zur Sicherung.",
+                }),
+              );
+            ctx.print(
+              t({
+                en: "Never saved and never named, because the file server does not list them: symbolic links, names with a backslash, names that begin with .fg-, the name .filegate and, with an index, files that were put there without Cloud after the index was built.",
+                de: "Nie gesichert und nie genannt, weil der Dateiserver sie nicht auflistet: symbolische Links, Namen mit Backslash, Namen mit .fg- am Anfang, der Name .filegate und, mit Index, Dateien, die nach dessen Aufbau ohne Cloud dort abgelegt wurden.",
+              }),
+            );
+          }
+          if (different)
+            throw new Error(
+              t({
+                en: `The save is incomplete. Entries that are not as in the storage: ${different}.`,
+                de: `Die Sicherung ist unvollständig. Einträge, die nicht wie in der Ablage sind: ${different}.`,
+              }),
+            );
+          if (ctx.options.output === "text") ctx.print(t({ en: "The save is complete.", de: "Die Sicherung ist vollständig." }));
+        }),
     }),
     command("admin files rm", {
       summary: t({ en: "Permanently delete a file or folder", de: "Eine Datei oder einen Ordner endgültig löschen" }),

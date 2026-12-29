@@ -5,7 +5,7 @@ section: Operations
 order: 1250
 description: Provision, preserve and recover independently owned Files storage for machine accounts.
 tags: [operations, files, storage, service-accounts]
-updated: 2026-10-23
+updated: 2026-12-27
 ---
 
 # Operate machine file storage
@@ -23,6 +23,11 @@ Linux identity provisioning. This feature
 adds no operator UID range, account allocator or human impersonation rule.
 Ownership claims survive account deletion and prevent path reuse. The human
 account lifecycle scanner does not archive these directories.
+
+`cld filesv2 admin inventory --kind machines` lists these storages. An
+administrator can read and save them, see
+[Save files before an update](/en/docs/operations/files-save-before-update), but
+cannot change them. The history names the administrator for every file.
 
 Back up the Files database together with the existing Filegate data and state.
 Machine ownership, exact storage bindings, path grants and upload reservations

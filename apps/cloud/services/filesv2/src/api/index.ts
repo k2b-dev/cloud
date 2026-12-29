@@ -111,7 +111,7 @@ const api = new Hono<AuthContext>()
         path: redactSensitivePath(c.req.path),
         error: describeError(error),
       });
-    return respond(c, { ok: false, error: errorMessage(code, getLocale(c)), status, code });
+    return respond(c, { ok: false, error: errorMessage((error instanceof FilesError && error.text) || code, getLocale(c)), status, code });
   })
   .route("/", createActivityExportApi({ export: filesService.exportActivity, preview: filesService.previewActivityExport }))
   .route("/", activityApi)

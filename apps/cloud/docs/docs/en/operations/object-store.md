@@ -5,7 +5,7 @@ section: Operations
 order: 1143
 description: Configure the default S3 bucket, further buckets and public image delivery.
 tags: [operations, storage, s3, configuration]
-updated: 2026-12-23
+updated: 2026-12-27
 ---
 
 # Object store operations
@@ -34,7 +34,9 @@ set **New storage** to **Object storage**. Files then creates storage in the
 bucket after Filegate confirms that no directory exists at that path. The
 Filegate root of the Cloud storages must still answer.
 
-Existing storage stays where it is. No setting moves or copies it. If you clear
+Existing storage stays where it is. No setting moves or copies it. To keep a copy
+of a storage outside Cloud, see
+[Save files before an update](/en/docs/operations/files-save-before-update). If you clear
 the bucket settings, new storage goes to Filegate, and files in the bucket are
 unavailable until you restore the settings.
 

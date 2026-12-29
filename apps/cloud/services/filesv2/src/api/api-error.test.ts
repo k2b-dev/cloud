@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { FilegateError } from "@k2b/filegate";
 import { FilesError } from "../service";
+import { relativePath } from "../service/paths";
 import { apiError, describeError } from "./api-error";
 import { errorMessage } from "./messages";
 
@@ -33,6 +34,22 @@ test("the log entry names the underlying cause", () => {
     status: 502,
     filegateCode: "http_error",
   });
+});
+
+test("a refused control character keeps the code of a path and says what is wrong", () => {
+  for (const path of ["Icon\r", "a\nb/c.txt", "\x7f"]) {
+    let refused: unknown;
+    try {
+      relativePath(path);
+    } catch (error) {
+      refused = error;
+    }
+    expect(apiError(refused)).toEqual({ code: "invalid_path", status: 400 });
+    expect(refused).toMatchObject({ text: "control_character" });
+  }
+  expect(() => relativePath("a//b")).toThrow(expect.objectContaining({ code: "invalid_path", text: undefined }));
+  expect(errorMessage("control_character", "en")).toBe("The name contains a control character.");
+  expect(errorMessage("control_character", "de")).toBe("Der Name enthält ein Steuerzeichen.");
 });
 
 test("unreadable configuration keeps its conflict code and status", () => {
