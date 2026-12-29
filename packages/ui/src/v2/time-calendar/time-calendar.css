@@ -627,24 +627,26 @@
   overflow: hidden;
   scroll-snap-type: none;
 }
-.k2-ui .k2-tcal-snaps {
-  display: contents;
-}
-/* Nothing snaps while the rows stretch, and laying out all of these in every frame is what takes longest then. */
-.k2-ui .k2-tcal-band[data-free] > .k2-tcal-snaps {
-  display: none;
-}
-/* A row for every week the browser can snap to. The few that are drawn stand on top of theirs. */
-.k2-ui .k2-tcal-snaps > div {
+/* A row for every week the browser can snap to. The few weeks that are drawn stand alone in theirs, so one that comes or
+   goes changes nothing beside it. */
+.k2-ui .k2-tcal-slot {
+  contain: size layout style;
   grid-column: 1;
+  display: grid;
+  grid-template: 100% / 100%;
   min-height: 0;
-  border-top: 1px solid var(--k2-line);
   scroll-snap-align: start;
+}
+.k2-ui .k2-tcal-slot[data-empty] {
+  border-top: 1px solid var(--k2-line);
+}
+/* The weeks beside the picture while the rows stretch. One with the focus stays, because it would lose it. */
+.k2-ui .k2-tcal-slot[data-far]:not(:focus-within) {
+  content-visibility: hidden;
 }
 .k2-ui .k2-tcal-week {
   position: relative;
   isolation: isolate;
-  grid-column: 1;
   display: grid;
   grid-template-columns: var(--tcal-columns);
   min-height: 0;
@@ -1587,7 +1589,7 @@
   font-size: 12px;
   font-weight: 500;
 }
-.k2-ui .k2-tcal-phone :is(.k2-tcal-week, .k2-tcal-snaps > div) {
+.k2-ui .k2-tcal-phone :is(.k2-tcal-week, .k2-tcal-slot) {
   border-top-color: transparent;
 }
 .k2-ui .k2-tcal-phone .k2-tcal-day {
