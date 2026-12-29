@@ -30,8 +30,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width, height: width < 1024 ? 844 : 900 }, reducedMotion: "reduce" });
+const withPage = async (width: number, run: (page: Page) => Promise<void>, height = width < 1024 ? 844 : 900) => {
+  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
   try {
     // a size set inside a size observer's own round shows here as "ResizeObserver loop"
     const errors = pageErrors(page);
@@ -222,6 +222,116 @@ for (const width of [1440, 390])
       expect((await read(page)).content).toBe(0);
     });
   }, 20_000);
+
+/** Scrolls the content, with the focus on a field by its place, on the last button, or on nothing. */
+const scroll = async (page: Page, focus: number | "button" | "nothing", to: "start" | "end") => {
+  await page.evaluate(
+    ([focus, to]) => {
+      const body = document.querySelector<HTMLElement>(".k2-dialog-body")!;
+      const button = document.querySelector<HTMLElement>(".k2-dialog > [data-slot=foot] .k2-btn:last-child")!;
+      const target = typeof focus === "number" ? body.querySelectorAll("input")[focus]! : button;
+      target.focus({ preventScroll: true });
+      if (focus === "nothing") target.blur();
+      body.scrollTop = to === "end" ? body.scrollHeight : 0;
+    },
+    [focus, to] as const,
+  );
+  await settled(page);
+};
+for (const width of [1440, 390])
+  test(`${width} px: with no field in use, a dialog stands after every change of its status as one that opens like that`, async () => {
+    await withPage(width, async (page) => {
+      const look = async () => {
+        const { height, content } = await read(page);
+        return { height, content };
+      };
+      // content that fits without a status and scrolls with a long one, and a field that is scrolled out of sight
+      for (const [focus, fields] of [
+        ["nothing", width < 1024 ? 7 : 9],
+        ["button", width < 1024 ? 7 : 9],
+        [0, 16],
+      ] as const)
+        for (const words of [
+          [undefined, long, undefined],
+          [long, short, long],
+        ]) {
+          await open(page, { fields, status: words[0] });
+          for (const status of words.slice(1)) {
+            await scroll(page, focus, "end");
+            await set(page, { status });
+            const now = await look();
+            await open(page, { fields, status });
+            expect({ focus, status, ...now }).toEqual({ focus, status, ...(await look()) });
+          }
+        }
+    });
+  }, 40_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: what a status that went leaves out of sight comes back as the person scrolls up`, async () => {
+    await withPage(width, async (page) => {
+      const fields = width < 1024 ? 7 : 9;
+      await open(page, { fields });
+      const fresh = await read(page);
+      await set(page, { status: long });
+      await scroll(page, fields - 1, "end");
+      const { field } = await read(page);
+      await set(page, { status: undefined });
+      const now = await read(page);
+      expect({ field: now.field, height: now.height }).toEqual({ field, height: fresh.height });
+      await scroll(page, fields - 1, "start");
+      expect(await read(page)).toMatchObject({ height: fresh.height, content: 0, covered: 0 });
+    });
+  }, 20_000);
+
+test("390 px: lines that a person removes while a status stands leave no room on the sheet when it goes", async () => {
+  await withPage(390, async (page) => {
+    for (const several of [0, 2])
+      for (const left of ["Neu", "Wert\nZwei\nDrei\nVier\nFünf"]) {
+        await open(page, { fields: 3, several });
+        await page.locator(".k2-dialog-body textarea").click();
+        await page.locator(".k2-dialog-body textarea").fill(left);
+        await settled(page);
+        const { height } = await read(page);
+        await page.locator(".k2-dialog-body textarea").fill("Wert\nZwei\nDrei\nVier\nFünf\nSechs\nSieben\nAcht");
+        await settled(page);
+        await say(page, long, "eight lines");
+        await page.locator(".k2-dialog-body textarea").fill(left);
+        await settled(page);
+        await say(page, undefined, "fewer lines");
+        expect({ several, left, height: (await read(page)).height }).toEqual({ several, left, height });
+      }
+  });
+}, 40_000);
+
+for (const [width, height] of [
+  [1440, 420],
+  [390, 420],
+] as const)
+  test(`${width} × ${height} px: in a field taller than the room, the line with the caret stays in sight when a status comes`, async () => {
+    await withPage(
+      width,
+      async (page) => {
+        for (const several of [1, 2])
+          for (const up of [0, 3, 8]) {
+            await open(page, { fields: 3, several });
+            await page.locator(".k2-dialog-body textarea").click();
+            await type(page, "\nZwei\nDrei\nVier\nFünf\nSechs\nSieben\nAcht\nNeun");
+            for (let line = 0; line < up; line++) await page.keyboard.press("ArrowUp");
+            await settled(page);
+            await set(page, { status: `${long} ${long}` });
+            const line = await page.evaluate((up) => {
+              const body = document.querySelector<HTMLElement>(".k2-dialog-body")!;
+              const shown = body.getBoundingClientRect().top;
+              const end = document.activeElement!.getBoundingClientRect().bottom - up * 20;
+              return { above: Math.max(0, shown - end + 20), under: Math.max(0, Math.round(end - shown - body.clientHeight)) };
+            }, up);
+            expect({ several, up, ...line }).toEqual({ several, up, above: 0, under: 0 });
+          }
+      },
+      height,
+    );
+  }, 40_000);
 
 test("390 px: a field that the person scrolled out of sight is not brought back by a status", async () => {
   await withPage(390, async (page) => {
