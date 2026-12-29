@@ -151,26 +151,24 @@ const hear = (event: Event) => {
   const list = row && listOf(row);
   if (!row || !(list || row.matches(".k2-chip-x"))) return;
   taken = { list, row, box: row.getBoundingClientRect(), x: event.clientX, y: event.clientY, since: performance.now() };
-  if (list) stayFor(3);
+  if (!list) return;
+  // as soon as the choice is drawn, for a finger that is already on its way, and once a popup has followed its field
+  setTimeout(stay);
+  stayFor(3);
 };
 /** The person types, goes on with the keys or scrolls: what they press next is new to them. */
 const moveOn = (event: Event) => {
   if (event.isTrusted) forget();
 };
 
-let hears = false;
-/**
- * Hears the presses of the page from now on. The first thing that can open a layer calls it: a layer listens on the
- * window as well, and would take a second press beside it as the wish to close.
- */
-export const hearPresses = () => {
-  if (hears || typeof window === "undefined") return;
-  hears = true;
+// Heard from the moment this module loads, so before any layer that opens later: a layer listens on the window as well,
+// and would take a second press beside it as the wish to close.
+if (typeof window !== "undefined") {
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) window.addEventListener(type, hear, true);
   window.addEventListener("pointermove", hear, { capture: true, passive: true });
   for (const type of ["keydown", "input", "wheel", "pointercancel"])
     window.addEventListener(type, moveOn, { capture: true, passive: true });
-};
+}
 
 /**
  * Runs `end` once the press of this `pointerdown` is over, wherever it ends. A mouse's `click` comes with `pointerup`, a
@@ -178,7 +176,7 @@ export const hearPresses = () => {
  * or moved a little), or at once with `pointercancel` (a scroll, a drag), a menu or another window. A mouse that moves
  * with no button down was let go where the page did not hear of it. Aborting the result stops waiting.
  */
-const afterPress = (event: PointerEvent, end: () => void): AbortController => {
+export const afterPress = (event: PointerEvent, end: () => void): AbortController => {
   const press = new AbortController();
   const lifted = (last: Event) => {
     if (last instanceof PointerEvent && last.type === "pointermove" && last.buttons) return;
@@ -219,7 +217,6 @@ export const watchRows = (): Rows => {
   return {
     held,
     watch: (list, field) => {
-      hearPresses();
       shown = list;
       lists.set(list, (event) => {
         press?.abort();

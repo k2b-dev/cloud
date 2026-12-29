@@ -66,7 +66,15 @@ const chosen = (page: Page) => page.evaluate(() => [...window.__chosen]);
 const names = (page: Page) =>
   page
     .getByRole("option")
-    .evaluateAll((rows) => rows.map((row) => row.querySelector(".k2-mi-label, .k2-opt-label")?.firstChild?.textContent?.trim() ?? ""));
+    // the name alone, without the second line that stands in it
+    .evaluateAll((rows) =>
+      rows.map((row) =>
+        [...(row.querySelector(".k2-mi-label, .k2-opt-label")?.childNodes ?? [])]
+          .flatMap((node) => (node instanceof Text ? node.data : []))
+          .join("")
+          .trim(),
+      ),
+    );
 const row = (page: Page, name: string) => page.getByRole("option").filter({ hasText: name });
 const input = (page: Page) =>
   page.locator(".k2-picker input, [data-k2-part=Select] input, .k2-lookup-search > input, [data-tags] input").first();
@@ -108,43 +116,38 @@ const MANY = ["select", "options", "picker", "lookup", "tags"] as const satisfie
 const SEARCHING = [...MANY, "closing", "one"] as const satisfies Part[];
 const WIDTHS = [1440, 390];
 
+/** Double clicks on a row, each time with another pause, while every answer takes this long. */
+const doubleClicks = (part: Part, width: number, answer: number) =>
+  withPage({ part, width }, async (page) => {
+    await enter(page, part);
+    let expected: string[] = [];
+    for (const [turn, gap] of [0, 80, 150, 300].entries()) {
+      await page.evaluate(() => {
+        window.__ms = 0;
+      });
+      await search(page, ["ada", "ben", "clara", "dario"][turn]!);
+      // the first of the matches and a later one: the list gets shorter or longer under both
+      const name = (await names(page)).filter((each) => !expected.includes(each))[turn % 2 ? 0 : 2]!;
+      const at = await middle(row(page, name));
+      await page.evaluate((ms) => {
+        window.__ms = ms;
+      }, answer);
+      await press(page, at);
+      await wait(page, gap);
+      await press(page, at, 2);
+      await wait(page, LATER);
+      expected = part === "one" ? [name] : [...expected, name];
+      expect({ answer, gap, chosen: await chosen(page) }).toEqual({ answer, gap, chosen: expected });
+      await wait(page, answer);
+    }
+  });
+
 for (const width of WIDTHS)
   for (const part of SEARCHING)
     test(`${part}, ${width} px: the second press of a double click takes no other row`, async () => {
-      const page = (run: (page: Page) => Promise<void>) => withPage({ part, width }, run);
-      await page(async (page) => {
-        await enter(page, part);
-        const expected: string[] = [];
-        const given = ["ada", "ben", "clara", "dario", "edda", "finn", "greta", "henri", "ida", "jonas"];
-        for (const answer of [0, 80, 600])
-          for (const gap of [0, 80, 150, 300]) {
-            await page.evaluate(() => {
-              window.__ms = 0;
-            });
-            const turn = expected.length;
-            await search(page, given[turn % given.length]!);
-            // the first of several matches and a later one: the list gets shorter or longer under both
-            const free = page.locator('[role="option"][aria-selected="false"]');
-            const target = turn % 2 ? free.first() : free.nth(2);
-            const name = (
-              await target.locator(".k2-mi-label, .k2-opt-label").evaluate((label) => label.firstChild?.textContent ?? "")
-            ).trim();
-            const at = await middle(target);
-            await page.evaluate((ms) => {
-              window.__ms = ms;
-            }, answer);
-            await press(page, at);
-            await wait(page, gap);
-            await press(page, at, 2);
-            await wait(page, LATER);
-            if (part === "one") expected.length = 0;
-            expected.push(name);
-            expect({ answer, gap, chosen: await chosen(page) }).toEqual({ answer, gap, chosen: expected });
-            if (part === "one") expected.push(...Array.from({ length: turn }, () => ""));
-            await wait(page, answer);
-          }
-      });
-    }, 90_000);
+      // answers at once, soon and late, each on a page of its own
+      await Promise.all([0, 80, 600].map((answer) => doubleClicks(part, width, answer)));
+    }, 60_000);
 
 for (const width of WIDTHS)
   for (const part of [...MANY, "one"] as const)
@@ -171,33 +174,23 @@ for (const width of WIDTHS)
 for (const width of WIDTHS)
   for (const part of MANY)
     test(`${part}, ${width} px: a quick press on the next row takes that row, also when the field grew by a line`, async () => {
-      // the names take a new line now and then, and with it the list would move
-      await withPage({ part, width, chosen: ["Jonas Falk"] }, async (page) => {
-        await enter(page, part);
-        const expected = ["Jonas Falk"];
-        for (const gap of [0, 80, 150]) {
-          const free = (await names(page)).filter((name) => !expected.includes(name));
-          const seen: { name: string; at: Point }[] = [];
-          const pane = await page.evaluate(() => {
-            const list = document.querySelector('[role="option"]')!.closest(".k2-picker-list, .k2-menu, .k2-lookup")!;
-            const { top, bottom } = list.getBoundingClientRect();
-            return { top, bottom };
-          });
-          for (const name of free) {
-            const { y, height } = (await row(page, name).boundingBox())!;
-            if (y >= pane.top && y + height <= pane.bottom && seen.length < 2) seen.push({ name, at: await middle(row(page, name)) });
-          }
-          expect(seen).toHaveLength(2);
-          for (const { name, at } of seen) {
-            await press(page, at);
-            await wait(page, gap);
-            expected.push(name);
-          }
-          await wait(page, LATER);
-          expect({ gap, chosen: await chosen(page) }).toEqual({ gap, chosen: expected });
-          await settled(page);
-        }
-      });
+      await Promise.all(
+        [0, 80, 150].map((gap) =>
+          // the second name takes a new line in a narrow field, and with it the list would move
+          withPage({ part, width, chosen: ["Jonas Falk"] }, async (page) => {
+            await enter(page, part);
+            const next = (await names(page)).filter((name) => name !== "Jonas Falk").slice(0, 3);
+            const places: Point[] = [];
+            for (const name of next) places.push(await middle(row(page, name)));
+            for (const at of places) {
+              await press(page, at);
+              await wait(page, gap);
+            }
+            await wait(page, LATER);
+            expect({ gap, chosen: await chosen(page) }).toEqual({ gap, chosen: ["Jonas Falk", ...next] });
+          }),
+        ),
+      );
     }, 30_000);
 
 for (const width of WIDTHS)
@@ -232,10 +225,10 @@ for (const width of WIDTHS)
         const [first, second] = [await middle(row(page, "Clara Albers")), await middle(row(page, "Clara Brandt"))];
         await page.evaluate(() => {
           window.__hold = true;
-          window.__answers = [];
+          window.__pressAnswers = [];
         });
         await press(page, first);
-        await page.waitForFunction(() => window.__answers.some(({ query }) => query === ""));
+        await page.waitForFunction(() => window.__pressAnswers.some(({ query }) => query === ""));
         await giveAll(page);
         expect(await names(page)).toContain("Ada Albers");
         await press(page, second);
@@ -251,7 +244,7 @@ for (const width of WIDTHS)
 /** Lets the page have every answer it asked for, the newest first, each twice. */
 const giveAll = async (page: Page) => {
   await page.evaluate(() => {
-    for (const { give } of window.__answers.toReversed()) {
+    for (const { give } of window.__pressAnswers.toReversed()) {
       give();
       give();
     }
@@ -261,7 +254,7 @@ const giveAll = async (page: Page) => {
 /** Types without touching the list, and waits until the page asks for it. */
 const ask = async (page: Page, text: string) => {
   await input(page).fill(text);
-  await page.waitForFunction((words) => window.__answers.some(({ query }) => query === words), text);
+  await page.waitForFunction((words) => window.__pressAnswers.some(({ query }) => query === words), text);
 };
 
 for (const part of ["select", "picker", "lookup", "one"] as const)
@@ -301,11 +294,11 @@ for (const part of ["select", "picker", "lookup", "one"] as const)
         if (button === "left" && end === at) break;
         // back to the first page
         await input(page).fill("");
-        await page.waitForFunction(() => window.__answers.at(-1)?.query === "");
+        await page.waitForFunction(() => window.__pressAnswers.at(-1)?.query === "");
         await giveAll(page);
         await page.waitForFunction((count) => document.querySelectorAll('[role="option"]').length === count, before.length);
         await page.evaluate(() => {
-          window.__answers = [];
+          window.__pressAnswers = [];
         });
         await wait(page, LATER);
       }
@@ -314,7 +307,7 @@ for (const part of ["select", "picker", "lookup", "one"] as const)
 
 for (const part of ["select", "options", "picker", "tags"] as const)
   test(`${part}: a list that scrolls under a press takes nobody`, async () => {
-    await withPage({ part, height: 420 }, async (page) => {
+    await withPage({ part, height: part === "select" ? 300 : 420 }, async (page) => {
       await enter(page, part);
       const name = (await names(page))[2]!;
       const at = await middle(row(page, name));
@@ -406,7 +399,7 @@ test.if(browserName === "chromium")(
       expect(await page.getByRole("dialog").count()).toBe(1);
       await wait(page, LATER);
       await page.evaluate(() => {
-        window.__answers = [];
+        window.__pressAnswers = [];
       });
       await ask(page, "ben");
       await giveAll(page);

@@ -51,7 +51,6 @@ import {
   type ValidComponent,
 } from "solid-js";
 import { Dynamic, isServer, Portal, Properties } from "solid-js/web";
-import { hearPresses } from "./presses";
 
 export type Props = Record<string, unknown>;
 
@@ -92,7 +91,6 @@ export const toSolidAttrs = (attrs: Props): Props => {
  * `items`) are snapshotted, so a store array changed in place still reaches the instance.
  */
 export function usePrimitive<P extends Primitive>(primitive: P, given: () => Props = () => ({})): Handle<P> {
-  hearPresses();
   const id = `ui-sdk-${createUniqueId()}`;
   const owner = getOwner();
   const snapshot = createListSnapshots(primitive, <V,>(compute: () => V) => runWithOwner(owner, () => createMemo(compute)) ?? compute);

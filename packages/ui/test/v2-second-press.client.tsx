@@ -19,7 +19,7 @@ import {
 
 // One field that searches while a person types, alone on a page or in a dialog (`#dialog`): `#part=` names it. The name of
 // each entry is its value too. `__chosen` holds what is chosen, `__ms` how long the next answers take. With `__hold` an
-// answer comes only when the test gives it from `__answers`, in any order and as often as it likes, also one that the
+// answer comes only when the test gives it from `__pressAnswers`, in any order and as often as it likes, also one that the
 // field no longer waits for.
 
 export type Part = "select" | "closing" | "options" | "picker" | "lookup" | "one" | "tags" | "chips";
@@ -29,7 +29,7 @@ declare global {
     __chosen: readonly string[];
     __ms: number;
     __hold?: boolean;
-    __answers: { query: string; give: () => void }[];
+    __pressAnswers: { query: string; give: () => void }[];
   }
 }
 
@@ -37,7 +37,7 @@ const people = ["Ada", "Ben", "Clara", "Dario", "Edda", "Finn", "Greta", "Henri"
   ["Albers", "Brandt", "Conrad", "Ebert", "Falk"].map((family) => `${given} ${family}`),
 );
 window.__ms = 0;
-window.__answers = [];
+window.__pressAnswers = [];
 const load: LookupLoad = (query, { limit }) => {
   const found = people.filter((name) => name.toLowerCase().includes(query.toLowerCase())).slice(0, limit);
   // new objects every time, as an answer of a server has
@@ -45,7 +45,7 @@ const load: LookupLoad = (query, { limit }) => {
     items: found.map((name) => ({ value: name, label: name, meta: `${name.toLowerCase().replace(" ", ".")}@werk.example` })),
   });
   return new Promise((done) => {
-    if (window.__hold) window.__answers.push({ query, give: () => done(answer()) });
+    if (window.__hold) window.__pressAnswers.push({ query, give: () => done(answer()) });
     else setTimeout(() => done(answer()), window.__ms);
   });
 };
