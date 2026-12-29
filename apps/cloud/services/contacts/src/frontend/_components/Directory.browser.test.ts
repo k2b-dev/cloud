@@ -1790,9 +1790,18 @@ const openWithLateReview = async (code: (route: Route, body: string) => Promise<
 const still = (page: Page) =>
   page.evaluate(async () => {
     const moving = () =>
-      document.getAnimations().some((each) => each.playState === "running" && Number.isFinite(each.effect?.getComputedTiming().endTime));
+      // those that follow a scroll never end, so only those on the page's clock count
+      document
+        .getAnimations()
+        .some(
+          (each) =>
+            each.timeline === document.timeline &&
+            each.playState === "running" &&
+            Number.isFinite(each.effect?.getComputedTiming().endTime),
+        );
+    const end = performance.now() + 5000;
     do await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    while (moving());
+    while (moving() && performance.now() < end);
   });
 /** The code of the review, held back until `arrive`, which resolves once the page had its turn with it. */
 const lateCode = () => {
