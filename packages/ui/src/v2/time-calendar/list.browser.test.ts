@@ -339,8 +339,8 @@ test("scrolling closes the card, and a click counts when new data arrives before
       page.evaluate((next) => globalThis.window.calendarPage.setEvents(next), later),
     );
     expect(await window.locator("h4").innerText()).toBe("Kalkulation neu");
-    // a roll in the same moment would not close it
-    await page.waitForTimeout(300);
+    // nobody turns a wheel here, so only a picture that rested for a second closes it
+    await page.waitForTimeout(1100);
     await page.locator(".k2-tcal-list").evaluate((list) => {
       list.scrollTop = 60;
     });
