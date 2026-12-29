@@ -55,6 +55,9 @@ const excerpt = (markdown: string, title: string): string => {
   return lines.join("\n").trim();
 };
 
+/** Words as Markdown that shows them as they are. */
+const asMarkdown = (words: string): string => words.replace(/[\\`*_~[\]<>&#^$=|]|^(?=[-+])|(?<=^\d+)(?=[.)])/g, "\\$&");
+
 /** A note preview for the search and other capability readers: where it lives, its outline, and how it begins. */
 export const noteReaderView = (source: NoteReaderViewSource): BlockView => {
   const { t } = notebookCapabilityMessages.resolve(source.locale ? [source.locale] : []);
@@ -87,7 +90,7 @@ export const noteReaderView = (source: NoteReaderViewSource): BlockView => {
                 {
                   kind: "Text" as const,
                   format: "markdown" as const,
-                  text: outline.map((heading) => `${heading.level === 3 ? "  " : ""}- ${heading.text}`).join("\n"),
+                  text: outline.map((heading) => `${heading.level === 3 ? "  " : ""}- ${asMarkdown(heading.text)}`).join("\n"),
                 },
               ],
             },

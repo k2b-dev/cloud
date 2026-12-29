@@ -214,6 +214,11 @@ export type TimeCalendarProps = {
    * on their way yet. Where some between them are, it calls once for the days before and once for those after.
    */
   onNeed?: (range: TimeCalendarRange, signal: AbortSignal) => void;
+  /**
+   * The day of the last entry there is, when the application knows it: after it the list says that nothing is planned.
+   * Without it the list goes on asking, and only says until when it has looked.
+   */
+  lastDay?: string;
   /** Entries per day that the first picture left out of `events`; "+n more" counts them. */
   omitted?: Readonly<Record<string, number>>;
   /**

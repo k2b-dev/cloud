@@ -145,7 +145,6 @@ function Harness() {
         me="me"
         hasDetails
         initialDetailsOpen={false}
-        fullWidth={false}
         initialRich
         comments={{ open: 2, onOpen: () => {} }}
         look={() => ({ icon: "emoji:📦", cover: { kind: "image", value: "Att001" } })}

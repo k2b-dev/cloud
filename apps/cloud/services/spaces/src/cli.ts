@@ -998,6 +998,14 @@ function spacesCommands(locale?: string) {
               de: "Zuvor gelesener Titel; Vorgabe ist der vor dem Schreiben gelesene Titel",
             }),
           }),
+          expectedRecurrence: flag.string({
+            name: "expected-recurrence",
+            valueLabel: "rule",
+            description: t({
+              en: "With new times: previously read recurrence.rrule, or none; defaults to the one read before the write",
+              de: "Mit neuen Zeiten: zuvor gelesene recurrence.rrule oder none; Vorgabe ist die vor dem Schreiben gelesene",
+            }),
+          }),
           addAssignee: flag.stringList({
             name: "add-assignee",
             description: t({
@@ -1046,6 +1054,15 @@ function spacesCommands(locale?: string) {
             startsAt: dateTime(flags.startsAt, "--starts-at"),
             endsAt: dateTime(flags.endsAt, "--ends-at", "end"),
             allDay: allDayRange(flags.startsAt, flags.endsAt),
+            // New times move a whole series.
+            expectedRecurrence:
+              flags.startsAt === undefined && flags.endsAt === undefined
+                ? undefined
+                : flags.expectedRecurrence === undefined
+                  ? item.recurrence
+                  : flags.expectedRecurrence === "none"
+                    ? null
+                    : { rrule: flags.expectedRecurrence },
             deadline: dateTime(flags.deadline, "--deadline", "deadline"),
             estimatedDurationMinutes: flags.clearEstimate ? null : flags.estimateMinutes,
             priority: flags.priority,

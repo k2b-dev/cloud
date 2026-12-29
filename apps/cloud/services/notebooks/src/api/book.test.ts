@@ -89,6 +89,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
     locked: false,
     historyIncomplete: false,
     cursor: "1-0",
+    head: null,
   };
   const token = spyOn(oauthTokens, "verifyAccessToken");
   const getNotebook = spyOn(notebooksService.notebook, "getByShortId");
