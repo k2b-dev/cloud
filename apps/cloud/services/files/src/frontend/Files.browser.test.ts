@@ -1129,25 +1129,26 @@ for (const [form, look, width] of [
 
     for (const confirm of ["Enter", phone ? "a finger" : "the mouse"])
       test(`a renamed entry comes into view at its new place, confirmed with ${confirm}`, async () => {
-        // The list needs this many to lose the row far away; tiles do so earlier, and drawing 5,000 takes long.
-        const files = slips(form === "tiles" ? 400 : 5_000);
+        // The first entry of all goes to the end: further down, the list would hold the row that has the focus by itself.
+        // It takes this many to lose the row far away; tiles do so earlier, and drawing 5,000 takes long.
+        const [files, id] = form === "tiles" ? [slips(400), slip(1)] : [thousands(), idOf(0x10001)];
         await inFiles(files, { path, width }, async ({ tab }) => {
           // The page brings the first 200, and each read up to 1,000 more.
           await until("the whole folder", () => files.reads.length >= Math.ceil((files.entries.size - 200) / 1_000));
           await settled(tab);
           if (phone) {
-            await openMenu(tab, slip(1));
+            await openMenu(tab, id);
             await press(tab.getByRole("menuitem", { name: "Umbenennen" }), how);
           } else {
-            await entry(tab, slip(1)).focus();
+            await entry(tab, id).focus();
             await tab.keyboard.press("F2");
           }
-          await field(tab).fill("ZZZ zuletzt.txt");
+          await field(tab).fill("ZZZ zuletzt.csv");
           if (confirm === "Enter") await tab.keyboard.press("Enter");
           else await press(tab.getByRole("dialog").getByRole("button", { name: "Umbenennen" }), how);
           await until("the new place", async () => {
-            const box = await entry(tab, slip(1)).boundingBox();
-            return !!box && box.y > 300 && inWindow(tab, box) && ((await focused(tab))?.includes(slip(1)) ?? false);
+            const box = await entry(tab, id).boundingBox();
+            return !!box && box.y > 300 && inWindow(tab, box) && ((await focused(tab))?.includes(id) ?? false);
           });
         });
       });
