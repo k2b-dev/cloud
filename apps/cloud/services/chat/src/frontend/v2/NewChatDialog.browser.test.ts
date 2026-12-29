@@ -157,6 +157,7 @@ const pick = async (page: Page, field: Locator, names: readonly string[]) => {
   await page.keyboard.press("Escape");
   await search.waitFor({ state: "hidden" });
 };
+const pauses = [0, 200, 400, "held"] as const;
 /** Presses Enter in the focused field, waits for what it brings and, this pause later, presses it again; or holds it. */
 const enterTwice = async (page: Page, pause: number | "held", then: Locator) => {
   await page.keyboard.down("Enter");
@@ -212,6 +213,26 @@ const lostElsewhere = async (page: Page, rights: readonly (readonly [group: stri
   await dialog.waitFor({ state: "detached" });
   await page.unroute("**/api/chat/conversations");
   return asked!;
+};
+/**
+ * The server refuses the attempt that was taken up, because a group is gone. The first try may have worked, so it stays
+ * as it was: nothing in it can be changed, and only "Cancel" ends it.
+ */
+const refused = async (
+  page: Page,
+  { audience, retry, status, t }: Pick<Awaited<ReturnType<typeof open>>, "audience" | "retry" | "status" | "t">,
+) => {
+  await page.route("**/api/chat/conversations", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 400, json: { code: "BAD_INPUT", message: chatMessages.resolve(["de"]).t.groupUnavailable } })
+      : route.fallback(),
+  );
+  await retry.click();
+  await status.getByText(t.locked).waitFor();
+  expect(await adds(audience).count()).toBe(0);
+  expect(await audience.locator(".k2-chip button:enabled").count()).toBe(0);
+  expect(await audience.locator("input:enabled").count()).toBe(0);
+  await page.unroute("**/api/chat/conversations");
 };
 /** The created chat's request, and the dialog gone. */
 const created = async (page: Page, dialog: Locator, act: () => Promise<void>) => {
@@ -667,66 +688,72 @@ for (const view of [desktop, phone]) {
     }, 60_000);
 
   for (const count of [1, 3])
-    for (const [index, pause] of ([0, 200, 400, "held"] as const).entries())
-      test(`${at}: ${pause === "held" ? "a held Enter" : `a second Enter after ${pause} ms`} in the name opens none of the ${count} chats that exist`, async () => {
-        const person = directory[(view === desktop ? 100 : 120) + count * 5 + index]!;
-        for (let each = 0; each < count; each++) harness.addChat({ members: [person], count: 1, end: harness.now() });
-        const { page, dialog, people, name, status, t, errors, close } = await open(view);
-        try {
-          let sent = 0;
-          page.on("request", (request) => {
-            if (request.method() === "POST" && request.url().endsWith("/api/chat/conversations")) sent += 1;
-          });
-          await pick(page, people, [person.name]);
-          await name.fill("Noch einer");
-          await enterTwice(page, pause, dialog.locator("form").getByText(count === 1 ? t.existingChat : t.existingChats));
-          expect(await dialog.getByRole("listitem").count()).toBe(count);
-          expect(await onDialog(dialog)).toBe(true);
+    test(`${at}: a second or a held Enter in the name opens none of the ${count} chats that exist`, async () => {
+      const person = directory[(view === desktop ? 100 : 120) + count]!;
+      for (let each = 0; each < count; each++) harness.addChat({ members: [person], count: 1, end: harness.now() });
+      const { page, dialog, people, name, status, t, errors, close } = await open(view);
+      try {
+        let sent = 0;
+        page.on("request", (request) => {
+          if (request.method() === "POST" && request.url().endsWith("/api/chat/conversations")) sent += 1;
+        });
+        await pick(page, people, [person.name]);
+        await name.fill("Noch einer");
+        const words = count === 1 ? t.existingChat : t.existingChats;
+        for (const [index, pause] of pauses.entries()) {
+          await name.focus();
+          await enterTwice(page, pause, dialog.locator("form").getByText(words));
           // the live region says that the list came
-          expect(await saidBy(status)).toBe(count === 1 ? t.existingChat : t.existingChats);
-          expect(new URL(page.url()).pathname).toBe("/app/chat");
-          expect(sent).toBe(1);
-          await shoot(page, `enter-${count}-${view.width}`);
+          expect({
+            pause,
+            rows: await visibleCount(dialog.getByRole("listitem")),
+            focus: await onDialog(dialog),
+            said: await saidBy(status),
+            path: new URL(page.url()).pathname,
+            sent,
+          }).toEqual({ pause, rows: count, focus: true, said: words, path: "/app/chat", sent: index + 1 });
+          if (index === 0) await shoot(page, `enter-${count}-${view.width}`);
           // the keyboard goes on from here, and the name is still there
           await dialog.getByRole("button", { name: t.back }).press("Enter");
           expect(await name.inputValue()).toBe("Noch einer");
-          expect(errors).toEqual([]);
-        } finally {
-          await close();
         }
-      }, 60_000);
-
-  for (const pause of [0, 200, "held"] as const)
-    test(`${at}: ${pause === "held" ? "a held Enter" : `a second Enter ${pause} ms`} after an attempt without an answer sends nothing again`, async () => {
-      const { page, dialog, channel, audience, name, about, createChannel, retry, status, t, errors, close } = await open(view);
-      try {
-        let sent = 0;
-        await page.route("**/api/chat/conversations", (route) => {
-          if (route.request().method() !== "POST") return route.fallback();
-          sent += 1;
-          return route.abort();
-        });
-        await channel.check();
-        await pick(page, audience, ["Team Vertrieb"]);
-        await about.fill("Was es Neues gibt");
-        await name.fill("Neues");
-        await createChannel.and(page.locator(":not([aria-disabled])")).waitFor();
-        await name.focus();
-        await enterTwice(page, pause, status.getByText(t.uncertain({ kind: "channel" })));
-        expect(await onDialog(dialog)).toBe(true);
-        expect(sent).toBe(1);
-        // pressed on purpose, the button sends it and keeps the focus
-        const again = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/chat/conversations"));
-        await retry.press("Enter");
-        await again;
-        await page.waitForFunction(() => document.activeElement?.textContent?.trim() && !document.activeElement.hasAttribute("aria-busy"));
-        expect(await retry.evaluate((button) => button === document.activeElement)).toBe(true);
-        expect(sent).toBe(2);
-        expect(errors.filter((error) => !/Failed to load resource|ERR_FAILED/.test(error))).toEqual([]);
+        expect(errors).toEqual([]);
       } finally {
         await close();
       }
     }, 60_000);
+
+  test(`${at}: a second or a held Enter after an attempt without an answer sends nothing again`, async () => {
+    const { page, dialog, start, name, retry, cancel, status, t, errors, close } = await open(view);
+    try {
+      let sent = 0;
+      await page.route("**/api/chat/conversations", (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        sent += 1;
+        return route.abort();
+      });
+      for (const [index, pause] of pauses.entries()) {
+        if (index) await start();
+        await name.fill("Neues");
+        await enterTwice(page, pause, status.getByText(t.uncertain({ kind: "chat" })));
+        expect({ pause, focus: await onDialog(dialog), sent }).toEqual({ pause, focus: true, sent: index + 1 });
+        if (index < pauses.length - 1) {
+          await cancel.click();
+          await dialog.waitFor({ state: "detached" });
+        }
+      }
+      // pressed on purpose, the button sends it and keeps the focus
+      const again = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/chat/conversations"));
+      await retry.press("Enter");
+      await again;
+      await retry.and(page.locator(":not([aria-busy])")).waitFor();
+      expect(await retry.evaluate((button) => button === document.activeElement)).toBe(true);
+      expect(sent).toBe(pauses.length + 1);
+      expect(errors.filter((error) => !/Failed to load resource|ERR_FAILED/.test(error))).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
 
   test(`${at}: a held Enter in the name sends a refused chat once, and a new Enter sends it again`, async () => {
     const { page, name, status, t, errors, close } = await open(view);
@@ -756,7 +783,7 @@ for (const view of [desktop, phone]) {
     ["write", "read"],
   ] as const)
     test(`${at}: an attempt of another form with ${first} for one group and ${second} for the next says so, and is sent as it was`, async () => {
-      const { page, dialog, start, mount, channel, audience, retry, t, errors, close } = await open(view);
+      const { page, dialog, start, mount, channel, audience, retry, status, t, errors, close } = await open(view);
       try {
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "detached" });
@@ -776,6 +803,9 @@ for (const view of [desktop, phone]) {
         expect(await held(audience)).toEqual(["Team Einkauf", "Team Vertrieb"]);
         expect((await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' })).problems).toEqual([]);
         await shoot(page, `rights-${first}-${view.width}`);
+        await refused(page, { audience, retry, status, t });
+        expect(await held(audience)).toEqual(["Team Einkauf", "Team Vertrieb"]);
+        expect(await joining.locator(".k2-text").innerText()).toBe(`${t.read}: ${reads}\n${t.readAndWrite}: ${writes}`);
         const body = await created(page, dialog, () => retry.click());
         expect(body).toEqual(asked);
         expect(body.discovery).toEqual([
@@ -1040,17 +1070,22 @@ test("a guest who contacts somebody can take them out and choose them again", as
 }, 60_000);
 
 test("a guest whose attempt with a full account got no answer sees its groups, not everyone", async () => {
-  const { page, dialog, start, mount, channel, audience, retry, t, errors, close } = await open(phone, { guest: true });
+  const { page, dialog, start, mount, channel, audience, retry, status, t, errors, close } = await open(phone, { guest: true });
   try {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     await mount(undefined, false);
-    const asked = await lostElsewhere(page, [["Team Vertrieb", "write"]]);
+    const asked = await lostElsewhere(page, [
+      ["Team Vertrieb", "write"],
+      ["Team Werkstatt", "write"],
+    ]);
     await mount("v2");
     await start();
     await channel.check();
-    expect(await held(audience)).toEqual(["Team Vertrieb"]);
+    expect(await held(audience)).toEqual(["Team Vertrieb", "Team Werkstatt"]);
     expect(await fieldOf(dialog, t.joining).getByRole("combobox").innerText()).toBe(t.readAndWrite);
+    await refused(page, { audience, retry, status, t });
+    expect(await held(audience)).toEqual(["Team Vertrieb", "Team Werkstatt"]);
     const request = page.waitForRequest((sent) => sent.method() === "POST" && sent.url().endsWith("/api/chat/conversations"));
     await retry.click();
     expect((await request).postDataJSON()).toEqual(asked);
