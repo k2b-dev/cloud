@@ -46,7 +46,13 @@ declare global {
     /** The end of the frame after that. By then the page has noted it too, however busy it is. */
     __noted: { place: number; focus: number };
     /** The last press as it reached the page: what it was on, and when that had come there. */
-    __press: { at: number; on: { place: string | null; focus: string | null }; since: Window["__since"]; noted: Window["__since"] };
+    __press: {
+      at: number;
+      on: { place: string | null; focus: string | null };
+      button: boolean;
+      since: Window["__since"];
+      noted: Window["__since"];
+    };
     __note?: (at: number) => void;
     /** Tells the test of a change in the frame it shows, also when the page is busy after that. */
     __tell: (what: string) => void;
@@ -68,7 +74,8 @@ const watch = (tab: Page, x: number, y: number) =>
         focus: idIn(document.activeElement),
       });
       window.__note = (at) => {
-        window.__press = { at, on: seen(), since: { ...window.__since }, noted: { ...window.__noted } };
+        const button = !!document.elementFromPoint(window.__point.x, window.__point.y)?.closest("button");
+        window.__press = { at, on: seen(), button, since: { ...window.__since }, noted: { ...window.__noted } };
       };
       let before = seen();
       const look = () => {
@@ -277,7 +284,7 @@ for (const [form, look, width] of [
           else if (phone) await tab.touchscreen.tap(...point);
           else await tab.mouse.click(...point);
           await happened;
-          const { at, on, since, noted } = await tab.evaluate(() => window.__press);
+          const { at, on, button, since, noted } = await tab.evaluate(() => window.__press);
           const stood = at - since[what];
           const hit = on[what]?.match(/[0-9a-f-]{36}/)?.[0];
           await Bun.sleep(150);
@@ -286,7 +293,8 @@ for (const [form, look, width] of [
           const asked = seen.filter(({ id, view }) => !view || (list && files.entries.get(id)?.parent === list)).map(({ id }) => id);
           lines.push(`${delay} ms: ${Math.round(stood)} ms after the change, ${asked.length ? "acts" : "nothing"}`);
           if (stood < STOOD_MS) expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [] });
-          else if (at - noted[what] > STOOD_MS + FRAME_MS && hit)
+          // On a phone the button of a row's menu stands where Stop stood: that one opens the menu.
+          else if (at - noted[what] > STOOD_MS + FRAME_MS && hit && (key || !button))
             expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [hit] });
           files.before = answer;
           const opened = asked.find((id) => files.entries.get(id)?.size === null);
