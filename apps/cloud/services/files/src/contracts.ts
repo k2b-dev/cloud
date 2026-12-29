@@ -201,7 +201,9 @@ export const FolderViewSchema = z.object({
     access: z
       .array(AccessEntrySchema)
       .nullable()
-      .describe("Everyone the storage is shared with. Only for those who manage it, on the first page; null for everyone else and for My files."),
+      .describe(
+        "Everyone the storage is shared with. Only for those who manage it, on the first page; null for everyone else and for My files.",
+      ),
   }),
   path: z
     .array(z.object({ id: z.uuid(), name: z.string().nullable() }))
@@ -224,7 +226,9 @@ export const StorageUsageSchema = z.object({
     .describe("Bytes of all earlier versions. Copies share their content in object storage, but each copy counts here and in size."),
 });
 export type StorageUsage = z.infer<typeof StorageUsageSchema>;
-export const DeletionPreviewSchema = z.object({ files: z.number().int().describe("How many files are in the storage now, in all its folders.") });
+export const DeletionPreviewSchema = z.object({
+  files: z.number().int().describe("How many files are in the storage now, in all its folders."),
+});
 export type DeletionPreview = z.infer<typeof DeletionPreviewSchema>;
 
 /** Whom a storage can be shared with. Everyone signed in, or everyone with a link, is no choice here. */
@@ -275,7 +279,9 @@ export const StorageOverviewSchema = z.object({
         name: z.string(),
         canAct: z
           .boolean()
-          .describe("False for a person who is locked or expired, a service account that is disabled or has no valid key, and a group without a member who can act."),
+          .describe(
+            "False for a person who is locked or expired, a service account that is disabled or has no valid key, and a group without a member who can act.",
+          ),
       }),
     )
     .describe("Everyone who manages the storage. When none of them can act, an administrator can name a manager, except for My files."),

@@ -566,7 +566,7 @@ describe("New, upload, download and rename", () => {
       await choose(tab, [file("Notizen.txt")]);
       await tab.getByText("„Notizen.txt“ wird hochgeladen").waitFor();
       await tab.locator(`nav a[href="/app/files/${PRICES}"]`).first().click();
-      await tab.getByText("Nur ansehen").waitFor();
+      await tab.getByText("Nur ansehen").first().waitFor();
       wait.resolve();
       await tab.getByText("„Notizen.txt“ hochgeladen").first().waitFor();
       expect(files.entries.get(idNamed(files, "Notizen.txt"))?.parent).toBe(GARDEN);
@@ -606,7 +606,7 @@ describe("Rights", () => {
   test("a reader has no way to change anything", async () => {
     const files = usual();
     await inFiles(files, { path: `/app/files/${PRICES}` }, async ({ tab }) => {
-      await tab.getByText("Nur ansehen").waitFor();
+      await tab.getByText("Nur ansehen").first().waitFor();
       expect(await tab.getByRole("button", { name: "Neu", exact: true }).count()).toBe(0);
       const row = main(tab).locator("tbody tr").first();
       await row.locator("a").first().click({ button: "right" });

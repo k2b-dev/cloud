@@ -98,7 +98,9 @@ export const deleteStorage = (id: string) => answer(apiClient.storages[":id"].$d
 export const restoreStorage = (id: string) => answer(apiClient.storages[":id"].restore.$post({ param: { id } }), done);
 export const readAccess = (id: string) => answer(apiClient.storages[":id"].access.$get({ param: { id } }), list);
 export const grantAccess = (id: string, principal: StoragePrincipal, permission: Storage["permission"]) =>
-  answer(apiClient.storages[":id"].access.$post({ param: { id }, json: { principal, permission } }), (body) => AccessEntrySchema.parse(body));
+  answer(apiClient.storages[":id"].access.$post({ param: { id }, json: { principal, permission } }), (body) =>
+    AccessEntrySchema.parse(body),
+  );
 export const changeAccess = (id: string, accessId: string, permission: Storage["permission"]) =>
   answer(apiClient.storages[":id"].access[":accessId"].$patch({ param: { id, accessId }, json: { permission } }), done);
 export const removeAccess = (id: string, accessId: string) =>

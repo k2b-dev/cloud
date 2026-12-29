@@ -119,7 +119,10 @@ suite("Creating a storage", () => {
     expect(theirs).toMatchObject({ status: 201, body: { name: "Mine" } });
     expect(theirs.body.id).not.toBe(first.body.id);
     // Without a key two requests are two storages, which may share a name.
-    const twice = [await send(owner, "POST", "/storages", { name: "Assembly" }), await send(owner, "POST", "/storages", { name: "Assembly" })];
+    const twice = [
+      await send(owner, "POST", "/storages", { name: "Assembly" }),
+      await send(owner, "POST", "/storages", { name: "Assembly" }),
+    ];
     expect(new Set([...twice, first].map(({ body }) => body.id)).size).toBe(3);
 
     for (let round = 0; round < 4; round++) {
@@ -278,7 +281,12 @@ suite("Everything that needs Manage", () => {
 
 suite("Who else has access", () => {
   test("is in the view of a folder for its managers, and for nobody else, whatever the list holds", async () => {
-    const [owner, second, writer, reader] = [await createPerson("Mara Lind"), await createPerson(), await createPerson(), await createPerson()];
+    const [owner, second, writer, reader] = [
+      await createPerson("Mara Lind"),
+      await createPerson(),
+      await createPerson(),
+      await createPerson(),
+    ];
     const account = await createAccount(["read", "write"]);
     const base = [
       { principal: second.principal, permission: "admin" as const },
@@ -315,7 +323,11 @@ suite("Who else has access", () => {
         const [few, many] = [await look(caller, alone.id), await look(caller, crowded.id)];
         expect(few.answer.body.storage.access).toHaveLength(5);
         expect(many.answer.body.storage.access).toHaveLength(35);
-        expect(few.answer.body.storage.access[0]).toMatchObject({ principal: owner.principal, permission: "admin", displayName: "Mara Lind" });
+        expect(few.answer.body.storage.access[0]).toMatchObject({
+          principal: owner.principal,
+          permission: "admin",
+          displayName: "Mara Lind",
+        });
         expect(few.answer.body.storage.access).toEqual((await send(caller, "GET", `/storages/${alone.id}/access`)).body);
         // One answer, however long the list is.
         expect(many.statements).toHaveLength(few.statements.length);
@@ -326,7 +338,9 @@ suite("Who else has access", () => {
     const mine = (await send(owner, "GET", "/storages/personal")).body.id;
     expect((await send(owner, "GET", `/entries/${mine}/view`)).body.storage).toMatchObject({ personal: true, access: null });
     // Whoever loses Manage reads nothing about the others with the next request.
-    expect((await send(owner, "PATCH", `/storages/${alone.id}/access/${await entryOf(alone.id, second)}`, { permission: "read" })).status).toBe(200);
+    expect(
+      (await send(owner, "PATCH", `/storages/${alone.id}/access/${await entryOf(alone.id, second)}`, { permission: "read" })).status,
+    ).toBe(200);
     expect((await send(second, "GET", `/entries/${alone.id}/view`)).body.storage).toMatchObject({ permission: "read", access: null });
   });
 });
@@ -344,7 +358,10 @@ suite("Deleting a storage", () => {
     expect((await send(owner, "DELETE", `/storages/${id}`)).status).toBe(200);
     expect(await send(owner, "GET", `/storages/${id}/deletion-preview`)).toMatchObject({ status: 409, body: { code: "STORAGE_DELETED" } });
     const mine = (await send(owner, "GET", "/storages/personal")).body.id;
-    expect(await send(owner, "GET", `/storages/${mine}/deletion-preview`)).toMatchObject({ status: 409, body: { code: "PERSONAL_STORAGE" } });
+    expect(await send(owner, "GET", `/storages/${mine}/deletion-preview`)).toMatchObject({
+      status: 409,
+      body: { code: "PERSONAL_STORAGE" },
+    });
   });
 
   test("can be taken back for 30 days and not a moment longer, also while the storage still waits for its removal", async () => {

@@ -37,12 +37,12 @@ export const FilesNav = (props: FilesNavProps) => {
   const item = (storage: Storage, label: string, icon: string): NavItem => {
     const menu = props.menu(storage);
     return {
-    label,
-    icon: props.opening === storage.id ? "loader-2" : icon,
-    href: props.href(storage.id),
-    onNavigate: () => props.go(storage.id),
-    current: props.current === storage.id,
-    ...(menu.length ? { menu } : {}),
+      label,
+      icon: props.opening === storage.id ? "loader-2" : icon,
+      href: props.href(storage.id),
+      onNavigate: () => props.go(storage.id),
+      current: props.current === storage.id,
+      ...(menu.length ? { menu } : {}),
     };
   };
   const shared = createMemo(() =>

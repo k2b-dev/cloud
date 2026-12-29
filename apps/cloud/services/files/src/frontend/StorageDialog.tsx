@@ -32,7 +32,10 @@ const shareable = ({ principal }: PickedPrincipal): StoragePrincipal | null =>
 const idOf = (principal: StoragePrincipal) =>
   principal.type === "user" ? principal.userId : principal.type === "group" ? principal.groupId : principal.serviceAccountId;
 
-const faceOf = (principal: StoragePrincipal, { displayName, avatarHash }: PickedPrincipal["display"]): Pick<RowProps, "avatar" | "mark"> => {
+const faceOf = (
+  principal: StoragePrincipal,
+  { displayName, avatarHash }: PickedPrincipal["display"],
+): Pick<RowProps, "avatar" | "mark"> => {
   if (principal.type === "group") return { mark: { icon: "users-group" } };
   const image = cloudAvatarImage({ kind: principal.type, userId: idOf(principal), avatarHash });
   return { avatar: { name: displayName, ...(image ? { image } : {}) } };
@@ -91,7 +94,7 @@ const NameAndIcon = (props: {
             value={props.icon}
             clearable={false}
             disabled={props.disabled}
-            options={STORAGE_ICONS.map((value) => ({ value, label: t().icons[value] }))}
+            options={STORAGE_ICONS.map((value) => ({ value, label: t()[`icon.${value}`] }))}
             onChange={(value) => {
               const icon = StorageIconSchema.safeParse(value);
               if (icon.success) props.onIcon(icon.data);
@@ -154,8 +157,7 @@ export const NewStorageDialog = (props: {
     {
       title: "",
       choice: level,
-      onChoose: (value) =>
-        setShared(shared().map((each) => (each.principal === principal ? { ...each, level: value as Level } : each))),
+      onChoose: (value) => setShared(shared().map((each) => (each.principal === principal ? { ...each, level: value as Level } : each))),
       items: LEVELS.map(({ value, means }) => ({ value, label: t()[value], description: t()[means] })),
     },
     "separator",
@@ -221,46 +223,51 @@ export const NewStorageDialog = (props: {
         }}
       />
       {/* Outside the form, so that Enter in the search for people never creates the storage. */}
-        <Section title={t().shareWith}>
-          <List flush label={t().shareWith}>
-            <Row
-              {...faceOf({ type: "user", userId: props.viewer.id }, { displayName: props.viewer.name, avatarHash: props.viewer.avatarHash })}
-              lines={[t().you]}
-              end={
-                <Text muted type="row">
-                  {t().admin}
-                </Text>
-              }
-            />
-            <For each={shared()}>
-              {(each) => (
-                <Row
-                  {...faceOf(each.principal, each.picked.display)}
-                  lines={[each.picked.display.displayName]}
-                  end={
-                    <Menu variant="ghost" label={t().levelOf({ name: each.picked.display.displayName })} disabled={locked()} items={menu(each)}>
-                      {t()[each.level]}
-                    </Menu>
-                  }
-                />
-              )}
-            </For>
-          </List>
-          <Show when={!locked()}>
-            <PrincipalPicker
-              label={t().peopleAndGroups}
-              value={[]}
-              existing={[{ type: "user", userId: props.viewer.id }, ...shared().map(({ principal }) => principal)]}
-              onChange={add}
-              serviceAccountKinds={["agent", "standalone"]}
-              serviceAccountStatus="active"
-              allowAuthenticated={false}
-            />
-          </Show>
-          <Show when={shared().some(({ principal }) => principal.type === "group")}>
-            <Text muted>{t().higherCounts}</Text>
-          </Show>
-        </Section>
+      <Section title={t().shareWith}>
+        <List flush label={t().shareWith}>
+          <Row
+            {...faceOf({ type: "user", userId: props.viewer.id }, { displayName: props.viewer.name, avatarHash: props.viewer.avatarHash })}
+            lines={[t().you]}
+            end={
+              <Text muted type="row">
+                {t().admin}
+              </Text>
+            }
+          />
+          <For each={shared()}>
+            {(each) => (
+              <Row
+                {...faceOf(each.principal, each.picked.display)}
+                lines={[each.picked.display.displayName]}
+                end={
+                  <Menu
+                    variant="ghost"
+                    label={t().levelOf({ name: each.picked.display.displayName })}
+                    disabled={locked()}
+                    items={menu(each)}
+                  >
+                    {t()[each.level]}
+                  </Menu>
+                }
+              />
+            )}
+          </For>
+        </List>
+        <Show when={!locked()}>
+          <PrincipalPicker
+            label={t().peopleAndGroups}
+            value={[]}
+            existing={[{ type: "user", userId: props.viewer.id }, ...shared().map(({ principal }) => principal)]}
+            onChange={add}
+            serviceAccountKinds={["agent", "standalone"]}
+            serviceAccountStatus="active"
+            allowAuthenticated={false}
+          />
+        </Show>
+        <Show when={shared().some(({ principal }) => principal.type === "group")}>
+          <Text muted>{t().higherCounts}</Text>
+        </Show>
+      </Section>
     </Dialog>
   );
 };

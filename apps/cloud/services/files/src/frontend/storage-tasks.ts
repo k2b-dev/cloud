@@ -13,7 +13,6 @@ import {
   deleteStorage,
   grantAccess,
   isGone,
-
   type Problem,
   previewDeletion,
   readAccess,
@@ -206,14 +205,13 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
   };
 
   /** The deeds of a manager. The navigation has all of them, a folder's own menu those that concern what it shows. */
-  const menu = (
-    storage: Known & Pick<Storage, "personal" | "permission">,
-    place: "navigation" | "page" | "folder",
-  ): MenuEntry[] => {
+  const menu = (storage: Known & Pick<Storage, "personal" | "permission">, place: "navigation" | "page" | "folder"): MenuEntry[] => {
     if (storage.personal || storage.permission !== "admin") return [];
     return [
       { label: t().access, icon: "users", onClick: () => void access(storage) },
-      ...(place === "folder" ? [] : [{ label: t().nameAndIcon, icon: "pencil", onClick: () => void setDialog({ kind: "looks", storage }) }]),
+      ...(place === "folder"
+        ? []
+        : [{ label: t().nameAndIcon, icon: "pencil", onClick: () => void setDialog({ kind: "looks", storage }) }]),
       "separator" as const,
       ...(place === "navigation" ? [{ label: t().deleteStorage, icon: "trash", danger: true, onClick: () => void remove(storage) }] : []),
     ];
@@ -240,4 +238,3 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
       (options.storages() ?? []).some((storage) => storage.name?.toLocaleLowerCase(locale()) === name.trim().toLocaleLowerCase(locale())),
   };
 };
-

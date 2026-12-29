@@ -9,12 +9,12 @@ export const openNew = async (tab: Page) => {
     .filter({ visible: true })
     .first()
     .click();
-  await tab.locator("dialog[open]").getByRole("textbox", { name: "Name" }).waitFor();
+  await tab.locator('[data-k2-part="Dialog"]').last().getByRole("textbox", { name: "Name" }).waitFor();
 };
 
 /** Looks for somebody in "Share with" and takes the first one found. */
 export const share = async (tab: Page, search: string) => {
-  const dialog = tab.locator("dialog[open]").first();
+  const dialog = tab.locator('[data-k2-part="Dialog"]').last();
   const field = dialog.locator('[data-k2-part="Lookup"] input');
   if ((await field.count()) === 0) await dialog.getByRole("button", { name: /^(Hinzufügen|Add)/ }).click();
   await field.fill(search);

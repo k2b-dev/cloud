@@ -106,7 +106,13 @@ export const prepareShell = () =>
 const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ status: number; html: string }> => {
   const down = (await files.before({ method: "PAGE", path: url.pathname })) === "offline";
   const unread = (await files.before({ method: "PAGE", path: "/storages" })) === "offline";
+  const gone = (id: string) =>
+    files.storages.find((storage) => storage.id === id && storage.deletedAt && storage.permission === "admin") ?? null;
   const spies = [
+    spyOn(storagesService, "get").mockImplementation(async (_caller, id) => {
+      const data = gone(id);
+      return data ? { ok: true, data } : { ok: false, error: { code: "NOT_FOUND", message: "", status: 404 } };
+    }),
     stubRailSnapshot(),
     spyOn(liveModule, "liveCursor").mockResolvedValue("1"),
     spyOn(storagesService, "all").mockImplementation(async () => {
@@ -119,13 +125,6 @@ const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ s
       return view ? { ok: true, data: view } : { ok: false, error: { code: "NOT_FOUND", message: "", status: 404 } };
     }),
   ];
-  const gone = (id: string) => files.storages.find((storage) => storage.id === id && storage.deletedAt && storage.permission === "admin") ?? null;
-  spies.push(
-    spyOn(storagesService, "get").mockImplementation(async (_caller, id) => {
-      const data = gone(id);
-      return data ? { ok: true, data } : { ok: false, error: { code: "NOT_FOUND", message: "", status: 404 } };
-    }),
-  );
   try {
     const server = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
     server.use("*", async (c, next) => {

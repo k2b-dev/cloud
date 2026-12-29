@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
-import { ARCHIVE, first, GARDEN, MINE, PLANS, PRICES, usual } from "./files-scenes.fixture";
+import { ARCHIVE, first, GARDEN, PLANS, PRICES, usual } from "./files-scenes.fixture";
 import { DIRECTORY, type FakeFiles } from "./files-server.fixture";
 import { type OpenFiles, openFiles, prepareShell } from "./files-shell.fixture";
 import { accessButton, openNew, rowMenu, share } from "./storages.steps.fixture";
@@ -27,7 +27,7 @@ const inFiles = async (files: FakeFiles, options: Parameters<typeof openFiles>[2
   }
 };
 const garden = `/app/files/${GARDEN}`;
-const dialog = (tab: Page) => tab.locator("dialog[open]").first();
+const dialog = (tab: Page) => tab.locator('[data-k2-part="Dialog"]').last();
 const nameField = (tab: Page) => dialog(tab).getByRole("textbox", { name: "Name" });
 const button = (tab: Page, name: string) => dialog(tab).getByRole("button", { name, exact: true });
 const search = (tab: Page) => dialog(tab).locator('[data-k2-part="Lookup"] input');
@@ -91,7 +91,11 @@ describe("A new storage", () => {
       await search(tab).fill("niemand");
       await search(tab).press("Enter");
       await settled(tab);
-      expect(await dialog(tab).getByRole("button", { name: /^Recht von/ }).count()).toBe(0);
+      expect(
+        await dialog(tab)
+          .getByRole("button", { name: /^Recht von/ })
+          .count(),
+      ).toBe(0);
       await search(tab).fill("Ilse");
       await tab.getByRole("option", { name: /Ilse Okafor/ }).waitFor();
       await search(tab).press("ArrowDown");
@@ -151,7 +155,8 @@ describe("A new storage", () => {
     const files = usual();
     let refused = 0;
     files.before = ({ method, path }) => {
-      if (method === "POST" && path === "/storages" && refused === 0) files.after = () => ({ status: 404, body: { code: "ACCESS_GONE", message: "Ein Konto gibt es nicht mehr." } });
+      if (method === "POST" && path === "/storages" && refused === 0)
+        files.after = () => ({ status: 404, body: { code: "ACCESS_GONE", message: "Ein Konto gibt es nicht mehr." } });
       else files.after = () => {};
       if (method === "POST") refused++;
     };
@@ -206,7 +211,11 @@ describe("Who has access", () => {
         await accessButton(tab).click();
         await dialog(tab).getByText("Die Rechte gelten für die ganze Ablage.").waitFor();
         for (const name of ["Jonas Brandt", "Ilse Okafor", "Beetgruppe"]) await dialog(tab).getByText(name).first().waitFor();
-        expect(await dialog(tab).getByText(/angemeldet/i).count()).toBe(0);
+        expect(
+          await dialog(tab)
+            .getByText(/angemeldet/i)
+            .count(),
+        ).toBe(0);
         expect(files.asked.filter((request) => /access|entities/.test(request))).toEqual([]);
       });
     }
@@ -242,7 +251,9 @@ describe("Who has access", () => {
         await inFiles(files, { path: `/app/files/${storage}`, width }, async ({ tab }) => {
           expect(await tab.getByText(words, { exact: true }).filter({ visible: true }).count()).toBe(1);
           expect(await tab.locator('[data-k2-part="Avatar.Stack"]').count()).toBe(0);
-          expect(await tab.getByText(/Jonas Brandt|Mitglied/).count()).toBe(storage === ARCHIVE ? 0 : await tab.locator("td", { hasText: "Jonas Brandt" }).count());
+          expect(await tab.getByText(/Jonas Brandt|Mitglied/).count()).toBe(
+            storage === ARCHIVE ? 0 : await tab.locator("td", { hasText: "Jonas Brandt" }).count(),
+          );
           await tab.getByRole("button", { name: "Mehr", exact: true }).click();
           await tab.getByRole("menuitemradio").first().waitFor();
           expect(await tab.getByRole("menuitem", { name: /Zugriff|Name und Zeichen|Löschen/ }).count()).toBe(0);
@@ -254,7 +265,7 @@ describe("Who has access", () => {
   test("My files is only for its person: no sharing, no other name, no deleting", async () => {
     await inFiles(usual(), {}, async ({ tab }) => {
       await tab.getByText("Nur du", { exact: true }).waitFor();
-      expect(await inSidebar(tab, MINE).first().getAttribute("aria-haspopup")).toBeNull();
+      expect(await tab.locator('nav a[href="/app/files"]').first().getAttribute("aria-haspopup")).toBeNull();
       await tab.getByRole("button", { name: "Mehr", exact: true }).click();
       await tab.getByRole("menuitemradio").first().waitFor();
       expect(await tab.getByRole("menuitem", { name: /Zugriff|Name und Zeichen|Löschen/ }).count()).toBe(0);
@@ -270,7 +281,7 @@ describe("Who has access", () => {
         await dialog(tab).waitFor();
         files.become(GARDEN, "read");
         await tab.getByText("Du verwaltest „Stadtgarten“ nicht mehr.").waitFor();
-        await until("no dialog", async () => (await tab.locator("dialog[open]").count()) === 0);
+        await until("no dialog", async () => (await tab.locator('[data-k2-part="Dialog"]').count()) === 0);
         await tab.getByText("Nur ansehen", { exact: true }).first().waitFor();
         expect(await accessButton(tab).count()).toBe(0);
       });

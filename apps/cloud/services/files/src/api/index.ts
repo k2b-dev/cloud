@@ -196,7 +196,8 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Storages"],
       summary: "Restore a deleted storage",
-      description: "Needs Manage, and works for 30 days. Everyone has the permission back that they had, unless their account or group is gone.",
+      description:
+        "Needs Manage, and works for 30 days. Everyone has the permission back that they had, unless their account or group is gone.",
       ...requiresAuth,
       responses: { 200: jsonResponse(MessageResponseSchema, "Storage restored"), ...changed },
     }),

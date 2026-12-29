@@ -49,7 +49,13 @@ export default ssr<AuthContext>(async (c) => {
   if (failed) c.status(503);
   else if (!view) c.status(404);
   const folder = view?.path.at(-1);
-  const title = deleted?.name ? deleted.name : view ? (folder?.name ?? (view.storage.personal ? t.myFiles : (view.storage.name ?? t.app))) : failed ? t.app : t.gone;
+  const title = deleted?.name
+    ? deleted.name
+    : view
+      ? (folder?.name ?? (view.storage.personal ? t.myFiles : (view.storage.name ?? t.app)))
+      : failed
+        ? t.app
+        : t.gone;
   return () => (
     <Layout c={c} title={[{ title }]} headTitle="page" ui="v2" fullWidth fullPage>
       <Files

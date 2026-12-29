@@ -1,6 +1,6 @@
+import { AccessSummary } from "@k2b/cloud/access/v2";
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { live } from "@k2b/cloud/browser/live";
-import { AccessSummary } from "@k2b/cloud/access/v2";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
 import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
@@ -547,7 +547,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
           }
         >
           {(entries) => (
-            <Button variant="ghost" forward onClick={openAccess}>
+            <Button variant="ghost" flush forward onClick={openAccess}>
               <AccessSummary entries={entries()} allowAuthenticated={false} />
             </Button>
           )}

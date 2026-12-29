@@ -29,6 +29,9 @@ export const DIRECTORY = {
   watering: { type: "service_account", serviceAccountId: "0195a6c0-0000-7000-8000-0000000000c1", name: "Beetwächter" },
 } as const satisfies Record<string, Principal & { name: string }>;
 type Known = keyof typeof DIRECTORY;
+/** The one ID that a person, a group or an account has. */
+const accountId = (who: Principal) =>
+  who.type === "user" ? who.userId : who.type === "group" ? who.groupId : who.type === "service_account" ? who.serviceAccountId : who.type;
 let made = 0;
 /** IDs that look like real ones and are the same in every run. */
 export const idOf = (number: number) => `0195a6c0-0000-7000-8000-${number.toString(16).padStart(12, "0")}`;
@@ -74,7 +77,7 @@ export class FakeFiles {
     return id;
   }
   private entryOf(principal: Principal, permission: Storage["permission"]): AccessEntry {
-    const name = Object.values(DIRECTORY).find((known) => JSON.stringify(principal).includes(JSON.stringify(Object.values(known)[1])))?.name;
+    const name = Object.values(DIRECTORY).find((known) => accountId(known) === accountId(principal))?.name;
     return {
       id: nextId(),
       principal,
@@ -247,7 +250,12 @@ export class FakeFiles {
     }
     return refusal(405, "METHOD");
   }
-  private createStorage(input: { name: string; icon: Storage["icon"]; key: string; access: { principal: Principal; permission: Storage["permission"] }[] }): Reply {
+  private createStorage(input: {
+    name: string;
+    icon: Storage["icon"];
+    key: string;
+    access: { principal: Principal; permission: Storage["permission"] }[];
+  }): Reply {
     const id = this.keys.get(input.key) ?? nextId();
     if (!this.keys.has(input.key)) {
       this.keys.set(input.key, id);
@@ -269,7 +277,10 @@ export class FakeFiles {
     if (method === "GET" && !about) return { status: 200, body: storage };
     if (storage.permission !== "admin") return refusal(403, "FORBIDDEN", "Dafür musst du die Ablage verwalten.");
     if (about === "deletion-preview")
-      return { status: 200, body: { files: [...this.entries.values()].filter((entry) => entry.storage === id && entry.size !== null).length } };
+      return {
+        status: 200,
+        body: { files: [...this.entries.values()].filter((entry) => entry.storage === id && entry.size !== null).length },
+      };
     if (about === "restore") {
       Object.assign(storage, { deletedAt: null, removedAt: null });
       return done;
@@ -281,9 +292,16 @@ export class FakeFiles {
       this.access.set(id, [...entries, entry]);
       return { status: 201, body: entry };
     }
-    if (about === "access" && method === "DELETE") this.access.set(id, entries.filter((entry) => entry.id !== accessId));
+    if (about === "access" && method === "DELETE")
+      this.access.set(
+        id,
+        entries.filter((entry) => entry.id !== accessId),
+      );
     else if (about === "access")
-      this.access.set(id, entries.map((entry) => (entry.id === accessId ? { ...entry, permission: input.permission ?? entry.permission } : entry)));
+      this.access.set(
+        id,
+        entries.map((entry) => (entry.id === accessId ? { ...entry, permission: input.permission ?? entry.permission } : entry)),
+      );
     else if (method === "DELETE") Object.assign(storage, { deletedAt: NOW, removedAt: "2027-04-17T10:00:00.000Z" });
     else Object.assign(storage, input);
     return done;
@@ -291,10 +309,13 @@ export class FakeFiles {
   /** What the search of the directory answers, for the fields that pick people and groups. */
   find(search: string, excluded: string) {
     const items = Object.values(DIRECTORY)
-      .filter((known) => known.name.toLowerCase().includes(search.toLowerCase()) && !excluded.includes(Object.values(known)[1]))
+      .filter((known) => known.name.toLowerCase().includes(search.toLowerCase()) && !excluded.includes(accountId(known)))
       .map((known) =>
         known.type === "user"
-          ? { kind: "user", user: { id: known.userId, uid: known.name.toLowerCase(), displayName: known.name, avatarHash: null, mail: null } }
+          ? {
+              kind: "user",
+              user: { id: known.userId, uid: known.name.toLowerCase(), displayName: known.name, avatarHash: null, mail: null },
+            }
           : known.type === "group"
             ? { kind: "group", group: { id: known.groupId, name: known.name, description: "" } }
             : { kind: "service_account", serviceAccount: { id: known.serviceAccountId, name: known.name, kind: "standalone" } },

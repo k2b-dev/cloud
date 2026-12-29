@@ -6,8 +6,8 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { ARCHIVE, first, GARDEN, longNames, many, PLANS, PRICES, SPRING, thousands, usual } from "./files-scenes.fixture";
 import { type FakeFiles, NOW } from "./files-server.fixture";
-import { accessButton, openNew, rowMenu, share } from "./storages.steps.fixture";
 import { axeViolations, openFiles, prepareShell } from "./files-shell.fixture";
+import { accessButton, openNew, rowMenu, share } from "./storages.steps.fixture";
 
 // How the pages of Files look in the Cloud shell, wide and on the phone, in both languages.
 // `CLOUD_FILES_SHOTS=<dir>` also saves a picture of each.
@@ -63,7 +63,11 @@ const scenes: Scene[] = [
       await openNew(tab);
       await share(tab, "Jonas");
       await tab.keyboard.press("Escape");
-      await tab.locator("dialog[open]").getByRole("button", { name: /Jonas Brandt/ }).click();
+      await tab
+        .locator('[data-k2-part="Dialog"]')
+        .last()
+        .getByRole("button", { name: /Jonas Brandt/ })
+        .click();
       await tab.getByRole("menuitemradio").first().waitFor();
     },
   },
@@ -73,7 +77,7 @@ const scenes: Scene[] = [
     path: `/app/files/${GARDEN}`,
     async then(tab) {
       await accessButton(tab).click();
-      await tab.locator("dialog[open]").getByText("Ilse Okafor").waitFor();
+      await tab.locator('[data-k2-part="Dialog"]').last().getByText("Ilse Okafor").waitFor();
     },
   },
   {
@@ -83,7 +87,7 @@ const scenes: Scene[] = [
     async then(tab) {
       await tab.getByRole("button", { name: /^(Mehr|More)$/ }).click();
       await tab.getByRole("menuitem", { name: /^(Name und Zeichen|Name and icon)$/ }).click();
-      await tab.locator("dialog[open]").waitFor();
+      await tab.locator('[data-k2-part="Dialog"]').last().waitFor();
     },
   },
   {
@@ -94,7 +98,7 @@ const scenes: Scene[] = [
       if (width < 1024) return;
       await rowMenu(tab, GARDEN);
       await tab.getByRole("menuitem", { name: /^(Löschen|Delete)$/ }).click();
-      await tab.locator("dialog[open]").waitFor();
+      await tab.locator('[data-k2-part="Dialog"]').last().waitFor();
     },
   },
   {
