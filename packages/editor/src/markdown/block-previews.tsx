@@ -398,7 +398,10 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
   let heights: Map<number, number | string | undefined> | undefined;
   const heightAt = (line: number) => {
     heights ??= new Map(
-      parseNotebookChartBlocks(document, options.charts).blocks.map((entry) => [entry.line, notebookChartHeight(entry.input, next.locale)]),
+      parseNotebookChartBlocks(document, { ...options.charts, locale: next.locale }).blocks.map((entry) => [
+        entry.line,
+        notebookChartHeight(entry.input, next.locale),
+      ]),
     );
     return heights.get(line);
   };
@@ -623,7 +626,7 @@ export function localChartPreviews(
   charts: MarkdownChartOptions,
   diagnosticMessage: (diagnostic: import("./lib/query-blocks").NotebookBlockDiagnostic) => string,
 ): BlockPreviewResult {
-  const parsed = parseNotebookChartBlocks(markdown, charts);
+  const parsed = parseNotebookChartBlocks(markdown, { ...charts, locale });
   return {
     markdown,
     blocks: parsed.blocks.flatMap(({ line, input }) => {

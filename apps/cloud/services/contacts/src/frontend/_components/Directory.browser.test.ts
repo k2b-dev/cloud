@@ -4,12 +4,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Locator, Page } from "playwright";
+import type { Locator, Page, Route } from "playwright";
 import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
-import { bundleV2Entry } from "../../../../../../../packages/ui/test/v2-bundle";
+import { ownerlessGuard } from "../../../../../../../packages/ui/test/ownerless-guard";
+import { bundleV2Entry, splitV2Entry } from "../../../../../../../packages/ui/test/v2-bundle";
 import { tinyPng } from "../../../../../../../scripts/fixtures/image-metadata";
 import { feedbackContact } from "../../../test/fixtures/feedback-contact";
 import type { Contact } from "../../service";
@@ -205,7 +206,10 @@ beforeAll(async () => {
       if (!path.startsWith("/app/contacts")) return new Response(null, { status: 404 });
       const props = {
         href: path + url.search,
-        navigation,
+        // the second book takes changes where a test asks for it
+        navigation: url.searchParams.has("writable")
+          ? { ...navigation, books: navigation.books.map((book) => ({ ...book, permission: "admin" as const })) }
+          : navigation,
         firstPage:
           url.searchParams.get("search") === "Bach"
             ? {
@@ -1268,7 +1272,7 @@ test("bulk tag retry keeps the original selection and locks actions until the li
     expect(await tag.isDisabled()).toBeTrue();
     expect(await page.getByText("Tags hinzugefügt").count()).toBe(0);
     release.resolve();
-    await page.getByText("Tags hinzugefügt").waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Tags hinzugefügt").waitFor();
     await tag.waitFor({ state: "hidden" });
     // The tags have been saved. A second retry must only reload data.
     await retry.click();
@@ -1357,6 +1361,24 @@ const openDuplicates = async (page: Page, width: number) => {
   await page.getByRole("menuitem", { name: "Duplikate prüfen" }).click();
   return page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
 };
+
+/** An element as a person would tell it apart: tag, role and name. Runs in the page, so it takes nothing from here. */
+const recordFocus = (page: Page) =>
+  page.addInitScript(() => {
+    const name = (element: Element | null) => {
+      if (!element) return "nothing";
+      const label = element instanceof HTMLInputElement ? element.labels?.[0]?.textContent : element.textContent;
+      return `${element.tagName} ${element.getAttribute("role") ?? ""} "${(element.getAttribute("aria-label") ?? label ?? "").slice(0, 40)}"`;
+    };
+    const changes: string[] = [];
+    const note = (change: string) => changes.push(`${Math.round(performance.now())} ms ${change}`) > 5 && changes.shift();
+    document.addEventListener("focusin", (event) => note(`to ${name(event.target as Element)}`), true);
+    document.addEventListener("focusout", (event) => event.relatedTarget || note(`left ${name(event.target as Element)}`), true);
+    Object.assign(window, { focusTrail: () => ({ focused: name(document.activeElement), changes }) });
+  });
+/** Where the focus is and how it got there, for the message of a red run. */
+const focusTrail = (page: Page) =>
+  page.evaluate(() => (window as unknown as { focusTrail: () => { focused: string; changes: string[] } }).focusTrail());
 
 /** The message of the page, not the copy of it that a screen reader hears. */
 const mergedMessage = (page: Page) => page.locator('[data-slot="toast-title"]').getByText("Kontakte zusammengeführt", { exact: true });
@@ -1510,6 +1532,7 @@ for (const [button, delay] of [
       await page.clock.install({ time: new Date(later) });
       const errors = pageErrors(page);
       try {
+        await recordFocus(page);
         let merges = 0;
         let left = many;
         await page.route("**/contacts/duplicates", async (route) => {
@@ -1559,7 +1582,9 @@ for (const [button, delay] of [
             menuOpened: (await page.getByRole("menu").count()) > menus,
             // the focus stands on the new pair, which tells a screen reader that it is a new one
             focus:
-              last || (await dialog.locator("input:checked").evaluateAll((all) => all.some((input) => input === document.activeElement))),
+              last ||
+              (await dialog.locator("input:checked").evaluateAll((all) => all.some((input) => input === document.activeElement))) ||
+              (await focusTrail(page)),
           });
           if (last) continue;
           await dialog.locator('[data-slot="head"]').getByRole("button", { name: "Schließen" }).click();
@@ -1636,14 +1661,18 @@ test("five pairs by keyboard alone: Tab finds the same button on each, at every 
         merges += 1;
         return route.abort();
       });
+      await recordFocus(page);
+      await page.reload();
+      await settled(page);
       const dialog = await openDuplicates(page, 1440);
       await looked(dialog);
-      const reached: string[] = [];
+      const reached: unknown[] = [];
       // a pair takes at most the wait and one more round
       const rounds = 4 * (Math.ceil(600 / (2 * pace)) + 2);
       for (let round = 0; round < rounds && !(await dialog.getByText("5 von 5").isVisible()); round += 1) {
         await page.keyboard.press("Tab");
-        reached.push(await page.evaluate(() => document.activeElement?.textContent ?? ""));
+        const text = await page.evaluate(() => document.activeElement?.textContent ?? "");
+        reached.push(text === "Beide behalten" ? text : await focusTrail(page));
         await pause(page, pace);
         await page.keyboard.press("Enter");
         await pause(page, pace);
@@ -1670,6 +1699,398 @@ test("five pairs by keyboard alone: Tab finds the same button on each, at every 
   };
   await Promise.all([20, 120, 200, 350, 700].map(walk));
 }, 180_000);
+
+// The page behind the dialog turns inert only one frame after the dialog stands there. A menu that stayed open behind it
+// took the focus back when the dialog came to cover it, and the next Tab went to a link behind the dialog. The test holds
+// that frame back, so the order does not depend on the machine.
+test("the menu that opened the review of duplicates is gone and takes no focus back, also before the page is inert", async () => {
+  const { page, errors } = await open(1440);
+  try {
+    await recordFocus(page);
+    await page.reload();
+    await settled(page);
+    await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: pairs }));
+    await page
+      .getByRole("link", { name: /Studio Nord/ })
+      .first()
+      .hover();
+    const actions = page.getByRole("button", { name: "Aktionen für Studio Nord" }).first();
+    await actions.click();
+    await page.evaluate(() => {
+      window.requestAnimationFrame = () => 0;
+    });
+    await page.getByRole("menuitem", { name: "Duplikate prüfen" }).click();
+    const dialog = page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
+    const pair = dialog.getByRole("radio", { name: "Malin Adler" });
+    await pair.and(page.locator(":focus")).waitFor();
+    // the pointer moves on, off the place of the menu
+    await page.mouse.move(700, 450);
+    await page.mouse.move(720, 460);
+    expect({ menus: await page.getByRole("menu").count(), focus: await focusTrail(page) }).toMatchObject({
+      menus: 0,
+      focus: { focused: expect.stringContaining("Malin Adler") },
+    });
+    await page.keyboard.press("Tab");
+    expect(await focusTrail(page)).toMatchObject({ focused: expect.stringContaining("Beide behalten") });
+    // and closing leaves the person on the button of the menu
+    await dialog.getByRole("button", { name: "Schließen" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await actions.and(page.locator(":focus")).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+/** Contacts with its code in the parts a release has: `code` decides what becomes of the part with the review. */
+const openWithLateReview = async (code: (route: Route, body: string) => Promise<void>, width = 1440, hasTouch = false) => {
+  const { outputs, scripts } = await splitV2Entry(resolve(import.meta.dir, "Directory.browser-harness.tsx"));
+  const review = [...outputs].find(([, output]) => Object.keys(output.inputs).some((path) => path.endsWith("ContactDuplicatesDialog.tsx")));
+  if (!review) throw new Error("The review of duplicates is no module of its own");
+  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce", hasTouch });
+  page.setDefaultTimeout(5000);
+  const errors = pageErrors(page);
+  /** The books whose duplicates were asked for. */
+  const reads: string[] = [];
+  await page.route("**/contacts/duplicates", (route) => {
+    reads.push(new URL(route.request().url()).pathname.split("/").at(-3)!);
+    return route.fulfill({ json: pairs });
+  });
+  await page.route(/\.js$/, async (route) => {
+    const name = new URL(route.request().url()).pathname.slice(1);
+    if (name === "shell.js") return route.continue();
+    const body = name === "entry.js" ? 'import "./Directory.browser-harness.js";' : scripts.get(name);
+    if (body === undefined) return route.fulfill({ status: 404 });
+    if (name === review[0]) return code(route, body);
+    return route.fulfill({ contentType: "text/javascript", body });
+  });
+  await page.addInitScript({ content: ownerlessGuard });
+  const list = width < 1024 ? "?writable" : "?contact=Cont01&contactBook=Book01&writable";
+  await page.goto(`${server.url.origin}/app/contacts${list}`);
+  await settled(page);
+  const actions = (book = "Studio Nord") => page.getByRole("button", { name: `Aktionen für ${book}` }).first();
+  const openMenu = async (book = "Studio Nord") => {
+    if (width >= 1024)
+      await page
+        .getByRole("link", { name: new RegExp(book) })
+        .first()
+        .hover();
+    else if (!(await actions(book).isVisible())) await page.locator(".k2-ws-toggle").click();
+    await actions(book).click();
+  };
+  const entry = page.getByRole("menuitem", { name: "Duplikate prüfen" });
+  const busy = entry.and(page.locator('[aria-busy="true"]'));
+  const dialog = page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
+  return { page, errors, reads, actions, openMenu, entry, busy, dialog };
+};
+/**
+ * Waits until nothing moves for two frames. Unlike `settled`, a movement that starts meanwhile is waited for as well:
+ * what follows a choice starts its own.
+ */
+const still = (page: Page) =>
+  page.evaluate(async () => {
+    const moving = () =>
+      // those that follow a scroll never end, so only those on the page's clock count
+      document
+        .getAnimations()
+        .some(
+          (each) =>
+            each.timeline === document.timeline &&
+            each.playState === "running" &&
+            Number.isFinite(each.effect?.getComputedTiming().endTime),
+        );
+    const end = performance.now() + 5000;
+    do await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    while (moving() && performance.now() < end);
+  });
+/** The code of the review, held back until `arrive`, which resolves once the page had its turn with it. */
+const lateCode = () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const code = async (route: Route, body: string) => {
+    await held;
+    await route.fulfill({ contentType: "text/javascript", body });
+  };
+  const arrive = async (page: Page) => {
+    const loaded = page.waitForResponse((response) => response.url().includes("ContactDuplicatesDialog"));
+    release();
+    const response = await loaded;
+    await response.finished();
+    // the page asked for this module before the test does, so what it does with it comes first
+    await page.evaluate(async (url) => {
+      await import(url);
+      await new Promise((resolve) => setTimeout(resolve));
+    }, response.url());
+    await still(page);
+  };
+  return { code, arrive, release: () => release() };
+};
+
+for (const width of [1440, 390])
+  test(`at ${width} px the review whose code comes late opens once, after its menu, with the focus on the pair`, async () => {
+    const late = lateCode();
+    const { page, errors, reads, actions, openMenu, entry, busy, dialog } = await openWithLateReview(late.code, width);
+    try {
+      await openMenu();
+      await entry.click();
+      await busy.waitFor();
+      // the same book chosen again: the busy entry takes no second choice
+      await entry.dispatchEvent("click");
+      expect(await dialog.count()).toBe(0);
+      await late.arrive(page);
+      const pair = dialog.getByRole("radio", { name: "Malin Adler" });
+      await pair.and(page.locator(":focus")).waitFor();
+      await page.mouse.move(width / 2, 450);
+      await page.mouse.move(width / 2 + 20, 460);
+      expect({ dialogs: await dialog.count(), reads, menus: await page.getByRole("menu").count() }).toEqual({
+        dialogs: 1,
+        reads: ["Book01"],
+        menus: 0,
+      });
+      await page.keyboard.press("Tab");
+      await dialog.getByRole("button", { name: "Beide behalten" }).and(page.locator(":focus")).waitFor();
+      await dialog.getByRole("button", { name: "Schließen" }).first().click();
+      await dialog.waitFor({ state: "detached" });
+      if (width >= 1024) await actions().and(page.locator(":focus")).waitFor();
+      // and once it is closed, it opens again
+      await openMenu();
+      await entry.click();
+      await pair.waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      late.release();
+      await page.close();
+    }
+  }, 60_000);
+
+test("while the code of the review comes, only the book chosen last is read", async () => {
+  const late = lateCode();
+  const { page, errors, reads, openMenu, entry, busy, dialog } = await openWithLateReview(late.code);
+  try {
+    await openMenu();
+    await entry.click();
+    await busy.waitFor();
+    await page.keyboard.press("Escape");
+    await entry.waitFor({ state: "detached" });
+    await openMenu("Persönlich");
+    await entry.click();
+    await busy.waitFor();
+    await late.arrive(page);
+    await dialog.getByRole("radio", { name: "Malin Adler" }).and(page.locator(":focus")).waitFor();
+    expect({ dialogs: await dialog.count(), reads }).toEqual({ dialogs: 1, reads: ["Book02"] });
+    expect(errors).toEqual([]);
+  } finally {
+    late.release();
+    await page.close();
+  }
+}, 60_000);
+
+type Chooser = Awaited<ReturnType<typeof openWithLateReview>>;
+type Deed = {
+  /** Which width it happens at, when not at both 1440 and 390 px. */
+  widths?: number[];
+  touch?: boolean;
+  /** What the person did before the choice. */
+  before?: (chooser: Chooser) => Promise<void>;
+  act: (chooser: Chooser, width: number) => Promise<void>;
+  /** Whether closing the review leaves the person on the button of the menu, with the sidebar still there. */
+  back?: boolean;
+};
+/** A point of the page well outside the open menu. */
+const besideMenu = async (page: Page, width: number) => {
+  const box = (await page.getByRole("menu").first().boundingBox())!;
+  return { x: width - 8, y: box.y > 60 ? 10 : box.y + box.height + 40 };
+};
+/** The centre of the button that opens the menu of the book. */
+const menuButton = async ({ actions }: Chooser) => {
+  const box = (await actions().boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+};
+const menuOff = (page: Page) => page.getByRole("menu").first().waitFor({ state: "hidden" });
+
+// What happens after the choice and before the code is there, without the person turning away from it.
+const keeps: Record<string, Deed> = {
+  "looked into another window": {
+    act: async ({ page }) => {
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await menuOff(page);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    },
+  },
+  "made the window 800 px narrow, so that the sidebar folded away": {
+    widths: [1440],
+    act: async ({ page }) => {
+      await page.setViewportSize({ width: 800, height: 900 });
+      await menuOff(page);
+    },
+  },
+  "turned a tablet upright, so that the sidebar folded away": {
+    widths: [1180],
+    touch: true,
+    act: async ({ page }) => {
+      await page.setViewportSize({ width: 820, height: 1180 });
+      await menuOff(page);
+    },
+  },
+  "turned a phone": { widths: [390], touch: true, act: ({ page }) => page.setViewportSize({ width: 844, height: 390 }) },
+  "scrolled with the wheel": {
+    act: async ({ page }, width) => {
+      await page.mouse.move(width / 2, 450);
+      await page.mouse.wheel(0, 300);
+    },
+  },
+  "moved the pointer away": {
+    widths: [1440],
+    act: async ({ page }) => {
+      await page.mouse.move(700, 450);
+      await page.mouse.move(720, 460);
+    },
+  },
+  "used the arrow keys": {
+    act: async ({ page }) => {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowUp");
+    },
+  },
+  "pressed the busy entry again": { act: ({ entry }) => entry.click({ force: true }) },
+  "opened the menu again and pressed the busy entry": {
+    back: true,
+    act: async ({ page, openMenu, entry }) => {
+      await page.keyboard.press("Escape");
+      await openMenu();
+      await entry.click({ force: true });
+    },
+  },
+  // nothing here drops the choice, and the menu that is open again closes before the review
+  "came back to the window and opened the menu again with the keyboard": {
+    widths: [1440],
+    back: true,
+    act: async ({ page, actions, entry }) => {
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await menuOff(page);
+      await actions().focus();
+      await page.keyboard.press("ArrowDown");
+      await entry.waitFor();
+    },
+  },
+};
+// And what a person does who has moved on. None of it may be followed by the review later.
+const drops: Record<string, Deed> = {
+  "pressed Escape": { act: ({ page }) => page.keyboard.press("Escape") },
+  "pressed Tab": { act: ({ page }) => page.keyboard.press("Tab") },
+  "clicked beside the menu": {
+    act: async ({ page }, width) => {
+      const { x, y } = await besideMenu(page, width);
+      await page.mouse.click(x, y);
+    },
+  },
+  "tapped beside the menu": {
+    touch: true,
+    act: async ({ page }, width) => {
+      const { x, y } = await besideMenu(page, width);
+      await page.touchscreen.tap(x, y);
+    },
+  },
+  "clicked the button of the menu": {
+    act: async (chooser) => {
+      const { x, y } = await menuButton(chooser);
+      await chooser.page.mouse.click(x, y);
+    },
+  },
+  "tapped the button of the menu": {
+    touch: true,
+    act: async (chooser) => {
+      const { x, y } = await menuButton(chooser);
+      await chooser.page.touchscreen.tap(x, y);
+    },
+  },
+  "clicked beside the menu with the right button": {
+    act: async ({ page }, width) => {
+      const { x, y } = await besideMenu(page, width);
+      await page.mouse.click(x, y, { button: "right" });
+    },
+  },
+  "chose the settings in the same menu": {
+    act: async ({ page }) => {
+      await page.getByRole("menuitem", { name: "Einstellungen für Studio Nord öffnen" }).click();
+      await page.getByRole("dialog").last().locator(":focus").first().waitFor();
+      await still(page);
+    },
+  },
+  // the shell opens the search; this page has none, so only the keys are pressed
+  "pressed the shortcut of the search": { act: ({ page }) => page.keyboard.press("ControlOrMeta+Shift+K") },
+  "went back to the contact before": {
+    // on a phone the menu is not in reach from a contact
+    widths: [1440],
+    before: async ({ page }) => {
+      await page.getByRole("link", { name: "Jonas Bach" }).first().click();
+      await page.waitForURL(/contact=Cont02/);
+      await still(page);
+    },
+    act: async ({ page }) => {
+      await page.goBack();
+    },
+  },
+};
+for (const [deeds, opens] of [
+  [keeps, true],
+  [drops, false],
+] as const)
+  for (const [deed, { widths = [1440, 390], touch, before, act, back }] of Object.entries(deeds))
+    for (const width of widths)
+      test(`at ${width} px the review ${opens ? "opens" : "is not opened later"} for a person who ${deed} while its code came`, async () => {
+        const late = lateCode();
+        const chooser = await openWithLateReview(late.code, width, touch);
+        const { page, errors, reads, openMenu, entry, busy, dialog } = chooser;
+        const focused = dialog.getByRole("radio", { name: "Malin Adler" }).and(page.locator(":focus"));
+        try {
+          await before?.(chooser);
+          await openMenu();
+          await entry.click();
+          await busy.waitFor();
+          await act(chooser, width);
+          await late.arrive(page);
+          if (!opens) {
+            expect({ dialogs: await dialog.count(), reads }).toEqual({ dialogs: 0, reads: [] });
+            // the code is there now: choosing again opens the review
+            for (let open = 0; open < 3; open++) await page.keyboard.press("Escape");
+            await entry.waitFor({ state: "detached" });
+            // on a phone the sidebar is still sliding out
+            if (width < 1024) await chooser.actions().waitFor({ state: "hidden" });
+            await openMenu();
+            await entry.click();
+          }
+          await focused.waitFor();
+          expect({ dialogs: await dialog.count(), reads }).toEqual({ dialogs: 1, reads: ["Book01"] });
+          if (back) {
+            await dialog.getByRole("button", { name: "Schließen" }).first().click();
+            await dialog.waitFor({ state: "detached" });
+            await chooser.actions().and(page.locator(":focus")).waitFor();
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          late.release();
+          await page.close();
+        }
+      }, 60_000);
+
+test("when the code of the review does not come, the person is told and the entry works again", async () => {
+  const { page, openMenu, entry, dialog } = await openWithLateReview((route) => route.abort());
+  try {
+    await openMenu();
+    await entry.click();
+    await page.getByText("Ein Teil dieser Seite konnte nicht geladen werden.", { exact: false }).first().waitFor();
+    await entry.waitFor({ state: "detached" });
+    await openMenu();
+    await entry.and(page.locator(":not([aria-disabled])")).click();
+    await entry.waitFor({ state: "detached" });
+    expect(await dialog.count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 // What the dialog says after which answer stands in `contact-duplicates.behavior.test.tsx`. One example of each ending is
 // here: a merge that worked, one that did not because somebody else was faster, and one nobody can tell.
@@ -1778,6 +2199,288 @@ test("a merge without an answer is not called done when the dialog closes, and s
     await dialog.getByText("3 von 3").waitFor();
     await dialog.getByRole("status").getByText("Kontakte zusammengeführt").waitFor();
     expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// After each answer the focus stands on the new pair, wherever the next press falls. The page itself holds back the list
+// of duplicates and lets it go at a named event, so the order does not depend on the speed of the machine.
+type Held = { list: unknown[]; fails?: boolean };
+type HeldWindow = Window & { heldList?: Held; heldReads: (() => void)[]; letGoAt?: string };
+const holdReads = async (page: Page) => {
+  await page.addInitScript(() => {
+    const held = window as unknown as HeldWindow;
+    held.heldReads = [];
+    const send = window.fetch;
+    window.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!held.heldList || !String(input instanceof Request ? input.url : input).endsWith("/contacts/duplicates"))
+        return send(input, init);
+      await new Promise<void>((resolve) => held.heldReads.push(resolve));
+      const { list, fails } = held.heldList;
+      // the body is there at once: the new pair stands before the browser goes on to its next event
+      return Object.assign(new Response(null, { status: fails ? 500 : 200 }), { json: async () => (fails ? {} : structuredClone(list)) });
+    }, send);
+    for (const type of ["pointerup", "keydown"])
+      window.addEventListener(type, () => {
+        if (held.letGoAt !== type) return;
+        held.letGoAt = undefined;
+        held.heldReads.shift()?.();
+      });
+  });
+  const answerWith = (held: Held | undefined) =>
+    page.evaluate((next) => {
+      (window as unknown as HeldWindow).heldList = next;
+    }, held);
+  const waits = () => page.waitForFunction(() => (window as unknown as HeldWindow).heldReads.length > 0);
+  return {
+    answerWith,
+    waits,
+    /** Lets the read that waits have its answer. */
+    letGo: async (held?: Held) => {
+      await waits();
+      if (held) await answerWith(held);
+      await page.evaluate(() => (window as unknown as HeldWindow).heldReads.shift()!());
+    },
+    /** The read that waits has its answer as soon as an event of this type is over. */
+    letGoAt: async (type: string) => {
+      await waits();
+      await page.evaluate((next) => {
+        (window as unknown as HeldWindow).letGoAt = next;
+      }, type);
+    },
+  };
+};
+/** What has the focus: the chosen entry of a pair, or the words of a button. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const element = document.activeElement;
+    if (element instanceof HTMLInputElement && element.checked) return `pair ${element.name.replace("keep-", "")}`;
+    return `${element?.tagName} ${element?.getAttribute("aria-label") ?? element?.textContent?.slice(0, 40)}`;
+  });
+const keyOf = (pair: { first: Contact; second: Contact }) => `pair ${pair.first.id}:${pair.second.id}`;
+/** One press on a button at `at`: with a finger, the mouse, or a key of a person who is on it. */
+const press = {
+  tap: (page: Page, at: readonly [number, number]) => page.touchscreen.tap(...at),
+  click: (page: Page, at: readonly [number, number]) => page.mouse.click(...at),
+  Enter: (page: Page) => page.keyboard.press("Enter"),
+  Space: (page: Page) => page.keyboard.press(" "),
+};
+const pressNames = ["tap", "click", "Enter", "Space"] as const;
+const openHeldReview = async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", hasTouch: true });
+  page.setDefaultTimeout(10_000);
+  await page.clock.install({ time: new Date(later) });
+  const errors = pageErrors(page);
+  const reads = await holdReads(page);
+  const merges = { count: 0 };
+  await page.goto(`${server.url.origin}/app/contacts?contact=Cont01&contactBook=Book01`);
+  await settled(page);
+  /** Opens the review of `list` in full and holds back every read after that. */
+  const review = async (list: unknown[]) => {
+    await reads.answerWith(undefined);
+    await page.unroute("**/contacts/duplicates");
+    await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: list }));
+    merges.count = 0;
+    const dialog = await openDuplicates(page, 1440);
+    await looked(dialog);
+    await reads.answerWith({ list: list.slice(1) });
+    return {
+      dialog,
+      merge: dialog.getByRole("button", { name: "Zusammenführen" }),
+      both: dialog.getByRole("button", { name: "Beide behalten" }),
+    };
+  };
+  const answerMerges = (answer: (route: Route) => Promise<void>) =>
+    page.route("**/contacts/duplicates/merge", (route) => {
+      merges.count += 1;
+      return answer(route);
+    });
+  const close = async (dialog: Locator) => {
+    await dialog.locator('[data-slot="head"]').getByRole("button", { name: "Schließen" }).click();
+    await dialog.waitFor({ state: "detached" });
+  };
+  return { page, errors, reads, merges, review, answerMerges, close };
+};
+
+const moments = ["before the answer", "that the answer overtakes", "in the pause", "after the pause"] as const;
+for (const [moment, second] of moments.flatMap((moment) => [[moment, "Zusammenführen"] as const, [moment, "Beide behalten"] as const]))
+  test(`after a merge the focus stands on the new pair, also with one more press on "${second}" ${moment}`, async () => {
+    const { page, errors, reads, merges, review, answerMerges, close } = await openHeldReview();
+    try {
+      await answerMerges((route) => route.fulfill({ json: malin }));
+      const seen: unknown[] = [];
+      const expected: unknown[] = [];
+      for (const name of pressNames) {
+        const { dialog, merge, both } = await review(many);
+        const target = second === "Zusammenführen" ? merge : both;
+        await merge.click();
+        await reads.waits();
+        await settled(page);
+        const key = name === "Enter" || name === "Space";
+        const at = await middle(target);
+        if (moment === "in the pause" || moment === "after the pause") {
+          await reads.letGo();
+          await dialog.getByText("2 von 3").waitFor();
+          if (moment === "after the pause") await looked(dialog);
+        }
+        if (key) await target.focus();
+        if (moment === "that the answer overtakes") await reads.letGoAt(key ? "keydown" : "pointerup");
+        await press[name](page, at);
+        if (moment === "before the answer") await reads.letGo();
+        // the only press that is meant for the second pair
+        const decides = moment === "after the pause";
+        if (decides && second === "Zusammenführen") await reads.letGo({ list: many.slice(2) });
+        await dialog.getByText(decides ? "3 von 3" : "2 von 3").waitFor();
+        const soon = await focused(page);
+        await looked(dialog);
+        seen.push({
+          name,
+          pair: await dialog.getByText(/\d von 3/).innerText(),
+          merges: merges.count,
+          soon,
+          late: await focused(page),
+        });
+        const pair = keyOf(many[decides ? 2 : 1]!);
+        expected.push({
+          name,
+          pair: `Gleicher Name · ${decides ? 3 : 2} von 3`,
+          merges: decides && second === "Zusammenführen" ? 2 : 1,
+          soon: pair,
+          late: pair,
+        });
+        await close(dialog);
+      }
+      expect(seen).toEqual(expected);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+test("a press that goes down on a busy button and comes up after the pause leaves the focus on the new pair", async () => {
+  const { page, errors, reads, merges, review, answerMerges, close } = await openHeldReview();
+  try {
+    await answerMerges((route) => route.fulfill({ json: malin }));
+    const seen: unknown[] = [];
+    const expected: unknown[] = [];
+    for (const words of ["Zusammenführen", "Beide behalten"])
+      for (const up of ["on the button", "beside it"]) {
+        const { dialog, merge, both } = await review(many);
+        await merge.click();
+        await reads.waits();
+        await settled(page);
+        await page.mouse.move(...(await middle(words === "Zusammenführen" ? merge : both)));
+        await page.mouse.down();
+        await reads.letGo();
+        await dialog.getByText("2 von 3").waitFor();
+        await looked(dialog);
+        if (up === "beside it") await page.mouse.move(4, 4);
+        await page.mouse.up();
+        await looked(dialog);
+        seen.push({ words, up, merges: merges.count, pair: await dialog.getByText("2 von 3").count(), focus: await focused(page) });
+        expected.push({ words, up, merges: 1, pair: 1, focus: keyOf(many[1]!) });
+        await close(dialog);
+      }
+    expect(seen).toEqual(expected);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// Without an answer to the merge the dialog reads twice: the first read brings the new pair, and until the second one is
+// done the dialog is still busy. A press then does not count either.
+test("a new pair that comes while the dialog is still busy keeps the focus after a press, and a person who moved on keeps theirs", async () => {
+  const { page, errors, reads, merges, review, answerMerges, close } = await openHeldReview();
+  try {
+    await answerMerges((route) => route.abort());
+    await answerEntries(page, () => ({}));
+    const next = keyOf(many[1]!);
+    const seen: unknown[] = [];
+    const expected: unknown[] = [];
+    for (const words of ["Zusammenführen", "Beide behalten", undefined])
+      for (const name of words ? pressNames : (["nothing", "Tab"] as const)) {
+        const { dialog, merge, both } = await review(many);
+        await merge.click();
+        await reads.letGo();
+        await dialog.getByText("1 von 2").waitFor();
+        await reads.waits();
+        // the pause of the pair is over, so only the read still holds a press back
+        await looked(dialog);
+        await settled(page);
+        const target = words === "Beide behalten" ? both : merge;
+        const at = await middle(target);
+        if (name === "Enter" || name === "Space") await target.focus();
+        if (name === "Tab") await page.keyboard.press("Tab");
+        else if (name !== "nothing") await press[name](page, at);
+        const busy = await focused(page);
+        await reads.letGo();
+        await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+        seen.push({ words, name, merges: merges.count, busy, after: await focused(page), pair: await dialog.getByText("1 von 2").count() });
+        const place = name === "Tab" ? "BUTTON Beide behalten" : next;
+        expected.push({ words, name, merges: 1, busy: place, after: place, pair: 1 });
+        await close(dialog);
+      }
+    expect(seen).toEqual(expected);
+    expect(errors.filter((error) => !error.includes("ERR_FAILED"))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("the focus stands on the pair after a refused merge and after Retry, and on the button of the menu after the last pair", async () => {
+  const { page, reads, merges, review, answerMerges } = await openHeldReview();
+  try {
+    let refused = true;
+    await answerMerges((route) =>
+      refused ? route.fulfill({ status: 409, json: { message: "Contacts changed" } }) : route.fulfill({ json: malin }),
+    );
+    const { dialog, merge } = await review(pairs);
+    const idle = () => dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+    // refused, and the read brings the same entries: whoever was on the pair is still there
+    await merge.click();
+    await reads.waits();
+    await dialog.locator("input:checked").and(dialog.locator("input:enabled")).focus();
+    await reads.letGo({ list: pairs });
+    await idle();
+    expect(await focused(page)).toBe(keyOf(pairs[0]!));
+    // refused, and an entry has changed: the same people, asked anew
+    await looked(dialog);
+    await merge.click();
+    await reads.letGo({ list: [{ ...pairs[0]!, first: { ...malin, updatedAt: later } }, pairs[1]!] });
+    await idle();
+    expect(await focused(page)).toBe(keyOf(pairs[0]!));
+    // merged, but the list does not come, twice
+    refused = false;
+    await looked(dialog);
+    await merge.click();
+    await reads.letGo({ list: [], fails: true });
+    const retry = dialog.getByRole("button", { name: "Erneut laden" });
+    await retry.waitFor();
+    expect(await focused(page)).toBe(keyOf(pairs[0]!));
+    await retry.click();
+    await reads.letGo({ list: [], fails: true });
+    await retry.waitFor();
+    expect(await focused(page)).toBe(keyOf(pairs[0]!));
+    await retry.focus();
+    await page.keyboard.press("Enter");
+    await reads.letGo({ list: pairs.slice(1) });
+    await dialog.getByText("2 von 2").waitFor();
+    expect(await focused(page)).toBe(keyOf(pairs[1]!));
+    // the last pair, with a second tap whose finger went down before the answer
+    await looked(dialog);
+    const at = await middle(merge);
+    await page.touchscreen.tap(...at);
+    await reads.waits();
+    await reads.answerWith({ list: [] });
+    await reads.letGoAt("pointerup");
+    await page.touchscreen.tap(...at);
+    await pause(page, 1000);
+    await dialog.waitFor({ state: "detached" });
+    await mergedMessage(page).waitFor();
+    await page.getByRole("button", { name: "Aktionen für Studio Nord" }).first().and(page.locator(":focus")).waitFor();
+    expect(merges.count).toBe(4);
   } finally {
     await page.close();
   }

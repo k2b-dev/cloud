@@ -606,7 +606,7 @@ describe("Admin › Mail › Mailboxes on v2", () => {
 
         await page.getByRole("button", { name: "Weitere Aktionen" }).click();
         await page.getByRole("menuitem", { name: "Speicherbestand aktualisieren" }).click();
-        await page.getByText("Speicherabgleich eingeplant").waitFor();
+        await page.locator('[data-k2-part="Toast"]').getByText("Speicherabgleich eingeplant").waitFor();
         expect(requests.at(-1)).toEqual({ method: "POST", path: "/api/mail/admin/storage/reconcile", body: null });
         expect(page.errors).toEqual([]);
       } finally {

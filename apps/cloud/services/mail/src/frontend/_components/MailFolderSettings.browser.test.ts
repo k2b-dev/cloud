@@ -474,7 +474,7 @@ describe("Mail folder settings", () => {
 
       // While the folders reload.
       patch.resolve();
-      await page.waitForFunction(() => window.finishReload);
+      await page.waitForFunction(() => !!window.finishReload);
       await settled(page, 1);
       await layoutSettled(page);
       expect(await snapshot()).toEqual({

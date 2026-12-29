@@ -429,7 +429,7 @@ describe("Notebook page templates", () => {
       expect(requests.filter((entry) => entry.method === "PATCH")).toEqual([
         { method: "PATCH", path: `page-templates/${own.id}`, body: { noteId: "Note02" } },
       ]);
-      await page.getByText("Template “Weekly check-in” now has this note’s text").waitFor();
+      await page.locator('[data-k2-part="Toast"]').getByText("Template “Weekly check-in” now has this note’s text").waitFor();
 
       // A failed save keeps the dialog and the name, says why at the field and offers the save again.
       ({ dialog, field } = await openDialog());

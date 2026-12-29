@@ -1,4 +1,5 @@
 import { markdownCalloutSanitizeOptions } from "@k2b/cloud/shared";
+import { textOfHtml } from "@k2b/editor/formula";
 import { parseNotebookChartBlocks, renderNotebookChartFigure } from "@k2b/editor/markdown/lib/chart-blocks";
 import { anchorHash, headingAnchor, parseNoteLink } from "@k2b/editor/markdown/lib/heading-anchors";
 import { frontMatterLength, LIGATURE_CLASS, ligatureHtml } from "@k2b/editor/markdown/lib/ligatures";
@@ -129,8 +130,6 @@ export const renderNotebookBook = (
   const tocResult = parseNotebookTocBlocks(markdown);
   const queries = new Map(queryResult.blocks.map((block) => [block.line, block]));
   const tocs = new Map(tocResult.blocks.map((block) => [block.line, block]));
-  const chartResult = parseNotebookChartBlocks(markdown, notebookChartOptions);
-  const charts = new Map(chartResult.blocks.map((block) => [block.line, block.input]));
   const chartSlots: string[] = [];
   const mapResult = parseNotebookMapBlocks(markdown);
   const maps = new Map(mapResult.blocks.map((block) => [block.line, block.document]));
@@ -338,6 +337,13 @@ export const renderNotebookBook = (
         /&(amp|lt|gt|quot|#39);/g,
         (entity) => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" })[entity] ?? entity,
       );
+  /** What a person reads in finished HTML: a picture counts as its text, a formula as its source. */
+  const shownText = (html: string) =>
+    textOfHtml(
+      html
+        .replace(new RegExp(`${prefix}IMAGE(\\d+)END`, "g"), (_raw, index: string) => escape(imageSlots[Number(index)]?.alt ?? ""))
+        .replace(new RegExp(`${prefix}MATH(\\d+)END`, "g"), (_raw, index: string) => escape(mathLabels[Number(index)] ?? "")),
+    );
   const renderer = new Renderer();
   renderer.html = ({ text: html }) => escape(html);
   renderer.text = function (token) {
@@ -442,7 +448,12 @@ export const renderNotebookBook = (
     const cells = new Map([...header, ...rows.flat()].map((cell) => [cell.text, cell.tokens]));
     const html = renderPrettyTableHtml(
       { headers: header.map((cell) => cell.text), rows: rows.map((row) => row.map((cell) => cell.text)), align },
-      { ...notebookTableOptions(input.notebookId), locale, renderInline: (value) => this.parser.parseInline(cells.get(value) ?? []) },
+      {
+        ...notebookTableOptions(input.notebookId),
+        locale,
+        renderInline: (value) => this.parser.parseInline(cells.get(value) ?? []),
+        textOf: shownText,
+      },
     );
     return html.replace(
       /<span class="md-table-cell md-formula-error[^"]*"[^>]*>⚠ ([^<]*)<\/span>/g,
@@ -648,6 +659,19 @@ export const renderNotebookBook = (
   }
   const tokens = marked.lexer(prepared.join("\n"));
   marked.walkTokens(tokens, markTokens);
+  // A chart reads the cells of a table as Book draws them, so that both show the same text for a formula.
+  const cellTokens = new Map(
+    tokens
+      .filter((token): token is Tokens.Table => token.type === "table")
+      .flatMap(({ header, rows }) => [...header, ...rows.flat()].map((cell) => [cell.text, cell.tokens] as const)),
+  );
+  const chartResult = parseNotebookChartBlocks(markdown, {
+    ...notebookChartOptions,
+    locale,
+    renderInline: (value) => marked.Parser.parseInline(cellTokens.get(value) ?? [], marked.defaults),
+    textOf: shownText,
+  });
+  const charts = new Map(chartResult.blocks.map((block) => [block.line, block.input]));
   const frontMatter = frontMatterLength(markdown);
   for (let index = 0, position = 0; position < frontMatter && index < tokens.length; position += tokens[index]!.raw.length, index++) {
     marked.walkTokens([tokens[index]!], (token) => {
