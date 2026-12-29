@@ -1,0 +1,439 @@
+/**
+ * Blocks that are drawn in place of their source, such as a chart, a formula on lines of its own or a diagram.
+ *
+ * The source of a block shows while the caret stands in it or at its edge, so nobody writes into text that they do not
+ * see. A click and the arrow keys do not lead the caret there: a press on or beside a block leaves the caret and the focus
+ * where they are, and an arrow key goes on to the next text that can be seen. Only the button `</>` leads there, and what
+ * goes to a place in the text on purpose, such as a search.
+ *
+ * Nothing here changes, refuses or adds to an edit. It decides where a press and a key put the caret, and what is drawn.
+ */
+import {
+  cursorCharBackward,
+  cursorCharForward,
+  cursorCharLeft,
+  cursorCharRight,
+  cursorGroupLeft,
+  cursorGroupRight,
+  cursorSyntaxLeft,
+  cursorSyntaxRight,
+} from "@codemirror/commands";
+import { foldedRanges } from "@codemirror/language";
+import {
+  EditorSelection,
+  type EditorState,
+  type Extension,
+  Facet,
+  Prec,
+  type Range,
+  type SelectionRange,
+  type StateField,
+} from "@codemirror/state";
+import { type Command, Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type WidgetType } from "@codemirror/view";
+import { tablesIn } from "@k2b/ui/text-editor";
+import {
+  type CursorZoneRange,
+  type CursorZoneState,
+  leaveMarkdownSource,
+  placeMarkdownCaret,
+  revealedSelection,
+  selectionIntersectsRange,
+} from "./cursor-zone-field";
+import { escapeHtml } from "./escape-html";
+import { HtmlWidget } from "./html-widget";
+
+type BlockKind =
+  /** Every block of a kind that follows the rule above, drawn or open. */
+  | { sources: (state: EditorState) => readonly CursorZoneRange[] }
+  /** The widgets that a kind draws now. Its blocks still open for a caret beside them. */
+  | { drawn: (state: EditorState) => DecorationSet };
+
+const blockKinds = Facet.define<BlockKind>();
+
+/**
+ * Where a caret belongs to the block from `from` to `to`: its source, and the indentation or the `>` in front of it, which
+ * is all that is left of its first line while it is drawn.
+ */
+export const sourceZone = ({ doc }: EditorState, from: number, to: number): CursorZoneRange => {
+  const [first, last] = [doc.lineAt(from), doc.lineAt(to)];
+  return {
+    from: /^[\s>]*$/.test(first.text.slice(0, from - first.from)) ? first.from : from,
+    to: last.text.slice(to - last.from).trim() ? to : last.to,
+  };
+};
+
+/** Whether the source in this zone shows now: a caret stands in it or at its edge, or a selection reaches into it. */
+export const showsSource = (state: EditorState, { from, to }: CursorZoneRange): boolean =>
+  !!revealedSelection(state)?.ranges.some((range) => selectionIntersectsRange(range, from, to));
+
+/** Everywhere that a caret changes how these blocks are drawn: in the source, and right in front of it and behind it. */
+export const caretPlaces = ({ doc }: EditorState, zones: readonly CursorZoneRange[]): CursorZoneRange[] =>
+  zones
+    .flatMap(({ from, to }) => [
+      { from: from - 1, to: from - 1 },
+      { from, to },
+      { from: to + 1, to: to + 1 },
+    ])
+    // The note can begin or end with a block, and an edit cannot carry along a place outside of the note.
+    .filter(({ from, to }) => from >= 0 && to <= doc.length);
+
+/** Stands for the line break between the caret's line and the block below it. */
+class BreakWidget extends HtmlWidget {
+  override eq(other: WidgetType) {
+    return other instanceof BreakWidget;
+  }
+  override html() {
+    return '<div class="cm-drawn-block-edge"></div>';
+  }
+  override get estimatedHeight() {
+    return 0;
+  }
+}
+const breakAbove = Decoration.widget({ widget: new BreakWidget(), block: true, side: 1 });
+const edgeLine = Decoration.line({ class: "cm-drawn-block-edge", attributes: { "aria-hidden": "true" } });
+
+/**
+ * Draws a block in place of its source. A browser that deletes on its own, without telling the editor of a key, takes the
+ * whole element next to its caret out of the page, and with it the source. So while a caret stands right beside a block,
+ * something of no height lies between the two, and the browser deletes the line break and nothing else, as in the source.
+ */
+export const drawInPlace = (
+  state: EditorState,
+  widget: WidgetType,
+  from: number,
+  to: number,
+): { block: Range<Decoration>; edges: Range<Decoration>[] } => {
+  const zone = sourceZone(state, from, to);
+  const caretStandsAt = (position: number) => !!revealedSelection(state)?.ranges.some((range) => range.empty && range.head === position);
+  const edges: Range<Decoration>[] = [];
+  // Above the block an element that stands for the line break, and a line that begins with the source, for the browser
+  // to join. An indentation is such a line already.
+  const above = caretStandsAt(zone.from - 1) && state.doc.lineAt(zone.from).from === zone.from;
+  const cut = above && zone.from === from && state.doc.lineAt(from).from === from;
+  if (above) edges.push(breakAbove.range(zone.from - 1));
+  if (cut) edges.push(edgeLine.range(from));
+  // Below it an empty line.
+  const below = caretStandsAt(zone.to + 1);
+  if (below) edges.push(edgeLine.range(to));
+  return {
+    block: Decoration.replace({ widget, block: true, inclusiveStart: !cut, inclusiveEnd: !below }).range(cut ? from + 1 : from, to),
+    edges,
+  };
+};
+
+type DrawnBlock = CursorZoneRange & { follows: boolean };
+
+/** The blocks that are drawn now, in their order. One inside another, or in a table, is part of what is drawn there. */
+const drawnBlocks = (state: EditorState): DrawnBlock[] => {
+  const found: DrawnBlock[] = [];
+  for (const kind of state.facet(blockKinds)) {
+    if ("sources" in kind)
+      for (const { from, to } of kind.sources(state)) {
+        const zone = sourceZone(state, from, to);
+        if (!showsSource(state, zone)) found.push({ ...zone, follows: true });
+      }
+    else
+      for (let cursor = kind.drawn(state).iter(); cursor.value; cursor.next())
+        if (cursor.from < cursor.to) found.push({ ...sourceZone(state, cursor.from, cursor.to), follows: false });
+  }
+  found.sort((one, other) => one.from - other.from || other.to - one.to);
+  const tables = found.length > 0 ? tablesIn(state) : [];
+  let end = -1;
+  return found.filter((block) => {
+    if (block.from < end || tables.some(({ from, to }) => from < block.from && block.from <= to)) return false;
+    end = block.to;
+    return true;
+  });
+};
+
+const holds = ({ from, to }: CursorZoneRange, position: number) => from <= position && position <= to;
+
+/** The lines from `from` to `to` that a person sees as one, because a section is folded into them. */
+const visualLine = (state: EditorState, position: number): CursorZoneRange & { visibleTo: number } => {
+  let { from, to } = state.doc.lineAt(position);
+  let visibleTo = to;
+  const folds = foldedRanges(state);
+  for (let grown = true; grown; ) {
+    grown = false;
+    folds.between(from, to, (start, end) => {
+      if (start < from && end >= from) [from, grown] = [state.doc.lineAt(start).from, true];
+      if (end > to && start <= to) [to, grown] = [state.doc.lineAt(end).to, true];
+      if (start < end) visibleTo = Math.min(visibleTo, start);
+    });
+  }
+  return { from, to, visibleTo: Math.max(from, visibleTo) };
+};
+
+/** The first position behind a block, or in front of it, that belongs to none of `blocks`. It can lie outside the note. */
+const beyond = (state: EditorState, blocks: readonly DrawnBlock[], block: CursorZoneRange, forward: boolean): number => {
+  for (let next: CursorZoneRange | undefined = block; ; ) {
+    const position: number = forward ? next.to + 1 : next.from - 1;
+    next = blocks.find((other) => holds(other, position));
+    if (!next) return position;
+  }
+};
+
+const tableAt = (state: EditorState, position: number) => tablesIn(state).find((table) => holds(table, position));
+
+/**
+ * The caret at a position beside a block. In a table, whose source is hidden as well, it goes into the nearest cell, and
+ * in a folded section to the end of its heading. Where the note has no text on this side, it goes to the edge of the last
+ * block there, whose source then shows.
+ */
+const caretAt = (state: EditorState, position: number, forward: boolean): SelectionRange => {
+  if (position < 0 || position > state.doc.length) return EditorSelection.cursor(forward ? state.doc.length : 0);
+  const table = tableAt(state, position);
+  if (table) {
+    // The second line only divides the head from the rows.
+    const cell = table.lines.at(forward || table.lines.length < 3 ? 0 : -1)?.cells[0];
+    return EditorSelection.cursor(Math.min(Math.max(cell?.from ?? table.from, table.from + 1), table.to - 1));
+  }
+  return EditorSelection.cursor(forward ? position : Math.min(position, visualLine(state, position).visibleTo));
+};
+
+const select = (view: EditorView, range: SelectionRange) => {
+  // A range on its own would lose the column that the arrow keys come back to.
+  view.dispatch({ selection: EditorSelection.create([range]), scrollIntoView: true, userEvent: "select" });
+  return true;
+};
+
+/** Where `command` would put the selection, without moving it. */
+const selectionAfter = (view: EditorView, command: Command): SelectionRange | undefined => {
+  let range: SelectionRange | undefined;
+  const dispatch = (tr: { newSelection?: EditorSelection }) => {
+    range = tr.newSelection?.main;
+  };
+  command(Object.create(view, { dispatch: { value: dispatch } }));
+  return range;
+};
+
+/** An arrow key to the side: does what `command` does, but goes past a drawn block and not to its edge. */
+const sideways =
+  (command: Command): Command =>
+  (view) => {
+    const { state } = view;
+    const { main, ranges } = state.selection;
+    if (ranges.length > 1) return false;
+    const blocks = drawnBlocks(state).filter(({ follows }) => follows);
+    const next = blocks.length > 0 ? selectionAfter(view, command) : undefined;
+    const block = next && blocks.find((block) => holds(block, next.head));
+    if (!block) return false;
+    const forward = next.head >= main.to;
+    return select(view, caretAt(state, beyond(state, blocks, block, forward), forward));
+  };
+
+/** The caret in the line at `position`, in the column that the arrow keys come back to. */
+const caretInLine = (
+  view: EditorView,
+  position: number,
+  forward: boolean,
+  goal: number | undefined,
+  characters: number,
+): SelectionRange => {
+  const { state } = view;
+  if (position < 0 || position > state.doc.length || tableAt(state, position)) return caretAt(state, position, forward);
+  const { from, visibleTo } = visualLine(state, position);
+  const box = goal === undefined ? null : view.coordsAtPos(forward ? from : visibleTo, forward ? 1 : -1);
+  // A line far outside the screen is not drawn and has no columns yet.
+  if (!box || goal === undefined) return EditorSelection.cursor(Math.min(from + characters, visibleTo), undefined, undefined, goal);
+  const { left } = view.contentDOM.getBoundingClientRect();
+  const { pos, assoc } = view.posAndSideAtCoords({ x: left + goal, y: (box.top + box.bottom) / 2 }, false);
+  return EditorSelection.cursor(Math.max(from, Math.min(pos, visibleTo)), assoc, undefined, goal);
+};
+
+/** Arrow up and down: past every block that is drawn between this line and the next one with text. */
+const vertically =
+  (forward: boolean, extend = false): Command =>
+  (view) => {
+    const { state } = view;
+    const { main, ranges } = state.selection;
+    if (ranges.length > 1 || !(extend || main.empty)) return false;
+    // A block takes whole lines, also behind the bullet of a list item.
+    const blocks = drawnBlocks(state).map((block) => ({
+      ...block,
+      from: state.doc.lineAt(block.from).from,
+      to: state.doc.lineAt(block.to).to,
+    }));
+    if (blocks.length === 0) return false;
+    const line = visualLine(state, main.head);
+    const beside = forward ? line.to + 1 : line.from - 1;
+    const own = forward ? blocks.find((block) => holds(block, main.head)) : undefined;
+    const block = own ?? blocks.find((block) => holds(block, beside));
+    // The line above can be a section that is folded with the block in it.
+    if (!block || (!own && !forward && visualLine(state, beside).from < block.from)) return false;
+    const step = view.moveVertically(EditorSelection.cursor(main.head, main.assoc, undefined, main.goalColumn), forward);
+    // A long line goes on in its next row.
+    if (!own && step.head !== main.head && holds(line, step.head)) return false;
+    const past = beyond(state, blocks, block, forward);
+    const caret = caretInLine(view, past, forward, step.goalColumn ?? main.goalColumn, main.head - line.from);
+    return select(view, extend ? EditorSelection.range(main.anchor, caret.head, caret.goalColumn) : caret);
+  };
+
+/** Marks each button `</>`, in a drawn block and in an open source. */
+export const SOURCE_TOGGLE = "cm-source-toggle";
+
+/** The button `</>` alone, for a kind that has a place of its own for it. */
+export const toggleHtml = (label: string, pressed: boolean): string =>
+  `<button type="button" class="k2b-button k2b-icon-button ${SOURCE_TOGGLE}" data-size="sm" data-variant="ghost" aria-label="${escapeHtml(label)}" aria-pressed="${pressed}"><span class="k2b-button__label"><i class="ti ti-code" aria-hidden="true"></i></span></button>`;
+
+/** The button `</>` of a drawn block, for its `html()`. `connectDrawnBlock` makes it work. */
+export const sourceToggleHtml = (label: string): string => `<span class="cm-drawn-block-toggle">${toggleHtml(label, false)}</span>`;
+
+/** What takes a press for itself inside a block. */
+const TAKES_PRESS =
+  'a, button, input, select, textarea, label, summary, canvas, [contenteditable="true"], [tabindex="0"]:not(.k2b-zoom-pan)';
+
+/** Nobody can write here, so the text takes no focus: it goes from one button of the block to the other. */
+const focusToggle = (view: EditorView, block: CursorZoneRange) => {
+  for (const button of view.contentDOM.querySelectorAll<HTMLElement>(`.${SOURCE_TOGGLE}`))
+    if (holds(block, view.posAtDOM(button))) return button.focus({ preventScroll: true });
+};
+
+/** Shows the source of the drawn block and puts the caret at its start. */
+export const revealSource = (element: HTMLElement, view: EditorView): void => {
+  const from = view.posAtDOM(element);
+  // First the focus: while the button still has it, the change would count as leaving the text, which closes every source.
+  view.focus();
+  // A read-only note cannot take the focus; the press itself places the caret.
+  view.dispatch({ selection: { anchor: from }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
+  if (!view.state.facet(EditorView.editable)) focusToggle(view, sourceZone(view.state, from, from));
+};
+
+/**
+ * The part of a drawn block that is the same for every kind: a press leaves the caret and the focus where they are, the
+ * button `</>` shows the source, and Escape goes from its buttons back to the text.
+ */
+export const connectDrawnBlock = (element: HTMLElement, view: EditorView): void => {
+  element.addEventListener("mousedown", (event) => {
+    event.stopPropagation();
+    // A reader can still select the words of a list to copy them.
+    if (!view.state.readOnly && !(event.target instanceof Element && element.contains(event.target.closest(TAKES_PRESS))))
+      event.preventDefault();
+  });
+  element.addEventListener("dblclick", (event) => event.stopPropagation());
+  element.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || !view.state.facet(EditorView.editable)) return;
+    event.preventDefault();
+    view.focus();
+  });
+  element.querySelector(".cm-drawn-block-toggle > button")?.addEventListener("click", () => revealSource(element, view));
+};
+
+/** Every block that follows the rule, drawn or open. */
+const sourcesIn = (state: EditorState): CursorZoneRange[] =>
+  state
+    .facet(blockKinds)
+    .flatMap((kind) => ("sources" in kind ? kind.sources(state).map(({ from, to }) => sourceZone(state, from, to)) : []));
+
+/** Shows the block at `position` again and puts the caret into the text beside it. */
+const closeSource = (view: EditorView, position: number): boolean => {
+  const { state } = view;
+  const sources = sourcesIn(state).map((zone) => ({ ...zone, follows: true }));
+  const block = sources.find((block) => holds(block, position));
+  if (!block) return false;
+  const places = [true, false]
+    .map((forward) => ({ forward, at: beyond(state, sources, block, forward) }))
+    .filter(({ at }) => at >= 0 && at <= state.doc.length);
+  const place = places.find(({ at }) => !tableAt(state, at)) ?? places[0];
+  if (place) {
+    view.focus();
+    view.dispatch({ selection: caretAt(state, place.at, place.forward), effects: placeMarkdownCaret.of() });
+  }
+  // A note of nothing but blocks has no text to go to, so the person leaves the text for the button of the block.
+  else view.dispatch({ effects: leaveMarkdownSource.of() });
+  if (!place || !view.state.facet(EditorView.editable)) focusToggle(view, block);
+  return true;
+};
+
+/** Rests on the first line of an open source, without taking room from its text. */
+class SourceToggleWidget extends HtmlWidget {
+  constructor(private readonly label: string) {
+    super();
+  }
+  override eq(other: WidgetType) {
+    return other instanceof SourceToggleWidget && other.label === this.label;
+  }
+  override html() {
+    return `<span class="cm-block-source-toggle">${toggleHtml(this.label, true)}</span>`;
+  }
+  protected override connect(element: HTMLElement, view: EditorView) {
+    // In the text Escape does the same, and a button that takes the focus out of the text would close the source.
+    if (view.state.facet(EditorView.editable)) element.querySelector("button")!.tabIndex = -1;
+    element.addEventListener("mousedown", (event) => event.stopPropagation());
+    element.addEventListener("click", () => closeSource(view, view.posAtDOM(element)));
+    element.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && closeSource(view, view.posAtDOM(element))) event.preventDefault();
+    });
+  }
+  override ignoreEvent() {
+    return true;
+  }
+}
+
+const sourceLine = Decoration.line({ class: "cm-block-source-line" });
+
+/** The way back to the drawing, on the first line of a source that shows. */
+export const openSourceToggle = (state: EditorState, from: number, label: string): Range<Decoration>[] => {
+  const line = state.doc.lineAt(from);
+  return [sourceLine.range(line.from), Decoration.widget({ widget: new SourceToggleWidget(label), side: 1 }).range(line.to)];
+};
+
+/** A press beside a drawn block would end at the nearest place in the text, which is the edge of the block. */
+const pressBeside = (view: EditorView) => (event: MouseEvent) => {
+  // The middle button pastes, and Shift takes the text up to the block into the selection.
+  if (event.button === 1 || event.shiftKey || !(event.target instanceof Element) || event.target.closest(".cm-panels, .cm-tooltip")) return;
+  const { state } = view;
+  const position = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+  const block = drawnBlocks(state).find((block) => block.follows && holds(block, position));
+  if (!block) return;
+  const widget = event.target.closest('[contenteditable="false"]');
+  if (widget && view.contentDOM.contains(widget)) return;
+  // Above the first block and below the last one there is no text, and a press there writes on at that end of the note.
+  const box = view.lineBlockAt(position);
+  if (block.to === state.doc.length && event.clientY > view.documentTop + box.bottom) return;
+  if (block.from === 0 && event.clientY < view.documentTop + box.top) return;
+  event.preventDefault();
+  event.stopPropagation();
+};
+
+const keys: Extension = [
+  Prec.highest(
+    keymap.of([
+      { key: "ArrowUp", run: vertically(false), shift: vertically(false, true) },
+      { key: "ArrowDown", run: vertically(true), shift: vertically(true, true) },
+      { key: "ArrowLeft", run: sideways(cursorCharLeft) },
+      { key: "ArrowRight", run: sideways(cursorCharRight) },
+      { key: "Mod-ArrowLeft", mac: "Alt-ArrowLeft", run: sideways(cursorGroupLeft) },
+      { key: "Mod-ArrowRight", mac: "Alt-ArrowRight", run: sideways(cursorGroupRight) },
+      { key: "Alt-ArrowLeft", mac: "Ctrl-ArrowLeft", run: sideways(cursorSyntaxLeft) },
+      { key: "Alt-ArrowRight", mac: "Ctrl-ArrowRight", run: sideways(cursorSyntaxRight) },
+      // What the arrow keys do on a Mac, these do as well.
+      { mac: "Ctrl-p", run: vertically(false) },
+      { mac: "Ctrl-n", run: vertically(true) },
+      { mac: "Ctrl-b", run: sideways(cursorCharBackward) },
+      { mac: "Ctrl-f", run: sideways(cursorCharForward) },
+    ]),
+  ),
+  // After everything else that Escape closes.
+  keymap.of([
+    {
+      key: "Escape",
+      run: (view) => {
+        const { main, ranges } = view.state.selection;
+        return ranges.length === 1 && main.empty && closeSource(view, main.head);
+      },
+    },
+  ]),
+  ViewPlugin.define((view) => {
+    const press = pressBeside(view);
+    view.scrollDOM.addEventListener("mousedown", press, true);
+    return { destroy: () => view.scrollDOM.removeEventListener("mousedown", press, true) };
+  }),
+];
+
+/** The keys and presses at the blocks of one kind. All kinds share one set of keys, which knows the blocks of each. */
+export const drawnBlockKeys = (kind: BlockKind): Extension => [blockKinds.of(kind), keys];
+
+/** The same for a kind that keeps its blocks in a cursor-zone field. */
+export const drawnFieldKeys = (field: StateField<CursorZoneState>): Extension =>
+  drawnBlockKeys({ sources: (state) => state.field(field).sources ?? [] });

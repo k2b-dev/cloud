@@ -1,19 +1,23 @@
 import { setDiagnostics } from "@codemirror/lint";
 import { type EditorState, type Extension, type Range, StateEffect, StateField, type Text, type TransactionSpec } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, type WidgetType } from "@codemirror/view";
 import { query, timed } from "@k2b/stdlib/solid";
 import { Button, IconButton } from "@k2b/ui";
 import { type Accessor, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
+import { cursorKey, holdsDecorations, markdownEditorFocused, refreshesMarkdownDecorations } from "./_lib/cursor-zone-field";
 import {
-  blockWidgetLineNavigationExtension,
-  holdsDecorations,
-  markdownEditorFocused,
-  placeMarkdownCaret,
-  refreshesMarkdownDecorations,
-  revealedSelection,
-  selectionIntersectsRange,
-} from "./_lib/cursor-zone-field";
+  caretPlaces,
+  connectDrawnBlock,
+  drawInPlace,
+  drawnBlockKeys,
+  openSourceToggle,
+  revealSource,
+  SOURCE_TOGGLE,
+  showsSource,
+  sourceZone,
+  toggleHtml,
+} from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
 import { HtmlWidget } from "./_lib/html-widget";
 import {
@@ -81,58 +85,13 @@ type QueryPagerMemory = { focus: { key: string; index: number } | null; heights:
 
 const previewEffect = StateEffect.define<PreviewSnapshot>();
 
-/** The one switch between a block's preview and its source, in the preview's icon group and on the source's first line. */
-function SourceToggle(props: { label: string; pressed: boolean; onClick: () => void }) {
+/** The switch to a block's source, in the preview's icon group. */
+function SourceToggle(props: { label: string; onClick: () => void }) {
   return (
-    <IconButton label={props.label} size="sm" variant="ghost" aria-pressed={props.pressed} onClick={props.onClick}>
+    <IconButton label={props.label} size="sm" variant="ghost" class={SOURCE_TOGGLE} aria-pressed={false} onClick={props.onClick}>
       <i class="ti ti-code" aria-hidden="true" />
     </IconButton>
   );
-}
-
-/** Rests on the revealed block's first line, without taking room from its text; pressing it brings the preview back. */
-class SourceToggleWidget extends WidgetType {
-  private dispose?: () => void;
-
-  constructor(private label: string) {
-    super();
-  }
-
-  override eq(other: WidgetType) {
-    return other instanceof SourceToggleWidget && other.label === this.label;
-  }
-
-  override toDOM(view: EditorView) {
-    const host = document.createElement("span");
-    host.className = "cm-block-source-toggle";
-    this.dispose = render(
-      () => (
-        <SourceToggle
-          label={this.label}
-          pressed
-          onClick={() => {
-            // Asked now: text above may have moved the block since.
-            const blocks = extractNotebookDirectiveRanges(view.state.doc.toString());
-            const at = view.posAtDOM(host);
-            const block = blocks.find(({ from, to }) => from <= at && at <= to);
-            const exit = block && blockExit(block, blocks, view.state.doc.length);
-            if (exit !== undefined) view.dispatch({ selection: { anchor: exit }, effects: placeMarkdownCaret.of() });
-            view.focus();
-          }}
-        />
-      ),
-      host,
-    );
-    host.addEventListener("mousedown", (event) => event.stopPropagation());
-    return host;
-  }
-
-  override destroy() {
-    this.dispose?.();
-  }
-  override ignoreEvent() {
-    return true;
-  }
 }
 
 class QueryBlockWidget extends HtmlWidget {
@@ -199,7 +158,7 @@ class QueryBlockWidget extends HtmlWidget {
       quiet = ' role="status"';
     }
     const body = `<div class="cm-query-block-preview notebook-book-content${quiet ? " text-sm text-dimmed" : ""}"${quiet}>`;
-    const toggle = `<button type="button" class="k2b-button k2b-icon-button" data-size="sm" data-variant="ghost" aria-label="${escapeHtml(t.showSource)}" aria-pressed="false"><span class="k2b-button__label"><i class="ti ti-code" aria-hidden="true"></i></span></button>`;
+    const toggle = toggleHtml(t.showSource, false);
     // A chart's title row already holds its icon group; any other block gets a row of its own above the preview.
     const actions = '<div class="notebook-book-chart__actions"></div>';
     const inside = content.includes(actions)
@@ -256,11 +215,6 @@ class QueryBlockWidget extends HtmlWidget {
         if (button?.isConnected) button.focus({ preventScroll: true });
       });
     }
-    const reveal = () => {
-      // A read-only note cannot take focus; the press itself places the caret.
-      view.dispatch({ selection: { anchor: block.from }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
-      view.focus();
-    };
     this.dispose = render(
       () => (
         <>
@@ -274,14 +228,12 @@ class QueryBlockWidget extends HtmlWidget {
               {t.retry}
             </Button>
           )}
-          <SourceToggle label={t.showSource} pressed={false} onClick={reveal} />
+          <SourceToggle label={t.showSource} onClick={() => revealSource(wrapper, view)} />
         </>
       ),
       controls,
     );
-    // Interactive preview content owns pointer events; never place the editor
-    // cursor through a rendered link or control underneath the widget.
-    wrapper.addEventListener("mousedown", (event) => event.stopPropagation());
+    connectDrawnBlock(wrapper, view);
     wrapper.addEventListener("click", (event) => {
       const pager = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-query-page]") : null;
       if (pager) {
@@ -354,15 +306,7 @@ class QueryBlockWidget extends HtmlWidget {
   }
 }
 
-type BlockState = { decorations: DecorationSet; sourceToggles: DecorationSet; snapshot: PreviewSnapshot; ranges: BlockPreviewRange[] };
-
-const sourceToggleLine = Decoration.line({ class: "cm-block-source-line" });
-
-/** The nearest place outside every block; a note that is one block alone has none, and its source stays open. */
-const blockExit = (block: BlockPreviewRange, blocks: BlockPreviewRange[], length: number) =>
-  [block.to + 1, block.from - 1].find(
-    (position) => position >= 0 && position <= length && !blocks.some((other) => position >= other.from && position <= other.to),
-  );
+type BlockState = { blocks: DecorationSet; besides: DecorationSet; snapshot: PreviewSnapshot; ranges: BlockPreviewRange[] };
 
 /**
  * The last drawing of each block, by its source and its place among blocks with the same source: an edit elsewhere keeps
@@ -404,18 +348,11 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
     );
     return heights.get(line);
   };
-  const sourceToggles: Range<Decoration>[] = [];
+  // What stands in the text around the blocks: the way back from an open source, and the edge at the caret.
+  const besides: Range<Decoration>[] = [];
   for (const [index, block] of blocks.entries()) {
-    if (selectionIntersectsRange(revealedSelection(state)?.main, block.from, block.to)) {
-      const exit = blockExit(block, blocks, state.doc.length);
-      if (exit !== undefined) {
-        const line = state.doc.lineAt(block.from);
-        const label = options.messages(next.locale).showSource;
-        sourceToggles.push(
-          sourceToggleLine.range(line.from),
-          Decoration.widget({ widget: new SourceToggleWidget(label), side: 1 }).range(line.to),
-        );
-      }
+    if (showsSource(state, sourceZone(state, block.from, block.to))) {
+      besides.push(...openSourceToggle(state, block.from, options.messages(next.locale).showSource));
       continue;
     }
     const source = document.slice(block.from, block.to);
@@ -430,28 +367,26 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
       .filter((entry) => entry.line >= block.line && entry.line <= state.doc.lineAt(block.to).number)
       .map((entry) => entry.message)
       .join("\n");
-    ranges.push(
-      Decoration.replace({
-        widget: new QueryBlockWidget(
-          options,
-          block,
-          source,
-          keys[index]!,
-          next,
-          drawnBlocks,
-          html,
-          (html === undefined && diagnostic) || undefined,
-          options.readOnly && !!next.result && !result,
-          chart,
-          placeholder,
-        ),
-        block: true,
-      }).range(block.from, block.to),
+    const widget = new QueryBlockWidget(
+      options,
+      block,
+      source,
+      keys[index]!,
+      next,
+      drawnBlocks,
+      html,
+      (html === undefined && diagnostic) || undefined,
+      options.readOnly && !!next.result && !result,
+      chart,
+      placeholder,
     );
+    const drawn = drawInPlace(state, widget, block.from, block.to);
+    ranges.push(drawn.block);
+    besides.push(...drawn.edges);
   }
   return {
-    decorations: Decoration.set(ranges, true),
-    sourceToggles: Decoration.set(sourceToggles, true),
+    blocks: Decoration.set(ranges, true),
+    besides: Decoration.set(besides, true),
     snapshot: next,
     ranges: blocks,
   };
@@ -468,7 +403,7 @@ export const staticBlockPreviews = (options: BlockDrawing & { locale: string; re
       turnPage: () => {},
       pager: { focus: null, heights: new Map() },
     };
-    return buildPreviews(options, state, snapshot, { current: new Map() }).decorations;
+    return buildPreviews(options, state, snapshot, { current: new Map() }).blocks;
   });
 
 /** A person holds a button of a block down, or has opened one of its menus. */
@@ -537,22 +472,20 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
       if (effect?.is(previewEffect)) return build(tr.state, effect.value);
       if (tr.docChanged || refreshesMarkdownDecorations(tr)) return build(tr.state, value.snapshot);
       if (holdsDecorations(tr)) return value;
-      if (
-        tr.selection &&
-        value.ranges.some(
-          (range) =>
-            selectionIntersectsRange(revealedSelection(tr.startState)?.main, range.from, range.to) !==
-            selectionIntersectsRange(revealedSelection(tr.state)?.main, range.from, range.to),
-        )
-      )
-        return build(tr.state, value.snapshot);
+      if (tr.selection && value.ranges.length > 0) {
+        const places = caretPlaces(
+          tr.state,
+          value.ranges.map(({ from, to }) => sourceZone(tr.state, from, to)),
+        );
+        if (cursorKey(tr.startState, places) !== cursorKey(tr.state, places)) return build(tr.state, value.snapshot);
+      }
       return value;
     },
     provide: (field) => [
       markdownEditorFocused,
-      EditorView.decorations.from(field, (value) => value.decorations),
-      EditorView.decorations.from(field, (value) => value.sourceToggles),
-      EditorView.atomicRanges.of((view) => view.state.field(field).decorations),
+      EditorView.decorations.from(field, (value) => value.blocks),
+      EditorView.decorations.from(field, (value) => value.besides),
+      EditorView.atomicRanges.of((view) => view.state.field(field).blocks),
     ],
   });
   /** Whether the note marks a line with a problem. */
@@ -605,7 +538,7 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
     extension: [
       field,
       // The widget's box lives in app.css: the note's server preview reserves the same box for a chart.
-      blockWidgetLineNavigationExtension(field, (value) => value.decorations),
+      drawnBlockKeys({ sources: (state) => state.field(field).ranges }),
     ],
     listener: EditorView.updateListener.of((event) => {
       if (!event.docChanged) return;

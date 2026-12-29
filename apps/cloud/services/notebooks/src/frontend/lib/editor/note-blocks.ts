@@ -62,7 +62,7 @@ export const NOTE_BLOCKS = {
   image: same((context) => imageExtension(urls(context))),
   list: same(() => listsExtension(notebookListOptions)),
   notice: same(({ notebookId, locale }) => infoBlocksExtension(locale, noticeTags(notebookId, locale))),
-  data: same(() => dataBlocksExtension()),
+  data: same(({ locale }) => dataBlocksExtension(locale)),
   preview: {
     editor: ({ previews }) => previews,
     page: ({ editable, locale, notebookId, result }) =>
@@ -76,7 +76,7 @@ export const NOTE_BLOCKS = {
   subSup: same(() => subSupExtension()),
   ligature: { editor: () => ligaturesExtension(notebookListOptions), page: () => staticLigatures(notebookListOptions) },
   mermaid: same(({ locale }) => mermaidExtension({ ...notebookMermaidOptions, locale })),
-  math: same(() => katexExtension()),
+  math: same(({ locale }) => katexExtension(locale)),
   code: { editor: () => codeFontExtension(), page: () => codeFontExtension({ page: true }) },
   tag: {
     editor: ({ notebookId, locale, settling }) => tagPillExtension(notebookId, locale, settling),

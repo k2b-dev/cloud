@@ -166,8 +166,15 @@ cell shows its Markdown. Code examples keep their literal text.
 Type `/` on a blank line, filter the choices with text and press **Enter**
 to insert the highlighted item. **Esc** closes the menu.
 
-Type `:::` for a query, table of
-contents, or chart; choose **Show source** to edit a preview's settings.
+Type `:::` for a query, table of contents, or chart. Queries, tables of
+contents, charts, maps, data blocks, diagrams, and formulas on lines of
+their own appear in place of their source. You can click on them, next to
+them, and move past them with the arrow keys without changing the page.
+To edit one, choose **Show source** (`</>`) in its corner. To reach that
+button with the keyboard, press **Esc**, then **Tab**; for a block above the
+caret, press **Esc**, then **Shift+Tab**. **Esc** or the same button closes
+the source again. The source also opens when a search or an edit takes the
+caret into the block, or when the note has no text on that side of it.
 Invalid settings are marked at their source lines. Previewing a draft does
 not save it or change the saved data returned by queries.
 

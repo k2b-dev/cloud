@@ -1,0 +1,163 @@
+/**
+ * An edit beside or in a block that is drawn in place of its source gives the same text as in the source view (#6944),
+ * also while another person changes that block. The caret never stands in what is hidden, and undo leads back.
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Browser } from "playwright";
+import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
+import { CASES, EDITS, play, THEIRS } from "./drawn-blocks.fixture";
+import { DRAWN_BLOCKS, drawingsOf } from "./every-kind.fixture";
+import { openNote } from "./long-note.browser";
+import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
+
+let browser: Browser;
+let server: Awaited<ReturnType<typeof startNotebookEditorFixture>>;
+beforeAll(async () => {
+  server = await startNotebookEditorFixture();
+  browser = await launchBrowser();
+}, 60_000);
+afterAll(async () => {
+  await browser?.close();
+  server?.stop();
+});
+
+const drawings = drawingsOf(Object.values(DRAWN_BLOCKS).join("\n\n"));
+type Job = Parameters<typeof play>[1];
+
+/** Makes every edit in both views and returns what differs. */
+const differences = async (jobs: Job[], known: (job: Job) => boolean) => {
+  const found: string[] = [];
+  let next = 0;
+  const work = async () => {
+    const open = async (rich: boolean) => {
+      const page = await openNote(browser, server.url, "# Title\n\nAbove", "Title", { width: 1000, height: 700 }, { drawings });
+      if (!rich) await page.evaluate(() => window.noteHarness.setRich(false));
+      return page;
+    };
+    const [rich, source] = await Promise.all([open(true), open(false)]);
+    const errors = [pageErrors(rich), pageErrors(source)];
+    for (let job = jobs[next++]; job; job = jobs[next++]) {
+      const name = `${job.block.name}, ${job.place}: ${job.edit}${job.theirs ? `, and the other person ${job.theirs}` : ""}`;
+      const [drawn, plain] = [await play(rich, job), await play(source, job)];
+      if (drawn.hidden) found.push(`${name}: the caret is in what is hidden`);
+      if (drawn.back !== drawn.start && plain.back === plain.start) found.push(`${name}: undo leads to ${JSON.stringify(drawn.back)}`);
+      if ((drawn.text === plain.text) === known(job))
+        found.push(`${name}: ${JSON.stringify(drawn.text)}, and in the source view ${JSON.stringify(plain.text)}`);
+      if (!job.theirs && ["above", "below"].includes(job.place) && drawn.drawn === 0) found.push(`${name}: the block is not drawn`);
+    }
+    expect(errors).toEqual([[], []]);
+    await Promise.all([rich.close(), source.close()]);
+  };
+  await Promise.all([work(), work(), work(), work()]);
+  return found.sort();
+};
+
+/** The same on `main`: the bullet of an item is drawn, and a delete at the start of the item takes all of it. The empty
+ *  line below a table keeps its line break from a delete that the browser makes on its own. */
+const DELETES_FORWARD = ["Delete", "Delete held", "delete a word", "cut", "the browser deletes"];
+const BROWSER_DELETES_BACK = ["the browser deletes back", "the browser deletes back twice", "a key without a name deletes back"];
+const LIKE_MAIN: Record<string, readonly string[]> = {
+  "list, below": [...DELETES_FORWARD, ...BROWSER_DELETES_BACK],
+  "list, end": ["the browser deletes"],
+  "nested list, below": [...DELETES_FORWARD, ...BROWSER_DELETES_BACK],
+  "table, above": [...BROWSER_DELETES_BACK, "Backspace held"],
+};
+const likeMain = ({ block, place, edit }: Job) => LIKE_MAIN[`${block.name}, ${place}`]?.includes(edit) ?? false;
+
+test("every edit beside and in a block of every kind", async () => {
+  const jobs = CASES.flatMap((block) => block.places.flatMap((place) => Object.keys(EDITS).map((edit) => ({ block, place, edit }))));
+  expect(await differences(jobs, likeMain)).toEqual([]);
+}, 120_000);
+
+test("an edit beside a block that another person changes at that moment", async () => {
+  const edits = ["letter", "Enter", "Backspace", "Delete", "the browser deletes back"];
+  const jobs = CASES.filter(({ name }) => ["formula", "diagram", "toc", "list"].includes(name)).flatMap((block) =>
+    (["above", "below"] as const).flatMap((place) =>
+      Object.keys(THEIRS).flatMap((theirs) => edits.map((edit) => ({ block, place, edit, theirs }))),
+    ),
+  );
+  expect(await differences(jobs, likeMain)).toEqual([]);
+}, 60_000);
+
+type Step = string | { find: string; insert: string };
+/** What a person does from a place in the text, a key or a step back, and what another person changes in between. */
+const STEPS: Record<string, { note: string; from: [text: string, offset: number]; steps: Step[] }> = {};
+const { formula, diagram, toc } = DRAWN_BLOCKS;
+const fence = "```math\na + b\n```";
+for (const [kind, source] of Object.entries({ diagram, contents: toc, "formula in a fence": fence, formula }))
+  for (const [side, offset] of [
+    ["Above", 5],
+    ["Below", 0],
+  ] as const)
+    for (const key of ["z", "Enter", "Backspace"])
+      STEPS[`${side === "Above" ? "above" : "below"} a ${kind}: a step back after a new line of the other person, then ${key}`] = {
+        note: `First $n$\n\nAbove\n${source}\nBelow`,
+        from: [side, offset],
+        steps: ["y", { find: "First", insert: "New\nFirst" }, "undo", key],
+      };
+for (const [kind, source, last] of [
+  ["diagram", diagram, "Review\n```"],
+  ["formula", formula, "mc^2\n$$"],
+  ["contents", toc, "max-depth: 3\n:::"],
+] as const)
+  STEPS[`Backspace twice below a ${kind} whose last line the other person changes`] = {
+    note: `First $n$\n\nAbove\n${source}\nBelow\n\nThe rest of the note.`,
+    from: ["Below", 0],
+    steps: [{ find: last, insert: last.slice(0, -1) }, "Backspace", "Backspace"],
+  };
+const sections = `## One\n\n${formula}\n\n## Two\n\n${diagram}\n\n## Three\n\nEnd`;
+const list = `Costs $n$\n\n- One\n- Two\n${fence.replace(/^/gm, "  ")}\n- Three\n  - Inside\n${fence.replace(/^/gm, "    ")}\n- Four`;
+for (const [name, note, from, key] of [
+  ["a section goes down past one with a block", sections, ["## One", 6], "Alt+ArrowDown"],
+  ["a section goes up past one with a block", sections, ["## Two", 6], "Alt+ArrowUp"],
+  ["a paragraph goes down past a formula", `Costs $n$\n\nWords\n\n${formula}\n\nEnd`, ["Words", 2], "Alt+ArrowDown"],
+  ["a paragraph goes up past a formula", `Costs $n$\n\n${formula}\n\nWords`, ["Words", 2], "Alt+ArrowUp"],
+  ["a list item goes down past one with a block", list, ["One", 1], "Alt+ArrowDown"],
+  ["a list item goes up past one with a block", list, ["Three", 1], "Alt+ArrowUp"],
+  ["a list item with a block becomes a number", list, ["Two", 1], "ControlOrMeta+Shift+Digit7"],
+  ["a list item with a block becomes text", list, ["Two", 1], "ControlOrMeta+Shift+Digit8"],
+  ["Backspace at the start of a list item with a block", list, ["Two", 0], "Backspace"],
+  ["Backspace at the start of an inner list item with a block", list, ["Inside", 0], "Backspace"],
+] as const)
+  STEPS[name] = { note, from: [...from], steps: [key] };
+
+test("steps that lead past a block, move it, or meet the other person's change", async () => {
+  const jobs = Object.entries(STEPS);
+  const found: string[] = [];
+  const work = async () => {
+    const pages = await Promise.all(
+      [true, false].map(async (rich) => {
+        const page = await openNote(browser, server.url, "# Title\n\nAbove", "Title", { width: 1000, height: 700 }, { drawings });
+        if (!rich) await page.evaluate(() => window.noteHarness.setRich(false));
+        return page;
+      }),
+    );
+    for (let job = jobs.shift(); job; job = jobs.shift()) {
+      const [name, { note, from, steps }] = job;
+      const [drawn, plain] = await Promise.all(
+        pages.map(async (page) => {
+          await page.evaluate(
+            async ([note, text, offset]) => {
+              window.noteHarness.reset(note);
+              window.noteHarness.caret(note.indexOf(text) + offset);
+              await window.noteHarness.settle();
+            },
+            [note, ...from] as const,
+          );
+          for (const step of steps) {
+            if (step === "undo") await page.evaluate(() => window.noteHarness.undo());
+            else if (typeof step === "string") await page.keyboard.press(step);
+            else await page.evaluate(({ find, insert }) => window.noteHarness.peerReplace(find, insert), step);
+            await page.evaluate(() => window.noteHarness.settle());
+          }
+          return page.evaluate(() => window.noteHarness.editorText());
+        }),
+      );
+      if (drawn !== plain || drawn === note)
+        found.push(`${name}: ${JSON.stringify(drawn)}, and in the source view ${JSON.stringify(plain)}`);
+    }
+    await Promise.all(pages.map((page) => page.close()));
+  };
+  await Promise.all([work(), work(), work(), work()]);
+  expect(found).toEqual([]);
+}, 60_000);

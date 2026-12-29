@@ -409,6 +409,16 @@ into a block's source for the person, also in a read-only editor that cannot
 take focus, adds `placeMarkdownCaret.of()` to its transaction. The math extension expects the
 host to load KaTeX’s stylesheet and fonts.
 
+Block previews, data blocks, diagrams, and formulas on lines of their own show
+their source only while the caret stands in it or at its edge. A click on or
+beside such a block leaves the caret and the focus where they are, and the arrow
+keys go on to the next text that is visible, so nothing moves. The button `</>`
+in the block opens the source; the same button or **Esc** closes it and returns
+the caret to the text beside the block. Where the note has no text on that side,
+an arrow key goes to the edge of the block and opens it. These extensions only
+decide where a press and a key put the caret. They never change an edit, and an
+edit beside a block gives the same text as in the source.
+
 On iOS, CodeMirror uses the browser's native highlight for the main selection
 and draws selection handles. Other selections keep their editor highlights.
 
@@ -420,6 +430,7 @@ and draws selection handles. Other selections keep their editor highlights.
 | `imageExtension` | `foreignImagesAsLinks: true` renders images from other origins as links without fetching them. The default renders images as before. |
 | `mermaidExtension` | Required `configuration({ dark })` returns a Mermaid configuration. Optional `title(markdown)` names fullscreen views and exports; `locale` sets the detached preview's locale. Rendering is serialized, and cached SVGs are separated by configuration callback and theme. |
 | `infoBlocksExtension` | Pass the current locale for untitled notice labels. An optional second argument `(body, source, from) => void` can decorate the rendered body. The trimmed Markdown in `source` starts at offset `from` in the document. |
+| `dataBlocksExtension`, `katexExtension` | Pass the current locale for the name of a block and its button. Without it, the page's `lang` decides. |
 | `namedBlocksExtension` | No options. The anchor line `@name` above a table, list, or other named block reads as a quiet label `name` until the caret enters that line. Data block anchors stay with `dataBlocksExtension` when the host adds it; without it they get the same label. |
 
 For application directive ranges, the subpath exports `extractDataBlocks` and
