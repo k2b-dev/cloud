@@ -5,8 +5,8 @@ export type PagesView = Size & { inset: number; gap: number };
 type Scroll = { left: number; top: number };
 
 /**
- * The page at the upper edge of the view and the point of it that stands there: a share of its width and height, so the
- * place holds when other pages come or go. Above a page, in the room before it, `y` counts pixels and is negative.
+ * A page and a point of it: a share of its width and height, so the place holds when other pages come or go. Above a page,
+ * in the room before it, `y` counts pixels and is negative.
  */
 export type PagePlace = { page: number; x: number; y: number };
 
@@ -25,14 +25,15 @@ const layout = (pages: readonly Size[], view: PagesView) => {
 /** The height of the pages with the room around them. */
 export const heightOf = (pages: readonly Size[], view: PagesView) => layout(pages, view).down;
 
-export const placeAt = (pages: readonly Size[], view: PagesView, scroll: Scroll): PagePlace => {
+/** The place at a point of all that scrolls. */
+export const placeAt = (pages: readonly Size[], view: PagesView, point: Scroll): PagePlace => {
   const { boxes } = layout(pages, view);
-  const found = boxes.findIndex((box) => box.top + box.height > scroll.top);
+  const found = boxes.findIndex((box) => box.top + box.height > point.top);
   const page = found < 0 ? pages.length - 1 : found;
   const box = boxes[page];
-  if (!box) return { page: 0, x: 0, y: -view.inset };
-  const y = scroll.top - box.top;
-  return { page, x: (scroll.left - box.left) / box.width, y: y < 0 ? y : y / box.height };
+  if (!box) return { page: 0, x: 0, y: 0 };
+  const y = point.top - box.top;
+  return { page, x: (point.left - box.left) / box.width, y: y < 0 ? y : y / box.height };
 };
 
 /** The pages without the room around them: their size, and where `place` is in them. */
@@ -43,15 +44,18 @@ export const partAt = (pages: readonly Size[], gap: number, place: PagePlace): S
   return { width: across, height: down, left: box.left + place.x * box.width, top };
 };
 
-/** The scroll position that shows `place` in these pages, and the pages in view there. A page past the end is the last one. */
+/**
+ * The scroll position that shows `place` in these pages, and the pages in view there. It stands inside the room the
+ * stylesheet leaves, which can have bars over it and changes with the look. A page past the end is the last one.
+ */
 export const viewAt = (pages: readonly Size[], view: PagesView, place: PagePlace): Scroll & { shown: number[] } => {
   const { boxes, across, down } = layout(pages, view);
   const page = Math.min(place.page, pages.length - 1);
   const box = boxes[page];
   if (!box) return { left: 0, top: 0, shown: [] };
-  const y = page < place.page ? -view.inset : place.y;
+  const y = page < place.page ? 0 : place.y;
   const within = (value: number, most: number) => Math.max(0, Math.min(value, most));
-  const top = within(box.top + (y < 0 ? y : y * box.height), down - view.height);
+  const top = within(box.top + (y < 0 ? y : y * box.height) - view.inset, down - view.height);
   const shown = boxes.flatMap((other, index) => (other.top < top + view.height && other.top + other.height > top ? [index] : []));
-  return { left: within(box.left + place.x * box.width, across - view.width), top, shown: shown.length ? shown : [page] };
+  return { left: within(box.left + place.x * box.width - view.inset, across - view.width), top, shown: shown.length ? shown : [page] };
 };

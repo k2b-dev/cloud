@@ -177,19 +177,23 @@ describe("Mail attachment preview in the Lightbox", () => {
       const page = await openPreview(context, 1);
       try {
         // A long name stays on one line beside the commands, inside the fixed header.
-        const layout = await page.evaluate(() => {
-          const dialog = document.querySelector<HTMLElement>("dialog.k2-lightbox")!;
-          const name = dialog.querySelector<HTMLElement>(".k2-lightbox-name")!.getBoundingClientRect();
-          const title = dialog.querySelector<HTMLElement>(".k2-lightbox-name b")!;
-          const actions = dialog.querySelector<HTMLElement>(".k2-lightbox-actions")!.getBoundingClientRect();
-          const head = dialog.querySelector<HTMLElement>(".k2-lightbox-head")!.getBoundingClientRect();
-          return {
-            nameHeight: name.height === 34 && title.offsetHeight <= 24 && name.top >= head.top && name.bottom <= head.bottom,
-            actionsHeight: actions.height === name.height,
-            clear: name.right <= actions.left,
-            overflow: document.documentElement.scrollWidth > window.innerWidth,
-          };
-        });
+        const layout = await page.evaluate(
+          (height) => {
+            const dialog = document.querySelector<HTMLElement>("dialog.k2-lightbox")!;
+            const name = dialog.querySelector<HTMLElement>(".k2-lightbox-name")!.getBoundingClientRect();
+            const title = dialog.querySelector<HTMLElement>(".k2-lightbox-name b")!;
+            const actions = dialog.querySelector<HTMLElement>(".k2-lightbox-actions")!.getBoundingClientRect();
+            const head = dialog.querySelector<HTMLElement>(".k2-lightbox-head")!.getBoundingClientRect();
+            return {
+              nameHeight: name.height === height && title.offsetHeight <= 24 && name.top >= head.top && name.bottom <= head.bottom,
+              actionsHeight: actions.height === name.height,
+              clear: name.right <= actions.left,
+              overflow: document.documentElement.scrollWidth > window.innerWidth,
+            };
+            // the floating bars of a wide window, the flat head of a phone
+          },
+          name === "desktop" ? 44 : 34,
+        );
         // the file's own name, not the first heading of its text
         expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe(
           "Quarterly planning notes for the summer party organising committee 2026 final version.md",

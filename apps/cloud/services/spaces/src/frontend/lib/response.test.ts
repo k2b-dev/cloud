@@ -19,11 +19,18 @@ describe("readResponseError", () => {
 });
 
 test("only the server's code says that someone else changed a text; other refusals keep their words", async () => {
-  const say = { changed: { TITLE_CONFLICT: "Someone changed the title." }, failed: "Failed to update" };
+  const say = {
+    changed: { TITLE_CONFLICT: "Someone changed the title.", RECURRENCE_CONFLICT: "Someone changed the repetition." },
+    failed: "Failed to update",
+  };
   const read = (response: Response) => readSaveError(response, say);
   const refused = await read(Response.json({ code: "TITLE_CONFLICT", message: "Title changed" }, { status: 409 }));
   expect(refused).toBeInstanceOf(ChangedMeanwhileError);
   expect(refused).toMatchObject({ message: "Someone changed the title.", code: "TITLE_CONFLICT" });
+  expect(await read(Response.json({ code: "RECURRENCE_CONFLICT", message: "Repetition changed" }, { status: 409 }))).toMatchObject({
+    message: "Someone changed the repetition.",
+    code: "RECURRENCE_CONFLICT",
+  });
   for (const [response, message] of [
     [Response.json({ message: "Item moved to another Space" }, { status: 409 }), "Item moved to another Space"],
     [Response.json({ code: "DESCRIPTION_CONFLICT", message: "Description changed" }, { status: 409 }), "Description changed"],
