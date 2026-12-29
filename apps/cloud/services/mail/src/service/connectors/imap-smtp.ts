@@ -317,7 +317,8 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
       end: (reason) => {
         end = reason;
         connection.session.client.close();
-        ended.resolve(reason);
+        // Later than the error of ImapFlow itself, which says more, if there is one.
+        setImmediate(() => ended.resolve(reason));
       },
     };
     let refused = false;
@@ -353,10 +354,7 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
       opened.push(current);
     }
     const connection = await current;
-    const abort = (): void =>
-      connection.end(
-        signal?.reason instanceof Error ? signal.reason : Object.assign(new Error("IMAP operation was aborted"), { name: "AbortError" }),
-      );
+    const abort = (): void => connection.end(signal?.reason);
     signal?.addEventListener("abort", abort, { once: true });
     // Aborted while the server's name was resolved: the connection that just started ends at once.
     if (signal?.aborted) abort();

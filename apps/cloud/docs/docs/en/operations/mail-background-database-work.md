@@ -87,7 +87,7 @@ and once more after another 0.75 seconds before it reports the failure.
 
 The Mail process that runs the minute's schedule looks into up to 50 mailboxes at
 once. If it stops during the looks, the run comes again and takes the same folders:
-after about five seconds, or 30 seconds after a crash.
+within about five seconds, or 30 seconds after a crash.
 
 The minute scheduler can ask for 60 checks per folder per hour. Push requests
 and multi-batch imports add turns; request coalescing and provider pacing can
