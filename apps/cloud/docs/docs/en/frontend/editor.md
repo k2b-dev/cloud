@@ -417,8 +417,11 @@ host to load KaTeX’s stylesheet and fonts.
 
 Block previews, data blocks, diagrams, and formulas on lines of their own show
 their source only while the caret stands in it or at its edge, or a selection
-reaches it. A selection within the one line above the block does not count. A
-click on or beside such a block leaves the caret and the focus where they are,
+reaches into it. A selection that begins further up than the line right above
+shows the source as soon as it ends at the block. Any other selection that only
+touches an edge shows the source of a formula or a data block, and leaves the
+other blocks drawn. A selection within the one line above the block never shows
+the source. A click on or beside such a block leaves the caret and the focus where they are,
 and the arrow keys go on to the next text that is visible, so nothing moves. The
 button `</>` in the block opens the source; the same button or **Esc** closes it
 and returns the caret to the text beside the block. Where a key such as **Esc**,

@@ -202,8 +202,8 @@ press **Esc**, then **Tab**. From the line right below the block, press
 **Esc**, then **Shift+Tab**. If you can only read the note, click on that line
 instead of placing the caret. **Esc** or the same button closes the source
 again. The source also opens when a search or an edit takes the caret into the
-block, when a selection of more than the line above reaches it, or when the
-note has no text on that side of it.
+block, when a selection reaches into it, or when the note has no text on that
+side of it.
 Invalid settings are marked at their source lines. Previewing a draft does
 not save it or change the saved data returned by queries.
 
