@@ -3,6 +3,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import {
   clickBefore,
+  editorLines,
   FIELD,
   MOMENTS,
   markdownOf,
@@ -450,6 +451,8 @@ const each = async <T>(cases: readonly T[], run: (one: T) => Promise<void>) => {
 /** The click did not count: no key and no paste changes the note, and the person has to click again. */
 const nowhere = async (page: Page, saved: string, what: string) => {
   expect(await focused(page), what).toBe("BODY");
+  // Without a caret no line shows its signs, as when the note was opened.
+  expect((await editorLines(page))[0], what).toBe("Kopf");
   await page.keyboard.type("Hallo");
   await paste(page, "Kopie");
   await settle(page);

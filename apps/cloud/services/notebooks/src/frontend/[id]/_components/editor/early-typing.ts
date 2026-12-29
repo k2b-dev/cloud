@@ -308,12 +308,21 @@ export const followEarlyTyping = (options: {
     const table = apart ? tableAround(state, pos) : null;
     return !!gone || (!!table && pos > table.from && pos < table.to);
   };
+  /**
+   * Nobody writes in the editor now, so no line shows its Markdown signs. The editor hears of a focus that goes only if it
+   * had one, and it takes a press without it while it takes no input yet.
+   */
+  const left = (view: EditorView) => {
+    const { state } = view;
+    view.dispatch({ effects: state.facet(EditorView.focusChangeEffect).flatMap((effect) => effect(state, false) ?? []) });
+  };
   /** Takes the focus from the editor, so that the next key or paste writes nowhere. The person clicks again. */
   const leave = (view: EditorView) => {
     const { main } = view.state.selection;
     if (!main.empty) view.dispatch({ selection: { anchor: main.head } });
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     document.getSelection()?.removeAllRanges();
+    left(view);
   };
 
   const replace = (view: EditorView, { from, to }: Range, text: string) => {
@@ -562,7 +571,7 @@ export const followEarlyTyping = (options: {
     // The editor took the focus when it got ready.
     if (uncounted && options.writable()) {
       uncounted = false;
-      if (view.hasFocus) leave(view);
+      (view.hasFocus ? leave : left)(view);
     }
     resolve(view);
     told();
