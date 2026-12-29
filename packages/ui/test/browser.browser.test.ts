@@ -94,6 +94,35 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
     }
   }, 20_000);
 
+  test("pageErrors() ignores WebKit's refused read of a Blob during a test's navigation, not during one of the page", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const errors = pageErrors(page);
+      const reported: string[] = [];
+      page.on("pageerror", (error) => reported.push(error.name));
+      // The navigation cancels the request, so the page reads what it holds while it waits for its next document.
+      const readWhenCancelled = (url: string) => {
+        void fetch(url).catch(() => new Blob(["picture"]).text().catch(() => {}));
+      };
+      const hang = new URL("/hang", server.url).href;
+      await page.goto(new URL("/start", server.url).href);
+      await page.evaluate(readWhenCancelled, hang);
+      await page.goto(new URL("/next", server.url).href);
+      expect(errors).toEqual([]);
+      // WebKit did report the refused read.
+      expect(reported).toEqual(browserName === "webkit" ? ["Cannot load blob"] : []);
+
+      await page.evaluate(readWhenCancelled, hang);
+      await page.evaluate(() => setTimeout(() => location.assign("/next?again")));
+      await page.waitForURL(new URL("/next?again", server.url).href);
+      const refused = expect.stringMatching(/^Cannot load blob:http:\/\/\S+ due to access control checks\.$/);
+      expect(errors).toEqual(browserName === "webkit" ? [refused] : []);
+    } finally {
+      await context.close();
+    }
+  }, 20_000);
+
   test("pageErrors() ignores the development server's refused reload stream, also when the page itself navigates", async () => {
     const context = await browser.newContext();
     try {

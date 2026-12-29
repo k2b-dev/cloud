@@ -26,7 +26,8 @@ import { draftEditableContentInputSchema, type MailDraft } from "../../contracts
 
 // Sibling budget (MailDraftPanel.browser.test.ts: ten WebKit runs, max 9.353 s plus one 5 s action). Measured here
 // with Undo: Chromium 4.16/4.12 s, WebKit 8.50/9.15 s (1440/390).
-const roundtripTimeout = 15_000;
+// The flow loads the whole composer twice, on the first open and on Undo: two loads of 6 s and 15 s for the rest.
+const roundtripTimeout = 30_000;
 const shots = process.env.ASSISTANT_SCREENSHOT_DIR?.trim();
 const assistant = resolve(import.meta.dir, "../../../../assistant/src/frontend/v2/AssistantV2.browser-harness.tsx");
 const fakeLive = resolve(import.meta.dir, "MailDraftPanel.shell-live.ts");
@@ -463,6 +464,8 @@ for (const [width, height] of [
         locale: "de",
         timezoneId: "Europe/Berlin",
       });
+      // As in a returning person's browser: without this cookie the composer's page says it is ready and then loads once more.
+      await context.addCookies([{ name: "cloud.timezone", value: "Europe/Berlin", url: server.url.origin }]);
       const tab = await context.newPage();
       tab.setDefaultTimeout(5000);
       const errors = pageErrors(tab);
@@ -480,6 +483,8 @@ for (const [width, height] of [
           await shoot("chat");
           await tab.getByRole("button", { name: title }).first().click();
         }
+        // Loading and starting the whole composer in its frame has the test's own limit, not the 5 s of a control (#6799).
+        await tab.locator('.assistant-resource-tab[data-state="ready"]').waitFor({ timeout: 0 });
         const frame = tab.frameLocator(".assistant-resource-tab iframe");
         const send = frame.getByRole("button", { name: "Senden", exact: true });
         await send.waitFor();
@@ -547,7 +552,8 @@ for (const [width, height] of [
         const cancel = tab.waitForResponse((response) => response.url().endsWith("/scheduled-sends/Sub001/cancel"));
         await frame.getByRole("button", { name: "Rückgängig", exact: true }).click();
         expect((await cancel).ok()).toBe(true);
-        await send.and(frame.locator(":enabled")).waitFor();
+        // Undo opens the draft's page again in the frame, which loads the whole composer: the test's limit, not 5 s.
+        await send.and(frame.locator(":enabled")).waitFor({ timeout: 0 });
         expect(await frame.getByRole("textbox", { name: "Betreff", exact: true }).inputValue()).toBe(`${title}: Montage und Anfahrt`);
         expect(sends).toHaveLength(1);
         expect(errors).toEqual([]);

@@ -76,6 +76,8 @@ A button without words needs a `label`. It is the button's name and its tip. If 
 
 **A day or number that changes.** Set `evenDigits` where the words name a value that changes while the button shows, such as “Extend until 04/01/2027”. All digits then have one width, and the button keeps its place.
 
+**Words that change.** Pass the other words in `reserve` where a button changes them while it shows, such as `reserve={["Create channel", "Try again"]}` on “Start chat” in a dialog with a choice. The button is as wide as the longest from the start, so nothing beside it moves.
+
 **Tip.** A button without words shows its `label` in a tip: on hover after a moment, on the next button at once, and on keyboard focus at once. A press, Escape or an open menu closes it, and a touch never opens it. Use `tip` for shorter words, such as `label="Open invoice IN-1840"` with `tip="Open"` in a list. On a button with words, `tip` adds what the words leave out. For a symbol you draw yourself, set `aria-label` and `data-k2-tip={tipText()}`; never use the browser's `title`. Older code that still has a `title` on a button or link without visible words gets the same tip: the page takes the `title` over on the first hover or focus and uses it as the name where there is none.
 
 **Links.** Give a button that leads to an address an `href`, never an `onClick`. It is then a real link that also opens in a new tab. Add `onNavigate` when the page changes only a part of itself, such as another view of the same list.
