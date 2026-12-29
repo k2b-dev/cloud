@@ -111,6 +111,7 @@ export const createPlaces = <T extends object | number>(options: PlacesOptions<T
     isComplete: () => complete,
     /** Makes the empty places too. Until then the browser snaps only to the others, and rolls no further than they go. */
     complete() {
+      if (complete) return;
       complete = true;
       make(() => true);
     },

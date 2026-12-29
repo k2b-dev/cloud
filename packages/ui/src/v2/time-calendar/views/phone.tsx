@@ -93,7 +93,7 @@ const Phone = (props: ViewProps) => {
           });
           cancelStock = calendar.clock.frame(() => {
             if (calendar.isHidden()) return;
-            if (!places.isComplete()) places.complete();
+            places.complete();
             fill(STOCK);
           });
         },
@@ -122,6 +122,8 @@ const Phone = (props: ViewProps) => {
     props.ready({
       show(how) {
         if (how === "glide") {
+          // The browser glides no further than there are places, and right after the view has opened only a few stand.
+          places.complete();
           band?.rollTo(calendar.from());
           fill(1);
         } else band?.place(calendar.from());

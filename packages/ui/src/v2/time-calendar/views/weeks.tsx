@@ -261,7 +261,7 @@ const Weeks = (props: ViewProps) => {
           nextFrame ??= calendar.clock.frame(() => {
             nextFrame = undefined;
             work = 0;
-            if (!view.stretching && !places.isComplete()) places.complete();
+            if (!view.stretching) places.complete();
             if (left) fill();
           });
         }
@@ -334,6 +334,8 @@ const Weeks = (props: ViewProps) => {
     props.ready({
       show(how) {
         if (how === "glide") {
+          // The browser glides no further than there are places, and right after the view has opened only a few stand.
+          places.complete();
           band?.rollTo(calendar.from());
           fill();
         } else if (band) {

@@ -237,30 +237,38 @@ const rested = async () => {
     named: new Date(named.from() * 864e5).toISOString().slice(0, 10),
   };
 };
-/** Opens the month out of the year with one gesture, in the time of the browser, and goes on after so many frames. */
-const openMonth = (page: Page, frames: number) =>
-  page.evaluate(async (frames) => {
-    const { left, top, width, height } = document.querySelector(".k2-tcal-area")!.getBoundingClientRect();
-    const at = { clientX: left + width / 2, clientY: top + height / 2 };
-    for (let step = 0; !document.querySelector(".k2-tcal-band"); step++) {
-      if (step > 60) throw new Error("the month never opened");
-      const event = new WheelEvent("wheel", { ...at, deltaY: -4, ctrlKey: true, bubbles: true, cancelable: true });
-      document.elementFromPoint(at.clientX, at.clientY)!.dispatchEvent(event);
-      await new Promise(requestAnimationFrame);
-    }
-    for (let frame = 0; frame < frames; frame++) await new Promise(requestAnimationFrame);
-  }, frames);
+/** Opens the month out of the year with one gesture over a day, in the time of the browser, and goes on after so many frames. */
+const openMonth = (page: Page, frames: number, over = "2027-06-16") =>
+  page.evaluate(
+    async ({ frames, over }) => {
+      const { left, top, width, height } = document.querySelector(`.k2-tcal-area [data-day="${over}"]`)!.getBoundingClientRect();
+      const at = { clientX: left + width / 2, clientY: top + height / 2 };
+      for (let step = 0; !document.querySelector(".k2-tcal-band"); step++) {
+        if (step > 60) throw new Error("the month never opened");
+        const event = new WheelEvent("wheel", { ...at, deltaY: -4, ctrlKey: true, bubbles: true, cancelable: true });
+        document.elementFromPoint(at.clientX, at.clientY)!.dispatchEvent(event);
+        await new Promise(requestAnimationFrame);
+      }
+      for (let frame = 0; frame < frames; frame++) await new Promise(requestAnimationFrame);
+    },
+    { frames, over },
+  );
 
 test("the wheel and Today rest on a week right after the month has opened out of the year", async () => {
-  for (const how of ["wheel", "Today"] as const) {
+  // From April the band glides to today, and from June it jumps there.
+  for (const [how, over] of [
+    ["wheel", "2027-06-16"],
+    ["Today", "2027-04-14"],
+    ["Today", "2027-06-16"],
+  ] as const) {
     for (const frames of [0, 1, 2, 5]) {
-      await pages.open(scene(300, { step: "year", date: "2027-05-12" }), WIDE, async (page) => {
+      await pages.open(scene(300, { step: "year" }), WIDE, async (page) => {
         await page.mouse.move(720, 500);
-        await openMonth(page, frames);
+        await openMonth(page, frames, over);
         if (how === "wheel") for (let step = 0; step < 6; step++) await page.mouse.wheel(0, 50);
         else await page.locator(".k2-tcal-today").click();
         const { named, ...end } = await page.evaluate(rested);
-        expect({ how, frames, ...end }).toEqual({ how, frames, step: "month", off: 0, first: named });
+        expect({ how, over, frames, ...end }).toEqual({ how, over, frames, step: "month", off: 0, first: named });
         if (how === "Today") expect(named).toBe("2027-03-01");
       });
     }
