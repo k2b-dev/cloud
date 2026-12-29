@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContextOptions, Page, Route } from "playwright";
-import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { chatMessages } from "../messages";
 import { nora, pinPageClock, startChatHarness, tobias } from "./ChatWorkspace.browser-fixture";
 import { chatShellPage } from "./ChatWorkspace.shell-fixture";
@@ -389,7 +389,7 @@ test("while a chat that nobody knows yet opens, the one on screen takes nothing,
   await page.waitForURL(`**/c/${c.id}`);
   await shown(page, c);
   expect(await composer(page).inputValue()).toBe("");
-  expect(await chip(page, "for-c.txt").count()).toBe(0);
+  expect(await visibleCount(chip(page, "for-c.txt"))).toBe(0);
   await say(page, "said in C");
   await sent(1);
   await answers.release();
@@ -414,9 +414,13 @@ for (const way of ["a click that fails", "a second click, back before the answer
     await page.waitForFunction(() => document.querySelector(".chat-conversation .k2b-virtual-feed__end"));
     await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
     await settled(page);
-    const middle = (await places(page)).filter((item) => item.top > 100).map((item) => item.key!);
-    const target = page.locator(`.k2b-virtual-feed__item[data-key="${middle[1]}"]`);
-    await target.locator(".k2b-message-row__bubble").hover();
+    // Which rows are on screen depends on the browser, and a person's own message has no "Mark unread from here".
+    const own = await feed(page)
+      .locator(".k2b-virtual-feed__item:has(.k2b-message-row[data-own])")
+      .evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.key));
+    const others = (await places(page)).filter((item) => item.top > 100 && !own.includes(item.key));
+    const target = page.locator(`.k2b-virtual-feed__item[data-key="${others[1]!.key}"]`);
+    await hoverInPlace(target.locator(".k2b-message-row__bubble"));
     await target.getByRole("button", { name: "Message actions", exact: true }).click();
     await page.getByRole("menuitem", { name: /^Mark unread from here/ }).click();
     const marker = feed(page).locator(".k2b-virtual-feed__marker");
@@ -430,7 +434,7 @@ for (const way of ["a click that fails", "a second click, back before the answer
     const answers = await holdAnswers(page);
     await row(page, a).click();
     await shown(page, a);
-    expect(await chip(page, "notes.txt").count()).toBe(0);
+    expect(await visibleCount(chip(page, "notes.txt"))).toBe(0);
     if (way === "a click that fails") await answers.fail(a.id);
     else {
       await row(page, b).click();
@@ -465,7 +469,7 @@ test("a file attached before the answer stays with its chat, whether the answer 
   await attach(page, "first.txt");
   await answers.fail(a.id);
   await shown(page, b);
-  expect(await chip(page, "first.txt").count()).toBe(0);
+  expect(await visibleCount(chip(page, "first.txt"))).toBe(0);
   await row(page, a).click();
   await shown(page, a);
   await chip(page, "first.txt").waitFor();
@@ -483,7 +487,7 @@ test("a file attached before the answer stays with its chat, whether the answer 
   await attach(page, "third.txt");
   await open(page, b);
   await open(page, a);
-  expect(await chip(page, "third.txt").count()).toBe(0);
+  expect(await visibleCount(chip(page, "third.txt"))).toBe(0);
   await close();
 }, 60_000);
 
@@ -513,8 +517,11 @@ test("a thread that fails leads back to the place and the files in the chat it b
   const before = await places(page);
   const answers = await holdAnswers(page);
   await chooseThread(page, "All threads", "Harvest");
-  await page.waitForFunction(() => document.querySelectorAll(".chat-conversation .k2b-virtual-feed__item").length === 3);
-  expect(await chip(page, "notes.txt").count()).toBe(0);
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll(".chat-conversation .k2b-virtual-feed__item")].filter((item) => item.checkVisibility()).length === 3,
+  );
+  expect(await visibleCount(chip(page, "notes.txt"))).toBe(0);
   await answers.fail(a.id);
   await chip(page, "notes.txt").waitFor();
   await settled(page);
@@ -545,8 +552,8 @@ test("what is attached stays while others write, react, join and share in the ch
     // Off the messages, so no row under the pointer changes its colour while the page settles.
     await page.mouse.move(0, 0);
     await settled(page);
-    expect(await chip(page, "notes.txt").count()).toBe(1);
-    expect(await chip(page, "Inventory hall 3").count()).toBe(1);
+    expect(await visibleCount(chip(page, "notes.txt"))).toBe(1);
+    expect(await visibleCount(chip(page, "Inventory hall 3"))).toBe(1);
     expect(harness.discarded).toEqual([]);
   };
   harness.receive(a.id, nora, "Somebody else writes");
@@ -576,7 +583,7 @@ test("what is attached stays while others write, react, join and share in the ch
   await chooseThread(page, "All threads", "Harvest");
   await page.waitForURL(`**/t/${thread}`);
   await settled(page);
-  expect(await chip(page, "notes.txt").count()).toBe(0);
+  expect(await visibleCount(chip(page, "notes.txt"))).toBe(0);
   expect(harness.discarded).toEqual(["A00001"]);
   await close();
 }, 60_000);
@@ -599,7 +606,7 @@ test("back in a chat with many unread, Jump to latest shows no number until some
   await jump.waitFor();
   // Down through the news until all of them are loaded, but not to the end.
   await feed(page).hover();
-  while ((await feed(page).locator(".k2b-virtual-feed__item").getByText("News 70", { exact: true }).count()) === 0) {
+  while ((await visibleCount(feed(page).locator(".k2b-virtual-feed__item").getByText("News 70", { exact: true }))) === 0) {
     expect(await number.count()).toBe(0);
     await page.mouse.wheel(0, 400);
     await settled(page);
