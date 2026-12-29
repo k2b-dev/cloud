@@ -1,7 +1,8 @@
-import { createEffect, createUniqueId, For, type JSX, on, onCleanup, Show } from "solid-js";
+import { createUniqueId, For, type JSX, onCleanup, Show } from "solid-js";
 import { useDialog } from "./behavior/overlays";
 import { Button } from "./button";
 import { useLightboxMessages } from "./lightbox-frame-messages";
+import { useKeyTips } from "./lightbox-keys";
 import { tipText } from "./tips";
 
 export type PanelTab = "pages" | "details";
@@ -29,6 +30,7 @@ const focusPressed = {
 /** The head with the tabs or the title and the way to close, and the content under it. */
 const Parts = (props: PanelProps & { below?: boolean }): JSX.Element => {
   const t = useLightboxMessages();
+  const { tip } = useKeyTips();
   const id = createUniqueId();
   const step = (event: KeyboardEvent) => {
     const { key } = event;
@@ -66,6 +68,7 @@ const Parts = (props: PanelProps & { below?: boolean }): JSX.Element => {
           variant="ghost"
           icon={props.below ? "x" : "layout-sidebar-right-collapse"}
           label={t().detailsClose}
+          tip={tip(t().detailsClose, "I")}
           onClick={() => props.onClose()}
         />
       </div>
@@ -82,41 +85,10 @@ const Parts = (props: PanelProps & { below?: boolean }): JSX.Element => {
 };
 
 /** The panel beside the file: the same width and place for every file, whatever it shows. */
-export const LightboxPanel = (props: PanelProps & { ref: (panel: HTMLElement) => void; file: unknown }): JSX.Element => {
+export const LightboxPanel = (props: PanelProps & { ref: (panel: HTMLElement) => void }): JSX.Element => {
   const t = useLightboxMessages();
-  let panel!: HTMLElement;
-  /**
-   * What has the focus in here. It can leave with the file it belongs to; the keys then stay in the panel, unless the
-   * file's own view took the focus, as a PDF does when a newer state has no such page any more.
-   */
-  let held: Element | undefined;
-  createEffect(
-    on(
-      () => [props.file, props.tab],
-      () =>
-        queueMicrotask(() => {
-          if (held && !held.isConnected && document.activeElement === document.body) panel.focus({ preventScroll: true });
-        }),
-      { defer: true },
-    ),
-  );
   return (
-    <aside
-      ref={(element) => {
-        panel = element;
-        props.ref(element);
-      }}
-      class="k2-lightbox-panel"
-      data-k2-part="Lightbox.Panel"
-      aria-label={t().details}
-      tabIndex={-1}
-      onFocusIn={(event) => {
-        held = event.target;
-      }}
-      onFocusOut={(event) => {
-        if (event.relatedTarget instanceof Node && !panel.contains(event.relatedTarget)) held = undefined;
-      }}
-    >
+    <aside ref={props.ref} class="k2-lightbox-panel" data-k2-part="Lightbox.Panel" aria-label={t().details} tabIndex={-1}>
       <Parts tab={props.tab} onTab={props.onTab} onClose={props.onClose}>
         {props.children}
       </Parts>

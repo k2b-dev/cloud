@@ -681,7 +681,7 @@ describe("v2 Lightbox", () => {
       await page.locator(".k2-lightbox-text h1", { hasText: "Meeting notes" }).waitFor();
       expect(await name(page)).toBe("Meeting-notes.md");
       expect(await page.locator(".k2-lightbox-name button").getAttribute("data-k2-tip")).toBe(
-        "Switch file: Meeting-notes.md · Markdown · 2 KB",
+        "Switch file:\u00a0Meeting-notes.md · Markdown · 2 KB",
       );
     } finally {
       await page.context().close();

@@ -115,7 +115,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   const [images, setImages] = createSignal<ReadonlyMap<number, Drawn>>(new Map());
   const [near, setNear] = createSignal<ReadonlySet<number>>(new Set());
   const t = useLightboxMessages();
-  const { tip } = useKeyTips();
+  const { tip, shift } = useKeyTips();
   const [searching, setSearching] = createSignal(false);
   const [query, setQuery] = createSignal("");
   /** The words the shown matches belong to; while a new search runs, the count waits instead of saying "none". */
@@ -748,7 +748,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
         <span role="status">
           {matches().length ? `${hit() + 1} / ${matches().length}` : query().trim() && searched() === query() ? t().noHits : ""}
         </span>
-        <Button variant="ghost" icon="chevron-up" label={t().back} tip={tip(t().back, "Shift+Enter")} onClick={() => move(-1)} />
+        <Button variant="ghost" icon="chevron-up" label={t().back} tip={tip(t().back, shift("Enter"))} onClick={() => move(-1)} />
         <Button variant="ghost" icon="chevron-down" label={t().forward} tip={tip(t().forward, "Enter")} onClick={() => move(1)} />
         <Button variant="ghost" icon="x" label={t().searchClose} tip={tip(t().searchClose, "Esc")} onClick={closeSearch} />
       </div>

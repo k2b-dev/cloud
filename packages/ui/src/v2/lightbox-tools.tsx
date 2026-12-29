@@ -30,7 +30,6 @@ export const scaleEntries = (t: LightboxMessages, view: LightboxView): MenuEntry
 
 /** The page, the scale, the fit and the turn. They have their place while the file loads, so nothing moves when they appear. */
 export const LightboxTools = (props: {
-  ref: (tools: HTMLDivElement) => void;
   view: LightboxView;
   ready: boolean;
   /** For a file with pages: how many there are, 0 while nobody knows, the shown one from 0, and both in words. */
@@ -46,7 +45,6 @@ export const LightboxTools = (props: {
   const { tip } = useKeyTips();
   return (
     <div
-      ref={props.ref}
       class="k2-lightbox-tools"
       classList={{ "k2-overlay-surface": props.floating }}
       data-k2-part="Lightbox.Tools"
@@ -125,11 +123,12 @@ export const LightboxTools = (props: {
 /** The open sheet of a workbook. Its button lists all of them with their rows; a single sheet is a name alone. */
 export const LightboxSheetTools = (props: { name: string; entries: readonly MenuEntry[] }): JSX.Element => {
   const t = useLightboxMessages();
+  const { withValue } = useKeyTips();
   return (
     <div class="k2-lightbox-tools k2-overlay-surface" data-k2-part="Lightbox.Tools" data-ready="" role="group" aria-label={t().view}>
       <div class="k2-lightbox-sheet-name">
         <Show when={props.entries.length > 0} fallback={<span data-k2-tip={tipText(props.name)}>{props.name}</span>}>
-          <ActionMenu variant="ghost" name={t().sheets} title={`${t().sheets}: ${props.name}`} items={props.entries}>
+          <ActionMenu variant="ghost" name={t().sheets} title={withValue(t().sheets, props.name)} items={props.entries}>
             <b>{props.name}</b>
           </ActionMenu>
         </Show>

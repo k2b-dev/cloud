@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { files } from "@k2b/stdlib/browser";
-import type { Browser, BrowserContextOptions, Page } from "playwright";
+import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../test/browser";
 import { quickBars } from "../../test/lightbox-states";
 import { pdfFixture } from "../../test/pdf-fixture";
@@ -442,21 +442,39 @@ describe("the floating bars of the viewer (#6893)", () => {
     await close(alone);
   });
 
-  test("Tab goes through the bars as a person sees them", async () => {
+  test("Tab goes through the bars as a person sees them, also with the search open", async () => {
     const page = await load({ search: at("files=offer,photo,costs&index=1&panel=closed") });
     await shown(page);
-    await page.locator(".k2-lightbox-leave button").focus();
-    const order: string[] = [];
-    for (let n = 0; n < 30; n++) {
-      const bar = await page.evaluate(
-        (all) => Object.entries(all).find(([, selector]) => document.activeElement?.closest(selector))?.[0] ?? "file",
-        BARS,
-      );
-      if (order.at(-1) !== bar) order.push(bar);
-      if (bar === "strip") break;
-      await page.keyboard.press("Tab");
-    }
-    expect(order.filter((bar) => bar !== "file")).toEqual(["close", "name", "actions", "previous", "next", "tools", "strip"]);
+    const walk = async (from: string, last: string) => {
+      await page.locator(from).focus();
+      const order: string[] = [];
+      for (let n = 0; n < 40; n++) {
+        const bar = await page.evaluate(
+          (all) => Object.entries(all).find(([, selector]) => document.activeElement?.closest(selector))?.[0] ?? "file",
+          BARS,
+        );
+        if (order.at(-1) !== bar) order.push(bar);
+        if (bar === last) break;
+        await page.keyboard.press("Tab");
+      }
+      return order.filter((bar) => bar !== "file");
+    };
+    expect(await walk(".k2-lightbox-leave button", "strip")).toEqual(["close", "name", "actions", "previous", "next", "tools", "strip"]);
+    await show(page, 0);
+    await page.keyboard.press("Control+f");
+    await page.locator('.k2-lightbox[data-search="beside"]').waitFor();
+    const all = ["close", "name", "search", "actions", "previous", "next", "tools", "strip"];
+    expect(await walk(".k2-lightbox-leave button", "strip")).toEqual(all);
+    // where it stands below the commands it comes after them
+    await page.locator(".k2-lightbox-info button").click();
+    await page.setViewportSize({ width: 881, height: 900 });
+    await page.locator('.k2-lightbox[data-search="below"]').waitFor();
+    await settled(page);
+    expect((await walk(".k2-lightbox-leave button", "previous")).slice(0, 5)).toEqual(["close", "name", "actions", "search", "previous"]);
+    // on a phone it stands under the head
+    await page.setViewportSize({ width: 390, height: 900 });
+    await settled(page);
+    expect(await walk(".k2-lightbox-name button", "strip")).toEqual(["name", "actions", "search", "strip"]);
     await close(page);
   });
 
@@ -496,13 +514,230 @@ describe("the floating bars of the viewer (#6893)", () => {
       }
       await close(page);
     });
+  /** The tooltip a person sees with the pointer on the control; `undefined` where none comes. */
+  const hovered = async (page: Page, control: Locator) => {
+    // away first, so the tooltip of the one before is gone
+    await page.mouse.move(0, 450);
+    await page.waitForFunction(() => !document.querySelector(".k2-tip:not([hidden])"));
+    await control.hover({ force: true });
+    const tip = page.locator(".k2-tip:not([hidden])");
+    return tip.waitFor({ timeout: 3_000 }).then(
+      async () => (await tip.innerText()).replaceAll("\u00a0", " "),
+      () => undefined,
+    );
+  };
+  for (const [lang, words] of [
+    [
+      "en",
+      {
+        keys: ["Close (Esc)", "Rotate clockwise (R)", "Zoom in (+)", "Zoom out (−)", "Previous file (←)", "Next file (→)", "Details (I)"],
+        search: ["Previous match (Shift+Enter)", "Next match (Enter)", "Close search (Esc)", "Close details (I)"],
+        find: /^Find in document \((Ctrl\+|⌘)F\)$/,
+        menus: ["Switch file: ", "Sheets: "],
+      },
+    ],
+    [
+      "de",
+      {
+        keys: [
+          "Schließen (Esc)",
+          "Nach rechts drehen (R)",
+          "Vergrößern (+)",
+          "Verkleinern (−)",
+          "Vorherige Datei (←)",
+          "Nächste Datei (→)",
+          "Angaben (I)",
+        ],
+        search: ["Voriger Treffer (Umschalt+Enter)", "Nächster Treffer (Enter)", "Suche schließen (Esc)", "Angaben schließen (I)"],
+        find: /^Im Dokument suchen \((Strg\+|⌘)F\)$/,
+        menus: ["Datei wechseln: ", "Blätter: "],
+      },
+    ],
+  ] as const)
+    test(`the pointer on a button brings its tooltip, for every kind of file (${lang})`, async () => {
+      const names = { named: "Statement of the northern region", seasons: "Seasons.xlsx", photo: "Meadow.png", archive: "Archive.zip" };
+      const folder = ["named", "seasons", "costs", "single", "list", "notes", "film", "archive", "broken", "chart", "photo"];
+      const page = await load({ search: at(`files=${folder.join(",")}&deeds&lang=${lang}&panel=open`) });
+      const seen = new Map<string, string>();
+      for (const [position, file] of folder.entries()) {
+        await show(page, position);
+        if (file === "named") await page.keyboard.press("Control+f");
+        await settled(page);
+        const controls = page.locator(
+          ".k2-lightbox :is(.k2-lightbox-head, .k2-lightbox-search, .k2-lightbox-tools, .k2-lightbox-strip, .k2-lightbox-panel-head) :is(button, a[href]), .k2-lightbox-arrow",
+        );
+        for (const control of await controls.all()) {
+          // the same button with the same words and the same room says the same; one that is off says nothing
+          const known = await control.evaluate((element) =>
+            element.matches(":disabled") || !element.getClientRects().length
+              ? undefined
+              : [element.getAttribute("data-k2-tip"), element.textContent, element.getAttribute("aria-label"), element.clientWidth].join(
+                  "|",
+                ),
+          );
+          if (known === undefined || seen.has(known)) continue;
+          const tip = await hovered(page, control);
+          expect({ file, known, tip: typeof tip }).toEqual({ file, known, tip: "string" });
+          seen.set(known, tip!);
+        }
+        const [name, sheet] = [names[file as keyof typeof names], "Deliveries of the northern region in spring and summer"];
+        const tips = [...seen.values()];
+        if (name) expect(tips.some((tip) => tip.startsWith(`${words.menus[0]}${name}`))).toBe(true);
+        if (file === "seasons") expect(tips).toContain(`${words.menus[1]}${sheet}`);
+      }
+      const tips = [...seen.values()];
+      for (const tip of [...words.keys, ...words.search]) expect(tips).toContain(tip);
+      expect(tips.some((tip) => words.find.test(tip))).toBe(true);
+      await close(page);
+    }, 180_000);
+
+  /** Where the focus is; "nowhere" once the page itself has it. */
+  const focusAt = (page: Page) =>
+    page.evaluate(() => {
+      const active = document.activeElement;
+      if (!active || !document.querySelector(".k2-lightbox")?.contains(active)) return "nowhere";
+      return active.closest('[role="menu"]') ? "menu" : active.matches(".k2-lightbox-stage") ? "file" : "button";
+    });
+  const LOOKS = [881, 880] as const;
+  const resize = async (page: Page, width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    await settled(page);
+  };
+  for (const [file, other] of [
+    ["offer", "photo"],
+    ["costs", "notes"],
+    ["photo", "film"],
+  ] as const)
+    test(`the focus never falls out of the viewer when a button leaves: ${file}`, async () => {
+      const page = await load({ search: at(`files=${file},${other},archive&deeds&panel=open`), width: 881 });
+      await shown(page);
+      if (file === "offer") {
+        await page.keyboard.press("Control+f");
+        await page.locator(".k2-lightbox-search input").waitFor();
+      }
+      for (const [from, to] of [LOOKS, [LOOKS[1], LOOKS[0]]] as const) {
+        await resize(page, from);
+        const controls = page.locator(
+          ".k2-lightbox :is(button, a[href], input):visible:enabled:not(.k2-lightbox-grid *, .k2-lightbox-pages *, .k2-lightbox-text *)",
+        );
+        const count = await controls.count();
+        expect(count).toBeGreaterThan(8);
+        for (let n = 0; n < count; n++)
+          for (const change of ["file", "width"] as const) {
+            const control = controls.nth(n);
+            await control.focus();
+            const what = await control.evaluate((element) => element.getAttribute("aria-label") ?? element.textContent);
+            if (change === "file") await show(page, 1);
+            else await resize(page, to);
+            expect({ from, change, what, at: await focusAt(page) }).not.toEqual({ from, change, what, at: "nowhere" });
+            if (change === "file") await show(page, 0);
+            else await resize(page, from);
+            expect({ from, change, what, back: await focusAt(page) }).not.toEqual({ from, change, what, back: "nowhere" });
+            // a file without a text to search closes the search
+            if (file === "offer" && !(await page.locator(".k2-lightbox-search").count())) {
+              await page.keyboard.press("Control+f");
+              await page.locator(".k2-lightbox-search input").waitFor();
+            }
+          }
+      }
+      await close(page);
+    }, 240_000);
+
+  for (const [file, other, panel] of [
+    ["offer", "archive", "closed"],
+    ["costs", "photo", "closed"],
+    ["list", "photo", "open"],
+  ] as const)
+    test(`an open menu keeps the focus, or gives it to the file: ${file}`, async () => {
+      const page = await load({ search: at(`files=${file},${other}&deeds&panel=${panel}`), width: 881 });
+      await shown(page);
+      for (const [from, to] of [LOOKS, [LOOKS[1], LOOKS[0]]] as const) {
+        await resize(page, from);
+        const buttons = page.locator('.k2-lightbox [aria-haspopup="menu"]:not([role]):visible');
+        for (let n = 0; n < (await buttons.count()); n++) {
+          const button = buttons.nth(n);
+          const open = async (sub: number) => {
+            await button.click();
+            await page.locator('[role="menu"][data-open]').first().waitFor();
+            if (sub < 0) return page.keyboard.press("ArrowDown");
+            await page.locator('[role="menu"] [aria-haspopup="menu"]').nth(sub).click();
+            await page.locator('[role="menu"][data-open]').nth(1).waitFor();
+            await page.keyboard.press("ArrowDown");
+          };
+          await open(-1);
+          const subs = await page.locator('[role="menu"] [aria-haspopup="menu"]').count();
+          await page.keyboard.press("Escape");
+          for (let sub = -1; sub < subs; sub++)
+            for (const change of ["file", "width"] as const) {
+              await open(sub);
+              await settled(page);
+              expect(await focusAt(page)).toBe("menu");
+              if (change === "file") await show(page, 1);
+              else await resize(page, to);
+              const menus = await page.locator('[role="menu"][data-open]').count();
+              const where = { from, n, sub, change, menus: menus > 0 };
+              const now = await focusAt(page);
+              expect({ ...where, now }).toEqual({ ...where, now: menus ? "menu" : now === "button" ? "button" : "file" });
+              if (menus) {
+                // the arrow keys go on in it
+                await page.keyboard.press("ArrowDown");
+                expect({ ...where, entry: await page.evaluate(() => document.activeElement?.getAttribute("role")) }).toEqual({
+                  ...where,
+                  entry: expect.stringMatching(/^menuitem/),
+                });
+                while (await page.locator('[role="menu"][data-open]').count()) {
+                  await page.keyboard.press("Escape");
+                  await settled(page);
+                }
+                expect({ ...where, left: await focusAt(page) }).not.toEqual({ ...where, left: "nowhere" });
+              }
+              expect(await page.evaluate(() => window.viewerClosed)).toBe(0);
+              if (change === "file") await show(page, 0);
+              else await resize(page, from);
+            }
+        }
+      }
+      await close(page);
+    }, 240_000);
+
+  test("the search keeps the focus and the marked words where it changes its place", async () => {
+    const page = await load({ search: at("files=offer,photo&panel=closed"), width: 1440 });
+    await shown(page);
+    await page.keyboard.press("Control+f");
+    const field = page.locator(".k2-lightbox-search input");
+    await field.fill("Line 6 of page 1");
+    await field.evaluate((input: HTMLInputElement) => input.setSelectionRange(5, 6));
+    for (const width of [881, 880, 390, 881, 1440]) {
+      await resize(page, width);
+      const state = await field.evaluate((input: HTMLInputElement) => ({
+        typing: document.activeElement === input,
+        marked: [input.selectionStart, input.selectionEnd],
+        value: input.value,
+      }));
+      expect({ width, ...state }).toEqual({ width, typing: true, marked: [5, 6], value: "Line 6 of page 1" });
+    }
+    await close(page);
+  });
+
+  test("a person who left a viewer in a page keeps the focus elsewhere", async () => {
+    const page = await load({ search: at("files=photo,archive&embedded") });
+    await shown(page);
+    await page.locator(".k2-lightbox-tools button").first().focus();
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await show(page, 1);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await close(page);
+  });
+
   test("the keys stand in the tooltips", async () => {
     const page = await load({ search: at("files=offer,photo") });
     await shown(page);
     const tips = await page
       .locator(".k2-lightbox [data-k2-tip]")
       .evaluateAll((all) => all.map((control) => control.getAttribute("data-k2-tip") ?? ""));
-    for (const key of ["(Esc)", "(←)", "(→)", "(R)", "(+)", "(−)", "(I)"]) expect(tips.filter((tip) => tip.endsWith(key))).toHaveLength(1);
+    for (const key of ["(Esc)", "(←)", "(→)", "(R)", "(+)", "(−)"]) expect(tips.filter((tip) => tip.endsWith(key))).toHaveLength(1);
+    // the button of the panel, and the one in it that closes it
+    expect(tips.filter((tip) => tip.endsWith("(I)"))).toHaveLength(2);
     expect(tips.some((tip) => /^Find in document \((Ctrl\+|⌘)F\)$/.test(tip))).toBe(true);
     await close(page);
   });
@@ -755,6 +990,38 @@ describe("the floating bars of the viewer (#6893)", () => {
     }
     await close(page);
   });
+
+  for (const width of [881, 1024, 1440])
+    test(`a long name of a file and of a sheet end in their bar, with the arrow of the menu, at ${width} px`, async () => {
+      for (const size of ["100%", "200%"]) {
+        const page = await load({
+          search: at("files=seasons,named&deeds&lang=de&panel=open"),
+          width,
+          before: (page) => page.addStyleTag({ content: `html { font-size: ${size} }` }),
+        });
+        for (const [position, bar] of [
+          [0, ".k2-lightbox-sheet-name"],
+          [1, ".k2-lightbox-name"],
+        ] as const) {
+          await show(page, position);
+          const ends = await page.locator(`${bar} > button`).evaluate((button) => {
+            const surface = button.closest(".k2-overlay-surface")!.getBoundingClientRect();
+            const arrow = button.querySelector(":scope > .k2-icon")!.getBoundingClientRect();
+            const words = button.querySelector("b")!;
+            const top = document.elementFromPoint(arrow.left + arrow.width / 2, arrow.top + arrow.height / 2);
+            return {
+              button: button.getBoundingClientRect().right <= surface.right - 3.5,
+              arrow: arrow.width > 8 && arrow.right <= surface.right - 4 && button.contains(top),
+              // it is cut with dots, and still shows some letters
+              cut: getComputedStyle(words.scrollWidth > words.clientWidth ? words : words.parentElement!).textOverflow,
+              letters: words.getBoundingClientRect().width > 40,
+            };
+          });
+          expect({ size, bar, ...ends }).toEqual({ size, bar, button: true, arrow: true, cut: "ellipsis", letters: true });
+        }
+        await close(page);
+      }
+    });
 
   test("twice the text size and long names of sheets leave every bar its room", async () => {
     for (const width of [881, 1440]) {

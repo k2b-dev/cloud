@@ -207,7 +207,7 @@ const readFile = async (item: LightboxItem, signal: AbortSignal, table: boolean)
 /** The frame of `Lightbox` (lightbox.tsx); see there. */
 export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const t = useLightboxMessages();
-  const { tip } = useKeyTips();
+  const { tip, withValue } = useKeyTips();
   const [localIndex, setLocalIndex] = createSignal(0);
   const [expanded, setExpanded] = createSignal(!props.embedded);
   const [width, setWidth] = createSignal(0);
@@ -241,8 +241,10 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   let dialog!: HTMLDialogElement;
   let head!: HTMLDivElement;
   let commandsBar: HTMLDivElement | undefined;
+  let main!: HTMLDivElement;
+  /** Holds the search of a PDF, in the head or over the pages. */
+  let searchPlace!: HTMLDivElement;
   let stage!: HTMLDivElement;
-  let tools: HTMLDivElement | undefined;
   let fitImage: ((mode: FitMode) => void) | undefined;
   let grab: Grab | undefined;
   const [gesturing, setGesturing] = createSignal(false);
@@ -318,8 +320,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       setPages(0);
       setPage(0);
       setState("loading");
-      // the tools of the file before leave with it; the keys stay with the viewer
-      if (tools?.contains(document.activeElement)) stage?.focus({ preventScroll: true });
     }),
   );
   const printable = () => state() === "ready" && (kind() === "image" || kind() === "text");
@@ -378,16 +378,35 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const glass = () => ({ "k2-overlay-surface": floating() });
   /** As on a phone: flat, with one strip, and the tools stand in "…". */
   const single = createMemo(() => whole() && width() > 0 && width() <= NARROW);
-  // the bars of the other look are other elements; the keys stay with the viewer when the focused one leaves
-  createEffect(
-    on(floating, () => dialog.open && document.activeElement === document.body && stage.focus({ preventScroll: true }), { defer: true }),
-  );
   /** The width of the bar with the commands: the name and the search end before it. */
   const [commandsWidth, setCommandsWidth] = createSignal(0);
   /** The room of the bars beside the panel: from the first in the head to its last. */
   const [room, setRoom] = createSignal(0);
   /** The search stands before the commands, or below them where the name would lose its place. */
   const searchBelow = () => room() - commandsWidth() - 2 * BARS.between - BARS.close - BARS.name < 220;
+  /** Beside the commands it stands between them and the name in the page too, so Tab reaches it there. */
+  const searchBeside = createMemo(() => floating() && !searchBelow());
+  // the same search moves, so what a person wrote in it stays
+  createEffect(on(searchBeside, (beside) => (beside ? commandsBar?.before(searchPlace) : main.prepend(searchPlace)), { defer: true }));
+  /** What has the focus in the viewer, as long as the person did not go elsewhere. */
+  let focused: { element: HTMLElement; panel: boolean } | undefined;
+  /**
+   * What has the focus can leave: with its file, with the look of another width, or as an entry that its menu has no more.
+   * The keys then stay in a menu that is still open, or in the panel, and go to the file otherwise. The browser also takes
+   * the focus from what only moves in the page: it gets it back. One rule for every part, so none hands the focus on itself.
+   */
+  const keepFocus = (changes: readonly MutationRecord[] = []) => {
+    const active = document.activeElement;
+    // the sheet from below keeps the focus itself
+    if (!focused || focused.element === stage || sheet() || (active && active !== document.body && active !== focused.element)) return;
+    const { element } = focused;
+    const stays =
+      element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible" && !element.matches(":disabled");
+    const moved = active !== element && changes.some(({ removedNodes }) => [...removedNodes].some((node) => node.contains(element)));
+    if (stays && !moved) return;
+    const menu = [...dialog.querySelectorAll<HTMLElement>('[role="menu"][data-open]')].at(-1);
+    (stays ? element : (menu ?? (focused.panel && panel?.isConnected ? panel : stage))).focus({ preventScroll: true });
+  };
   /** A picture or pages, drawn or still loading; never a file that failed. */
   const scaled = () => zoomable(kind()) && state() !== "failed";
   /** The scale can change: the file is drawn. */
@@ -417,6 +436,8 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     setWidth(dialog.clientWidth);
     setRoom(head.offsetWidth);
     setCommandsWidth(commandsBar?.offsetWidth ?? 0);
+    // a narrower head folds buttons away without a change in the page
+    keepFocus();
   };
   let leave = () => {};
   /** Covers the page, above a dialog that is open below. */
@@ -662,6 +683,27 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       { passive: false, signal: scope.signal },
     );
     dialog.addEventListener("keydown", keepChoiceFromOuterForm, { capture: true, signal: scope.signal });
+    dialog.addEventListener(
+      "focusin",
+      ({ target }) => {
+        focused = target instanceof HTMLElement ? { element: target, panel: Boolean(panel?.contains(target)) } : undefined;
+      },
+      { signal: scope.signal },
+    );
+    const leaving = new MutationObserver(keepFocus);
+    leaving.observe(dialog, { subtree: true, childList: true, attributeFilter: ["disabled", "data-ready"] });
+    onCleanup(() => leaving.disconnect());
+    dialog.addEventListener(
+      "focusout",
+      ({ target }) =>
+        // the browser may tell it while the element still stands there on its way out
+        queueMicrotask(() => {
+          keepFocus(leaving.takeRecords());
+          // the person went elsewhere: the viewer takes nothing back
+          if (focused?.element === target && document.activeElement !== target) focused = undefined;
+        }),
+      { signal: scope.signal },
+    );
     printSurface(dialog, scope.signal, (paper) => {
       paper.replaceChildren();
       if (!printable()) return;
@@ -848,9 +890,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const toolBar = () => (
     <Show when={scaled()}>
       <LightboxTools
-        ref={(element) => {
-          tools = element;
-        }}
         view={view}
         ready={zooms()}
         pages={paged(kind()) ? { count: pages(), current: page(), label: pageLabel(), onJump: (n) => pdf()?.jump(n) } : undefined}
@@ -918,7 +957,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
               }
             >
               <div class="k2-lightbox-name" classList={glass()}>
-                <ActionMenu variant="ghost" name={t().switch} title={`${t().switch}: ${hint()}`} items={fileList()}>
+                <ActionMenu variant="ghost" name={t().switch} title={withValue(t().switch, hint())} items={fileList()}>
                   {nameParts()}
                 </ActionMenu>
               </div>
@@ -979,8 +1018,10 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         </Show>
       </div>
       <div class="k2-lightbox-body">
-        <div class="k2-lightbox-main">
-          <Show when={pdf()}>{(shown) => <Dynamic component={shown().Search} floating={floating()} />}</Show>
+        <div ref={main} class="k2-lightbox-main">
+          <div ref={searchPlace} class="k2-lightbox-search-place">
+            <Show when={pdf()}>{(shown) => <Dynamic component={shown().Search} floating={floating()} />}</Show>
+          </div>
           {arrow("previous")}
           <div ref={stage} class="k2-lightbox-stage" tabIndex={-1} onFocusIn={clearOfBars}>
             {/* Each file mounts its own stage and starts its own loading; its newer states stay on it. */}
@@ -1026,8 +1067,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                         setState(next);
                         // a state of another kind has nothing to stand on while it loads: the one before is gone
                         if (next === "loading" && named) name(undefined);
-                        if (next === "failed" && expanded() && document.activeElement === document.body && dialog.open)
-                          stage.focus({ preventScroll: true });
                       }}
                     />
                   }
@@ -1058,7 +1097,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             ref={(element) => {
               panel = element;
             }}
-            file={item()}
             tab={shownTab()}
             onTab={setTab}
             onClose={togglePanel}
@@ -1172,7 +1210,6 @@ const LightboxStage = (props: {
   /** How far down a text was read, for its newer states. */
   const reading = { top: 0 };
   const settle = (load: Load, end: StageState, before: Load | undefined, measure: LightboxMeasure = {}) => {
-    const held = content.closest("dialog")?.contains(document.activeElement);
     batch(() => {
       props.onShown(load.item);
       props.onSource(typeof load.value === "string" ? load.value : undefined);
@@ -1181,8 +1218,6 @@ const LightboxStage = (props: {
       setState(end);
     });
     if (before !== load) before?.stop.abort();
-    // a failure takes the pages and the tools away, but not the keys
-    if (held && document.activeElement === document.body) content.parentElement?.focus({ preventScroll: true });
     props.onSettled?.(end === "ready" ? load.item : undefined);
   };
   const failed = () => {

@@ -17667,6 +17667,9 @@
   box-shadow: var(--k2-float);
   font: var(--k2-t-row);
 }
+.k2-ui .k2-lightbox-search-place {
+  display: contents;
+}
 .k2-ui .k2-lightbox-search {
   top: 8px;
   right: 12px;
@@ -18406,10 +18409,9 @@
 }
 /* an open search takes its room from the name, or stands below the commands where the name has none to give */
 .k2-ui .k2-lightbox[data-floating] .k2-lightbox-search {
-  --k2-lightbox-find: min(320px, 100% - 232px - var(--k2-lightbox-commands));
-  top: 12px;
-  right: calc(20px + var(--k2-lightbox-commands));
-  width: var(--k2-lightbox-find);
+  top: 0;
+  right: calc(8px + var(--k2-lightbox-commands));
+  width: min(320px, 100% - 208px - var(--k2-lightbox-commands));
   gap: 0;
 }
 .k2-ui .k2-lightbox[data-floating][data-search="beside"] .k2-lightbox-start {
@@ -18497,6 +18499,7 @@
   min-width: 0;
 }
 .k2-ui .k2-lightbox-sheet-name > .k2-btn {
+  flex: 0 1 auto;
   min-width: 0;
   gap: 6px;
   padding: 0 10px;
