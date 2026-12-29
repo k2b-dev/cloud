@@ -1216,6 +1216,58 @@ for (const width of [1440, 390])
     });
   }, 60_000);
 
+// WebKit gives a tap beside the rows, such as on the line below them, to the nearest row. The test does it in both.
+test("the second tap of a finger takes nobody, also when it lands beside the rows and the browser gives it to one", async () => {
+  await withPage({ scene: "line", width: 390, touch: true }, async (page) => {
+    const { holds, find, again } = await enter(page);
+    const at = await find("Clara Haas");
+    await pressAt(page, true, at);
+    await again("Clara Haas");
+    const given = await page.evaluate(
+      ([clientX, clientY]) => {
+        const init = { bubbles: true, cancelable: true, clientX, clientY };
+        const row = document.querySelector('[role="option"][aria-selected="false"]')!;
+        for (const type of ["pointerdown", "pointerup"])
+          document.querySelector(".k2-select-note")!.dispatchEvent(new PointerEvent(type, { ...init, pointerType: "touch" }));
+        row.dispatchEvent(new MouseEvent("click", { ...init, detail: 1 }));
+        return row.getAttribute("aria-label");
+      },
+      [at.x, at.y],
+    );
+    expect(given).toBe("Ada Alt");
+    await settled(page);
+    expect(await holds()).toEqual(["Clara Haas"]);
+  });
+}, 30_000);
+
+// A finger never lands twice on the same pixel. At the edge of a row its second tap can land on the next one.
+test("the second tap of a finger takes nobody, also when it lands on the next row", async () => {
+  await withPage({ scene: "line", width: 390, touch: true }, async (page) => {
+    const { holds, find, again } = await enter(page);
+    // the clock stands still, so the second tap is soon on a slow machine too
+    await page.evaluate(() => {
+      const now = performance.now();
+      performance.now = () => now;
+    });
+    const expected: string[] = [];
+    for (const [name, side] of [
+      ["Clara Haas", 1],
+      ["Ben Haas", -1],
+    ] as const) {
+      const { x, y } = await find(name);
+      const { height } = (await page.getByRole("option", { name, exact: true }).boundingBox())!;
+      const edge = y + (side * height) / 2;
+      await pressAt(page, true, { x, y: edge - side * 6 });
+      await again(name);
+      await settled(page);
+      await pressAt(page, true, { x: x + 3, y: edge + side * 8 });
+      await settled(page);
+      expected.push(name);
+      expect(await holds()).toEqual(expected);
+    }
+  });
+}, 30_000);
+
 // A press can come before the next frame. A list that stands elsewhere until then lets it through to what lies below.
 for (const width of [1440, 390])
   test(`${width} px: the open list never leaves its place when a choice empties the text`, async () => {

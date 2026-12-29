@@ -18587,7 +18587,7 @@
 /* A list where Enter takes only what typing or the keys marked (Select oneLine): the pointer shows its row in the tone
    above, and the marked one stands out from it with the ring of an option that has the keyboard's focus. */
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-menu[data-one-line] .k2-mi:not([data-disabled]):hover {
+  .k2-ui .k2-menu[data-one-line] .k2-mi:where(:not([data-disabled], [data-highlighted])):hover {
     background: var(--k2-n100);
   }
 }

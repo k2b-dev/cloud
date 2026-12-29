@@ -7,6 +7,8 @@ import { afterPress } from "./press-end";
  * It counts only in that place: a press on any other row is never held back.
  */
 const AGAIN_MS = 500;
+/** How far beside its first tap the second one of a finger can land and still mean the same: less than a row is high. */
+const NEAR_PX = 24;
 
 const rowOf = ({ target }: Event) => (target instanceof Element && target.closest<HTMLElement>('[role="option"]')) || undefined;
 
@@ -20,9 +22,10 @@ export const watchPresses = () => {
   let pressed: AbortController | undefined;
   /** The press that is under way comes too soon in the place of the row just taken. */
   let again = false;
-  let taken: DOMRect | undefined;
-  /** The place of the row that changed the list, and since when the rows of now stand there. */
-  let last: { box: DOMRect; since: number } | undefined;
+  /** The row just taken, and where it was pressed. */
+  let taken: { box: DOMRect; at: MouseEvent } | undefined;
+  /** The one that changed the list, and since when the rows of now stand there. */
+  let last: (NonNullable<typeof taken> & { since: number }) | undefined;
   const free = () => {
     pressed?.abort();
     again = false;
@@ -30,20 +33,26 @@ export const watchPresses = () => {
   };
   onCleanup(free);
   const press = (event: PointerEvent) => {
-    if (event.button || !rowOf(event)) return;
+    if (event.button) return;
     pressed?.abort();
+    // Also for a press beside the rows: a browser may give the tap of a finger there to the nearest row.
     const { clientX: x, clientY: y } = event;
-    const box = last && performance.now() - last.since < AGAIN_MS ? last.box : undefined;
-    again = !!box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    again = false;
+    if (last && performance.now() - last.since < AGAIN_MS) {
+      const { box, at } = last;
+      const near = event.pointerType !== "mouse" && Math.hypot(x - at.clientX, y - at.clientY) < NEAR_PX;
+      again = near || (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
+    }
     pressed = afterPress(event, free);
-    setHeld(true);
+    setHeld(!!rowOf(event));
   };
   const click = (event: MouseEvent) => {
     // The browser counts the clicks in one place, and 0 is one without a press (a screen reader, voice control): it
     // always counts. WebKit counts each tap of a finger as the first, so there the place and the time tell.
     if (event.detail && (again || (last && event.detail > 1))) return event.stopPropagation();
     last = undefined;
-    taken = rowOf(event)?.getBoundingClientRect();
+    const box = rowOf(event)?.getBoundingClientRect();
+    taken = box && { box, at: event };
   };
   return {
     /** A press is on a row: the list keeps the rows it shows until the press is over. */
@@ -56,7 +65,7 @@ export const watchPresses = () => {
     },
     /** The choice of this press changes the list. */
     changes: () => {
-      last = taken && { box: taken, since: performance.now() };
+      last = taken && { ...taken, since: performance.now() };
       taken = undefined;
     },
     /** Other rows stand in the list now. */
