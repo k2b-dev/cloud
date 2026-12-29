@@ -382,9 +382,10 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
    * hidden, depending on the width of the window, so use that form when it must stay in sight on a phone.
    * It stands: with `statements="below"` in the search line, below 768 px of the bar's own width after the filter
    * button, where the search field gives room first and then the words are cut with "…"; with `search` alone or with
-   * `fields` after the filters; without `search` at the start of the bar's end; in a toolbar in front of its other
-   * controls. With `statements="below"`, a `ListOrder sort={false}` here keeps a grouping button in the search line; it
-   * can share an `Inline` with a short result count.
+   * `fields` after the search field, with active filters in a row below it on a wide window; without `search` at the
+   * start of the bar's end; in a toolbar in front of its other controls. With `statements="below"`, a
+   * `ListOrder sort={false}` here keeps a grouping button in the search line; it can share an `Inline` with a short
+   * result count.
    */
   quick?: JSX.Element;
   /**
