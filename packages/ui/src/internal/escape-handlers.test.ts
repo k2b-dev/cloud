@@ -25,7 +25,7 @@ const late = new Map<string, [number, string]>([
   ["v2/components.tsx", [1, "holds the key for what is inside the entry with `holdEscape`"]],
   ["v2/content.tsx", [2, "holds the key for what is inside the row with `holdEscape`"]],
   ["v2/head-search.tsx", [1, "in the head of a page"]],
-  ["v2/lightbox-frame.tsx", [1, "the Lightbox hears Escape later still, at the document"]],
+  ["v2/lightbox-tools.tsx", [1, "the Lightbox hears Escape later still, at the document"]],
   ["v2/progress-tray.tsx", [1, "in the corner of a page"]],
 ]);
 

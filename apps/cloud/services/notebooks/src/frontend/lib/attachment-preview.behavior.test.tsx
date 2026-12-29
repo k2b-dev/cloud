@@ -109,21 +109,24 @@ describe("Notebook attachment preview", () => {
       expect(tile(5).getAttribute("aria-label")).toBe("Download Welcome.mp3");
 
       // The notebook's own commands: the entries of "…" above the viewer's Download, with the menu closed again.
+      const entries = () => dom.document.querySelectorAll('[role="menuitem"]').length;
       const toggleMenu = async () => {
+        const open = entries() > 0;
         lightbox()?.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')?.click();
-        await settle();
+        for (let wait = 0; wait < 50 && entries() > 0 === open; wait++) await settle();
       };
       const actions = async () => {
         await toggleMenu();
         const labels = [...dom.document.querySelectorAll('[role="menuitem"]')].map((entry) => entry.textContent?.trim());
         await toggleMenu();
-        return labels.slice(0, labels.indexOf("Download"));
+        // a wide viewer has Download beside the menu instead of in it
+        return labels.includes("Download") ? labels.slice(0, labels.indexOf("Download")) : labels;
       };
       tile(0).click();
       await settle();
       // The head names the file, with its facts as the hint; the leading heading stays in the document.
       expect(lightbox()?.getAttribute("aria-label")).toBe("Summer_party.md");
-      expect(lightbox()?.querySelector(".k2-lightbox-name")?.getAttribute("title")).toContain("120 B");
+      expect(lightbox()?.querySelector(".k2-lightbox-name button")?.getAttribute("data-k2-tip")).toContain("120 B");
       expect(lightbox()?.querySelector(".k2b-content-markdown h1")?.textContent).toBe("Summer party 2026");
       expect(lightbox()?.querySelector(".k2b-content-file-view")?.getAttribute("data-variant")).toBe("plain");
       // Download sits once in the head and Save to Files in the menu; Markdown has its own copy, so no Copy text.

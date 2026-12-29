@@ -313,13 +313,21 @@ const compactUtc = (date: Date): string =>
     date.getUTCHours(),
   ).padStart(2, "0")}${String(date.getUTCMinutes()).padStart(2, "0")}${String(date.getUTCSeconds()).padStart(2, "0")}Z`;
 
+/** The moment an `UNTIL` names. A day alone counts to its last second, as where the dates of a series are calculated. */
+const untilInstant = (until: string): Date | null =>
+  validDate(
+    until
+      .replace(/^(\d{4})(\d{2})(\d{2})$/, "$1$2$3T235959Z")
+      .replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z"),
+  );
+
 /**
  * The last day on which an event of the series can start, in the person's zone. A boundary before the hour of the events
  * ends the series the day before, such as the moment a series was split at.
  */
 const lastDay = (until: string, dtstart: string | null | undefined, dateConfig?: DateContext): string => {
   if (/^\d{8}$/.test(until)) return `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6)}`;
-  const date = validDate(until.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z"));
+  const date = untilInstant(until);
   if (!date) return "";
   const wall = (instant: string) => dates.instantToZonedInput(instant, dateConfig?.timeZone ?? "UTC");
   const [day = "", time = ""] = wall(date.toISOString()).split("T");
@@ -332,4 +340,41 @@ const dateInputToUntil = (value: string, dateConfig?: DateContext): string => {
     return compactUtc(new Date(dates.zonedDateTimeToInstant(`${value}T23:59:59`, dateConfig.timeZone, { disambiguation: "compatible" })));
   }
   return compactUtc(new Date(`${value}T23:59:59.999Z`));
+};
+
+type ReadRecurrence = Pick<NonNullable<UpdateItem["recurrence"]>, "rrule" | "dtstart"> | null;
+
+/**
+ * Whether an event still repeats as somebody read it, `null` being an event that does not repeat. What counts is what
+ * the rule says to a person in their zone, not how it is written: how often, on which weekdays, how many events and the
+ * last day. A rule that only moved along with its series is the same one: its weekday and its end move with the start.
+ * The dates taken out of a series do not count.
+ */
+export const sameRecurrence = (read: ReadRecurrence, current: ReadRecurrence, dateConfig?: DateContext): boolean => {
+  if (!read || !current) return !read && !current;
+  if (read.rrule === current.rrule) return true;
+  const context = { ...dateConfig, timeZone: dateConfig?.timeZone ?? "UTC" };
+  const said = (recurrence: NonNullable<ReadRecurrence>) => {
+    const rrule = recurrence.rrule.toUpperCase().replace(/\s/g, "");
+    // A program may send the rule alone.
+    const start = recurrence.dtstart ?? current.dtstart ?? read.dtstart;
+    const state = recurrenceToFormState({ rrule, dtstart: start }, context);
+    const days = [...new Set(state.byDay)].sort().join();
+    const end = untilInstant(parseRrule(rrule).UNTIL ?? "");
+    return {
+      ...state,
+      days,
+      // The weekday of the start alone is the one a rule without weekdays has.
+      ownDays: start && days === weekdayId(dates.formatDateKey(new Date(start), context)) ? "" : days,
+      span: start && end ? end.getTime() - Date.parse(start) : null,
+    };
+  };
+  const [one, other] = [said(read), said(current)];
+  return (
+    one.frequency === other.frequency &&
+    one.interval === other.interval &&
+    one.count === other.count &&
+    (one.days === other.days || one.ownDays === other.ownDays) &&
+    (one.until === other.until || (one.span !== null && one.span === other.span))
+  );
 };

@@ -1,5 +1,5 @@
 import { LumaError, type LumaErrorCode } from "../error";
-import type { EditorMessages } from "./messages";
+import { type EditorMessages, wordsOf } from "./messages";
 import { NotLoaded } from "./photos";
 
 /**
@@ -27,5 +27,8 @@ export const failureOf = (error: unknown): FailureCode => {
 };
 /** What a person reads when a photo cannot be opened. */
 export const openingText = (t: EditorMessages, code: FailureCode): string => t[opening[code]];
-/** What a person reads when the picture cannot be made. */
-export const savingText = (t: EditorMessages, code: FailureCode): string => (code === "too-large" ? t.saveTooLarge : t[opening[code]]);
+/** What a person reads when the picture for a save or an export cannot be made. */
+export const savingText = (t: EditorMessages, code: FailureCode, isSave: boolean): string => {
+  if (code === "too-large") return t.saveTooLarge;
+  return code === "cannot-encode" ? wordsOf(t, isSave).cannotEncode : t[opening[code]];
+};

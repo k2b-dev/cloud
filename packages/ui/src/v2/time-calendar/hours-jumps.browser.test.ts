@@ -3,7 +3,7 @@ import type { Page } from "playwright";
 import { browserName, launchHookMs } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import { atTime, changes, inside, leftovers, pull, soon } from "../../../test/time-calendar-hand";
-import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
+import { type CalendarPages, calendarPages, fingers } from "../../../test/time-calendar-page";
 import { keyOfDay } from "./days";
 import type { TimeCalendarPlace } from "./types";
 
@@ -106,27 +106,6 @@ const opened = (step: Step, size: Parameters<CalendarPages["open"]>[1], run: (pa
 const played = (page: Page, act: Act, after: number | "rest" = 0) =>
   page.evaluate(({ act, after }): Promise<Played> => Reflect.get(window, "play")({ act, after }), { act, after });
 
-/** One finger or two, given where they are at a share of their way from 0 to 1. */
-const fingers = async (page: Page) => {
-  const cdp = await page.context().newCDPSession(page);
-  return async (way: (share: number) => { x: number; y: number }[], ms: number, middle?: () => Promise<unknown>) => {
-    // Each touch says when it was meant to come: on a busy machine a quick swipe would arrive as a slow one.
-    const [begin, moves] = [Date.now(), Math.round(ms / 12)]; // real clock: the browser measures the speed of a touch by these time stamps
-    const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: number) =>
-      cdp.send("Input.dispatchTouchEvent", {
-        type,
-        touchPoints: type === "touchEnd" ? [] : way(at / moves).map((point, id) => ({ id, ...point })),
-        ...(!middle && { timestamp: (begin + at * 12) / 1000 }),
-      });
-    await touch("touchStart", 0);
-    for (let at = 1; at <= moves; at++) {
-      await touch("touchMove", at);
-      if (at === Math.round(moves / 2)) await middle?.();
-      await page.waitForTimeout(12);
-    }
-    await touch("touchEnd", moves + 0.5);
-  };
-};
 /** A swipe to the next page, in the month to later weeks. */
 const onwards = (step: Step) => (share: number) => [step === "month" ? { x: 500, y: 600 - 300 * share } : { x: 760 - 500 * share, y: 500 }];
 

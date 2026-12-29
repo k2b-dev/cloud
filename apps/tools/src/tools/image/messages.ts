@@ -16,8 +16,6 @@ export const photoMessages = i18n.define({
       decoderUnavailable: ({ name }: { name: string }) =>
         `The HEIC decoder for ${name} could not be loaded. Reload the page and try again.`,
       editorUnavailable: "The editor could not be loaded. Check the connection and open the photo again.",
-      saveCancelled: "No file was chosen, so nothing was saved.",
-      saveFailed: "The file could not be written.",
     },
     de: {
       title: "Foto bearbeiten",
@@ -32,8 +30,6 @@ export const photoMessages = i18n.define({
       decoderUnavailable: ({ name }) =>
         `Der HEIC-Decoder für ${name} konnte nicht geladen werden. Lade die Seite neu und versuche es noch einmal.`,
       editorUnavailable: "Der Editor konnte nicht geladen werden. Prüfe die Verbindung und öffne das Foto erneut.",
-      saveCancelled: "Es wurde keine Datei gewählt, deshalb wurde nichts gespeichert.",
-      saveFailed: "Die Datei konnte nicht geschrieben werden.",
     },
   },
 });

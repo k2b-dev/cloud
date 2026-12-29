@@ -11,12 +11,12 @@ const writes = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || (target.matches("input, textarea, select") && !target.matches("[type=radio], [type=range]")));
 
-const isSave = (event: KeyboardEvent) =>
+export const isSave = (event: KeyboardEvent) =>
   (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s";
 
 /** Keys that work everywhere in the editor. Inside a menu, a dialog or a text field, they belong to those, except for saving. */
 export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => {
-  const { session, view, saving } = model;
+  const { session, view } = model;
   const rotate = (times: number) => {
     if (model.area() !== "crop") return;
     session.edit((state) => Array.from({ length: times }).reduce<typeof state>(rotateRight, state));
@@ -52,7 +52,7 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
     if (event.ctrlKey || event.metaKey) {
       if (key === "z") return event.shiftKey ? session.redo : session.undo;
       if (key === "y") return session.redo;
-      return isSave(event) ? () => void saving.save() : undefined;
+      return isSave(event) ? () => void model.main().run() : undefined;
     }
     if (event.altKey) return undefined;
     // Digits by their place on the keyboard: with Shift, `key` is another sign on every layout.

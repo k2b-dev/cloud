@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { connect } from "node:net";
 import * as services from "@k2b/cloud/services";
+import { holdAddress } from "../../../../../scripts/fixtures/held-address";
 import { kernelConnections } from "./kernel-connections";
 import { createProxyStats, proxyRequest } from "./proxy";
-import { holdAddress, onOnePort, openSilentAddress } from "./silent-address.test-fixture";
+import { onOnePort, openSilentAddress } from "./silent-address.test-fixture";
 import { buildRouteTable } from "./trie";
 
 test.each([false, true])("resolves only the registered baseUrl despite request-controlled hosts (public: %s)", async (publicHost) => {

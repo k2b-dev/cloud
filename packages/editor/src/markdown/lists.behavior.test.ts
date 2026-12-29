@@ -187,9 +187,26 @@ describe("editor checklist boxes", () => {
     const { view, cleanup } = mount("- [ ] task", 0);
     try {
       const box = view.dom.querySelector<HTMLInputElement>(".custom-list-task-marker")!;
-      box.click();
+      box.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
       expect(box.checked).toBe(false);
       expect(view.state.doc.toString()).toBe("- [ ] task");
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("a click without a pointer, as the space key makes it, toggles the task once and keeps the focus on it", () => {
+    const { view, transactions, cleanup } = mount("- [ ] one\n- [ ] two", 0);
+    try {
+      const box = () => view.dom.querySelectorAll<HTMLInputElement>(".custom-list-task-marker")[1]!;
+      for (const [index, mark] of ["x", " ", "x"].entries()) {
+        if (index === 0) box().focus();
+        box().click();
+        expect(view.state.doc.toString()).toBe(`- [ ] one\n- [${mark}] two`);
+        expect(view.dom.ownerDocument.activeElement).toBe(box());
+        expect(box().checked).toBe(mark === "x");
+      }
+      expect(transactions).toHaveLength(3);
     } finally {
       cleanup();
     }
