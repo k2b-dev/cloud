@@ -91,6 +91,8 @@ const wait = async (page: Page, ms: number) => {
 };
 /** Longer than a second press can belong to the first one. */
 const LATER = 560;
+/** The person pauses until the next press is one of its own. Chromium counts the taps of a finger by its own clock. */
+const later = (page: Page) => (page.viewportSize()!.width === 390 ? wait(page, LATER) : pass(page, LATER));
 /** As long as the fastest person needs to see a new row and press it. */
 const READ = 240;
 /** A press at this point; `count` is what the browser of a real mouse says for the second one of a double click: 2. */
@@ -161,7 +163,7 @@ const doubleClicks = (part: Part, width: number, answer: number) =>
       await press(page, at);
       await wait(page, gap);
       await press(page, at, 2);
-      await pass(page, LATER);
+      await later(page);
       expected = part === "one" ? [name] : [...expected, name];
       expect({ answer, gap, chosen: await chosen(page) }).toEqual({ answer, gap, chosen: expected });
       await wait(page, answer);
@@ -186,12 +188,13 @@ for (const width of WIDTHS)
           await press(page, at);
           await wait(page, gap);
           await press(page, at, 2);
-          await pass(page, LATER);
+          await later(page);
           expect({ gap, last: (await chosen(page)).at(-1) }).toEqual({ gap, last: name });
           expect(await chosen(page)).toHaveLength(part === "one" ? 1 : turn + 1);
         }
         if (part === "one") return;
         const last = (await chosen(page)).at(-1)!;
+        await settled(page);
         await press(page, await middle(row(page, last)));
         expect(await chosen(page)).not.toContain(last);
       });
@@ -212,7 +215,7 @@ for (const width of WIDTHS)
               await press(page, at);
               await wait(page, gap);
             }
-            await pass(page, LATER);
+            await later(page);
             expect({ gap, chosen: await chosen(page) }).toEqual({ gap, chosen: ["Jonas Falk", ...next] });
           }),
         ),
@@ -233,6 +236,7 @@ for (const width of WIDTHS)
         });
         await press(page, first);
         await wait(page, 300);
+        await settled(page);
         expect((await place())!.height).toBeGreaterThanOrEqual(height);
         expect(await names(page)).toContain("Clara Conrad");
         await press(page, second);
@@ -263,10 +267,75 @@ for (const width of WIDTHS)
         expect(await chosen(page)).toEqual(["Clara Albers"]);
         // whom the person sees there now is chosen by the next press
         const name = (await names(page))[3]!;
+        await settled(page);
         await press(page, await middle(row(page, name)));
         expect(await chosen(page)).toEqual(["Clara Albers", name]);
       });
     }, 30_000);
+
+// Typing brings other rows as well. Where the row that stood there is gone, a person means the new one; where it only moved
+// up, the press may have been on its way to it.
+for (const width of WIDTHS)
+  for (const part of ["select", "picker"] as const)
+    test(`${part}, ${width} px: a press right after an answer takes the row that came for the text, and never one for another that moved`, async () => {
+      for (const kept of [false, true])
+        await withPage({ part, width }, async (page) => {
+          await enter(page, part);
+          await page.evaluate(() => {
+            window.__hold = true;
+          });
+          const before = await names(page);
+          const places: Point[] = [];
+          for (const name of before) places.push(await middle(row(page, name)));
+          await ask(page, "albers");
+          await giveAll(page);
+          const after = await names(page);
+          const place = before.findIndex((name, index) => after[index] && after[index] !== name && after.includes(name) === kept);
+          expect({ kept, before, after, found: place >= 0 }).toEqual({ kept, before, after, found: true });
+          await press(page, places[place]!);
+          expect({ kept, chosen: await chosen(page) }).toEqual({ kept, chosen: kept ? [] : [after[place]!] });
+        });
+    }, 30_000);
+
+for (const width of WIDTHS)
+  test(`lookup, ${width} px: a press right after an answer takes the result, also where a chosen person stood`, async () => {
+    await withPage({ part: "lookup", width, chosen: ["Ada Albers"] }, async (page) => {
+      await enter(page, "lookup");
+      await page.evaluate(() => {
+        window.__hold = true;
+      });
+      await ask(page, "ada");
+      await giveAll(page);
+      await pass(page, READ);
+      const first = (await names(page))[1]!;
+      await press(page, await middle(row(page, first)));
+      await ask(page, "clara conrad");
+      await giveAll(page);
+      expect(await names(page)).toEqual(["Ada Albers", first, "Clara Conrad"]);
+      await press(page, await middle(row(page, "Clara Conrad")));
+      expect(await chosen(page)).toEqual(["Ada Albers", first, "Clara Conrad"]);
+    });
+  }, 30_000);
+
+test("tags: a name typed again at once and taken with Enter stays chosen", async () => {
+  await withPage({ part: "tags" }, async (page) => {
+    await enter(page, "tags");
+    // press, text and Enter in one go, before any timer of the page
+    await row(page, "Ada Conrad").evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, clientX: x + width / 2, clientY: y + height / 2, detail: 1 };
+      element.dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerType: "mouse", buttons: 1 }));
+      element.dispatchEvent(new PointerEvent("pointerup", { ...at, pointerType: "mouse" }));
+      element.dispatchEvent(new MouseEvent("click", at));
+      const input = document.querySelector<HTMLInputElement>("[data-tags] input")!;
+      input.focus();
+      input.value = "Ada Conrad";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(await chosen(page)).toEqual(["Ada Conrad"]);
+  });
+}, 30_000);
 
 for (const part of ["select", "picker", "lookup", "one"] as const)
   test(`${part}: while the main button is down the list keeps its rows, and the press takes the row it began on`, async () => {
@@ -307,11 +376,12 @@ for (const part of ["select", "picker", "lookup", "one"] as const)
         await input(page).fill("");
         await page.waitForFunction(() => window.__pressAnswers.at(-1)?.query === "");
         await giveAll(page);
+        // all-forms: the page holds one list
         await page.waitForFunction((count) => document.querySelectorAll('[role="option"]').length === count, before.length);
         await page.evaluate(() => {
           window.__pressAnswers = [];
         });
-        await pass(page, LATER);
+        await later(page);
       }
     });
   }, 40_000);
@@ -351,7 +421,7 @@ for (const width of WIDTHS)
           await press(page, at);
           await wait(page, gap);
           await press(page, at, 2);
-          await pass(page, LATER);
+          await later(page);
           expect({ gap, chosen: await chosen(page) }).toEqual({ gap, chosen: all.slice(turn + 1) });
         }
       });
@@ -373,7 +443,7 @@ for (const width of WIDTHS)
         await giveAll(page);
         expect(await names(page)).toEqual(["Ben Albers"]);
         await press(page, at);
-        await wait(page, 100);
+        await wait(page, READ);
         expect({ text: await input(page).inputValue(), rows: await names(page), chosen: await chosen(page) }).toEqual({
           text: "ben albers",
           rows: ["Ben Albers"],
@@ -408,7 +478,7 @@ test.if(browserName === "chromium")(
       await settled(page);
       expect(await chosen(page)).toEqual(["Ada Conrad"]);
       expect(await page.getByRole("dialog").count()).toBe(1);
-      await pass(page, LATER);
+      await later(page);
       await page.evaluate(() => {
         window.__pressAnswers = [];
       });
@@ -445,7 +515,7 @@ for (const width of WIDTHS)
         await pressed();
         await press(page, at, 2);
         expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual([]);
-        await pass(page, LATER);
+        await later(page);
         expect(await page.getByRole("dialog").count()).toBe(1);
         expect(await chosen(page)).toHaveLength(turn + 1);
       }
@@ -487,10 +557,12 @@ for (const dark of [false, true])
         const at = await middle(row(page, "Clara Conrad"));
         await page.mouse.move(at.x - 3, at.y);
         await page.mouse.move(at.x, at.y);
+        await settled(page);
         // what a person typed is a tag of its own, so nothing is marked there before the arrows
         if (part === "tags") {
           expect((await looks(page)).marked).toBeUndefined();
           await page.keyboard.press("ArrowDown");
+          await settled(page);
         }
         const { marked, under } = await looks(page);
         expect(under).toMatchObject({ name: "Clara Conrad", ring: false });
@@ -521,6 +593,7 @@ test("lookup: Enter in the search takes nobody, and the arrows ring the row that
       expect(await chosen(page)).toEqual([]);
       await page.keyboard.press("ArrowDown");
       expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Clara Albers");
+      await settled(page);
       expect(await page.evaluate(() => getComputedStyle(document.activeElement!).boxShadow)).not.toBe("none");
       await shot(page, `enter-lookup${dark ? "-dark" : ""}`);
       await page.keyboard.press("Enter");

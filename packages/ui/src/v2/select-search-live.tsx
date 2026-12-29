@@ -160,11 +160,11 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     if (reason === "item-press" || reason === "remove-press") model.choose(next);
     // A list that stays open returns to the first page. Other remote searches close with their answer.
     if ((picker || (paged && many)) && reason === "item-press") {
+      opens = false;
       if (text() && remote) {
         chose = true;
         found.run("");
         // the list starts over with nothing marked: a second Enter changes nothing
-        opens = false;
         combo.highlight(null);
       }
       setDraft(undefined);

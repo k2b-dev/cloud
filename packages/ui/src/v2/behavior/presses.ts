@@ -38,13 +38,9 @@ type Taken = {
 let taken: Taken | undefined;
 /**
  * Where a list and its rows stood until they changed: a press beside the shorter list was meant for it, and must not
- * close it. `chosen` says that a choice brought the change, `under` where the mouse was.
+ * close it. `chosen` says that a choice brought the change.
  */
-let left:
-  | { pane: HTMLElement; box: DOMRect; rows: { box: DOMRect; text: string | null }[]; chosen: boolean; under?: Spot; since: number }
-  | undefined;
-type Spot = { x: number; y: number };
-let mouse: Spot | undefined;
+let left: { pane: HTMLElement; box: DOMRect; rows: { box: DOMRect; text: string | null }[]; chosen: boolean; since: number } | undefined;
 /** The press that is under way means the row just taken. */
 let again = false;
 /** What the press under way was compared with, and whether a finger or a pen made it. */
@@ -57,6 +53,7 @@ const closest = (target: EventTarget | null, selector: string) =>
   (target instanceof Element && target.closest<HTMLElement>(selector)) || undefined;
 const inside = (box: DOMRect, x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
 const recent = (since: number, ms = AGAIN_MS) => performance.now() - since < ms;
+const paneOf = (list: HTMLElement) => list.closest<HTMLElement>(".k2-menu, .k2-picker") ?? list;
 const listOf = (row: HTMLElement) => [...lists.keys()].find((list) => list.contains(row));
 
 const meansTaken = ({ clientX: x, clientY: y }: MouseEvent) => {
@@ -76,8 +73,9 @@ const meansTaken = ({ clientX: x, clientY: y }: MouseEvent) => {
   const row = closest(target, '[role="option"]');
   const before = left.rows.find(({ box }) => inside(box, x, y));
   if (!row || !before || before.text === row.textContent || !recent(left.since, SEEN_MS)) return false;
-  // a mouse that came to the row after the change was led there
-  return finger || left.chosen || (!!left.under && inside(before.box, left.under.x, left.under.y));
+  // After typing, a row that is gone did not fit the text, so nobody meant it, nor one that moved to the chosen ones above
+  // the results. One that only moved among them may be meant.
+  return left.chosen || [...(row.parentElement?.children ?? [])].some((each) => each.textContent === before.text);
 };
 
 const swallow = (event: Event) => {
@@ -116,28 +114,15 @@ const settle = () => {
   stayed.scrollTop = 0;
   stayed = undefined;
 };
-/** A popup follows its field a frame later. */
-const stayFor = (frames: number) =>
-  requestAnimationFrame(() => {
-    stay();
-    if (frames > 1) stayFor(frames - 1);
-  });
-
 const forget = () => {
   taken = undefined;
   left = undefined;
 };
 
 const hear = (event: Event) => {
-  if (event instanceof PointerEvent && event.type === "pointermove") {
-    mouse = event.pointerType === "mouse" ? { x: event.clientX, y: event.clientY } : undefined;
-    return;
-  }
   if (event instanceof PointerEvent && event.type === "pointerdown") {
     if (event.button) return;
     finger = event.pointerType !== "mouse";
-    // the person saw the list before it moved
-    if (taken && recent(taken.since)) stay();
     // also for a press beside the rows: a browser may give the tap of a finger there to the nearest row
     again = meansTaken(event);
     compared = taken;
@@ -161,7 +146,6 @@ const hear = (event: Event) => {
   const list = row && listOf(row);
   if (!row || !(list || row.matches(".k2-chip-x"))) return;
   taken = { list, row, box: row.getBoundingClientRect(), x: event.clientX, y: event.clientY, since: performance.now() };
-  if (list) stayFor(3);
 };
 /** The person types, goes on with the keys or scrolls: what they press next is new to them. */
 const moveOn = (event: Event) => {
@@ -172,7 +156,6 @@ const moveOn = (event: Event) => {
 // and would take a second press beside it as the wish to close.
 if (typeof window !== "undefined") {
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) window.addEventListener(type, hear, true);
-  window.addEventListener("pointermove", hear, { capture: true, passive: true });
   for (const type of ["keydown", "input", "wheel", "pointercancel"])
     window.addEventListener(type, moveOn, { capture: true, passive: true });
 }
@@ -185,16 +168,16 @@ if (typeof window !== "undefined") {
  */
 export const afterPress = (event: PointerEvent, end: () => void): AbortController => {
   const press = new AbortController();
+  const over = () => {
+    if (press.signal.aborted) return;
+    press.abort();
+    end();
+  };
   const lifted = (last: Event) => {
     if (last instanceof PointerEvent && last.type === "pointermove" && last.buttons) return;
-    setTimeout(
-      () => {
-        if (press.signal.aborted) return;
-        press.abort();
-        end();
-      },
-      last.type === "pointerup" && event.pointerType !== "mouse" ? 500 : 0,
-    );
+    setTimeout(over, last.type === "pointerup" && event.pointerType !== "mouse" ? 500 : 0);
+    // typing can come before the timer, and it asks for other rows
+    window.addEventListener("input", over, { capture: true, signal: press.signal });
   };
   // the window's own `blur` alone: not captured
   for (const type of ["pointerup", "click", "pointercancel", "contextmenu", "pointermove", "blur"])
@@ -229,15 +212,16 @@ export const watchRows = (): Rows => {
         press?.abort();
         press = afterPress(event, free);
         setHeld(true);
+        for (const part of [field, paneOf(list)])
+          if (part) moved.observe(part, { subtree: true, childList: true, attributeFilter: ["style"] });
       });
-      const grown = new ResizeObserver(() => {
-        if (taken?.list !== list) return;
-        stay();
-        stayFor(2);
+      // The field gets its chip at once, and a popup outside it follows a frame later. Each is put right before anything
+      // else happens on the page, so no press can begin on one row and end on another.
+      const moved = new MutationObserver(() => {
+        if (taken?.list === list && recent(taken.since)) stay();
       });
-      if (field) grown.observe(field);
       onCleanup(() => {
-        grown.disconnect();
+        moved.disconnect();
         lists.delete(list);
         if (stayed && !stayed.isConnected) stayed = undefined;
         if (shown === list) free();
@@ -246,13 +230,13 @@ export const watchRows = (): Rows => {
     changing: () => {
       if (!shown?.isConnected) return;
       const since = performance.now();
-      const pane = shown.closest<HTMLElement>(".k2-menu, .k2-picker") ?? shown;
+      const pane = paneOf(shown);
       const chosen = taken?.list === shown;
       const rows = [...shown.querySelectorAll('[role="option"]')].map((row) => ({
         box: row.getBoundingClientRect(),
         text: row.textContent,
       }));
-      left = { pane, box: pane.getBoundingClientRect(), rows, chosen, under: mouse, since };
+      left = { pane, box: pane.getBoundingClientRect(), rows, chosen, since };
       if (taken && chosen) {
         taken.since = since;
         taken.row = undefined;
