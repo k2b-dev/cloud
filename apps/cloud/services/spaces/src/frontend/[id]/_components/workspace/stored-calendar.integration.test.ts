@@ -118,7 +118,7 @@ suite("the calendar before the real server", () => {
   afterAll(spaces.stop);
   afterEach(spaces.clear);
 
-  test("sixty moves in the week, also onto other events, twice before an answer, and of a series: each event stands where it was dropped", async () => {
+  test("55 moves in the week, also onto other events, twice before an answer, and of a series: each event stands where it was dropped", async () => {
     const space = await spaces.createSpace();
     const next = numbers(6940);
     const events: Shown[] = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"].map((title, index) => ({
@@ -141,14 +141,23 @@ suite("the calendar before the real server", () => {
         moves++;
         expect(await shownEvents(tab)).toEqual(words(everything()));
       };
+      /** Too many events beside each other at one time become "+n", and then nobody can take hold of them. */
+      const fits = (at: { day: number; hour: number }, all: Shown[]) =>
+        all.filter((other) => other.day === at.day && Math.abs(other.hour - at.hour) < 2).length < 3;
       const elsewhere = (event: Shown) => {
+        const others = everything().filter((other) => other !== event);
         for (;;) {
           const to = { day: Math.floor(next() * 7), hour: 8 + Math.floor(next() * 14) / 2 };
-          if (to.day !== event.day || to.hour !== event.hour) return to;
+          if ((to.day !== event.day || to.hour !== event.hour) && fits(to, others)) return to;
         }
       };
-      const moveInSeries = async (index: number, by: number, choice: RegExp) => {
+      const moveInSeries = async (index: number, choice: RegExp) => {
         const event = standup[index]!;
+        const by = [2, 1.5, 1, 0.5, -0.5, -1, -1.5].find((hours) => {
+          const after = standup.map((one) => ({ ...one }));
+          movedInSeries(after, index, hours, choice);
+          return after.every((one) => one.hour >= 8 && fits(one, events));
+        })!;
         await drop(tab, event, { day: event.day, hour: event.hour + by });
         await answer(tab, MOVE, choice);
         movedInSeries(standup, index, by, choice);
@@ -159,7 +168,8 @@ suite("the calendar before the real server", () => {
         const event = events[Math.floor(next() * events.length)]!;
         if (round % 4 === 1) {
           // Exactly onto another event
-          const other = events.find((one) => one !== event && (one.day !== event.day || one.hour !== event.hour))!;
+          const others = everything().filter((one) => one !== event);
+          const other = others.find((one) => (one.day !== event.day || one.hour !== event.hour) && fits(one, others))!;
           await move(event, { day: other.day, hour: other.hour });
         } else if (round % 4 === 3) {
           // Twice before the server has the first one
@@ -170,14 +180,14 @@ suite("the calendar before the real server", () => {
           first.release();
           control.hold = undefined;
         } else await move(event, elsewhere(event));
-        if (round === 8) await moveInSeries(1, 2, ONE);
-        if (round === 16) await moveInSeries(2, 1.5, FOLLOWING);
-        if (round === 20) await moveInSeries(3, 1, FOLLOWING);
-        if (round === 24) await moveInSeries(0, 1, ALL);
-        if (round === 28) await moveInSeries(1, 1, ONE);
+        if (round === 8) await moveInSeries(1, ONE);
+        if (round === 16) await moveInSeries(2, FOLLOWING);
+        if (round === 20) await moveInSeries(3, FOLLOWING);
+        if (round === 24) await moveInSeries(0, ALL);
+        if (round === 28) await moveInSeries(1, ONE);
         if (round % 5 === 0) await saved(tab, control);
       }
-      expect(moves).toBeGreaterThanOrEqual(50);
+      expect(moves).toBe(55);
       await saved(tab, control);
       expect(await shownEvents(tab)).toEqual(words(everything()));
       expect(await space.events()).toEqual(stored(everything()));
@@ -369,8 +379,8 @@ suite("the calendar before the real server", () => {
     { way: "made longer", act: (tab: Page, event: Shown) => stretch(tab, event, 1) },
   ];
   for (const { way, act } of ways)
-    test(`an event of a series is ${way} while someone else changes the series: no answer saves anything, and one sentence says why`, async () => {
-      for (const { name, change } of others)
+    for (const { name, change } of others)
+      test(`an event of a series is ${way} and someone else ${name} meanwhile: no answer saves anything, and one sentence says why`, async () => {
         for (const choice of [ONE, FOLLOWING, ALL]) {
           const space = await spaces.createSpace();
           const path = `/${space.shortId}/items/${await space.publicId(await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=3"))}`;
@@ -382,12 +392,12 @@ suite("the calendar before the real server", () => {
             await act(tab, standup[1]!);
             await tab.getByRole("dialog", { name: MOVE }).waitFor();
             const changed = await kim.ask(path, { method: "PATCH", body: JSON.stringify(change) });
-            expect([name, changed.status]).toEqual([name, 200]);
+            expect(changed.status).toBe(200);
             const [events, rows] = [await space.events(), await space.rows()];
             await answer(tab, MOVE, choice);
             await refusal(tab);
             await saved(tab, control);
-            expect([name, await space.events(), await space.rows()]).toEqual([name, events, rows]);
+            expect([await space.events(), await space.rows()]).toEqual([events, rows]);
             await shows(tab, thisWeek(events));
             expect(control.writes).toEqual([]);
             expect(errors).toEqual([]);
@@ -395,7 +405,7 @@ suite("the calendar before the real server", () => {
             await context.close();
           }
         }
-    });
+      });
 
   test("only an event changed on its own is in view: its series is read when it is dropped, and a change after that is not written over", async () => {
     const space = await spaces.createSpace();
@@ -431,6 +441,33 @@ suite("the calendar before the real server", () => {
       expect(control.writes).toEqual([]);
       expect(await space.events()).toEqual(events);
       await shows(tab, thisWeek(events));
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a new event whose answer was lost is there once after another try", async () => {
+    const space = await spaces.createSpace();
+    const { tab, context, errors, control } = await (await space.person()).open();
+    try {
+      await settled(tab);
+      const column = (await tab.locator(`[data-front] > .k2-tcal-hour-day[data-day="${DAYS[3]}"]`).boundingBox())!;
+      await tab.mouse.dblclick(column.x + column.width / 2, column.y + (column.height / 24) * 10.1);
+      const window = tab.locator('.k2-tcal-window[data-kind="new"]');
+      await window.waitFor();
+      await tab.keyboard.type("Workshop");
+      control.lost = true;
+      await tab.keyboard.press("Enter");
+      await window.getByRole("alert").waitFor();
+      await tab.keyboard.press("Enter");
+      await window.waitFor({ state: "detached" });
+      await saved(tab, control);
+      const workshop = { title: "Workshop", day: 3, hour: 10 };
+      expect(await shownEvents(tab)).toEqual(words([workshop]));
+      expect(await space.events()).toEqual(stored([workshop]));
+      await reload(tab);
+      expect(await shownEvents(tab)).toEqual(words([workshop]));
       expect(errors).toEqual([]);
     } finally {
       await context.close();

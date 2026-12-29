@@ -66,7 +66,10 @@ export const calendarServer = (state: SpaceFixtureState = "usual", more: Calenda
     const [, id, completed] = itemPath.exec(url.pathname) ?? [];
     const waiting = [...(control.tray?.overdue.items ?? []), ...(control.tray?.undated.items ?? [])];
     const known = [...items, ...waiting].find((item) => item.id === id);
-    if (method === "GET") return known ? { claim: null, ...known } : undefined;
+    // A series is known by the events of it.
+    const ofSeries = items.find((item) => item.recurringEventId === id);
+    const read = known ?? (ofSeries && { ...ofSeries, id, recurringEventId: null, recurrenceId: null, isRecurringInstance: false });
+    if (method === "GET") return read && { claim: null, ...read };
     if (!url.pathname.startsWith("/api/spaces/Space1/items")) return undefined;
     const body: unknown = route.request().postDataJSON();
     writes.push({ method, path: url.pathname, body });

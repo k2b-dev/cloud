@@ -88,6 +88,8 @@ export const createStoredSpaces = () => {
         const control = {
           /** Holds every change on its way to the server until it resolves. */
           hold: undefined as Promise<void> | undefined,
+          /** The next change reaches the server, but its answer is lost. */
+          lost: false,
           /** How many requests wait for their answer. */
           busy: 0,
           /** What the server refused, and the changes that reached it. */
@@ -124,6 +126,10 @@ export const createStoredSpaces = () => {
               await control.hold;
             }
             const response = await ask(path, { method, body: request.postData() });
+            if (method !== "GET" && control.lost) {
+              control.lost = false;
+              return Response.json({ message: "The connection was lost" }, { status: 502 });
+            }
             if (!response.ok) control.refused.push({ path, status: response.status });
             return response;
           } finally {

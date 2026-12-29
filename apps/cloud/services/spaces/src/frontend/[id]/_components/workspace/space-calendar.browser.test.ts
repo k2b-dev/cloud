@@ -73,6 +73,7 @@ const series = (day: string): CalendarItem => ({
   recurringEventId: "Weekly",
   recurrenceId: `${day}T13:00:00.000Z`,
   isRecurringInstance: true,
+  recurrence: { rrule: "FREQ=WEEKLY;BYDAY=TU", dtstart: `${day}T13:00:00.000Z` },
 });
 
 describe("changing entries", () => {
@@ -576,11 +577,10 @@ describe("where it stands", () => {
       const titles = await titlesFrom(tab);
       const next = tab.getByRole("button", { name: "Next week" });
       const answer = gate();
-      for (let week = 0; week < 6; week++) {
-        const before = tab.url();
+      for (const [week, date] of ["2026-10-22", "2026-10-29", "2026-11-05", "2026-11-12", "2026-11-19", "2026-11-26"].entries()) {
         await next.click();
         // The address has just taken over the place, and the next step follows at once.
-        await tab.waitForURL((url) => url.href !== before);
+        await tab.waitForURL((url) => url.searchParams.get("cd") === date);
         if (week === 2) {
           server.control.holdReads = answer.held;
           await tab.locator(".sp-cal-line").getByRole("button", { name: "Filter" }).click();

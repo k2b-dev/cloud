@@ -88,23 +88,24 @@ export const createCalendarCreate = (params: {
       templateId: template.id,
     });
 
+  /** What was sent last and has no answer yet: sent once more, the server knows it and makes no second one. */
+  let attempt: { input: string; key: string } | undefined;
   return {
     /** What the calendar's small window sends. */
     draft: async (draft: TimeCalendarDraft) => {
       const { columnId = params.columns[0]?.id ?? "", tagIds } = fromFilter();
-      const made = await createSpaceItem(
-        space.id,
-        {
-          title: draft.title,
-          columnId,
-          tagIds,
-          requestKey: crypto.randomUUID(),
-          ...(draft.kind === "task"
-            ? { deadline: deadlineAt(draft, dateConfig) }
-            : { startsAt: draft.start.toISOString(), endsAt: draft.end.toISOString(), allDay: draft.allDay }),
-        },
-        t.createItemFailed,
-      );
+      const data = {
+        title: draft.title,
+        columnId,
+        tagIds,
+        ...(draft.kind === "task"
+          ? { deadline: deadlineAt(draft, dateConfig) }
+          : { startsAt: draft.start.toISOString(), endsAt: draft.end.toISOString(), allDay: draft.allDay }),
+      };
+      const input = JSON.stringify(data);
+      if (attempt?.input !== input) attempt = { input, key: crypto.randomUUID() };
+      const made = await createSpaceItem(space.id, { ...data, requestKey: attempt.key }, t.createItemFailed);
+      attempt = undefined;
       await params.refresh();
       return { id: made.id };
     },
