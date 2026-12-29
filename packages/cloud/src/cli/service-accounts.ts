@@ -159,6 +159,20 @@ const objectOfLink = async (ctx: CloudCliContext, link: string): Promise<CloudRe
   return z.object({ ref: CloudResourceRefSchema }).parse(await response.json()).ref;
 };
 
+const idInPath = (ctx: CloudCliContext, id: string): string => {
+  try {
+    return objectIdInPath(id);
+  } catch (cause) {
+    throw new Error(
+      cliText(ctx, {
+        en: `An object with the ID "${id}" cannot have service accounts. Check the ID of the object.`,
+        de: `Ein Objekt mit der ID „${id}“ kann keine Dienstkonten haben. Prüfe die ID des Objekts.`,
+      }),
+      { cause },
+    );
+  }
+};
+
 /** Every argument is checked before the first request: a name in place of an ID is no part of an address. */
 const findObject = async (ctx: CloudCliContext, words: readonly string[], counted: 0 | 1) => {
   const { find, rest } = splitWords(ctx, words);
@@ -183,7 +197,7 @@ const findObject = async (ctx: CloudCliContext, words: readonly string[], counte
   const { path, levels } = await (
     await accepted(ctx, object.type, offerClient(ctx).types[":type"]["service-accounts"].$get({ param: { type: object.type } }))
   ).json();
-  return { type: object.type, levels, objectId: objectIdInPath(object.id), accountId, client: objectClient(ctx, path) };
+  return { type: object.type, levels, objectId: idInPath(ctx, object.id), accountId, client: objectClient(ctx, path) };
 };
 type Target = Awaited<ReturnType<typeof findObject>>;
 

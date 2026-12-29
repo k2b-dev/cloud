@@ -285,7 +285,10 @@ describe("cld service-accounts", () => {
       [["rm", "shelves.shelf", id, ID], { yes: true }],
     ] as const) {
       const { refused, asked } = await invoke([...args], { ...flags });
-      expect(refused).toBe(`An object with the ID "${id}" cannot have service accounts.`);
+      expect(refused).toBe(`An object with the ID "${id}" cannot have service accounts. Check the ID of the object.`);
+      expect((await invoke([...args], { ...flags }, { locale: "de" })).refused).toBe(
+        `Ein Objekt mit der ID „${id}“ kann keine Dienstkonten haben. Prüfe die ID des Objekts.`,
+      );
       expect(asked.filter(({ path }) => !path.startsWith("/api/resources/types/"))).toEqual([]);
     }
   });
