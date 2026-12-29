@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Locator, Page } from "playwright";
+import type { Locator, Page, Route } from "playwright";
 import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
@@ -1778,6 +1778,289 @@ test("a merge without an answer is not called done when the dialog closes, and s
     await dialog.getByText("3 von 3").waitFor();
     await dialog.getByRole("status").getByText("Kontakte zusammengeführt").waitFor();
     expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// After each answer the focus stands on the new pair, wherever the next press falls. The page itself holds back the list
+// of duplicates and lets it go at a named event, so the order does not depend on the speed of the machine.
+type Held = { list: unknown[]; fails?: boolean };
+type HeldWindow = Window & { heldList?: Held; heldReads: (() => void)[]; letGoAt?: string };
+const holdReads = async (page: Page) => {
+  await page.addInitScript(() => {
+    const held = window as unknown as HeldWindow;
+    held.heldReads = [];
+    const send = window.fetch;
+    window.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!held.heldList || !String(input instanceof Request ? input.url : input).endsWith("/contacts/duplicates"))
+        return send(input, init);
+      await new Promise<void>((resolve) => held.heldReads.push(resolve));
+      const { list, fails } = held.heldList;
+      // the body is there at once: the new pair stands before the browser goes on to its next event
+      return Object.assign(new Response(null, { status: fails ? 500 : 200 }), { json: async () => (fails ? {} : list) });
+    }, send);
+    for (const type of ["pointerup", "keydown"])
+      window.addEventListener(type, () => {
+        if (held.letGoAt !== type) return;
+        held.letGoAt = undefined;
+        held.heldReads.shift()?.();
+      });
+  });
+  const answerWith = (held: Held | undefined) =>
+    page.evaluate((next) => {
+      (window as unknown as HeldWindow).heldList = next;
+    }, held);
+  const waits = () => page.waitForFunction(() => (window as unknown as HeldWindow).heldReads.length > 0);
+  return {
+    answerWith,
+    waits,
+    /** Lets the read that waits have its answer. */
+    letGo: async (held?: Held) => {
+      await waits();
+      if (held) await answerWith(held);
+      await page.evaluate(() => (window as unknown as HeldWindow).heldReads.shift()!());
+    },
+    /** The read that waits has its answer as soon as an event of this type is over. */
+    letGoAt: async (type: string) => {
+      await waits();
+      await page.evaluate((next) => {
+        (window as unknown as HeldWindow).letGoAt = next;
+      }, type);
+    },
+  };
+};
+/** What has the focus: the chosen entry of a pair, or the words of a button. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const element = document.activeElement;
+    if (element instanceof HTMLInputElement && element.checked) return `pair ${element.name.replace("keep-", "")}`;
+    return `${element?.tagName} ${element?.getAttribute("aria-label") ?? element?.textContent?.slice(0, 40)}`;
+  });
+const keyOf = (pair: { first: Contact; second: Contact }) => `pair ${pair.first.id}:${pair.second.id}`;
+/** One press on a button at `at`: with a finger, the mouse, or a key of a person who is on it. */
+const press = {
+  tap: (page: Page, at: readonly [number, number]) => page.touchscreen.tap(...at),
+  click: (page: Page, at: readonly [number, number]) => page.mouse.click(...at),
+  Enter: (page: Page) => page.keyboard.press("Enter"),
+  Space: (page: Page) => page.keyboard.press(" "),
+};
+const pressNames = ["tap", "click", "Enter", "Space"] as const;
+const openHeldReview = async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", hasTouch: true });
+  page.setDefaultTimeout(10_000);
+  await page.clock.install({ time: new Date(later) });
+  const errors = pageErrors(page);
+  const reads = await holdReads(page);
+  const merges = { count: 0 };
+  await page.goto(`${server.url.origin}/app/contacts?contact=Cont01&contactBook=Book01`);
+  await settled(page);
+  /** Opens the review of `list` in full and holds back every read after that. */
+  const review = async (list: unknown[]) => {
+    await reads.answerWith(undefined);
+    await page.unroute("**/contacts/duplicates");
+    await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: list }));
+    merges.count = 0;
+    const dialog = await openDuplicates(page, 1440);
+    await looked(dialog);
+    await reads.answerWith({ list: list.slice(1) });
+    return {
+      dialog,
+      merge: dialog.getByRole("button", { name: "Zusammenführen" }),
+      both: dialog.getByRole("button", { name: "Beide behalten" }),
+    };
+  };
+  const answerMerges = (answer: (route: Route) => Promise<void>) =>
+    page.route("**/contacts/duplicates/merge", (route) => {
+      merges.count += 1;
+      return answer(route);
+    });
+  const close = async (dialog: Locator) => {
+    await dialog.locator('[data-slot="head"]').getByRole("button", { name: "Schließen" }).click();
+    await dialog.waitFor({ state: "detached" });
+  };
+  return { page, errors, reads, merges, review, answerMerges, close };
+};
+
+const moments = ["before the answer", "while the press is under way", "in the pause", "after the pause"] as const;
+for (const second of ["Zusammenführen", "Beide behalten"] as const)
+  test(`after a merge the focus stands on the new pair, wherever the next press on "${second}" falls`, async () => {
+    const { page, errors, reads, merges, review, answerMerges, close } = await openHeldReview();
+    try {
+      await answerMerges((route) => route.fulfill({ json: malin }));
+      const seen: unknown[] = [];
+      const expected: unknown[] = [];
+      for (const moment of moments)
+        for (const name of pressNames) {
+          const { dialog, merge, both } = await review(many);
+          const target = second === "Zusammenführen" ? merge : both;
+          await merge.click();
+          await reads.waits();
+          await settled(page);
+          const key = name === "Enter" || name === "Space";
+          const at = await middle(target);
+          if (moment === "in the pause" || moment === "after the pause") {
+            await reads.letGo();
+            await dialog.getByText("2 von 3").waitFor();
+            if (moment === "after the pause") await looked(dialog);
+          }
+          if (key) await target.focus();
+          if (moment === "while the press is under way") await reads.letGoAt(key ? "keydown" : "pointerup");
+          await press[name](page, at);
+          if (moment === "before the answer") await reads.letGo();
+          // the only press that is meant for the second pair
+          const decides = moment === "after the pause";
+          if (decides && second === "Zusammenführen") await reads.letGo({ list: many.slice(2) });
+          await dialog.getByText(decides ? "3 von 3" : "2 von 3").waitFor();
+          const soon = await focused(page);
+          await looked(dialog);
+          seen.push({
+            moment,
+            name,
+            pair: await dialog.getByText(/\d von 3/).innerText(),
+            merges: merges.count,
+            soon,
+            late: await focused(page),
+          });
+          const pair = keyOf(many[decides ? 2 : 1]!);
+          expected.push({
+            moment,
+            name,
+            pair: `Gleicher Name · ${decides ? 3 : 2} von 3`,
+            merges: decides && second === "Zusammenführen" ? 2 : 1,
+            soon: pair,
+            late: pair,
+          });
+          await close(dialog);
+        }
+      expect(seen).toEqual(expected);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+test("a press that goes down on a busy button and comes up after the pause leaves the focus on the new pair", async () => {
+  const { page, errors, reads, merges, review, answerMerges, close } = await openHeldReview();
+  try {
+    await answerMerges((route) => route.fulfill({ json: malin }));
+    const seen: unknown[] = [];
+    const expected: unknown[] = [];
+    for (const words of ["Zusammenführen", "Beide behalten"])
+      for (const up of ["on the button", "beside it"]) {
+        const { dialog, merge, both } = await review(many);
+        await merge.click();
+        await reads.waits();
+        await settled(page);
+        await page.mouse.move(...(await middle(words === "Zusammenführen" ? merge : both)));
+        await page.mouse.down();
+        await reads.letGo();
+        await dialog.getByText("2 von 3").waitFor();
+        await looked(dialog);
+        if (up === "beside it") await page.mouse.move(4, 4);
+        await page.mouse.up();
+        await looked(dialog);
+        seen.push({ words, up, merges: merges.count, pair: await dialog.getByText("2 von 3").count(), focus: await focused(page) });
+        expected.push({ words, up, merges: 1, pair: 1, focus: keyOf(many[1]!) });
+        await close(dialog);
+      }
+    expect(seen).toEqual(expected);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// Without an answer to the merge the dialog reads twice: the first read brings the new pair, and until the second one is
+// done the dialog is still busy. A press then does not count either.
+test("a new pair that comes while the dialog is still busy keeps the focus after a press, and a person who moved on keeps theirs", async () => {
+  const { page, errors, reads, merges, review, answerMerges, close } = await openHeldReview();
+  try {
+    await answerMerges((route) => route.abort());
+    await answerEntries(page, () => ({}));
+    const next = keyOf(many[1]!);
+    const seen: unknown[] = [];
+    const expected: unknown[] = [];
+    for (const words of ["Zusammenführen", "Beide behalten", undefined])
+      for (const name of words ? pressNames : (["nothing", "Tab"] as const)) {
+        const { dialog, merge, both } = await review(many);
+        await merge.click();
+        await reads.letGo();
+        await dialog.getByText("1 von 2").waitFor();
+        await reads.waits();
+        // the pause of the pair is over, so only the read still holds a press back
+        await looked(dialog);
+        const target = words === "Beide behalten" ? both : merge;
+        if (name === "Enter" || name === "Space") await target.focus();
+        if (name === "Tab") await page.keyboard.press("Tab");
+        else if (name !== "nothing") await press[name](page, await middle(target));
+        const busy = await focused(page);
+        await reads.letGo();
+        await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+        seen.push({ words, name, merges: merges.count, busy, after: await focused(page), pair: await dialog.getByText("1 von 2").count() });
+        const place = name === "Tab" ? "BUTTON Beide behalten" : next;
+        expected.push({ words, name, merges: 1, busy: place, after: place, pair: 1 });
+        await close(dialog);
+      }
+    expect(seen).toEqual(expected);
+    expect(errors.filter((error) => !error.includes("ERR_FAILED"))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("the focus stands on the pair after a refused merge and after Retry, and on the button of the menu after the last pair", async () => {
+  const { page, reads, merges, review, answerMerges } = await openHeldReview();
+  try {
+    let refused = true;
+    await answerMerges((route) =>
+      refused ? route.fulfill({ status: 409, json: { message: "Contacts changed" } }) : route.fulfill({ json: malin }),
+    );
+    const { dialog, merge } = await review(pairs);
+    const idle = () => dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+    // refused, and the read brings the same entries: whoever was on the pair is still there
+    await merge.click();
+    await reads.waits();
+    await dialog.locator("input:checked").and(dialog.locator("input:enabled")).focus();
+    await reads.letGo({ list: pairs });
+    await idle();
+    expect(await focused(page)).toBe(keyOf(pairs[0]!));
+    // refused, and an entry has changed: the same people, asked anew
+    await looked(dialog);
+    await merge.click();
+    await reads.letGo({ list: [{ ...pairs[0]!, first: { ...malin, updatedAt: later } }, pairs[1]!] });
+    await idle();
+    expect(await focused(page)).toBe(keyOf(pairs[0]!));
+    // merged, but the list does not come, twice
+    refused = false;
+    await looked(dialog);
+    await merge.click();
+    await reads.letGo({ list: [], fails: true });
+    const retry = dialog.getByRole("button", { name: "Erneut laden" });
+    await retry.waitFor();
+    expect(await focused(page)).toBe(keyOf(pairs[0]!));
+    await retry.click();
+    await reads.letGo({ list: [], fails: true });
+    await retry.waitFor();
+    expect(await focused(page)).toBe(keyOf(pairs[0]!));
+    await retry.focus();
+    await page.keyboard.press("Enter");
+    await reads.letGo({ list: pairs.slice(1) });
+    await dialog.getByText("2 von 2").waitFor();
+    expect(await focused(page)).toBe(keyOf(pairs[1]!));
+    // the last pair, with a second tap whose finger went down before the answer
+    await looked(dialog);
+    const at = await middle(merge);
+    await page.touchscreen.tap(...at);
+    await reads.waits();
+    await reads.answerWith({ list: [] });
+    await reads.letGoAt("pointerup");
+    await page.touchscreen.tap(...at);
+    await pause(page, 1000);
+    await dialog.waitFor({ state: "detached" });
+    await mergedMessage(page).waitFor();
+    await page.getByRole("button", { name: "Aktionen für Studio Nord" }).first().and(page.locator(":focus")).waitFor();
+    expect(merges.count).toBe(4);
   } finally {
     await page.close();
   }
