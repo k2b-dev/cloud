@@ -1,0 +1,99 @@
+import type { Principal } from "../../contracts/shared";
+import { sql } from "../../runtime/clients";
+import { createAccess } from "../../server/services/access";
+import { toPgUuidArray } from "../../services/postgres";
+import { createAiShortId } from "../short-id";
+import { AGENT_RESOURCE_TYPE, type Agent, type AgentAccessLevel, type AgentPlaceLevel, type AgentRuleLevel } from "./contracts";
+import { AGENT_KINDS, type AgentKind } from "./kinds";
+
+type Prepared = {
+  name?: string;
+  rules?: Record<string, AgentRuleLevel>;
+};
+type Shared = Prepared & {
+  /** Who gets "Use" (`read`) or "Manage" (`admin`). */
+  grants?: { principal: Principal; level: AgentAccessLevel }[];
+  places?: { type: string; id: string; title: string; level: AgentPlaceLevel }[];
+};
+
+/**
+ * Agents with real accounts and people for integration tests, written with plain SQL. Needs a migrated database.
+ *
+ * ```ts
+ * const agents = prepareAgents();
+ * afterAll(() => agents.cleanUp());
+ *
+ * const anna = await agents.addPerson("Anna Example");
+ * const gustav = await agents.addPersonal(anna, { isDefault: true, rules: { "mail.send": "ask" } });
+ * const invoices = await agents.addTeam({ grants: [{ principal: { type: "user", userId: anna }, level: "admin" }] });
+ * const support = await agents.addPrivateChats();
+ * ```
+ *
+ * A test of an application imports it from `scripts/fixtures/agents`.
+ *
+ * `cleanUp()` removes the people and agents from here, with every grant, rule, place and account that they have by then.
+ */
+export const prepareAgents = () => {
+  const people: string[] = [];
+  const agents: string[] = [];
+
+  /** Returns the id of the person. */
+  const addPerson = async (displayName = "Example Person"): Promise<string> => {
+    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+      VALUES (${`agent-person-${crypto.randomUUID()}`}, 'local', 'user', ${displayName}) RETURNING id`;
+    if (!person) throw new Error("The prepared person is missing");
+    people.push(person.id);
+    return person.id;
+  };
+
+  const add = async (kind: AgentKind, ownerUserId: string | null, isDefault: boolean, input: Shared): Promise<Agent> => {
+    const shortId = createAiShortId();
+    const { name = "Example agent", rules = {}, grants = [], places = [] } = input;
+    const { privateChats, accountAccess } = AGENT_KINDS[kind];
+    const agent = await sql.begin(async (tx) => {
+      const [account] = ownerUserId
+        ? await tx<{ id: string }[]>`INSERT INTO auth.service_accounts
+            (name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
+            VALUES (${name}, ${ownerUserId}::uuid, ${accountAccess}, 'core', ${AGENT_RESOURCE_TYPE}, ${shortId}) RETURNING id`
+        : await tx<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id,
+              owned_by_type, owned_by_id, account_access, managed_by_app, managed_for_type, managed_for_id)
+            VALUES (${name}, 'resource_bound', 'core', 'agent', ${shortId}, ${AGENT_RESOURCE_TYPE}, ${shortId}, ${accountAccess},
+              'core', ${AGENT_RESOURCE_TYPE}, ${shortId}) RETURNING id`;
+      const [row] = await tx<Agent[]>`INSERT INTO ai.agents (short_id, owner_user_id, private_chats, is_default, account_id, name)
+        VALUES (${shortId}, ${ownerUserId}::uuid, ${privateChats}, ${isDefault}, ${account?.id ?? null}::uuid, ${name})
+        RETURNING id, short_id AS "shortId", owner_user_id AS "ownerUserId", private_chats AS "privateChats", is_default AS "isDefault",
+          account_id AS "accountId", name, avatar, summary, instructions, model, revision, created_at AS "createdAt",
+          updated_at AS "updatedAt"`;
+      if (!row) throw new Error("The prepared agent is missing");
+      for (const { principal, level } of grants) {
+        const access = await createAccess({ principal, permission: level }, tx);
+        if (!access.ok) throw new Error(access.error.message);
+        await tx`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${row.id}::uuid, ${access.data.id}::uuid, ${createAiShortId()})`;
+      }
+      for (const [capability, level] of Object.entries(rules))
+        await tx`INSERT INTO ai.agent_rules (agent_id, capability, level, set_by) VALUES (${row.id}::uuid, ${capability}, ${level}, ${ownerUserId}::uuid)`;
+      for (const place of places)
+        await tx`INSERT INTO ai.agent_places (agent_id, type, id, title, level)
+          VALUES (${row.id}::uuid, ${place.type}, ${place.id}, ${place.title}, ${place.level})`;
+      return { ...row };
+    });
+    agents.push(agent.id);
+    return agent;
+  };
+
+  return {
+    addPerson,
+    addPersonal: (ownerUserId: string, { isDefault = false, ...input }: Prepared & { isDefault?: boolean } = {}) =>
+      add("personal", ownerUserId, isDefault, input),
+    addTeam: (input: Shared = {}) => add("team", null, false, input),
+    addPrivateChats: (input: Shared = {}) => add("private_chats", null, false, input),
+    cleanUp: async (): Promise<void> => {
+      const [agentIds, personIds] = [toPgUuidArray(agents.splice(0)), toPgUuidArray(people.splice(0))];
+      await sql.begin(async (tx) => {
+        await tx`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ANY(${agentIds}::uuid[]))`;
+        await tx`DELETE FROM ai.agents WHERE id = ANY(${agentIds}::uuid[])`;
+        await tx`DELETE FROM auth.users WHERE id = ANY(${personIds}::uuid[])`;
+      });
+    },
+  };
+};
