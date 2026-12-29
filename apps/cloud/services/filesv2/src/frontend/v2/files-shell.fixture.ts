@@ -1,6 +1,7 @@
 import { spyOn } from "bun:test";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { LayoutBreadcrumb } from "@k2b/cloud/ssr/layout-runtime";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { createComponent, type JSX } from "solid-js";
@@ -18,14 +19,14 @@ const { Layout } = await import("@k2b/cloud/ssr");
 const settings = await import("@k2b/cloud/server/middleware/settings");
 const consent = await import("@k2b/cloud/ssr/panel-consent");
 
-const app = defineApp({
+const manifest = {
   id: "filesv2",
   name: "Dateien",
   icon: "ti ti-folders",
   description: "Files fixture",
   baseUrl: "http://filesv2:3000",
   routes: ["/app/filesv2"],
-});
+};
 const person = {
   id: "11111111-1111-4111-8111-111111111111",
   uid: "mira.sommer",
@@ -48,7 +49,7 @@ const person = {
 type Env = { Variables: { runtime: { apps: unknown[] }; user: typeof person } };
 
 /** One address of Files in a test: the server's page for `state`, and the trail the shell shows above it. */
-export type ShellPage = { trail: string; content: () => JSX.Element };
+export type ShellPage = { trail: string; title?: LayoutBreadcrumb[]; content: () => JSX.Element };
 
 const ui = resolve(here, "../../../../../../../packages/ui");
 const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
@@ -119,13 +120,17 @@ const buildHarness = async (entry: string): Promise<Map<string, ArrayBuffer>> =>
 
 /**
  * Opens pages of Files as a browser gets them. `page` names the content of a state, `api` answers the calls of a
- * mounted page (any other call is a 404), and `close` gives the replaced server parts back.
+ * mounted page (any other call is a 404; a `Response` is sent as it is), and `close` gives the replaced server parts
+ * back. With `live`, every document load asks `page` again with its address, as the server does, and the app swaps
+ * pages in place as Files does.
  */
 export async function createFilesShell(options: {
   harness: string;
-  page: (state: string, cookie?: string) => ShellPage;
-  api?: (url: URL) => unknown | undefined;
+  page: (state: string, cookie?: string, url?: URL) => ShellPage;
+  api?: (url: URL, request: { method: string; body: string | null }) => unknown | undefined;
+  live?: boolean;
 }) {
+  const app = defineApp({ ...manifest, ...(options.live ? { pageSwap: ["/app/filesv2"] } : {}) });
   const spies = [
     stubRailSnapshot(),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
@@ -140,14 +145,14 @@ export async function createFilesShell(options: {
     .get(
       "/app/filesv2",
       ...app.ssr<Env>((c) => () => {
-        const page = options.page(c.req.query("state") ?? "", c.req.header("cookie"));
+        const page = options.page(c.req.query("state") ?? "", c.req.header("cookie"), new URL(c.req.url));
         return createComponent(Layout, {
           c,
           ui: "v2",
           fullWidth: true,
           fullPage: true,
           headTitle: "page",
-          title: [{ title: "Dateien" }, { title: page.trail }],
+          title: page.title ?? [{ title: "Dateien" }, { title: page.trail }],
           get children() {
             return page.content();
           },
@@ -162,14 +167,21 @@ export async function createFilesShell(options: {
     const cookie = Object.entries(cookies)
       .map(([name, value]) => `${name}=${value}`)
       .join("; ");
-    const response = await server.request(`/app/filesv2?state=${state}`, {
-      headers: { "accept-language": "de", ...(cookie ? { cookie } : {}) },
-    });
-    if (response.status !== 200) throw new Error(`The page "${state}" answered ${response.status}.`);
-    const html = await new HTMLRewriter()
-      .on("script", { element: (element) => void element.remove() })
-      .transform(response)
-      .text();
+    const serve = async (address: string) => {
+      const response = await server.request(address, { headers: { "accept-language": "de", ...(cookie ? { cookie } : {}) } });
+      if (response.status !== 200) throw new Error(`The page "${address}" answered ${response.status}.`);
+      // no script runs; the data the shell reads from the page stays
+      const plain = new HTMLRewriter()
+        .on('script:not([type="application/json"])', { element: (element) => void element.remove() })
+        .transform(response);
+      // a later document load has no test to add the styles again, so they come with the page
+      if (!options.live) return plain.text();
+      return new HTMLRewriter()
+        .on("head", { element: (element) => void element.append(`<style>${css}</style><style>${fonts}</style>`, { html: true }) })
+        .transform(plain)
+        .text();
+    };
+    const html = await serve(`/app/filesv2?state=${state}`);
     const phone = width < 600;
     const context = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, reducedMotion: "reduce" });
     await context.addCookies(Object.entries(cookies).map(([name, value]) => ({ name, value, url: "https://files.test" })));
@@ -178,14 +190,26 @@ export async function createFilesShell(options: {
     await page.route("https://files.test/**", async (route) => {
       const url = new URL(route.request().url());
       const path = url.pathname;
-      if (path === "/app/filesv2") return route.fulfill({ contentType: "text/html", body: html });
+      if (path === "/app/filesv2")
+        return route.fulfill({
+          contentType: "text/html",
+          body: options.live && !url.searchParams.has("state") ? await serve(`${path}${url.search}`) : html,
+        });
       if (path.startsWith("/harness/")) {
         const asset = harness.get(path.slice("/harness/".length));
         return asset ? route.fulfill({ contentType: "application/javascript", body: Buffer.from(asset) }) : route.fulfill({ status: 404 });
       }
       if (/^\/api\/filesv2\/bases\/[^/]+\/preview$/.test(path))
         return route.fulfill({ contentType: "image/svg+xml", body: standIn(url.searchParams.get("path") ?? "") });
-      const answer = path.startsWith("/api/") ? options.api?.(url) : undefined;
+      const answer = path.startsWith("/api/")
+        ? options.api?.(url, { method: route.request().method(), body: route.request().postData() })
+        : undefined;
+      if (answer instanceof Response)
+        return route.fulfill({
+          status: answer.status,
+          headers: Object.fromEntries(answer.headers),
+          body: Buffer.from(await answer.arrayBuffer()),
+        });
       if (answer !== undefined) return route.fulfill({ json: answer });
       if (path === "/branding/logo")
         return route.fulfill({
@@ -197,8 +221,10 @@ export async function createFilesShell(options: {
       return route.fulfill({ status: 404, body: "" });
     });
     await page.goto(`https://files.test/app/filesv2?state=${state}`);
-    await page.addStyleTag({ content: css });
-    await page.addStyleTag({ content: fonts });
+    if (!options.live) {
+      await page.addStyleTag({ content: css });
+      await page.addStyleTag({ content: fonts });
+    }
     await settled(page);
     return { page, context, errors };
   };

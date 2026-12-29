@@ -156,18 +156,17 @@ type Editor = Awaited<ReturnType<typeof openLate>>;
 const notLoaded = "The font “Headline” could not be loaded.";
 
 const cases: Record<string, (editor: Editor) => Promise<void>> = {
-  "Save waits for it": async ({ page, button, answer, isDrawn, count, hasFile }) => {
-    await button("Export").click();
+  "Save waits for it": async ({ page, button, answer, isDrawn, count, hasFile, state }) => {
     await button("Save").click();
-    await page.locator('.luma-save [aria-busy="true"]').waitFor();
+    await page.locator('.luma-store [aria-busy="true"]').waitFor();
     // Longer than the button is busy for any photo, and than the notice about a slow font takes to appear.
     await page.getByText("The font is loading").waitFor();
     await Bun.sleep(700);
-    expect([await count(), await page.locator('.luma-save [aria-busy="true"]').count()]).toEqual([1, 1]);
+    expect([await count(), await page.locator('.luma-store [aria-busy="true"]').count()]).toEqual([1, 1]);
     await answer("Headline", false);
     await isDrawn(false);
     await hasFile(2);
-    await button("Saved").waitFor();
+    await state("Saved");
   },
   "Ctrl+S waits for it, also while another photo is open": async ({ page, answer, isDrawn, count, hasFile, go, state, isUnsaved }) => {
     await page.keyboard.press("Control+s");
@@ -183,7 +182,7 @@ const cases: Record<string, (editor: Editor) => Promise<void>> = {
     expect(await isUnsaved()).toBe(false);
   },
   "Close asks, because the font is not saved": async ({ page, button, answer, isDrawn, hasFile, isUnsaved }) => {
-    const question = page.getByRole("alertdialog", { name: "Discard your edits?" });
+    const question = page.getByRole("dialog", { name: "Save changes?" });
     expect(await isUnsaved()).toBe(true);
     await button("Close").click();
     await question.waitFor();
