@@ -140,16 +140,25 @@ const entriesHoldStill = (element: HTMLElement) => {
 
 /**
  * Core takes the choice away as the mouse leaves the menu. A menu that moves away under a mouse at rest is left by it
- * too, and the choice of the arrow keys stays (#7205). A `pointerleave` cannot be cancelled, so it ends before core.
+ * too, and the choice of the arrow keys stays (#7205). A choice the mouse made goes with it, also when its own movement
+ * closed a submenu and so moved the menu. A `pointerleave` cannot be cancelled, so it ends before core.
  */
-const choiceStays = (element: HTMLElement) =>
-  element.addEventListener(
-    "pointerleave",
-    (event) => {
-      if (event.target === element && mouseRests(event)) event.stopImmediatePropagation();
-    },
-    true,
-  );
+const choiceStays = (element: HTMLElement) => {
+  /** The entry the mouse moved to last. Once the focus left it, a key chooses, also where it comes back to it. */
+  let hovered: Element | null = null;
+  const move = (event: PointerEvent) => {
+    if (event.target instanceof Element && !mouseRests(event)) hovered = event.target.closest('[role^="menuitem"]') ?? hovered;
+  };
+  const blur = (event: FocusEvent) => {
+    if (event.target === hovered) hovered = null;
+  };
+  const leave = (event: PointerEvent) => {
+    if (event.target === element && !hovered?.hasAttribute("data-highlighted") && mouseRests(event)) event.stopImmediatePropagation();
+  };
+  element.addEventListener("pointermove", move, true);
+  element.addEventListener("focusout", blur, true);
+  element.addEventListener("pointerleave", leave, true);
+};
 
 /**
  * A context area of a menu that presents as a sheet. Core keeps every menu opened from a context area a popover,

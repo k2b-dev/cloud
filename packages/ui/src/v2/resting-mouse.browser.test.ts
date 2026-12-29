@@ -425,6 +425,16 @@ const touch: Way = (page) => page.touchscreen.tap(1000, 700);
 // after a tap WebKit has no mouse on the page until it moves, see below
 if (browserName === "chromium")
   ways.push(["a finger touched the page", async (page, spot) => (await touch(page, spot), openOver(page, spot)), { touch: true }]);
+const moveMenuAway = async (page: Page) => {
+  await page.evaluate(() => {
+    const state = window as Window & { __left?: boolean };
+    window.addEventListener("pointerleave", (event) => (state.__left ||= (event.target as Element).role === "menu"), true);
+    document.querySelector<HTMLElement>('[role="menu"]')!.style.translate = "600px";
+    // makes WebKit look again at what is under the mouse
+    document.scrollingElement!.scrollBy(0, 1);
+  });
+  await page.waitForFunction(() => (window as Window & { __left?: boolean }).__left);
+};
 for (const [name, way, options = {}] of ways) {
   for (const [where, by] of [
     ["beside the menu", { x: 400, y: 0 }],
@@ -452,14 +462,7 @@ for (const [name, way, options = {}] of ways) {
     await over(way, options, async (page, spot) => {
       await reportAgain(page, spot);
       expect(await chosen(page)).toBe("Tat 2");
-      await page.evaluate(() => {
-        const state = window as Window & { __left?: boolean };
-        window.addEventListener("pointerleave", (event) => (state.__left ||= (event.target as Element).role === "menu"), true);
-        document.querySelector<HTMLElement>('[role="menu"]')!.style.translate = "600px";
-        // makes WebKit look again at what is under the mouse
-        document.scrollingElement!.scrollBy(0, 1);
-      });
-      await page.waitForFunction(() => (window as Window & { __left?: boolean }).__left);
+      await moveMenuAway(page);
       expect(await chosen(page)).toBe("Tat 2");
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => window.__k2Rested.length > 0);
@@ -726,6 +729,58 @@ test("a menu that goes back down from under a mouse at rest keeps the entry whos
     { height: 480 },
   );
 }, 30_000);
+
+// The menu made room for the submenu below its entry and lies over its button, where the mouse still is. The first pixel
+// marks the entry there and closes the submenu, so the menu goes back down, away from the mouse.
+for (const [name, path] of [
+  ["goes on without a stop", Array.from({ length: 40 }, (_, step) => step * 10 + 1)],
+  ["moves by one pixel", [1]],
+  ["moves by one pixel, stops and goes on", [1, 0, 400]],
+] as const)
+  test(`a mouse that ${name} and so lowers the menu from under itself: its choice goes, and Enter does nothing`, async () => {
+    await withPage(
+      async (page) => {
+        const opener = (await page.getByRole("button", { name: "Darunter", exact: true }).boundingBox())!;
+        const from = { x: Math.round(opener.x + opener.width / 2), y: Math.round(opener.y + opener.height / 2) };
+        await page.mouse.click(from.x, from.y);
+        await page.locator('[role="menu"]:focus-within').waitFor();
+        await page.keyboard.press("ArrowUp");
+        await page.keyboard.press("Enter");
+        await page.locator('[role="menu"][data-nested]:focus-within').waitFor();
+        await settled(page);
+        expect(await chosen(page)).toBe("Format 1");
+        expect(await entryAt(page, from)).toStartWith("Vorher");
+        for (const by of path) {
+          if (by) await page.mouse.move(from.x + by, from.y);
+          else await page.locator('[role="menu"][data-nested]').waitFor({ state: "detached" });
+        }
+        await page.locator('[role="menu"][data-nested]').waitFor({ state: "detached" });
+        // makes WebKit look again at what is under the mouse
+        await page.evaluate(() => document.scrollingElement!.scrollBy(0, 1));
+        await page.waitForFunction(() => !document.querySelector('[role="menu"]')!.matches(":hover"));
+        expect(await chosen(page)).toBe("none");
+        await page.keyboard.press("Enter");
+        await settled(page);
+        expect(await did(page)).toEqual([]);
+      },
+      { height: 420 },
+    );
+  }, 30_000);
+
+for (const [name, keys, stays] of [
+  ["goes with the menu that moves away", [], "none"],
+  ["goes also after a key that chooses nothing", ["Shift"], "none"],
+  ["stays once the arrow keys chose the same entry", ["ArrowDown", "ArrowUp"], "Tat 6"],
+] as const)
+  test(`the choice of a mouse that then rests ${name}`, async () => {
+    await over(openOver, {}, async (page, spot) => {
+      await page.mouse.move(spot.x + 1, spot.y);
+      expect(await chosen(page)).toBe("Tat 6");
+      for (const key of keys) await page.keyboard.press(key);
+      await moveMenuAway(page);
+      expect(await chosen(page)).toBe(stays);
+    });
+  }, 30_000);
 
 test("a sheet that still slides: the first pixel chooses the entry that is under the mouse at that moment", async () => {
   await withPage(
