@@ -104,6 +104,17 @@ describe("links", () => {
     expect([text, inEditor(text).links, inBook(text).links]).toEqual([text, [], []]);
   });
 
+  test("an address without a name is text, in the editor and in Book", async () => {
+    for (const text of [
+      `# Note\n\nnote://${ID}`,
+      `- note://${ID}\n- See note://${ID}#site.`,
+      `| note://${ID} |\n| --- |\n| note://${ID} |`,
+    ]) {
+      expect([text, inEditor(text).links, inBook(text).links]).toEqual([text, [], []]);
+      expect([text, (await shownIn(editorPage(text))).links, (await shownIn(bookPage(text).html)).links]).toEqual([text, [], []]);
+    }
+  });
+
   test("each note counts once, in the order of the text", () => {
     expect(inEditor(`[b](note://note02) ${LINK} [again](note://note02#site)`).links).toEqual(["note02", ID]);
   });

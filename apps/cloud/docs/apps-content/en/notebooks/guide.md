@@ -165,7 +165,8 @@ open its panel. **Esc** closes it.
 
 The line counts what the note shows as a link, a file or a box to check. A link
 in code, in a comment or in a formula is text and does not count, and the other
-note does not list it. Links from and to notes you cannot open are not counted
+note does not list it. The same holds for a `note://` address on its own: write
+it as `[Name](note://…)`. Links from and to notes you cannot open are not counted
 and not listed. Deleted files and files of other notebooks do not count.
 
 The text and Book show some notes differently, and each counts what it shows:
