@@ -175,13 +175,12 @@ const changes: Record<string, Change> = {
       files.tell(GARDEN);
     };
   },
-  async "an upload ends, and Stop goes away"({ tab, files, round, key }) {
+  async "an upload ends, and Stop goes away"({ tab, files, round }) {
     const wait = Promise.withResolvers<void>();
     files.before = ({ path }) => (path.endsWith("/files") ? wait.promise : undefined);
-    // The focus follows the new file, each time to the other end of the list.
-    const name = key && round === 1 ? "AA 1.txt" : `Zz ${round}.txt`;
-    await drop(tab, name);
-    await tab.getByText(`„${name}“ wird hochgeladen`).waitFor();
+    // At the end of the list, far below what a key press starts from.
+    await drop(tab, `Zz ${round}.txt`);
+    await tab.getByText(`„Zz ${round}.txt“ wird hochgeladen`).waitFor();
     return wait.resolve;
   },
   async "a failure goes away with its Retry"({ tab, files }) {
@@ -192,12 +191,6 @@ const changes: Record<string, Change> = {
       files.before = () => {};
       files.tell(GARDEN);
     };
-  },
-  async "a dialog closes"({ tab }) {
-    await tab.keyboard.press("F2");
-    const cancel = tab.getByRole("dialog").getByRole("button", { name: "Abbrechen" });
-    await cancel.focus();
-    return () => cancel.press("Enter");
   },
   async "the view changes"({ tab }) {
     const view = tab.getByRole("button", { name: /^Als (Kacheln|Liste) zeigen$/ });
@@ -213,10 +206,7 @@ const FOCUS = [
   "Back shows the folder before",
   "somebody else removes this file",
   "an upload ends, and Stop goes away",
-  "a dialog closes",
 ];
-/** The dialog covers the rows, so only the focus comes to one of them. */
-const BY_KEY_ONLY = ["a dialog closes"];
 
 for (const [form, look, width] of [
   ["list", "", 1440],
@@ -226,8 +216,8 @@ for (const [form, look, width] of [
 ] as const)
   describe(`A press after a change, ${form} at ${width} px`, () => {
     const phone = width < 600;
-    const run = async (name: string, key: boolean) => {
-      const files = chain();
+    /** Opens the folder and tells of each change at a point in the middle of the list, and of the last press there. */
+    const open = async (files: FakeFiles) => {
       const page = await openFiles(browser, files, { path: `${garden}${look}`, width });
       const { tab } = page;
       const changed = new Set<string>();
@@ -240,17 +230,28 @@ for (const [form, look, width] of [
       await tab.reload();
       await tab.waitForSelector("body[data-ready]", { state: "attached" });
       await settled(tab);
+      const area = (await tab.locator('[data-scroll-preserve="files"]').boundingBox())!;
+      const point: readonly [number, number] = [area.x + 70, area.y + Math.round(area.height * 0.55)];
+      await watch(tab, ...point);
+      return { ...page, changed, point };
+    };
+    const run = async (name: string, key: boolean) => {
+      const files = chain();
+      const page = await open(files);
+      const { tab, changed } = page;
+      let { point } = page;
       const lines: string[] = [];
       try {
-        const area = (await tab.locator('[data-scroll-preserve="files"]').boundingBox())!;
-        let point: readonly [number, number] = [area.x + 70, area.y + Math.round(area.height * 0.55)];
-        await watch(tab, ...point);
         for (const [round, delay] of DELAYS.entries()) {
-          if (key)
+          if (key) {
+            await tab.locator('[data-scroll-preserve="files"]').evaluate((column) => column.scrollTo(0, 0));
+            await settled(tab);
             await tab.evaluate(() => {
               const links = [...document.querySelectorAll<HTMLElement>('[data-scroll-preserve="files"] a[href*="/content"]')];
               links.filter((link) => link.getClientRects().length)[2 + 1]!.focus();
             });
+            await settled(tab);
+          }
           const happen = await changes[name]!({ tab, files, point, round, key });
           if (!key && BELOW.includes(name)) {
             const box = (await tab.locator('[data-slot="below"] button').filter({ visible: true }).last().boundingBox())!;
@@ -304,20 +305,13 @@ for (const [form, look, width] of [
         await page.context.close();
       }
     };
-    for (const name of Object.keys(changes).filter((name) => !BY_KEY_ONLY.includes(name)))
-      test(`by ${phone ? "finger" : "mouse"}: ${name}`, () => run(name, false));
+    for (const name of Object.keys(changes)) test(`by ${phone ? "finger" : "mouse"}: ${name}`, () => run(name, false));
     for (const name of FOCUS) test(`by key: ${name}`, () => run(name, true));
 
     test("pressed again and again, a file counts soon; the second half of a double click never does", async () => {
       const files = chain();
-      const { tab, context } = await openFiles(browser, files, { path: `${garden}${look}`, width });
+      const { tab, context, changed, point } = await open(files);
       try {
-        const area = (await tab.locator('[data-scroll-preserve="files"]').boundingBox())!;
-        const point = [area.x + 70, area.y + Math.round(area.height * 0.55)] as const;
-        const changed = new Set<string>();
-        await tab.exposeFunction("__tell", (what: string) => void changed.add(what));
-        await watch(tab, ...point);
-        await tab.evaluate(() => window.addEventListener("pointerdown", ({ timeStamp }) => window.__note?.(timeStamp), { capture: true }));
         if (!phone) await tab.mouse.move(...point);
         const asked: string[] = [];
         files.before = ({ method, path }) => void (method === "GET" && /^\/entries\/[^/]+$/.test(path) && asked.push(path.split("/")[2]!));

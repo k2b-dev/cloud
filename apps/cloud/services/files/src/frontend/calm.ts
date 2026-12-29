@@ -86,6 +86,10 @@ export const createCalm = (): Calm => {
       if (element.scrollTop) return element.scrollTop;
     return 0;
   };
+  const standing = () => {
+    const [row, offset] = [entriesInSight()[0], scrolled()];
+    return { offset, id: row ? entryOf(row) : null, top: row?.getBoundingClientRect().top ?? 0 };
+  };
 
   onMount(() => {
     const drop = (event: Event) => {
@@ -124,13 +128,22 @@ export const createCalm = (): Calm => {
       // A key that is held down presses again and again: on an entry one press is one deed.
       if (event.repeat || event.timeStamp - focus.since < STOOD_MS) drop(event);
     };
-    const focused = ({ target, timeStamp }: FocusEvent) => {
+    const focused = ({ target }: FocusEvent) => {
       const is = target instanceof Element ? entryOf(target) : null;
-      // The focus moved by itself where the page gave it, or where the entry, dialog or menu that had it went away.
-      const itself = is === given || (focus !== undefined && (!focus.element.isConnected || focus.element.closest(OVERLAYS) !== null));
+      // The focus moved by itself where the page gave it, or where the entry that had it went away.
+      const itself = is !== null && (is === given || (focus !== undefined && !focus.element.isConnected));
       if (is === given) given = undefined;
-      if (target instanceof Element)
-        focus = { is, element: target, since: is !== null && is === focus?.is ? focus.since : itself ? timeStamp : 0 };
+      if (!(target instanceof Element)) return menu();
+      if (is !== null && focus?.is === is) focus.element = target;
+      else {
+        const now = { is, element: target, since: itself ? Number.POSITIVE_INFINITY : 0 };
+        focus = now;
+        // Like a place, it counts from the frame that shows it: a busy page draws it only later.
+        if (itself)
+          requestAnimationFrame(() => {
+            now.since = performance.now();
+          });
+      }
       menu();
     };
     // An open menu holds the focus. Read once the focus has arrived, because it stands nowhere on its way.
@@ -186,8 +199,14 @@ export const createCalm = (): Calm => {
       given = id;
     },
     since({ aim = false } = {}) {
-      const [done, aimed, place] = [deeds, aims, aim ? scrolled() : 0];
-      return () => deeds === done && (!aim || (aims === aimed && scrolled() === place));
+      const [done, aimed, place] = [deeds, aims, aim ? standing() : null];
+      return () => {
+        if (deeds !== done || !place) return deeds === done;
+        const now = standing();
+        // The list scrolls by itself to hold its entries where they are when one comes above them.
+        const held = now.id === place.id && Math.abs(now.top - place.top) < 1;
+        return aims === aimed && (now.offset === place.offset || held);
+      };
     },
   };
 };

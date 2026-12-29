@@ -822,6 +822,19 @@ for (const [form, look, width] of [
       });
     });
 
+    test("an uploaded file comes into view from further down, when the person has done nothing since", async () => {
+      const files = slips(300);
+      await inFiles(files, { path, width }, async ({ tab }) => {
+        await scroll(tab, 1500);
+        // The list scrolls by itself for the entry that comes above.
+        await (await slowUpload(tab, files))();
+        const id = idNamed(files, "Neu dabei.txt");
+        await focusOn(tab, id);
+        await settled(tab);
+        expect(inWindow(tab, await entry(tab, id).boundingBox())).toBe(true);
+      });
+    });
+
     test("the notice of an upload leads to the file from another folder, and says when the file is gone", async () => {
       const files = slips(300);
       await inFiles(files, { path, width }, async ({ tab }) => {
