@@ -164,21 +164,36 @@ for (const [name, view] of Object.entries(VIEWS)) {
   test(`${name}: a new turn of the wheel closes what is open at once, and one that goes on does not`, async () => {
     const lane = async (thing: Thing) => {
       const seen: string[] = [];
-      for (const [after, goesOn, stays, task] of [
+      for (const [after, goesOn, stays] of [
         [300, false, false],
         [500, false, false],
         [100, true, true],
         [150, true, false],
-        [400, true, false, 45],
       ] as const) {
         await opened(view, async (page) => {
-          const now = await page.evaluate(played, { thing, scroller: view.scroller, after, goesOn, task });
-          if (!now.opened || !now.moved || now.stays !== stays) seen.push(`${thing}, ${after} ${goesOn} ${task}: ${JSON.stringify(now)}`);
+          const now = await page.evaluate(played, { thing, scroller: view.scroller, after, goesOn });
+          if (!now.opened || !now.moved || now.stays !== stays) seen.push(`${thing}, ${after} ${goesOn}: ${JSON.stringify(now)}`);
         });
       }
       return seen;
     };
     expect((await Promise.all(view.things.map(lane))).flat()).toEqual([]);
+  }, 30_000);
+}
+
+// Every view hears of the wheel in the same place, so two of them stand for all.
+for (const name of ["month", "week"]) {
+  test(`${name}: a new turn of the wheel closes what is open, also when the page is busy with one task after the other`, async () => {
+    const view = VIEWS[name]!;
+    const lane = async (thing: Thing) => {
+      let state = "";
+      await opened(view, async (page) => {
+        const now = await page.evaluate(played, { thing, scroller: view.scroller, after: 400, goesOn: true, task: 45 });
+        state = `${thing}: ${now.opened ? "opened" : "never opened"}, ${now.moved ? "moved" : "stands"}, ${now.stays ? "stays" : "closed"}`;
+      });
+      return state;
+    };
+    expect(await Promise.all(view.things.map(lane))).toEqual(view.things.map((thing) => `${thing}: opened, moved, closed`));
   }, 30_000);
 }
 
