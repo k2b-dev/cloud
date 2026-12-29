@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createFileWindowMemory, type FilePage, type FileWindowMemory, rememberFolder } from "./file-window-memory";
 import type { Place, WindowFile } from "./file-window-model";
 import { endUserStorage, signOutGeneration } from "./user-storage";
@@ -184,11 +184,11 @@ describe("whose data it is", () => {
     const session = sessions(null, "ben");
     const window = open(undefined, session);
     let [listed, ended] = [false, 0];
-    window.describe({ listed: () => listed, holds: () => false });
+    window.describe(() => listed);
     window.onOther(() => ended++);
     expect(await window.recall()).toEqual(nothing);
     window.change(() => ({ view: "list" }));
-    expect([await window.check(), await window.confirm()]).toEqual([true, true]);
+    expect([await window.check(), await window.confirm()()]).toEqual([true, true]);
     expect(session.asked.length).toBe(1);
     listed = true;
     expect(await window.check()).toBe(false);
@@ -214,22 +214,20 @@ describe("whose data it is", () => {
     expect(ended).toBe(1);
   });
 
-  test("a selection from before anybody was named belongs to nobody, on a page that changed hands", async () => {
-    for (const [changed, holds, same] of [
-      [true, true, false],
-      [true, false, true],
-      [false, true, true],
-    ] as const) {
-      const session = sessions(503, "ben");
-      const window = createFileWindowMemory({ generation: signOutGeneration(), changed }, session.caller);
-      let ended = 0;
-      window.describe({ listed: () => true, holds: () => holds });
-      window.onOther(() => ended++);
-      expect(await window.recall()).toEqual(nothing);
-      expect(await window.confirm()).toBe(same);
-      await settle();
-      expect(ended).toBe(same ? 0 : 1);
-    }
+  test("nobody is named until the server says who it is, and steps before that share the running question", async () => {
+    const asking = Promise.withResolvers<string>();
+    const session = sessions(503, asking.promise);
+    const window = createFileWindowMemory({ generation: signOutGeneration(), changed: false }, session.caller);
+    expect(await window.check()).toBe(false);
+    expect(window.named()).toBe(false);
+    const steps = [window.check()];
+    await settle();
+    steps.push(window.check(), window.check());
+    expect(window.named()).toBe(false);
+    asking.resolve("ben");
+    expect(await Promise.all(steps)).toEqual([true, true, true]);
+    expect(window.named()).toBe(true);
+    expect(session.asked.length).toBe(2);
   });
 
   test("the question before files are handed over goes out at once, beside one that hangs", async () => {
@@ -237,8 +235,47 @@ describe("whose data it is", () => {
     const asked = session.asked.length;
     void window.check();
     await settle();
-    expect(await window.confirm()).toBe(true);
+    expect(await window.confirm()()).toBe(true);
     expect(session.asked.length).toBe(asked + 2);
+  });
+
+  test("the last word before files are handed over sees a sign-out, a later step and an old answer", async () => {
+    const signedOut = await kept("ada");
+    const first = signedOut.window.confirm();
+    await settle();
+    endUserStorage("ada");
+    const asked = signedOut.session.asked.length;
+    expect(signedOut.window.still()).toBe(false);
+    expect(await first()).toBe(false);
+    expect(signedOut.session.asked.length).toBe(asked);
+    await settle();
+    expect(signedOut.ended()).toBe(1);
+
+    // Another step asks after the question of Add, and its answer comes later.
+    const asking = Promise.withResolvers<string>();
+    const later = await kept("ada", asking.promise);
+    const second = later.window.confirm();
+    await settle();
+    void later.window.check();
+    await settle();
+    let said: boolean | undefined;
+    const word = second().then((same) => (said = same));
+    await settle();
+    expect(said).toBeUndefined();
+    asking.resolve("ben");
+    expect(await word).toBe(false);
+
+    const old = await kept("ada", "ben");
+    const now = spyOn(performance, "now").mockReturnValue(1_000);
+    try {
+      const third = old.window.confirm();
+      await settle();
+      now.mockReturnValue(2_001);
+      expect(await third()).toBe(false);
+      expect(old.ended()).toBe(1);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   test("steps that come while the server is asked share one more question", async () => {

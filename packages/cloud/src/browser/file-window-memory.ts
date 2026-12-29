@@ -74,6 +74,8 @@ export type FilePage = {
 
 /** Longer than this nobody waits for the answer whose session it is; it then counts as unknown. */
 const SESSION_LIMIT_MS = 10_000;
+/** Files are handed over on an answer that is no older than this. After a longer transfer the window asks once more. */
+const ANSWER_HOLDS_MS = 1_000;
 
 /** Whose session it is now: the person's ID, `null` for nobody, `undefined` when it is not to be found out. */
 const sessionOf = async (caller: FileProviderCaller): Promise<string | null | undefined> => {
@@ -94,6 +96,8 @@ const sessionOf = async (caller: FileProviderCaller): Promise<string | null | un
 const keyOf = (userId: string) => `${userStoragePrefix(userId)}file-window`;
 
 type Update = (memory: FileWindowMemory) => Partial<FileWindowMemory>;
+/** One question to the server: how many steps had asked for it as it went out, and when its answer came. */
+type Question = { covers: number; answer: Promise<boolean>; at?: number };
 
 /**
  * What the window keeps for its person in this browser, among the entries that `endUserStorage` removes as they sign
@@ -101,16 +105,17 @@ type Update = (memory: FileWindowMemory) => Partial<FileWindowMemory>;
  * the first one the server names. Someone else can sign in without a sign-out, after a session ended, also in another
  * tab. So every reading and every writing here, and every step of the window that shows or hands over files, goes
  * through one question: does the session still belong to that person? What is written is fixed before the question,
- * because an answer that arrives after it may be someone else's. Without a clear yes nothing is read or written. Once
- * the session is someone else's, or a sign-out happened, `onOther` runs once and the window is over.
+ * because an answer that arrives after it may be someone else's. Without a clear yes nothing is read or written. Until
+ * somebody is named, the window lists no applications and holds no files, so there is nothing yet that could be of
+ * someone else. Once the session is someone else's, or a sign-out happened, `onOther` runs once and the window is over.
  */
 export const createFileWindowMemory = (page: FilePage, caller: () => FileProviderCaller) => {
-  const { generation, changed } = page;
+  const { generation } = page;
   /** `null` for a visitor, `undefined` until somebody is named. */
   let owner: string | null | undefined = page.userId;
   let over = false;
   let tell: (() => void) | undefined;
-  let shown = { listed: () => false, holds: () => false };
+  let listed = () => false;
   let updates: Update[] = [];
   const end = () => {
     if (over) return false;
@@ -120,32 +125,45 @@ export const createFileWindowMemory = (page: FilePage, caller: () => FileProvide
     queueMicrotask(() => tell?.());
     return false;
   };
-  const signedOut = () => signOutGeneration() !== generation;
+  /** What the browser says by itself, without a question: `false` once the window is over or somebody signed out. */
+  const still = () => (over || signOutGeneration() !== generation ? end() : true);
+  /** A visitor costs one question, because without applications there is nothing of anybody. */
+  const visits = () => owner === null && !listed();
   const question = async (): Promise<boolean> => {
-    // On a page that changed hands, files that someone selected before anybody was named may be of yet another person.
-    const doubtful = owner === undefined && changed && shown.holds();
     const session = await sessionOf(caller());
-    if (over || signedOut()) return end();
-    if (session === undefined) return false;
-    if (owner === undefined && !doubtful) {
+    if (!still() || session === undefined) return false;
+    if (owner === undefined) {
       owner = session;
       page.userId ??= session ?? undefined;
     }
     return owner === session || end();
   };
+  /** The steps that asked so far, and the question that went out last. */
+  let steps = 0;
+  let latest: Question = { covers: 0, answer: Promise.resolve(false), at: Number.NEGATIVE_INFINITY };
+  const ask = () => {
+    const sent: Question = { covers: steps, answer: question() };
+    latest = sent;
+    void sent.answer.then(() => {
+      sent.at = performance.now();
+    });
+    return sent.answer;
+  };
   let asked: Promise<unknown> = Promise.resolve();
   let next: Promise<boolean> | undefined;
   /**
    * Whether the window still belongs to its person; `false` also when the server does not say. One question at a time:
-   * whoever comes while one is out needs a later answer, and all of them share the next one. A visitor costs one
-   * question, because without applications there is nothing of anybody.
+   * whoever comes while one is out needs a later answer, and all of them share the next one. Until somebody is named
+   * the running one is enough.
    */
   const check = async (): Promise<boolean> => {
-    if (over || signedOut()) return end();
-    if (owner === null && !shown.listed()) return true;
+    if (!still()) return false;
+    if (visits()) return true;
+    if (owner === undefined && latest.at === undefined) return latest.answer;
+    steps++;
     next ??= asked.then(() => {
       next = undefined;
-      const answer = question();
+      const answer = ask();
       asked = answer;
       return answer;
     });
@@ -185,10 +203,27 @@ export const createFileWindowMemory = (page: FilePage, caller: () => FileProvide
     recall: async (): Promise<FileWindowMemory> => ((await check()) ? kept() : nothing()),
     /** Asks whose session it is, at a step that neither reads nor writes what is kept. */
     check,
-    /** The same before files are handed over. The question goes out at once and waits for no earlier one. */
-    confirm: async (): Promise<boolean> => {
-      if (over || signedOut()) return end();
-      return owner === null && !shown.listed() ? true : question();
+    still,
+    /** Whether somebody is named, be it a visitor. Until then the window lists and holds nothing. */
+    named: () => owner !== undefined,
+    /**
+     * The same before files are handed over. The question goes out at once and waits for no earlier one. The function it
+     * returns gives the last word, right before the handover: it waits for every step that asked meanwhile, asks anew
+     * when the answer is no longer fresh, and looks for a sign-out at the very end.
+     */
+    confirm: () => {
+      if (still() && !visits()) void ask();
+      return async (): Promise<boolean> => {
+        while (still()) {
+          if (visits()) return true;
+          const old = latest.at !== undefined && performance.now() - latest.at > ANSWER_HOLDS_MS;
+          if (old || latest.covers < steps) void ask();
+          const { covers, answer } = latest;
+          if (!(await answer)) return false;
+          if (covers === steps) return still();
+        }
+        return false;
+      };
     },
     /** Changes what is kept. The update may hold only values, because it runs later. */
     change,
@@ -206,9 +241,9 @@ export const createFileWindowMemory = (page: FilePage, caller: () => FileProvide
     /** A folder that is gone, or that the person may no longer open, is forgotten without a word. */
     forgetFolder: (place: Place) =>
       change(({ folders }) => ({ folders: folders.filter((folder) => placeKey(folder) !== placeKey(place)) })),
-    /** What the window says about itself: whether it lists applications, and whether it holds a selection. */
-    describe: (state: typeof shown) => {
-      shown = state;
+    /** The window says whether it lists applications. */
+    describe: (lists: () => boolean) => {
+      listed = lists;
     },
     /** Runs once, when the session turns out to belong to someone else. */
     onOther: (leave: () => void) => {

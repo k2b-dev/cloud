@@ -91,11 +91,14 @@ successful list is shared by choosing and saving for this document.
   whoever is signed in then, with their applications. The window asks the
   server whose session it is after each answer of a provider, when the person
   comes back to **Recent**, to a folder, or to the browser tab, and after
-  **Add**, while the files are still being read. So a call never resolves with
-  provider files of two people. If the server cannot say who is signed in, the
-  window goes on and keeps nothing, but **Add** says so, offers **Try again**,
-  and hands nothing over. On a page that names no person, such as one of the
-  phone app, the window belongs to the first person the server names.
+  **Add**, while the files are still being read. A longer transfer is checked
+  once more before the files are handed over, and a sign-out in another tab
+  closes the window at once. So a call never resolves with provider files of
+  two people. If the server cannot say who is signed in, **Add** says so,
+  offers **Try again**, and hands nothing over. On a page that names no person,
+  such as one of the phone app, the window belongs to the first person the
+  server names. Until then it lists no providers, and only files from this
+  device are possible.
 - **`accept`** (`<input accept>` syntax) limits what can be chosen. Provider
   files that do not match are shown disabled with the reason. If you accept
   only pictures, other files are left out and counted instead.

@@ -20,6 +20,8 @@ const drive: FileProviderSource = {
   read: "file.read",
   maxBytes: 1_000,
 };
+/** A page that names nobody asks the server who is signed in before it lists applications. */
+const signedIn = () => ({ locale: "en", fetch: async () => Response.json({ id: "person-1" }) });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The device's dialog as `showFileDialog` opens it: a file input appended to the body. Cancelling it removes it. */
@@ -68,7 +70,7 @@ domTest("a catalog refusal sends Attach to the device's dialog and asks again, s
   ];
   let loads = 0;
   const providers = createProviderList(() => answers[loads++]!());
-  const chooseFiles = createFileChoosing(providers);
+  const chooseFiles = createFileChoosing(providers, signedIn);
   try {
     providers.prefetch();
     await settle();
@@ -85,9 +87,9 @@ domTest("a catalog refusal sends Attach to the device's dialog and asks again, s
 
     const controller = new AbortController();
     const choice = chooseFiles({ signal: controller.signal });
-    for (let attempt = 0; attempt < 100 && !dom.document.querySelector('dialog[open] [data-port="file-window"]'); attempt++)
-      await Bun.sleep(10);
-    expect(dom.document.querySelector('dialog[open] [data-port="file-window"]')?.textContent).toContain("Drive");
+    const shown = () => dom.document.querySelector('dialog[open] [data-port="file-window"]')?.textContent;
+    for (let attempt = 0; attempt < 100 && !shown()?.includes("Drive"); attempt++) await Bun.sleep(10);
+    expect(shown()).toContain("Drive");
     controller.abort();
     expect(await choice).toEqual([]);
     // The open dialog read the catalog once more behind the kept list.
@@ -139,7 +141,7 @@ domTest("a discovery chunk failure is silent during prefetch and retryable in th
     expect(providers.known()).toBeUndefined();
     expect(providers.requested()).toBe(false);
     expect(error).not.toHaveBeenCalled();
-    const choice = createFileChoosing(providers)({ signal: controller.signal });
+    const choice = createFileChoosing(providers, signedIn)({ signal: controller.signal });
     const shown = () => dom.document.querySelector('dialog[open] [data-port="file-window"]');
     for (let attempt = 0; attempt < 200 && !shown()?.textContent?.includes("could not be loaded"); attempt++) await Bun.sleep(10);
     const dialog = shown();
@@ -188,7 +190,7 @@ const openState = async (options: ChooseFilesOptions, providers: readonly FilePr
       options,
       providers: () => ({ state: "ready", providers }),
       caller,
-      memory: createFileWindowMemory({ generation: null, changed: false }, caller),
+      memory: createFileWindowMemory({ userId: "person-1", generation: null, changed: false }, caller),
       order: [],
       room: () => ({ row: 34, head: 34, height: 500 }),
       placesShown: () => true,
@@ -276,7 +278,10 @@ domTest("a settings detail shows providers without a second modal and relinquish
   let choose: Promise<File[]> | undefined;
   const dispose = render(() => {
     const settings = createSettings();
-    choose = createFileChoosing(createProviderList(async () => [drive]))({ openDetail: settings.openDetail, signal: controller.signal });
+    choose = createFileChoosing(
+      createProviderList(async () => [drive]),
+      signedIn,
+    )({ openDetail: settings.openDetail, signal: controller.signal });
     return (
       <Show keyed when={settings.detail()}>
         {(show) => show()}

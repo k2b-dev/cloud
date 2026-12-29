@@ -146,9 +146,13 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
   const [sideHeight, setSideHeight] = createSignal(520);
   const [scrolled, setScrolled] = createSignal(0);
   const [placesTab, setPlacesTab] = createSignal(false);
-  /** Everything that closes the window goes through here, so nothing moves the focus while it closes. */
+  /**
+   * Everything that closes the window goes through here, so nothing moves the focus while it closes, and no file goes
+   * out after somebody signed out: then `onOther` closes it.
+   */
   let closed = false;
   const close = (files: File[]) => {
+    if (files.length > 0 && !props.memory.still()) return;
     closed = true;
     props.close(files);
   };

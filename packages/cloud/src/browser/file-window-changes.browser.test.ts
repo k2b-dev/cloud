@@ -53,6 +53,7 @@ const useOffice = async (page: Page, phone = false) => {
   await answered(page);
   await poll(async () => (await kept(page))?.folders.length === 1);
 };
+const appsFailed = "The apps could not be loaded. Files from this device are still possible.";
 const personChanged = "The signed-in person has changed, so nothing was added. Choose the files again.";
 /** The window closed by itself, said why, and answered with no files. */
 const closedFor = async (page: Page, results = 1) => {
@@ -223,28 +224,70 @@ describe("whose files the window shows and keeps", () => {
     }
   }, 45_000);
 
-  test("after a sign-out, files that were selected before the server named anybody go to nobody", async () => {
+  for (const phone of [false, true])
+    for (const how of ["says nothing", "answers late"] as const)
+      test(`a page that names nobody shows no application before the server has named the person, who changes while it ${how}, ${phone ? "390" : "1440"} px`, async () => {
+        const late = Promise.withResolvers<void>();
+        if (how === "answers late") s.stage.gates.set("me", late.promise);
+        else s.stage.errors.set("me", 503);
+        const { page, attach, click } = await start({ apps: [drive, letters], nameless: true, phone, query: "?accept=.txt,.xlsx" });
+        await attach();
+        if (how === "says nothing") await page.getByText(appsFailed).waitFor();
+        await poll(() => s.stage.asked > 0 && s.stage.catalogs > 0);
+        // Longer than the window waits for what it keeps.
+        await page.waitForTimeout(1_300);
+        expect(await page.getByRole("option").count()).toBe(0);
+        expect(s.stage.lists).toEqual([]);
+        // Nor does it hold files of this device for somebody it does not know.
+        await bring(page, "drop", ".fw-main", [
+          { name: "mine.txt", type: "text/plain", size: 4 },
+          { name: "mine.png", type: "image/png", size: 4 },
+        ]);
+        await until(page, "It is unclear who is signed in, so nothing was added.");
+        expect(await page.locator(".fw-chip").count()).toBe(0);
+        s.stage.signIn("person-2");
+        s.stage.errors.delete("me");
+        late.resolve();
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await click("Notes.txt");
+        await click("Stock list.xlsx");
+        await click("Add 2", { where: "button" });
+        expect(await answered(page)).toEqual(["Notes.txt", "Stock list.xlsx"]);
+        expect(await kept(page)).toBeNull();
+      }, 45_000);
+
+  test("a page that names nobody offers Try again when the server cannot say who it is", async () => {
+    s.stage.errors.set("me", 503);
+    const { page, attach, click } = await start({ apps: [drive], nameless: true });
+    await attach();
+    await page.getByText(appsFailed).waitFor();
+    await click("Try again", { where: "button" });
+    await page.getByText(appsFailed).waitFor();
+    s.stage.errors.delete("me");
+    await click("Try again", { where: "button" });
+    await click("Notes.txt");
+    await click("Add", { where: "button" });
+    expect(await answered(page)).toEqual(["Notes.txt"]);
+  }, 45_000);
+
+  test("after a sign-out, the next window shows nothing until the server has named somebody", async () => {
     const { page, context, attach, click } = await start({ apps: [drive, letters] });
     await attach();
     await click("Notes.txt");
     await until(page, "Mira Summer");
     await signOutElsewhere(page, context);
+    await closedFor(page);
     s.stage.errors.set("me", 503);
     s.stage.signIn("person-2");
-    await click("Office", { where: "place" });
-    await closedFor(page);
     await attach();
-    await click("Notes.txt");
-    await click("Add", { where: "button" });
-    await until(page, "It is unclear who is signed in, so nothing was added.");
+    await page.getByText(appsFailed).waitFor();
+    expect(await page.getByRole("option").count()).toBe(0);
     s.stage.signIn("person-3");
     s.stage.errors.delete("me");
     await click("Try again", { where: "button" });
-    await closedFor(page, 2);
-    await attach();
     await click("Notes.txt");
     await click("Add", { where: "button" });
-    expect(await answered(page, 3)).toEqual(["Notes.txt"]);
+    expect(await answered(page, 2)).toEqual(["Notes.txt"]);
   }, 45_000);
 
   test("the applications of the first person are gone, also when those of the next one cannot be loaded", async () => {
@@ -341,15 +384,14 @@ describe("whose files the window shows and keeps", () => {
     expect(s.stage.reads.length).toBe(2);
   }, 45_000);
 
-  test("a sign-out in a second tab closes the open window as soon as the person comes back, and leaves nothing behind", async () => {
+  test("a sign-out in a second tab closes the open window at once, and leaves nothing behind", async () => {
     const { page, context, attach, click } = await start({ apps: [drive, letters] });
     await attach();
     await click("Notes.txt");
     await poll(async () => (await kept(page))?.apps.letters !== undefined);
-    await signOutElsewhere(page, context);
     // Also when the server says nothing any more.
     s.stage.gates.set("me", new Promise(() => {}));
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await signOutElsewhere(page, context);
     await closedFor(page);
     expect(await kept(page)).toBeNull();
   }, 45_000);

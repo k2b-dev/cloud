@@ -18,7 +18,7 @@ afterEach(async () => {
 const start = async (scene: Scene) => {
   const { page, context } = await s.open(scene);
   contexts.push(context);
-  return { page, ...person(page) };
+  return { page, context, ...person(page) };
 };
 const local = (name: string) => ({ name, mimeType: "text/plain", buffer: Buffer.from("text") });
 const refused = (name: string) => `“${name}” was not added, because other files are being added. Choose it again afterwards.`;
@@ -221,6 +221,85 @@ describe("Add and the question whose session it is", () => {
     expect(await chosen(page)).toEqual([]);
     for (const gate of gates) gate.resolve();
     expect((await answered(page)).length).toBe(4);
+  }, 45_000);
+
+  /** Add has asked whose session it is and has its answer, while the bytes of the file are still held back. */
+  const reading = async () => {
+    const { page, context, click, attach } = await start({ apps: [drive, letters] });
+    await attach();
+    await until(page, "Mira Summer");
+    await click("Notes.txt");
+    const quiet = () => page.waitForFunction(() => (Reflect.get(window, "questions") as () => number)() === 0);
+    await quiet();
+    const file = Promise.withResolvers<void>();
+    s.stage.readGate = file.promise;
+    const asked = s.stage.asked;
+    await click("Add", { where: "button" });
+    await poll(() => s.stage.asked === asked + 1);
+    await quiet();
+    return { page, context, file, asked: asked + 1 };
+  };
+  const nothingAdded = async (page: Page) => {
+    await until(page, "The signed-in person has changed, so nothing was added. Choose the files again.");
+    await page.locator('[data-port="file-window"]').waitFor({ state: "detached" });
+    await poll(async () => (await chosen(page)).length === 1);
+    expect(await chosen(page)).toEqual([[]]);
+  };
+
+  test("a sign-out in another tab while a file is being read hands over nothing", async () => {
+    const { page, context, file } = await reading();
+    const second = await context.newPage();
+    await second.goto(page.url());
+    await second.evaluate(() => localStorage.setItem("cloud:sign-out-generation", "ended"));
+    s.stage.signIn("person-2");
+    // The window need not wait for the file to know it.
+    await nothingAdded(page);
+    file.resolve();
+    await page.waitForTimeout(300);
+    expect(await chosen(page)).toEqual([[]]);
+  }, 45_000);
+
+  test("a sign-out that no event told is seen in the step that hands over", async () => {
+    const { page, file } = await reading();
+    // In the same tab the browser sends no event.
+    await page.evaluate(() => localStorage.setItem("cloud:sign-out-generation", "ended"));
+    file.resolve();
+    await nothingAdded(page);
+  }, 45_000);
+
+  test("files of this device are not handed over after a sign-out either", async () => {
+    const { page, attach } = await start({ apps: [drive] });
+    await attach();
+    await until(page, "Notes.txt");
+    // Right before the drop, so no answer of an application closes the window first.
+    await page.evaluate(() => {
+      const signOut = () => localStorage.setItem("cloud:sign-out-generation", "ended");
+      document.addEventListener("drop", signOut, { capture: true, once: true });
+    });
+    await bring(page, "drop", ".fw-main", [{ name: "mine.txt", type: "text/plain", size: 4 }]);
+    await nothingAdded(page);
+  }, 45_000);
+
+  test("a question that goes out after the one of Add has to be answered too", async () => {
+    const { page, file, asked } = await reading();
+    const late = Promise.withResolvers<void>();
+    s.stage.gates.set("me", late.promise);
+    s.stage.signIn("person-2");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await poll(() => s.stage.asked === asked + 1);
+    file.resolve();
+    await page.waitForTimeout(400);
+    expect(await chosen(page)).toEqual([]);
+    late.resolve();
+    await nothingAdded(page);
+  }, 45_000);
+
+  test("after a longer transfer the window asks once more", async () => {
+    const { page, file } = await reading();
+    s.stage.signIn("person-2");
+    await page.waitForTimeout(1_100);
+    file.resolve();
+    await nothingAdded(page);
   }, 45_000);
 
   test("an earlier question that hangs does not hold up Add", async () => {

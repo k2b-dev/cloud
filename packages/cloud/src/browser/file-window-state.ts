@@ -156,7 +156,7 @@ export const createFileWindow = (props: {
   close: (files: File[]) => void;
 }) => {
   const { options, memory, t } = props;
-  memory.describe({ listed: () => apps().length > 0, holds: () => picks().length > 0 || busy() });
+  memory.describe(() => apps().length > 0);
   const multiple = options.multiple ?? false;
   const pictures = onlyPictures(options.accept);
   const life = new AbortController();
@@ -352,7 +352,8 @@ export const createFileWindow = (props: {
       recalled = undefined;
     });
     const kept = await recalled;
-    if (life.signal.aborted) return;
+    // Until somebody is named there are no applications either; they bring this here once more.
+    if (life.signal.aborted || !memory.named()) return;
     batch(() => {
       if (kept && !remembered()) {
         if (!decided.view) setTiles(kept.view === "tiles");
@@ -1038,7 +1039,7 @@ export const createFileWindow = (props: {
     let used = totalSize(files);
     const failed: { pick: Pick; why: "size" | "type" | "total" | "failed" }[] = [];
     // Whose session it is, is asked as soon as the last file has been asked for: the answer covers all of them, and
-    // nobody waits for the files first and for the answer after them.
+    // nobody waits for the files first and for the answer after them. The last word comes once the files are there.
     let confirmed = missing.length === 0 ? memory.confirm() : undefined;
     let unasked = missing.length;
     await eachLimited(missing, FILE_PROVIDER_PARALLEL_READS, async ({ pick, item }) => {
@@ -1083,7 +1084,7 @@ export const createFileWindow = (props: {
     });
     if (pending.signal.aborted) return;
     // Only a clear yes hands the files over, so those of two people never go out together.
-    const same = failed.length > 0 || (await confirmed) === true;
+    const same = failed.length > 0 || (await confirmed?.()) === true;
     if (pending.signal.aborted) return;
     if (failed.length === 0 && same) return finish(files, ready);
     for (const [key, file] of ready) read.set(key, file);
@@ -1152,6 +1153,8 @@ export const createFileWindow = (props: {
     const added = good
       .filter((file) => file.size <= limitOf())
       .map((file): Pick => ({ key: `device\u0000${deviceCount++}`, name: file.name, size: file.size, file }));
+    // What the window holds, it holds for its person.
+    if (added.length > 0 && !memory.named()) return say({ text: t().personUnknown });
     setChoice([...picks(), ...added]);
     if (refusal) say({ text: refusal });
     else if (large) say({ text: t().tooLargeNamed({ name: large.name, limit: bytes(limitOf()) }) });
