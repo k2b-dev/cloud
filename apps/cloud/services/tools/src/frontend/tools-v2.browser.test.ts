@@ -718,7 +718,7 @@ test("both previews show that a newer PDF is made, that it failed, and make it a
       expect(await page.locator(`${viewer} .k2-lightbox-newer`).count()).toBe(0);
     }
     expect(await page.locator(large).getByRole("button", { name: "Herunterladen", exact: true }).count()).toBe(0);
-    expect(await page.locator(large).getByRole("button", { name: "Drucken", exact: true }).isDisabled()).toBe(true);
+    expect(await page.locator(large).getByRole("button", { name: "Weitere Aktionen" }).isDisabled()).toBe(true);
     if (shots) await page.screenshot({ path: resolve(shots, "markdown-pdf-newer-failed-light-1440.png") });
     // one press makes one PDF, for both previews, at the place from before the failure
     await retry(large).click();
