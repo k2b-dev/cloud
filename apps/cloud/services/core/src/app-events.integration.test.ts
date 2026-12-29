@@ -677,6 +677,36 @@ suiteFor("database")("Core app event broker", () => {
       { ...event(201), group },
     ]);
   });
+  // An earlier Core reads the manifest without its groups. This is the hash it computes and stores, with or without one.
+  const earlierHash = async () => {
+    declareGroup(false);
+    await makeBroker().reconcileSubscriptions();
+    const [row] = await sql<{ hash: string }[]>`SELECT hash FROM events.app_manifests WHERE app_id = 'eventsource'`;
+    return row!.hash;
+  };
+  test("a group that the application removes while an earlier Core runs leaves the lists after the update", async () => {
+    const hash = await earlierHash();
+    declareGroup(true);
+    await makeBroker().reconcileSubscriptions();
+    // The earlier Core stores its hash and leaves the group as it is.
+    await sql`UPDATE events.app_manifests SET hash = ${hash} WHERE app_id = 'eventsource'`;
+    declareGroup(false);
+    await broker.reconcileSubscriptions();
+    expect((await broker.catalog()).events[0]).toMatchObject({ type: "eventsource.changed", group: null });
+  });
+  test("an earlier and an updated Core side by side do not write the same declaration in turns", async () => {
+    const hash = await earlierHash();
+    declareGroup(true);
+    await makeBroker().reconcileSubscriptions();
+    const revisions = () => sql`
+      SELECT hash, manifest.xmin::text AS manifest, declaration.xmin::text AS declaration, event_group
+      FROM events.app_manifests manifest JOIN events.app_declarations declaration USING (app_id) WHERE app_id = 'eventsource'`;
+    const before = Array.from(await revisions());
+    // The earlier Core still finds its own hash, so it writes nothing, and the updated one has nothing to repair.
+    expect(before).toMatchObject([{ hash, event_group: "item" }]);
+    await broker.reconcileSubscriptions();
+    expect(Array.from(await revisions())).toEqual(before);
+  });
   test("one application publishes an event with a group and one without, and a subscriber gets both as declared", async () => {
     const types = {
       parcel: { title: "Parcel", description: "One parcel on its way." },
@@ -770,6 +800,23 @@ suiteFor("database")("Core app event broker", () => {
       eventId: id(231),
       code: "schema_mismatch",
     });
+  });
+  test("an event that an earlier Core could not deliver because of its group arrives when an administrator delivers it again", async () => {
+    entries = entries.filter(({ appId }) => appId !== "receiverb");
+    declareGroup(true);
+    await broker.accept({ ...event(232), group }, 1);
+    await broker.accept({ ...event(233), group }, 2);
+    // The earlier Core gives up after the first 422 of the subscriber.
+    await sql`UPDATE events.app_deliveries SET state = 'failed', code = 'schema_mismatch', attempts = 1 WHERE event_id = ${id(232)}::uuid`;
+    strictReceivers.add("receivera");
+    await broker.work();
+    // The later event about the same thing waits for it.
+    expect(envelopes).toEqual([]);
+    const [failed] = (await broker.deliveries({ state: "failed" })).items;
+    await broker.redeliver(String(failed!.id), { uid: "operator" });
+    await broker.work();
+    expect((await broker.deliveries({ state: "done" })).items).toHaveLength(2);
+    expect(envelopes).toEqual([event(232), event(233)]);
   });
   test("Core stores an event of exactly 4,096 bytes with a group and refuses one byte more", async () => {
     entries[0] = {

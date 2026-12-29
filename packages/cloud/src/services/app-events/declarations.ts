@@ -45,14 +45,30 @@ export function createDeclarationSync(db: () => SQL, registry: () => Promise<Cap
   async function sync(entries: CapabilityRegistryEntry[]) {
     await db().begin(async (tx) => {
       for (const entry of entries.toSorted((left, right) => left.appId.localeCompare(right.appId))) {
-        const { events = [], eventGroups, subscribes = [] } = entry.manifest;
-        const hash = capabilityHash({ events, ...(eventGroups ? { eventGroups } : {}), subscribes });
-        const [known] = await tx`SELECT hash FROM events.app_manifests WHERE app_id = ${entry.appId}`;
-        if (known?.hash === hash) continue;
+        const { events = [], subscribes = [] } = entry.manifest;
+        const hash = capabilityHash({ events, subscribes });
+        const groups = Object.fromEntries(
+          events.flatMap(({ localId }) => {
+            const group = capabilityEventGroup(entry.manifest, localId);
+            return group ? [[`${entry.appId}.${localId}`, group]] : [];
+          }),
+        );
+        // An earlier Core writes the same hash but does not know groups. Comparing them with the stored rows finds what it
+        // left behind, and copies of both releases do not replace each other's hash while they run side by side.
+        const isStored = async () =>
+          (
+            await tx`
+              SELECT FROM events.app_manifests WHERE app_id = ${entry.appId} AND hash = ${hash}
+                AND ${JSON.stringify(groups)}::text::jsonb = (
+                  SELECT COALESCE(jsonb_object_agg(type, event_group), '{}'::jsonb) FROM events.app_declarations
+                  WHERE app_id = ${entry.appId} AND retired_at IS NULL AND event_group IS NOT NULL
+                )
+            `
+          ).length > 0;
+        if (await isStored()) continue;
         // Serialize only replicas observing a changed manifest for this application.
         await tx`SELECT pg_advisory_xact_lock(hashtext(${`cloud.app-events:${entry.appId}`}))`;
-        const [stored] = await tx`SELECT hash FROM events.app_manifests WHERE app_id = ${entry.appId}`;
-        if (stored?.hash === hash) continue;
+        if (await isStored()) continue;
         const declared = (entry.manifest.events ?? []).map((event) => `${entry.appId}.${event.localId}@${event.version}`);
         await tx`
           UPDATE events.app_declarations SET retired_at = now()
