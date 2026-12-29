@@ -173,8 +173,8 @@ suite("Creating a storage", () => {
           }
           throw new Error("The limit of requests was never reached");
         } finally {
+          // Each limit has a count of its own, so the requests after this one start anew.
           await settings.set("security.rate_limit_per_second", limit);
-          await Bun.sleep(1_100);
         }
       },
     };

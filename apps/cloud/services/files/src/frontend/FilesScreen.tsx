@@ -612,6 +612,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
   // Both come and go by themselves and change the height of the list, so they wait for the hand too.
   const notice = calm.hold(failure);
   const uploading = calm.hold(uploads.current);
+  const notes = calm.hold(tasks.notes);
   /** My files is not known: the storages are unread, or the account has none of its own. */
   const nowhere = () => list.place().id === NOWHERE;
   const retryStart = () => (nowhere() ? readStorages() : void list.refresh());
@@ -655,6 +656,24 @@ export const FilesScreen = (props: FilesScreenProps) => {
                   </Notice>
                 )}
               </Show>
+              <For each={notes()}>
+                {(note) => (
+                  <Notice
+                    tone="warn"
+                    announce
+                    actions={
+                      note.storage
+                        ? [
+                            { label: t().checkAccess, onClick: () => tasks.check(note) },
+                            { label: t().understood, onClick: () => tasks.settle(note) },
+                          ]
+                        : [{ label: t().understood, onClick: () => tasks.settle(note) }]
+                    }
+                  >
+                    {note.text}
+                  </Notice>
+                )}
+              </For>
               <Show when={uploading()}>
                 {(now) => (
                   <Bar

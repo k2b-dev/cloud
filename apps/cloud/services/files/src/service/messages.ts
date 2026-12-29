@@ -26,7 +26,7 @@ export const refusalMessages = i18n.define({
         `This name is not possible, because a storage name can have at most ${limit} characters. Use a shorter name.`,
       PERSONAL_STORAGE: "My files cannot be shared, renamed, or deleted.",
       STORAGE_DELETED: "This is not possible, because the storage is deleted. Restore it first.",
-      NOT_DELETED: "This storage is back already. There is nothing left to restore.",
+      NOT_DELETED: "This storage is back already.",
       CREATED_BEFORE: ({ name }: { name: string }) =>
         `Your first attempt has already created the storage “${name}”, with the name and the people you had chosen then. What you changed afterwards was not applied. Check who has access.`,
       ONLY_MANAGERS_SHARE:
@@ -88,7 +88,7 @@ export const refusalMessages = i18n.define({
         `Dieser Name ist nicht möglich, weil der Name einer Ablage höchstens ${limit} Zeichen haben kann. Verwende einen kürzeren Namen.`,
       PERSONAL_STORAGE: "„Meine Dateien“ lassen sich nicht teilen, umbenennen oder löschen.",
       STORAGE_DELETED: "Das ist nicht möglich, weil die Ablage gelöscht ist. Hole sie zuerst zurück.",
-      NOT_DELETED: "Diese Ablage ist schon wieder da. Es gibt nichts mehr zurückzuholen.",
+      NOT_DELETED: "Diese Ablage ist schon wieder da.",
       CREATED_BEFORE: ({ name }) =>
         `Dein erster Versuch hat die Ablage „${name}“ schon angelegt, mit dem Namen und den Personen von damals. Was du danach geändert hast, gilt nicht. Prüfe, wer Zugriff hat.`,
       ONLY_MANAGERS_SHARE:

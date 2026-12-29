@@ -221,7 +221,12 @@ describe("A new storage", () => {
       await press(button(tab, "Anlegen"));
       await button(tab, "Erneut versuchen").waitFor();
       await press(button(tab, "Abbrechen"));
-      await tab.getByText("Vielleicht wurde „Werkstatt“ angelegt").waitFor();
+      await tab.getByText("„Werkstatt“ wurde vielleicht angelegt").waitFor();
+      // What to do about it stays until the person has seen it.
+      const note = tab.locator('[data-k2-part="Notice"]', { hasText: "dann prüfe, wer Zugriff hat" });
+      await note.waitFor();
+      await press(note.getByRole("button", { name: "Verstanden" }));
+      await until("no note", async () => (await note.count()) === 0);
       await inSidebar(tab, files.storages.at(-1)!.id).first().waitFor();
     });
   });
@@ -247,11 +252,16 @@ describe("A new storage", () => {
       await press(levelOf(tab, "Jonas Brandt"));
       await press(tab.getByRole("menuitem", { name: "Entfernen" }));
       await press(button(tab, "Anlegen"));
-      await tab.getByText("Dein erster Versuch hat die Ablage „Werkstatt“ schon angelegt").waitFor();
+      await tab.getByText("Der erste Versuch hatte die Ablage schon angelegt").waitFor();
+      const note = tab.locator('[data-k2-part="Notice"]', { hasText: "Dein erster Versuch hat die Ablage „Werkstatt“ schon angelegt" });
+      await note.waitFor();
       const made = files.storages.at(-1)!.id;
       await tab.waitForURL(`**/app/files/${made}`);
       expect(await tab.getByText("angelegt und geteilt").count()).toBe(0);
       expect(files.access.get(made)?.map(({ displayName }) => displayName)).toContain("Jonas Brandt");
+      await press(note.getByRole("button", { name: "Zugriff prüfen" }));
+      await dialog(tab).getByText("Jonas Brandt").first().waitFor();
+      expect(await note.count()).toBe(0);
     });
   });
 
@@ -355,7 +365,11 @@ describe("Who has access", () => {
           await dialog(tab).getByText("Änderung offen").first().waitFor();
           await press(dialog(tab).getByRole("button", { name: /^Verwerfen/ }));
           await press(dialog(tab).getByRole("button", { name: "Schließen" }).last());
-          await tab.getByText("Prüfe, wer Zugriff auf „Stadtgarten“ hat.").waitFor();
+          await tab.getByText("Der Zugriff wurde vielleicht nicht gespeichert").waitFor();
+          const note = tab.locator('[data-k2-part="Notice"]', { hasText: "Prüfe, wer Zugriff auf „Stadtgarten“ hat." });
+          files.after = () => {};
+          await press(note.getByRole("button", { name: "Zugriff prüfen" }));
+          await dialog(tab).getByText("Deniz Aydın").first().waitFor();
         }
         expect(files.access.get(GARDEN)?.filter(({ displayName }) => displayName === "Deniz Aydın").length).toBe(1);
         expect(grants()).toBe(1);

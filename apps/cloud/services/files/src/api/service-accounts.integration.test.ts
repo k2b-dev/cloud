@@ -1,7 +1,7 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { Principal } from "@k2b/cloud/server";
-import { bindConnections, connections, hasConnections } from "../../../../../../packages/cloud/src/runtime/connections";
+import { actAsApplication } from "../../../../../../scripts/fixtures/act-as-application";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import {
   addClient,
@@ -23,8 +23,7 @@ if (testInfra.database && testInfra.nats && testInfra.valkey) {
   afterAll(() => database.drop());
 }
 await import("../../../../../../scripts/fixtures/authorization-preload");
-// The process of the running application is Files, and a key for Files alone counts there only.
-if (hasConnections()) bindConnections({ ...connections(), appId: "files" });
+if (testInfra.database && testInfra.nats && testInfra.valkey) actAsApplication("files");
 
 setDefaultTimeout(30_000);
 const suite = suiteFor("database", "nats", "valkey");

@@ -131,8 +131,10 @@ export const filesMessages = i18n.define({
         `A new storage can be shared with up to ${limit} people and groups. Add the others afterwards.`,
       notSure: "Cloud did not answer, so the storage may already exist. Try again: it will not be created twice.",
       stillNotSure: "The storage may already exist from the attempt before, with everyone in this list.",
-      maybeCreated: ({ name }: { name: string }) =>
+      maybeCreated: ({ name }: { name: string }) => `“${name}” may have been created`,
+      maybeCreatedCheck: ({ name }: { name: string }) =>
         `“${name}” may have been created, because Cloud did not answer. If it is in the list of storages, check who has access.`,
+      createdBefore: "The first attempt had already created the storage",
       storageCreated: ({ name }: { name: string }) => `“${name}” created`,
       storageShared: ({ name }: { name: string }) => `“${name}” created and shared`,
       nameAndIcon: "Name and icon",
@@ -141,7 +143,10 @@ export const filesMessages = i18n.define({
       access: "Access",
       accessScope: "Permissions apply to the whole storage.",
       accessSaved: "Access saved",
-      accessNotSure: ({ name }: { name: string }) => `Cloud did not answer while access was saved. Check who has access to “${name}”.`,
+      accessNotSure: "Access may not have been saved",
+      accessNotSureCheck: ({ name }: { name: string }) => `Cloud did not answer while access was saved. Check who has access to “${name}”.`,
+      checkAccess: "Check access",
+      understood: "Got it",
       canEdit: "You can edit",
       canEditHint: "You can create and change files here. Only managers see who else has access.",
       lostManage: ({ name }: { name: string }) => `You no longer manage “${name}”.`,
@@ -280,7 +285,9 @@ export const filesMessages = i18n.define({
       notSure:
         "Cloud hat nicht geantwortet. Vielleicht gibt es die Ablage schon. Versuche es noch einmal, sie wird nicht doppelt angelegt.",
       stillNotSure: "Vielleicht gibt es die Ablage schon vom Versuch davor, mit allen aus dieser Liste.",
-      maybeCreated: ({ name }) =>
+      maybeCreated: ({ name }) => `„${name}“ wurde vielleicht angelegt`,
+      createdBefore: "Der erste Versuch hatte die Ablage schon angelegt",
+      maybeCreatedCheck: ({ name }) =>
         `Vielleicht wurde „${name}“ angelegt, denn Cloud hat nicht geantwortet. Steht die Ablage in der Liste, dann prüfe, wer Zugriff hat.`,
       storageCreated: ({ name }) => `„${name}“ angelegt`,
       storageShared: ({ name }) => `„${name}“ angelegt und geteilt`,
@@ -290,7 +297,10 @@ export const filesMessages = i18n.define({
       access: "Zugriff",
       accessScope: "Die Rechte gelten für die ganze Ablage.",
       accessSaved: "Zugriff gespeichert",
-      accessNotSure: ({ name }) => `Cloud hat beim Speichern des Zugriffs nicht geantwortet. Prüfe, wer Zugriff auf „${name}“ hat.`,
+      accessNotSure: "Der Zugriff wurde vielleicht nicht gespeichert",
+      checkAccess: "Zugriff prüfen",
+      understood: "Verstanden",
+      accessNotSureCheck: ({ name }) => `Cloud hat beim Speichern des Zugriffs nicht geantwortet. Prüfe, wer Zugriff auf „${name}“ hat.`,
       canEdit: "Du kannst bearbeiten",
       canEditHint: "Du kannst hier Dateien anlegen und ändern. Wer sonst Zugriff hat, sehen nur die Verwalter.",
       lostManage: ({ name }) => `Du verwaltest „${name}“ nicht mehr.`,

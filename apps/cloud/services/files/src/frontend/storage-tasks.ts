@@ -66,6 +66,20 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     toast(reasonOf(t(), problem), { status: "bad", keep: true, ...(canRetry(problem) ? { retry } : {}) });
   };
 
+  // ── What a person has to look at ──
+  /** What stays on the screen until the person has seen to it. A message that goes by itself could be missed. */
+  type Note = { text: string; storage: string | null };
+  const [notes, setNotes] = createSignal<readonly Note[]>([]);
+  const note = (text: string, storage: string | null) => setNotes([...notes(), { text, storage }]);
+  const settle = (seen: Note) => setNotes(notes().filter((each) => each !== seen));
+  /** Opens the access of the storage that a note is about, as the server knows it now. */
+  const check = (seen: Note) => {
+    const storage = options.storages()?.find(({ id }) => id === seen.storage);
+    if (!storage || dialog()) return;
+    settle(seen);
+    void access(storage, { anew: true });
+  };
+
   // ── One dialog at a time ──
   type Open = { kind: "new" } | { kind: "looks"; storage: Known } | { kind: "access"; storage: Known; abort: AbortController };
   const [dialog, setDialog] = createSignal<Open | null>(null);
@@ -92,12 +106,14 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
 
   const leftUnsure = (name: string) => {
     close();
-    toast(t().maybeCreated({ name }), { keep: true });
+    toast(t().maybeCreated({ name }), { status: "bad" });
+    note(t().maybeCreatedCheck({ name }), null);
     void options.reread();
   };
   const found = async (id: string, reason: string) => {
     close();
-    toast(reason, { status: "bad", keep: true });
+    toast(t().createdBefore, { status: "bad" });
+    note(reason, id);
     options.open(id);
     await options.reread();
   };
@@ -132,13 +148,13 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     if (principal.type === "authenticated" || principal.type === "public") throw new Error("A storage is shared with accounts and groups");
     return principal;
   };
-  const access = async (storage: Known) => {
+  const access = async (storage: Known, { anew = false } = {}) => {
     if (dialog()) return;
     const { id } = storage;
     const abort = new AbortController();
     setDialog({ kind: "access", storage, abort });
     const current = options.current();
-    const entries = current?.id === id ? current.access : null;
+    const entries = !anew && current?.id === id ? current.access : null;
     let wrote = false;
     /** What was sent and never answered, by the account or entry it was about, and is still not known to be stored. */
     const unanswered = new Set<string>();
@@ -191,7 +207,10 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     const open = dialog();
     if (open?.kind === "access" && open.abort === abort) close();
     if (saved) toast(t().accessSaved, { status: "ok" });
-    if (unanswered.size > 0) toast(t().accessNotSure({ name: storage.name ?? "" }), { keep: true });
+    if (unanswered.size > 0) {
+      toast(t().accessNotSure, { status: "bad" });
+      note(t().accessNotSureCheck({ name: nameOf(storage) }), id);
+    }
     if (wrote || unanswered.size > 0) await options.reread();
   };
 
@@ -283,6 +302,9 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     created,
     leftUnsure,
     found,
+    notes,
+    check,
+    settle,
     change,
     access,
     menu,
