@@ -478,8 +478,10 @@ for (const { locale, width } of [
       let dialog = page.getByRole("dialog");
       await dialog.getByRole("textbox", { name: t.name, exact: true }).fill("Recovered channel");
       await dialog.getByRole("textbox", { name: t.purpose, exact: true }).fill("Preserve the agreed audience");
+      // A new channel starts with Read; everybody signed in gets Write here, and the next choice is Read again.
+      await dialog.getByRole("combobox", { name: t.joiningPermission, exact: true }).click();
+      await page.getByRole("option", { name: t.permissionWrite, exact: true }).click();
       await dialog.getByRole("button", { name: t.allAuthenticated, exact: true }).click();
-      // The next choice is Read; the already chosen authenticated audience remains Write.
       await dialog.getByRole("combobox", { name: t.joiningPermission, exact: true }).click();
       await page.getByRole("option", { name: t.permissionRead, exact: true }).click();
       await dialog.getByRole("combobox", { name: t.findGroup, exact: true }).fill(group.name);
