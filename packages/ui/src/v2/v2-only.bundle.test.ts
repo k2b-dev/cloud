@@ -308,6 +308,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // with it 72,817 B (122 more).
 // A menu that only the phone has (`phoneOnly`) closes when the window becomes wide, as `wideOnly` does the other way.
 // Measured 29.12.2026 against main 7d43b33dcc: 72 817 bytes, with it 72 917 (100 more).
+// A mouse at rest never changes the choice in a menu (#7205): the page listens to the mouse from before a menu opens
+// (`behavior/resting-mouse.ts`). Every `Menu` needs this. Measured 29.12.2026 on top of main 7d43b33dcc: 72 817
+// bytes, with it 73 650 (833 more). No reserve is left, as before.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -352,7 +355,8 @@ const leanBudget =
   874 +
   29 +
   122 +
-  100;
+  100 +
+  833;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
