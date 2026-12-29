@@ -123,7 +123,7 @@ describe("keyboard", () => {
     await page.keyboard.press("Control+a");
     await page.getByRole("button", { name: /^Add \d$/ }).waitFor();
     // Which file stood second depends on the application that answered first; it may lie in this folder too.
-    const here = (await page.locator("[data-chosen] .fw-name").allInnerTexts()).map((name) => name.replace("\n", ""));
+    const here = await page.locator("[data-chosen]").evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute("title") ?? ""));
     expect(here.length).toBe(5);
     await page.keyboard.press("Control+Enter");
     const all = await answered(page);
