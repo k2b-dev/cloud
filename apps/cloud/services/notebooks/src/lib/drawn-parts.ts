@@ -106,29 +106,36 @@ export const drawnInEditor = (md: string | null): PlacedParts => {
 /** The blocks that show something else in place of their text. */
 const DIRECTIVE = /^ {0,3}:::(?:query|toc|data|chart|map)/m;
 
-/** How many pieces of a note are drawn one by one before all of it is drawn at once. */
-const PIECES = 50;
+/** A longer note is never drawn as a whole for the words around a link: that takes longer than others should wait. */
+const LONGEST = 50_000;
+/** The part of a note's length that its pieces may have together; behind it, all of the note is drawn, once. */
+const PIECES_SHARE = 1 / 4;
+/** To draw a piece costs as much as this many signs before its first one. */
+const PIECE_START = 1_000;
 
 /**
  * The first link to `noteId` that the editor draws of a text whose lines end with "\n": the piece of the text around it,
- * and its place there. It draws the pieces around the addresses until one shows a link: a list asks for a hundred notes at
- * once, and to draw all of them takes seconds.
+ * and its place there. A list asks for a hundred notes at once, and to draw all of them takes seconds. So it draws the
+ * pieces around the addresses until one shows a link. Where many of them show none, it draws the whole note, once, and gives up
+ * on a very long one (`null`).
  */
 export const firstLinkInEditor = (text: string, noteId: string): { text: string; at: number; from: number } | null => {
   const name = `note://${noteId}`;
   const covers = DIRECTIVE.test(text) ? notebookExcludedRanges(text) : [];
   const pieceAt = textPieces(text, covers);
   let address = text.indexOf(name);
-  for (let drawn = 0; address >= 0 && drawn < PIECES; ) {
+  let left = text.length > LONGEST ? LONGEST : text.length * PIECES_SHARE;
+  while (address >= 0) {
     const piece = covers.some(({ from, to }) => from <= address && address < to) ? null : pieceAt(address);
     if (piece) {
+      left -= PIECE_START + piece.text.length;
+      if (left < 0) break;
       const at = drawnInEditor(piece.text).links.get(noteId);
       if (at !== undefined) return { text: piece.text, at, from: piece.placeOf(at) };
-      drawn++;
     }
     address = text.indexOf(name, piece ? piece.to : address + name.length);
   }
-  const at = address < 0 ? undefined : drawnInEditor(text).links.get(noteId);
+  const at = address < 0 || text.length > LONGEST ? undefined : drawnInEditor(text).links.get(noteId);
   return at === undefined ? null : { text, at, from: at };
 };
 

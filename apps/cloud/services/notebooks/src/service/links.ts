@@ -246,9 +246,11 @@ export const listBacklinks = async (params: {
     rows[0]?.total ??
     (offset > 0 ? ((await sql<{ total: number }[]>`SELECT COUNT(*)::int AS total FROM (${sources}) sources`)[0]?.total ?? 0) : 0);
 
-  return {
-    total,
-    items: rows.map((r) => ({
+  const items: Backlink[] = [];
+  for (const r of rows) {
+    // A long note takes some time to read, and a page has up to a hundred: the server answers others in between.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    items.push({
       noteId: r.note_short_id,
       title: r.title,
       notebookId: r.notebook_short_id,
@@ -258,8 +260,9 @@ export const listBacklinks = async (params: {
       sentence:
         r.target_short_id && (r.repeated ? linkSentenceOf(r.repeated, r.target_short_id) : linkSentence(r.excerpt, r.target_short_id)),
       notebookTotal: r.notebook_total,
-    })),
-  };
+    });
+  }
+  return { total, items };
 };
 
 /**

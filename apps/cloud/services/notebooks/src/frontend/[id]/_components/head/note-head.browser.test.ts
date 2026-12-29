@@ -259,6 +259,57 @@ for (const width of [1440, 390])
     }
   }, 60_000);
 
+const ROWS = [
+  [1440, 8, 0],
+  [1440, 12, 12],
+  [390, 6, 0],
+  [390, 8, 0],
+  [390, 12, 0],
+  [390, 0, 6],
+  [390, 0, 8],
+  [390, 0, 12],
+  [390, 4, 4],
+  [390, 12, 12],
+] as const;
+test.each(ROWS)(
+  "%i: the panel of the links has as many rows as the line counts, %i to the note and %i from it",
+  async (width, here, out) => {
+    const some = (count: number, name: string) =>
+      Array.from({ length: count }, (_, index) =>
+        link(`${name}${index}`, `${name} ${index + 1}`, index % 2 ? null : "The Plan opens at noon."),
+      );
+    const { tab, errors, close } = await open(width, {
+      ...plan,
+      head: { ...plan.head, backlinks: some(here, "Meeting"), backlinksTotal: here, outgoing: some(out, "Contact") },
+    });
+    try {
+      const counted = `${here + out} links`;
+      expect(await part(tab, "links").innerText()).toBe(counted);
+      await part(tab, "links").click();
+      const rows = panel(tab).locator("a.nb-link");
+      await rows.first().waitFor();
+      await settled(tab);
+      // of a list longer than the panel the rows come as they are scrolled to
+      const seen = new Set(await rows.allInnerTexts());
+      const box = tab.locator('[data-k2-part="Popover"]');
+      const steps = await box.evaluate((element) => Math.ceil(element.scrollHeight / element.clientHeight));
+      if (steps > 1)
+        for (let step = 1; step <= steps * 2; step++) {
+          await box.evaluate((element, step) => {
+            element.scrollTop = (step * element.clientHeight) / 2;
+          }, step);
+          await settled(tab);
+          for (const row of await rows.allInnerTexts()) seen.add(row);
+        }
+      expect([here, out, `${seen.size} links`]).toEqual([here, out, counted]);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  },
+  60_000,
+);
+
 test("a press before the editor has loaded opens the panel, and it stays open when the editor takes over", async () => {
   const { tab, errors, release, ready, close } = await open(1440, plan, { held: true });
   try {

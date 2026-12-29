@@ -1,4 +1,5 @@
 /** Cuts out of a long text the small piece around one place that shows there what the whole text shows. */
+import type { SyntaxNode } from "@lezer/common";
 import { parser, Table } from "@lezer/markdown";
 import { noticesIn } from "../info-blocks";
 import { blockMathPattern } from "./math-syntax";
@@ -32,9 +33,9 @@ const blocksUpTo = (text: string, end: number) => {
 };
 
 /**
- * Finds the piece around a place of `text`: a paragraph, a table row with its header, or an item of a list from its
- * beginning. A formula, a notice and one of the `covers` (blocks that show something else in place of their text) are
- * never cut. `null` where the text is no Markdown.
+ * Finds the piece around a place of `text`: a paragraph, also one of a list or a quote, a table row with its header, or
+ * the outermost item or quote from its beginning up to there. A formula, a notice and one of the `covers` (blocks that show
+ * something else in place of their text) are never cut. `null` where the text is no Markdown.
  */
 export const textPieces = (text: string, covers: readonly Span[] = []): ((at: number) => TextPiece | null) => {
   const notices: Span[] = noticesIn(text);
@@ -47,6 +48,21 @@ export const textPieces = (text: string, covers: readonly Span[] = []): ((at: nu
     const end = text.indexOf("\n", at);
     return end < 0 ? text.length : end;
   };
+  /**
+   * Where a paragraph of a list or a quote can begin without what stands above it: at the mark of its own item, or at its
+   * own line of the quote. The lines after its first one go on with it at any depth. `null` where it needs more.
+   */
+  const ownStart = (path: readonly SyntaxNode[]) => {
+    const block = path.at(-1);
+    const item = path.at(-2);
+    if (block?.name !== "Paragraph" || !item) return null;
+    const around = path.slice(0, -1).map(({ name }) => name);
+    const quotes = around.findIndex((name) => name !== "Blockquote");
+    if (quotes < 0) return lineStart(block.from);
+    if (item.name !== "ListItem" || lineStart(item.from) !== lineStart(block.from)) return null;
+    if (quotes > 0) return around.length === quotes + 2 ? lineStart(block.from) : null;
+    return around.includes("Blockquote") ? null : item.from;
+  };
   /** The block of a place, and where the outermost one around it begins; of a list, its item is enough. */
   const blockAt = (at: number) => {
     if (!known || at > known.end) {
@@ -58,16 +74,18 @@ export const textPieces = (text: string, covers: readonly Span[] = []): ((at: nu
     for (let node = known.tree.resolveInner(at, 1); node.parent; node = node.parent) path.unshift(node);
     const block = path.find(({ name }) => !CONTAINERS.has(name)) ?? path.at(-1);
     const outer = path[0]?.name.endsWith("List") ? path[1] : path[0];
-    return { block, from: lineStart(outer?.from ?? at), to: lineEnd(block?.to ?? at), alone: block === path[0] };
+    const lines = { from: lineStart(outer?.from ?? at), to: lineEnd(block?.to ?? at) };
+    return { block, ...lines, near: ownStart(path) ?? lines.from, alone: block === path[0] };
   };
 
   return (at) => {
-    const { block, alone, ...lines } = blockAt(at);
+    const { block, alone, near, ...lines } = blockAt(at);
     // A notice is drawn from its own lines, also where a mistake above it makes code of them.
     const notice = notices.find(({ from, to }) => from <= at && at < to);
     if (!notice && block && LITERAL.has(block.name)) return null;
-    let { from, to } = notice ?? lines;
+    let { from, to } = notice ?? { from: near, to: lines.to };
     const cut = () => whole.find((span) => span.from < to && from < span.to && (span.from < from || to < span.to));
+    if (!notice && cut()) from = lines.from;
     for (let span = cut(); span; span = cut()) {
       from = Math.min(from, blockAt(span.from).from);
       to = Math.max(to, span.to, blockAt(span.to - 1).to);

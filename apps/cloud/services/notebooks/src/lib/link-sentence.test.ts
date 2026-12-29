@@ -133,11 +133,50 @@ test("the words around a link cost the drawing of a few lines, however long the 
       (count: number) => `${code}${"Words of a paragraph.\n\n".repeat(count)}${real}\n\n${code}`,
       (count: number) => `${"- Words of an item\n".repeat(count)}- ${real}\n${"- Words of an item\n".repeat(count)}- ${real}`,
       (count: number) => `| Item | Number |\n| --- | --- |\n${row.repeat(count)}| ${real} | |\n${row.repeat(count)}| ${real} | |`,
-    ]) {
-      expect(drawn(text(400))).toBe(drawn(text(20)));
-      expect(drawn(text(400))).toBeLessThan(200);
-    }
+    ])
+      for (const count of [400, 4_000]) expect(drawn(text(count))).toBeLessThan(200);
   } finally {
     draw.mockRestore();
   }
 });
+
+test("no note is drawn again and again, wherever it names the other one before the link", () => {
+  const draw = spyOn(editor, "staticState");
+  const words = "Words of the day. ".repeat(10);
+  const nowhere = [`Or \`${link}\` in code.`, "See note://note01 too."];
+  try {
+    for (const [name, line, last] of [
+      ["an outline below one entry", (words: string) => `  - ${words}`, `  - ${real}`],
+      ["an outline of many levels", (words: string, index: number) => `${"  ".repeat((index % 9) + 1)}- ${words}`, `  - ${real}`],
+      ["entries with a second paragraph", (words: string) => `  - Day\n\n    ${words}\n`, `  - ${real}`],
+      ["a quote", (words: string) => `> ${words}\n>`, `> ${real}`],
+      ["an outline in a quote", (words: string) => `>   - ${words}`, `>   - ${real}`],
+      ["a list", (words: string) => `- ${words}`, `- ${real}`],
+      ["paragraphs", (words: string) => `${words}\n`, real],
+      ["one paragraph", (words: string) => words, real],
+      ["a table", (words: string) => `| ${words} |`, `| ${real} |`],
+    ] as const)
+      for (const count of [0, 1, 2, 10, 60, 1_000]) {
+        const begin = { "a table": "| Log |\n| --- |", "an outline in a quote": "> - Log" }[name as string] ?? "- Log";
+        const lines = Array.from({ length: Math.max(count, 100) }, (_, index) =>
+          line(index < count ? `${nowhere[index % 2]} ${words}` : words, index),
+        );
+        const text = [begin, ...(/^(?:a quote|(?:one )?paragraph)/.test(name) ? [""] : []), ...lines, last].join("\n");
+        draw.mockClear();
+        const sentence = linkSentenceOf(text, "note01");
+        const drawn = draw.mock.calls.map(([doc]) => doc.length);
+        // Who names it a thousand times in 200,000 signs before the link gets no words beside the title.
+        const found = count < 1_000 ? expect.stringContaining("The real Price list here") : null;
+        expect([name, count, sentence]).toEqual([name, count, found]);
+        // Each drawing has a cost of its own, however short its text is.
+        expect([name, count, drawn.length <= 60]).toEqual([name, count, true]);
+        expect([name, count, drawn.reduce((sum, length) => sum + length, 0) <= Math.min(1.25 * text.length, 50_000)]).toEqual([
+          name,
+          count,
+          true,
+        ]);
+      }
+  } finally {
+    draw.mockRestore();
+  }
+}, 30_000);

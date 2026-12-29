@@ -159,7 +159,7 @@ open its panel. **Esc** closes it.
 | Part | What the panel shows |
 | --- | --- |
 | Last change | The newest saved versions and **All versions** if you can edit the notebook. Below them the activity, who created the note and when, its number of words and the reading time. |
-| Links | The notes that link here, each with the words around the link, then the notes this one links to. |
+| Links | The notes that link here, each with the words around the link, then the notes this one links to. A very long note that names this one many times without a link can stand there without the words. |
 | Files | Each file with its kind and size. Choose a file to preview it. The button next to it shows the file in the note, and its menu downloads it or saves a copy to Files. |
 | Tasks | Every task of the note. A task you check here is checked in the text, and the other way around. Undo in the text takes it back. |
 

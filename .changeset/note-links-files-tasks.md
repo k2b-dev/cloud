@@ -1,5 +1,6 @@
 ---
 "@k2b/editor": minor
+"@k2b/ui": patch
 "@k2b/cloud-product": minor
 ---
 
@@ -25,3 +26,6 @@ given notes that the person can open.
 `@k2b/editor` exports `drawnParts`, which lists the links, files and tasks that the editor draws of a text. The new entry
 `@k2b/editor/markdown/static` has it for a server, without the previews. It also has `textPieces`, which cuts out of a long
 text the small piece around one place.
+
+In `@k2b/ui/v2`, the panel of a `Popover` shows every row of a `VirtualList` or a virtual `Table` in it. On a phone it left out
+the rows after the fifth where the whole list fits in the panel.

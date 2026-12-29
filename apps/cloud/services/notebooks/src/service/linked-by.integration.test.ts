@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { toPgTextArray } from "@k2b/cloud/services";
+import * as editor from "@k2b/editor/markdown/static";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import "../../../../../../scripts/fixtures/authorization-preload";
@@ -46,6 +47,53 @@ suite("Linked by", () => {
       const byWord = await listBacklinks({ noteId: targets.get(fresh.get("named")!)!, userId: null, bypassAccess: true, limit: 10 });
       expect(byWord.items.map(({ sentence }) => sentence)).toEqual([null]);
     } finally {
+      await sql`DELETE FROM notebooks.notebooks WHERE id = ${notebook}::uuid`;
+    }
+  }, 60_000);
+
+  test("a hundred notes that name the note many times are read one by one, and the server answers others in between", async () => {
+    const notebook = crypto.randomUUID();
+    const target = { id: crypto.randomUUID(), shortId: testShortId() };
+    const address = `note://${target.shortId}`;
+    const named = Array.from({ length: 60 }, (_, index) => `${address} Words of day ${index}. ${"More words. ".repeat(20)}`);
+    const real = `The real [Price list](${address}) here`;
+    const texts = [
+      `- Log\n${named.map((words) => `  - ${words}\n`).join("")}  - ${real}`,
+      `${named.map((words) => `> ${words}\n>\n`).join("")}> ${real}`,
+    ];
+    // How many signs are drawn in one go, before the server comes to anything else.
+    const drawn = new Map<number, number>();
+    let turn = 0;
+    let running = true;
+    const others = () => {
+      turn++;
+      if (running) setImmediate(others);
+    };
+    const { staticState } = editor;
+    const draw = spyOn(editor, "staticState").mockImplementation((doc, extensions) => {
+      drawn.set(turn, (drawn.get(turn) ?? 0) + doc.length);
+      return staticState(doc, extensions);
+    });
+    try {
+      await sql`INSERT INTO notebooks.notebooks (id, short_id, name) VALUES (${notebook}::uuid, ${testShortId()}, 'Many')`;
+      await sql`INSERT INTO notebooks.notes (id, short_id, notebook_id, title, content_md)
+        VALUES (${target.id}::uuid, ${target.shortId}, ${notebook}::uuid, 'Price list', '# Price list')`;
+      const ids = Array.from({ length: 100 }, () => crypto.randomUUID());
+      const shortIds = ids.map(() => testShortId());
+      await sql`
+        INSERT INTO notebooks.notes (id, short_id, notebook_id, title, content_md)
+        SELECT note.id, note.short_id, ${notebook}::uuid, 'Log', CASE WHEN note.place % 2 = 0 THEN ${texts[0]!} ELSE ${texts[1]!} END
+        FROM unnest(${toPgTextArray(ids)}::uuid[], ${toPgTextArray(shortIds)}::text[]) WITH ORDINALITY AS note(id, short_id, place)`;
+      await sql`INSERT INTO notebooks.note_links (source_note_id, target_note_id)
+        SELECT id, ${target.id}::uuid FROM unnest(${toPgTextArray(ids)}::uuid[]) AS source(id)`;
+      others();
+      const linked = await listBacklinks({ noteId: target.id, userId: null, bypassAccess: true, limit: 100 });
+      expect(linked.items.map(({ sentence }) => sentence)).toEqual(Array(100).fill("The real Price list here"));
+      expect(drawn.size).toBe(100);
+      expect(Math.max(...drawn.values())).toBeLessThan(1.25 * Math.max(...texts.map((text) => text.length)));
+    } finally {
+      running = false;
+      draw.mockRestore();
       await sql`DELETE FROM notebooks.notebooks WHERE id = ${notebook}::uuid`;
     }
   }, 60_000);

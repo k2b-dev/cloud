@@ -171,6 +171,9 @@ describe("links", () => {
     expect(inEditor(`[b](note://note02) ${LINK} [again](note://note02#site)`).links).toEqual(["note02", ID]);
   });
 
+  // So long that its pieces are drawn one by one, as those of a long note are.
+  const more = `\n\n${"Words. ".repeat(6_000)}`;
+
   test.each(PARTS)(
     "the first link to a note is found without drawing the whole text, random notes, part %i",
     (part) => {
@@ -180,7 +183,7 @@ describe("links", () => {
           .replace(/^([ >]*\[[^\]]+\]: note:\/\/)N\d/gm, "$1M0")
           .replace(/N\d{5}/g, ID);
         const at = drawnInEditor(text).links.get(ID);
-        expect([seed, text, firstLinkInEditor(text, ID)?.from]).toEqual([seed, text, at]);
+        for (const note of [text, text + more]) expect([seed, text, firstLinkInEditor(note, ID)?.from]).toEqual([seed, text, at]);
       }
     },
     30_000,
