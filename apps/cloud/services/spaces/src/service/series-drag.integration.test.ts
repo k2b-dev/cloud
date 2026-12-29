@@ -206,7 +206,9 @@ suite("Two people at one series, one of them in the calendar", () => {
         if (saved) {
           outcome.saved += 1;
           const dropped = next.start.toISOString();
-          const landed = after.find((item) => item.title === entry.title && (!entry.recurrence || item.startsAt === dropped))!;
+          const landed = after.find((item) =>
+            entry.recurrence ? item.title === entry.title && item.startsAt === dropped : item.id === entry.id,
+          )!;
           // The server moves a changed event as far as its date, which is an hour off when the clocks change between the two.
           const sides = [entry.recurrenceId!, landed?.recurrenceId ?? dropped, seenStart, dropped].map((at) => at < CLOCKS);
           const off = !entry.recurrence && new Set(sides).size > 1 ? HOUR : 0;
