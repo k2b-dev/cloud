@@ -1063,6 +1063,7 @@
 .k2-ui .k2-pane > .k2-slot[data-slot="below"] {
   display: block;
   flex: none;
+  padding-bottom: var(--k2-below-bar, 0px);
   border-top: var(--k2-hairline);
 }
 .k2-ui .k2-pane > .k2-slot[data-slot="below"] > .k2-bar:last-child {
@@ -1070,7 +1071,8 @@
 }
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-pane > .k2-slot[data-slot="below"] {
-    padding-bottom: env(safe-area-inset-bottom);
+    /* above what stands at the bottom of the window: the marked foot, a floating bar, the floating main action (below) */
+    padding-bottom: var(--k2-below-room, env(safe-area-inset-bottom, 0px));
   }
 }
 /* A pane's foot (`Pane foot`): the buttons that end its form, the main one last, as in a dialog's foot (its height). On
@@ -20758,6 +20760,13 @@
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
   --k2-selbar-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
 }
+/* with a row under the column (`Pane below`) the bar stands under that row, which keeps the room for it while it shows */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):has(> .k2-slot[data-slot="below"]) {
+  --k2-selbar-room: 0px;
+}
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar[data-on]:not([data-k2-pinned])):not(:has(> .k2-scroll > .k2-unsaved)) {
+  --k2-below-bar: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
+}
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):not(:has(> .k2-scroll > :is(.k2-table-scroll[data-virtual], .k2-table-scroll[data-grid]))) > .k2-scroll {
   padding-bottom: var(--k2-selbar-room);
 }
@@ -22338,6 +22347,10 @@
     --k2-stack-bar: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 8px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
   }
+  /* beside an UnsavedBar the SelectionBar does not show, and the pane keeps the room itself */
+  .k2-ui .k2-ws:has(.k2-selbar[data-on]:not([data-k2-pinned])):not(:has(.k2-scroll > .k2-unsaved)) {
+    --k2-below-room: calc(16px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px + env(safe-area-inset-bottom, 0px));
+  }
   /* A SelectionBar that is fixed to the window (selection-pin.ts) may stand higher than one bar: above the bars it would
      cover. It says itself what it takes at the lower edge (`--k2-stack-selbar`, from the window's bottom, the safe area
      in it); the toasts and the tray stand on that where it is more than the stack below. */
@@ -22356,21 +22369,25 @@
     --k2-stack-bar: calc(64px + 1px + 8px - 16px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
     --k2-foot-room: calc(24px + 64px + 1px + env(safe-area-inset-bottom, 0px));
+    --k2-below-room: calc(64px + 1px + env(safe-area-inset-bottom, 0px));
     --k2-foot-up: calc(64px + 1px + 8px - 16px);
   }
   /* a SelectionBar that keeps its place in the pane stands on the fixed foot too: what floats stands on both */
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)):has(.k2-selbar[data-on]:not([data-k2-pinned])) {
     --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
+    --k2-below-room: calc(8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
   }
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed="unsaved"]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
     --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
     --k2-foot-room: calc(24px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
+    --k2-below-room: calc(8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
   }
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) > .k2-fab {
     display: none;
   }
   .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on], .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *))) {
     --k2-stack-fab: calc(48px + 8px);
+    --k2-below-room: calc(16px + 48px + 16px + var(--k2-stack-edge, 0px));
   }
   .k2-ui .k2-ws > .k2-fab {
     bottom: calc(16px + var(--k2-stack-bar, 0px) + var(--k2-stack-edge, 0px));

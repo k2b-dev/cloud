@@ -6,8 +6,8 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { ARCHIVE, first, GARDEN, longNames, many, PLANS, PRICES, SPRING, thousands, usual } from "./files-scenes.fixture";
 import { type FakeFiles, NOW } from "./files-server.fixture";
-import { axeViolations, openFiles, prepareShell } from "./files-shell.fixture";
-import { accessButton, openNew, rowMenu, share } from "./storages.steps.fixture";
+import { axeViolations, openFiles, prepareShell, press } from "./files-shell.fixture";
+import { accessButton, levelOf, openNew, rowMenu, share } from "./storages.steps.fixture";
 
 // How the pages of Files look in the Cloud shell, wide and on the phone, in both languages.
 // `CLOUD_FILES_SHOTS=<dir>` also saves a picture of each.
@@ -63,7 +63,7 @@ const scenes: Scene[] = [
       await openNew(tab);
       await share(tab, "Jonas");
       await tab.keyboard.press("Escape");
-      await levelOf(tab, "Jonas Brandt").click();
+      await press(levelOf(tab, "Jonas Brandt"));
       await tab.getByRole("menuitemradio").first().waitFor();
     },
   },
@@ -72,7 +72,7 @@ const scenes: Scene[] = [
     files: usual,
     path: `/app/files/${GARDEN}`,
     async then(tab) {
-      await accessButton(tab).click();
+      await press(accessButton(tab));
       await tab.locator('[data-k2-part="Dialog"]').last().getByText("Ilse Okafor").waitFor();
     },
   },
@@ -81,8 +81,8 @@ const scenes: Scene[] = [
     files: usual,
     path: `/app/files/${GARDEN}`,
     async then(tab) {
-      await tab.getByRole("button", { name: /^(Mehr|More)$/ }).click();
-      await tab.getByRole("menuitem", { name: /^(Name und Zeichen|Name and icon)$/ }).click();
+      await press(tab.getByRole("button", { name: /^(Mehr|More)$/ }));
+      await press(tab.getByRole("menuitem", { name: /^(Name und Zeichen|Name and icon)$/ }));
       await tab.locator('[data-k2-part="Dialog"]').last().waitFor();
     },
   },
@@ -93,7 +93,7 @@ const scenes: Scene[] = [
     async then(tab, _files, width) {
       if (width < 1024) return;
       await rowMenu(tab, GARDEN);
-      await tab.getByRole("menuitem", { name: /^(Löschen|Delete)$/ }).click();
+      await press(tab.getByRole("menuitem", { name: /^(Löschen|Delete)$/ }));
       await tab.locator('[data-k2-part="Dialog"]').last().waitFor();
     },
   },
@@ -112,7 +112,7 @@ const scenes: Scene[] = [
     path: `/app/files/${GARDEN}`,
     async then(tab, files) {
       files.before = ({ path }) => (path.endsWith("/view") ? locked().promise : undefined);
-      await tab.locator(`a[href="/app/files/${PLANS}"]`).first().click();
+      await press(tab.locator(`a[href="/app/files/${PLANS}"]`).first());
       await tab.locator('.k2-icon[data-name="loader-2"]').first().waitFor();
     },
   },
@@ -122,7 +122,7 @@ const scenes: Scene[] = [
     path: `/app/files/${GARDEN}`,
     async then(tab, files) {
       files.before = ({ path }) => (path.endsWith("/view") ? "offline" : undefined);
-      await tab.locator(`a[href="/app/files/${PLANS}"]`).first().click();
+      await press(tab.locator(`a[href="/app/files/${PLANS}"]`).first());
       await tab.locator('[data-k2-part="Notice"]').first().waitFor();
     },
   },
@@ -132,9 +132,9 @@ const scenes: Scene[] = [
     path: `/app/files/${GARDEN}`,
     async then(tab, files) {
       files.before = ({ path }) => (path.endsWith("/files") ? locked().promise : undefined);
-      await tab.getByRole("button", { name: /^(Neu|New)$/ }).click();
+      await press(tab.getByRole("button", { name: /^(Neu|New)$/ }));
       const chooser = tab.waitForEvent("filechooser");
-      await tab.getByRole("menuitem", { name: /^(Hochladen|Upload)$/ }).click();
+      await press(tab.getByRole("menuitem", { name: /^(Hochladen|Upload)$/ }));
       await tab.locator("dialog[open] .k2b-dropzone").waitFor();
       await tab.keyboard.press("Enter");
       await (await chooser).setFiles([{ name: "Saatplan 2027.pdf", mimeType: "application/pdf", buffer: Buffer.from("made up") }]);

@@ -353,6 +353,8 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   as files on their way or a list that could not be read again. It takes
   its room from the end of the scroller, so nothing in the column moves
   under the hand. A `status` row under the head would push the rows down.
+  Nothing covers it: it stands above a `SelectionBar` and an `UnsavedBar`,
+  on the phone also above the marked foot and the floating main action.
 - `footFixed`: marks the one foot that stands fixed on the phone, the one
   with the page's main action; while it shows, `Workspace primary` does
   not float. At most one marked foot shows at a time; in development the

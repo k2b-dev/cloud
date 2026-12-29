@@ -7,7 +7,7 @@ import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { loadShellAssets, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { Hono } from "hono";
-import type { Browser, BrowserContext, Page, WebSocketRoute } from "playwright";
+import type { Browser, BrowserContext, Locator, Page, WebSocketRoute } from "playwright";
 import { pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { cloudShellSheets } from "../../../../../../scripts/fixtures/cloud-shell-sheets";
@@ -179,6 +179,15 @@ const startServer = () => {
   });
   server.unref();
   return server.url.origin;
+};
+
+/** Longer than something must have stood at its place before Files takes a press on it. */
+export const SEEN_MS = 400;
+/** A press by a person, who needs a moment to see what is there. */
+export const press = async (what: Locator, how: "click" | "dblclick" | "tap" = "click", options?: { button?: "right" }) => {
+  await what.scrollIntoViewIfNeeded();
+  await Bun.sleep(SEEN_MS);
+  await what[how](options);
 };
 
 export type OpenFiles = { tab: Page; context: BrowserContext; errors: string[]; downloads: string[] };

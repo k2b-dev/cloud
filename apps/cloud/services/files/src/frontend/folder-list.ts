@@ -53,14 +53,14 @@ export type FolderListOptions = {
   home: Accessor<string | null>;
   cursor: string | null;
   calm: Calm;
-  /** Called with the place that is left, before anything of it goes. */
-  onLeave: (place: Visit) => void;
+  /** Called with the place that is left and what comes, before anything on the screen changes. */
+  onLeave: (place: Visit, next: Shown) => void;
 };
 
 /**
  * The folder on the screen. Three things stay apart here: the place somebody asked for, the pages as the server sent
  * them, and what is shown. An answer reaches the screen only when it belongs to the place asked for last, and a live
- * change only when no click can be on its way.
+ * change only while no pointer is down and no menu is open.
  */
 export const createFolderList = (options: FolderListOptions) => {
   // A reload and Back find the entry they left; a first visit starts a new one.
@@ -111,7 +111,7 @@ export const createFolderList = (options: FolderListOptions) => {
     };
   };
   const [shown, setShown] = createSignal<Shown | null>(showOf(pages.pages(), untrack(place), []));
-  /** The server has said something newer about this list than what is shown, because a click may be on its way. */
+  /** The server has said something newer about this list than what is shown, because a pointer is down or a menu is open. */
   const [behind, setBehind] = createSignal(false);
   /** Whether the person has done anything since they asked for this place. */
   let untouched = options.calm.since();
@@ -120,9 +120,7 @@ export const createFolderList = (options: FolderListOptions) => {
   createComputed(() => {
     const loaded = pages.pages();
     const at = place();
-    const pressed = options.calm.pressed();
-    const busy = options.calm.busy();
-    const choosing = options.calm.choosing();
+    const still = options.calm.still();
     untrack(() => {
       const before = shown();
       if (!loaded[0] || loaded[0] === lost || loaded[0].key !== listKey(at)) return;
@@ -131,16 +129,11 @@ export const createFolderList = (options: FolderListOptions) => {
       const other = before?.key !== next.key || before.place.visit !== at.visit;
       // What a person may no longer see goes at once, whatever they do.
       if (next.folder && before) {
-        // Rows that only join the end move nothing, so they do not wait for somebody who scrolls towards them.
-        const longer = !other && before.items.length > 0 && before.items.every((item, index) => next.items[index] === item);
-        if (pressed || (other ? choosing : busy && !longer)) return setBehind(true);
         // While a long folder is read again, it does not shrink to its first page.
-        if (!other && before.folder && !next.complete && next.items.length < before.items.length) return setBehind(true);
+        const shrinks = !other && before.folder && !next.complete && next.items.length < before.items.length;
+        if (still || shrinks) return setBehind(true);
       }
-      if (other) {
-        if (before) options.onLeave(before.place);
-        options.calm.changed();
-      }
+      if (other && before) options.onLeave(before.place, next);
       setBehind(false);
       setShown(next);
     });

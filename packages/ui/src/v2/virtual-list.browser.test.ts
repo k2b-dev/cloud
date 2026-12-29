@@ -1575,8 +1575,6 @@ for (const mode of ["list", "table"] as const)
       await scroll(page, 900, table);
       await page.locator("body").click({ position: { x: 1, y: 1 } });
       expect(await places(page)).toEqual({ entries: 1500, "folder-2": 900 });
-      // The focus stands in a row that goes with its list: the row that takes it does not hold up the way back.
-      if (table) expect(await page.evaluate(() => window.__virtual.focus("row-1030"))).toBe(true);
       // back to the first folder: the list comes back to its place
       await page.evaluate(() => {
         window.__virtual.name("entries");
@@ -1586,11 +1584,33 @@ for (const mode of ["list", "table"] as const)
         (selector) => document.querySelector(selector)?.scrollTop === 1500,
         table ? ".k2-table-scroll" : ".k2-pane > .k2-scroll",
       );
-      await settled(page);
       expect(await top()).toBe(1500);
       expect((await places(page))["folder-2"]).toBe(900);
-      if (table) expect(await page.evaluate(() => document.activeElement?.closest("tr") !== null)).toBe(true);
     });
+  });
+
+const focusIn = (page: Page, name: string) =>
+  page.waitForFunction((wanted) => document.activeElement?.closest("[data-virtual-index]")?.textContent?.includes(wanted), name);
+// A filter replaces every row and the table gets another name. It has no place under that name yet, so the focus goes to
+// the row at the same place in the new list, and the list with it.
+for (const width of [1440, 390])
+  test(`table at ${width}: when a filter replaces all rows, the focus goes to the row at the same place`, async () => {
+    await withPage(
+      { mode: "table", initial: 500, total: 500 },
+      async (page) => {
+        await page.evaluate(() => window.__virtual.reveal("row-300"));
+        await focusIn(page, "Entry 300");
+        await settled(page);
+        await page.evaluate(() => {
+          window.__virtual.name("filtered");
+          window.__virtual.show(1000, 500);
+        });
+        await focusIn(page, "Entry 1300");
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 1300", inView: true });
+      },
+      width,
+    );
   });
 
 // Both places lie within the loaded rows, so each restore only waits one frame to finish. A second new name before that

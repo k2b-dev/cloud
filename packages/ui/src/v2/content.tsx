@@ -2911,7 +2911,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // A reveal while a windowed table is hidden (behind an open entry on the phone) waits until a form of it shows, and
   // then takes the focus only if it has not gone elsewhere: to a control in view.
   let whenShown: { rowKey: string; deed: "reveal" | "focus" } | undefined;
-  const shown = () => windowed.ready() || phoneWindow.ready();
+  // the frame of the phone's list shows a moment before its rows are built
+  const shown = () => windowed.ready() || (phoneShown() && phoneWindow.ready());
   createEffect(() => {
     if (!shown() || whenShown === undefined) return;
     const { rowKey, deed } = whenShown;
@@ -3495,7 +3496,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // the table stands in, which outlives the table when it turns into its empty state; that state then takes the focus.
   let frame: HTMLDivElement | undefined;
   let emptied: HTMLElement | undefined;
-  type RowMark = { phone: boolean; order: TableItem<T>[]; index: number; list: string | undefined };
+  type RowMark = { phone: boolean; order: TableItem<T>[]; index: number };
   onMount(() => {
     const scope = (frame ?? emptied)?.parentElement;
     if (!scope) return;
@@ -3517,11 +3518,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             if (!virtualized()) return undefined;
             const phone = row.tagName !== "TR";
             const index = Number(row.dataset.virtualIndex);
-            return Number.isInteger(index)
-              ? { phone, order: phone ? phoneItems() : items(), index, list: virtual()?.restoreKey }
-              : undefined;
+            return Number.isInteger(index) ? { phone, order: phone ? phoneItems() : items(), index } : undefined;
           },
-          neighbour: ({ phone, order, index, list }) => {
+          neighbour: ({ phone, order, index }) => {
             const current = phone ? phoneItems() : items();
             const now = new Map<unknown, number>();
             current.forEach((item, at) => {
@@ -3546,11 +3545,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               }
             };
             const same = Math.min(index, current.length - 1);
-            const kept = find(index + 1, 1) ?? find(index - 1, -1);
-            // Another list took the place of this one and goes to its own place: a row that is drawn takes the focus,
-            // and nothing scrolls for it.
-            if (kept === undefined && list !== virtual()?.restoreKey) return undefined;
-            const next = kept ?? near(same, 1) ?? near(same, -1);
+            const next = find(index + 1, 1) ?? find(index - 1, -1) ?? near(same, 1) ?? near(same, -1);
             if (next === undefined) return null;
             (phone ? phoneWindow : windowed).scrollToIndex(next);
             return (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${next}"]`) ?? undefined;

@@ -75,8 +75,10 @@ export const measureToasts = (region: HTMLElement): (() => void) => {
   return measureLayer(region, root, toasts, "--k2-stack-toasts", 0);
 };
 
-/** What stands at the bottom of a column: a pane's foot, a SelectionBar with entries chosen, an UnsavedBar. */
-const columnBars = '.k2-pane > .k2-scroll > [data-slot="foot"], .k2-selbar[data-on], .k2-scroll > .k2-unsaved';
+/** The row under a column (`Pane below`), which reaches to the lower edge of a phone's window. */
+const below = '.k2-pane > [data-slot="below"]';
+/** What stands at the bottom of a column: a pane's foot, a SelectionBar with entries chosen, an UnsavedBar, that row. */
+const columnBars = `.k2-pane > .k2-scroll > [data-slot="foot"], .k2-selbar[data-on], .k2-scroll > .k2-unsaved, ${below}`;
 
 /**
  * On a wide screen, while a toast region shows toasts: how far they must rise so that no bar at the bottom of a column
@@ -87,7 +89,7 @@ const columnBars = '.k2-pane > .k2-scroll > [data-slot="foot"], .k2-selbar[data-
  * beside the toasts, a short form's foot, a shell around the workspace and a page that scrolls count without numbers
  * of their own. It measures once per frame after a change of size, of the page's tree, of a bar's own class or style,
  * a scroll, a transition or the window, and watches the bars only while toasts show. On the phone, include the
- * open menu sheet in the phone's stack. Sheets can belong to a different island or sit outside the workspace.
+ * open menu sheet and the row under a column in the phone's stack. Sheets can belong to a different island or sit outside the workspace.
  * Returns what stops it.
  */
 export const liftAboveBars = (region: HTMLElement): (() => void) => {
@@ -113,7 +115,7 @@ export const liftAboveBars = (region: HTMLElement): (() => void) => {
     const toasts = region.getBoundingClientRect();
     const scope = wide.matches ? workspace : region.ownerDocument.body;
     listen(toasts.height > 0 ? scope : null);
-    const selector = wide.matches ? columnBars : '.k2-menu[data-presentation="sheet"]:not([data-nested])';
+    const selector = wide.matches ? columnBars : `.k2-menu[data-presentation="sheet"]:not([data-nested]), ${below}`;
     const bars = listening ? [...listening.querySelectorAll<HTMLElement>(selector)] : [];
     watch(bars);
     // the bars that can stand under the toasts: drawn, seen, in sight, and sharing their width
@@ -123,7 +125,7 @@ export const liftAboveBars = (region: HTMLElement): (() => void) => {
       .filter((box) => box.height > 0 && box.top < view.innerHeight && box.right > toasts.left && box.left < toasts.right);
     if (!wide.matches || !workspace) {
       workspace?.style.removeProperty("--k2-stack-column");
-      const height = Math.max(0, ...under.map((box) => box.height));
+      const height = Math.max(0, ...under.map((box) => view.innerHeight - box.top));
       if (height) region.style.setProperty("--k2-stack-menu", `${Math.ceil(height) + 8}px`);
       else region.style.removeProperty("--k2-stack-menu");
       return;

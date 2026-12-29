@@ -1,14 +1,16 @@
 import type { Page } from "playwright";
+import { press } from "./files-shell.fixture";
 
 // The steps a person takes with a whole storage, for the tests and the pictures. They work in both languages.
 
 /** Opens the dialog for a new storage with whatever button for it is in sight. */
 export const openNew = async (tab: Page) => {
-  await tab
-    .getByRole("button", { name: /^(Neue Ablage|New storage)$/ })
-    .filter({ visible: true })
-    .first()
-    .click();
+  await press(
+    tab
+      .getByRole("button", { name: /^(Neue Ablage|New storage)$/ })
+      .filter({ visible: true })
+      .first(),
+  );
   await tab.locator('[data-k2-part="Dialog"]').last().getByRole("textbox", { name: "Name" }).waitFor();
 };
 
@@ -16,9 +18,9 @@ export const openNew = async (tab: Page) => {
 export const share = async (tab: Page, search: string) => {
   const dialog = tab.locator('[data-k2-part="Dialog"]').last();
   const field = dialog.locator('[data-k2-part="Lookup"] input');
-  if ((await field.count()) === 0) await dialog.getByRole("button", { name: /^(Hinzufügen|Add)/ }).click();
+  if ((await field.count()) === 0) await press(dialog.getByRole("button", { name: /^(Hinzufügen|Add)/ }));
   await field.fill(search);
-  await dialog.locator('[data-k2-part="Lookup"] [role="option"]', { hasText: search }).first().click();
+  await press(dialog.locator('[data-k2-part="Lookup"] [role="option"]', { hasText: search }).first());
 };
 
 /** The menu with the permission of somebody in the open dialog. */
@@ -37,5 +39,5 @@ export const accessButton = (tab: Page) =>
 export const rowMenu = async (tab: Page, storage: string) => {
   const link = tab.locator(`nav a[href="/app/files/${storage}"]`).first();
   await link.hover();
-  await link.locator("xpath=..").getByRole("button").last().click();
+  await press(link.locator("xpath=..").getByRole("button").last());
 };

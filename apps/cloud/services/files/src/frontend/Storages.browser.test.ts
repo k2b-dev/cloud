@@ -3,7 +3,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { ARCHIVE, first, GARDEN, PLANS, PRICES, usual } from "./files-scenes.fixture";
 import { DIRECTORY, type FakeFiles } from "./files-server.fixture";
-import { type OpenFiles, openFiles, prepareShell } from "./files-shell.fixture";
+import { type OpenFiles, openFiles, prepareShell, press } from "./files-shell.fixture";
 import { accessButton, levelOf, openNew, rowMenu, share } from "./storages.steps.fixture";
 
 // What a person does with a whole storage: create it, share it, change it, delete it and bring it back.
@@ -49,20 +49,18 @@ describe("A new storage", () => {
       await until("the focus on the name", () => nameField(tab).evaluate((field) => field === document.activeElement));
       expect(await button(tab, "Anlegen").isDisabled()).toBe(true);
       await nameField(tab).fill("  Werkstatt ");
-      await dialog(tab)
-        .getByRole("button", { name: /Ordner/ })
-        .click();
-      await tab.getByRole("gridcell", { name: "Hammer" }).click();
+      await press(dialog(tab).getByRole("button", { name: /Ordner/ }));
+      await press(tab.getByRole("gridcell", { name: "Hammer" }));
       await share(tab, "Jonas Brandt");
       await share(tab, "Beetgruppe");
       await share(tab, "Beetwächter");
       await tab.keyboard.press("Escape");
       expect(await dialog(tab).count()).toBe(1);
-      await levelOf(tab, "Jonas Brandt").click();
-      await tab.getByRole("menuitemradio", { name: /Ansehen/ }).click();
-      await levelOf(tab, "Beetgruppe").click();
-      await tab.getByRole("menuitem", { name: "Entfernen" }).click();
-      await button(tab, "Anlegen").click();
+      await press(levelOf(tab, "Jonas Brandt"));
+      await press(tab.getByRole("menuitemradio", { name: /Ansehen/ }));
+      await press(levelOf(tab, "Beetgruppe"));
+      await press(tab.getByRole("menuitem", { name: "Entfernen" }));
+      await press(button(tab, "Anlegen"));
       await tab.getByText("„Werkstatt“ angelegt und geteilt").waitFor();
       expect(creations(files).map(({ body }) => body)).toEqual([
         {
@@ -86,7 +84,7 @@ describe("A new storage", () => {
     await inFiles(files, {}, async ({ tab }) => {
       await openNew(tab);
       await nameField(tab).fill("Werkstatt");
-      await dialog(tab).getByRole("button", { name: "Hinzufügen" }).click();
+      await press(dialog(tab).getByRole("button", { name: "Hinzufügen" }));
       await search(tab).press("Enter");
       await search(tab).fill("niemand");
       await search(tab).press("Enter");
@@ -113,7 +111,7 @@ describe("A new storage", () => {
       await share(tab, "Jonas Brandt");
       // The row of the search still stands there: a second press adds nobody.
       const again = dialog(tab).locator('[role="option"]', { hasText: "Jonas Brandt" }).first();
-      if (await again.count()) await again.click();
+      if (await again.count()) await press(again);
       expect(await levelOf(tab, "Jonas Brandt").count()).toBe(1);
       const counts = dialog(tab).getByText("gilt das höhere Recht");
       expect(await counts.count()).toBe(0);
@@ -135,11 +133,11 @@ describe("A new storage", () => {
       await nameField(tab).fill("Werkstatt");
       await share(tab, "Jonas Brandt");
       await tab.keyboard.press("Escape");
-      await button(tab, "Anlegen").click();
+      await press(button(tab, "Anlegen"));
       await dialog(tab).getByText("Vielleicht gibt es die Ablage schon").waitFor();
       expect(await nameField(tab).inputValue()).toBe("Werkstatt");
       expect(await nameField(tab).isDisabled()).toBe(true);
-      await button(tab, "Erneut versuchen").click();
+      await press(button(tab, "Erneut versuchen"));
       await tab.getByText("„Werkstatt“ angelegt und geteilt").waitFor();
       expect(files.storages.length).toBe(before + 1);
       const [one, two] = creations(files).map(({ body }) => body);
@@ -161,7 +159,7 @@ describe("A new storage", () => {
       await nameField(tab).fill("Werkstatt");
       await share(tab, "Jonas Brandt");
       await tab.keyboard.press("Escape");
-      await button(tab, "Anlegen").click();
+      await press(button(tab, "Anlegen"));
       await dialog(tab).getByText("Ein Konto gibt es nicht mehr.").waitFor();
       expect(await nameField(tab).inputValue()).toBe("Werkstatt");
       expect(await nameField(tab).isDisabled()).toBe(false);
@@ -175,7 +173,7 @@ describe("A new storage", () => {
       await openNew(tab);
       await nameField(tab).fill("stadtgarten");
       await dialog(tab).getByText("So heißt schon eine andere Ablage").waitFor();
-      await button(tab, "Anlegen").click();
+      await press(button(tab, "Anlegen"));
       await tab.getByText("„stadtgarten“ angelegt").waitFor();
       const texts = await tab.locator('nav a[href^="/app/files/"]').allTextContents();
       const same = texts.filter((text) => /stadtgarten/i.test(text));
@@ -204,7 +202,7 @@ describe("Who has access", () => {
       await inFiles(files, { path: garden, width }, async ({ tab }) => {
         await accessButton(tab).waitFor();
         expect(await accessButton(tab).count()).toBe(1);
-        await accessButton(tab).click();
+        await press(accessButton(tab));
         await dialog(tab).getByText("Die Rechte gelten für die ganze Ablage.").waitFor();
         for (const name of ["Jonas Brandt", "Ilse Okafor", "Beetgruppe"]) await dialog(tab).getByText(name).first().waitFor();
         expect(
@@ -220,13 +218,11 @@ describe("Who has access", () => {
   test("a change is stored, and the head shows it", async () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab }) => {
-      await tab.getByRole("button", { name: "Mehr", exact: true }).click();
-      await tab.getByRole("menuitem", { name: "Zugriff" }).click();
-      await levelOf(tab, "Ilse Okafor").click();
-      await tab.getByRole("menuitemradio", { name: /Verwalten/ }).click();
-      await dialog(tab)
-        .getByRole("button", { name: /^Speichern/ })
-        .click();
+      await press(tab.getByRole("button", { name: "Mehr", exact: true }));
+      await press(tab.getByRole("menuitem", { name: "Zugriff" }));
+      await press(levelOf(tab, "Ilse Okafor"));
+      await press(tab.getByRole("menuitemradio", { name: /Verwalten/ }));
+      await press(dialog(tab).getByRole("button", { name: /^Speichern/ }));
       await tab.getByText("Zugriff gespeichert").waitFor();
       expect(files.access.get(GARDEN)?.find((entry) => entry.displayName === "Ilse Okafor")?.permission).toBe("admin");
       expect(files.asked.filter((request) => /^GET .*access/.test(request))).toEqual([]);
@@ -247,7 +243,7 @@ describe("Who has access", () => {
           expect(await tab.getByText(/Jonas Brandt|Mitglied/).count()).toBe(
             storage === ARCHIVE ? 0 : await tab.locator("td", { hasText: "Jonas Brandt" }).count(),
           );
-          await tab.getByRole("button", { name: "Mehr", exact: true }).click();
+          await press(tab.getByRole("button", { name: "Mehr", exact: true }));
           await tab.getByRole("menuitemradio").first().waitFor();
           expect(await tab.getByRole("menuitem", { name: /Zugriff|Name und Zeichen|Löschen/ }).count()).toBe(0);
           expect(files.asked.filter((request) => /access/.test(request))).toEqual([]);
@@ -259,7 +255,7 @@ describe("Who has access", () => {
     await inFiles(usual(), {}, async ({ tab }) => {
       await tab.getByText("Nur du", { exact: true }).waitFor();
       expect(await tab.locator('nav a[href="/app/files"]').first().getAttribute("aria-haspopup")).toBeNull();
-      await tab.getByRole("button", { name: "Mehr", exact: true }).click();
+      await press(tab.getByRole("button", { name: "Mehr", exact: true }));
       await tab.getByRole("menuitemradio").first().waitFor();
       expect(await tab.getByRole("menuitem", { name: /Zugriff|Name und Zeichen|Löschen/ }).count()).toBe(0);
     });
@@ -269,8 +265,8 @@ describe("Who has access", () => {
     for (const open of ["Zugriff", "Name und Zeichen"]) {
       const files = usual();
       await inFiles(files, { path: garden }, async ({ tab }) => {
-        await tab.getByRole("button", { name: "Mehr", exact: true }).click();
-        await tab.getByRole("menuitem", { name: open }).click();
+        await press(tab.getByRole("button", { name: "Mehr", exact: true }));
+        await press(tab.getByRole("menuitem", { name: open }));
         await dialog(tab).waitFor();
         files.become(GARDEN, "read");
         await tab.getByText("Du verwaltest „Stadtgarten“ nicht mehr.").waitFor();
@@ -287,16 +283,14 @@ describe("Name, icon and deleting", () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab }) => {
       await rowMenu(tab, GARDEN);
-      await tab.getByRole("menuitem", { name: "Name und Zeichen" }).click();
+      await press(tab.getByRole("menuitem", { name: "Name und Zeichen" }));
       await nameField(tab).fill("Gemeinschaftsgarten");
-      await dialog(tab)
-        .getByRole("button", { name: /Pflanze/ })
-        .click();
-      await tab.getByRole("gridcell", { name: "Haus" }).click();
-      await button(tab, "Speichern").click();
+      await press(dialog(tab).getByRole("button", { name: /Pflanze/ }));
+      await press(tab.getByRole("gridcell", { name: "Haus" }));
+      await press(button(tab, "Speichern"));
       await tab.getByText("Gespeichert").waitFor();
       await inSidebar(tab, GARDEN).first().getByText("Gemeinschaftsgarten").waitFor();
-      await tab.getByRole("button", { name: /Rückgängig/ }).click();
+      await press(tab.getByRole("button", { name: /Rückgängig/ }));
       await inSidebar(tab, GARDEN).first().getByText("Stadtgarten", { exact: true }).waitFor();
       expect(files.writes.map(({ body }) => body)).toEqual([
         { name: "Gemeinschaftsgarten", icon: "building" },
@@ -310,7 +304,7 @@ describe("Name, icon and deleting", () => {
     files.before = ({ method }) => (method === "PATCH" ? "offline" : undefined);
     await inFiles(files, { path: garden }, async ({ tab }) => {
       await rowMenu(tab, GARDEN);
-      await tab.getByRole("menuitem", { name: "Name und Zeichen" }).click();
+      await press(tab.getByRole("menuitem", { name: "Name und Zeichen" }));
       await nameField(tab).fill("Anders");
       await nameField(tab).press("Enter");
       await dialog(tab).getByText("Cloud antwortet nicht").waitFor();
@@ -323,15 +317,15 @@ describe("Name, icon and deleting", () => {
     await inFiles(files, { path: garden }, async ({ tab }) => {
       files.add(GARDEN, "Gerade eben.txt", 5);
       await rowMenu(tab, GARDEN);
-      await tab.getByRole("menuitem", { name: "Löschen" }).click();
+      await press(tab.getByRole("menuitem", { name: "Löschen" }));
       await dialog(tab).getByText("Auch die 9 Dateien darin werden gelöscht. Du kannst die Ablage 30 Tage lang zurückholen.").waitFor();
-      await button(tab, "Löschen").click();
+      await press(button(tab, "Löschen"));
       await tab.getByText("„Stadtgarten“ gelöscht").waitFor();
       await tab.waitForURL("**/app/files");
       await until("the storage out of the sidebar", async () => (await inSidebar(tab, GARDEN).count()) === 0);
-      await inSidebar(tab, PRICES).first().click();
+      await press(inSidebar(tab, PRICES).first());
       await tab.waitForURL(`**/app/files/${PRICES}`);
-      await tab.getByRole("button", { name: /Rückgängig/ }).click();
+      await press(tab.getByRole("button", { name: /Rückgängig/ }));
       await tab.getByText("„Stadtgarten“ ist wieder da").waitFor();
       await inSidebar(tab, GARDEN).first().waitFor();
     });
@@ -341,8 +335,8 @@ describe("Name, icon and deleting", () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab }) => {
       await rowMenu(tab, GARDEN);
-      await tab.getByRole("menuitem", { name: "Löschen" }).click();
-      await dialog(tab).getByRole("button", { name: "Abbrechen" }).click();
+      await press(tab.getByRole("menuitem", { name: "Löschen" }));
+      await press(dialog(tab).getByRole("button", { name: "Abbrechen" }));
       await settled(tab);
       expect(files.writes).toEqual([]);
     });
@@ -352,8 +346,8 @@ describe("Name, icon and deleting", () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab }) => {
       await rowMenu(tab, GARDEN);
-      await tab.getByRole("menuitem", { name: "Löschen" }).click();
-      await button(tab, "Löschen").click();
+      await press(tab.getByRole("menuitem", { name: "Löschen" }));
+      await press(button(tab, "Löschen"));
       await tab.waitForURL("**/app/files");
       await tab.goBack();
       const said = tab.getByText("„Stadtgarten“ ist gelöscht. Du kannst die Ablage bis zum 17. April 2027 zurückholen.");
@@ -361,7 +355,7 @@ describe("Name, icon and deleting", () => {
       await tab.reload();
       await tab.waitForSelector("body[data-ready]", { state: "attached" });
       await said.waitFor();
-      await tab.getByRole("button", { name: "Wiederherstellen" }).click();
+      await press(tab.getByRole("button", { name: "Wiederherstellen" }));
       await tab.locator(`a[href="/app/files/${PLANS}"]`).first().waitFor();
       Object.assign(files.storages.find(({ id }) => id === GARDEN)!, { deletedAt: "2027-03-18T10:00:00.000Z", permission: "write" });
       files.access.set(GARDEN, []);
@@ -375,11 +369,11 @@ describe("Name, icon and deleting", () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab }) => {
       await rowMenu(tab, GARDEN);
-      await tab.getByRole("menuitem", { name: "Löschen" }).click();
-      await button(tab, "Löschen").click();
+      await press(tab.getByRole("menuitem", { name: "Löschen" }));
+      await press(button(tab, "Löschen"));
       await tab.getByText("„Stadtgarten“ gelöscht").waitFor();
       files.storages.find(({ id }) => id === GARDEN)!.permission = "read";
-      await tab.getByRole("button", { name: /Rückgängig/ }).click();
+      await press(tab.getByRole("button", { name: /Rückgängig/ }));
       await tab.getByText("existiert nicht, oder du hast keinen Zugriff darauf").first().waitFor();
       expect(files.storages.find(({ id }) => id === GARDEN)?.deletedAt).not.toBeNull();
     });

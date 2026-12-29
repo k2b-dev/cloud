@@ -6,7 +6,7 @@ import type { FolderItem } from "../contracts";
 import type { Calm } from "./calm";
 import { entrySign } from "./entry-sign";
 import type { createFolderList, Shown } from "./folder-list";
-import { listPlace } from "./list-place";
+import { entryOf, focusNowhere, listColumn } from "./list-place";
 import { useFilesMessages } from "./messages";
 import { contentHref, type Place } from "./place";
 import { type Spot, withNeighbors } from "./place-memory";
@@ -207,24 +207,17 @@ export const EntryList = (props: EntryListProps) => {
   };
 
   // ── The focus and the place ──
-  const idOf = (element: Element | null) => {
-    if (!element || !listPlace()?.contains(element)) return null;
-    const link = element.closest(".k2-row, tr, [role=listitem]")?.querySelector("a[href]") ?? element.closest("a[href]");
-    return link?.getAttribute("href")?.match(/\/(?:files|entries)\/([0-9a-f-]{36})/)?.[1] ?? null;
-  };
-  const focused = () => idOf(document.activeElement);
+  const focused = () => entryOf(document.activeElement);
   const neighbors = (entries: readonly FolderItem[], id: string) =>
     withNeighbors(
       entries.map((item) => item.id),
       id,
     );
-  const nowhere = () => !document.activeElement || document.activeElement === document.body;
   /** The drawn tiles in the order of the entries. */
-  const tileElements = () => (props.tiles ? [...(listPlace()?.querySelectorAll<HTMLElement>(":scope > [role=listitem]") ?? [])] : []);
-  const scroller = () => listPlace()?.closest<HTMLElement>("[data-scroll-preserve]");
-  const tileTop = (tile: HTMLElement) => tile.getBoundingClientRect().top - (scroller()?.getBoundingClientRect().top ?? 0);
+  const tileElements = () => (props.tiles ? [...(listColumn()?.querySelectorAll<HTMLElement>("[role=listitem]") ?? [])] : []);
+  const tileTop = (tile: HTMLElement) => tile.getBoundingClientRect().top - (listColumn()?.getBoundingClientRect().top ?? 0);
   const topTile = (entries: readonly FolderItem[]): Spot["top"] => {
-    if (!scroller()?.scrollTop) return null;
+    if (!listColumn()?.scrollTop) return null;
     const elements = tileElements();
     const index = elements.findIndex((tile) => tileTop(tile) >= 0);
     const id = entries[index]?.id;
@@ -235,11 +228,13 @@ export const EntryList = (props: EntryListProps) => {
     const index = top.ids.map((id) => props.shown.items.findIndex((item) => item.id === id)).find((each) => each >= 0) ?? -1;
     if (index < 0) return props.shown.complete;
     if (index >= drawn()) setDrawn(index + TILES);
-    const [tile, area] = [tileElements()[index], scroller()];
+    const [tile, area] = [tileElements()[index], listColumn()];
     if (tile && area) area.scrollTop += tileTop(tile) - top.at;
     return true;
   };
-  const focus = (id: string, reveal: boolean) => {
+  /** Gives an entry the focus: with `own` by a key the person has just pressed, otherwise by itself. */
+  const focus = (id: string, reveal: boolean, own = false) => {
+    if (!own) props.calm.gives(id);
     if (!props.tiles) return void (reveal ? table()?.reveal(id) : table()?.focus(id));
     const index = props.shown.items.findIndex((item) => item.id === id);
     if (index < 0) return;
@@ -254,7 +249,7 @@ export const EntryList = (props: EntryListProps) => {
         const id = focused();
         return { focus: id ? neighbors(props.shown.items, id) : [], top: topTile(props.shown.items) };
       },
-      focus,
+      focus: (id, reveal) => focus(id, reveal),
     }),
   );
   // A live change leaves the place and the focus where they are. The table keeps its own place; tiles stand here.
@@ -278,12 +273,12 @@ export const EntryList = (props: EntryListProps) => {
     on([() => props.shown, () => props.tiles], ([shown, tiles], before) => {
       if (tiles && (!before || !before[1] || before[0].place.visit !== shown.place.visit)) {
         wanted = props.top ? { top: props.top, untouched: props.calm.since() } : undefined;
-        const area = scroller();
+        const area = listColumn();
         if (before && area && !wanted) area.scrollTop = 0;
       } else if (held) {
         if (held.top) standAt(held.top);
         const next = held.focus.find((id) => items().has(id));
-        if (next && nowhere()) focus(next, false);
+        if (next && focusNowhere()) focus(next, false);
       }
       held = undefined;
       if (wanted && (!wanted.untouched() || standAt(wanted.top))) wanted = undefined;
@@ -308,7 +303,7 @@ export const EntryList = (props: EntryListProps) => {
     event.preventDefault();
     // Down from the row before the last one reaches the last tile; at an edge the focus stays.
     const to = next > last && Math.floor(at / row) < Math.floor(last / row) ? last : next;
-    if (to >= 0 && to <= last) focus(props.shown.items[to]!.id, true);
+    if (to >= 0 && to <= last) focus(props.shown.items[to]!.id, true, true);
   };
   createEffect(() => {
     const { items: rows, complete } = props.shown;
@@ -321,7 +316,7 @@ export const EntryList = (props: EntryListProps) => {
   /** A plain click on a file saves it. No navigation begins with it, so a folder or an order on its way still arrives. */
   const press = (event: MouseEvent) => {
     const link = linkClick(event);
-    const item = link && items().get(idOf(link) ?? "");
+    const item = link && items().get(entryOf(link) ?? "");
     if (item?.type !== "file" || link?.getAttribute("href") !== contentHref(item.id)) return;
     event.preventDefault();
     props.onDownload(item);
