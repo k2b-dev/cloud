@@ -12,6 +12,9 @@ declare global {
   interface Window {
     __k2Drop?: (which: 1 | 2) => void;
     __k2Ask?: () => void;
+    /** Asks with a signal, which `__k2Abort` aborts. */
+    __k2AskWithSignal?: () => void;
+    __k2Abort?: () => void;
     __k2Shorten?: () => void;
     /** Announces news to assistive technology, politely or at once. */
     __k2Announce?: (text: string, assertive?: boolean) => void;
@@ -24,10 +27,16 @@ export function Demo() {
   const [second, setSecond] = createSignal(document.documentElement.dataset.two !== undefined);
   window.__k2Drop = (which) => (which === 1 ? setFirst : setSecond)(false);
   window.__k2Announce = (text, assertive) => announce(text, { assertive });
-  window.__k2Ask = () =>
-    void Dialog.confirm({ title: "Weiter?", confirm: "Ja" }).then((answer) => {
+  const ask = (signal?: AbortSignal) =>
+    void Dialog.confirm({ title: "Weiter?", confirm: "Ja", signal }).then((answer) => {
       document.body.dataset.answer = String(answer);
     });
+  window.__k2Ask = () => ask();
+  window.__k2AskWithSignal = () => {
+    const controller = new AbortController();
+    window.__k2Abort = () => controller.abort();
+    ask(controller.signal);
+  };
   return (
     <>
       <Show when={first()}>

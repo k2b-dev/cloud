@@ -848,6 +848,28 @@ test("Dialog.confirm: a question whose Workspace leaves while it asks is answere
   });
 });
 
+test("Dialog.confirm with a signal: the question goes with what it is about, and the page can still answer it", async () => {
+  await withPage(async (page) => {
+    const nothingLeft = () =>
+      page.waitForFunction(() => !document.querySelector(".k2-dialog") && document.querySelectorAll("body > .k2-ui[style]").length === 0);
+    await page.evaluate(() => window.__k2AskWithSignal?.());
+    await page.getByRole("alertdialog", { name: "Weiter?" }).waitFor();
+    await page.evaluate(() => window.__k2Abort?.());
+    expect(await answerOf(page, "page")).toBe("false");
+    await nothingLeft();
+    await page.evaluate(() => {
+      delete document.body.dataset.answer;
+      window.__k2AskWithSignal?.();
+    });
+    await page.getByRole("button", { name: "Ja" }).click();
+    expect(await answerOf(page, "page")).toBe("true");
+    await nothingLeft();
+    // After the answer the signal has nothing left to take away.
+    await page.evaluate(() => window.__k2Abort?.());
+    expect(await answerOf(page, "page")).toBe("true");
+  });
+});
+
 // The value of a selection is set like the value of an input (the mockup's `.k-input` holds both): the same type, and
 // its line at the same height in the same 36 px box.
 test("select: its value has the type and the place of an input's value", async () => {
