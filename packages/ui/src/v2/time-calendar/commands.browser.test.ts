@@ -30,23 +30,30 @@ const run = async (page: Page, id: string) => {
   await settled(page);
 };
 const ids = (page: Page) => page.evaluate(() => window.calendarPage.commands.map(({ id }) => id));
-const known = (page: Page) => page.evaluate(() => [window.calendarPage.known.step, window.calendarPage.known.date]);
+/** The page hears of a place once the calendar stands there. */
+const reaches = (page: Page, step: string, date?: string) =>
+  page.waitForFunction(({ step, date }) => window.calendarPage.known.step === step && (!date || window.calendarPage.known.date === date), {
+    step,
+    date,
+  });
 
 test("a command does what a click does: the next days, a step, the step beside it, and back to today", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     await settled(page);
     await run(page, "calendar.next");
-    expect(await known(page)).toEqual(["week", "2027-03-17"]);
+    await reaches(page, "week", "2027-03-17");
     await run(page, "calendar.previous");
+    await reaches(page, "week", "2027-03-10");
     await run(page, "calendar.step.month");
-    expect(await known(page)).toEqual(["month", "2027-03-10"]);
+    await reaches(page, "month", "2027-03-10");
     await run(page, "calendar.zoom-in");
-    expect((await known(page))[0]).toBe("4weeks");
+    await reaches(page, "4weeks");
     await run(page, "calendar.zoom-out");
-    expect((await known(page))[0]).toBe("month");
+    await reaches(page, "month");
     await run(page, "calendar.next");
+    await reaches(page, "month", "2027-04-10");
     await run(page, "calendar.today");
-    expect(await known(page)).toEqual(["month", "2027-03-10"]);
+    await reaches(page, "month", "2027-03-10");
   });
 }, 30_000);
 
@@ -62,7 +69,7 @@ test("Go to reads a date as people write it, says which day it found, and goes t
     await page.keyboard.press("Enter");
     await dialog.waitFor({ state: "hidden" });
     await settled(page);
-    expect(await known(page)).toEqual(["week", "2028-03-15"]);
+    await reaches(page, "week", "2028-03-15");
   });
 }, 30_000);
 
@@ -88,8 +95,7 @@ test("today takes the color of the application", async () => {
   const mark = (page: Page) =>
     page.locator(".k2-tcal-heads[data-front] [data-today] .k2-tcal-number").evaluateAll((all) =>
       all.map((part) => {
-        const { color, backgroundColor } = getComputedStyle(part);
-        return `${color} ${backgroundColor}`;
+        return `${getComputedStyle(part).color} on ${getComputedStyle(part, "::before").backgroundColor}`;
       }),
     );
   const colors: string[][] = [];
