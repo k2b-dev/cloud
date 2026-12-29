@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, launchHookMs } from "../../../test/browser";
+import { browserName, launchHookMs, settled } from "../../../test/browser";
 import { manyEvents } from "../../../test/time-calendar-events";
 import { type CalendarPages, calendarPages, fingers } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -207,6 +207,7 @@ test("the month opens from the year in small frames, and its empty places come o
 test("a week stands alone in its place, so the browser lays out nothing else when one comes or goes", async () => {
   for (const size of [WIDE, { width: 390, height: 780 }]) {
     await pages.open(scene(300), size, async (page) => {
+      await settled(page);
       const beside = await page.locator(".k2-tcal-week").evaluateAll((weeks) => weeks.map((week) => week.parentElement!.childElementCount));
       expect(beside.length).toBeGreaterThan(5);
       expect(new Set(beside)).toEqual(new Set([1]));
@@ -311,9 +312,11 @@ test("the wheel and Today rest on a week right after the month has opened out of
     for (const frames of [0, 1, 2, 5]) {
       await pages.open(scene(300, { step: "year" }), WIDE, async (page) => {
         await page.mouse.move(720, 500);
+        // settled: the first frames of the month are what this is about
         await openMonth(page, frames, over);
         if (how === "wheel") for (let step = 0; step < 6; step++) await page.mouse.wheel(0, 50);
         else await page.locator(".k2-tcal-today").click();
+        // settled: `rested` waits itself
         const { named, ...end } = await page.evaluate(rested);
         expect({ how, over, frames, ...end }).toEqual({ how, over, frames, step: "month", off: 0, first: named });
         if (how === "Today") expect(named).toBe("2027-03-01");
