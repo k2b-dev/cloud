@@ -17,6 +17,7 @@ const words = {
     plans: "Beetpläne",
     spring: "Frühjahr 2027",
     photos: "Fotos",
+    reading: "Messwert",
     files: [
       "Pflanzliste 2.xlsx",
       "Pflanzliste 10.xlsx",
@@ -36,6 +37,7 @@ const words = {
     plans: "Bed plans",
     spring: "Spring 2027",
     photos: "Photos",
+    reading: "Reading",
     files: [
       "Plant list 2.xlsx",
       "Plant list 10.xlsx",
@@ -112,10 +114,13 @@ export const longNames = (locale: SceneLocale = "de"): FakeFiles => {
 };
 
 /** A folder with 5,000 files. */
-export const thousands = (count = 5000): FakeFiles => {
+export const thousands = (locale: SceneLocale = "de"): FakeFiles => {
   const files = first();
-  files.storage(GARDEN, words.de.garden);
-  for (let index = 1; index <= count; index++)
-    files.add(GARDEN, `Messwert ${index}.csv`, 1000 + ((index * 7919) % 90_000), { ...change(index), id: idOf(0x10000 + index) });
+  files.storage(GARDEN, words[locale].garden);
+  for (let index = 1; index <= 5000; index++)
+    files.add(GARDEN, `${words[locale].reading} ${index}.csv`, 1000 + ((index * 7919) % 90_000), {
+      ...change(index),
+      id: idOf(0x10000 + index),
+    });
   return files;
 };

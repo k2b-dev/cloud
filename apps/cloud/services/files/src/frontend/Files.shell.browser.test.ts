@@ -39,7 +39,7 @@ const scenes: Scene[] = [
   { name: "view-only", files: usual, path: `/app/files/${PRICES}` },
   { name: "many-storages", files: many, path: "/app/files/0195a6c0-0000-7000-8000-0000000000cb" },
   { name: "long-names", files: longNames, path: `/app/files/${GARDEN}` },
-  { name: "thousands", files: () => thousands(), path: `/app/files/${GARDEN}` },
+  { name: "thousands", files: thousands, path: `/app/files/${GARDEN}` },
   { name: "not-found", files: usual, path: "/app/files/0195a6c0-0000-7000-8000-00000000ffff" },
   {
     name: "slow",
