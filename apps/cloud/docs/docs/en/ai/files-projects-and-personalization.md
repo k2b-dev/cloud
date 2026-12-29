@@ -77,8 +77,8 @@ An application issuing its own file continuation can use
 `readAiConversationFile` check conversation ownership and refuse archived
 conversations. The byte reader accepts optional `version` and `maxBytes`;
 both limits apply in the database before content is loaded. The application
-still checks its own Project and operation access before issuing and redeeming
-a continuation.
+still checks its own access to the operation before issuing and redeeming a
+continuation.
 
 ### Separate results from working files
 
@@ -906,8 +906,10 @@ metadata is captured in that transaction. Project writes accept an optional
 `expectedVersion` and serialize permission and version checks with other Project
 file mutations. Existing UI callers retain their existing write behavior.
 
-Studio App stores and source imports are retired. Retained transfers support
-chat and Project file references only, with current access and version checks.
+Studio App stores and source imports are retired. The Assistant's file
+tools `code_files`, `code_file_stat`, and `code_file_copy` take files of a chat
+only (`scope: "chat"`), with current access and version checks. They refuse
+`scope: "project"` with `INVALID_INPUT`.
 
 ### Visual inspection of PDF pages
 

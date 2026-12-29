@@ -1009,7 +1009,7 @@ recheck its own authority. `resolveAiCapabilityActor` from `@k2b/cloud/ai`
 resolves the current conversation owner's user-backed session authority from
 a persisted actor and the conversation store, including account status and
 mobile-session limits. It is for the trusted runtime host, not an application
-credential exchange. `createCodeSourceTool` from `@k2b/cloud/ai/tools` exposes a retained chat/Project
+credential exchange. `createCodeSourceTool` from `@k2b/cloud/ai/tools` exposes a retained chat
 file tool through its authenticated transport.
 
 For a result that starts no model turn, trusted hosts share

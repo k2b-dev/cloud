@@ -176,7 +176,7 @@ For microphone input shared across applications, use the browser
 events; the host owns insertion and draft persistence. Its server availability
 helper lets SSR decide whether to render a microphone.
 
-Lists, Sources, files, dictations, and Project context refresh through
+Lists, Sources, files, and dictations refresh through
 [AI live updates](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates)
 on `/api/ai/live`, not through the conversation stream.
 
@@ -572,7 +572,7 @@ code tools report it to the model as a tool error.
 Runs execute in the Code runner (workerd), with the person's turn approvals.
 Scheduled chat routines are retired; rebuild timed work as reviewed personal Code. Studio RSQL database
 grants and app storage are unavailable; use application capabilities and
-chat/Project file tools. `code_secret` offers trusted private entry as a Secret card in the chat
+chat file tools. `code_secret` offers trusted private entry as a Secret card in the chat
 UI; it does not start a browser execution host.
 See [One-off chat jobs](/en/docs/platform/code-runs#one-off-chat-jobs) for limits:
 the runner's deadline includes approval waits and its bridge limits also
