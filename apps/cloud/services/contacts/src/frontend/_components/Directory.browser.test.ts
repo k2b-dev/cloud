@@ -1743,11 +1743,11 @@ test("the menu that opened the review of duplicates is gone and takes no focus b
 }, 30_000);
 
 /** Contacts with its code in the parts a release has: `code` decides what becomes of the part with the review. */
-const openWithLateReview = async (code: (route: Route, body: string) => Promise<void>, width = 1440) => {
+const openWithLateReview = async (code: (route: Route, body: string) => Promise<void>, width = 1440, hasTouch = false) => {
   const { outputs, scripts } = await splitV2Entry(resolve(import.meta.dir, "Directory.browser-harness.tsx"));
   const review = [...outputs].find(([, output]) => Object.keys(output.inputs).some((path) => path.endsWith("ContactDuplicatesDialog.tsx")));
   if (!review) throw new Error("The review of duplicates is no module of its own");
-  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce", hasTouch });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
   /** The books whose duplicates were asked for. */
@@ -1861,74 +1861,185 @@ test("while the code of the review comes, only the book chosen last is read", as
   }
 }, 60_000);
 
-// What a person can do after the choice and before the code is there. None of it may be followed by the review later.
-const movedOn: Record<string, (page: Page, openMenu: () => Promise<void>) => Promise<() => Promise<void>>> = {
-  "closed the menu": async (page) => {
-    await page.keyboard.press("Escape");
-    return async () => {};
+type Chooser = Awaited<ReturnType<typeof openWithLateReview>>;
+type Deed = {
+  /** Which width it happens at, when not at both 1440 and 390 px. */
+  widths?: number[];
+  touch?: boolean;
+  /** What the person did before the choice. */
+  before?: (chooser: Chooser) => Promise<void>;
+  act: (chooser: Chooser, width: number) => Promise<void>;
+};
+/** A point of the page well outside the open menu. */
+const besideMenu = async (page: Page, width: number) => {
+  const box = (await page.getByRole("menu").first().boundingBox())!;
+  return { x: width - 8, y: box.y > 60 ? 10 : box.y + box.height + 40 };
+};
+/** The centre of the button that opens the menu of the book. */
+const menuButton = async ({ actions }: Chooser) => {
+  const box = (await actions().boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+};
+const menuOff = (page: Page) => page.getByRole("menu").first().waitFor({ state: "hidden" });
+
+// What happens after the choice and before the code is there, without the person turning away from it.
+const keeps: Record<string, Deed> = {
+  "looked into another window": {
+    act: async ({ page }) => {
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await menuOff(page);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    },
   },
-  "opened the menu again": async (page, openMenu) => {
-    await page.keyboard.press("Escape");
-    await openMenu();
-    return () => page.keyboard.press("Escape");
+  "made the window 800 px narrow, so that the sidebar folded away": {
+    widths: [1440],
+    act: async ({ page }) => {
+      await page.setViewportSize({ width: 800, height: 900 });
+      await menuOff(page);
+    },
   },
-  "opened the settings": async (page, openMenu) => {
-    await page.keyboard.press("Escape");
-    await openMenu();
-    await page.getByRole("menuitem", { name: "Einstellungen für Studio Nord öffnen" }).click();
-    const settings = page.getByRole("dialog");
-    await settings.waitFor();
-    return async () => {
-      await settings.getByRole("button", { name: "Schließen" }).first().click();
-      await settings.waitFor({ state: "detached" });
-    };
+  "turned a tablet upright, so that the sidebar folded away": {
+    widths: [1180],
+    touch: true,
+    act: async ({ page }) => {
+      await page.setViewportSize({ width: 820, height: 1180 });
+      await menuOff(page);
+    },
   },
-  // the menu stays open behind the settings here, so only the focus tells that the person has moved on
-  "chose the settings in the same menu": async (page) => {
-    await page.getByRole("menuitem", { name: "Einstellungen für Studio Nord öffnen" }).click();
-    const settings = page.getByRole("dialog");
-    await settings.locator(":focus").first().waitFor();
-    return async () => {
-      await settings.getByRole("button", { name: "Schließen" }).first().click();
-      await settings.waitFor({ state: "detached" });
-    };
+  "turned a phone": { widths: [390], touch: true, act: ({ page }) => page.setViewportSize({ width: 844, height: 390 }) },
+  "scrolled with the wheel": {
+    act: async ({ page }, width) => {
+      await page.mouse.move(width / 2, 450);
+      await page.mouse.wheel(0, 300);
+    },
   },
-  "went back to the contact before": async (page) => {
-    await page.goBack();
-    return async () => {};
+  "moved the pointer away": {
+    widths: [1440],
+    act: async ({ page }) => {
+      await page.mouse.move(700, 450);
+      await page.mouse.move(720, 460);
+    },
+  },
+  "used the arrow keys": {
+    act: async ({ page }) => {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowUp");
+    },
+  },
+  "pressed the busy entry again": { act: ({ entry }) => entry.click({ force: true }) },
+  "opened the menu again and pressed the busy entry": {
+    act: async ({ page, openMenu, entry }) => {
+      await page.keyboard.press("Escape");
+      await openMenu();
+      await entry.click({ force: true });
+    },
+  },
+  // nothing here drops the choice, and the menu that is open again closes before the review
+  "came back to the window and opened the menu again with the keyboard": {
+    widths: [1440],
+    act: async ({ page, actions, entry }) => {
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await menuOff(page);
+      await actions().focus();
+      await page.keyboard.press("ArrowDown");
+      await entry.waitFor();
+    },
   },
 };
-for (const [deed, act] of Object.entries(movedOn))
-  test(`a review is not opened later for a person who ${deed} while its code came`, async () => {
-    const late = lateCode();
-    const { page, errors, reads, openMenu, entry, busy, dialog } = await openWithLateReview(late.code);
-    try {
-      // a second contact in the history, to go back from
+// And what a person does who has moved on. None of it may be followed by the review later.
+const drops: Record<string, Deed> = {
+  "pressed Escape": { act: ({ page }) => page.keyboard.press("Escape") },
+  "pressed Tab": { act: ({ page }) => page.keyboard.press("Tab") },
+  "clicked beside the menu": {
+    act: async ({ page }, width) => {
+      const { x, y } = await besideMenu(page, width);
+      await page.mouse.click(x, y);
+    },
+  },
+  "tapped beside the menu": {
+    touch: true,
+    act: async ({ page }, width) => {
+      const { x, y } = await besideMenu(page, width);
+      await page.touchscreen.tap(x, y);
+    },
+  },
+  "clicked the button of the menu": {
+    act: async (chooser) => {
+      const { x, y } = await menuButton(chooser);
+      await chooser.page.mouse.click(x, y);
+    },
+  },
+  "tapped the button of the menu": {
+    touch: true,
+    act: async (chooser) => {
+      const { x, y } = await menuButton(chooser);
+      await chooser.page.touchscreen.tap(x, y);
+    },
+  },
+  "clicked beside the menu with the right button": {
+    act: async ({ page }, width) => {
+      const { x, y } = await besideMenu(page, width);
+      await page.mouse.click(x, y, { button: "right" });
+    },
+  },
+  "chose the settings in the same menu": {
+    act: async ({ page }) => {
+      await page.getByRole("menuitem", { name: "Einstellungen für Studio Nord öffnen" }).click();
+      await page.getByRole("dialog").last().locator(":focus").first().waitFor();
+      await settled(page);
+    },
+  },
+  // the shell opens the search; this page has none, so only the keys are pressed
+  "pressed the shortcut of the search": { act: ({ page }) => page.keyboard.press("ControlOrMeta+Shift+K") },
+  "went back to the contact before": {
+    // on a phone the menu is not in reach from a contact
+    widths: [1440],
+    before: async ({ page }) => {
       await page.getByRole("link", { name: "Jonas Bach" }).first().click();
       await page.waitForURL(/contact=Cont02/);
       await settled(page);
-      await openMenu();
-      await entry.click();
-      await busy.waitFor();
-      const leave = await act(page, openMenu);
-      await late.arrive(page);
-      expect(await dialog.count()).toBe(0);
-      await leave();
-      await settled(page);
-      expect({ dialogs: await dialog.count(), reads }).toEqual({ dialogs: 0, reads: [] });
-      // the code is there now: choosing again opens the review
-      if ((await page.getByRole("menu").count()) > 0) await page.keyboard.press("Escape");
-      await entry.waitFor({ state: "detached" });
-      await openMenu();
-      await entry.click();
-      await dialog.getByRole("radio", { name: "Malin Adler" }).and(page.locator(":focus")).waitFor();
-      expect({ dialogs: await dialog.count(), reads }).toEqual({ dialogs: 1, reads: ["Book01"] });
-      expect(errors).toEqual([]);
-    } finally {
-      late.release();
-      await page.close();
-    }
-  }, 60_000);
+    },
+    act: async ({ page }) => {
+      await page.goBack();
+    },
+  },
+};
+for (const [deeds, opens] of [
+  [keeps, true],
+  [drops, false],
+] as const)
+  for (const [deed, { widths = [1440, 390], touch, before, act }] of Object.entries(deeds))
+    for (const width of widths)
+      test(`at ${width} px the review ${opens ? "opens" : "is not opened later"} for a person who ${deed} while its code came`, async () => {
+        const late = lateCode();
+        const chooser = await openWithLateReview(late.code, width, touch);
+        const { page, errors, reads, openMenu, entry, busy, dialog } = chooser;
+        const focused = dialog.getByRole("radio", { name: "Malin Adler" }).and(page.locator(":focus"));
+        try {
+          await before?.(chooser);
+          await openMenu();
+          await entry.click();
+          await busy.waitFor();
+          await act(chooser, width);
+          await late.arrive(page);
+          if (!opens) {
+            expect({ dialogs: await dialog.count(), reads }).toEqual({ dialogs: 0, reads: [] });
+            // the code is there now: choosing again opens the review
+            for (let open = 0; open < 3; open++) await page.keyboard.press("Escape");
+            await entry.waitFor({ state: "detached" });
+            // on a phone the sidebar is still sliding out
+            if (width < 1024) await chooser.actions().waitFor({ state: "hidden" });
+            await openMenu();
+            await entry.click();
+          }
+          await focused.waitFor();
+          expect({ dialogs: await dialog.count(), reads }).toEqual({ dialogs: 1, reads: ["Book01"] });
+          expect(errors).toEqual([]);
+        } finally {
+          late.release();
+          await page.close();
+        }
+      }, 60_000);
 
 test("when the code of the review does not come, the person is told and the entry works again", async () => {
   const { page, openMenu, entry, dialog } = await openWithLateReview((route) => route.abort());

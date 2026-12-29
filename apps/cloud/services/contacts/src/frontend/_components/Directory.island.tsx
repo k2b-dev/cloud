@@ -66,29 +66,41 @@ type Props = {
   availability?: GeoAvailabilityData;
 };
 /**
- * Watches the menu that a choice was just made in, from that moment. `untouched` says whether it is still open as it was
- * and has the focus: the person has done nothing else since. `gone` resolves once it is off the screen, in the task
- * after that: by then it has given the focus back.
+ * Notes, from a choice in the open menu until `stop`, whether the person has done something else: a click or a right
+ * click anywhere but on the busy entry, Escape, Tab, or a shortcut. Whatever happens without them, such as a window that
+ * loses the focus or a sidebar that folds away, changes nothing. Pressing the busy entry chooses it again. `gone`
+ * resolves once the menu is off the screen, in the task after that: by then it has given the focus back.
  */
-const watchChoiceMenu = () => {
+const watchChoice = () => {
   const menu = [...document.querySelectorAll('[role="menu"]')].find((each) => each.getClientRects().length > 0);
-  let closed = false;
-  let left = () => {};
-  const off = new Promise<void>((resolve) => {
-    left = resolve;
-  });
-  const observer = new MutationObserver(() => check());
-  const check = () => {
-    closed ||= !menu?.isConnected || !menu.hasAttribute("data-open");
-    if (menu?.isConnected && menu.getClientRects().length > 0) return;
-    observer.disconnect();
-    left();
+  const listeners = new AbortController();
+  const options = { capture: true, signal: listeners.signal };
+  let wanted = true;
+  const pressed = ({ target }: Event) => {
+    wanted = target instanceof Element && !!menu?.contains(target) && !!target.closest('[aria-busy="true"]');
   };
-  observer.observe(document.body, { subtree: true, childList: true, attributes: true });
-  check();
+  addEventListener("click", pressed, options);
+  addEventListener("contextmenu", pressed, options);
+  addEventListener(
+    "keydown",
+    ({ key, ctrlKey, metaKey, shiftKey, altKey }) => {
+      const shortcut = key.length === 1 && (ctrlKey || metaKey) && (shiftKey || altKey);
+      if (key === "Escape" || key === "Tab" || shortcut) wanted = false;
+    },
+    options,
+  );
+  const task = () => new Promise<void>((resolve) => setTimeout(resolve));
   return {
-    untouched: () => !closed && !!menu?.contains(document.activeElement),
-    gone: () => off.then(() => new Promise<void>((resolve) => setTimeout(resolve))),
+    wanted: () => wanted,
+    stop: () => listeners.abort(),
+    gone: async () => {
+      const shown = () => !!menu?.isConnected && menu.getClientRects().length > 0;
+      await task();
+      // a menu that was opened again meanwhile does not close with its Promise
+      if (shown() && menu?.hasAttribute("data-open")) menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      while (shown()) await task();
+      await task();
+    },
   };
 };
 
@@ -292,14 +304,15 @@ export default function Directory(props: Props) {
       await openSettings(book);
     }
   };
-  // The last thing a person chose counts. The review opens only if the menu it was chosen in still waits for its code,
-  // on the same page: whoever closed that menu or opened something else meanwhile has moved on, and chooses again. The
-  // menu gets a Promise that ends with the code, not with the review, as a menu behind the dialog can take its focus.
+  // The last thing a person chose counts. The review opens when its code arrives, unless the person did something else
+  // meanwhile or is on another page: then they have moved on, and choose again. The menu gets a Promise that ends with
+  // the code, not with the review, as a menu behind the dialog can take its focus.
   const duplicates = async (book: string) => {
-    const menu = watchChoiceMenu();
+    const choice = watchChoice();
     const page = location.href;
     const module = await importOnDemand(() => import("./ContactDuplicatesDialog"));
-    if (module && menu.untouched() && location.href === page) void showDuplicates(module, book, menu.gone);
+    choice.stop();
+    if (module && choice.wanted() && location.href === page) void showDuplicates(module, book, choice.gone);
   };
   const showDuplicates = async (module: typeof import("./ContactDuplicatesDialog"), book: string, menuGone: () => Promise<void>) => {
     // the menu closes only now that its Promise ends
