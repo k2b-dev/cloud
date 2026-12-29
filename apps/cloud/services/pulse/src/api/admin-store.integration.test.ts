@@ -145,6 +145,7 @@ suite("Pulse store admin API", () => {
         name: "Store fixture",
         kind: "api_token",
         status: "active",
+        state: "active",
         scopes: ["read", "write", "admin"],
         tokenPrefix: "0123456789abcdef01234567",
         expiresAt: null,

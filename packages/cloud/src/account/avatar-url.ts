@@ -4,7 +4,7 @@ export const cloudAvatarSource = (userId?: string | null, avatarHash?: string | 
   return `/api/accounts/users/${encodeURIComponent(userId)}/avatar?rev=${encodeURIComponent(avatarHash)}`;
 };
 
-/** Who an avatar stands for; agents and service accounts are square, people round. */
+/** Who an avatar stands for; service accounts are square, people round. */
 export type CloudAvatarKind = "user" | "service_account" | "system";
 
 /**

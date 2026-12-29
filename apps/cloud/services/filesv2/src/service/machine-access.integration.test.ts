@@ -637,7 +637,7 @@ suite("Files machine storage through actual API tokens", () => {
   });
   test("links and editor sessions of an agent's key without scopes work, and an empty list still allows nothing", async () => {
     const created = await serviceAccountCredentials.createServiceAccountWithKey({
-      owner: { type: "organization", kind: "agent", actor: admin.user },
+      owner: { type: "organization", actor: admin.user },
       name: "Files new key",
     });
     if (!created.ok) throw new Error(created.error.code);

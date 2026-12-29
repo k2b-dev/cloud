@@ -41,7 +41,7 @@ Code runs, for every owner type. `c.user` contains only the visitor's own identi
 | `kind` | Cloud account profile; always `"user"` on a page that is not public |
 | `name` | Display name |
 
-Agents and other service accounts cannot visit private pages; they do not
+Service accounts cannot visit private pages; they do not
 become `c.user`. This rule is the same for personal, resource and app Code.
 
 Use this identity to decide what a page shows or

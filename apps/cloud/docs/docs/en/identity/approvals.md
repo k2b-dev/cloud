@@ -5,7 +5,7 @@ section: Identity and access
 order: 357
 description: How Cloud records, decides, and uses one approval for exactly the Action a person saw.
 tags: [identity, approvals, capabilities, audit]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # Action approvals
@@ -121,7 +121,7 @@ person who made it.
 
 A Cloud admin can approve another author's version or reject any version.
 An author can approve their own version only when no other active human
-Cloud admin can review it. Service and agent accounts, guests, expired or
+Cloud admin can review it. Service accounts, guests, expired or
 locked accounts, disabled account categories, and the local emergency
 `admin` identity do not count as other reviewers. The emergency admin may
 approve its own version when no active human admin exists; an active human

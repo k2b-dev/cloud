@@ -18,7 +18,7 @@ import { axeViolations, buildHarness, openAlive, places, runtime, shellAssets, u
 import type { PeopleScreenProps } from "./PeopleScreen";
 import type { OpenPerson } from "./PersonRecordPane";
 import {
-  agentOpen,
+  accountOpen,
   awayAdmin,
   emptyOverview,
   ending,
@@ -91,8 +91,8 @@ const gone = { ok: false as const, error: { code: "NOT_FOUND" as const, message:
 const keysOf = (open: OpenPerson | null | undefined) => ({
   items: (open?.keys?.items ?? []).map((key) => ({
     ...key,
+    serviceAccount: { name: key.account },
     tokenPrefix: key.prefix.replace("cld_", "").replace("…", ""),
-    scopes: key.modelsOnly ? ["ai:inference"] : ["read", "write", "admin"],
   })),
   total: open?.keys?.total ?? 0,
 });
@@ -199,6 +199,29 @@ afterAll(async () => {
   await browser?.close();
 });
 
+test("an open account names the account and the state of each key, and not what the key reaches", async () => {
+  const keysOn = async (open: OpenPerson) => {
+    const text = (await firstHtml("", { ...all, open }))
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<[^>]+>/g, "\n")
+      .replace(/\n+/g, "\n");
+    return text.slice(text.indexOf(open.keys!.items[0]!.name));
+  };
+  const ofPerson = await keysOn(milan);
+  const [working, stopped] = [
+    ofPerson.slice(0, ofPerson.indexOf("Kalender-Abgleich")),
+    ofPerson.slice(ofPerson.indexOf("Kalender-Abgleich")),
+  ];
+  expect(working).toContain("Dienstkonto Skripte Lager · cld_19bd…");
+  expect(working).not.toContain("deaktiviert");
+  expect(stopped).toContain("Dienstkonto Kalender · cld_19bd…");
+  expect(stopped).toContain("Konto deaktiviert");
+  // on the record of a service account, its name stands at the top and not at each key
+  const ofAccount = await keysOn(accountOpen);
+  expect(ofAccount).not.toContain("Dienstkonto Nachtlauf");
+  expect(ofAccount.slice(ofAccount.indexOf("Jahresabschluss 2025"))).toContain("Abgelaufen");
+});
+
 /** The one request a press sent, once it is there; it leaves the list. */
 const expectSent = async (sent: { deed: string; body: unknown }[], wanted: { deed: string; body: unknown }) => {
   const deadline = performance.now() + 5_000;
@@ -211,9 +234,13 @@ describe("Personen in the Cloud shell", () => {
     const cases: [string, string, Data][] = [
       ["01-personen", "", all],
       ["02-gaeste", "?view=guests", { items: [...needing, ...others].filter((entry) => entry.kind === "guest"), total: 176, overview }],
-      ["03-agenten", "?view=agents", { items: [...needing, ...others].filter((entry) => entry.kind === "agent"), total: 8, overview }],
+      [
+        "03-dienstkonten",
+        "?view=service-accounts",
+        { items: [...needing, ...others].filter((entry) => entry.kind === "service_account"), total: 8, overview },
+      ],
       ["05-filter-aktiv", "?status=locked", { items: others.filter((entry) => entry.locked), overview }],
-      ["31-agenten-leer", "?view=agents", { items: [], overview: emptyOverview }],
+      ["31-dienstkonten-leer", "?view=service-accounts", { items: [], overview: emptyOverview }],
       ["33-nichts-gefunden", "?q=muehlbauer", { items: [], overview }],
       ["36-fehler", "", { items: null, overview: null }],
       ["38-worst", "", worst],
@@ -249,7 +276,7 @@ describe("Personen in the Cloud shell", () => {
       ["09-freeipa-konto", "", { ...all, open: fromFreeIpa }],
       ["10-admin-weg", "", { ...all, open: awayAdmin }],
       ["11-eingeladen", "", { ...all, open: invitedGuest }],
-      ["12-agent", "", { ...all, open: agentOpen }],
+      ["12-dienstkonto", "", { ...all, open: accountOpen }],
       ["person-worst", "", { ...worst, open: worstPerson }],
       ["person-teile-fehlen", "", { ...all, open: unreadParts }],
       ["person-fehlt", "", { ...all, open: null }],

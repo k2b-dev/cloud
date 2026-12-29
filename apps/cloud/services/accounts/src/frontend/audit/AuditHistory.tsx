@@ -3,7 +3,7 @@ import { Chip, Digest, Icon, useLocale } from "@k2b/ui/v2";
 import { useAccountsMessages } from "../messages";
 import type { AuditRow } from "./rows";
 
-/** The mark of what an event was done to, in the colour of its kind: a person, a group, an agent, an approval. */
+/** The mark of what an event was done to, in the colour of its kind: a person, a group, a service account, an approval. */
 const targetIcon = (type: string | null): { name: string; color?: string } =>
   type === "user"
     ? { name: "user", color: "#2563eb" }

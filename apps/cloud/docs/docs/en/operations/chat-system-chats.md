@@ -5,7 +5,7 @@ section: Operations
 tags: [chat, permissions, operations]
 order: 1600
 description: Access, dependencies, and API behavior for Chat conversations attached to resource providers.
-updated: 2026-12-08
+updated: 2026-12-28
 ---
 
 # Chat system conversations
@@ -343,7 +343,7 @@ Chat uses the public capability transport to Core with the requesting person's
 cookie or account credential. Core exchanges that credential for a restricted
 invocation; Chat sends credentials only to Core. The standard view supplies
 `read`, `write`, or `admin` permission.
-Service accounts and agents retain their existing scope and resource caps.
+Service accounts retain their existing scope and resource caps.
 
 Valkey stores decisions for 60 seconds, separately for each principal,
 credential scope, resource, and display locale. Live authorization uses a

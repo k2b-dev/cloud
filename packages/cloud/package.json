@@ -137,6 +137,7 @@
     "./cli/admin": "./src/cli/admin/index.ts",
     "./shared": "./src/shared/index.ts",
     "./shared/account-display": "./src/shared/account-display.ts",
+    "./shared/api-key-state": "./src/shared/api-key-state.ts",
     "./shared/format": "./src/shared/format.ts",
     "./shared/history-actor": "./src/shared/history-actor.ts",
     "./shared/principal-label": "./src/shared/principal-label.ts",

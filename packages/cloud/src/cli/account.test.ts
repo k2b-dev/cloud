@@ -12,8 +12,16 @@ function fixture(
   const tables: Record<string, unknown>[][] = [];
   const calls: { path: string; method: string; body: unknown }[] = [];
   const credentials = [
-    { id: "full", name: "Full", scopes: [], tokenPrefix: "full-prefix", expiresAt: null, lastUsedAt: null },
-    { id: "models", name: "Models", scopes: ["ai:inference"], tokenPrefix: "models-prefix", expiresAt: null, lastUsedAt: null },
+    { id: "full", name: "Full", state: "active", scopes: [], tokenPrefix: "full-prefix", expiresAt: null, lastUsedAt: null },
+    {
+      id: "models",
+      name: "Models",
+      state: "account_disabled",
+      scopes: ["ai:inference"],
+      tokenPrefix: "models-prefix",
+      expiresAt: null,
+      lastUsedAt: null,
+    },
   ];
   const ctx: CloudCliContext = {
     args,
@@ -97,10 +105,13 @@ describe("account API key access", () => {
     await expect(account.run(invalid.ctx)).rejects.toThrow();
     expect(invalid.calls).toHaveLength(0);
   });
-  test("table includes access while JSON list remains the server payload", async () => {
+  test("table includes access and state while JSON list remains the server payload", async () => {
     const f = fixture(["api-keys", "list"]);
     await account.run(f.ctx);
-    expect(f.tables[0]?.map((row) => row.access)).toEqual(["full", "models"]);
+    expect(f.tables[0]?.map((row) => [row.access, row.state])).toEqual([
+      ["full", "Active"],
+      ["models", "Account disabled"],
+    ]);
     const json = fixture(["api-keys", "list"], {}, "json");
     await account.run(json.ctx);
     expect(JSON.parse(json.lines[0] ?? "")).toEqual({ items: json.credentials });

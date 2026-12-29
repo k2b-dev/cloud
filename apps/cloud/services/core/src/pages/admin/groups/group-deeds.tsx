@@ -68,14 +68,14 @@ export const entryOf = (key: string): Entry => {
 };
 
 /**
- * Finds people, guests, agents and Core groups in the directory the access editors use. Agents only, of all accounts
- * without a person; FreeIPA's groups stay out, Core may not contain them.
+ * Finds people, guests, service accounts and Core groups in the directory the access editors use. Of the service accounts
+ * only those of the organization, which can be in groups; FreeIPA's groups stay out, Core may not contain them.
  */
 export const searchEntries =
   (kinds: readonly ("user" | "group" | "service_account")[], t: GroupsMessages, locale: string): LookupLoad =>
   async (text, context) => {
     const params = new URLSearchParams({ kinds: kinds.join(","), search: text.trim(), per_page: String(context.limit) });
-    if (kinds.includes("service_account")) params.set("service_account_kinds", "agent,standalone");
+    if (kinds.includes("service_account")) params.set("service_account_owner", "organization");
     const response = await fetch(`/api/accounts/entities?${params}`, { signal: context.signal });
     if (!response.ok) throw new Error(t.lookupFailed);
     const items = EntitiesSchema.parse(await response.json()).items.flatMap((item): LookupItem[] => {
@@ -103,7 +103,7 @@ export const searchEntries =
         {
           value: entryKey({ type: "service_account", id: item.serviceAccount.id }),
           label: item.serviceAccount.name,
-          meta: t.agent,
+          meta: t.serviceAccount,
           face: { mark: { icon: "robot" } },
         },
       ];

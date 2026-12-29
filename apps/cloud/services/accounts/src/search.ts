@@ -7,7 +7,7 @@ import { accountsSearchMessages } from "./search-messages";
 type FoundServiceAccount = { id: string; name: string; kind: string | null };
 
 /**
- * Where a found service account opens: an agent or an API key account in its record, any other kind (such as a Code
+ * Where a found service account opens: one of the organization or of an object in its record, any other kind (such as a Code
  * account) in the account list searched by its name. The directory never returns the account of a personal key here.
  */
 export const serviceAccountHref = (account: FoundServiceAccount): string => {

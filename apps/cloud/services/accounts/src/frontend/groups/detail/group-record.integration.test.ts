@@ -158,7 +158,7 @@ suite("a group record's statements per tab (integration)", () => {
         ...(summary
           ? [
               v2Only("count of people", count({ memberOfGroupId: teamId }, ["user"])),
-              v2Only("count of agents", count({ memberOfGroupId: teamId }, ["service_account"])),
+              v2Only("count of service accounts", count({ memberOfGroupId: teamId }, ["service_account"])),
               v2Only("count of sub-groups", count({ memberOfGroupId: teamId }, ["group"])),
               ...(tab !== "member-of" ? [v2Only("count of parent groups", count({ parentGroupId: teamId }, ["group"]))] : []),
               v2Only("managers' faces", () =>
@@ -254,7 +254,7 @@ suite("a group record's statements per tab (integration)", () => {
     // settings every page reads). Every list is a page from the database: the tab's page of at most 100 rows, one
     // count each for the key figures, the managers' first four faces; the managed group ids (three statements) as v1;
     // for administrators the audit log's newest rows (one statement) and one directory read for names no row carries.
-    const figures = { "count of people": 1, "count of agents": 1, "count of sub-groups": 1, "managers' faces": 1 };
+    const figures = { "count of people": 1, "count of service accounts": 1, "count of sub-groups": 1, "managers' faces": 1 };
     const frame = { group: 1, "managed group ids": 3, ...figures };
     const activity = { "activity (audit)": 1, "names of the activity": 1 };
     expect(counts).toEqual({

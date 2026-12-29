@@ -30,8 +30,7 @@ read in the interface.
 | Basis | The grant that allowed a grant of such an account |
 | At rest | A grant whose basis exists but does not count now |
 | Delegated service account | Machine credential acting for a user |
-| Standalone service account | Machine identity with its own grants and no resource binding (`standalone` or `agent`) |
-| Agent | Standalone service account that surfaces as an agent in pickers, activity, and audit |
+| Service account of the organization | Machine identity with its own grants and no resource binding, stored as `agent` or `standalone` |
 
 An actor and access subject can differ.
 

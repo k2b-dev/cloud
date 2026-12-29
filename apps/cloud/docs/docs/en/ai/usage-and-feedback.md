@@ -5,7 +5,7 @@ section: AI
 order: 1065
 description: Inspect AI reference costs, configure Assistant budgets and a background emergency stop, and investigate workflow costs.
 tags: [ai, usage, feedback, administration]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # Usage and feedback
@@ -278,12 +278,12 @@ disables the warning. Limits and thresholds accept up to six decimal places.
 
 Rules carry `scope`, `hours`, `anchor` and `grants` with a cost `limit` (`null`
 means unlimited). `authenticated` matches signed-in people, including guests and their delegated
-credentials. Agents and other service accounts need their own grant or a group.
+credentials. Service accounts with rights of their own need their own grant or a group.
 Use `user`/`userId`, `group`/`groupId`, or `service_account`/`serviceAccountId` for
 specific identities. Group membership follows the normal permission rules.
 Exported grants also carry `displayName` and, for service accounts,
 `serviceAccountKind`. Both are display metadata: Cloud resolves them again on
-every read, so the rule table shows an agent or a user-bound account the same way
+every read, so the rule table shows a service account the same way
 as the principal picker, and editing them changes nothing.
 
 Resets are idempotent by request UUID. Reuse the UUID after an uncertain response;

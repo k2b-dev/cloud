@@ -22,7 +22,7 @@ suite("the groups of Administration › Sign-in (integration)", () => {
       return row!.id;
     };
     const [ada, ben, cleo, ida] = [await user("ada"), await user("ben"), await user("cleo"), await user("ida", "freeipa")];
-    const [agent] = await sql<
+    const [account] = await sql<
       { id: string }[]
     >`INSERT INTO auth.service_accounts (name, kind) VALUES (${`bot ${tag}`}, 'agent') RETURNING id`;
     const shop = await group("shop", "core", "Laden und Werkstatt");
@@ -42,7 +42,7 @@ suite("the groups of Administration › Sign-in (integration)", () => {
     await member(directory, ida);
     await contain(shop, night);
     await contain(night, deep);
-    await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${agent!.id}::uuid, ${deep}::uuid)`;
+    await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${account!.id}::uuid, ${deep}::uuid)`;
     await sql`INSERT INTO auth.personal_groups (group_id, owner_id, group_name, gid_number)
       VALUES (${personal}::uuid, ${ada}::uuid, ${`grp-personal-${tag}`}, ${400_000 + Math.floor(Math.random() * 500_000)})`;
     await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${shop}::uuid, ${ben}::uuid), (${night}::uuid, ${ben}::uuid), (${shop}::uuid, ${ada}::uuid)`;
@@ -64,7 +64,7 @@ suite("the groups of Administration › Sign-in (integration)", () => {
       expect(all.items.map((entry) => entry.name.replace(`-${tag}`, ""))).toEqual(["deep", "empty", "night", "shop", "directory"]);
       expect(all.totals).toEqual({ core: 4, freeipa: 1 });
       const of = (name: string) => all.items.find((entry) => entry.name === `${name}-${tag}`)!;
-      // Ada is in the shop and, through it, in the night shift: one member; the agent three levels down counts too
+      // Ada is in the shop and, through it, in the night shift: one member; the service account three levels down counts too
       expect(of("shop")).toMatchObject({
         members: 4,
         inside: { count: 1, first: `night-${tag}` },
@@ -115,7 +115,7 @@ suite("the groups of Administration › Sign-in (integration)", () => {
           // Ada stands in the shop and in the night shift it contains, once
           ["ada", "person", true, [`night-${tag}`], true],
           ["ben", "person", false, [`night-${tag}`], true],
-          ["bot", "agent", false, [`deep-${tag}`], false],
+          ["bot", "service_account", false, [`deep-${tag}`], false],
           ["cleo", "person", false, [`deep-${tag}`], false],
         ],
       );

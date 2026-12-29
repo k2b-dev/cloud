@@ -2,7 +2,14 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type BaseGroup, type CloudRuntime, DEFAULT_ACCOUNT_CATEGORY_POLICY, type User } from "@k2b/cloud/contracts";
+import {
+  type AdminServiceAccount,
+  type BaseGroup,
+  type CloudRuntime,
+  DEFAULT_ACCOUNT_CATEGORY_POLICY,
+  type ServiceAccount,
+  type User,
+} from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import * as avatars from "@k2b/cloud/services/accounts/avatar";
@@ -15,7 +22,7 @@ const root = mkdtempSync(join(tmpdir(), "accounts-user-record-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: handler } = await import("./page");
-const { default: legacyAgentPage } = await import("../../agents/detail.page");
+const { default: formerPage } = await import("../../organization-accounts/detail.page");
 
 // Invented sample: an administrator opens a local full account with groups, keys, devices and a Linux identity.
 const admin = {
@@ -63,50 +70,49 @@ const office = group(2, "Büro", { description: null });
 const inherited = group(3, "Alle Mitarbeitenden");
 const managed = group(4, "Aushilfen");
 const page = <T,>(items: T[]) => ({ items, page: 1, perPage: 100, total: items.length, hasNext: false });
-const key = (index: number, name: string, scopes: string[]) => ({
+const key = (index: number, name: string) => ({
   id: `44444444-4444-4444-8444-${String(index).padStart(12, "0")}`,
   serviceAccountId: "55555555-5555-4555-8555-555555555555",
   name,
   kind: "api_token" as const,
   status: "active" as const,
+  state: index === 2 ? ("account_disabled" as const) : ("active" as const),
   tokenPrefix: `k${index}ab`,
-  scopes,
   expiresAt: index === 2 ? "2027-03-01T00:00:00.000Z" : null,
   lastUsedAt: index === 1 ? "2026-11-24T10:00:00.000Z" : null,
   createdBy: person.id,
   createdAt: "2026-10-01T09:00:00.000Z",
   revokedAt: null,
   revokedBy: null,
-  serviceAccount: {
-    id: "55555555-5555-4555-8555-555555555555",
-    name: person.uid,
-    kind: "user_delegated" as const,
-    status: "active" as const,
-    delegatedUserId: person.id,
-    appId: null,
-    resourceType: null,
-    resourceId: null,
-    createdBy: person.id,
-    createdAt: "2026-10-01T09:00:00.000Z",
-  },
+  scopes: null,
+  waitsForApp: false,
+  serviceAccount: { ...serviceAccount("user_delegated"), id: "55555555-5555-4555-8555-555555555555", name: person.uid },
   owner: {
-    type: "user" as const,
+    kind: "person" as const,
     userId: person.id,
     uid: person.uid,
-    displayName: person.displayName,
+    name: person.displayName,
     mail: person.mail,
-    avatarHash: null,
   },
 });
 const config = { enabled: true, rangeStart: 200000, rangeEnd: 200100, homeTemplate: "/home/{username}", loginShell: "/bin/bash" };
 
-type Options = { devices?: "failed"; account?: { kind: "agent" | "standalone" | "code" | "resource_bound" | "user_delegated" } | null };
-const AGENT = "88888888-8888-4888-8888-888888888888";
-const serviceAccount = (kind: NonNullable<Options["account"]>["kind"]) => ({
-  id: AGENT,
+type StoredKind = "agent" | "standalone" | "code" | "resource_bound" | "user_delegated";
+type Options = { devices?: "failed"; account?: { kind: StoredKind } | null };
+const ACCOUNT = "88888888-8888-4888-8888-888888888888";
+const ofBase = { kind: "resource", ref: { type: "pulse:base", id: "inventar-2026" } } as const;
+const ownerOf: Record<StoredKind, NonNullable<ServiceAccount["owner"]>> = {
+  agent: { kind: "organization" },
+  standalone: { kind: "organization" },
+  code: { kind: "resource", ref: { type: "cloud.code.project", id: "99999999-9999-4999-8999-999999999999" } },
+  resource_bound: ofBase,
+  user_delegated: { kind: "person", userId: person.id },
+};
+const serviceAccount = (kind: StoredKind): ServiceAccount => ({
+  id: ACCOUNT,
   name: "Wochenbericht",
   kind,
-  status: "active" as const,
+  status: "active",
   delegatedUserId: null,
   // an app's API key account names its app and resource; the other kinds have none
   appId: kind === "resource_bound" ? "pulse" : null,
@@ -114,7 +120,20 @@ const serviceAccount = (kind: NonNullable<Options["account"]>["kind"]) => ({
   resourceId: kind === "resource_bound" ? "inventar-2026" : null,
   createdBy: admin.id,
   createdAt: "2026-10-01T09:00:00.000Z",
+  owner: ownerOf[kind],
+  access: kind === "user_delegated" ? "owner" : "own",
+  managedBy: null,
 });
+const objectAccount: AdminServiceAccount = {
+  id: ACCOUNT,
+  name: "Wochenbericht",
+  status: "active",
+  waitsForApp: false,
+  owner: ofBase,
+  managedBy: null,
+  createdBy: admin.id,
+  createdAt: "2026-10-01T09:00:00.000Z",
+};
 
 const server = (options: Options = {}) => {
   const spies = [
@@ -127,6 +146,7 @@ const server = (options: Options = {}) => {
       return id === admin.id ? admin : options.account !== undefined ? null : person;
     }),
     spyOn(services.serviceAccounts, "get").mockResolvedValue(options.account ? serviceAccount(options.account.kind) : null),
+    spyOn(services.serviceAccounts, "getForAdmin").mockResolvedValue(objectAccount),
     spyOn(avatars, "getServiceAccountAvatarState").mockResolvedValue(null),
     spyOn(directoryShares, "list").mockResolvedValue({ ok: true, data: { items: [], total: 0, page: 1, perPage: 20 } }),
     spyOn(services.linuxIdentities, "get").mockResolvedValue({
@@ -162,9 +182,7 @@ const server = (options: Options = {}) => {
       ),
     ),
     spyOn(services.accountsAppService.user.groupId, "list").mockResolvedValue([personal.id, sales.id, office.id]),
-    spyOn(services.serviceAccountCredentials, "listOverview").mockResolvedValue(
-      page([key(1, "Backup-Skript", ["read", "write"]), key(2, "Preis-Assistent", ["ai:inference"])]),
-    ),
+    spyOn(services.serviceAccountCredentials, "listOverview").mockResolvedValue(page([key(1, "Backup-Skript"), key(2, "Preis-Assistent")])),
     options.devices === "failed"
       ? spyOn(services.appApproval, "listUserDevices").mockRejectedValue(new Error("down"))
       : spyOn(services.appApproval, "listUserDevices").mockResolvedValue([
@@ -196,7 +214,7 @@ const server = (options: Options = {}) => {
     await next();
   });
   app.get("/app/accounts/users/:id", ...handler);
-  app.get("/app/accounts/agents/:id", ...legacyAgentPage);
+  app.get("/app/accounts/agents/:id", ...formerPage);
   return { app, restore: () => spies.forEach((spy) => spy.mockRestore()) };
 };
 
@@ -215,7 +233,7 @@ const measure = (html: string) => ({
   elements: html.match(/<[a-zA-Z][^\s/>]*/g)?.length ?? 0,
   loaders: (html.match(/data-k2-part="Loading"|animate-spin|aria-busy="true"/g) ?? []).length,
   // the record island's serialized props, the bytes the browser receives for it
-  islandBytes: [...html.matchAll(/data-file="(?:User|Agent|Resource)Screen\.island\.tsx"><!--ssr-props:([^>]*)-->/g)]
+  islandBytes: [...html.matchAll(/data-file="(?:User|OrganizationAccount|Resource)Screen\.island\.tsx"><!--ssr-props:([^>]*)-->/g)]
     .map((match) => new TextEncoder().encode(match[1]!).length)
     .reduce((sum, size) => sum + size, 0),
 });
@@ -231,7 +249,7 @@ test("a person's record renders every area on the server, with no loading state 
     ],
     ["?tab=groups", ["Mitglied in", "Verkauf", "Aus Verkauf entfernen", "Aushilfen"], ["Alle Mitarbeitenden", "Linux-Identität"]],
     ["?tab=groups&recursive=true", ["Alle Mitarbeitenden", "Nur direkte"], []],
-    ["?tab=keys", ["Backup-Skript", "Preis-Assistent", "Nur KI-Modelle"], []],
+    ["?tab=keys", ["Backup-Skript", "Preis-Assistent", "Konto deaktiviert"], ["Nur KI-Modelle"]],
     ["?tab=devices", ["Pixel 8", "iPhone im Laden", "Cloud-App koppeln"], []],
   ] as const) {
     const { status, html } = await render(`${record}${tab}`);
@@ -266,22 +284,22 @@ test("the record keeps the list it was opened from for the way back", async () =
   expect(html).toContain(`/app/accounts/users/${person.id}?list=${encodeURIComponent(list)}&amp;tab=keys`);
 });
 
-test("an agent or standalone account opens as the agent kind of the same record", async () => {
+test("both former kinds of an account of the organization open the same record, without naming a kind", async () => {
   for (const kind of ["agent", "standalone"] as const) {
-    const { status, html } = await render(`/app/accounts/users/${AGENT}?sort=name`, { account: { kind } });
+    const { status, html } = await render(`/app/accounts/users/${ACCOUNT}?sort=name`, { account: { kind } });
     expect(status, html).toBe(200);
-    expect(html).toContain("Wochenbericht");
-    expect(html).toContain("API Keys");
+    for (const text of ["Wochenbericht", "Dienstkonto", "API Keys", "Verzeichniszugriff"]) expect(html).toContain(text);
+    for (const text of ["Agent ", "Agent<", "standalone", "Nur KI-Modelle"]) expect(html).not.toContain(text);
     expect(measure(html).loaders).toBe(0);
     console.log("MEASURE", JSON.stringify(measure(html)));
   }
 });
 
-test("an app's API key account opens with its app, its resource and its keys alone", async () => {
-  const { status, html } = await render(`/app/accounts/users/${AGENT}`, { account: { kind: "resource_bound" } });
+test("a service account of an object opens with the kind and ID of the object and its keys alone", async () => {
+  const { status, html } = await render(`/app/accounts/users/${ACCOUNT}`, { account: { kind: "resource_bound" } });
   expect(status, html).toBe(200);
-  for (const text of ["Wochenbericht", "API-Key-Konto", "pulse", "inventar-2026", "Backup-Skript"]) expect(html).toContain(text);
-  // no person's areas and no agent's directory access
+  for (const text of ["Wochenbericht", "pulse:base", "inventar-2026", "Backup-Skript"]) expect(html).toContain(text);
+  // no areas of a person, and nothing of the directory: only an account of the organization reads that
   for (const text of ["Überblick", "Verzeichniszugriff", "Linux-Identität"]) expect(html).not.toContain(text);
   expect(measure(html).loaders).toBe(0);
   console.log("MEASURE resource", JSON.stringify(measure(html)));
@@ -289,15 +307,15 @@ test("an app's API key account opens with its app, its resource and its keys alo
 
 test("kinds no page opened and unknown ids stay a 404", async () => {
   for (const account of [{ kind: "code" as const }, { kind: "user_delegated" as const }, null]) {
-    const { status } = await render(`/app/accounts/users/${AGENT}`, { account });
+    const { status } = await render(`/app/accounts/users/${ACCOUNT}`, { account });
     expect(status).toBe(404);
   }
   expect((await render("/app/accounts/users/not-a-uuid")).status).toBe(404);
 });
 
-test("an agent's page from before leads to its record and keeps the open key", async () => {
-  const { status, location } = await render(`/app/accounts/agents/${AGENT}?sort=used&key=new&page=3`);
+test("an address from before leads to its record and keeps the open key", async () => {
+  const { status, location } = await render(`/app/accounts/agents/${ACCOUNT}?sort=used&key=new&page=3`);
   expect(status).toBe(302);
-  expect(location).toBe(`/app/accounts/users/${AGENT}?key=new`);
+  expect(location).toBe(`/app/accounts/users/${ACCOUNT}?key=new`);
   expect((await render("/app/accounts/agents/nope")).status).toBe(404);
 });

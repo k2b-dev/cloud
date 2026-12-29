@@ -76,7 +76,7 @@ cld mail admin mailbox access revoke <mailbox-id> --access-id <access-id> --yes
 
 `--scope mailbox|assigned` applies to both `access grant` and `access set`,
 including the administrator commands above. Omit it on `set` to preserve the
-current scope. Assigned access supports people, groups, agents, and standalone service accounts with `read` or `write`;
+current scope. Assigned access supports people, groups, and service accounts of the organization with `read` or `write`;
 mailbox administration requires mailbox scope.
 
 Permissions are `read`, `write`, and `admin`. `grant` creates a new direct

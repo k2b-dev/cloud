@@ -10,20 +10,20 @@ import "../../../../../../../../packages/ui/test/solid-ssr-preload";
 import { accountsMessages } from "../../messages";
 import { relationsMessages } from "../relations/relations-messages";
 import {
-  AGENT,
+  ACCOUNT,
   ALL,
-  agent,
   children,
   GROUP,
   type GroupDb,
   graph,
   hugeDb,
-  NEW_AGENT,
+  NEW_ACCOUNT,
   ONCALL,
   PLATFORM,
   propsFor,
   SALES,
   sampleDb,
+  serviceAccount,
   tree,
   worstDb,
 } from "./group-screens.fixture";
@@ -153,7 +153,7 @@ const apply = (db: GroupDb, method: string, path: string, body: { type?: string;
     }
     const key = `${body?.type}:${body?.id}`;
     if (method === "DELETE") db[role] = db[role].filter((entry) => entry.key !== key);
-    else if (body?.type === "service_account") db[role].push(agent(body.id ?? "", "Release integration"));
+    else if (body?.type === "service_account") db[role].push(serviceAccount(body.id ?? "", "Release integration"));
   }
   if (path.endsWith("/posix")) db.group = { ...db.group, gid: 10_042 };
   if (method === "PATCH") db.group = { ...db.group, description: (body as { description?: string } | null)?.description ?? null };
@@ -215,7 +215,7 @@ const open = async (view: View, address: string, db: GroupDb, answers: Answers =
       // Ada stands in the group already, off the page the dialog leaves out: the lookup still offers her
       const items = kinds.includes("service_account")
         ? [
-            { kind: "service_account", serviceAccount: { id: NEW_AGENT, name: "Release integration", kind: "standalone" } },
+            { kind: "service_account", serviceAccount: { id: NEW_ACCOUNT, name: "Release integration" } },
             { kind: "user", user: { id: "44444444-4444-4444-8444-000000000001", uid: "rike", displayName: "Rike Sommer", mail: null } },
             { kind: "user", user: { id: ADA, uid: "ada.renz", displayName: "Ada Renz", mail: null } },
           ]
@@ -336,7 +336,7 @@ describe("a group's record on v2", () => {
     }
   }, 60_000);
 
-  test("an agent becomes a manager through the directory lookup, and the page shows it", async () => {
+  test("a service account becomes a manager through the directory lookup, and the page shows it", async () => {
     const db = sampleDb();
     const { context, tab, errors, log } = await open(wide, `${record}?tab=managers&service_accounts=true`, db);
     try {
@@ -350,20 +350,20 @@ describe("a group's record on v2", () => {
       expect(search.searchParams.get("search")).toBe("Release");
       expect(search.searchParams.get("kinds")).toBe("user,group,service_account");
       expect(search.searchParams.get("provider")).toBe("local");
-      expect(search.searchParams.get("service_account_kinds")).toBe("standalone,agent");
+      expect(search.searchParams.get("service_account_owner")).toBe("organization");
       expect(search.searchParams.get("service_account_status")).toBe("active");
-      expect(search.searchParams.get("exclude_service_account_ids")).toBe(AGENT);
+      expect(search.searchParams.get("exclude_service_account_ids")).toBe(ACCOUNT);
       await dialog.getByRole("button", { name: d.addChosen({ count: 1 }) }).click();
       // the dialog names its choice as well, so the name counts only once the dialog is gone
       await dialog.waitFor({ state: "detached" });
       await tab.getByText("Release integration", { exact: true }).waitFor();
       expect(log.writes).toEqual([
-        { method: "POST", path: `/api/accounts/groups/${GROUP}/managers`, body: { type: "service_account", id: NEW_AGENT } },
+        { method: "POST", path: `/api/accounts/groups/${GROUP}/managers`, body: { type: "service_account", id: NEW_ACCOUNT } },
       ]);
       // the page shows the change again from the server; the harness loads it anew, so the toast leaves with the old page
       expect(await dialog.count()).toBe(0);
-      // an agent manages members only, and says so
-      expect(await tab.getByText(`${a.agent} · ${a.machineManagementAccess}`).count()).toBe(2);
+      // a service account manages members only, and says so
+      expect(await tab.getByText(`${a.serviceAccount} · ${a.machineManagementAccess}`).count()).toBe(2);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -421,7 +421,7 @@ describe("a group's record on v2", () => {
     }
   }, 60_000);
 
-  test("a refused removal says why and changes nothing; the retry removes the agent", async () => {
+  test("a refused removal says why and changes nothing; the retry removes the service account", async () => {
     const db = sampleDb();
     const { context, tab, errors, log } = await open(wide, `${record}?tab=managers&service_accounts=true`, db, { statuses: [409] });
     try {
@@ -438,7 +438,7 @@ describe("a group's record on v2", () => {
       expect(log.writes.at(-1)).toEqual({
         method: "DELETE",
         path: `/api/accounts/groups/${GROUP}/managers`,
-        body: { type: "service_account", id: AGENT },
+        body: { type: "service_account", id: ACCOUNT },
       });
       // an indirect member cannot be removed here
       await tabLink(tab, a.members).click();

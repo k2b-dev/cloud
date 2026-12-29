@@ -608,6 +608,27 @@ test("destructive commands require confirmation before any request", async () =>
   expect(requests).toEqual([]);
 });
 
+test("the list of API keys says what stops a key", async () => {
+  const server = Bun.serve({
+    port: 0,
+    fetch: (request) =>
+      new URL(request.url).pathname.endsWith("/api-keys")
+        ? Response.json({
+            items: [
+              { id: "key001", name: "Import", permission: "read", state: "active", lastUsedAt: null },
+              { id: "key002", name: "Scanner", permission: "read", state: "account_disabled", lastUsedAt: null },
+            ],
+          })
+        : Response.json(notebookFixture),
+  });
+  servers.push(server);
+
+  const { exitCode, stdout } = await runCli(`http://127.0.0.1:${server.port}`, ["notebooks", "api-keys", "list", "wiki01"]);
+  expect(exitCode).toBe(0);
+  expect(stdout.split("\n").find((line) => line.includes("Import"))).toContain("Active");
+  expect(stdout.split("\n").find((line) => line.includes("Scanner"))).toContain("Account disabled");
+});
+
 test("resolves exact names through search without sending them as resource ids", async () => {
   const requestUrls: string[] = [];
   const server = Bun.serve({

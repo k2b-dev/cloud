@@ -293,6 +293,7 @@ describe("account deeds on v2", () => {
               name: "CI",
               kind: "api_token",
               status: "active",
+              state: "active",
               tokenPrefix: "cld_test",
               scopes: [],
               expiresAt: null,

@@ -47,7 +47,7 @@ export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
     "Legt einen neuen direkten Zugriff an. Hat der Prinzipal schon einen direkten Zugriff, ändert `access set` ihn idempotent.",
   "User id, uid, email, or exact display name": "Benutzer-ID, UID, E-Mail oder exakter Anzeigename",
   "Group id, exact identifier or display label": "Gruppen-ID, exakter Bezeichner oder Anzeigename",
-  "Service account ID, exact agent name, or Code handle in this target":
+  "Service account ID, exact name, or Code handle in this target":
     "ID des Dienstkontos, exakter Agentenname oder Code-Handle in diesem Ziel",
   "Signed-in users, including guests": "Angemeldete Benutzer, auch Gäste",
   "Permission to grant. Allowed: read, write, admin": "Zu vergebendes Recht. Erlaubt: read, write, admin",

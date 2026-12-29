@@ -31,7 +31,7 @@ describe("accessMemberEntries", () => {
       ["Public", "public", "View", false],
     ]);
     expect(entries[0]?.src).toBe(`/api/accounts/users/${jana}/avatar?rev=abc`);
-    expect(entries[2]?.detail).toBe("Agent");
+    expect(entries[2]?.detail).toBe("Service account");
     expect(new Set(entries.map((entry) => entry.id)).size).toBe(entries.length);
   });
 
@@ -46,7 +46,7 @@ describe("accessMemberEntries", () => {
       })),
       { locale: "en" },
     );
-    expect(entries.map((entry) => entry.detail)).toEqual(["Agent", "Personal", "API key", "Agent"]);
+    expect(entries.map((entry) => entry.detail)).toEqual(["Service account", "Personal", "API key", "Service account"]);
   });
 
   test("speaks the request locale", () => {

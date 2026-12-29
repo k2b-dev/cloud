@@ -168,3 +168,63 @@ dbTest(
   },
   60_000,
 );
+
+dbTest(
+  "the metrics page counts only the tokens that work, and says what stops the others",
+  async () => {
+    const { default: handler } = await import("./metrics/page");
+    const area = await import("./_components/ObservabilityArea");
+    const service = await import("./metrics/service");
+    const { serviceAccountCredentials } = await import("@k2b/cloud/services");
+    const shared = [
+      spyOn(area, "readHealth").mockResolvedValue({ status: "ok", apps: [] } as never),
+      // the collectors ask NATS and every application; this test is about the tokens
+      spyOn(service, "getMetricsSnapshot").mockResolvedValue({
+        generatedAt: new Date().toISOString(),
+        expiresAt: Date.now() + 60_000,
+        text: "",
+        series: 0,
+        collectors: [],
+      }),
+    ];
+    const rail = stubRailSnapshot();
+    const { appId, resourceType, resourceId } = service.METRICS_SERVICE_ACCOUNT;
+    const [account] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+      VALUES ('Metrics', 'resource_bound', ${appId}, ${resourceType}, ${resourceId}) RETURNING id`;
+    const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
+    app.use("*", async (c, next) => {
+      c.set("actor", { kind: "user", user });
+      c.set("user", user);
+      c.set("runtime", { apps: [] });
+      await next();
+    });
+    app.get("/admin/observability/metrics", ...handler);
+    const page = async () => {
+      const response = await app.request("/admin/observability/metrics", { headers: { "Accept-Language": "de" } });
+      expect(response.status).toBe(200);
+      return (await response.text())
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ");
+    };
+    try {
+      for (const name of ["Monitoring", "Second monitor"]) {
+        const token = await serviceAccountCredentials.createApiToken({ serviceAccountId: account!.id, name, scopes: ["metrics:read"] });
+        if (!token.ok) throw new Error(token.error.message);
+      }
+      const working = await page();
+      expect(working).toMatch(/Token[^0-9]* 2 aktiv/);
+      expect(working).not.toContain("Konto deaktiviert");
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${account!.id}::uuid`;
+      const stopped = await page();
+      expect(stopped).toMatch(/Token[^0-9]* 0 aktiv/);
+      expect(stopped.split("Konto deaktiviert")).toHaveLength(3);
+    } finally {
+      await sql`DELETE FROM auth.service_accounts WHERE id = ${account!.id}::uuid`;
+      rail.mockRestore();
+      for (const spy of shared) spy.mockRestore();
+    }
+  },
+  60_000,
+);

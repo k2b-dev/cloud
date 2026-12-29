@@ -5,7 +5,7 @@ section: Operations
 order: 1166
 description: Read administrator diagnostics, configure settings, and approve dangerous actions through cld.
 tags: [cli, administration, security, operations]
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 # Administer Cloud through the CLI
@@ -13,8 +13,8 @@ updated: 2026-12-26
 Use a person's normal `cld login` profile to administer Cloud. The default
 OAuth scopes are `read write`. The person must currently have the administrator
 role: Cloud checks it for each request, including forwarded app operations.
-An agent using that profile has the same authority as the person. Standalone
-OAuth clients do not acquire the administrator role through scopes.
+A program that uses that profile has the same authority as the person. OAuth clients
+of a service account do not acquire the administrator role through scopes.
 Another OAuth client that a person signs in to can read administration only
 with `read` or `admin`; `openid profile email` alone does not open it.
 

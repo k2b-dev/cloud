@@ -4,7 +4,7 @@ import { GroupNameInputSchema } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { escapeLikePattern, isUniqueViolation } from "../postgres";
 import { buildBaseGroup, personalOwnerJoin } from "./base-group";
-import { recursiveServiceAccountGroupIdsSubquery } from "./group-sql";
+import { organizationAccountSql, recursiveServiceAccountGroupIdsSubquery } from "./group-sql";
 
 type DbRow = Record<string, unknown>;
 
@@ -281,10 +281,10 @@ export const getMembers = async (params: { id: string; type?: GroupMember["type"
   }
 
   if (!params.type || params.type === "service_account") {
-    const rows = await sql<{ id: string; name: string; kind: "standalone" | "agent" }[]>`
-      SELECT sa.id, sa.name, sa.kind
+    const rows = await sql<{ id: string; name: string }[]>`
+      SELECT sa.id, sa.name
       FROM auth.service_accounts sa
-      WHERE sa.kind IN ('standalone', 'agent') AND ${
+      WHERE ${organizationAccountSql()} AND ${
         params.recursive === true
           ? sql`${group.id}::uuid IN (${recursiveServiceAccountGroupIdsSubquery(sql`sa.id`)})`
           : sql`EXISTS (
@@ -294,9 +294,7 @@ export const getMembers = async (params: { id: string; type?: GroupMember["type"
       }
       ORDER BY sa.name, sa.id
     `;
-    members.push(
-      ...rows.map((row) => ({ type: "service_account" as const, id: row.id, displayName: row.name, serviceAccountKind: row.kind })),
-    );
+    members.push(...rows.map((row) => ({ type: "service_account" as const, id: row.id, displayName: row.name })));
   }
 
   return members;
@@ -377,14 +375,12 @@ export const getManagers = async (params: {
   }
 
   if (!params.type || params.type === "service_account") {
-    const rows = await sql<{ id: string; name: string; kind: "standalone" | "agent" }[]>`
-      SELECT sa.id, sa.name, sa.kind FROM auth.group_manager_service_accounts gm
+    const rows = await sql<{ id: string; name: string }[]>`
+      SELECT sa.id, sa.name FROM auth.group_manager_service_accounts gm
       JOIN auth.service_accounts sa ON sa.id = gm.service_account_id
-      WHERE gm.group_id = ${group.id}::uuid AND sa.kind IN ('standalone', 'agent')
+      WHERE gm.group_id = ${group.id}::uuid AND ${organizationAccountSql()}
       ORDER BY sa.name, sa.id`;
-    managers.push(
-      ...rows.map((row) => ({ type: "service_account" as const, id: row.id, displayName: row.name, serviceAccountKind: row.kind })),
-    );
+    managers.push(...rows.map((row) => ({ type: "service_account" as const, id: row.id, displayName: row.name })));
   }
   return managers;
 };
@@ -486,10 +482,10 @@ export const addMember = async (
 
   if (params.serviceAccount) {
     const [account] = await db<{ id: string }[]>`
-      SELECT id FROM auth.service_accounts
-      WHERE id = ${params.serviceAccount}::uuid AND status = 'active' AND kind IN ('standalone', 'agent')
+      SELECT sa.id FROM auth.service_accounts sa
+      WHERE sa.id = ${params.serviceAccount}::uuid AND sa.status = 'active' AND ${organizationAccountSql()}
     `;
-    if (!account) return { ok: false, error: "An active standalone or agent account is required", status: 400 };
+    if (!account) return { ok: false, error: "An active service account of the organization is required", status: 400 };
     const inserted = await db`
       INSERT INTO auth.service_account_groups (service_account_id, group_id)
       VALUES (${account.id}::uuid, ${group.id}::uuid) ON CONFLICT DO NOTHING
@@ -578,9 +574,9 @@ export const addManager = async (params: {
   if (personal) return { ok: false, error: "Personal Linux groups cannot be used in group relationships", status: 409 };
 
   if (params.serviceAccount) {
-    const [account] = await sql`SELECT id FROM auth.service_accounts
-      WHERE id = ${params.serviceAccount}::uuid AND status = 'active' AND kind IN ('standalone', 'agent')`;
-    if (!account) return { ok: false, error: "An active standalone or agent account is required", status: 400 };
+    const [account] = await sql`SELECT sa.id FROM auth.service_accounts sa
+      WHERE sa.id = ${params.serviceAccount}::uuid AND sa.status = 'active' AND ${organizationAccountSql()}`;
+    if (!account) return { ok: false, error: "An active service account of the organization is required", status: 400 };
     const inserted = await sql`INSERT INTO auth.group_manager_service_accounts(group_id, service_account_id)
       VALUES (${group.id}::uuid, ${params.serviceAccount}::uuid) ON CONFLICT DO NOTHING`;
     if (inserted.count === 0) return { ok: false, error: "Service account already manages this group", status: 409 };

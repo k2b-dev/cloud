@@ -1,5 +1,5 @@
-import { type PersonRecord, PersonRecordSchema } from "@k2b/cloud/contracts";
-import { groupDisplayName } from "@k2b/cloud/shared";
+import { type ApiKeyState, type PersonRecord, PersonRecordSchema } from "@k2b/cloud/contracts";
+import { apiKeyStateMark, groupDisplayName } from "@k2b/cloud/shared";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
@@ -24,7 +24,7 @@ import { GroupSign } from "../groups/groups.port";
 import { groupsMessages } from "../groups/messages";
 import { groupsHref } from "../groups/query";
 import { peopleMessages } from "./messages";
-import { AGENT_COLOR, avatarOf, kindWord } from "./people.port";
+import { avatarOf, kindWord, SERVICE_ACCOUNT_COLOR } from "./people.port";
 import { type DefaultDays, EditPersonDialog, ExtendDialog, personDeed, TokenDialog } from "./person-deeds";
 import { Line, Lines, More, Pairs, Sec } from "./record.port";
 import { type Clock, dayIn, lastDayText, needNotice, seenWords, usedWords } from "./words";
@@ -33,8 +33,11 @@ export type PersonDevice = { id: string; name: string; createdAt: string; lastUs
 export type PersonKey = {
   id: string;
   name: string;
+  /** The name of the account that the key signs in as. */
+  account: string;
+  /** Whether the key works, and what stops it. */
+  state: ApiKeyState;
   prefix: string;
-  modelsOnly: boolean;
   lastUsedAt: string | null;
   expiresAt: string | null;
 };
@@ -98,11 +101,11 @@ export default function PersonRecordPane(props: {
     >
       {(record) => {
         const core = () => record().source === "core";
-        const agent = () => record().kind === "agent";
+        const serviceAccount = () => record().kind === "service_account";
         const state = () =>
           record().locked
             ? { label: t().state, value: t().locked, status: "ok" as const }
-            : !agent() && !record().lastSeen
+            : !serviceAccount() && !record().lastSeen
               ? { label: t().state, value: t().invited, status: "warn" as const }
               : { label: t().state, value: t().active, status: "ok" as const };
         const admin = () =>
@@ -117,7 +120,7 @@ export default function PersonRecordPane(props: {
               tone: "note",
               icon: "lock",
               title: record().lockedAt ? t().lockedSince({ day: dayOf(record().lockedAt!, props.clock) }) : t().lockedTitle,
-              text: agent() ? t().lockedAgentText : t().lockedText,
+              text: serviceAccount() ? t().lockedServiceAccountText : t().lockedText,
             };
           if (need) return need;
           return core() ? undefined : { tone: "note", icon: "building-fortress", title: t().freeIpaTitle, text: t().freeIpaText };
@@ -141,13 +144,13 @@ export default function PersonRecordPane(props: {
                 name={record().name}
                 wrap
                 meta={[record().mail, kindWord(record(), t()), core() ? "" : "FreeIPA"].filter(Boolean).join(" · ")}
-                {...(agent()
-                  ? { mark: { icon: "robot", color: AGENT_COLOR, image: avatarOf(record()) } }
+                {...(serviceAccount()
+                  ? { mark: { icon: "robot", color: SERVICE_ACCOUNT_COLOR, image: avatarOf(record()) } }
                   : { avatar: { name: record().name, image: avatarOf(record()) } })}
                 facts={[
                   state(),
                   { label: t().lastSeen, value: seenWords(record().lastSeen, t(), props.clock) },
-                  ...(agent()
+                  ...(serviceAccount()
                     ? [{ label: t().keys, value: open().keys ? String(open().keys!.total) : "–" }]
                     : [
                         {
@@ -165,7 +168,7 @@ export default function PersonRecordPane(props: {
                         {t().openInFreeIpa}
                       </Button>
                     </Show>
-                    <Show when={core() && !agent()}>
+                    <Show when={core() && !serviceAccount()}>
                       <Button icon="pencil" onClick={() => setDialog("edit")}>
                         {t().edit}
                       </Button>
@@ -199,11 +202,11 @@ export default function PersonRecordPane(props: {
               <div class="pl" data-port="">
                 <div class="pl-dcols" data-port="">
                   <div>
-                    <Show when={agent()}>
-                      <Keys open={open()} clock={props.clock} agent />
+                    <Show when={serviceAccount()}>
+                      <Keys open={open()} clock={props.clock} />
                     </Show>
                     <Groups record={record()} add={() => setDialog("groups")} refused={refused} changed={() => void reread()} />
-                    <Show when={!agent()}>
+                    <Show when={!serviceAccount()}>
                       <SignIn
                         open={open()}
                         record={record()}
@@ -231,7 +234,7 @@ export default function PersonRecordPane(props: {
                         ]}
                       />
                     </Sec>
-                    <Show when={core() && !agent()}>
+                    <Show when={core() && !serviceAccount()}>
                       <Sec title={t().endAccount}>
                         <DangerZone
                           label={t().endAccount}
@@ -290,7 +293,7 @@ export default function PersonRecordPane(props: {
                   lookup={t().groups}
                   placeholder={t().findGroup}
                   load={searchEntries(["group"], groupsMessages.resolve([locale()]).t, locale())}
-                  add={(group) => addEntry(group.id, "members", { type: agent() ? "service_account" : "user", id: record().id })}
+                  add={(group) => addEntry(group.id, "members", { type: serviceAccount() ? "service_account" : "user", id: record().id })}
                   close={changed}
                 />
               </Match>
@@ -311,7 +314,10 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
   const locale = useLocale();
   const t = () => peopleMessages.resolve([locale()]).t;
   const count = () => props.record.groups.length + props.record.inherited.length;
-  const me = () => ({ type: props.record.kind === "agent" ? ("service_account" as const) : ("user" as const), id: props.record.id });
+  const me = () => ({
+    type: props.record.kind === "service_account" ? ("service_account" as const) : ("user" as const),
+    id: props.record.id,
+  });
   const directGroups = createMemo(() => new Map(props.record.groups.map((group) => [group.name, group])));
   const viaNames = (via: PersonRecord["inherited"][number]["via"]) => {
     const shown = via.map((name) => ({ name, label: groupDisplayName(directGroups().get(name) ?? name, locale()) }));
@@ -479,7 +485,18 @@ const SignIn = (props: {
   );
 };
 
-const Keys = (props: { open: OpenPerson; clock: Clock; agent?: boolean }) => {
+/** What stops a key, with the mark that the list gives a state. */
+const KeyStateWord = (props: { state: ApiKeyState }) => {
+  const locale = useLocale();
+  const mark = () => apiKeyStateMark(props.state, locale());
+  return (
+    <span class="pl-st" data-tone={mark().status}>
+      {mark().label}
+    </span>
+  );
+};
+
+const Keys = (props: { open: OpenPerson; clock: Clock }) => {
   const locale = useLocale();
   const t = () => peopleMessages.resolve([locale()]).t;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
@@ -497,10 +514,22 @@ const Keys = (props: { open: OpenPerson; clock: Clock; agent?: boolean }) => {
               <For each={keys().items}>
                 {(key) => (
                   <Line
-                    lead={<Icon name="key" />}
+                    lead={<Icon name={key.state === "active" ? "key" : "key-off"} />}
                     name={key.name}
-                    meta={[key.prefix, key.modelsOnly ? t().modelsOnly : t().fullAccess, ending(key)].filter(Boolean).join(" · ")}
+                    // on the record of a service account it is the account of every key
+                    meta={[
+                      props.open.record?.kind === "service_account" ? "" : `${t().serviceAccount} ${key.account}`,
+                      key.prefix,
+                      ending(key),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                     when={seenWords(key.lastUsedAt, t(), props.clock)}
+                    deed={
+                      <Show when={key.state !== "active"}>
+                        <KeyStateWord state={key.state} />
+                      </Show>
+                    }
                   />
                 )}
               </For>

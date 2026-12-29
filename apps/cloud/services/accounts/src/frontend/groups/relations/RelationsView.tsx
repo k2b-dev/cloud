@@ -262,7 +262,7 @@ export function RelationsTools(props: RelationsViewProps) {
               if (!id) return;
               go(props.state.view === "list" ? { sel: id } : { focus: id, sel: undefined, expand: [] });
             }}
-            load={loadEntities({ kinds: ["group"], exclude: { users: [], groups: [], agents: [] } }, { agent: "" })}
+            load={loadEntities({ kinds: ["group"], exclude: { users: [], groups: [], serviceAccounts: [] } }, { serviceAccount: "" })}
           />
         }
       />

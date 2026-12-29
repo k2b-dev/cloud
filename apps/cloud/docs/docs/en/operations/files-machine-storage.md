@@ -5,13 +5,13 @@ section: Operations
 order: 1250
 description: Provision, preserve and recover independently owned Files storage for machine accounts.
 tags: [operations, files, storage, service-accounts]
-updated: 2026-10-23
+updated: 2026-12-28
 ---
 
 # Operate machine file storage
 
-Files supports independent Cloud storage for agents and standalone service
-accounts. Configure the Cloud area and Filegate connection in Files settings,
+Files supports independent Cloud storage for service accounts of the
+organization. Configure the Cloud area and Filegate connection in Files settings,
 then create a binding and explicit grants under **Storages → Machines** in the
 Files administration. See
 [Files machine storage](/en/docs/identity/files-machine-storage) for permissions

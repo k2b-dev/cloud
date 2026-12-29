@@ -11,12 +11,13 @@ import { launchBrowser, launchHookMs, missedByFinger, offLook, pageErrors, settl
 import { recordResizeObservers } from "../../../../../../../packages/ui/test/resize-observers";
 import "../../../../../../../packages/ui/test/solid-ssr-preload";
 import {
-  AGENT_ID,
+  ACCOUNT_ID,
   accountRequest,
   HUGE_TOTAL,
   hugeSources,
   KEY_IDS,
   PERSON_ID,
+  PERSONAL_ACCOUNT_IDS,
   RESOURCE_ID,
   RESOURCE_TOTAL,
   resourceSources,
@@ -36,7 +37,7 @@ type State =
       keys?: "sample" | "worst" | "huge" | "empty" | "failed";
       active?: boolean;
       open?: string;
-      owner?: "agent" | "resource";
+      owner?: "organization" | "object" | "person";
       app?: boolean;
     }
   | { screen: "new-user"; request?: boolean; emailOptional?: boolean };
@@ -127,6 +128,8 @@ const html = (state: State) =>
 type Api = {
   /** Answers to creating a key: a token, a refusal, or a lost answer. */
   create: ("token" | 400 | "lost")[];
+  /** The status an account has after its change, or a refusal. */
+  account: ("active" | "disabled" | "waiting" | 500)[];
   /** Answers to a new directory share. */
   share: number[];
   /** Answers to creating a user. */
@@ -136,12 +139,13 @@ type Api = {
   posts: { path: string; body: unknown }[];
   deletes: string[];
   pages: string[];
-  shares: { id: string; label: string; principal: unknown; serviceAccountKind: null }[];
-  /** Pages of an agent's keys the section asked the API for. */
+  shares: { id: string; label: string; principal: unknown; serviceAccountOwner: null }[];
+  /** Pages of an account's keys the section asked the API for. */
   keyPages: number[];
 };
 const api = (patch: Partial<Api> = {}): Api => ({
   create: [],
+  account: [],
   share: [],
   user: [],
   deny: [],
@@ -155,10 +159,10 @@ const api = (patch: Partial<Api> = {}): Api => ({
 
 const routes: Record<string, (url: URL) => State> = {
   // as the record's server: `?key=` is what the key section opens
-  [`/app/accounts/users/${AGENT_ID}`]: (url) => ({ screen: "record", open: url.searchParams.get("key") ?? undefined }),
+  [`/app/accounts/users/${ACCOUNT_ID}`]: (url) => ({ screen: "record", open: url.searchParams.get("key") ?? undefined }),
   [`/app/accounts/users/${RESOURCE_ID}`]: (url) => ({
     screen: "record",
-    owner: "resource",
+    owner: "object",
     open: url.searchParams.get("key") ?? undefined,
   }),
   "/app/accounts/users/new": (url) => ({ screen: "new-user", request: url.searchParams.has("request") }),
@@ -205,7 +209,7 @@ const open = async (view: View, address: string, answers: Api, state?: State) =>
         },
       });
     }
-    if (url.pathname === `/api/admin/identity/service-accounts/${AGENT_ID}/api-keys` && method === "GET") {
+    if (url.pathname === `/api/admin/identity/service-accounts/${ACCOUNT_ID}/api-keys` && method === "GET") {
       const pageNumber = Number(url.searchParams.get("page") ?? 1);
       const perPage = Number(url.searchParams.get("perPage") ?? 100);
       answers.keyPages.push(pageNumber);
@@ -216,6 +220,26 @@ const open = async (view: View, address: string, answers: Api, state?: State) =>
           perPage,
           total: HUGE_TOTAL,
           hasNext: pageNumber * perPage < HUGE_TOTAL,
+        },
+      });
+    }
+    const accountChange = /^\/api\/admin\/identity\/service-accounts\/([^/]+)$/.exec(url.pathname);
+    if (accountChange && method === "PATCH") {
+      const id = accountChange[1]!;
+      const { status } = request.postDataJSON() as { status: "active" | "disabled" };
+      answers.posts.push({ path: url.pathname, body: { status } });
+      const answer = answers.account.shift() ?? status;
+      if (answer === 500) return route.fulfill({ status: 500, json: { message: "Der Server antwortet gerade nicht." } });
+      return route.fulfill({
+        json: {
+          id,
+          name: "Laptop Jana",
+          status: answer,
+          waitsForApp: answer === "waiting",
+          owner: { kind: "organization" },
+          managedBy: null,
+          createdBy: null,
+          createdAt: "2026-09-22T07:20:00.000Z",
         },
       });
     }
@@ -243,7 +267,7 @@ const open = async (view: View, address: string, answers: Api, state?: State) =>
           id: "6d000000-0000-4000-8000-000000000099",
           label: "Ada Renz",
           principal: { type: "user", userId: PERSON_ID },
-          serviceAccountKind: null,
+          serviceAccountOwner: null,
         });
         return route.fulfill({ status: 201, json: { id: "6d000000-0000-4000-8000-000000000099" } });
       }
@@ -297,7 +321,7 @@ const expectClean = async (tab: Page) => {
 };
 
 const dialog = (tab: Page) => tab.locator("[data-k2-part=Dialog]").last();
-const record = `/app/accounts/users/${AGENT_ID}`;
+const record = `/app/accounts/users/${ACCOUNT_ID}`;
 
 describe("an account's API keys and directory access as record sections", () => {
   test("keep the v2 rules at 1440, 1024 and 390 px with sample, worst-case, empty and failed keys", async () => {
@@ -378,7 +402,7 @@ describe("an account's API keys and directory access as record sections", () => 
       await tab.getByRole("button", { name: "Ausblenden" }).click();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("key"));
 
-      // `new`, as old agent links carried it, opens the dialog for a new key
+      // `new`, as old links carried it, opens the dialog for a new key
       await tab.goto(`${origin}${record}?key=new`);
       await settled(tab);
       await dialog(tab).getByRole("heading", { name: "Neuer API Key für Wochenbericht" }).waitFor();
@@ -388,7 +412,7 @@ describe("an account's API keys and directory access as record sections", () => 
     }
   }, 60_000);
 
-  test("an API key account shows its true count and pages through the API; its keys are revoked, never made or replaced here", async () => {
+  test("an account of an object shows its true count and pages through the API; its keys are revoked, never made here", async () => {
     const answers = api();
     const { context, tab, errors } = await open(wide, `/app/accounts/users/${RESOURCE_ID}`, answers);
     try {
@@ -400,7 +424,6 @@ describe("an account's API keys and directory access as record sections", () => 
       await expectClean(tab);
       await shoot(tab, "record-resource-light-1440");
       await tab.getByRole("button", { name: "Aktionen für Postfach Einkauf · Schlüssel 1", exact: true }).click();
-      expect(await tab.getByRole("menuitem", { name: "Ersetzen" }).count()).toBe(0);
       await tab.getByRole("menuitem", { name: "Widerrufen", exact: true }).click();
       await tab.getByRole("alertdialog").getByRole("button", { name: "Widerrufen" }).click();
       await tab.waitForFunction(() => !document.querySelector("[role=alertdialog]"));
@@ -414,12 +437,12 @@ describe("an account's API keys and directory access as record sections", () => 
     }
   }, 60_000);
 
-  test("an app's own key account shows its keys read-only with the way to Verwaltung › Apps; `?key=` opens one", async () => {
+  test("an app's own account shows its keys read-only with the way to Verwaltung › Apps; `?key=` opens one", async () => {
     const second = resourceSources(1, 50)[1]!;
     const answers = api();
     const { context, tab, errors } = await open(wide, `/app/accounts/users/${RESOURCE_ID}?key=${second.id}`, answers, {
       screen: "record",
-      owner: "resource",
+      owner: "object",
       app: true,
       open: second.id,
     });
@@ -467,13 +490,13 @@ describe("an account's API keys and directory access as record sections", () => 
     }
   }, 60_000);
 
-  test("a new key: models only by default, a refusal keeps the form, the token shows once, closing reads the record", async () => {
+  test("a new key: only a name and a last day, a refusal keeps the form, the token shows once, closing reads the record", async () => {
     const answers = api({ create: [400, "token"] });
     const { context, tab, errors } = await open(wide, record, answers);
     try {
       await tab.getByRole("button", { name: "API Key erstellen" }).first().click();
       await dialog(tab).waitFor();
-      expect(await dialog(tab).getByRole("radio", { name: "Nur KI-Modelle" }).isChecked()).toBe(true);
+      expect(await dialog(tab).getByRole("radio").count()).toBe(0);
       await dialog(tab).getByRole("textbox", { name: /Name/ }).fill("Nachtlauf");
       await shoot(tab, "record-new-key-light-1440");
       await dialog(tab).getByRole("button", { name: "API Key erstellen" }).click();
@@ -482,10 +505,10 @@ describe("an account's API keys and directory access as record sections", () => 
       await dialog(tab).getByRole("button", { name: "API Key erstellen" }).click();
       await dialog(tab).getByText(TOKEN).waitFor();
       expect(answers.posts.map((post) => post.body)).toEqual([
-        { name: "Nachtlauf", access: "models", expiresAt: null },
-        { name: "Nachtlauf", access: "models", expiresAt: null },
+        { name: "Nachtlauf", expiresAt: null },
+        { name: "Nachtlauf", expiresAt: null },
       ]);
-      expect(answers.posts[0]!.path).toBe(`/api/admin/identity/service-accounts/${AGENT_ID}/api-keys`);
+      expect(answers.posts[0]!.path).toBe(`/api/admin/identity/service-accounts/${ACCOUNT_ID}/api-keys`);
       await shoot(tab, "record-token-light-1440");
       // closing reads the record again, which shows the new key
       const reread = tab.waitForRequest((request) => new URL(request.url()).pathname === record);
@@ -552,37 +575,84 @@ describe("an account's API keys and directory access as record sections", () => 
         await day.fill("");
         await create.click();
         await dialog(tab).getByText(TOKEN).waitFor();
-        expect(answers.posts.map((post) => post.body)).toEqual([{ name: "Nachtlauf", access: "models", expiresAt: null }]);
+        expect(answers.posts.map((post) => post.body)).toEqual([{ name: "Nachtlauf", expiresAt: null }]);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
       }
     }, 60_000);
 
-  test("revoke asks once; a legacy key is replaced by a new one and revoked only on request", async () => {
+  test("the open key names its account and who owns it, and says nothing of scopes; revoke asks once", async () => {
     const answers = api();
     const { context, tab, errors } = await open(wide, record, answers);
     try {
+      await tab.getByRole("button", { name: "Laptop Jana", exact: true }).click();
+      const facts = (await dialog(tab).textContent()) ?? "";
+      for (const words of ["Dienstkonto", "Wochenbericht", "Gehört zu", "Organisation"]) expect(facts).toContain(words);
+      for (const words of ["KI-Modelle", "Ersetzen", "Zugriff"]) expect(facts).not.toContain(words);
+      await shoot(tab, "record-key-open-light-1440");
+      await tab.keyboard.press("Escape");
+      await tab.waitForFunction(() => !document.querySelector("[data-k2-part=Dialog]"));
       await tab.getByRole("button", { name: "Aktionen für Laptop Jana" }).click();
       await tab.getByRole("menuitem", { name: "Widerrufen", exact: true }).click();
       const reread = tab.waitForRequest((request) => new URL(request.url()).pathname === record);
       await tab.getByRole("alertdialog").getByRole("button", { name: "Widerrufen" }).click();
       await reread;
       expect(answers.deletes).toEqual([`/api/accounts/service-accounts/credentials/${KEY_IDS[0]}`]);
-
-      // the legacy key opens with its facts and its two deeds; "Ersetzen" creates the new key first
-      await tab.getByRole("button", { name: "Alter Export-Job", exact: true }).click();
-      await dialog(tab).getByRole("button", { name: "Ersetzen" }).click();
-      await dialog(tab).getByRole("button", { name: "Neuen API Key erstellen" }).click();
-      await dialog(tab).getByText(TOKEN).waitFor();
-      expect(answers.posts.at(-1)?.body).toEqual({ name: "Alter Export-Job", access: "full", expiresAt: null });
-      expect(answers.deletes).toHaveLength(1);
-      await dialog(tab).getByRole("button", { name: "Alten widerrufen" }).click();
-      await tab.waitForFunction(() => !document.querySelector("[data-k2-part=Dialog]"));
-      expect(answers.deletes.at(-1)).toBe(`/api/accounts/service-accounts/credentials/${KEY_IDS[1]}`);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("each key of a person has an account of its own, which an administrator disables and enables from the key", async () => {
+    for (const view of [wide, phone]) {
+      const answers = api({ account: [500, "disabled", "active"] });
+      const { context, tab, errors } = await open(view, record, answers, { screen: "record", owner: "person" });
+      try {
+        await expectClean(tab);
+        await shoot(tab, `record-person-light-${view.name}`);
+        const keys = tab.locator("[data-k2-part=Section]").first();
+        expect(await keys.getByText("Konto deaktiviert", { exact: true }).count()).toBe(1);
+        // the open key says the same as the list
+        for (const [name, state] of [
+          ["Laptop Jana", "Aktiv"],
+          ["Kalender-Abgleich", "Konto deaktiviert"],
+        ] as const) {
+          await tab.getByRole("button", { name, exact: true }).click();
+          const marks = dialog(tab).locator('[data-k2-part="Chip"]');
+          await marks.first().waitFor();
+          expect(await marks.allInnerTexts()).toEqual([state]);
+          if (state !== "Aktiv") await shoot(tab, `record-person-key-light-${view.name}`);
+          await tab.keyboard.press("Escape");
+          await tab.waitForFunction(() => !document.querySelector("[data-k2-part=Dialog]"));
+        }
+        const disable = async () => {
+          await tab.getByRole("button", { name: "Aktionen für Laptop Jana" }).click();
+          await tab.getByRole("menuitem", { name: "Konto deaktivieren" }).click();
+          await tab.getByRole("alertdialog").getByRole("button", { name: "Deaktivieren" }).click();
+        };
+        // a refusal says why, and the menu offers the deed again
+        await disable();
+        await tab.getByText("Der Server antwortet gerade nicht.").waitFor();
+        // The page is read again after each change; the harness loads it anew, which also takes the notice away.
+        const disabled = tab.waitForEvent("load");
+        await disable();
+        await disabled;
+        await settled(tab);
+        const enabled = tab.waitForEvent("load");
+        await tab.getByRole("button", { name: "Aktionen für Kalender-Abgleich" }).click();
+        await tab.getByRole("menuitem", { name: "Konto aktivieren" }).click();
+        await enabled;
+        expect(answers.posts).toEqual([
+          { path: `/api/admin/identity/service-accounts/${PERSONAL_ACCOUNT_IDS[0]}`, body: { status: "disabled" } },
+          { path: `/api/admin/identity/service-accounts/${PERSONAL_ACCOUNT_IDS[0]}`, body: { status: "disabled" } },
+          { path: `/api/admin/identity/service-accounts/${PERSONAL_ACCOUNT_IDS[1]}`, body: { status: "active" } },
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 

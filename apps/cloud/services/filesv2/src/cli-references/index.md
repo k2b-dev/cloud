@@ -6,7 +6,7 @@ using the commands.
 
 Resource objects in JSON/JSONL output carry `permalink`, an absolute Cloud link to share with the person; never build Cloud URLs yourself.
 
-Agents and standalone service accounts need an explicit storage path grant; ownership and token scopes alone grant nothing. Use the full returned area ID, such as `cloud:users:<machine-account-uuid>:/reports`, for machine storage. Credential scopes cap the path grant. A narrow grant does not permit listing its parent.
+Service accounts of the organization need an explicit storage path grant; ownership and token scopes alone grant nothing. Use the full returned area ID, such as `cloud:users:<machine-account-uuid>:/reports`, for machine storage. Credential scopes cap the path grant. A narrow grant does not permit listing its parent.
 
 ## Address files
 

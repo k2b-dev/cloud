@@ -50,6 +50,7 @@ const apiKey = (id: string, delegatedUser: User | null = ada): AuthenticatedServ
     name: "CLI",
     kind: "api_token",
     status: "active",
+    state: "active",
     tokenPrefix: "0123456789abcdef01234567",
     scopes: ["read"],
     expiresAt: null,

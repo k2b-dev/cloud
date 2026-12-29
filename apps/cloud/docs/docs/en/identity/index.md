@@ -5,7 +5,7 @@ section: Identity and access
 order: 300
 description: Separate credential, route, and resource decisions in an application.
 tags: [identity, authentication, authorization]
-updated: 2026-12-16
+updated: 2026-12-28
 ---
 
 # Identity and access
@@ -46,7 +46,7 @@ to the shared domain service. Lists keep filtering records in SQL.
 | Check access to one domain resource | [Resource authorization](/en/docs/identity/authorization) |
 | Create a credential for one resource | [Resource API keys](/en/docs/identity/resource-api-keys) |
 | Send a single-use sign-in or invitation link | [One-time links](/en/docs/identity/one-time-links) |
-| Show a person's or agent's picture, or let them change it | [Profile pictures](/en/docs/identity/profile-pictures) |
+| Show the picture of a person or a service account, or let them change it | [Profile pictures](/en/docs/identity/profile-pictures) |
 | Integrate an OAuth client | [OAuth](/en/docs/identity/oauth) |
 | Understand how a person approves an Action | [Action approvals](/en/docs/identity/approvals) |
 | Pair a shared device and authorize a customer visit | [App-PWA sessions](/en/docs/identity/app-pwa-sessions) |

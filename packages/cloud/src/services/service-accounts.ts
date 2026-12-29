@@ -1,12 +1,15 @@
-import { err, fail, ok, type Result } from "@k2b/stdlib";
+import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { withTransaction } from "../_internal/sql-transaction";
+import { isCodeAccount } from "../access/service-account-facts";
+import type { AdminServiceAccount, AdminServiceAccountOwner } from "../contracts/admin-service-accounts";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { AccessMutationBusyError } from "../server/services/access";
 import { decodeAccountCategoryEnabled } from "./account-category-policy";
 import { isAccountExpired } from "./account-model";
+import { organizationAccountSql } from "./accounts/group-sql";
 import { hasReservedEmergencyUid } from "./accounts/identity";
 import { isUniqueViolation } from "./postgres";
 import { isLockConflict, isObjectEndedError } from "./resource-end";
@@ -16,9 +19,8 @@ export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalo
 export type ServiceAccountStatus = "active" | "disabled" | "waiting";
 
 /**
- * Kinds of a standalone principal: not delegated by a user and not bound to one
- * app resource. `agent` is a standalone account that surfaces as an agent
- * (badge, pickers, activity); it carries no extra permission.
+ * The two stored kinds of an account of the organization. New accounts are stored as `agent`, because Chat already
+ * treats these as it will treat both later. Everything in the administration of accounts and groups treats them alike.
  */
 export type StandaloneServiceAccountKind = Extract<ServiceAccountKind, "standalone" | "agent">;
 export const STANDALONE_SERVICE_ACCOUNT_KINDS = ["standalone", "agent"] as const satisfies readonly StandaloneServiceAccountKind[];
@@ -405,10 +407,12 @@ export const createResourceBound = async (params: ResourceBoundInput, db: SQL = 
   (await insertResourceBound(params, false, db)) ??
   fail(err.internal("Failed to create service account"));
 
+/** An account of the organization. It starts with nothing but what is public. */
 export const createStandalone = async (
   params: {
     name: string;
-    kind: StandaloneServiceAccountKind;
+    /** Only for tests of the older stored kind. */
+    kind?: StandaloneServiceAccountKind;
     createdBy?: string | null;
   },
   db: SQL = sql,
@@ -416,13 +420,11 @@ export const createStandalone = async (
   const name = trimRequired(params.name);
   if (!name) return fail(err.badInput("Service account name is required"));
   if (name.length > MAX_NAME_LENGTH) return fail(err.badInput(`Service account name must be ${MAX_NAME_LENGTH} characters or fewer`));
-  if (!(params.kind === "standalone" || params.kind === "agent"))
-    return fail(err.badInput("Service account kind must be standalone or agent"));
 
   try {
     const [row] = await db<DbServiceAccount[]>`
       INSERT INTO auth.service_accounts AS sa (name, kind, account_access, created_by)
-      VALUES (${name}, ${params.kind}, 'own', ${params.createdBy ?? null}::uuid)
+      VALUES (${name}, ${params.kind ?? "agent"}, 'own', ${params.createdBy ?? null}::uuid)
       RETURNING ${accountSql()}
     `;
     return row ? ok(mapServiceAccount(row)) : fail(err.internal("Failed to create service account"));
@@ -433,34 +435,92 @@ export const createStandalone = async (
   }
 };
 
-/** Bounded page of standalone principals; user-delegated and resource-bound accounts stay with their owners. */
+type DbAdminAccount = DbServiceAccount & AdminOwnerPersonRow & { awaits_app: boolean };
+
+/** What {@link adminServiceAccountOwner} reads about the person who owns the account `sa`, joined as `du`. */
+export type AdminOwnerPersonRow = { delegated_uid: string | null; delegated_display_name: string | null; delegated_mail: string | null };
+export const adminServiceAccountOwner = (owner: ServiceAccountOwner, person: AdminOwnerPersonRow): AdminServiceAccountOwner =>
+  owner.kind === "person"
+    ? {
+        kind: "person",
+        userId: owner.userId,
+        uid: person.delegated_uid ?? owner.userId,
+        name: person.delegated_display_name || person.delegated_uid || owner.userId,
+        mail: person.delegated_mail,
+      }
+    : owner;
+
+const adminAccountSql = () =>
+  sql`sa.awaits_app, du.uid AS delegated_uid, du.display_name AS delegated_display_name, du.mail AS delegated_mail, ${accountSql()}`;
+
+const mapAdminAccount = (row: DbAdminAccount): AdminServiceAccount => {
+  const { owner, managedBy } = serviceAccountFacts(row);
+  return {
+    id: row.id,
+    name: row.name,
+    status: row.status,
+    waitsForApp: row.awaits_app,
+    owner: adminServiceAccountOwner(owner, row),
+    managedBy,
+    createdBy: row.created_by,
+    createdAt: row.created_at.toISOString(),
+  };
+};
+
+/** Any account by its id, for an administrator, with its owner. */
+export const getForAdmin = async (params: { id: string }): Promise<AdminServiceAccount | null> => {
+  const [row] = await sql<DbAdminAccount[]>`
+    SELECT ${adminAccountSql()} FROM auth.service_accounts sa LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
+    WHERE sa.id = ${params.id}::uuid`;
+  return row ? mapAdminAccount(row) : null;
+};
+
+/**
+ * Why an administrator does not enable or disable this account by itself, or null: an app's own account and an account
+ * of Code are stopped where the app and the Code are stopped. One that an app keeps for something of its own, such as an
+ * automation, has no other switch.
+ */
+export const administeredElsewhere = (account: Pick<ServiceAccount, "kind" | "owner" | "managedBy">): ServiceError | null =>
+  isCodeAccount(account)
+    ? {
+        code: "SERVICE_ACCOUNT_OF_CODE",
+        status: 409,
+        message: "This account belongs to Code. Stop the Code under Administration › Code.",
+      }
+    : account.managedBy && account.owner?.kind === "resource" && account.owner.ref.type === "cloud.app"
+      ? {
+          code: "SERVICE_ACCOUNT_OF_APP",
+          status: 409,
+          message: `The app "${account.managedBy.appId}" signs in with this account. Enable or disable it under Administration › Apps, or with PATCH /api/admin/identity/workloads/${account.managedBy.appId}.`,
+        }
+      : null;
+
+/** A page of the accounts of the organization. Accounts of people and objects stay with their owners. */
 export const listStandalone = async (params: {
-  kind?: StandaloneServiceAccountKind;
   status?: ServiceAccountStatus;
   search?: string;
   page?: number;
   perPage?: number;
-}): Promise<{ items: ServiceAccount[]; page: number; perPage: number; total: number; hasNext: boolean }> => {
+}): Promise<{ items: AdminServiceAccount[]; page: number; perPage: number; total: number; hasNext: boolean }> => {
   const page = Math.max(1, params.page ?? 1);
   const perPage = Math.max(1, Math.min(params.perPage ?? 100, 500));
   const offset = (page - 1) * perPage;
-  const kind = params.kind ?? null;
   const status = params.status ?? null;
   const search = params.search?.trim() || null;
-  const rows = await sql<(DbServiceAccount & { total: number })[]>`
-    SELECT ${accountSql()},
+  const rows = await sql<(DbAdminAccount & { total: number })[]>`
+    SELECT ${adminAccountSql()},
       COUNT(*) OVER()::int AS total
     FROM auth.service_accounts sa
-    WHERE kind IN ('standalone', 'agent')
-      AND (${kind}::text IS NULL OR kind = ${kind})
-      AND (${status}::text IS NULL OR status = ${status})
-      AND (${search}::text IS NULL OR name ILIKE '%' || ${search} || '%')
-    ORDER BY created_at DESC, id DESC
+    LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
+    WHERE ${organizationAccountSql()}
+      AND (${status}::text IS NULL OR sa.status = ${status})
+      AND (${search}::text IS NULL OR sa.name ILIKE '%' || ${search} || '%')
+    ORDER BY sa.created_at DESC, sa.id DESC
     LIMIT ${perPage}
     OFFSET ${offset}
   `;
   const total = rows[0]?.total ?? 0;
-  return { items: rows.map(mapServiceAccount), page, perPage, total, hasNext: page * perPage < total };
+  return { items: rows.map(mapAdminAccount), page, perPage, total, hasNext: page * perPage < total };
 };
 
 export const getOrCreateResourceBound = async (params: ResourceBoundInput): Promise<Result<ServiceAccount>> => {
@@ -479,7 +539,7 @@ export const getOrCreateResourceBound = async (params: ResourceBoundInput): Prom
  * object, so one that is enabled before waits again.
  */
 export const setStatus = async (params: { id: string; status: "active" | "disabled" }): Promise<Result<ServiceAccountStatus>> => {
-  const changed = await sql.begin(async (tx): Promise<Result<ServiceAccountStatus>> => {
+  const change = async (tx: SQL): Promise<Result<ServiceAccountStatus>> => {
     const [account] = await tx<{ status: ServiceAccountStatus; awaits_app: boolean }[]>`
       SELECT status, awaits_app FROM auth.service_accounts WHERE id = ${params.id}::uuid FOR UPDATE`;
     if (!account) return fail(err.notFound("Service account"));
@@ -495,19 +555,17 @@ export const setStatus = async (params: { id: string; status: "active" | "disabl
       await tx`UPDATE auth.changeover_disabled_accounts SET enabled_at = now()
         WHERE service_account_id = ${params.id}::uuid AND enabled_at IS NULL`;
     return ok(status);
+  };
+  const changed = await sql.begin(change).catch((error): Result<ServiceAccountStatus> => {
+    if (!isObjectEndedError(error)) throw error;
+    return fail({
+      code: "SERVICE_ACCOUNT_OBJECT_ENDED",
+      status: 409,
+      message: "The object of this account no longer exists, so the account stays disabled.",
+    });
   });
   if (changed.ok) wakeIdentityAccessChanged();
   return changed;
-};
-
-/**
- * An account from before the changeover to one account for each key: at an object whose app has not taken it over, or one
- * that the changeover disabled. An administrator can block and enable it, whatever sort of account it is.
- */
-export const isFromBeforeChangeover = async (params: { id: string }): Promise<boolean> => {
-  const [row] = await sql`SELECT 1 FROM auth.service_accounts sa WHERE sa.id = ${params.id}::uuid
-    AND (sa.awaits_app OR EXISTS (SELECT 1 FROM auth.changeover_disabled_accounts d WHERE d.service_account_id = sa.id))`;
-  return row !== undefined;
 };
 
 /**
@@ -538,6 +596,6 @@ export const serviceAccounts = {
   getByResource,
   getOrCreateResourceBound,
   setStatus,
-  isFromBeforeChangeover,
+  getForAdmin,
   delete: delete_,
 };

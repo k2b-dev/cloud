@@ -21,8 +21,8 @@ suite("machine key administration", () => {
       const suffix = crypto.randomUUID();
       const [row] = await sql<
         { id: string; auth_epoch: string }[]
-      >`INSERT INTO auth.users(uid,provider,profile,admin) VALUES (${`models-admin-${suffix}`},'local','user',true) RETURNING id,auth_epoch`;
-      const created = await serviceAccounts.createStandalone({ name: `Model worker ${suffix}`, kind, createdBy: row!.id });
+      >`INSERT INTO auth.users(uid,provider,profile,admin) VALUES (${`key-admin-${suffix}`},'local','user',true) RETURNING id,auth_epoch`;
+      const created = await serviceAccounts.createStandalone({ name: `Key worker ${suffix}`, kind, createdBy: row!.id });
       if (!created.ok) throw new Error("Fixture account failed");
       try {
         const actor = await accounts.users.get({ id: row!.id });
@@ -45,8 +45,7 @@ suite("machine key administration", () => {
           const key = await serviceAccountCredentials.createStandaloneApiToken({
             actor,
             serviceAccountId: created.data.id,
-            name: "Model inference",
-            access: "models",
+            name: "Nightly export",
           });
           if (!key.ok) throw new Error("Fixture key failed");
           const path = `/credentials/${key.data.credential.id}`;

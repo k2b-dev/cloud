@@ -99,8 +99,6 @@ export type KeysArea = {
   tab: "keys";
   /** Null when it could not be read. */
   keys: KeyPage | null;
-  /** Whether a key may be limited to AI models. */
-  modelsAvailable: boolean;
   /** The reader's time zone: the key section's dates follow it. */
   timeZone: string;
 };

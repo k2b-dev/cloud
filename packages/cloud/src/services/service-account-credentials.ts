@@ -1,19 +1,22 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
-import { isOwnAccountOfPerson } from "../access/service-account-facts";
-import { AI_INFERENCE_SCOPE, type ServiceAccountAccess, type User } from "../contracts/shared";
+import { isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
+import type { AdminApiKey, AdminServiceAccountOwner, AdminServiceAccountOwnerKind } from "../contracts/admin-service-accounts";
+import { AI_INFERENCE_SCOPE, type ApiKeyState, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { AccessMutationBusyError, type AccessSubject, lockAccessMutationAuthority } from "../server/services/access";
 import { accounts } from "./accounts";
-import { ownAccountOfPersonSql } from "./accounts/group-sql";
+import { organizationAccountSql, ownAccountOfPersonSql } from "./accounts/group-sql";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./accounts/identity";
 import { hasInstallationAdminInTransaction } from "./accounts/installation-admin";
 import { audit } from "./audit";
 import { isUniqueViolation, toPgTextArray } from "./postgres";
 import { isLockConflict } from "./resource-end";
 import {
+  type AdminOwnerPersonRow,
+  adminServiceAccountOwner,
   currentOwnerPerson,
   managedWithoutApiKeysSql,
   type ServiceAccount,
@@ -21,7 +24,6 @@ import {
   type ServiceAccountFactsRow,
   type ServiceAccountKind,
   type ServiceAccountOwnerRow,
-  type StandaloneServiceAccountKind,
   serviceAccountFacts,
   serviceAccountFactsSql,
   serviceAccountMayHoldCredentials,
@@ -39,7 +41,9 @@ export type ServiceAccountCredential = {
   serviceAccountId: string;
   name: string;
   kind: ServiceAccountCredentialKind;
+  /** Only whether the key was revoked. Show `state`, which also knows its end, its account and the person behind it. */
   status: ServiceAccountCredentialStatus;
+  state: ApiKeyState;
   tokenPrefix: string;
   /** `null`: the key has no scopes of its own, only the access of its account limits it. */
   scopes: string[] | null;
@@ -57,31 +61,11 @@ export type AuthenticatedServiceAccountCredential = {
   delegatedUser: User | null;
 };
 
-export type ServiceAccountCredentialOwner =
-  | {
-      type: "user";
-      userId: string;
-      uid: string;
-      displayName: string;
-      mail: string | null;
-      avatarHash: string | null;
-    }
-  | {
-      type: "resource";
-      appId: string;
-      resourceType: string;
-      resourceId: string;
-    }
-  | {
-      type: "standalone";
-      serviceAccountId: string;
-      name: string;
-      kind: StandaloneServiceAccountKind;
-    };
-
 export type ServiceAccountCredentialOverview = ServiceAccountCredential & {
   serviceAccount: ServiceAccount;
-  owner: ServiceAccountCredentialOwner;
+  /** Its app has not taken the account over yet, also while an administrator has disabled it. */
+  waitsForApp: boolean;
+  owner: AdminServiceAccountOwner;
 };
 
 type DbCredentialRow = {
@@ -108,6 +92,8 @@ type DbCredentialWithSecretRow = DbCredentialRow & {
 } & DbCredentialServiceAccountFields &
   ServiceAccountOwnerRow;
 
+type DbKeyStateRow = { key_state: ApiKeyState };
+
 type DbCredentialServiceAccountFields = {
   service_account_id: string;
   service_account_name: string;
@@ -123,12 +109,9 @@ type DbCredentialServiceAccountFields = {
 
 type SqlRunner = SQL;
 type DbCredentialOverviewRow = DbCredentialRow &
-  DbCredentialServiceAccountFields & {
-    delegated_uid: string | null;
-    delegated_display_name: string | null;
-    delegated_mail: string | null;
-    delegated_avatar_hash: string | null;
-  };
+  DbKeyStateRow &
+  DbCredentialServiceAccountFields &
+  AdminOwnerPersonRow & { awaits_app: boolean };
 
 const TOKEN_PREFIX = "cld";
 const TOKEN_PATTERN = /^cld_([0-9a-f]{24})_([0-9a-f]{64})$/i;
@@ -147,12 +130,28 @@ const isForeignKeyViolation = (error: unknown): boolean => {
   return e.code === "23503" || e.errno === "23503";
 };
 
-const mapCredential = (row: DbCredentialRow): ServiceAccountCredential => ({
+/**
+ * Whether the key `c` works, and what stops it, for a query that joins its account as `sa` and the person who owns the
+ * account as `du`. Every place that shows, counts or returns a key reads this. It names the reasons in the order in which
+ * they last: a revoked key stays revoked, whatever happens to its account.
+ */
+const keyStateSql = () => sql`CASE
+    WHEN c.status <> 'active' THEN 'revoked'
+    WHEN c.expires_at <= now() THEN 'expired'
+    WHEN sa.status = 'disabled' THEN 'account_disabled'
+    WHEN sa.status <> 'active' THEN 'account_waiting'
+    WHEN du.status <> 'active' THEN 'owner_locked'
+    WHEN du.account_expires <= now() THEN 'owner_expired'
+    ELSE 'active'
+  END AS key_state`;
+
+const mapCredential = (row: DbCredentialRow, state: ApiKeyState): ServiceAccountCredential => ({
   id: row.id,
   serviceAccountId: row.service_account_id,
   name: row.name,
   kind: row.kind,
   status: row.status,
+  state,
   tokenPrefix: row.token_prefix,
   scopes: row.scopes,
   expiresAt: row.expires_at?.toISOString() ?? null,
@@ -181,32 +180,21 @@ const mapServiceAccount = (row: DbCredentialServiceAccountFields): ServiceAccoun
   ...serviceAccountFacts(row),
 });
 
-const credentialOwner = (row: DbCredentialOverviewRow, serviceAccount: ServiceAccount): ServiceAccountCredentialOwner => {
-  if (serviceAccount.owner?.kind === "person") {
-    return {
-      type: "user",
-      userId: serviceAccount.owner.userId,
-      uid: row.delegated_uid ?? serviceAccount.owner.userId,
-      displayName: row.delegated_display_name ?? "",
-      mail: row.delegated_mail,
-      avatarHash: row.delegated_avatar_hash,
-    };
-  }
-  if (serviceAccount.kind === "standalone" || serviceAccount.kind === "agent") {
-    return { type: "standalone", serviceAccountId: serviceAccount.id, name: serviceAccount.name, kind: serviceAccount.kind };
-  }
+const mapCredentialOverview = (row: DbCredentialOverviewRow): ServiceAccountCredentialOverview => {
+  const serviceAccount = mapServiceAccount(row);
   return {
-    type: "resource",
-    appId: serviceAccount.appId ?? "",
-    resourceType: serviceAccount.resourceType ?? "",
-    resourceId: serviceAccount.resourceId ?? "",
+    ...mapCredential(row, row.key_state),
+    serviceAccount,
+    waitsForApp: row.awaits_app,
+    owner: adminServiceAccountOwner(serviceAccount.owner, row),
   };
 };
 
-const mapCredentialOverview = (row: DbCredentialOverviewRow): ServiceAccountCredentialOverview => {
-  const serviceAccount = mapServiceAccount(row);
-  return { ...mapCredential(row), serviceAccount, owner: credentialOwner(row, serviceAccount) };
-};
+/** What the administration answers about a key. Its scopes are no part of it: the account decides what a key may do. */
+export const adminApiKey = ({ serviceAccount, waitsForApp, scopes: _, ...key }: ServiceAccountCredentialOverview): AdminApiKey => ({
+  ...key,
+  serviceAccount: { id: serviceAccount.id, name: serviceAccount.name, status: serviceAccount.status, waitsForApp },
+});
 
 const actorForUser = (user: Pick<User, "id" | "uid" | "provider" | "roles">) => ({
   userId: user.id,
@@ -352,7 +340,7 @@ const insertApiToken = async (
       RETURNING id, service_account_id, name, kind, status, token_prefix, scopes, expires_at, last_used_at, created_by, created_at, revoked_at, revoked_by
     `;
     if (!row) return fail(err.internal("Failed to create API key"));
-    return ok({ credential: mapCredential(row), token: parts.token });
+    return ok({ credential: mapCredential(row, "active"), token: parts.token });
   } catch (error) {
     if (isForeignKeyViolation(error)) return fail(err.notFound("Service account"));
     if (isUniqueViolation(error)) return fail(err.conflict("API key already exists"));
@@ -407,7 +395,7 @@ export type NewServiceAccountOwner =
       /** Writes the first access of the account into the app's own table. Without it, belonging to the object is the right. */
       grant?: (db: TransactionSQL, account: ServiceAccount) => Promise<Result<unknown>>;
     })
-  | (Extract<ServiceAccountKeyOwner, { type: "organization" }> & { kind: StandaloneServiceAccountKind });
+  | Extract<ServiceAccountKeyOwner, { type: "organization" }>;
 
 /** Ends the transaction without a trace; the caller turns it back into the result. */
 class KeyRefusedError extends Error {
@@ -505,7 +493,7 @@ const createdKey = ({ credential }: NewApiKey) => ({
 const createAccount = async (db: SQL, owner: NewServiceAccountOwner, name: string): Promise<Result<ServiceAccount>> => {
   const createdBy = keyActor(owner).id;
   if (owner.type === "person") return serviceAccounts.createUserDelegated({ name, delegatedUserId: owner.user.id, createdBy }, db);
-  if (owner.type === "organization") return serviceAccounts.createStandalone({ name, kind: owner.kind, createdBy }, db);
+  if (owner.type === "organization") return serviceAccounts.createStandalone({ name, createdBy }, db);
   const { appId, resourceType, resourceId } = owner;
   return serviceAccounts.createResourceBound({ name, appId, resourceType, resourceId, createdBy }, db);
 };
@@ -533,11 +521,7 @@ const createAccountAndKey = async (
       metadata: {
         kind: "api_token",
         access: modelsOnly ? "models" : "full",
-        ...(owner.type === "resource"
-          ? { appId: owner.appId, resourceType: owner.resourceType, resourceId: owner.resourceId }
-          : owner.type === "organization"
-            ? { serviceAccountKind: owner.kind }
-            : {}),
+        ...(owner.type === "resource" ? { appId: owner.appId, resourceType: owner.resourceType, resourceId: owner.resourceId } : {}),
       },
       requestId,
     },
@@ -760,25 +744,20 @@ export const createResourceApiToken = async (params: {
   });
 };
 
-/** Static bearer for a standalone principal (kind standalone or agent); the raw token is returned once. */
+/** An API key for an account of the organization; the raw token is returned once. */
 export const createStandaloneApiToken = async (params: {
   serviceAccountId: string;
   actor: User;
   name: string;
   expiresAt?: string | null;
-  /** Only for callers from before; without it the key has no scopes and its account alone decides. */
+  /** Only for tests of keys from before, as `access`: a new key has no scopes, and its account alone decides. */
   scopes?: string[];
   access?: "full" | "models";
 }): Promise<Result<{ credential: ServiceAccountCredential; token: string }>> => {
   if (params.scopes?.includes(AI_INFERENCE_SCOPE) || (params.access === "models" && params.scopes?.length))
     return fail(err.badInput("Models-only access cannot be combined with general credential scopes"));
   const serviceAccount = await serviceAccounts.get({ id: params.serviceAccountId });
-  if (
-    !serviceAccount ||
-    !serviceAccountMayHoldCredentials(serviceAccount.kind) ||
-    !(serviceAccount.kind === "standalone" || serviceAccount.kind === "agent")
-  )
-    return fail(err.notFound("Service account"));
+  if (!serviceAccount || !isOrganizationAccount(serviceAccount)) return fail(err.notFound("Service account"));
   if (serviceAccount.status !== "active") return fail(err.badInput("Service account is disabled"));
 
   return sql.begin(async (tx) => {
@@ -797,7 +776,6 @@ export const createStandaloneApiToken = async (params: {
       metadata: {
         serviceAccountId: serviceAccount.id,
         kind: "api_token",
-        serviceAccountKind: serviceAccount.kind,
         access: params.access ?? "full",
         expiresAt: params.expiresAt ?? null,
       },
@@ -808,17 +786,18 @@ export const createStandaloneApiToken = async (params: {
 };
 
 export const listForDelegatedUser = async (params: { userId: string }): Promise<ServiceAccountCredential[]> => {
-  const rows = await sql<DbCredentialRow[]>`
+  const rows = await sql<(DbCredentialRow & DbKeyStateRow)[]>`
     SELECT c.id, c.service_account_id, c.name, c.kind, c.status, c.token_prefix, c.scopes, c.expires_at,
-      c.last_used_at, c.created_by, c.created_at, c.revoked_at, c.revoked_by
+      c.last_used_at, c.created_by, c.created_at, c.revoked_at, c.revoked_by, ${keyStateSql()}
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
+    JOIN auth.users du ON du.id = sa.owned_by_user_id
     WHERE c.kind = 'api_token' AND sa.kind = 'user_delegated'
       AND sa.delegated_user_id = ${params.userId}::uuid
       AND c.status = 'active'
     ORDER BY c.created_at DESC
   `;
-  return rows.map(mapCredential);
+  return rows.map((row) => mapCredential(row, row.key_state));
 };
 
 export const listOverview = async (config?: {
@@ -826,7 +805,14 @@ export const listOverview = async (config?: {
   filter?: {
     search?: string;
     automatic?: "hide" | "include";
-    /** One kind, or several, such as both standalone kinds an admin sees as "Agent". */
+    /** Whose keys an administrator lists. */
+    owner?: AdminServiceAccountOwnerKind;
+    /**
+     * Also the accounts of people with rights of their own. Only for the administration: everybody else, an application
+     * included, leaves them out. No other filter brings them in, also not the ID of such an account.
+     */
+    ownAccountsOfPeople?: "include";
+    /** One stored kind, or several, for an app that lists the keys of its own objects. */
     serviceAccountKind?: ServiceAccountKind | readonly ServiceAccountKind[];
     credentialStatus?: ServiceAccountCredentialStatus;
     userId?: string;
@@ -841,17 +827,26 @@ export const listOverview = async (config?: {
   const offset = (page - 1) * perPage;
   const search = config?.filter?.search?.trim() || null;
   const kindFilter = config?.filter?.serviceAccountKind;
-  // Nobody lists the accounts of a person with rights of their own, also not an administrator.
+  const serviceAccountId = config?.filter?.serviceAccountId ?? null;
+  const ownerFilter = config?.filter?.owner;
+  const ownerMatches =
+    ownerFilter === undefined
+      ? sql`TRUE`
+      : { person: sql`sa.owned_by_user_id IS NOT NULL`, object: sql`sa.owned_by_type IS NOT NULL`, organization: organizationAccountSql() }[
+          ownerFilter
+        ];
+  // The accounts of people with rights of their own stay out of a list that does not ask for them, also when it names one.
   const kindMatches =
     kindFilter === undefined
-      ? sql`NOT ${ownAccountOfPersonSql()}`
+      ? config?.filter?.ownAccountsOfPeople === "include"
+        ? sql`TRUE`
+        : sql`NOT ${ownAccountOfPersonSql()}`
       : sql`sa.kind = ANY(${toPgTextArray(typeof kindFilter === "string" ? [kindFilter] : [...kindFilter])}::text[])`;
   const credentialStatus = config?.filter?.credentialStatus ?? null;
   const userId = config?.filter?.userId ?? null;
   const appId = config?.filter?.appId ?? null;
   const resourceType = config?.filter?.resourceType ?? null;
   const resourceId = config?.filter?.resourceId ?? null;
-  const serviceAccountId = config?.filter?.serviceAccountId ?? null;
 
   const hideAutomatic = config?.filter?.automatic === "hide";
   // Remove this predicate when runtime keys are no longer issued (step 8).
@@ -866,9 +861,9 @@ export const listOverview = async (config?: {
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
     LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
-    WHERE c.kind = 'api_token' AND ${kindMatches}
+    WHERE c.kind = 'api_token' AND ${kindMatches} AND ${ownerMatches}
       AND (${credentialStatus}::text IS NULL OR c.status = ${credentialStatus})
-      AND (${userId}::uuid IS NULL OR sa.delegated_user_id = ${userId}::uuid)
+      AND (${userId}::uuid IS NULL OR sa.owned_by_user_id = ${userId}::uuid)
       AND (${serviceAccountId}::uuid IS NULL OR sa.id = ${serviceAccountId}::uuid)
       AND (${appId}::text IS NULL OR sa.app_id = ${appId})
       AND (${resourceType}::text IS NULL OR sa.resource_type = ${resourceType})
@@ -911,17 +906,18 @@ export const listOverview = async (config?: {
       sa.resource_id,
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
+      sa.awaits_app,
+      ${keyStateSql()},
       ${serviceAccountFactsSql()},
       du.uid AS delegated_uid,
       du.display_name AS delegated_display_name,
-      du.mail AS delegated_mail,
-      du.avatar_hash AS delegated_avatar_hash
+      du.mail AS delegated_mail
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
     LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
-    WHERE c.kind = 'api_token' AND ${kindMatches}
+    WHERE c.kind = 'api_token' AND ${kindMatches} AND ${ownerMatches}
       AND (${credentialStatus}::text IS NULL OR c.status = ${credentialStatus})
-      AND (${userId}::uuid IS NULL OR sa.delegated_user_id = ${userId}::uuid)
+      AND (${userId}::uuid IS NULL OR sa.owned_by_user_id = ${userId}::uuid)
       AND (${serviceAccountId}::uuid IS NULL OR sa.id = ${serviceAccountId}::uuid)
       AND (${appId}::text IS NULL OR sa.app_id = ${appId})
       AND (${resourceType}::text IS NULL OR sa.resource_type = ${resourceType})
@@ -982,11 +978,12 @@ export const getOverview = async (params: { id: string }): Promise<ServiceAccoun
       sa.resource_id,
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
+      sa.awaits_app,
+      ${keyStateSql()},
       ${serviceAccountFactsSql()},
       du.uid AS delegated_uid,
       du.display_name AS delegated_display_name,
-      du.mail AS delegated_mail,
-      du.avatar_hash AS delegated_avatar_hash
+      du.mail AS delegated_mail
     FROM auth.service_account_credentials c
     JOIN auth.service_accounts sa ON sa.id = c.service_account_id
     LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
@@ -1362,7 +1359,7 @@ export const authenticateApiToken = async (token: string): Promise<Authenticated
   await recordSuccessfulAuthentication({ row, secret: parsed.secret, serviceAccount, delegatedUser });
 
   return {
-    credential: mapCredential({ ...row, last_used_at: new Date() }),
+    credential: mapCredential({ ...row, last_used_at: new Date() }, "active"),
     serviceAccount,
     delegatedUser,
   };
@@ -1379,6 +1376,7 @@ export const serviceAccountCredentials = {
   listForDelegatedUser,
   listOverview,
   getOverview,
+  adminApiKey,
   revokeForDelegatedUser,
   revoke,
   authenticateApiToken,

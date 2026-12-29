@@ -5,7 +5,7 @@ section: AI
 order: 1050
 description: Give AI controlled access to chat files, shared Project context and Skills, and durable personal preferences.
 tags: [ai, files, projects, skills, memory]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Files, Projects, Skills, and personalization
@@ -279,7 +279,7 @@ Project and Skill services require an `AiResourceContext` from `@k2b/cloud/ai`:
 pass `{ actor, accessSubject }` from the authenticated request or capability
 context to every service call, including creation. Skill calls also retain their
 resolved `RequestAuthority` argument (or `authority` list option) for app-entry
-checks; missing authority denies Skills whose app declares an access rule. Standalone and agent accounts
+checks; missing authority denies Skills whose app declares an access rule. Accounts of the organization
 use their own grants; their credential's `read`, `write`, or `admin` scope caps
 the granted permission. Creating a Project or Skill needs `write` or `admin`.
 Scopes alone grant no resource access. Resource-bound credentials cannot access
@@ -304,7 +304,7 @@ answers, and for a person who manages the Skill also what `/access` and
 `null` when the person may not read the Skill. Call both only on a route that
 requires a signed-in person, as the Skill routes do.
 
-User, group, authenticated-audience, standalone-account, and agent admin grants
+User, group, authenticated-audience, and admin grants of the organization's service accounts
 can keep a resource manageable when another admin grant is removed. Delegated
 and resource-bound account grants cannot replace the last manager.
 
@@ -333,7 +333,7 @@ Manage direct grants with `cld assistant skills access list <name-or-id>` and
 `cld assistant projects access`. For example:
 
 ```bash
-cld assistant skills access grant weekly-status --service-account "Release agent" --permission read
+cld assistant skills access grant weekly-status --service-account "Release bot" --permission read
 cld assistant projects access set "Release notes" --service-account <account-uuid> --permission write
 cld assistant skills access revoke weekly-status --access-id <grant-id> --yes
 ```

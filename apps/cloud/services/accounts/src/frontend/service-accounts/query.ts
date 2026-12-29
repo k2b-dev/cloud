@@ -1,21 +1,20 @@
 /**
  * Where the addresses of the former API key list lead. The list is gone: the account list (`/app/accounts/users`) lists
- * people, agents and the other service accounts, and each account's record shows its keys.
+ * people and service accounts, and each account's record shows its keys.
  */
 
-/** The one account list, which lists people, agents and the other service accounts. */
+/** The one account list, which lists people and service accounts. */
 export const ACCOUNT_LIST_PATH = "/app/accounts/users";
 
 /**
  * The kind codes of the account list for the API key list's `kind`, the kind of the account a key belonged to: a
- * personal key belongs to a person, an agent's (and a legacy standalone account's) to an agent, and a resource-bound
- * key to an API key account.
+ * personal key belongs to a person, a resource-bound key to an object, and the other two to the organization.
  */
 const ACCOUNT_KINDS: Readonly<Record<string, string>> = {
   user_delegated: "person",
-  agent: "agent",
-  standalone: "agent",
-  resource_bound: "api-key",
+  agent: "organization",
+  standalone: "organization",
+  resource_bound: "object",
 };
 
 // As the list's own addresses: `,` `:` `/` and `@` stay readable, every other sign stays encoded.

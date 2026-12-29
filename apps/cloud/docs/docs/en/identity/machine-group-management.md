@@ -5,17 +5,19 @@ description: Delegate local group membership changes without granting account ad
 section: Identity and access
 order: 655
 tags: [identity, service-accounts, authorization]
-updated: 2026-10-24
+updated: 2026-12-28
 ---
 
 # Machine group management
 
 See [Who may do what](/en/docs/identity/access-model) for the access model.
 
-An administrator can grant an agent or standalone service account management of
+An administrator can grant a service account of the organization management of
 one local group. In **Accounts → Groups → Managers**, add the account by name.
-The picker and manager list show its account type. This is a separate grant:
-joining a group never makes a machine its manager.
+This is a separate grant:
+joining a group never makes a machine its manager. Only accounts of the organization
+can be members or managers of a group. The account of a person, an object, an
+application, or Code is refused.
 
 A machine manager can add and remove users, local groups, and eligible machine
 members through `POST` and `DELETE /api/accounts/groups/:id/members`. Its token

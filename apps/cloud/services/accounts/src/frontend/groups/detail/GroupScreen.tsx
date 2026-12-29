@@ -51,9 +51,9 @@ export type GroupView = {
   owner: { id: string; name: string } | null;
   parents: number;
   managedGroups: number;
-  /** Direct members: people and agents, split by kind where the page knows it, and the groups it contains. */
+  /** Direct members: people and service accounts, split by kind where the page knows it, and the groups it contains. */
   members: number;
-  mix: { people: number; agents: number };
+  mix: { people: number; serviceAccounts: number };
   subGroups: number;
   /** How many manage it, and the first of them for their faces. */
   managers: { total: number; faces: GroupPerson[] };
@@ -67,14 +67,14 @@ export type GroupScreenProps = {
   total: number;
   search: string;
   indirect: boolean;
-  agents: boolean;
+  serviceAccounts: boolean;
   /** Addresses the server built with the list context (`list_*`) of the page. */
   links: {
     /** This tab with its display choices and without a search; the search adds `search`. */
     search: string;
     clearSearch: string;
     indirect: string;
-    agents: string;
+    serviceAccounts: string;
     previous: string | null;
     next: string | null;
     /** The group list this page was opened from. */
@@ -83,7 +83,7 @@ export type GroupScreenProps = {
   page: number;
   pages: number;
   /** Who stands in the tab directly; the add dialog leaves them out. */
-  exclude: { users: string[]; groups: string[]; agents: string[] };
+  exclude: { users: string[]; groups: string[]; serviceAccounts: string[] };
   isAdmin: boolean;
   /** May change members and managers: manages the group, and the group can be changed. */
   canManage: boolean;
@@ -166,17 +166,10 @@ export default function GroupScreen(props: GroupScreenProps) {
         : a().fullAccount
       : member.kind === "group"
         ? `${a().group} · ${providerWord(member.provider ?? "local")}`
-        : member.kind === "agent"
-          ? props.tab === "managers"
-            ? `${a().agent} · ${a().machineManagementAccess}`
-            : a().agent
-          : member.kind === "user-bound"
-            ? a().userBound
-            : a().resourceBound;
-  const second = (member: GroupMember) =>
-    [kindWord(member), member.kind === "user-bound" || member.kind === "resource-bound" ? (member.line ?? a().noAppId) : member.line]
-      .filter(Boolean)
-      .join(" · ");
+        : props.tab === "managers"
+          ? `${t().serviceAccount} · ${a().machineManagementAccess}`
+          : t().serviceAccount;
+  const second = (member: GroupMember) => [kindWord(member), member.line].filter(Boolean).join(" · ");
   /** Only direct entries can be removed here, by those who may change the tab. */
   const removable = (member: GroupMember) => member.direct && (props.tab === "member-of" ? canEdit() : props.canManage);
   const removeLabel = (member: GroupMember) =>
@@ -294,7 +287,11 @@ export default function GroupScreen(props: GroupScreenProps) {
               ...(props.tab === "members"
                 ? [{ label: t().indirectMembers, checked: props.indirect, onClick: () => void openPage(props.links.indirect) }]
                 : []),
-              { label: t().agentMemberships, checked: props.agents, onClick: () => void openPage(props.links.agents) },
+              {
+                label: t().serviceAccountMemberships,
+                checked: props.serviceAccounts,
+                onClick: () => void openPage(props.links.serviceAccounts),
+              },
             ],
           },
         ];
@@ -308,26 +305,26 @@ export default function GroupScreen(props: GroupScreenProps) {
           {
             kinds: ["group"],
             provider: props.group.provider,
-            exclude: { users: [], groups: [...props.exclude.groups, props.group.id], agents: [] },
+            exclude: { users: [], groups: [...props.exclude.groups, props.group.id], serviceAccounts: [] },
           },
-          { agent: a().agent },
+          { serviceAccount: t().serviceAccount },
         ),
         add: (key: string) => deeds.join(entityOf(key)?.id ?? key, a().addGroupFailed),
       };
-    // groups join groups only through administrators; agents join only local groups
+    // groups join groups only through administrators; service accounts join only local groups
     const groups = props.isAdmin;
-    const agents = props.group.provider === "local";
+    const serviceAccounts = props.group.provider === "local";
     return {
       title: props.tab === "managers" ? t().addManagersTitle : t().addMembersTitle,
-      lookup: t().lookupPeople({ groups, agents }),
-      placeholder: t().findPeople({ groups, agents }),
+      lookup: t().lookupPeople({ groups, serviceAccounts }),
+      placeholder: t().findPeople({ groups, serviceAccounts }),
       load: loadEntities(
         {
-          kinds: ["user", ...(groups ? (["group"] as const) : []), ...(agents ? (["service_account"] as const) : [])],
+          kinds: ["user", ...(groups ? (["group"] as const) : []), ...(serviceAccounts ? (["service_account"] as const) : [])],
           provider: props.group.provider,
           exclude: props.exclude,
         },
-        { agent: a().agent },
+        { serviceAccount: t().serviceAccount },
       ),
       add: async (key: string) => {
         const entity = entityOf(key);
@@ -349,13 +346,13 @@ export default function GroupScreen(props: GroupScreenProps) {
           : tab === "member-of"
             ? props.group.parents
             : undefined;
-  /** The entries of the page in their kinds, each under its own head: people, groups, agents. */
+  /** The entries of the page in their kinds, each under its own head: people, groups, service accounts. */
   const sections = () => {
     const of = (kinds: GroupMember["kind"][]) => props.rows.filter((member) => kinds.includes(member.kind));
     return [
       { key: "people", title: t().people, rows: of(["user"]) },
       { key: "groups", title: props.tab === "members" ? t().subGroups : t().groups, rows: of(["group"]) },
-      { key: "agents", title: t().agentsTitle, rows: of(["agent", "user-bound", "resource-bound"]) },
+      { key: "service-accounts", title: t().serviceAccountsTitle, rows: of(["service_account"]) },
     ].filter((section) => section.rows.length > 0);
   };
   const tabHref = (tab: GroupTab) => props.tabs.find((entry) => entry.tab === tab)?.href;
@@ -584,7 +581,7 @@ export default function GroupScreen(props: GroupScreenProps) {
             </Notice>
           )}
         </Show>
-        <Show when={props.tab === "managers" && props.agents && props.group.provider === "local"}>
+        <Show when={props.tab === "managers" && props.serviceAccounts && props.group.provider === "local"}>
           <Notice tone="note" icon="robot">
             {a().machineManagementHint}
           </Notice>

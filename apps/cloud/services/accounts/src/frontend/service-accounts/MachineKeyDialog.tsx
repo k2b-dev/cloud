@@ -2,7 +2,7 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import { dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, Choice, createTypedFields, DateInput, Dialog, Facts, Field, Input, Notice } from "@k2b/ui/v2";
+import { Button, createTypedFields, DateInput, Dialog, Facts, Field, Input, Notice } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { z } from "zod";
 import { useAccountsMessages } from "../messages";
@@ -34,13 +34,12 @@ export const expiryOf = (text: string, timeZone: string): string | null | undefi
 };
 
 /**
- * A new API key for an agent, from its record: a name, its purpose and an optional last day; then the key itself,
+ * A new API key for a service account of the organization, from its record: a name and an optional last day; then the key itself,
  * once, with a copy button. The token lives only in this dialog; closing it shows the record with the key.
  */
 export default function MachineKeyDialog(props: {
-  /** The agent the key is for. */
+  /** The account the key is for. */
   account: { id: string; name: string };
-  modelsAvailable: boolean;
   /** The person's time zone: the last day ends at midnight there. */
   timeZone: string;
   /** Close the dialog; `changed` when a key was created or may have been, so the list must be read again. */
@@ -49,7 +48,6 @@ export default function MachineKeyDialog(props: {
   const t = useAccountsMessages();
   const words = useApiKeyMessages();
   const [name, setName] = createSignal("");
-  const [access, setAccess] = createSignal<"full" | "models">(props.modelsAvailable ? "models" : "full");
   const [expires, setExpires] = createSignal("");
   const typed = createTypedFields();
   const [tried, setTried] = createSignal(false);
@@ -72,7 +70,7 @@ export default function MachineKeyDialog(props: {
   };
 
   const creation = mutation.create({
-    mutation: async (input: { name: string; access: "full" | "models"; expiresAt: string | null }, { abortSignal }) => {
+    mutation: async (input: { name: string; expiresAt: string | null }, { abortSignal }) => {
       setError(null);
       const response = await coreClient.admin.identity["service-accounts"][":id"]["api-keys"]
         .$post({ param: { id: props.account.id }, json: input }, { init: { signal: abortSignal } })
@@ -97,7 +95,7 @@ export default function MachineKeyDialog(props: {
     if (!typed.check()) return;
     const until = expiry();
     if (uncertain() || nameError() || expiresError() || until === undefined) return;
-    if ((await creation.mutate({ name: name().trim(), access: access(), expiresAt: until })) === "success") {
+    if ((await creation.mutate({ name: name().trim(), expiresAt: until })) === "success") {
       setToken(creation.data());
     }
   };
@@ -150,31 +148,6 @@ export default function MachineKeyDialog(props: {
                 }}
               />
             </Field>
-            <Show
-              when={props.modelsAvailable}
-              fallback={
-                <Notice tone="note" icon="sparkles">
-                  {t().machineModelsDisabled}
-                </Notice>
-              }
-            >
-              <Field
-                name="access"
-                label={t().keyPurpose}
-                hint={access() === "models" ? t().machineModelsDescription : t().fullKeyDescription}
-              >
-                <Choice
-                  name="access"
-                  disabled={locked()}
-                  value={access()}
-                  onChange={(value) => setAccess(value === "models" ? "models" : "full")}
-                  options={[
-                    { value: "models", label: t().modelsOnlyKey },
-                    { value: "full", label: t().fullKeyAccess },
-                  ]}
-                />
-              </Field>
-            </Show>
             <typed.Fields>
               <Field name="expires" label={t().expires} optional={words().optional} hint={words().expiresHint} error={expiresError()}>
                 {/* k2b-ui gap: DateInput has no calendar picker, no time and no disabled state yet. */}
@@ -194,7 +167,6 @@ export default function MachineKeyDialog(props: {
               items={[
                 { label: t().name, value: name().trim() },
                 { label: words().token, value: value(), copy: value(), mono: true },
-                { label: t().keyPurpose, value: access() === "models" ? t().modelsOnlyKey : t().fullKeyAccess },
               ]}
             />
           </>

@@ -2074,8 +2074,8 @@ const everydayCommands = (t: Translate) => {
         }),
         assignee: flag.stringList({
           description: t({
-            en: "Eligible UUID or exact name of a user, agent, or service account, or me; repeatable or comma-separated; replaces all assignees",
-            de: "Berechtigte UUID oder exakter Name einer Person, eines Agenten oder Dienstkontos, oder me; wiederholbar oder kommagetrennt; ersetzt alle Zuständigen",
+            en: "Eligible UUID or exact name of a user or service account, or me; repeatable or comma-separated; replaces all assignees",
+            de: "Berechtigte UUID oder exakter Name einer Person oder eines Dienstkontos, oder me; wiederholbar oder kommagetrennt; ersetzt alle Zuständigen",
           }),
         }),
         unassign: flag.boolean({ description: t({ en: "Clear all assignees", de: "Alle Zuweisungen aufheben" }) }),
@@ -2162,8 +2162,8 @@ const everydayCommands = (t: Translate) => {
         to: flag.string({
           valueLabel: "user",
           description: t({
-            en: "Comma-separated UUIDs or exact names of users, agents, or service accounts, me, or none",
-            de: "Kommagetrennte UUIDs oder exakte Namen von Personen, Agenten oder Dienstkonten, me oder none",
+            en: "Comma-separated UUIDs or exact names of users or service accounts, me, or none",
+            de: "Kommagetrennte UUIDs oder exakte Namen von Personen oder Dienstkonten, me oder none",
           }),
         }),
         onlyIfUnassigned: flag.boolean({
@@ -2178,8 +2178,8 @@ const everydayCommands = (t: Translate) => {
         remove: flag.string({
           valueLabel: "users",
           description: t({
-            en: "Remove comma-separated UUIDs or exact names of users, agents, or service accounts, or me",
-            de: "Kommagetrennte UUIDs oder exakte Namen von Personen, Agenten oder Dienstkonten oder me entfernen",
+            en: "Remove comma-separated UUIDs or exact names of users or service accounts, or me",
+            de: "Kommagetrennte UUIDs oder exakte Namen von Personen oder Dienstkonten oder me entfernen",
           }),
         }),
       },

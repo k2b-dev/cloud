@@ -9,7 +9,7 @@ import "../../../../../../scripts/fixtures/authorization-preload";
 import { accountsAppService } from "@k2b/cloud/services";
 import users from "./users";
 
-const created: { users: string[]; agents: string[] } = { users: [], agents: [] };
+const created: { users: string[]; accounts: string[] } = { users: [], accounts: [] };
 const person: PersonAvatar = {
   v: 1,
   kind: "person",
@@ -36,7 +36,7 @@ const insertUser = async () => {
 
 databaseSuite()("avatar delivery", () => {
   afterAll(async () => {
-    for (const id of created.agents) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+    for (const id of created.accounts) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
     for (const id of created.users) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
 
@@ -85,14 +85,14 @@ databaseSuite()("avatar delivery", () => {
 
   test("serves every service account's robot without a hash and revalidates it", async () => {
     const viewer = `session_token=${await createTestSession(await insertUser())}`;
-    const [agent] = await sql<{ id: string }[]>`
-      INSERT INTO auth.service_accounts (name, kind) VALUES (${`Delivery agent ${crypto.randomUUID()}`}, 'agent') RETURNING id`;
-    created.agents.push(agent!.id);
-    const response = await fetchAvatar(viewer, agent!.id);
+    const [account] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts (name, kind) VALUES (${`Delivery account ${crypto.randomUUID()}`}, 'agent') RETURNING id`;
+    created.accounts.push(account!.id);
+    const response = await fetchAvatar(viewer, account!.id);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/svg+xml");
     expect(response.headers.get("cache-control")).toBe("private, no-cache");
-    expect(await response.text()).toBe(renderAvatarSvg(robotAvatarFromSeed(agent!.id)));
-    expect((await fetchAvatar(viewer, agent!.id, undefined, response.headers.get("etag") ?? "")).status).toBe(304);
+    expect(await response.text()).toBe(renderAvatarSvg(robotAvatarFromSeed(account!.id)));
+    expect((await fetchAvatar(viewer, account!.id, undefined, response.headers.get("etag") ?? "")).status).toBe(304);
   });
 });

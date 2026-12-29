@@ -99,7 +99,7 @@ describe("Mailbox details", () => {
 
   test("shows a reader who has which access without letting them change it", () => {
     const html = render("read");
-    for (const name of ["Ada Admin", "Support team", "Triage agent", ">Agent<"]) expect(html).toContain(name);
+    for (const name of ["Ada Admin", "Support team", "Triage agent", ">Service account<"]) expect(html).toContain(name);
     // Read-only: no level pickers, remove buttons, picker, or way into the access settings.
     expect(html).not.toContain("Remove Ada Admin");
     expect(html).not.toContain("Permission for");

@@ -187,7 +187,7 @@ cld --json mail unkeep <conversation-id> --yes
 - `keep` protects whole conversations, including replies that join them later. It needs write access, takes up to 50 IDs, and returns `{ "results": [...] }` with who kept each conversation and since when (`status: "ok"`) or the error (`status: "error"`). Keeping an already kept conversation changes nothing. A batch continues when one conversation fails and then exits with status 1.
 - While a conversation is kept, `rm`, moving it to Junk or Drafts, deleting a folder that holds it, and the same actions from Code and agents fail with status 409 and code `CONVERSATION_KEPT` (`FOLDER_HAS_KEPT_CONVERSATIONS` for a folder). `archive`, `mv` to other folders, `read`, and `flag` still work.
 - When the mail server or another client deletes a kept message, Cloud keeps its own copy in the folder where it was last. `cat --json` shows it with `deletedOnServer: true` and `remoteAvailable: false`. `archive`, `mv`, `read`, and `flag` change that copy in Cloud only; `message flags|move|copy|delete` for it fail with `KEPT_COPY_ONLY`.
-- `unkeep` requires a Cloud administrator (session or personal API key) and `--yes`, because the conversation can be deleted again and messages of which only Cloud's copy is left disappear from the mailbox. Use `--reason <text>` to record a reason (up to 500 characters). Without a mailbox grant, pass its exact public ID with `--mailbox <mailbox-id>`. Agents, standalone service accounts, and Code cannot lift keeps. It returns `{ "conversationId", "released" }`.
+- `unkeep` requires a Cloud administrator (session or personal API key) and `--yes`, because the conversation can be deleted again and messages of which only Cloud's copy is left disappear from the mailbox. Use `--reason <text>` to record a reason (up to 500 characters). Without a mailbox grant, pass its exact public ID with `--mailbox <mailbox-id>`. Service accounts of the organization and Code cannot lift keeps. It returns `{ "conversationId", "released" }`.
 
 ## Answer mail
 
@@ -276,7 +276,7 @@ Mailbox access uses the same direct permission model as the Mail settings UI:
 - `admin` can configure the mailbox, providers, access, and references.
 
 A grant's scope is `mailbox` (the default) or `assigned`. Assigned grants are
-available to people, groups, agents, and standalone service accounts with `read` or `write`; `ls` and `access list`
+available to people, groups, and service accounts of the organization with `read` or `write`; `ls` and `access list`
 show the scope. With assigned `write`, a principal can act on its currently
 assigned conversations, reply or forward, manage those drafts and attachments,
 and send or schedule them. Assigned `read` permits comments, personal reminders,
@@ -636,7 +636,7 @@ cld --json mail conversation update \
 cld --json mail conversation activity <conversation-id>
 ```
 
-`conversation users` lists active people, standalone accounts, and agents with mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
+`conversation users` lists active people and service accounts of the organization with mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
 
 `conversation update --assignee` replaces the whole set. Repeat the flag or separate usernames, IDs, or `me` with commas; `--unassign` clears the set. Collaboration returns `assignees` in assignment-time order, with user ID breaking ties. Lists and search return `assigneeUserIds` arrays. “Mine” means the current user is in that set.
 

@@ -5,7 +5,7 @@ section: AI
 order: 1025
 description: Connect external text clients to your allowed Assistant models with a models-only API key.
 tags: [ai, models, api, authentication, streaming]
-updated: 2026-10-23
+updated: 2026-12-28
 ---
 
 # OpenAI-compatible API
@@ -60,31 +60,13 @@ EOF
 
 ## Connect a machine account
 
-Administrators can create a models-only key for an active standalone account
-or agent in **Accounts → Service accounts → Create API key**. Select the account
-by name, choose **AI models only**, and save the key when it appears. The
-creation dialog also offers **Full access** for ordinary Cloud API clients.
-A full-access key cannot call this Models API.
+A new key only for AI models belongs to a person. The administration no longer creates such
+keys for a [service account of the organization](/en/docs/identity/service-accounts), and a
+usual key or an OAuth access token of such an account cannot call this API. The changeover to
+one account for each API key has ended the older ones; they stay in the list of keys as ended.
 
-First create the [service account](/en/docs/identity/service-accounts), then
-grant it access to the model in **AI settings**. A machine uses its own grants,
-including any explicitly configured group or authenticated grants. Its creator's
-permissions do not contribute. An account with no matching model grant sees no
-models and cannot generate a completion.
-
-The administrator API accepts the same purpose:
-
-```http
-POST /api/admin/identity/service-accounts/<id>/api-keys
-Content-Type: application/json
-
-{"name":"Transcript cleanup","access":"models"}
-```
-
-`access` is `full` by default, and a `full` key must name its `scopes`. `models`
-cannot be combined with ordinary credential scopes. The returned token appears only in this creation response;
-metadata and revocation remain in Accounts. Use the same base URL and model
-IDs as for a personal key. OAuth access tokens cannot call this API.
+A program without a person therefore needs the personal models-only key of someone who
+answers for its costs.
 
 ## Request fields
 
@@ -218,9 +200,8 @@ turns AI off during the request.
 
 ## Key isolation and revocation
 
-Models-only keys carry the reserved `ai:inference` purpose. Personal key
-creation and administrator creation for standalone accounts or agents issue it
-through `access: "models"`. The Models API accepts exactly that purpose, with
+Models-only keys carry the reserved `ai:inference` purpose. Only the creation of a
+personal key issues it, through `access: "models"`. The Models API accepts exactly that purpose, with
 no other scopes. Resource-bound credentials cannot receive it.
 Central authentication rejects it on every other Cloud surface; only this
 endpoint authenticates it directly. Other scopes alongside it do not bypass

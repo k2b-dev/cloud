@@ -1,5 +1,6 @@
 import { type AuthContext, getDateConfig, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { formatDateTime, formatNumber } from "@k2b/cloud/shared";
+import { apiKeyStateMark } from "@k2b/cloud/shared/api-key-state";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { gatewayOpsMessages } from "../../messages";
@@ -109,13 +110,14 @@ export default ssr<AuthContext>(async (c) => {
             tone: unhealthy.length ? "warn" : undefined,
           },
           { icon: "chart-dots", label: t.series, value: number(snapshot.series), meta: t.lastPayload },
-          { icon: "key", label: t.tokens, value: number(tokens.length), meta: t.active },
+          { icon: "key", label: t.tokens, value: number(tokens.filter((token) => token.state === "active").length), meta: t.active },
         ]}
         generatedAt={t.metricsGenerated({ date: date(snapshot.generatedAt) })}
         unhealthy={unhealthy.map((collector) => ({ name: collector.name, error: collector.error ?? collector.status }))}
         tokens={tokens.map((token) => ({
           id: token.id,
           name: token.name,
+          stopped: token.state === "active" ? null : apiKeyStateMark(token.state, locale),
           line: [
             token.tokenPrefix,
             token.scopes.join(", ") || "—",

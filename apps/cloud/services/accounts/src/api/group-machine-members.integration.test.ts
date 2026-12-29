@@ -112,7 +112,7 @@ suite("local group machine recipients with real credentials", () => {
           { kind: "service_account", serviceAccount: { id: account!.id, name: account!.name, kind }, relation: { direct: false } },
         ]);
         expect((await accountsAppService.group.member.list({ id: child!.id })).items).toMatchObject([
-          { type: "service_account", id: account!.id, displayName: account!.name, serviceAccountKind: kind },
+          { type: "service_account", id: account!.id, displayName: account!.name },
         ]);
         // A resource scope never becomes installation/group management authority or directory visibility.
         expect(
@@ -163,7 +163,7 @@ suite("local group machine recipients with real credentials", () => {
 });
 
 suite("local group recipient policy", () => {
-  test("rejects disabled, delegated and resource-bound recipients and keeps directory membership separate", async () => {
+  test("only an active account of the organization is a member or a manager; directory membership stays separate", async () => {
     const suffix = crypto.randomUUID();
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile)
       VALUES (${`group-policy-${suffix}`}, 'local', 'user') RETURNING id`;
@@ -176,21 +176,28 @@ suite("local group recipient policy", () => {
       (${`Bound ${suffix}`}, 'resource_bound', 'active', NULL, 'test', 'resource', 'one'),
       (${`Delegated ${suffix}`}, 'user_delegated', 'active', ${user!.id}::uuid, NULL, NULL, NULL),
       (${`Disabled ${suffix}`}, 'standalone', 'disabled', NULL, NULL, NULL, NULL),
-      (${`Active ${suffix}`}, 'agent', 'active', NULL, NULL, NULL, NULL)
+      (${`Active ${suffix}`}, 'agent', 'active', NULL, NULL, NULL, NULL),
+      (${`Former ${suffix}`}, 'standalone', 'active', NULL, NULL, NULL, NULL),
+      (${`App ${suffix}`}, 'resource_bound', 'active', NULL, ${`app-${suffix}`}, 'cloud.app', ${`app-${suffix}`}),
+      (${`code:demo.box:${suffix}`}, 'code', 'active', NULL, NULL, NULL, NULL)
       RETURNING id, kind, status`;
+    const ofOrganization = (account: (typeof accounts)[number]) =>
+      account.status === "active" && (account.kind === "agent" || account.kind === "standalone");
     const actor = { userId: user!.id, uid: `group-policy-${suffix}`, roles: ["user", "admin"] };
     const grant = await createAccess({ principal: { type: "group", groupId: local!.id }, permission: "admin" });
     if (!grant.ok) throw new Error(grant.error.message);
     try {
       for (const account of accounts) {
         const added = await accountsAppService.group.member.add({ actor, id: local!.id, serviceAccountId: account.id });
-        expect(added.ok).toBe(account.kind === "agent");
+        expect(added.ok).toBe(ofOrganization(account));
+        const manages = await accountsAppService.group.manager.add({ actor, id: local!.id, serviceAccountId: account.id });
+        expect(manages.ok).toBe(ofOrganization(account));
         // Even malformed imported membership cannot turn a bound/delegated/disabled identity into an independent group recipient.
         await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id)
           VALUES (${account.id}::uuid, ${local!.id}::uuid) ON CONFLICT DO NOTHING`;
         expect(
           await getEffectivePermission({ accessIds: [grant.data.id], subject: { type: "service_account", serviceAccountId: account.id } }),
-        ).toBe(account.kind === "agent" ? "admin" : "none");
+        ).toBe(ofOrganization(account) ? "admin" : "none");
       }
       const active = accounts.find((account) => account.kind === "agent")!;
       const denied = await accountsAppService.group.member.add({
@@ -205,9 +212,13 @@ suite("local group recipient policy", () => {
         (await accountsAppService.entity.list({ actor, memberOfGroupId: directory!.id, recursive: true, kinds: ["service_account"] }))
           .items,
       ).toEqual([]);
-      expect(
-        (await accountsAppService.entity.list({ actor, managerOfGroupId: local!.id, recursive: true, kinds: ["service_account"] })).items,
-      ).toEqual([]);
+      const managers = await accountsAppService.entity.list({ actor, managerOfGroupId: local!.id, kinds: ["service_account"] });
+      expect(managers.items.map((item) => item.kind === "service_account" && item.serviceAccount.id).sort()).toEqual(
+        accounts
+          .filter(ofOrganization)
+          .map((account) => account.id)
+          .sort(),
+      );
     } finally {
       await sql`DELETE FROM auth.access WHERE id = ${grant.data.id}::uuid`;
       for (const account of accounts) await sql`DELETE FROM auth.service_accounts WHERE id = ${account.id}::uuid`;
