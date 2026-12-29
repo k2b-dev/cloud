@@ -71,8 +71,14 @@ class ImageWidget extends HtmlWidget {
   }
 
   protected override connect(container: HTMLElement) {
-    const img = container.querySelector("img");
-    if (!img) return;
+    const drawn = container.querySelector("img");
+    if (!drawn) return;
+    const loaded = this.options.loadedImage?.(this.url);
+    if (loaded) {
+      for (const { name, value } of drawn.attributes) if (name !== "src" && name !== "loading") loaded.setAttribute(name, value);
+      drawn.replaceWith(loaded);
+    }
+    const img = loaded ?? drawn;
     // Click → an attachment opens in the lightbox, any other image keeps the
     // download confirm. Stop propagation so CM doesn't reposition the cursor
     // (consistent with the file-pill widget).

@@ -3,6 +3,7 @@ import type { EditorView } from "@codemirror/view";
 import { prompts, toast } from "@k2b/ui";
 import { apiClient } from "@/api/client";
 import { isBlankPage, type PageTemplateSummary, pageTemplateBody } from "@/lib/page-templates";
+import { whileUnsent } from "../../../lib/unsent-words";
 import { notebookWorkspaceMessages } from "../../messages";
 import { readErrorMessage } from "../settings/utils";
 
@@ -74,7 +75,7 @@ export const applyPageTemplate = (view: EditorView, contentMd: string): void => 
 /** Loads, fills in and applies one template; a failure says so and leaves the note as it was. */
 export const applyPageTemplateById = async (view: EditorView, notebookId: string, template: PageTemplateSummary, locale?: string) => {
   try {
-    const draft = await loadPageTemplateDraft(notebookId, template.id, locale);
+    const draft = await whileUnsent(loadPageTemplateDraft(notebookId, template.id, locale));
     // The note may have closed, locked or lost its write access while the draft loaded; a script change would still apply.
     if (!view.dom.isConnected || view.state.readOnly) return;
     applyPageTemplate(view, draft);
@@ -87,7 +88,7 @@ export const applyPageTemplateById = async (view: EditorView, notebookId: string
 export const pickPageTemplate = async (notebookId: string, locale?: string): Promise<PageTemplateSummary | undefined> => {
   const t = messages(locale);
   let loaded: Promise<PageTemplateSummary[]> | undefined;
-  const choice = await prompts.search<PageTemplateSummary>(
+  const search = prompts.search<PageTemplateSummary>(
     async ({ query }) => {
       // One small list per picker; a typed query only filters it.
       loaded ??= loadPageTemplates(notebookId).catch((error: unknown) => {
@@ -114,5 +115,5 @@ export const pickPageTemplate = async (notebookId: string, locale?: string): Pro
       size: "small",
     },
   );
-  return choice?.value;
+  return (await whileUnsent(search))?.value;
 };
