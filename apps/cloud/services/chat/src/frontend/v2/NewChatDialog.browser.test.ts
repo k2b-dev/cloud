@@ -752,8 +752,9 @@ for (const view of [desktop, phone]) {
       await page.clock.pauseAt(harness.now().getTime() + 3_600_000);
       const stillThere = async () => {
         expect(new URL(page.url()).pathname).toBe("/app/chat");
-        expect(await openExisting.isVisible()).toBe(true);
+        await openExisting.waitFor({ state: "visible" });
       };
+      await startChat.waitFor();
       const at = await centre(startChat);
       for (const gap of [100, 260]) {
         // two and three quick presses
