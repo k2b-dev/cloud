@@ -4,7 +4,7 @@ import { afterPress } from "./press-end";
 /**
  * How long a press in the place of the row just taken still means that row. A double click lasts up to 500 ms (the
  * default of Windows, the longest of the common systems), and nobody reads a row that just came and presses it sooner.
- * It counts only in that place: a press on any other row is never held back.
+ * It counts only in that place, or right beside it for a finger (`NEAR_PX`): any other press is never held back.
  */
 const AGAIN_MS = 500;
 /** How far beside its first tap the second one of a finger can land and still mean the same: less than a row is high. */

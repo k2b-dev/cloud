@@ -1404,6 +1404,7 @@ for (const width of [1440, 390])
         await input.press("ArrowDown");
         await input.press("ArrowDown");
         const third = (await rows(page))[2]!;
+        await settled(page);
         await tellOfMouse(page, at);
         expect(await mark(page)).toEqual(only(third));
         await input.press("Enter");
@@ -1495,16 +1496,19 @@ for (const width of [1440, 390])
         });
         await input.press("ArrowDown");
         await input.press("ArrowDown");
+        await settled(page);
         const marked = await looks("Ada Brandt");
         expect(marked.backgroundColor).not.toBe(light.backgroundColor);
         expect(marked.boxShadow).not.toBe("none");
         await page.getByRole("option", { name: "Ada Dörr", exact: true }).hover();
+        await settled(page);
         expect(await looks("Ada Dörr")).toEqual(light);
         expect(await looks("Ada Brandt")).toEqual(marked);
         expect((await looks("Ada Alt")).backgroundColor).toBe("rgba(0, 0, 0, 0)");
         await shot(page, `line-tones-${width}${dark ? "-dark" : ""}`);
         // the same row
         await page.getByRole("option", { name: "Ada Brandt", exact: true }).hover();
+        await settled(page);
         expect(await looks("Ada Brandt")).toEqual(marked);
       });
     }, 30_000);
