@@ -194,6 +194,7 @@ test("a click on free time of a page that glides away leaves the keys on the sam
             await go(page, button);
             await runClock(page, ms);
             // the page that leaves is still there at one of its sides
+            // settled: the page that still glides is the subject, and the clock of the test holds it there
             const at = await page.evaluate((press) => {
               const area = document.querySelector(".k2-tcal-area")!.getBoundingClientRect();
               const column = document.querySelector(`.k2-tcal-hour-page > [data-day="${press}"]`)!.getBoundingClientRect();
@@ -202,6 +203,7 @@ test("a click on free time of a page that glides away leaves the keys on the sam
               return right - left > 12 ? { x: (left + right) / 2, y: area.top + area.height * 0.6 } : undefined;
             }, press);
             if (!at) continue;
+            // settled: the page that still glides is the subject, and the clock of the test holds it there
             const hour = await page.evaluate(({ x, y }) => {
               const column = document.elementFromPoint(x, y)!.closest(".k2-tcal-hour-day")!.getBoundingClientRect();
               return String(Math.floor(((y - column.top) / column.height) * 24));
@@ -214,8 +216,10 @@ test("a click on free time of a page that glides away leaves the keys on the sam
             await runClock(page, 1000);
             const what = { step, button, ms, upLater };
             const right = { day: to, hour, entry: undefined, chosen: dayOfKey(to), shows: true, inside: true };
+            // settled: the clock of the test has run past the end of the glide
             expect({ ...what, ...(await stands(page)) }).toEqual({ ...what, ...right });
             await page.keyboard.press("ArrowDown");
+            // settled: the clock of the test has run past the end of the glide
             expect({ ...what, ...(await stands(page)) }).toEqual({ ...what, ...right, hour: String(Number(hour) + 1) });
           }
         }
@@ -257,10 +261,12 @@ test("a click on something of a page that glides away never leaves the keys outs
               if ((await standing(page)).shown.length) await page.keyboard.press("Escape");
               await nextFrames(page);
               const what = { step, phone: "size" in rest, place, button, ms };
+              // settled: `atRest` has waited for the glide
               const now = await stands(page);
               expect({ ...what, ...now }).toEqual({ ...what, ...now, inside: true });
               await page.keyboard.press("ArrowRight");
               await atRest(page);
+              // settled: `atRest` has waited for the glide
               const next = await stands(page);
               expect({ ...what, ...next }).toEqual({ ...what, ...next, shows: true, inside: true });
             }
@@ -325,8 +331,10 @@ test("a double click while another view comes in takes the day and the half hour
             await nextFrames(page);
             await comesIn(page, step, ms);
             // right below and above the line of the next half hour, or of the next week
+            // settled: the view stands still in the middle of coming in, and that moment is the subject
             const area = (await page.locator(".k2-tcal-area").boundingBox())!;
             const x = area.x + area.width * across;
+            // settled: the view stands still in the middle of coming in, and that moment is the subject
             const line = await page.evaluate(
               ({ x, y }) => {
                 const cell = document
@@ -342,6 +350,7 @@ test("a double click while another view comes in takes the day and the half hour
             for (const beside of [2, -3]) {
               const at = { x, y: Math.round(line) + beside };
               if (at.y < area.y + 110) continue;
+              // settled: the view stands still in the middle of coming in, and that moment is the subject
               const { day, time } = await meant(page, at);
               await page.mouse.dblclick(at.x, at.y);
               const when = await soon(async () => (await newWindow(page))?.when !== undefined, true).then(
@@ -404,6 +413,7 @@ test('the "+" that passes below a resting pointer takes no click, and one that s
             await runClock(page, 200);
             await go(page, button);
             for (let ms = 0; ms < 200; ms += 16) {
+              // settled: the "+" that passes by is the subject
               const passes = await page.evaluate(
                 ({ x, y }) => {
                   const box = document.querySelector(".k2-tcal-plus")?.getBoundingClientRect();
@@ -430,6 +440,7 @@ test('the "+" that passes below a resting pointer takes no click, and one that s
         await runClock(page, 1000);
         await page.mouse.move(area.x + area.width - 60, y);
         await runClock(page, 100);
+        // settled: the clock of the test has run and the picture stands
         const plus = (await page.locator(".k2-tcal-plus").boundingBox())!;
         const at = { x: plus.x + 11, y: plus.y + 11 };
         await page.mouse.move(at.x, at.y);
@@ -463,6 +474,7 @@ test('the "+" stands in its place once another view has come in below a resting 
       const before = await place();
       await page.mouse.move(at.x + 1, at.y);
       await nextFrames(page);
+      // settled: where it stands before the pointer moves is the subject
       expect([step, before]).toEqual([step, await place()]);
       await page.mouse.move(at.x, at.y);
     }

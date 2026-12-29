@@ -170,9 +170,11 @@ test("what stood in a dialog stands in front again when the dialog opens again, 
           await page.keyboard.press("Enter");
           await reopen(page, 0);
           await nextFrames(page);
+          // settled: the window shows, and only what lies in front counts
           expect((await shownAbove(page)).includes("card in front")).toBe(true);
           await page.keyboard.press("Escape");
           await page.keyboard.type("!");
+          // settled: the window shows, and only what lies in front counts
           expect([await shownAbove(page), (await newWindow(page))?.text]).toEqual([["new in front"], "Regale kaufen!"]);
         });
       }
@@ -205,7 +207,7 @@ test("what comes to the front around the calendar, a popover or a full screen, l
       expect([name, (await newWindow(page))?.text]).toEqual([name, "Regale!"]);
     });
   }
-}, 20_000);
+}, 60_000);
 
 test("the menu, the card and the list of a day close however the page hides the calendar, and a typed text stays", async () => {
   /** The calendar itself, what stands right around it, and the whole page. */

@@ -1,4 +1,4 @@
-import { coveredForEscape, inFrontOf } from "../../internal/open-layers";
+import { coveredForEscape, inFrontOf, standAbove } from "../../internal/open-layers";
 import type { Clock } from "./clock";
 
 /** Whether someone can see and use it. What the page hides or locks takes no Escape, and takes none away from what shows. */
@@ -50,5 +50,29 @@ export const onceCovered = (element: Element, covered: () => void): (() => void)
   return () => {
     stop.abort();
     watch.disconnect();
+  };
+};
+
+/**
+ * Shows a small window in front of everything and keeps it there, also when something around it comes to the front again;
+ * `raised` runs then, because the focus is lost. Every time it joins the open layers of the page anew, so that a press in
+ * it is none beside the dialog that has just opened again.
+ */
+export const showInFront = (root: HTMLElement, raised: () => void): (() => void) => {
+  let leave = () => {};
+  const show = () => {
+    leave();
+    root.showPopover();
+    leave = standAbove(root, () => root.matches(":popover-open") && isShown(root));
+  };
+  show();
+  const stop = onceCovered(root, () => {
+    root.hidePopover();
+    show();
+    raised();
+  });
+  return () => {
+    stop();
+    leave();
   };
 };

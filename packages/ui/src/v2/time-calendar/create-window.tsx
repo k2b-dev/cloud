@@ -1,7 +1,6 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { standAbove } from "../../internal/open-layers";
 import { keyboardPlatform } from "../../intl/shortcut";
 import { Button } from "../button";
 import { confirm } from "../overlays";
@@ -10,7 +9,7 @@ import { useUnsavedMessages } from "../unsaved-messages";
 import { useCalendar } from "./calendar";
 import type { Creating } from "./creating";
 import { editMessages } from "./edit-messages";
-import { isInFront, isShown, onceCovered, onceHidden } from "./layers";
+import { isInFront, isShown, onceHidden, showInFront } from "./layers";
 import type { Marks } from "./marks";
 import { insidePage, isEscapeFor, placeOf } from "./small-windows";
 
@@ -105,8 +104,12 @@ const Open = (props: OpenProps) => {
 
   onMount(() => {
     const frame = root.closest(".k2-tcal")!;
-    root.showPopover();
-    onCleanup(standAbove(root, () => root.matches(":popover-open") && isShown(root)));
+    onCleanup(
+      showInFront(root, () => {
+        input.focus({ preventScroll: true });
+        follow();
+      }),
+    );
     const place = () => {
       creating.mark();
       const anchor = marks.rect() ?? (calendar.handle()?.layerOf ? undefined : untrack(creating.draft)?.near);
@@ -212,14 +215,6 @@ const Open = (props: OpenProps) => {
     createEffect(() => {
       if (!creating.typed()) onCleanup(onceHidden(calendar.clock, root, () => creating.close()));
     });
-    onCleanup(
-      onceCovered(root, () => {
-        root.hidePopover();
-        root.showPopover();
-        input.focus({ preventScroll: true });
-        follow();
-      }),
-    );
     const uncover = calendar.cover(root);
     onCleanup(() => {
       grown.disconnect();

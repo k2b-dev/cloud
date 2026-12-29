@@ -1,6 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
 import { useCalendar } from "./calendar";
 import { isSameEntry } from "./changes";
@@ -8,7 +7,7 @@ import { clamp, type Day, keyOfDay } from "./days";
 import { type Entry, entryOrder, readEntry } from "./entries";
 import { EntryLink } from "./entry";
 import { entryMessages } from "./entry-messages";
-import { isInFront, isShown, onceCovered, onceHidden } from "./layers";
+import { isInFront, isShown, onceHidden, showInFront } from "./layers";
 import { eventTone, toneStyle } from "./tones";
 import { type DayAnswer, NO_ANSWER } from "./windows";
 
@@ -84,8 +83,12 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
   const calendar = useCalendar();
   let root!: HTMLDivElement;
   onMount(() => {
-    root.showPopover();
-    onCleanup(standAbove(root, () => root.matches(":popover-open") && isShown(root)));
+    onCleanup(
+      showInFront(root, () => {
+        enter();
+        place();
+      }),
+    );
     let placed = false;
     const place = () => {
       const anchor = props.shown.anchor() ?? (placed ? undefined : props.shown.pressed);
@@ -133,14 +136,6 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
       { capture: true, passive: true, signal: stop.signal },
     );
     onCleanup(onceHidden(calendar.clock, root, () => calendar.closeWindow()));
-    onCleanup(
-      onceCovered(root, () => {
-        root.hidePopover();
-        root.showPopover();
-        enter();
-        place();
-      }),
-    );
     const uncover = calendar.cover(root);
     onCleanup(() => {
       grown.disconnect();
