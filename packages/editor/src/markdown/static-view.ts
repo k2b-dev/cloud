@@ -38,7 +38,7 @@ const attributes = (spec: { class?: string; attributes?: Record<string, string> 
 /**
  * A state whose Markdown is read to its end, however slow the machine is. CodeMirror reads a new text for some
  * milliseconds only, and a state keeps the decorations it made from a half-read text. So the text is read first, and
- * `extensions` come to a state that knows the whole tree. `doc` must be short.
+ * `extensions` come to a state that knows the whole tree. Its time grows with `doc`: for a picture, pass only its beginning.
  */
 export const staticState = (doc: Text, extensions: Extension): EditorState => {
   const bare = EditorState.create({ doc, extensions: [markdownExtension(), EditorState.tabSize.of(2)] });

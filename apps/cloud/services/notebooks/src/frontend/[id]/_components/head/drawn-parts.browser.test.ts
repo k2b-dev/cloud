@@ -68,6 +68,12 @@ for (const [first, last] of [
           document.documentElement.dataset.read = (read as CustomEvent<{ outline: { text: string }[] }>).detail.outline[0]?.text;
         });
       }, NOTE_HEAD_EVENT);
+      // The first edit of the page opens its connection.
+      await tab.locator(".cm-line", { hasText: "Words." }).click();
+      await tab.keyboard.press("End");
+      await tab.keyboard.type(" Here.");
+      while (!site.text().includes("Words. Here.")) await Bun.sleep(20);
+      await tab.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       const content = tab.locator(".cm-content");
       const parts = tab.locator(".cm-content .nb-title-meta .nb-part:not([data-nb-part=change])");
       for (const { title, text } of texts) {

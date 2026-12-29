@@ -465,6 +465,20 @@ the handlers in the browser. Pass every value from the text through
 Bound the text before you draw it. The first screens are enough, however long
 the document is.
 
+### Count what the text shows
+
+`drawnParts(state)` returns the links, files and tasks that the editor draws of
+a text, in their order, also those far below the visible part. Each entry has
+its place in the text, a link its address, and a task whether it is done. Build
+the state with `staticState(doc, extensions)`, with the extensions that draw or
+cover such a part. A link inside code or a formula is not drawn, so it is not in
+the list. Pass the whole text: its cost grows with the length of the text.
+On a server, import both and the extensions from `@k2b/editor/markdown/static`.
+It leaves out the previews, which need the build of a page.
+
+A widget of the application that draws a link, a file or a box says so in its
+`drawn()`. A widget without it counts as drawing none.
+
 ## Keep a note in context
 
 Notebooks offers Edit and Book. Book sends the article, navigation, and chapter

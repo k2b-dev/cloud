@@ -259,7 +259,28 @@ for (const width of [1440, 390])
     }
   }, 60_000);
 
-test("a press before the editor has loaded opens the panel, and a task checked before the text can be written reaches it", async () => {
+test("a press before the editor has loaded opens the panel, and it stays open when the editor takes over", async () => {
+  const { tab, errors, release, ready, close } = await open(1440, plan, { held: true });
+  try {
+    await part(tab, "change").waitFor();
+    await part(tab, "change").click();
+    release();
+    await panel(tab).waitFor();
+    await ready();
+    await settled(tab);
+    expect(await panel(tab).innerText()).toContain("All versions");
+    expect(await tab.locator('.cm-content [data-nb-part="change"]').getAttribute("aria-expanded")).toBe("true");
+    await tab.keyboard.press("Escape");
+    await panel(tab).waitFor({ state: "hidden" });
+    await tab.waitForFunction(() => !!document.activeElement?.matches('.cm-content [data-nb-part="change"]'));
+    expect(errors).toEqual([]);
+  } finally {
+    release();
+    await close();
+  }
+}, 60_000);
+
+test("a task checked before the text can be written reaches it", async () => {
   const { tab, errors, release, ready, close } = await open(1440, plan, { held: true });
   // the text the editor writes in comes later than its code
   let answer = () => {};
@@ -291,12 +312,7 @@ test("a press before the editor has loaded opens the panel, and a task checked b
     // and it is still there for the next look at the note
     await tab.reload();
     await ready();
-    await settled(tab);
-    expect(await panel(tab).innerText()).toContain("All versions");
-    expect(await tab.locator('.cm-content [data-nb-part="change"]').getAttribute("aria-expanded")).toBe("true");
-    await tab.keyboard.press("Escape");
-    await panel(tab).waitFor({ state: "hidden" });
-    await tab.waitForFunction(() => !!document.activeElement?.matches('.cm-content [data-nb-part="change"]'));
+    expect(await lineCount(tab)).toBe("2 of 4 done");
     expect(errors).toEqual([]);
   } finally {
     release();

@@ -20,4 +20,5 @@ The route state of a note has the new fields `tasks`, `fileIds`, `attachments`, 
 in `detail`. Each entry of `backlinks` has the new field `sentence`. `GET /:id/notes/:noteId/links?ids=` returns those of the
 given notes that the person can open.
 
-`@k2b/editor` exports `drawnParts`, which lists the links, files and tasks that the editor draws of a text.
+`@k2b/editor` exports `drawnParts`, which lists the links, files and tasks that the editor draws of a text. The new entry
+`@k2b/editor/markdown/static` has it for a server, without the previews.

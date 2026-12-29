@@ -5,24 +5,23 @@
  */
 import { type Extension, Text } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
+import { parseNoteLink } from "@k2b/editor/markdown/lib/heading-anchors";
+import { extractDataBlocks } from "@k2b/editor/markdown/lib/named-blocks";
+import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import {
   createNotebookTablePresentation,
   type DrawnPart,
   dataBlocksExtension,
   drawnParts,
-  extractAttachmentId,
-  extractNotebookDirectiveRanges,
   imageExtension,
   infoBlocksExtension,
   katexExtension,
   linksExtension,
   listsExtension,
-  type MarkdownUrlOptions,
   staticState,
   staticTables,
-} from "@k2b/editor/markdown";
-import { parseNoteLink } from "@k2b/editor/markdown/lib/heading-anchors";
-import { extractDataBlocks } from "@k2b/editor/markdown/lib/named-blocks";
+} from "@k2b/editor/markdown/static";
+import { extractAttachmentId, type MarkdownUrlOptions } from "@k2b/editor/markdown/urls";
 import type { NoteParts, NoteTask } from "./note-insights";
 import { normalizeNoteTitle } from "./note-title";
 import { notebookTableOptions } from "./table-options";
