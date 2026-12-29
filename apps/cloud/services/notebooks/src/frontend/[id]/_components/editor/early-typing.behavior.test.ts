@@ -1,5 +1,5 @@
 /**
- * Letters typed before a note can be written in, while a second person changes it at random: the rounds without a browser.
+ * Letters typed before a note can be written in, while a second person changes it at random: the cases and rounds without a browser.
  * `early-clicks.browser.test.ts` runs some of the same rounds with a real press in a real page.
  */
 import { expect, test } from "bun:test";
@@ -11,7 +11,7 @@ import { yCollab } from "y-codemirror.next";
 import * as Y from "yjs";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import type { EarlyPos } from "./early-input";
-import { chance, EVERYTHING, fenced, secondPerson, wrongPlace } from "./second-person.fixture";
+import { chance, EVERYTHING, fenced, NEIGHBOURS, secondPerson, wrongPlace } from "./second-person.fixture";
 
 // The editor's commands load the UI library, which needs a document.
 const loading = createDomTestHarness();
@@ -88,7 +88,17 @@ const opened = async (first: string, saved: string, place: EarlyPos, letters: st
 
 const ROUNDS = 300;
 if (isServer) test.skip("needs browser export conditions", () => {});
-else
+else {
+  const note = (...blocks: string[]) => ["# Kopf", ...blocks, "Letzte Zeile."].join("\n\n");
+  test.each(NEIGHBOURS)("letters never go into a line that somebody changed beside the pressed one: $what", async (neighbour) => {
+    const { given, saved, typed, apart } = neighbour;
+    const first = note(given);
+    const pos = first.indexOf("Januar 2026") + "Januar ".length;
+    const { now, undone } = await opened(first, note(saved), { pos, cell: given.startsWith("|") }, "QQ");
+    expect(now).toBe(typed || apart ? note((typed ?? apart)!) : note(saved, "QQ"));
+    expect(undone).toBe(note(saved));
+  });
+
   test(`letters stand in the pressed line or in a paragraph of their own, in ${ROUNDS} rounds of chance`, async () => {
     const first = EVERYTHING.join("\n");
     const inside = fenced(EVERYTHING);
@@ -111,3 +121,4 @@ else
     }
     expect(failed).toEqual([]);
   }, 60_000);
+}

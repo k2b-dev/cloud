@@ -15,7 +15,7 @@ import {
   WRITABLE,
 } from "./early-typing.fixture";
 import { collectErrors, serverState, settle, snapshot, startNoteServer } from "./note-preview.browser-fixture";
-import { chance, EVERYTHING, fenced, secondPerson, wrongPlace } from "./second-person.fixture";
+import { chance, EVERYTHING, fenced, JANUARY, MAY, NEIGHBOURS, secondPerson, wrongPlace } from "./second-person.fixture";
 
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startNoteServer>>;
@@ -514,58 +514,19 @@ for (const [kind, head, before, after] of [
 
 /** The button still down, and the two moments before the editor is ready, there also with letters typed at once. */
 const EVERY_MOMENT = [...RELEASES.map((release) => ({ release, letters: "" })), ...MOMENTS.map((release) => ({ release, letters: "QQ" }))];
-const [JANUARY, MAY] = ["Miete Halle Januar 2026", "Miete Halle Mai 2026"];
-const rows = (...lines: string[]) => ["| Posten | Betrag |", "| --- | --- |", ...lines].join("\n");
-const ALIGNED = "| Posten                  | Betrag |\n| ----------------------- | ------ |";
-/**
- * What another person makes of the lines, and the lines with the letters. If the pressed line does not count, they stand
- * below everything, or where `apart` says.
- */
-const NEIGHBOURS: [what: string, given: string, saved: string, typed?: string | { apart: string }][] = [
-  [
-    "a row is deleted, and the columns are lined up anew",
-    `${ALIGNED}\n| ${JANUARY} | 800    |\n| ${MAY}    | 800    |`,
-    rows(`| ${MAY} | 800    |`),
-  ],
-  ["a row is deleted, and the next one gets another amount", rows(`| ${JANUARY} | 800 |`, `| ${MAY} | 800 |`), rows(`| ${MAY} | 820 |`)],
-  [
-    "two rows change places, and a longer one comes",
-    rows(`| ${JANUARY} | 800 |`, `| ${MAY} | 800 |`),
-    rows(`| ${MAY}    | 800 |`, `| ${JANUARY} | 800 |`, "| Reinigung der grossen Halle | 90 |"),
-    rows(`| ${MAY}    | 800 |`, "| Miete Halle Januar QQ2026 | 800 |", "| Reinigung der grossen Halle | 90 |"),
-  ],
-  ["a task is deleted, and the next one ticked", `- [ ] ${JANUARY}\n- [ ] ${MAY}`, `- [x] ${MAY}`],
-  ["the task itself is ticked", `- [ ] ${JANUARY}\n- [ ] ${MAY}`, `- [x] ${JANUARY}\n- [ ] ${MAY}`],
-  [
-    "a neighbour is ticked",
-    `- [ ] ${JANUARY}\n- [ ] ${MAY}`,
-    `- [ ] ${JANUARY}\n- [x] ${MAY}`,
-    `- [ ] Miete Halle Januar QQ2026\n- [x] ${MAY}`,
-  ],
-  ["a list entry is deleted, and the next one written on", `- ${JANUARY}\n- ${MAY}`, `- ${MAY} bezahlt`],
-  ["a list entry goes one step further in", `- ${MAY}\n- ${JANUARY}`, `- ${MAY}\n    - ${JANUARY}`],
-  ["a line is deleted, and the next one written on", `${JANUARY}\n\n${MAY}`, `${MAY} bezahlt`],
-  [
-    "a line is there twice",
-    `${JANUARY}\n\n${MAY}`,
-    `${JANUARY}\n\n${JANUARY}\n\n${MAY}`,
-    { apart: `${JANUARY}\n\nQQ\n\n${JANUARY}\n\n${MAY}` },
-  ],
-  ["a line only moves", `${JANUARY}\n\n${MAY}`, `${MAY}\n\n${JANUARY}`, `${MAY}\n\nMiete Halle Januar QQ2026`],
-];
 test("letters never go into a line that somebody changed beside the pressed one", async () => {
+  // One case for each way it can end. The others run without a browser, in `early-typing.behavior.test.ts`.
   // The page of each case reads its own note.
-  for (const [what, before, after, typed] of NEIGHBOURS) {
-    serverState.given = note(before);
+  for (const { what, given, saved: after, typed, apart } of NEIGHBOURS.filter(({ inBrowser }) => inBrowser)) {
+    serverState.given = note(given);
     const saved = note(after);
     await each(EVERY_MOMENT, ({ release, letters }) =>
       during({ spot: near("Miete Halle Januar ", "2026"), saved }, { release, letters }, async (page) => {
         const where = `${what}: ${release}${letters && ", with letters"}`;
-        const counts = typeof typed === "string";
-        if (!counts && !letters) return nowhere(page, saved, where);
+        if (!typed && !letters) return nowhere(page, saved, where);
         if (!letters) await page.keyboard.type("QQ");
         await settle(page);
-        expect(await noteText(page), where).toBe(typed ? note(counts ? typed : typed.apart) : note(after, "QQ"));
+        expect(await noteText(page), where).toBe(typed || apart ? note((typed ?? apart)!) : note(after, "QQ"));
         // One step takes back the paragraph, too, and nothing of the other person.
         await page.keyboard.press("ControlOrMeta+z");
         await settle(page);
@@ -580,19 +541,15 @@ test("selected lines are replaced only while each of them says the same, in the 
   serverState.given = list(JANUARY, MAY, "Strom");
   const selected = { spot: near("Miete Halle ", "Januar"), drag: near("Miete Halle ", "Mai") };
   const january = "Miete Halle QQJanuar 2026";
-  /** Without letters, a selection that does not count is gone, and nothing is written. */
+  /** Without letters, a selection that does not count is gone, and nothing is written. The rule itself: `pressed-line.test.ts`. */
   const cases: [what: string, saved: string, typed: string, counts?: boolean][] = [
-    ["nothing changes", serverState.given, list("Miete Halle QQMai 2026", "Strom"), true],
     [
       "both move",
       serverState.given.replace("- Miete", "Ganz neu.\n\n- Miete"),
       list("Miete Halle QQMai 2026", "Strom").replace("- Miete", "Ganz neu.\n\n- Miete"),
       true,
     ],
-    ["the second one got a word", list(JANUARY, `${MAY} bezahlt`, "Strom"), list(january, `${MAY} bezahlt`, "Strom")],
     ["there is a new one between them", list(JANUARY, "Neu", MAY, "Strom"), list(january, "Neu", MAY, "Strom")],
-    ["they change places", list(MAY, JANUARY, "Strom"), list(MAY, january, "Strom")],
-    ["the second one is gone", list(JANUARY, "Strom"), list(january, "Strom")],
   ];
   const all = cases.flatMap(([what, saved, typed, counts]) => EVERY_MOMENT.map((moment) => ({ what, saved, typed, counts, ...moment })));
   await each(all, ({ what, saved, typed, counts, release, letters }) =>
@@ -666,8 +623,8 @@ const spotOf = (line: number, offset: number): Spot => {
     return spot;
   };
 };
-/** Raise it for a longer search. The rounds without a browser are in `early-typing.behavior.test.ts`. */
-const ROUNDS = 40;
+/** Three in each moment. Raise it for a longer search. 300 rounds without a browser are in `early-typing.behavior.test.ts`. */
+const ROUNDS = 15;
 test(`letters stand in the pressed line or in a paragraph of their own, in ${ROUNDS} rounds of chance`, async () => {
   serverState.given = EVERYTHING.join("\n");
   const failed: object[] = [];

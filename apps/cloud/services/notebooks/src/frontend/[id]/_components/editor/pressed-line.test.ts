@@ -54,6 +54,8 @@ test.each<[what: string, first: string, after: string, expected: string | null]>
   ["a selected word, and a line above", "Milk\nRent ^May^ 2026", "New\nMilk\nRent May 2026", "New\nMilk\nRent ^May^ 2026"],
   ["a selected word in a line that says something else", "Rent ^May^ 2026", "Rent May 2027", null],
   ["selected lines in the same order", "R^ent\nMilk\nTe^a", "New\nRent\nMilk\nTea", "New\nR^ent\nMilk\nTe^a"],
+  ["selected lines, and the second one got a word", "R^ent\nMi^lk\nTea", "Rent\nMilk paid\nTea", "nothing selected"],
+  ["selected lines, and the second one is gone", "R^ent\nMi^lk\nTea", "Rent\nTea", "nothing selected"],
   ["selected lines, and one between them is new", "R^ent\nMi^lk", "Rent\nNew\nMilk", "nothing selected"],
   ["selected lines, and one between them is gone", "R^ent\nMilk\nTe^a", "Rent\nTea", "nothing selected"],
   ["selected lines in another order", "R^ent\nMi^lk", "Milk\nRent", "nothing selected"],

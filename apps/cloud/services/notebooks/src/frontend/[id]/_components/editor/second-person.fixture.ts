@@ -82,6 +82,63 @@ $$
 
 letzte zeile.`.split("\n");
 
+export const [JANUARY, MAY] = ["Miete Halle Januar 2026", "Miete Halle Mai 2026"];
+const rows = (...lines: string[]) => ["| Posten | Betrag |", "| --- | --- |", ...lines].join("\n");
+const ALIGNED = "| Posten                  | Betrag |\n| ----------------------- | ------ |";
+/**
+ * What another person makes of the lines around the place before "2026" in `JANUARY`, and the lines once "QQ" is typed there.
+ * Without `typed` the pressed line does not count: the letters stand below everything, or where `apart` says.
+ */
+export const NEIGHBOURS: { what: string; given: string; saved: string; typed?: string; apart?: string; inBrowser?: true }[] = [
+  {
+    what: "a row is deleted, and the columns are lined up anew",
+    given: `${ALIGNED}\n| ${JANUARY} | 800    |\n| ${MAY}    | 800    |`,
+    saved: rows(`| ${MAY} | 800    |`),
+    inBrowser: true,
+  },
+  {
+    what: "a row is deleted, and the next one gets another amount",
+    given: rows(`| ${JANUARY} | 800 |`, `| ${MAY} | 800 |`),
+    saved: rows(`| ${MAY} | 820 |`),
+  },
+  {
+    what: "two rows change places, and a longer one comes",
+    given: rows(`| ${JANUARY} | 800 |`, `| ${MAY} | 800 |`),
+    saved: rows(`| ${MAY}    | 800 |`, `| ${JANUARY} | 800 |`, "| Reinigung der grossen Halle | 90 |"),
+    typed: rows(`| ${MAY}    | 800 |`, "| Miete Halle Januar QQ2026 | 800 |", "| Reinigung der grossen Halle | 90 |"),
+    inBrowser: true,
+  },
+  { what: "a task is deleted, and the next one ticked", given: `- [ ] ${JANUARY}\n- [ ] ${MAY}`, saved: `- [x] ${MAY}` },
+  { what: "the task itself is ticked", given: `- [ ] ${JANUARY}\n- [ ] ${MAY}`, saved: `- [x] ${JANUARY}\n- [ ] ${MAY}` },
+  {
+    what: "a neighbour is ticked",
+    given: `- [ ] ${JANUARY}\n- [ ] ${MAY}`,
+    saved: `- [ ] ${JANUARY}\n- [x] ${MAY}`,
+    typed: `- [ ] Miete Halle Januar QQ2026\n- [x] ${MAY}`,
+  },
+  {
+    what: "a list entry is deleted, and the next one written on",
+    given: `- ${JANUARY}\n- ${MAY}`,
+    saved: `- ${MAY} bezahlt`,
+    inBrowser: true,
+  },
+  { what: "a list entry goes one step further in", given: `- ${MAY}\n- ${JANUARY}`, saved: `- ${MAY}\n    - ${JANUARY}` },
+  { what: "a line is deleted, and the next one written on", given: `${JANUARY}\n\n${MAY}`, saved: `${MAY} bezahlt` },
+  {
+    what: "a line is there twice",
+    given: `${JANUARY}\n\n${MAY}`,
+    saved: `${JANUARY}\n\n${JANUARY}\n\n${MAY}`,
+    apart: `${JANUARY}\n\nQQ\n\n${JANUARY}\n\n${MAY}`,
+    inBrowser: true,
+  },
+  {
+    what: "a line only moves",
+    given: `${JANUARY}\n\n${MAY}`,
+    saved: `${MAY}\n\n${JANUARY}`,
+    typed: `${MAY}\n\nMiete Halle Januar QQ2026`,
+  },
+];
+
 /** A line of the note. `was` is its number in the first text, while it says the same apart from blanks. */
 export type Line = { was: number | null; text: string };
 const isRow = (text: string) => text.startsWith("|");
