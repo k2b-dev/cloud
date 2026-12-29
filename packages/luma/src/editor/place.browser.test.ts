@@ -52,6 +52,9 @@ const faults = (page: Page) =>
       return range.getBoundingClientRect();
     };
 
+    // In a small place, a sign stands for "Save" and for some words about it, which are then there for a screen reader only.
+    const hasSign = (part: Element) => [...part.children].some((word) => getComputedStyle(word).position === "absolute");
+
     // The parts over the photo stay inside the editor and clear of each other.
     const parts = all(".luma-top > *, .luma-view, .luma-pane, .luma-strip-beside");
     for (const part of parts) {
@@ -83,7 +86,7 @@ const faults = (page: Page) =>
       // small picture that is still being made has nothing in it.
       const words =
         control.querySelector(".luma-names, .luma-mark-tool, .luma-mark-paint, .luma-font")?.getBoundingClientRect() ?? text(control);
-      if (!control.matches("input, .luma-ruler, [aria-busy], .k2-row-open") && words.width > 0 && !inside(words, box))
+      if (!control.matches("input, .luma-ruler, [aria-busy], .k2-row-open") && words.width > 0 && !hasSign(control) && !inside(words, box))
         wrong.push(`${name(control)} is longer than its button`);
       for (const other of control.parentElement!.children)
         if (other !== control && other.matches("button") && meet(box, other.getBoundingClientRect()))
@@ -114,8 +117,6 @@ const faults = (page: Page) =>
       if (!inside(text(look), look.parentElement!.getBoundingClientRect())) wrong.push(`${look.textContent} leaves its tile`);
       if (look.scrollWidth > look.clientWidth) wrong.push(`${look.textContent} is cut off`);
     }
-    // On a phone, a sign stands for some words about the save, which are then there for a screen reader only.
-    const hasSign = (part: Element) => [...part.children].some((word) => getComputedStyle(word).position === "absolute");
     // A part of a pixel is enough to lose the last word.
     for (const part of all(".luma-size, .luma-state, .luma-field-head > *, .luma-head > *"))
       if (!hasSign(part) && text(part).width > part.getBoundingClientRect().width + 0.02) wrong.push(`${name(part)} is cut off`);
@@ -139,8 +140,13 @@ describe(`the place of the editor (${browserName})`, () => {
    * The place is the window of a phone, or a box that the caller has in a wide window, where only the box says how much room
    * there is. Not every phone has the font of this machine, so the phone writes a sixth wider.
    */
-  const open = async (lang: "en" | "de", by: "phone" | "box", files: Record<string, Uint8Array> = { photo }) => {
-    const query = { file: Object.keys(files).join() };
+  const open = async (
+    lang: "en" | "de",
+    by: "phone" | "box",
+    files: Record<string, Uint8Array> = { photo },
+    more: Record<string, string> = {},
+  ) => {
+    const query = { file: Object.keys(files).join(), ...more };
     const { page, errors } = await host.open(
       browser,
       by === "box" ? { ...query, place: "1200x800" } : query,
@@ -262,8 +268,8 @@ describe(`the place of the editor (${browserName})`, () => {
     });
 
   for (const lang of ["en", "de"] as const)
-    test(`the size stays whole beside every word about the save (${lang})`, async () => {
-      const { page, errors, found, resize, look } = await open(lang, "phone");
+    test(`without a way to save, the size stays whole beside every word about an export (${lang})`, async () => {
+      const { page, errors, found, resize, look } = await open(lang, "phone", { photo }, { exports: "yes", picker: "yes" });
       await page.keyboard.press("1");
       for (const place of [
         [320, 700],
@@ -273,13 +279,13 @@ describe(`the place of the editor (${browserName})`, () => {
       ] as const) {
         await resize(place);
         await page.evaluate(() => {
-          window.host.answer = "wait";
-          window.host.saved = [];
+          window.host.picks = "wait";
+          window.host.files = [];
         });
         await page.keyboard.press("Control+s");
-        await page.waitForFunction(() => window.host.saved.length === 1);
+        await page.waitForFunction(() => window.host.files.length === 1);
         await look(place, "saving");
-        await page.evaluate(() => window.host.release());
+        await page.evaluate(() => window.host.goOn());
         await page.locator(".luma-state", { hasText: lang === "de" ? /^Gespeichert$/ : /^Saved$/ }).waitFor();
         await look(place, "saved");
         // A turn, so that the next place has something to save again.
