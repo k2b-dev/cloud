@@ -311,6 +311,49 @@ for (const { phone, by } of sizes)
         }, 90_000);
   });
 
+for (const phone of [false, true])
+  test(`the buttons for this device count as soon as the window stands, and no other one, ${phone ? "390" : "1440"} px`, async () => {
+    const { page, attach } = await start({ apps: [houses], phone });
+    // In the very moment in which the window comes, before a person could see it.
+    const first = page.evaluate(
+      () =>
+        new Promise<{ opened: string[]; names: string[] }>((done) => {
+          const opened: string[] = [];
+          const press = (button: Element, detail: number) => {
+            const { left, top } = button.getBoundingClientRect();
+            const at = { bubbles: true, cancelable: true, clientX: left + 5, clientY: top + 5, detail };
+            button.dispatchEvent(new PointerEvent("pointerdown", at));
+            button.dispatchEvent(new MouseEvent("click", at));
+          };
+          const changes = new MutationObserver(() => {
+            const frame = document.querySelector('[data-port="file-window"]');
+            const free = [...(frame?.querySelectorAll("[data-opens-device]") ?? [])];
+            if (!frame || free.length === 0) return;
+            changes.disconnect();
+            for (const input of frame.querySelectorAll("input[type=file]"))
+              input.addEventListener("click", (event) => {
+                event.preventDefault();
+                opened.push(input.getAttribute("data-picker") ?? "");
+              });
+            // The second half of a double click that began on the page is none of them.
+            press(free[0]!, 2);
+            opened.push("then");
+            for (const button of free) press(button, 1);
+            for (const button of frame.querySelectorAll("button:not([data-opens-device])")) press(button, 1);
+            done({ opened, names: free.map((button) => button.textContent?.trim() ?? "") });
+          });
+          changes.observe(document.body, { childList: true, subtree: true });
+        }),
+    );
+    await attach();
+    const { opened, names } = await first;
+    expect(names).toEqual(phone ? ["Photos", "Camera", "From device"] : ["From this device"]);
+    expect(opened).toEqual(phone ? ["then", "photos", "camera", "device"] : ["then", "device"]);
+    await page.waitForTimeout(300);
+    expect(await page.locator('[data-port="file-window"]').count()).toBe(1);
+    expect(await chosen(page)).toEqual([]);
+  }, 30_000);
+
 test("a press and an Enter that a busy page hears late count for what stood there when they began", async () => {
   const { page, click, attach } = await start({ apps: [houses] });
   await attach();

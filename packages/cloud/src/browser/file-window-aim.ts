@@ -41,6 +41,8 @@ export const createAim = (now: () => number) => {
 };
 
 const TARGETS = "[data-aim], button:not([data-aim] button), [data-floats]";
+/** A press on this only opens a dialog of the device. It hands over and changes nothing, and dropping it looks broken. */
+const FREE = "[data-opens-device]";
 /** A part that scrolls hides what it scrolled out. */
 const SCROLLS = "[data-scrolls]";
 
@@ -51,6 +53,8 @@ const SCROLLS = "[data-scrolls]";
  * A click without a pointer counts at once: the browser gives it a `detail` of 0. It comes from a key on a button that
  * has the focus, or from a screen reader. A mouse or a finger always counts its clicks from 1, so none of its presses,
  * also no second one, gets past the rule this way.
+ *
+ * A press on a button that opens a dialog of the device counts at once too. The button says so itself.
  */
 export const guardAim = (root: HTMLElement, covered: () => boolean) => {
   const aim = createAim(() => performance.now());
@@ -98,8 +102,9 @@ export const guardAim = (root: HTMLElement, covered: () => boolean) => {
 
   let pressed: { key: string; counts: boolean } | undefined;
   let clicked: string | undefined;
-  const hitOf = ({ target }: Event) => {
-    const hit = target instanceof Element ? target.closest("[data-aim], button") : null;
+  const elementOf = ({ target }: Event) => (target instanceof Element ? target.closest("[data-aim], button") : null);
+  const hitOf = (event: Event) => {
+    const hit = elementOf(event);
     // A dialog over the window, such as the large view, looks after its own presses.
     if (!hit || hit.closest("dialog") !== root.closest("dialog")) return undefined;
     return keyOf(hit.closest("[data-aim]") ?? hit);
@@ -109,7 +114,9 @@ export const guardAim = (root: HTMLElement, covered: () => boolean) => {
     (event) => {
       const key = hitOf(event);
       look();
-      pressed = key === undefined ? undefined : { key, counts: aim.means(key, { x: event.clientX, y: event.clientY }, event.timeStamp) };
+      const free = elementOf(event)?.matches(FREE) === true;
+      const counts = (key: string) => free || aim.means(key, { x: event.clientX, y: event.clientY }, event.timeStamp);
+      pressed = key === undefined ? undefined : { key, counts: counts(key) };
     },
     true,
   );

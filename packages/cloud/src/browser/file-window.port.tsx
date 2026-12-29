@@ -430,6 +430,15 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
 
   // ── Files from this device ──
   const pick = (input: HTMLInputElement) => input.click();
+  /**
+   * Opens a dialog of the device, which hands over and changes nothing by itself. So `data-opens-device` lets a press on
+   * it count at once, also right after the window opened.
+   */
+  const DeviceButton = (button: { picker: () => HTMLInputElement; class?: string; children: JSX.Element }) => (
+    <button type="button" class={button.class} data-opens-device="" onClick={() => pick(button.picker())}>
+      {button.children}
+    </button>
+  );
   const taken = (event: Event & { currentTarget: HTMLInputElement }) => {
     const files = [...(event.currentTarget.files ?? [])];
     event.currentTarget.value = "";
@@ -1114,10 +1123,10 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
           <Show when={!narrow()}>
             <nav class="fw-side" aria-label={t().places}>
               <div class="fw-side-top">
-                <button type="button" class="fw-place fw-own" onClick={() => pick(devicePicker)}>
+                <DeviceButton class="fw-place fw-own" picker={() => devicePicker}>
                   <Icon name="device-laptop" />
                   <span class="fw-place-name">{t().device}</span>
-                </button>
+                </DeviceButton>
                 <Show when={state.offersRecent()}>
                   <button
                     type="button"
@@ -1152,20 +1161,20 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
             <Show when={narrow() && !state.searching()}>
               <div class="fw-device">
                 <Show when={pictureTypes() && phone()}>
-                  <button type="button" onClick={() => pick(photoPicker)}>
+                  <DeviceButton picker={() => photoPicker}>
                     <Icon name="photo" />
                     <span>{t().photos}</span>
-                  </button>
-                  <button type="button" onClick={() => pick(cameraPicker)}>
+                  </DeviceButton>
+                  <DeviceButton picker={() => cameraPicker}>
                     <Icon name="camera" />
                     <span>{t().camera}</span>
-                  </button>
+                  </DeviceButton>
                 </Show>
                 <Show when={!state.pictures || !phone()}>
-                  <button type="button" onClick={() => pick(devicePicker)}>
+                  <DeviceButton picker={() => devicePicker}>
                     <Icon name={phone() ? "file" : "device-laptop"} />
                     <span>{phone() ? t().deviceShort : t().device}</span>
-                  </button>
+                  </DeviceButton>
                 </Show>
               </div>
             </Show>
