@@ -176,8 +176,8 @@ For incoming-message handlers, keyword limits, catch-up and previews, see
 
 ## Offer attachments in the file chooser
 
-Mail is a read-only source named **Mail** in every file chooser, beside
-**This device** and Files. Someone can attach a file they once received by
+Mail is a read-only group named **Mail** in every window that adds files,
+beside the other applications. Someone can attach a file they once received by
 mail without downloading and uploading it again. Mail declares
 `fileProvider: { list: "attachment.files.list", read: "attachment.content.read" }`
 and has no `save`. See [File providers](/en/docs/platform/file-providers).

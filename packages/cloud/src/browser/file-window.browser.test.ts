@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
+import { z } from "zod";
 import { settled } from "../../../ui/test/browser";
 import {
   answered,
@@ -310,6 +311,35 @@ describe("applications", () => {
     expect(await answered(page)).toEqual(["Index.pdf"]);
   }, 30_000);
 
+  test("an application whose own field has the name of an optional part shows its files without that part", async () => {
+    const own = (id: string, field: string, type: z.ZodType, value: unknown): FakeApp => {
+      const entry = { kind: "file" as const, id: "own", name: `${id}.txt`, size: 20 };
+      return {
+        id,
+        name: id,
+        icon: "ti ti-archive",
+        fields: { [field]: type },
+        folders: { "": [Object.assign(entry, { [field]: value })] },
+      };
+    };
+    const { page, attach, click } = await start({
+      apps: [
+        own("alpha", "detail", z.string().optional(), "Shelf four"),
+        own("beta", "detail", z.object({ shelf: z.string() }).optional(), { shelf: "Shelf four" }),
+        own("gamma", "thumbnailHref", z.string().nullable(), "/api/gamma/picture/own"),
+      ],
+    });
+    await attach();
+    for (const name of ["alpha", "beta", "gamma"]) {
+      await page.getByRole("region", { name, exact: true }).getByText("All files").click();
+      await click(`${name}.txt`);
+    }
+    expect(await page.getByText("Shelf four").count()).toBe(0);
+    expect(s.stage.pictures).toEqual([]);
+    await click("Add 3", { where: "button" });
+    expect(await answered(page)).toEqual(["alpha.txt", "beta.txt", "gamma.txt"]);
+  }, 30_000);
+
   test("an application without folders shows only the place for all its files", async () => {
     const flat: FakeApp = { id: "scans", name: "Scans", icon: "ti ti-scan", folders: { "": [file("one", "Scan 1.pdf")] } };
     const { page, attach } = await start({ apps: [flat] });
@@ -357,7 +387,8 @@ describe("many files", () => {
       ...drive,
       page: 100,
       folders: {
-        "": [folder("all", "Everything")],
+        "": [folder("all", "Everything"), folder("few", "A few")],
+        few: Array.from({ length: 72 }, (_, index) => shown("drive", `s-${index}`, `Short ${index}.jpg`, index)),
         all: [
           folder("deep", "Deeper"),
           ...Array.from({ length: 1000 }, (_, index) => shown("drive", `n-${index}`, `Picture ${index}.jpg`, index)),
@@ -378,24 +409,28 @@ describe("many files", () => {
       return (await page.getByText("Picture 999.jpg", { exact: true }).count()) === 1;
     });
     expect(await page.getByRole("option").count()).toBeLessThan(80);
-    // Each step draws a new part. It costs little beside a frame in which nothing changes.
-    const cost = await page.evaluate(async () => {
-      const area = document.querySelector(".fw-scroll")!;
-      const frame = () => new Promise<number>((done) => requestAnimationFrame(done));
-      const median = async (step: () => void) => {
+    // Scrolling through a thousand tiles costs what scrolling through a short folder does.
+    const step = () =>
+      page.evaluate(async () => {
+        const area = document.querySelector(".fw-scroll")!;
+        const frame = () => new Promise<number>((done) => requestAnimationFrame(done));
+        area.scrollTop = 0;
+        for (let count = 0; count < 10; count++) await frame();
         const times: number[] = [];
         let before = await frame();
-        for (let count = 0; count < 40; count++) {
-          step();
+        while (times.length < 11) {
+          area.scrollBy(0, 120);
           const now = await frame();
           times.push(now - before);
           before = now;
         }
-        return times.sort((a, b) => a - b)[20]!;
-      };
-      const still = await median(() => {});
-      return { still, moving: await median(() => area.scrollBy(0, -400)) };
-    });
-    expect(cost.moving).toBeLessThan(cost.still + 50);
+        return times.sort((a, b) => a - b)[5]!;
+      });
+    const long = await step();
+    await click("A few", { where: "place" });
+    await until(page, "Short 0.jpg");
+    await page.waitForTimeout(300);
+    const short = await step();
+    expect(long).toBeLessThan(2 * short + 50);
   }, 60_000);
 });

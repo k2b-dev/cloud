@@ -540,8 +540,8 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
     const reason = () => state.reason(item);
     const mixed = () => !state.searching() && state.shown()?.kind === "recent";
     const busy = () => state.progress().get(item.key)?.state;
-    const line = () => {
-      const why = reason();
+    const line = (short = false) => {
+      const why = short ? state.shortReason(item) : reason();
       if (why) return why;
       const facts = [...(data.tags ?? []).map((tag) => tag.label), ...(state.searching() && data.location ? [data.location] : [])];
       if (data.detail) facts.push(data.detail);
@@ -564,7 +564,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
         data-chosen={chosen() ? "" : undefined}
         data-mark={markIndex() === entry.index && !phone() ? "" : undefined}
         data-blocked={reason() ? "" : undefined}
-        title={data.name}
+        title={[data.name, reason()].filter(Boolean).join(": ")}
         onMouseDown={(event) => !phone() && event.preventDefault()}
         onClick={(event) => clickRow(entry.row, entry.index, event)}
       >
@@ -590,7 +590,7 @@ export function FileWindow(props: FileWindowProps): JSX.Element {
               <Show when={mixed() && !reason()}>
                 <Icon name={iconName(appOf(item)?.icon ?? "")} />
               </Show>
-              <span>{line()}</span>
+              <span>{line(asTiles())}</span>
             </span>
           </Show>
         </span>

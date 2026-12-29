@@ -32,17 +32,21 @@ describe("search", () => {
     await until(page, "Fleet");
     await page.keyboard.type("fair");
     await until(page, "Trade fairs overview.pdf");
-    const first = await heads(page);
-    expect(first).toEqual(["Drive", "Rooms"]);
-    expect(await names(page)).toEqual(["Fair 2027", "Trade fairs", "Trade fairs overview.pdf"]);
+    // The place of the late application is known already; its search is not.
+    expect(await heads(page)).toEqual(["Boards", "Drive", "Rooms"]);
+    expect(await names(page)).toEqual(["Fair 2027", "Fair 2027", "Trade fairs", "Trade fairs overview.pdf"]);
+    await page.getByRole("combobox").fill("library");
+    await until(page, "Library");
+    await page.waitForTimeout(600);
     const before = await spots(page);
     late.resolve();
-    await poll(async () => (await heads(page)).length === 3);
+    await until(page, "Shelf plan library.pdf");
+    expect(await names(page)).toEqual(["Library rebuild", "Library", "Shelf plan library.pdf"]);
     expect(moved(before, await spots(page))).toEqual([]);
     // A place that was found opens with one click.
-    await click("Trade fairs");
-    await until(page, "Trade fairs overview.pdf");
-    expect(await page.locator(".fw-here").last().innerText()).toBe("Trade fairs");
+    await click("Library rebuild");
+    await until(page, "Reading corner draft.jpg");
+    expect(await page.locator(".fw-here").last().innerText()).toBe("Library rebuild");
     expect(await page.getByRole("combobox").inputValue()).toBe("");
   }, 45_000);
 
@@ -111,11 +115,11 @@ describe("keyboard", () => {
     await page.keyboard.press("Control+Enter");
     const all = await answered(page);
     expect(all[0]).toBe(second.replace("\n", ""));
-    expect(new Set(all).size).toBe(5);
+    expect(new Set(all).size).toBe(6);
     expect(await page.evaluate(() => document.activeElement?.id)).toBe("attach");
   }, 60_000);
 
-  test("the places are one stop, arrows walk through them, and Alt+Left leads up", async () => {
+  test("the places are one stop, and arrows walk through them", async () => {
     const { page, attach } = await start({ apps: [drive, letters] });
     await attach();
     await until(page, "Mira Summer");
@@ -124,10 +128,10 @@ describe("keyboard", () => {
     await page.keyboard.press("ArrowDown");
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Training 2027");
     await page.keyboard.press("End");
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("All files");
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Workshop desk");
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Enter");
-    await until(page, "Measurements.csv");
+    await until(page, "Delivery week 1.pdf");
     expect(await page.locator(".fw-side-places [tabindex='0']").count()).toBe(1);
   }, 45_000);
 });
@@ -156,9 +160,10 @@ describe("slow applications and small windows", () => {
     await page.getByText("Letters is not responding. Its recent files are missing.").waitFor();
     await page.getByRole("tab", { name: "Places" }).click();
     await until(page, "Show all 30");
-    expect(await heads(page)).toEqual(["Drive", "Letters", "Boards", "Archive", "Rooms"]);
+    expect(await heads(page)).toEqual(["Archive", "Boards", "Drive", "Letters", "Rooms"]);
     const group = page.getByRole("region", { name: "Letters", exact: true });
     await group.getByText("Not responding").waitFor();
+    await page.waitForTimeout(600);
     const before = await spots(page);
     s.stage.reset();
     await group.getByRole("button", { name: "Letters: Try again" }).click();

@@ -431,14 +431,16 @@
   object-fit: cover;
   object-position: top;
   background: var(--k2-surface);
-  opacity: 0;
-  transition: opacity 0.15s;
+  visibility: hidden;
 }
 [data-port="file-window"] :is(.fw-sheet, .fw-small)[data-photo] > img {
   object-position: center;
 }
 [data-port="file-window"] [data-loaded] > img {
-  opacity: 1;
+  visibility: visible;
+}
+[data-port="file-window"] [data-loaded] > :not(img) {
+  visibility: hidden;
 }
 /* folders stay grey: colour belongs to the files and to what is chosen, never to an application */
 [data-port="file-window"] .fw-folder {
@@ -580,6 +582,13 @@
 /* the marked file shows both, so the keyboard sees what space and enter do */
 [data-port="file-window"] [data-mark] > :is(.fw-check, .fw-look) {
   opacity: 1;
+}
+
+/* the button of the window in the large view carries a word, where the view's own ones carry a sign */
+[data-port="file-window-large"] > button[type="button"][data-variant] {
+  width: auto;
+  margin-inline-end: 6px;
+  padding: 0 14px;
 }
 
 /* ── list ── */
@@ -930,9 +939,10 @@
   flex: 1 1 0;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: fit-content;
   height: 44px;
-  padding: 0;
+  padding: 0 8px;
   border-radius: 10px;
   background: var(--k2-n100);
   font: 500 14px/1 var(--k2-font);

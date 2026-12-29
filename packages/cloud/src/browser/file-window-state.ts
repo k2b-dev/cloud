@@ -189,6 +189,11 @@ export const createFileWindow = (props: {
     const why = problem(item);
     return why && (why === "size" ? t().tooLarge({ limit: bytes(limitOf(item.appId)) }) : t().wrongType);
   };
+  /** The same reason in as few words as a tile has room for. */
+  const shortReason = (item: Item) => {
+    const why = problem(item);
+    return why && (why === "size" ? t().over({ limit: bytes(limitOf(item.appId)) }) : t().otherType);
+  };
   const fits = (item: Item) => !pictures || problem(item) !== "type";
 
   // ── Context of the caller ──
@@ -1046,6 +1051,7 @@ export const createFileWindow = (props: {
     apps,
     app,
     placeName,
+    shortReason,
     offersRecent,
     recentLoading,
     recentAsking,

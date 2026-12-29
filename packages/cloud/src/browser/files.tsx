@@ -15,12 +15,12 @@ const saving = createFileSaving(providers);
 /**
  * Lets the user choose files from this device or from any Cloud application that offers files.
  *
- * Call it from the click or key handler of your attach action. The first action discovers providers in the chooser,
- * with loading and retry in its sources. Once an empty list is known, it opens the device's file
- * dialog directly; otherwise it opens a compact file dialog on "This device", with every provider beside it. Files
- * from a provider are read through its stream, at most three at a time, never above `maxBytes` or the provider's
- * limit; `maxFiles` and `maxTotalBytes` bound one choice. Their names are cleaned, and their type follows
- * `verifiedMediaType`. Hand the result to your existing upload path: it resolves the chosen `File`s, or `[]` when the
+ * Call it from the click or key handler of your attach action. The first action discovers providers while the window
+ * stands. Once an empty list is known, it opens the device's file dialog directly; otherwise it opens one window with
+ * the recent files, the places and the search of every provider. Files from a provider are read through its stream, at
+ * most three at a time, never above `maxBytes` or the provider's limit; `maxFiles` and `maxTotalBytes` bound one
+ * choice. Their names are cleaned, and their type follows `verifiedMediaType`. Hand the result to your existing upload
+ * path: it resolves the chosen `File`s in the order in which the person selected them, or `[]` when the
  * user cancels.
  */
 export const chooseFiles = createFileChoosing(providers);

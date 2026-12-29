@@ -47,6 +47,8 @@ export type FakeApp = {
   page?: number;
   /** The most bytes of one file. */
   maxBytes?: number;
+  /** Fields of its own in every file, from before the contract knew their names. */
+  fields?: Record<string, z.ZodType>;
 };
 
 export const folder = (id: string, name: string, icon?: string): Entry => ({ kind: "folder", id, name, ...(icon ? { icon } : {}) });
@@ -74,6 +76,28 @@ export const shown = (app: string, id: string, name: string, hours: number, deta
     ...extra,
   });
 
+/** The list of an application that describes its files itself, with nothing beyond its own fields. */
+const ownListData = (fields: Record<string, z.ZodType>) =>
+  z
+    .object({
+      items: z
+        .array(
+          z
+            .object({
+              kind: z.literal("file"),
+              id: z.string().min(1).max(2048),
+              name: z.string().min(1).max(255),
+              size: z.number().int().min(0),
+              ...fields,
+            })
+            .strict(),
+        )
+        .max(100),
+      next: z.string().min(1).max(16_384).nullable(),
+      writable: z.boolean(),
+    })
+    .strict();
+
 const manifestOf = (app: FakeApp) => {
   const offers = new Set(app.offers);
   let input = FileProviderListInputSchema;
@@ -84,7 +108,7 @@ const manifestOf = (app: FakeApp) => {
     title: "List",
     description: "List one folder.",
     input,
-    data: offers.has("parts") ? FileProviderPreviewListDataSchema : FileProviderListDataSchema,
+    data: app.fields ? ownListData(app.fields) : offers.has("parts") ? FileProviderPreviewListDataSchema : FileProviderListDataSchema,
     openWorld: false,
     run,
   };
@@ -448,7 +472,7 @@ export const person = (page: Page) => {
   const click = async (name: string, options: { dblclick?: boolean; where?: "entry" | "place" | "button" } = {}) => {
     const { where = "entry" } = options;
     const target = where === "button" ? page.getByRole("button", { name, exact: true }) : where === "place" ? place(name) : entry(name);
-    await page.locator(".fw-scroll:not([aria-busy])").waitFor();
+    if (where === "entry") await page.locator(".fw-scroll:not([aria-busy])").waitFor();
     await target.waitFor();
     await page.waitForTimeout(320);
     if (options.dblclick) await target.dblclick();
@@ -463,15 +487,15 @@ export const spots = (page: Page) =>
   page.evaluate(() => {
     const scrolled = document.querySelector(".fw-scroll")?.scrollTop ?? 0;
     return Object.fromEntries(
-      [...document.querySelectorAll("[data-aim], .fw-app > h3, .fw-side-top .fw-place, .fw-foot button")].map((element, index) => {
-        const { left, top, width, height } = element.getBoundingClientRect();
-        return [
-          element.getAttribute("data-aim") ?? `${element.textContent} ${index > 3 ? "" : index}`,
-          [left, top + scrolled, width, height].map(Math.round).join(" "),
-        ];
+      [...document.querySelectorAll("[data-aim], .fw-app, .fw-side-top .fw-place, .fw-foot button")].map((element) => {
+        const { left, top, width } = element.getBoundingClientRect();
+        const name = element.getAttribute("data-aim") ?? element.getAttribute("aria-label") ?? element.textContent ?? "";
+        return [name, [left, top + (element.closest(".fw-scroll") ? scrolled : 0), width].map(Math.round).join(" ")];
       }),
     );
   });
 /** What stood there before and stands somewhere else now. */
 export const moved = (before: Record<string, string>, after: Record<string, string>) =>
-  Object.keys(before).filter((key) => after[key] !== undefined && after[key] !== before[key]);
+  Object.keys(before).flatMap((key) =>
+    after[key] !== undefined && after[key] !== before[key] ? [`${key}: ${before[key]} to ${after[key]}`] : [],
+  );

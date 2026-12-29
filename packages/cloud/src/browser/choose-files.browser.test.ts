@@ -102,10 +102,7 @@ describe("options", () => {
     fill();
     const page = await start({ apps: [sized], query: "?max=450" });
     await attach(page);
-    await option(page, "b.txt")
-      .getByText("Too large, up to 450 bytes")
-      .or(option(page, "b.txt").getByText("Too large, up to 450 B"))
-      .waitFor();
+    await option(page, "b.txt").getByText("Over 450 bytes").or(option(page, "b.txt").getByText("Over 450 B")).waitFor();
     await click(page, "a.txt");
     await add(page).click();
     expect(await answered(page)).toEqual(["a.txt"]);
@@ -235,6 +232,7 @@ describe("files from this device", () => {
   test("without applications a known empty list opens the device's dialog, and a choice above the limits says why", async () => {
     const page = await start({ apps: [], query: "?max=10" });
     await attach(page);
+    await page.getByText("No app offers files.").waitFor();
     await page.keyboard.press("Escape");
     await answered(page);
     const picker = page.waitForEvent("filechooser");
@@ -242,6 +240,24 @@ describe("files from this device", () => {
     await (await picker).setFiles(local("large.txt", 40));
     expect(await answered(page, 2)).toEqual([]);
     await page.getByText(/“large\.txt” is too large, up to 10/).waitFor();
+  }, 30_000);
+});
+
+describe("the device's own dialog", () => {
+  test("a choice stopped while it is open answers with no files, and a later pick is dropped", async () => {
+    const page = await start({ apps: [] });
+    await attach(page);
+    await page.getByText("No app offers files.").waitFor();
+    await page.keyboard.press("Escape");
+    await answered(page);
+    const picker = page.waitForEvent("filechooser");
+    await page.locator("#attach").click();
+    const device = await picker;
+    await page.evaluate(() => Reflect.get(window, "abortChoosing")());
+    expect(await answered(page, 2)).toEqual([]);
+    await device.setFiles(local("late.txt", 10));
+    await page.waitForTimeout(300);
+    expect((await chosen(page)).length).toBe(2);
   }, 30_000);
 });
 
