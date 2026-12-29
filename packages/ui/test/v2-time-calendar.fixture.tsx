@@ -45,6 +45,9 @@ export type CalendarScene = {
   events?: TimeCalendarEvent[];
   load?: TimeCalendarLoad[];
   omitted?: Record<string, number>;
+  /** `false`: the page cannot give the entries of a single day. */
+  loadsDays?: boolean;
+  lastDay?: string;
   /** The entry that the page has open. */
   open?: string;
   /** `false`: a click opens at once. */
@@ -273,7 +276,8 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         place={given() ? place() : own(page.known)}
         load={given() ? load() : undefined}
         omitted={given() ? omitted() : undefined}
-        loadDay={given() ? own(loadDay) : undefined}
+        lastDay={given() ? own(scene.lastDay) : undefined}
+        loadDay={given() && scene.loadsDays !== false ? own(loadDay) : undefined}
         open={given() ? open() : undefined}
         card={given() ? own(scene.card) : undefined}
         onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}

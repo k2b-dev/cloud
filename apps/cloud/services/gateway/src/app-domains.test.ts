@@ -6,11 +6,11 @@ import { domainCheckKey } from "@k2b/cloud/contracts/app-domains";
 import { type AuthContext, clientIp, rateLimit } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { Hono } from "hono";
+import { holdAddress } from "../../../../../scripts/fixtures/held-address";
 import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { createGatewayHandler } from "./handler";
 import { createProxyStats } from "./proxy";
-import { holdAddress } from "./silent-address.test-fixture";
 import { buildRouteTable } from "./trie";
 
 useUnitClients();
