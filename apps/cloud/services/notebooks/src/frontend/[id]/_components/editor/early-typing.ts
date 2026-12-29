@@ -9,7 +9,7 @@
  */
 import { isolateHistory } from "@codemirror/commands";
 import { ensureSyntaxTree } from "@codemirror/language";
-import type { ChangeDesc, EditorSelection, Text, Transaction } from "@codemirror/state";
+import { type ChangeDesc, EditorSelection, type Text, type Transaction } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { cellAt, tableAround, tablesOf } from "@k2b/editor";
 import { renameTableColumn } from "@k2b/editor/formula-references";
@@ -236,6 +236,11 @@ export const followEarlyTyping = (options: {
   let kept: EditorSelection | null = null;
   /** What was selected when the note's document came does not count any more. */
   let unselected = false;
+  /**
+   * A press that ended when the note's document came, and its button is still down. `rest` is where the caret belongs since,
+   * or `null` if the press did not count: in a table cell the browser goes on selecting by itself until the button is up.
+   */
+  let held: { rest?: EditorSelection | null } | null = null;
   /** Ends the step of Undo that the first letters have begun. */
   let endStep: (() => void) | null = null;
   const typing = () => {
@@ -423,6 +428,7 @@ export const followEarlyTyping = (options: {
         if (!seen) port.scrollTop = top;
       });
     }
+    if (held && ours) held.rest = nowhere ? null : view.state.selection;
     queueMicrotask(endStep);
     endStep = null;
     dropEarlyTyping(options.noteId);
@@ -488,7 +494,19 @@ export const followEarlyTyping = (options: {
     down = null;
     told();
   };
-  /** The same for text selected there, by the first key that replaces it. */
+  /** After the browser has done its part of the event. */
+  const onButtonUp = () => {
+    if (!held) return;
+    setTimeout(() => {
+      const rest = held?.rest;
+      held = null;
+      if (!view?.dom.isConnected || rest === undefined) return;
+      if (!rest) return leave(view);
+      view.focus();
+      view.dispatch({ selection: rest });
+    });
+  };
+  /** Selected text counts, too, by the first key that replaces it. */
   const onKeyDown = (event: KeyboardEvent) => {
     const input = window.notebookEarlyInput;
     if (!view || !options.settling() || !input?.overwrites(event)) return;
@@ -516,6 +534,7 @@ export const followEarlyTyping = (options: {
       options.port()?.addEventListener("click", onRelease, { signal });
       // The editor ends its own selection on the document first.
       window.addEventListener("mouseup", onRelease, { signal });
+      window.addEventListener("mouseup", onButtonUp, { signal });
       window.addEventListener("keydown", onKeyDown, { signal, capture: true });
       window.addEventListener("keydown", onFirstLetter, { signal, capture: true });
     }
@@ -543,6 +562,7 @@ export const followEarlyTyping = (options: {
     if (caret !== null) caret = changes.mapPos(caret, -1);
     if (gap !== null) gap = changes.mapPos(gap, -1);
     kept = kept?.map(changes) ?? null;
+    if (held?.rest) held.rest = held.rest.map(changes, 1);
   };
 
   return {
@@ -557,6 +577,7 @@ export const followEarlyTyping = (options: {
         const { target, clientX, clientY, detail } = down.event;
         target?.dispatchEvent(new MouseEvent("mouseup", { clientX, clientY, detail, bubbles: true }));
         down = null;
+        held = {};
       }
       const { main } = view.state.selection;
       const { from, to } = main;
@@ -574,6 +595,7 @@ export const followEarlyTyping = (options: {
       if (!chosen) return;
       const { selected } = follow(chosen, near(chosen));
       unselected = !selected;
+      if (held) held.rest = selected ? EditorSelection.single(selected.from, selected.to) : null;
       return selected ? { anchor: selected.from, head: selected.to } : { anchor: 0 };
     },
     /** The text changed: what waits stays at its place. */

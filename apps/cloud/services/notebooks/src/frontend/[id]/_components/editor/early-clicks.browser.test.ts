@@ -435,11 +435,10 @@ const during = async <T>(
     await page.locator(WRITABLE).waitFor();
     await settle(page);
     if (release === RELEASES[0]) {
-      if (gone) {
-        expect(await focused(page)).toBe("BODY");
-        // A hand is never quite still.
-        await page.mouse.move(from.x + 2, from.y);
-      }
+      if (gone) expect(await focused(page)).toBe("BODY");
+      // A hand is never quite still.
+      const last = to ?? from;
+      await page.mouse.move(last.x + 2, last.y);
       await page.mouse.up();
       await settle(page);
     }
