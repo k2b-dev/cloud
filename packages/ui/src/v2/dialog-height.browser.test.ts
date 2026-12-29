@@ -359,6 +359,7 @@ for (const width of [1440, 390])
       const save = page.locator(".k2-dialog > [data-slot=foot] .k2-btn").last();
       await open(page, { fields });
       await field.click();
+      await settled(page);
       const { top, height } = await read(page);
       for (const status of [undefined, long]) {
         await open(page, { fields, status });
@@ -370,6 +371,7 @@ for (const width of [1440, 390])
         await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
         await page.mouse.down();
         await page.waitForTimeout(100);
+        await settled(page);
         expect(await save.boundingBox()).toEqual(before);
         await page.mouse.up();
         await settled(page);
