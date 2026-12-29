@@ -18913,6 +18913,16 @@
     background: var(--k2-n100);
   }
 }
+/* A list with a search: Enter takes only what typing or the keys marked. The pointer shows its row in the tone above,
+   and the marked one stands out from it with the ring of an option that has the keyboard's focus. */
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui [data-keys-mark] .k2-mi:where(:not([data-disabled])):hover {
+    background: var(--k2-n100);
+  }
+}
+.k2-ui [data-keys-mark] .k2-mi[data-highlighted] {
+  box-shadow: inset 0 0 0 1px var(--k2-blue);
+}
 /* An entry in a palette colour (MenuItem accent): its words and symbol in the colour's step for the theme, a little
    towards the ink, so the words keep 4.5:1 on the menu and on a marked entry, light and dark (palette.test.ts).
    Danger and disabled come after and take its place. */
@@ -19440,6 +19450,7 @@
   @media not all and (hover: hover) and (pointer: fine) {
     .k2-ui .k2-picker .k2-mi[data-highlighted] {
       background: none;
+      box-shadow: none;
     }
   }
 }
@@ -24058,7 +24069,7 @@
     background: var(--k2-n100);
   }
 }
-.k2-ui .k2-opt:focus-visible {
+.k2-ui :is(.k2-opt:focus-visible, .k2-lookup .k2-opt:focus) {
   background: var(--k2-n100);
   box-shadow: inset 0 0 0 1px var(--k2-blue);
 }

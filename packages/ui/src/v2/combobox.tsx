@@ -1,6 +1,7 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { createEffect, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
+import { watchRows } from "./behavior/presses";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { Button } from "./button";
 import { useControlMessages } from "./control-messages";
@@ -73,7 +74,9 @@ export const Combobox = (incoming: ComboboxProps) => {
   const words = useUiMessages();
   const custom = () => props.allowCustom !== false;
   const limit = () => Math.min(Math.max(props.limit ?? 8, 1), 50);
+  const rows = watchRows();
   const found = useLookupSearch({
+    held: rows.held,
     load: () => props.load,
     // one more than the list shows, so it knows whether more match
     limit: () => Math.min(limit() + 1, 50),
@@ -160,46 +163,49 @@ export const Combobox = (incoming: ComboboxProps) => {
     input?.focus();
   };
 
-  const combo = useCombobox(() => ({
-    items: choices(),
-    value: chosen()?.value ?? null,
-    query: props.value,
-    filter: false as const,
-    status: slow() ? ("loading" as const) : found.phase() === "error" ? ("error" as const) : ("idle" as const),
-    allowCustomValue: custom(),
-    // the list opens while there is something to show: matches, their placeholders, or why there are none
-    open: open() && found.phase() !== "idle",
-    onOpenChange: (next: boolean) => {
-      // a closing list (Escape, Tab, a press outside) ends the search that waits or loads, its signal aborted, and
-      // forgets what it had not found yet
-      if (!next && (found.phase() === "waiting" || found.phase() === "loading")) found.reset();
-      // a list opened again (the arrows) after such an end loads for the text at once, so it opens
-      const text = props.value.trim();
-      if (next && found.phase() === "idle" && text.length >= (props.minChars ?? 1)) found.run(text);
-      setOpen(next);
-    },
-    onQueryChange: (next: string, details: { reason: string }) => {
-      if (details.reason === "input-change") {
-        if (next !== chosen()?.label) setChosen(undefined);
-        editing = true;
-        props.onChange(next);
-        found.search(next);
-      }
-      // Any other text core gives back is no end of an edit: a choice says itself through the value, Escape on an open
-      // list only closes it, and a list that closes on Tab or a press does so before the focus moves, also to "Leeren"
-      // inside the field. The edit ends on the keys (Enter, Escape on the closed list, below) and when the focus leaves
-      // the field and its list (`left`); the text stays the person's until then.
-    },
-    onValueChange: (value: string | null, details?: { reason: string }) => {
-      // only a press or Enter on a suggestion takes it; a closing list, Tab or Escape never does
-      if (details?.reason !== "item-press") return;
-      const item = found.items().find((each) => each.value === value);
-      if (!item) return;
-      found.stop();
-      take(item.label, item);
-    },
-    disabled: props.disabled,
-  }));
+  const combo = useCombobox(
+    () => ({
+      items: choices(),
+      value: chosen()?.value ?? null,
+      query: props.value,
+      filter: false as const,
+      status: slow() ? ("loading" as const) : found.phase() === "error" ? ("error" as const) : ("idle" as const),
+      allowCustomValue: custom(),
+      // the list opens while there is something to show: matches, their placeholders, or why there are none
+      open: open() && found.phase() !== "idle",
+      onOpenChange: (next: boolean) => {
+        // a closing list (Escape, Tab, a press outside) ends the search that waits or loads, its signal aborted, and
+        // forgets what it had not found yet
+        if (!next && (found.phase() === "waiting" || found.phase() === "loading")) found.reset();
+        // a list opened again (the arrows) after such an end loads for the text at once, so it opens
+        const text = props.value.trim();
+        if (next && found.phase() === "idle" && text.length >= (props.minChars ?? 1)) found.run(text);
+        setOpen(next);
+      },
+      onQueryChange: (next: string, details: { reason: string }) => {
+        if (details.reason === "input-change") {
+          if (next !== chosen()?.label) setChosen(undefined);
+          editing = true;
+          props.onChange(next);
+          found.search(next);
+        }
+        // Any other text core gives back is no end of an edit: a choice says itself through the value, Escape on an open
+        // list only closes it, and a list that closes on Tab or a press does so before the focus moves, also to "Leeren"
+        // inside the field. The edit ends on the keys (Enter, Escape on the closed list, below) and when the focus leaves
+        // the field and its list (`left`); the text stays the person's until then.
+      },
+      onValueChange: (value: string | null, details?: { reason: string }) => {
+        // only a press or Enter on a suggestion takes it; a closing list, Tab or Escape never does
+        if (details?.reason !== "item-press") return;
+        const item = found.items().find((each) => each.value === value);
+        if (!item) return;
+        found.stop();
+        take(item.label, item);
+      },
+      disabled: props.disabled,
+    }),
+    rows,
+  );
 
   return (
     <>
@@ -270,10 +276,10 @@ export const Combobox = (incoming: ComboboxProps) => {
         sideOffset={4}
         collisionPadding={8}
         option={(choice: ChoiceItem) => {
-          const item = found.items().find((each) => each.value === choice.value);
+          const item = createMemo(() => found.items().find((each) => each.value === choice.value));
           return (
             <combo.Item class="k2-mi" value={choice.value} label={choice.label} disabled={choice.disabled}>
-              <Show when={item?.face}>
+              <Show when={item()?.face}>
                 {(face) =>
                   "avatar" in face() ? (
                     <Avatar {...(face() as { avatar: Person }).avatar} decorative />
@@ -283,7 +289,7 @@ export const Combobox = (incoming: ComboboxProps) => {
                 }
               </Show>
               <span class="k2-mi-label">{choice.label}</span>
-              <Show when={item?.unavailable ?? item?.meta}>{(meta) => <span class="k2-mi-meta">{meta()}</span>}</Show>
+              <Show when={item()?.unavailable ?? item()?.meta}>{(meta) => <span class="k2-mi-meta">{meta()}</span>}</Show>
             </combo.Item>
           );
         }}

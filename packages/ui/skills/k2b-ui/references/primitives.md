@@ -1807,6 +1807,17 @@ For mutation outcomes follow [Changes](data.md#changes).
   that array. Each press toggles one entry and keeps the list open. Use
   `options` for a local list or the same `load`, `known`, `resolve` and
   `limit` as a searching Select. Opening calls `load` with an empty query.
+- How a press chooses in `Select` with a search, `Picker`, `Lookup`,
+  `Combobox` and `TagsInput`; a page adds nothing to it. The mouse shows
+  which row it is on. Typing and the arrow keys mark a row with a ring, and
+  Enter takes only that one. A press takes the row it began on: the list
+  keeps its rows while the button or a finger is down. For half a second a
+  press in the same place belongs to the row just taken, or to the chip just
+  removed, so a double click counts once; a press on another row counts at
+  once. After a choice the old rows stay until the next answer is there.
+  So `onChange` can bring a value of an earlier answer: a `load` that keeps
+  more than the value, such as a whole person, adds to what it kept and
+  never replaces it.
 - `Combobox`: a free text with suggestions while typing (a maker, a
   brand): `value` (the text), `onChange(text, item?)` (on typing, on a
   chosen suggestion with its item, `""` on "Clear"), `load` (the
@@ -2493,7 +2504,8 @@ Give the visible search field a useful placeholder.
   search field and every entry, such as while its form sends. While it is
   open its height never shrinks, so a narrower search moves nothing around
   it; the line about `limit` shows only when a search filled the limit.
-  A touch workspace keeps matches in place as you choose several. Use
+  A choice moves no row: it gets its tick where it stands, and the chosen
+  ones stand first after the next search. In a touch workspace, use
   “Selected” to review or remove the chosen values, even during a search.
   For one new destination use `single` with a draft in a `Dialog`.
   Show confirmation in its foot only after the destination changes.
