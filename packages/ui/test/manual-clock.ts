@@ -2,6 +2,8 @@ import type { Clock } from "../src/v2/time-calendar/clock";
 
 export type ManualClock = Clock & {
   run: (ms: number) => void;
+  /** The page is busy for so long: nothing runs, and what became due meanwhile follows with the next `run`. */
+  hang: (ms: number) => void;
   /** The computer sleeps: only the time of day goes on, no timer and no frame. */
   sleep: (ms: number) => void;
   /** Someone sets the clock of the device forward, or back with a number below zero. */
@@ -37,6 +39,9 @@ export const manualClock = ({ countsSleep = false } = {}): ManualClock => {
     },
     frame: (run) => add((Math.floor(now / 16) + 1) * 16, run),
     after: (ms, run) => add(now + ms, () => run()),
+    hang(ms) {
+      now += ms;
+    },
     run(ms) {
       const end = now + ms;
       for (;;) {
