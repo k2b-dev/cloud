@@ -1,7 +1,8 @@
 import { expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { type AddressInfo, createServer } from "node:net";
 import { TEST_CA_CERT, TEST_SERVER_CERT, TEST_SERVER_KEY } from "@k2b/cloud/server/services/freeipa/test-certificates.test-fixture";
-import { holdAddress, onOnePort } from "./silent-address.test-fixture";
+import { holdAddress } from "../../../../../scripts/fixtures/held-address";
+import { onOnePort } from "./silent-address.test-fixture";
 import { fetchUpstream } from "./upstream";
 
 const first: Bun.DNSLookup = { address: "127.0.0.1", family: 4, ttl: 0 };
