@@ -208,8 +208,8 @@ test("a long note ends between two blocks, in both modes", () => {
     const drawn = html(long, { mode });
     expect(drawn).toContain("Paragraph 80<");
     expect(drawn).not.toContain("Paragraph 81<");
-    // Paragraph 80 is line 161, and the empty line below it is drawn, too.
-    expect(earlyViewOf(long, { mode }).lines).toBe(162);
+    // Paragraph 80 is line 161. Markdown mode shows the empty line below it, too.
+    expect(earlyViewOf(long, { mode }).lines).toBe(mode === "rich" ? 161 : 162);
   }
   expect(earlyViewOf(long, { mode: "source" }).lastNumber).toBe("9999");
   expect(earlyViewOf("# Eins\n\nZwei\nDrei").lines).toBe(4);
