@@ -112,6 +112,6 @@ may create a resource at the top level of an application. See
 
 `renewAccess`, `accessAtRest`, and `buildAccessServiceAccountCondition` from
 `@k2b/cloud/server`, and `serviceAccounts.isActive` from `@k2b/cloud/services`,
-serve an account that a person owns and that has rights of its own. An application
-cannot create one. See
+serve an account that a person owns and that has rights of its own. The functions that
+create such an account or add a key to it work only in Core. See
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).

@@ -461,7 +461,7 @@ suiteFor(
     clearProcessApplicationId();
     bindProcessApplicationId(APP);
     try {
-      const refused = "works only in Core";
+      const refused = "work only in Core";
       for (const access of ["own", "owner"] as const)
         await expect(createServiceAccountWithKey({ owner: { ...owner, access }, name: "From an app" })).rejects.toThrow(refused);
       await expect(createUserApiToken({ user, browserSignIn: owner.browserSignIn, name: "From an app" })).rejects.toThrow(refused);
@@ -499,7 +499,7 @@ suiteFor(
     clearProcessApplicationId();
     bindProcessApplicationId(APP);
     try {
-      const refused = "works only in Core";
+      const refused = "work only in Core";
       for (const { name, state, old, signsIn } of cases) {
         const { id, serviceAccountId } = old.credential;
         for (const scopes of [null, ["read"]])

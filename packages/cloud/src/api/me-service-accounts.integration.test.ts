@@ -70,7 +70,7 @@ suiteFor(
   "valkey",
   "nats",
 )("the service accounts of a person", () => {
-  test("only a browser that the person has just confirmed creates one", async () => {
+  test("the route creates one only for a browser that the person has just confirmed", async () => {
     const anna = await person();
     const personal = await serviceAccountCredentials.createUserApiToken({ ...anna, name: "Personal key" });
     if (!personal.ok) throw new Error(personal.error.message);
@@ -199,7 +199,7 @@ suiteFor(
     expect((await list(anna.token)).map((account) => account.name).sort()).toEqual(["Same name", "Same name", "n".repeat(120)].sort());
   });
 
-  test("only the person sees the account and ends its key, and the account stays", async () => {
+  test("over the routes, only the person sees the account and ends its key, and the account stays", async () => {
     const [anna, jonas, administrator] = [await person(), await person({ name: "Jonas" }), await person({ admin: true })];
     const { account, token } = await created(anna.token);
     const path = `${PATH}/${account.id}/keys/${account.key!.id}`;

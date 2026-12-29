@@ -9,6 +9,6 @@ A person can create a service account with rights of its own, together with its 
 
 Such an account gets only API keys without scopes, and no mandate. The functions of Cloud and the database refuse both, because an application with an older version of Cloud does not know that access can be at rest. `readResourcePrincipals()` never names such an account, which does not mean that it may not read the object. All other accounts work as before.
 
-After this update, no single application can go back to an older version of Cloud. The only way back is the backup from before the update, together with the old versions of Core and of all applications.
+After this update, do not take a single application back to an older version of Cloud. The only way back is the backup from before the update, together with the old versions of Core and of all applications.
 
 If you add an API key to the account of a person or an object in your own transaction, the transaction must have the isolation level `READ COMMITTED`, the default of PostgreSQL. A stricter level gets an error, because two keys could otherwise be valid at the same time.

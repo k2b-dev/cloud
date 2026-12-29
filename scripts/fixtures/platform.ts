@@ -19,7 +19,7 @@ export const initializeTestPlatform = async (appId = hasConnections() ? connecti
 };
 
 export { connectNats } from "../../packages/cloud/src/_internal/nats-connection";
-/** Prepares inside the test of another application what only Core does, such as giving a person an account. */
+/** Prepares inside the test of another application what the functions do only in Core, such as giving a person an account. */
 export const asCore = async <T>(run: () => Promise<T>): Promise<T> => {
   const appId = getProcessApplicationId();
   clearProcessApplicationId();

@@ -113,8 +113,8 @@ not exist yet.
 - The account has no permission at first, and only its access limits it.
 - It has only API keys without scopes, no OAuth client and no
   [mandate](/en/docs/identity/background-mandates). The functions of Cloud refuse
-  anything else with an error, and so does the database, also when an existing key,
-  mandate or account changes.
+  anything else with an error. The database also refuses a key with scopes and a
+  mandate, even when an existing key, mandate or account changes.
 - [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
   name it. This does not mean that it may not read the object.
 - When the person ends the key, its requests are refused and its live connections
@@ -122,9 +122,9 @@ not exist yet.
 - A key that reaches its `expiresAt` is refused too, but it stays in the list with
   `status: "active"`. Compare `expiresAt` with the current time before you show a key
   as valid.
-- Everyone else gets `404` for the account, administrators too. **API keys** in the
-  settings and `cld account` list only the keys that act with all rights of the
-  person, so this key is not among them.
+- Over these routes, everyone else gets `404` for the account, administrators too.
+  **API keys** in the settings and `cld account` list only the keys that act with all
+  rights of the person, so this key is not among them.
 - The audit log has the entry `service_account_credential.create` with
   `access: "own"`. The key of a person with all their rights has `access: "full"`.
 

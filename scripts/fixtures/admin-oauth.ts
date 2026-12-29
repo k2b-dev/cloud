@@ -107,7 +107,7 @@ export async function withPersonalApiKey(userId: string, run: (headers: Record<s
     VALUES ('OAuth regression key','user_delegated',${userId}::uuid) RETURNING id
   `;
   try {
-    // The tests of an application use this too, and only Core gives a person a key.
+    // The tests of an application use this too, and the function gives a person a key only in Core.
     const credential = await asCore(() =>
       serviceAccountCredentials.createApiToken({ serviceAccountId: account!.id, name: "Scope regression", scopes: null }),
     );

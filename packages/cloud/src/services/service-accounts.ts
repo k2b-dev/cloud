@@ -298,14 +298,15 @@ export const isActive = async (params: { id: string }, db: SQL = sql): Promise<b
 };
 
 /**
- * Only the routes of Core give a person an account or a key for one, after the person has confirmed it in the browser.
- * Another application has no such route, so a call there is a mistake in its code, whatever it passes.
+ * The functions give a person an account or a key for one only in Core, whose routes ask the person to confirm it in the
+ * browser. A call in another application is a mistake in its code. This stops the mistake, not somebody who writes to the
+ * tables.
  */
 export const requireCoreForPerson = (): void => {
   const appId = getProcessApplicationId();
   if (appId !== undefined && appId !== "core")
     throw new Error(
-      "Creating an account of a person or an API key for one works only in Core: the person does this in the browser. For work of the application, use ensureManagedServiceAccount().",
+      "The functions that create an account of a person or an API key for one work only in Core: the person does this in the browser. For work of the application, use ensureManagedServiceAccount().",
     );
 };
 
