@@ -1,10 +1,11 @@
 import { type Accessor, createMemo, createSignal } from "solid-js";
+import type { Day } from "./days";
 import type { Entry } from "./entries";
 import type { SmallWindow } from "./small-windows";
 import type { TimeCalendarEvent } from "./types";
 
-/** What `loadDay` said last for the open list, and the number of the request that it answers. */
-export type DayAnswer = { readonly call: number; readonly events: ReadonlyMap<string, TimeCalendarEvent> };
+/** What `loadDay` said last for the open list and its day, and the number of the request that it answers. */
+export type DayAnswer = { readonly call: number; readonly day?: Day; readonly events: ReadonlyMap<string, TimeCalendarEvent> };
 /** What the open list of a day knows and the calendar does not. */
 export type Lent = {
   readonly said: Accessor<DayAnswer>;

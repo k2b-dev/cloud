@@ -38,9 +38,10 @@ export type ViewHandle = {
   layerOf?: (extent: Extent) => HTMLElement | undefined;
   /**
    * Something is held at this point: rolls on when it is close to an edge (`edge.ts`). Called in every frame; true when
-   * the picture moved, so that the target is worked out again.
+   * the picture moved, so that the target is worked out again. Without a point no edge counts, and the next one begins
+   * with its wait: before every drag, and while the pointer is beside the calendar.
    */
-  rollAt: (at: Point, frame: { time: number; ms: number }) => boolean;
+  rollAt: (at: Point | undefined, frame: { time: number; ms: number }) => boolean;
   /** Moves as little as possible until a place is in the picture, such as the day the keyboard went to. */
   reveal: (spot: Spot) => void;
   /** The keyboard goes to this time of the chosen day, which was clicked. Only the hours have times. */

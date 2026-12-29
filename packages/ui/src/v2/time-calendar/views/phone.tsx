@@ -153,7 +153,9 @@ const Phone = (props: ViewProps) => {
       layerOf: ({ day }) =>
         scroller.querySelector<HTMLElement>(`[data-week="${keyOfDay(startOfWeek(day, calendar.weekStart()))}"]`) ?? undefined,
       rollAt(at, { time }) {
-        const by = band?.rollAt(at, time, calendar.columns().left) ?? 0;
+        // Below the month stands the list of the day, where nothing can be put down.
+        const isBelow = band !== undefined && at !== undefined && at.y > band.box().bottom;
+        const by = band?.rollAt(isBelow ? undefined : at, time, calendar.columns().left) ?? 0;
         if (by) calendar.roll(by);
         return by !== 0;
       },

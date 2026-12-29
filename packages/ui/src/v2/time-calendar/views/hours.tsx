@@ -316,7 +316,9 @@ const Hours = (props: ViewProps) => {
             ? `.k2-tcal-heads[data-start="${keyOfDay(startOfPage(day))}"]`
             : `.k2-tcal-hour-page > [data-day="${keyOfDay(day)}"]`,
         ) ?? undefined,
-      rollAt({ x, y }, { time, ms }) {
+      rollAt(at, { time, ms }) {
+        if (!at) return edge.due(0, time);
+        const { x, y } = at;
         const box = engine.box();
         const side = edgeOf(x, box.left + calendar.columns().left, box.right, SIDE);
         const turns = edge.due(side, time);

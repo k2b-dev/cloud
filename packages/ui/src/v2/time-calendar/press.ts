@@ -27,6 +27,8 @@ export type Pressed = {
   on?: { element: Element; click: () => void };
 };
 
+/** What can come after a press, until it ends. */
+const STEPS = ["pointermove", "pointerup", "pointercancel"] as const;
 const MOUSE_WAY = 4;
 const FINGER_HOLD = 380;
 /** A finger that holds still moves up to this many px. */
@@ -62,8 +64,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     /** The small window that was pressed in. */
     within: Element | null;
     carried?: Carried;
-    /** Stands for what is carried in the order of all that opened. It is never in the page. */
-    layer?: Element;
+    /** Stands for the press, and then for what it carries, in the order of all that opened. It is never in the page. */
+    layer: Element;
     time: number;
     stop: () => void;
   };
@@ -83,6 +85,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     const ended = state;
     state = undefined;
     ended?.stop();
+    ended?.target?.removeEventListener("touchmove", held);
     if (ended && root.hasPointerCapture(ended.id)) root.releasePointerCapture(ended.id);
     return ended;
   };
@@ -108,7 +111,6 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       return;
     }
     current.carried = carried;
-    current.layer = document.createElement("i");
     noteOpened(current.layer);
     current.time = clock.now();
     try {
@@ -116,6 +118,9 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     } catch {
       // the pointer is gone already; its cancel follows
     }
+    // What the finger touched can leave the page now, with the list that closes or with new data. From then on only that
+    // element hears of the finger, and the browser would scroll and take the pointer away.
+    if (current.finger) current.target?.addEventListener("touchmove", held, { passive: false });
     carried.move(current.at, { time: current.time, ms: 0 });
     if (state === current) frame(current);
   };
@@ -138,7 +143,9 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     const finger = event.pointerType === "touch";
     const { pointerId: id, target } = event;
     const within = target instanceof Element ? target.closest("[popover]") : null;
-    const current: State = { id, finger, start: at, at, target, pressed, within, time: 0, stop: () => {} };
+    const layer = document.createElement("i");
+    noteOpened(layer);
+    const current: State = { id, finger, start: at, at, target, pressed, within, layer, time: 0, stop: () => {} };
     state = current;
     const { lift: take } = pressed;
     if (finger && take) {
@@ -177,7 +184,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     const { carried, layer, pressed, start, finger, target } = finish()!;
     const at = { x: event.clientX, y: event.clientY };
     // What opened in front of it meanwhile is what the person goes on with.
-    if (carried && layer) return isInFront(layer) ? carried.drop(at, { alt: event.altKey }) : carried.cancel();
+    if (carried) return isInFront(layer) ? carried.drop(at, { alt: event.altKey }) : carried.cancel();
     if (!pressed.on || Math.hypot(at.x - start.x, at.y - start.y) >= (finger ? FINGER_WOBBLE : MOUSE_WAY)) return;
     const { click } = pressed.on;
     const own = () => {
@@ -194,6 +201,15 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   const lost = (event: PointerEvent) => {
     if (state && event.pointerId === state.id) cancel();
   };
+  /**
+   * The first step of a quick hand can already end beside `root`, or on a message that lies over it, and `root` hears of
+   * nothing there until it carries something. A question of the page that opened meanwhile keeps the pointer to itself.
+   */
+  const beside = (event: PointerEvent) => {
+    if (!state || state.carried || event.pointerId !== state.id || !(event.target instanceof Node) || root.contains(event.target)) return;
+    if (event.type !== "pointermove") finish();
+    else if (isInFront(state.layer)) move(event);
+  };
   const click = (event: MouseEvent) => {
     settle();
     // A click of the keyboard has no count and always means what it says.
@@ -204,7 +220,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const escape = (event: KeyboardEvent) => {
     // Something that opened meanwhile, such as a question of the page or a card, takes the key first.
-    if (event.key !== "Escape" || !state?.layer || !isShown(root) || !isInFront(state.layer)) return;
+    if (event.key !== "Escape" || !state?.carried || !isShown(root) || !isInFront(state.layer)) return;
     event.preventDefault();
     event.stopPropagation();
     cancel();
@@ -246,6 +262,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   root.addEventListener("touchend", untouched, { passive: false });
   window.addEventListener("keydown", escape, true);
   window.addEventListener("keydown", escaped);
+  for (const type of STEPS) window.addEventListener(type, beside, true);
   return {
     carrying: () => state?.carried !== undefined,
     take(event, pressed) {
@@ -269,6 +286,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       root.removeEventListener("touchend", untouched);
       window.removeEventListener("keydown", escape, true);
       window.removeEventListener("keydown", escaped);
+      for (const type of STEPS) window.removeEventListener(type, beside, true);
     },
   };
 };
