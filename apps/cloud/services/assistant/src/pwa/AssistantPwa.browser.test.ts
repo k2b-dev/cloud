@@ -88,8 +88,8 @@ describe("The Assistant part on a phone", () => {
       const tile = page.locator(".ai-map .k2b-map-tile__open:enabled");
       const chatAtItsEnd = async () => {
         await tile.waitFor();
-        expect(await page.locator(".ai-map").innerText()).toContain("6 Orte");
-        await page.getByText("Sechs Museen liegen nah beieinander.").waitFor();
+        expect(await page.locator(".ai-map").innerText()).toContain("3 Orte");
+        await page.getByText("Drei Museen liegen nah beieinander.").waitFor();
         await settled(page);
         expect(await page.locator(".k2b-chat-timeline__latest").count()).toBe(0);
         expect(await page.locator(".ai-map").evaluate((map) => map.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

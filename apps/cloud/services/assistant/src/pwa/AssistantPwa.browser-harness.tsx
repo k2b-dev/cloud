@@ -2,8 +2,6 @@ import type { AiConversation, AiOpenQuestion, AiQueuedMessage, AiStoredMessage, 
 import type { AiPeopleModels } from "@k2b/cloud/shared";
 import { ButtonLink, LocaleProvider, MobileShell, Placeholder, TabBar, type TabBarItem } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { mapFixture } from "../../../../../../packages/cloud/src/ai/map.test-fixture";
-import { aiMapToolResult } from "../../../../../../packages/cloud/src/ai/map-contracts";
 import { installTestMicrophone } from "../frontend/recording.browser-fixture";
 import AssistantPwa, { type AssistantPwaProps } from "./AssistantPwa.island";
 import { type PwaAddress, pwaAddress } from "./paths";
@@ -251,7 +249,61 @@ const CODE_VERSION_FULL = {
   database: true,
 };
 type Detail = NonNullable<AssistantPwaProps["initialDetail"]>;
-const MAP = { ...mapFixture("places"), conversationId: "messe" };
+/** A map as its route in Cloud answers it. */
+const mapSource = {
+  provider: "geoapify",
+  computedAt: NOW,
+  attribution: {
+    text: "Geoapify · OpenStreetMap",
+    links: ["https://www.geoapify.com/", "https://www.openstreetmap.org/copyright"],
+  },
+};
+const MAP = {
+  id: "cb03d253-b2d7-46e1-8a7a-1389c7354d35",
+  conversationId: "messe",
+  revision: 1,
+  title: "Museen in Ulm",
+  kind: "places",
+  timeZone: "Europe/Berlin",
+  availability: {
+    configured: true,
+    person: { exhausted: false, resetsAt: "2026-11-05T00:00:00.000Z" },
+    cloud: { exhausted: false, resetsAt: "2026-12-01T00:00:00.000Z" },
+  },
+  groups: [
+    {
+      title: "Museen",
+      places: ["Museum am Marktplatz", "Kunsthalle am Münster", "Galerie im Hof"].map((name, index) => {
+        const point = { lat: 48.398 + index * 0.0015, lon: 9.989 + index * 0.002 };
+        return {
+          id: `museum-${index}`,
+          name,
+          categories: ["entertainment.museum"],
+          point,
+          address: {
+            line1: `${index + 1} Beispielgasse`,
+            postalCode: "89073",
+            city: "Ulm",
+            stateRegion: "BW",
+            countryCode: "DE",
+            formatted: `${index + 1} Beispielgasse, Ulm`,
+            point,
+            confidence: 1,
+            buildingConfidence: 1,
+            provenance: mapSource,
+          },
+          openingHours: "Mo-Su 10:00-17:00",
+          provenance: mapSource,
+        };
+      }),
+    },
+  ],
+  web: [],
+};
+const MAP_RESULT = {
+  anchor: true,
+  map: { reference: true, id: MAP.id, conversationId: MAP.conversationId, revision: MAP.revision, title: MAP.title, kind: MAP.kind },
+};
 const detailOf = (id: string): Detail | null => {
   const conversation = CHATS.find((entry) => entry.id === id);
   if (!conversation) return null;
@@ -327,8 +379,8 @@ const detailOf = (id: string): Detail | null => {
       messages: [
         stored(id, 1, { role: "user", content: [{ type: "text", text: "Welche Museen gibt es dort?" }] }),
         stored(id, 2, { role: "assistant", content: [{ type: "tool_call", id: "map", name: "map", args: {} }] }),
-        stored(id, 3, { role: "tool_result", callId: "map", name: "map", result: aiMapToolResult(MAP, true) }),
-        stored(id, 4, { role: "assistant", content: [{ type: "text", text: "Sechs Museen liegen nah beieinander." }] }),
+        stored(id, 3, { role: "tool_result", callId: "map", name: "map", result: MAP_RESULT }),
+        stored(id, 4, { role: "assistant", content: [{ type: "text", text: "Drei Museen liegen nah beieinander." }] }),
       ],
       activeTurn: null,
     };

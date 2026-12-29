@@ -1328,7 +1328,7 @@ describe("Assistant on v2", () => {
               await arrive();
               await notice.first().waitFor();
               expect(new URL(page.url()).searchParams.get("conversation")).toBe("Yes001");
-              expect(await page.locator(".k2b-chat-composer").isVisible()).toBe(true);
+              await page.locator(".k2b-chat-composer").waitFor({ state: "visible" });
             } else {
               await page.getByRole("button", { name: "angebote-pruefen", exact: true }).click();
               await named("angebote-pruefen");
