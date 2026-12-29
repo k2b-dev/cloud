@@ -547,6 +547,27 @@ describe("what stands in the catalog itself or beside a list", () => {
     ]);
     expect(bookmarks).toEqual(["0 one of more -> 4", "0 two of more -> 3"]);
   });
+  test("words where viewers do not look", async () => {
+    // Behind the numbers of a view, which a link names.
+    const view = small("view", { catalog: "/Dests << /place [PAGE /XYZ 0 100 1 0 (words)] >>", actions: ["<< /S /GoTo /D /place >>"] });
+    const joined = data(await pdf.append([view, plain("b")]));
+    expect(joined.notices).toEqual([]);
+    expect(contents(joined.bytes).split("(words)")).toHaveLength(3);
+    // At a page that the file does not have. The result has one there.
+    const labels = small("labels", { catalog: "/PageLabels << /Nums [0 << /S /D >> 2 << /P (words) >>] >>" });
+    const labelled = data(await pdf.append([labels, plain("b", 2)]));
+    expect(labelled.notices).toEqual(removed(0, "PageLabels.Nums"));
+    expect((await readPdfjs(labelled.bytes)).labels).toEqual(["1", "2", "1", "2"]);
+    // In a group without layers, beside a layer that nothing uses.
+    const draft = new Draft("group");
+    draft.page();
+    const layer = `${draft.pdf.add("<< /Type /OCG /Name (unused) >>")} 0 R`;
+    const group = draft.build(`/OCProperties << /OCGs [${layer}] /D << /Order [${layer} [(words) [(more)]]] >> >>`);
+    expect(data(await pdf.append([group, plain("b")])).notices).toEqual([
+      ...removed(0, "OCProperties.D"),
+      { document: 0, code: "layers_removed", count: 1, layers: ["unused"] },
+    ]);
+  });
   test("each notice comes once for a file", async () => {
     const listed = layerPages("listed", (groups) => `/OCProperties << /OCGs [null ${groups.join(" ")} null] /D << /OFF [] >> >>`);
     const { notices } = data(await pdf.append([listed, samples["layers-hidden-by-their-use"]!]));
