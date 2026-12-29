@@ -336,7 +336,7 @@ describe("The list", () => {
       files.entries.delete(stays);
       files.tell(GARDEN);
       await focusOn(tab, next.id);
-      await tab.getByText("9 Einträge").waitFor();
+      await tab.getByText("8 Einträge").waitFor();
     });
   });
 
@@ -466,7 +466,11 @@ describe("New, upload, download and rename", () => {
       expect(await field(tab).inputValue()).toBe("Pachtvertrag 2.pdf");
       await field(tab).fill("Pachtvertrag.pdf");
       await tab.keyboard.press("Enter");
-      await tab.getByRole("alert").or(tab.getByText("Diesen Namen gibt es in „Stadtgarten“ schon.").nth(1)).first().waitFor();
+      // once under the title, and now at the field
+      await until(
+        "the reason at the field",
+        async () => (await tab.getByText("Diesen Namen gibt es in „Stadtgarten“ schon.").count()) === 2,
+      );
       await field(tab).fill("Pachtvertrag neu.pdf");
       await tab.keyboard.press("Enter");
       await tab.getByRole("link", { name: "Pachtvertrag neu.pdf" }).waitFor();
@@ -698,6 +702,7 @@ describe("The whole way", () => {
       await tab.getByText("Der Ordner ist leer").waitFor();
       await tab.getByRole("button", { name: "Hochladen" }).focus();
       await pick(tab, () => tab.keyboard.press("Enter"), [{ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") }]);
+      await tab.getByRole("link", { name: "a.txt" }).waitFor();
       await focusOn(tab, idNamed(files, "a.txt"));
       const saved = tab.waitForEvent("download");
       await tab.keyboard.press("Enter");

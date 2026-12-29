@@ -94,7 +94,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
   /** The entry that stands out: a file the address names, or one the person has just made. */
   const [marked, setMarked] = createSignal<string | null>(props.view?.fileId ?? null);
   /** The row to bring into view and give the focus, as soon as it is loaded. */
-  let wantedRow: { id: string; focus: boolean } | null = null;
+  let wantedRow: { id: string; made?: true } | null = null;
   const remember = (place: Place) => focusMemory.set(listKey(place), rows()?.focused() ?? null);
   const list = createFolderList({
     place: start,
@@ -138,7 +138,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
     if (now.items.some((item) => item.id === wanted.id)) {
       wantedRow = null;
       queueMicrotask(() => rows()?.reveal(wanted.id));
-    } else if (now.complete && !calm.busy()) wantedRow = null; // while the list is held still, the row may be on its way
+    } else if (now.complete && !wanted.made) wantedRow = null;
   };
   createEffect(
     on(shown, (now, before: Shown | null | undefined) => {
@@ -154,7 +154,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
             now.folder?.fileId ??
             (inside ? focusMemory.get(now.key) : now.items.some((item) => item.id === left) ? left : focusMemory.get(now.key)) ??
             now.items[0]?.id;
-          wantedRow = id && !document.querySelector("dialog[open]") ? { id, focus: true } : null;
+          wantedRow = id && !document.querySelector("dialog[open]") ? { id } : null;
           if (now.folder) announce(`${title()}, ${count()}`);
         }
         layout.update({ title: title(), breadcrumbs: [{ title: title() }] });
@@ -167,7 +167,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
           const next =
             before.items.slice(from + 1).find((item) => kept.has(item.id)) ??
             before.items.slice(0, Math.max(from, 0)).findLast((item) => kept.has(item.id));
-          if (next) wantedRow = { id: next.id, focus: true };
+          if (next) wantedRow = { id: next.id };
         }
         if (title() !== document.title) layout.update({ title: title(), breadcrumbs: [{ title: title() }] });
       }
@@ -179,7 +179,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
     const navigated = performance.getEntriesByType("navigation")[0];
     const again = navigated instanceof PerformanceNavigationTiming && navigated.type !== "navigate";
     const id = marked() ?? (again && document.activeElement === document.body ? focusMemory.get(listKey(start)) : null);
-    if (id) wantedRow = { id, focus: true };
+    if (id) wantedRow = { id };
     settleRow();
     const leave = () => {
       const now = shown();
@@ -201,9 +201,12 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const showEntry = async (folderId: string, id: string) => {
     if (here()?.id !== folderId) return;
     setMarked(id);
-    wantedRow = { id, focus: true };
+    const wanted = { id, made: true } as const;
+    wantedRow = wanted;
     await list.refresh();
     settleRow();
+    // The list may still be held under the hand and show the new row a moment later. Otherwise the row is gone again.
+    if (wantedRow === wanted && !calm.busy()) wantedRow = null;
   };
 
   const download = async (item: Pick<FolderItem, "id" | "name">) => {

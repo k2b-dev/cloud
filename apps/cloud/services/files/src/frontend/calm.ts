@@ -38,7 +38,9 @@ export const createCalm = (surface: () => HTMLElement | null): Calm => {
     };
     const click = (event: MouseEvent) => {
       // A key on a link makes a click too, without a place on the screen.
-      if (event.detail === 0 || !(event.target instanceof Node) || !surface()?.contains(event.target)) return;
+      if (event.detail === 0 || !(event.target instanceof Element) || !surface()?.contains(event.target)) return;
+      // The heads stay where they are while the rows change: a second press there turns the order around.
+      if (event.target.closest("thead")) return;
       const before = last;
       last = { at: event.timeStamp, x: event.clientX, y: event.clientY, version };
       if (!before || before.version === version || event.timeStamp - before.at > DOUBLE_CLICK_MS) return;
