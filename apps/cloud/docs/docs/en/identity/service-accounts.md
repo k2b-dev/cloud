@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Service accounts
@@ -641,8 +641,11 @@ all accounts at once. Each key names its account and the owner of the account:
 The API has the same two lists: `GET /api/admin/identity/service-accounts/<id>/api-keys` for one
 account and `GET /api/accounts/service-accounts` for all, with the filters
 `serviceAccountId`, `owner` (`person`, `object`, or `organization`), `status`, and `search`.
-Ended keys stay in the lists. The keys with which an application signs in are listed too, but
-you manage them under **Administration → Apps**.
+Both answer ended keys too. The record of a person leaves out the revoked ones.
+
+The tokens with which an application signs in are in these lists, but not its app keys. Manage
+both under **Administration → Apps**. If you revoke the automatic token of an application, its
+account is disabled for all instances.
 
 `DELETE /api/admin/identity/service-accounts/<id>/api-keys/<key-id>` revokes one key. A key
 of another account answers `404`. Every route here requires an administrator.
@@ -650,16 +653,17 @@ of another account answers `404`. Every route here requires an administrator.
 ### Whether a key works
 
 A key can be fine itself and still not work, because its account is disabled or the person
-who owns the account may not sign in. So every list of keys has the field `state`. If
-several things stop a key, it names the first one from the top of this table:
+who owns the account may not sign in. So the lists above, the list of a person's own keys, and
+`serviceAccountCredentials` give every key a `state`. If several things stop a key, it names the
+first one from the top of this table:
 
 | `state` | Meaning | What helps |
 | --- | --- | --- |
 | `revoked` | The key was revoked | A new key |
-| `expired` | The last day of the key has passed | A new key |
+| `expired` | The end of the key has passed | A new key |
 | `account_disabled` | The account of the key is disabled | An administrator [enables the account](#disable-and-enable) |
 | `account_waiting` | The account [waits for its application](#accounts-that-wait-for-their-application) | An update of the application |
-| `owner_locked` | The person who owns the account is locked or removed | An administrator unlocks the person |
+| `owner_locked` | The person who owns the account is locked or removed | An administrator unlocks the person. A removed person has to come back in the source of the account, such as FreeIPA |
 | `owner_expired` | The account of the person who owns it has expired | An administrator extends the account of the person |
 | `active` | Nothing of the above | |
 
@@ -828,7 +832,8 @@ fails, the new account is disabled.
 `keys create` prints the raw API key once; store stdout securely. `keys list` without an
 account shows the keys of all accounts with their owners. `keys revoke` revokes the key only
 when it belongs to the named account. The commands accept the ID of an account, or the exact
-name of an account of the organization.
+name of an account of the organization. `keys create` and `avatar` work only for accounts of
+the organization.
 
 A profile with client credentials obtains an access token through the
 client-credentials grant on first use, caches it in the profile until shortly

@@ -41,7 +41,8 @@ If you call the routes yourself:
 - **`GET /api/accounts/accounts`** calls the kinds `person`, `organization`, and `object`.
   Before, the last two were `agent` and `api-key`. An entry has `object: { type, id }` instead of
   `resource: { appId, type, id }`, where `type` now names the application too, such as
-  `inventory.item`.
+  `inventory.item`. The account with which an application signs in keeps the type `cloud.app`,
+  and its `id` is the application.
 - **`GET /api/admin/core/people` and `GET /api/admin/core/groups/<id>`,** with the routes below
   them, say `service_account` instead of `agent`, also in the filter `kind`.
 - **`GET /api/admin/identity/directory-shares/<recipient>`** has `serviceAccountOwner` with
@@ -59,7 +60,7 @@ The `owner` of a key has a new form in the routes, in `--json`, and in `listOver
 | Owner | Before | Now |
 | --- | --- | --- |
 | A person | `{ type: "user", userId, uid, displayName, mail, avatarHash }` | `{ kind: "person", userId, uid, name, mail }` |
-| An object | `{ type: "resource", appId, resourceType, resourceId }` | `{ kind: "resource", ref: { type, id } }`, where `type` is for example `inventory.item` |
+| An object | `{ type: "resource", appId, resourceType, resourceId }` | `{ kind: "resource", ref: { type, id } }`, where `type` is for example `inventory.item`, or `cloud.app` for the account with which an application signs in |
 | The organization | `{ type: "standalone", serviceAccountId, name, kind }` | `{ kind: "organization" }` |
 
 Read the ID and the name of the account from `serviceAccount`. In your own application,

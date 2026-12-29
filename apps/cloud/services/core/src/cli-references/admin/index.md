@@ -374,8 +374,8 @@ cld admin service-accounts enable "Release bot" --yes
 cld admin service-accounts rotate-secret "Release bot" --profile release-bot --yes
 ```
 
-`list` shows the accounts of the organization; `--status` and `--search` narrow it. Every other command takes
-the account's ID, or the exact name of an account of the organization. The name must match one account.
+`list` shows the accounts of the organization; `--status` and `--search` narrow it. A command for one
+account takes its ID, or the exact name of an account of the organization. The name must match one account.
 
 `create` creates the account and a confidential OAuth client with the scopes
 `openid profile email offline_access read write admin`, so the account acts as far as its grants reach; `admin`
@@ -395,8 +395,8 @@ accounts are stopped elsewhere, and the command says where: the own account of a
 
 The changeover to one account for each API key left some accounts that wait for their app. You cannot enable such an
 account by hand. It works again once the app has taken it over. If you disable a waiting account, it stays disabled
-then, too. If you enable it before, it waits again. The command that counts service accounts lists these accounts with
-their IDs.
+then, too. If you enable it before, it waits again. The account list of Accounts finds these
+accounts with the status "Waiting for its app", and `GET /api/accounts/accounts` with `status=waiting`.
 
 ### API keys
 
@@ -415,6 +415,10 @@ person, the type and ID of the object, or the organization. Filter with `--owner
 `keys create` issues a key for an account of the organization and prints it once; `--expires` sets an ISO 8601 end.
 A key has no scopes: it can do what the grants of its account allow. `keys revoke` ends only a key of the named
 account. Confirm the key ID and its owner first, because a revoked key never works again.
+
+The list also has the tokens with which apps sign in, but not their app keys (`cld admin apps keys list`). Manage
+these tokens with `cld admin app-credentials`: if you revoke the automatic token of an app, its account is disabled
+for all instances.
 
 ### Picture
 

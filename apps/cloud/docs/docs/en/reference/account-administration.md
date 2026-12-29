@@ -5,7 +5,7 @@ section: Reference
 order: 1276
 description: Display account categories, manage Linux identities, and pair or remove a person's Cloud app devices through supported APIs.
 tags: [accounts, api, linux]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Account administration API
@@ -314,9 +314,19 @@ name requirements and CLI examples.
 
 The account list of Accounts (`/app/accounts/users`) holds people, service
 accounts of the organization, and service accounts of objects. The row of a service
-account says who owns it. The accounts of people appear on the record of their person,
-and accounts of applications and of Code never appear here. Each row opens the record of
-its account, where an administrator can disable it.
+account says who owns it, and opens the record of the account.
+
+- **Accounts with which applications sign in** are in the list too. They have the kind
+  `object`, and their `object` is `{ "type": "cloud.app", "id": "<app>" }`. A script that
+  wants only the accounts of other objects leaves out the type `cloud.app`.
+- **Accounts of people and of Code** are not in the list. The accounts of a person are on the
+  record of the person.
+
+An administrator can disable a service account on its record, except the account with which an
+application signs in. Its record has no **Disable account**, and the server refuses the change
+with `409`. Stop it under **Administration → Apps**. See
+[Disable and enable](/en/docs/identity/service-accounts#disable-and-enable).
+
 The list page, `GET /api/accounts/accounts` and
 `accountsAppService.account.directory(config)` read the same address and run
 the same query: one count and one page. Each entry carries its `kind`
@@ -324,8 +334,8 @@ the same query: one count and one page. Each entry carries its `kind`
 
 | Parameter | Values |
 | --- | --- |
-| `kind` | `person`, `organization` (service accounts of the organization), `object` (service accounts of an object); absent means all three |
-| `status` | `active`, `invited`, `expired` (people), `disabled` (service accounts) |
+| `kind` | `person`, `organization` (service accounts of the organization), `object` (service accounts of an object, and those with which applications sign in); absent means all three |
+| `status` | `active`, `invited`, `expired` (people); `active`, `disabled`, `waiting` (service accounts) |
 | `duplicate` | `yes` or `no`: people whose email address, trimmed and in any case, another account shares |
 | `role`, `member-of`, `login`, `passkey`, `provider` | as on `GET /api/accounts/users`; each narrows the list to people |
 | `sort` | `name`, `login` (a person's last sign-in, a service account's last API key use) or `mail`, each `.asc` or `.desc` |
