@@ -1,8 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { appIds } from "../workspace";
+import { compileCapabilities } from "../../packages/cloud/src/_internal/capabilities";
+import type { CapabilityDefinitions } from "../../packages/cloud/src/contracts/capabilities";
+import { appIds, packageDir } from "../workspace";
 import { PLACES, type Places } from "./app-neutral-agents/places";
+import { declarationOf } from "./capability-presentation";
 import { isTestFile, listFiles, parseSource, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -16,20 +19,28 @@ import type { Finding, Rule } from "./rule";
  * - `instruction`: a text for the model that names an app or one of its capabilities as if it were always there: a
  *   system prompt, the description of a tool or of its fields, a built-in Skill.
  *
- * No finding is `core`, because it is the platform itself, the app that owns the file, a comment, an import, a test, a
- * text for people, and an id that is only known at run time.
+ * No finding is `core`, because it is the platform itself, an address that Core lists in its own routes, such as
+ * `/api/accounts/entities`, the app that owns the file, a comment, an import, a test, a text for people, and an id that
+ * is only known at run time.
  *
  * What the rule cannot see:
- * - An id that is also an ordinary word (`ORDINARY_WORDS`), such as the `"assistant"` role of a message. It counts only
- *   where the other side clearly is an app: `appId`, `appName`, `ownerAppId`, `app.id`.
+ * - An id that is also an ordinary word (`ORDINARY_WORDS`), such as the `"assistant"` role of a message. It counts where
+ *   the other side clearly is an app (`appId`, `appName`, `ownerAppId`, `app.id`), a type or a capability (`ref.type`,
+ *   `capabilityId`, `call("…")`), and wherever a text is a type, query, action or event that the app declares. So
+ *   `"files.zip"` alone stays free, and a type of such an app alone (`"chat.message"`) does too, because the runner has
+ *   an operation of that name.
+ * - The code blocks of a Skill whose folder has an `examples.test.ts`, and the rows of its tables for each action. That
+ *   test holds them against the SDK and demands the rows, so a number here would only stop correct work. The sentences
+ *   and all other rows of the same Skill count.
  * - The name of an app that differs from its id, such as "Files" for `filesv2`, except beside `appName`.
  * - An app that is only named as a value and not decided on, such as `callingAppId: "assistant"` or an argument of an
  *   ordinary function.
  * - Values that need more than this one file: an imported constant counts only when it is written in capitals and
  *   compared with an app, and an address counts only when its text stands together in strings, templates, `+` and
- *   constants of the file.
+ *   constants of the file. An address without `/app`, such as `/mail`, counts only in an `href`, a `url` or a link.
  * - A text for the model whose variable, function, property or file does not say so (`MODEL_TEXT`), unless it holds the
  *   whole id of a capability, and a text that an operator or a person has stored.
+ * - Code for agents outside of `ROOTS` and `NAMED`. Sign-in, accounts, the gateway and outgoing mail are not covered.
  * - Behaviour that depends on one app without naming it, such as a field that only one app fills. The tests with the
  *   example app in `tests/fixtures/example-app` are there for that.
  */
@@ -42,6 +53,13 @@ const ROOTS = [
   // Finds, describes, reviews and runs capabilities, for a chat as for everybody else.
   "packages/cloud/src/_internal",
   "packages/cloud/src/capabilities",
+  "packages/cloud/src/api/search",
+  "packages/cloud/src/workflows/ai",
+  // Approvals and the rights that Code works with.
+  "packages/cloud/src/approvals",
+  "packages/cloud/src/services/approvals",
+  "packages/cloud/src/services/mandates",
+  "packages/cloud/src/ssr/code-page",
   // Core: chats that programs start, Code, and the pages for AI.
   "apps/cloud/services/core/src/code",
   "apps/cloud/services/core/src/pages/admin/ai",
@@ -51,9 +69,20 @@ const ROOTS = [
 ];
 /** Folders of which only some files are code for agents. Their names say so, and a new one is covered by its name. */
 const NAMED: Record<string, RegExp> = {
-  "packages/cloud/src/api": /^(?:action|capabilit|legacy-presentation|view-forms)/,
-  "apps/cloud/services/core/src": /^(?:ai-|capabilit)/,
-  "apps/cloud/services/core/src/api": /^(?:ai-|code-)/,
+  "packages/cloud/src/api":
+    /^(?:action|admin-ai|app-approval|approval|capabilit|code-|legacy-presentation|mcp|resource-|search-|view-forms)/,
+  "packages/cloud/src/browser": /^(?:app-a|code-|panel|resource-|search-)/,
+  "packages/cloud/src/cli": /^(?:capabilit|resource-)/,
+  "packages/cloud/src/contracts": /^(?:ai-|app-approval|approval|assistant-|capabilit|code-|open-questions|panel-|resource-|view-forms)/,
+  "packages/cloud/src/server": /^code-/,
+  "packages/cloud/src/services": /^(?:app-approval|panel-|resource-)/,
+  "packages/cloud/src/shared": /^(?:ai-|capabilit|code-)/,
+  "packages/cloud/src/ssr": /^(?:code-|global-search|panel-)/,
+  "packages/cloud/src/workflows": /^ai-/,
+  "apps/cloud/services/core/src": /^(?:ai-|app-approval|capabilit|geo-capabilit|notifications|retired-chat)/,
+  "apps/cloud/services/core/src/api": /^(?:ai-|code-|identity-mandates)/,
+  "apps/cloud/services/core/src/pages/admin/settings/_components": /^(?:ai-|Ai|skill-)/,
+  "apps/cloud/services/core/src/pages/me": /^(?:Activity|activity|PendingApprovals|connect-setup|mcp-setup)/,
 };
 /** Built-in Skills. The other Markdown of the Assistant is the help of `cld`, which only names its own commands. */
 const SKILLS = "apps/cloud/services/assistant/src/skills";
@@ -62,6 +91,8 @@ const SUPPORT =
 
 /** `core` is the platform itself. */
 const CORE = "core";
+/** `/pwa` is the frame of the mobile app. The part of an app in it is `/pwa/<id>`. */
+const PWA = "pwa";
 /** Ids that this code also uses as ordinary words, such as the role `assistant` or the kind `chat`. */
 const ORDINARY_WORDS = new Set([
   "accounts",
@@ -77,6 +108,15 @@ const ORDINARY_WORDS = new Set([
   "tools",
 ]);
 
+/** What the rule reads from the workspace besides the files it checks. */
+export type Workspace = {
+  apps: readonly string[];
+  /** The whole ids of the types, queries, actions and events that apps with an ordinary word as their id declare. */
+  capabilities: readonly string[];
+  /** The addresses that Core serves itself, such as `/api/accounts/entities`. */
+  coreRoutes: readonly string[];
+};
+
 /** Where a text goes to the model: the name of the variable, function, property or file that holds it. */
 const MODEL_TEXT = /prompt|instruction|guidance|^system(?:$|_|text|message)|tool_?description/i;
 const MODEL_FILE = /(?:prompt|guidance|-tools?|tool-contracts)\.tsx?$/;
@@ -88,12 +128,15 @@ const alternatives = (ids: readonly string[]) => (ids.length ? ids.join("|") : "
 const title = (id: string) => id[0]!.toUpperCase() + id.slice(1);
 
 /** The patterns for the apps that a file must not name: all of the workspace except `core` and its own. */
-const patternsFor = (apps: readonly string[], own: string | undefined) => {
+const patternsFor = ({ apps, capabilities }: Workspace, own: string | undefined) => {
   const others = apps.filter((app) => app !== CORE && app !== own);
   const clear = others.filter((app) => !ORDINARY_WORDS.has(app));
   const any = alternatives(others);
   // `assistant.chat` is clear, `chat.send` and `files.zip` are not.
   const qualified = alternatives(others.filter((app) => app === "assistant" || !ORDINARY_WORDS.has(app)));
+  const declared = capabilities.filter((id) => !own || !id.startsWith(`${own}.`)).map((id) => id.replaceAll(".", "\\."));
+  // `chat.message` is also an operation of the runner, `chat.message.post` can only be the action of Chat.
+  const operations = declared.filter((id) => id.split(".").length > 2);
   return {
     exact: new RegExp(`^(?:${any})$`, "i"),
     id: new RegExp(`^(?:${any})$`),
@@ -101,19 +144,35 @@ const patternsFor = (apps: readonly string[], own: string | undefined) => {
     clear: new RegExp(`^(?:${alternatives([...clear, ...clear.map(title)])})$`),
     // A type, a capability, a scope or a tool name of the app, or the beginning of one.
     qualified: new RegExp(`^(?:(?:${qualified})[.:](?:[a-z*%][\\w.*%:-]*)?|(?:${any})__\\w*)$`),
-    // A whole type or capability of an app whose id is no ordinary word.
-    fixed: new RegExp(`^(?:${alternatives(clear)})(?:\\.[a-z][\\w-]*)+$`),
+    // The same for every app, where the other side is a type or a capability.
+    typed: new RegExp(`^(?:${any})[.:](?:[a-z*%][\\w.*%:-]*)?$`),
+    // The whole id of a query or an action, where something is called.
+    called: new RegExp(`^(?:${any})(?:\\.[a-z][\\w-]*){2,}$`),
+    // A whole type or capability that can be nothing else.
+    fixed: new RegExp(`^(?:(?:${alternatives(clear)})(?:\\.[a-z][\\w-]*)+|${alternatives(operations)})$`),
+    declared: new RegExp(`^(?:${alternatives(declared)})$`),
+    typedPattern: new RegExp(`\\^\\(?(?:\\?:)?(?:[\\w-]+\\|)*(?:${any})\\)?\\\\.`),
     pattern: new RegExp(`(?<![\\w/-])(?:${qualified})(?:\\\\\\.|:|__)|\\^\\(?(?:\\?:)?(?:[\\w-]+\\|)*(?:${alternatives(clear)})[|)$]`),
     address: new RegExp(
       `/(?:app|api|admin|public|pwa|_internal)/(?:${any})(?![\\w.-])|/open/(?:${any})\\.[a-z]|//(?:cloud-)?app-(?:${any})(?![\\w.-])`,
       "g",
     ),
-    sql: new RegExp(`app_id\\s*(?:=|<>|!=|(?:NOT\\s+)?IN\\s*\\()\\s*'(?:${any})'|'(?:${qualified})\\.[a-z%][\\w.%]*'`, "gi"),
+    // `/mail/inbox`, the form without `/app`.
+    bareAddress: new RegExp(`^/(?:${alternatives(others.filter((app) => app !== PWA))})(?![\\w.-])`, "g"),
+    sql: new RegExp(
+      `app_id\\s*(?:=|<>|!=|(?:NOT\\s+)?IN\\s*\\()\\s*'(?:${any})'|'(?:${qualified})\\.[a-z%][\\w.%]*'|(?:type|capability(?:_id)?)\\s*(?:=|<>|!=|(?:NOT\\s+)?(?:LIKE|IN\\s*\\())\\s*'(?:${any})\\.[a-z%][\\w.%]*'`,
+      "gi",
+    ),
     // The whole id of a capability inside a sentence.
-    capability: new RegExp(`(?<![\\w./@~:-])(?:${alternatives(clear)})(?:\\.[a-z][\\w-]*){2,}`, "g"),
+    capability: new RegExp(
+      `(?<![\\w./@~:-])(?:(?:${alternatives(clear)})(?:\\.[a-z][\\w-]*){2,}|(?:${alternatives(operations)})(?!\\.?[\\w-]))`,
+      "g",
+    ),
     prose: new RegExp(
       [
-        `(?<![\\w./@~-])(?:${qualified})\\.(?!md\\b|ts\\b)[a-z]\\w*`,
+        // The SDK for Code writes `_chat`, because `chat` is a word of its own there.
+        `(?<![\\w./@~-])(?:_?(?:${qualified})|_(?:${any}))\\.(?!md\\b|ts\\b)[a-z]\\w*`,
+        `(?<![\\w./@~-])(?:${alternatives(declared)})(?!\\.?[\\w-])`,
         `(?<![\\w-])(?:${any})__(?:query|action)__`,
         `(?<![\\w./-])(?:${alternatives(clear.map(title))})(?![\\w-])`,
         `(?<![\\w-])(?:${any}|${alternatives(others.map(title))}) app(?!\\w)`,
@@ -146,6 +205,16 @@ const APP_TABLE = /(?:^|[a-z.])(?:apps|byApp(?:Id)?|appsBy\w+|registry)$/i;
 /** `getApp("mail")`, `findCapability("mail")` */
 const APP_LOOKUP = /^(?:get|find|load|read|require|resolve|has)\w*(?:App|Capability|Capabilities)$/;
 
+/** `call("mail.message.list")`, `runCapability(…)`, `cloud.capabilities.run(…)` */
+const CAPABILITY_CALL = /(?:^|\.)(?:call|invoke|\w*Capability)$|capabilities\.\w+$/;
+/** A name that stands for a type or a capability, whichever app declares it. */
+const TYPE_NAME = /^(?:type|capability|capabilityId)$|(?:Type|Capability|CapabilityId)$|_(?:type|capability|capability_id)$/;
+/** A name that stands for an address. */
+const ADDRESS_NAME = /(?:href|url|link|address|location|redirect)$/i;
+
+/** What the other side of a comparison is: surely the id or name of an app, perhaps one, or a type or capability. */
+type Beside = "app" | "maybe" | "type" | undefined;
+
 /** The constants of a file by name. A name that is declared twice stands for nothing. */
 const constantsOf = (sourceFile: ts.SourceFile) => {
   const constants = new Map<string, ts.Node | null>();
@@ -162,15 +231,22 @@ const constantsOf = (sourceFile: ts.SourceFile) => {
   return { constants, renamed };
 };
 
+/** The addresses of apps in a text, without those that Core serves itself although they begin like the address of an app. */
+const addressesIn = (text: string, pattern: RegExp, coreRoutes: readonly string[]) =>
+  [...text.matchAll(pattern)].filter(({ 0: address, index }) => {
+    const rest = text.slice(index);
+    return !coreRoutes.some((route) => route.startsWith(address) && rest.startsWith(route) && !/^[\w\0.-]/.test(rest.slice(route.length)));
+  });
+
 /** Every place in one source file that names an app the file must not know. */
 export const appPlaces = (
   fileName: string,
   source: string,
-  apps: readonly string[],
+  workspace: Workspace,
   own?: string,
 ): { places: Place[]; findings: Finding[] } => {
   const { sourceFile, findings } = parseSource(fileName, source);
-  const patterns: Patterns = patternsFor(apps, own);
+  const patterns: Patterns = patternsFor(workspace, own);
   const { constants, renamed } = constantsOf(sourceFile);
   const places = new Map<string, Place>();
   const report = (kind: PlaceKind, node: ts.Node, text = node.getText(sourceFile), linesBefore = 0) => {
@@ -208,9 +284,15 @@ export const appPlaces = (
   };
 
   /** A name that stands for an app: `appId`, `ownerAppId`, `app_name`. `app` alone may be more than that. */
-  const nameIsApp = (name: string): "app" | "maybe" | undefined =>
-    /(?:^|[a-z_])app(?:lication)?_?(?:id|name)$/i.test(name) ? "app" : /^app(?:lication)?$|[a-z]App$/.test(name) ? "maybe" : undefined;
-  const isApp = (node: ts.Node, depth = 0): "app" | "maybe" | undefined => {
+  const nameIsApp = (name: string): Beside =>
+    /(?:^|[a-z_])app(?:lication)?_?(?:id|name)$/i.test(name)
+      ? "app"
+      : /^app(?:lication)?$|[a-z]App$/.test(name)
+        ? "maybe"
+        : TYPE_NAME.test(name)
+          ? "type"
+          : undefined;
+  const isApp = (node: ts.Node, depth = 0): Beside => {
     const inner = unwrap(node);
     if (depth > 5) return undefined;
     if (ts.isIdentifier(inner)) {
@@ -219,7 +301,10 @@ export const appPlaces = (
       return direct ?? (value && !ts.isFunctionLike(value) ? isApp(value, depth + 1) : undefined);
     }
     if (ts.isPropertyAccessExpression(inner)) {
-      if (["id", "name"].includes(inner.name.text) && isApp(inner.expression, depth + 1)) return "app";
+      if (["id", "name"].includes(inner.name.text)) {
+        const owner = isApp(inner.expression, depth + 1);
+        if (owner) return owner === "type" ? "type" : "app";
+      }
       // `meta` is what an app says about itself in `defineApp()`, but other things have a `meta` too.
       if (inner.name.text === "id" && /(?:^|\.)meta$/.test(inner.expression.getText(sourceFile))) return "maybe";
       return nameIsApp(inner.name.text);
@@ -254,19 +339,20 @@ export const appPlaces = (
   const isOtherApp = (text: string): boolean => /^[a-z]/i.test(text) && text.toLowerCase() !== CORE && text !== own;
 
   /** How surely a value is one fixed app, beside a value that is (or may be) the id or name of an app. */
-  const isFixedApp = (node: ts.Node, beside: "app" | "maybe" | undefined): boolean => {
+  const isFixedApp = (node: ts.Node, beside: Beside): boolean => {
     const inner = resolved(node);
     const text = textOf(inner);
     if (text !== undefined) {
       if (patterns.clear.test(text) || patterns.qualified.test(text)) return true;
       if (beside === undefined || !text || text.includes("\0")) return false;
+      if (beside === "type") return patterns.typed.test(text);
       return beside === "app" ? isOtherApp(text) : patterns.exact.test(text);
     }
+    const matches = (pattern: string) => patterns.pattern.test(pattern) || (beside === "type" && patterns.typedPattern.test(pattern));
     if (ts.isNewExpression(inner) && inner.expression.getText(sourceFile) === "RegExp" && inner.arguments?.[0])
-      return patterns.pattern.test(textOf(inner.arguments[0]) ?? "");
+      return matches(textOf(inner.arguments[0]) ?? "");
     // A pattern for the shape of an id names nobody.
-    if (ts.isRegularExpressionLiteral(inner))
-      return (beside === "app" && patterns.word.test(inner.text)) || patterns.pattern.test(inner.text);
+    if (ts.isRegularExpressionLiteral(inner)) return (beside === "app" && patterns.word.test(inner.text)) || matches(inner.text);
     // An imported constant such as `MAIL_APP_ID`; `CORE_APP_ID` is the platform.
     return beside === "app" && ts.isIdentifier(inner) && /^(?!CORE_)[A-Z][A-Z0-9_]*$/.test(inner.text);
   };
@@ -298,16 +384,18 @@ export const appPlaces = (
       return { list: inner, entries: inner.properties.map((property) => (property.name ? keyText(property.name) : undefined)) };
     return undefined;
   };
-  const listNamesApp = (entries: readonly (string | undefined)[], beside: "app" | "maybe" | undefined): boolean => {
+  const listNamesApp = (entries: readonly (string | undefined)[], beside: Beside): boolean => {
     const texts = entries.filter((entry) => entry !== undefined);
     if (texts.some((text) => patterns.qualified.test(text))) return true;
     if (beside === "app") return texts.some(isOtherApp);
     if (beside === "maybe") return texts.some((text) => patterns.exact.test(text));
+    if (beside === "type") return texts.some((text) => patterns.typed.test(text));
+    if (texts.filter((text) => patterns.declared.test(text)).length > 1) return true;
     // Without an app beside it, one word such as `mail` proves nothing, but two apps are a list of apps.
     return texts.filter((text) => patterns.id.test(text)).length > 1 && texts.some((text) => patterns.clear.test(text));
   };
   const seenLists = new Set<ts.Node>();
-  const isFixedList = (node: ts.Node, beside: "app" | "maybe" | undefined): boolean => {
+  const isFixedList = (node: ts.Node, beside: Beside): boolean => {
     const content = entriesOf(node);
     if (!content) {
       const inner = resolved(node);
@@ -325,6 +413,12 @@ export const appPlaces = (
   const usesApp = (node: ts.Node): boolean =>
     (ts.isBinaryExpression(node) && EQUALITY.has(node.operatorToken.kind) && (isApp(node.left) ?? isApp(node.right)) === "app") ||
     (ts.forEachChild(node, usesApp) ?? false);
+
+  /** `settings.get("mail.password_reset")` reads a setting of the installation, and no capability has that name. */
+  const isSetting = (node: ts.Node): boolean =>
+    ts.isCallExpression(node.parent) &&
+    ts.isPropertyAccessExpression(node.parent.expression) &&
+    /(?:^|\.)settings$/i.test(node.parent.expression.expression.getText(sourceFile));
 
   const decisions = (node: ts.Node): void => {
     if (ts.isBinaryExpression(node) && EQUALITY.has(node.operatorToken.kind)) {
@@ -351,6 +445,7 @@ export const appPlaces = (
       const method = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : "";
       const first = node.arguments[0];
       if (first && APP_LOOKUP.test(method) && isFixedApp(first, "maybe")) report("decision", node);
+      if (first && CAPABILITY_CALL.test(callee.getText(sourceFile)) && patterns.called.test(textOf(first) ?? "")) report("decision", node);
       if (first && ts.isPropertyAccessExpression(callee)) {
         const receiver = callee.expression;
         const appArgument = node.arguments.map((argument) => isApp(argument)).find(Boolean);
@@ -367,12 +462,12 @@ export const appPlaces = (
       }
     }
     // `call("mail.message.list")` uses one fixed capability or type, wherever the text goes.
-    if (ts.isStringLiteralLike(node) && patterns.fixed.test(node.text)) report("decision", node);
+    if (ts.isStringLiteralLike(node) && patterns.fixed.test(node.text) && !isSetting(node)) report("decision", node);
     // `{ appId: "mail", capabilityId: … }` calls one app, and `targetAppId: "mail"` sends to one.
     if (ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.parent)) {
       const name = keyText(node.name);
       const calls = node.parent.properties.some((property) => property.name && keyText(property.name) === "capabilityId");
-      if (name === "type" && patterns.qualified.test(textOf(node.initializer) ?? "")) report("decision", node);
+      if (name && TYPE_NAME.test(name) && patterns.typed.test(textOf(node.initializer) ?? "")) report("decision", node);
       if ((name === "targetAppId" || (name === "appId" && calls)) && isFixedApp(node.initializer, "maybe")) report("decision", node);
     }
     ts.forEachChild(node, decisions);
@@ -414,6 +509,26 @@ export const appPlaces = (
     return inTool || MODEL_FILE.test(fileName);
   };
 
+  /** `href: "/mail"`, `const url = "/mail/inbox"`, `href="/mail"`, `location.assign("/mail")` */
+  const isAddress = (node: ts.Node): boolean => {
+    const { parent } = node;
+    if (ts.isPropertyAssignment(parent)) return ADDRESS_NAME.test(keyText(parent.name) ?? "");
+    if (ts.isVariableDeclaration(parent) || ts.isJsxAttribute(parent)) return ADDRESS_NAME.test(parent.name.getText(sourceFile));
+    if (ts.isBinaryExpression(parent))
+      return parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        ? ADDRESS_NAME.test(parent.left.getText(sourceFile))
+        : isAddress(parent);
+    if (ts.isCallExpression(parent))
+      return /(?:^|\.)(?:fetch|assign|redirect|navigate\w*|open)$/.test(parent.expression.getText(sourceFile));
+    return (
+      (ts.isJsxExpression(parent) ||
+        ts.isConditionalExpression(parent) ||
+        ts.isParenthesizedExpression(parent) ||
+        ts.isArrowFunction(parent)) &&
+      isAddress(parent)
+    );
+  };
+
   const texts = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node)) return;
     if ((ts.isArrayLiteralExpression(node) || ts.isObjectLiteralExpression(node)) && !seenLists.has(node)) {
@@ -421,9 +536,11 @@ export const appPlaces = (
       if (!inUse && listNamesApp(entriesOf(node)?.entries ?? [], undefined)) {
         // One place for each entry of an object, so that a list which grows is seen.
         if (ts.isObjectLiteralExpression(node)) {
-          for (const property of node.properties)
-            if (property.name && listNamesApp([keyText(property.name), keyText(property.name), "\0"], "maybe"))
-              report("decision", property.name);
+          for (const property of node.properties) {
+            const key = property.name && keyText(property.name);
+            // Beside the id of another app `chat.cloud-chat` is one too.
+            if (key && (listNamesApp([key], "maybe") || listNamesApp([key], "type"))) report("decision", property.name);
+          }
         } else report("decision", node);
       }
     }
@@ -437,23 +554,23 @@ export const appPlaces = (
       const text = ts.isJsxText(node) ? node.text : ts.isRegularExpressionLiteral(node) ? node.text.replaceAll("\\/", "/") : textOf(node);
       if (text !== undefined) {
         const tagged = ts.isTaggedTemplateExpression(node.parent);
-        const each = (kind: PlaceKind, pattern: RegExp) => {
-          for (const match of text.matchAll(pattern)) report(kind, node, match[0], text.slice(0, match.index).split("\n").length - 1);
+        const each = (kind: PlaceKind, matches: Iterable<RegExpMatchArray>, inside = text) => {
+          for (const match of matches) report(kind, node, match[0], inside.slice(0, match.index).split("\n").length - 1);
         };
-        each("address", patterns.address);
-        if (tagged) each("decision", patterns.sql);
+        each("address", addressesIn(text, patterns.address, workspace.coreRoutes));
+        if (isAddress(node)) each("address", addressesIn(text, patterns.bareAddress, workspace.coreRoutes));
+        if (tagged) each("decision", text.matchAll(patterns.sql));
         else if (/\s/.test(text) && !ts.isJsxText(node)) {
           // A constant inside the text is read where it is written.
           const own = textOf(node, unwrap) ?? text;
           // Only a model is told to use `mail.message.list`, whatever holds the text.
-          for (const match of own.matchAll(isModelText(node) ? patterns.prose : patterns.capability))
-            report("instruction", node, match[0], own.slice(0, match.index).split("\n").length - 1);
+          each("instruction", own.matchAll(isModelText(node) ? patterns.prose : patterns.capability), own);
         }
       }
     }
     // An address that only comes together in `join()` or `concat()`.
     if (ts.isCallExpression(node)) {
-      const joined = textOf(node)?.match(patterns.address);
+      const [joined] = addressesIn(textOf(node) ?? "", patterns.address, workspace.coreRoutes);
       const parts = ts.isPropertyAccessExpression(node.expression) ? node.expression.expression.getText(sourceFile) : "";
       if (joined && !parts.match(patterns.address)) report("address", node, joined[0]);
     }
@@ -474,13 +591,72 @@ export const appPlaces = (
   return { places: [...places.values()].sort((a, b) => a.line - b.line), findings };
 };
 
+/** What a test of a Skill already holds against the apps. */
+export type Tested = {
+  /** Its code blocks are checked against the SDK. */
+  examples: boolean;
+  /** Its tables must have a row for each action of the apps. */
+  actionRows: boolean;
+};
+
 /** Every line of a built-in Skill that names an app or one of its capabilities. */
-export const skillPlaces = (source: string, apps: readonly string[], own?: string): Place[] => {
-  const { prose, address } = patternsFor(apps, own);
+export const skillPlaces = (source: string, workspace: Workspace, own?: string, tested?: Tested): Place[] => {
+  const { prose, address } = patternsFor(workspace, own);
+  let fence: { mark: string; example: boolean } | undefined;
   return source.split("\n").flatMap((text, index): Place[] => {
-    const match = text.match(address)?.[0] ?? text.match(prose)?.[0];
+    const [, mark, language] = /^\s*(`{3,}|~{3,})\s*(\w*)/.exec(text) ?? [];
+    if (fence) {
+      const { example } = fence;
+      if (mark?.startsWith(fence.mark) && !language) fence = undefined;
+      if (example) return [];
+    } else if (mark) {
+      fence = { mark, example: tested?.examples === true && /^(?:tsx?|json)$/.test(language ?? "") };
+      return [];
+    } else if (tested?.examples && /^<!-- (?:check: .+|fixture) -->$/.test(text)) return [];
+    else if (tested?.actionRows && /^\| `[a-z0-9._-]+` \|.*\| [a-zA-Z ]+ \|$/.test(text)) return [];
+    const match = addressesIn(text, address, workspace.coreRoutes)[0]?.[0] ?? text.match(prose)?.[0];
     return match ? [{ line: index + 1, kind: "instruction", text: match }] : [];
   });
+};
+
+/**
+ * The ids that apps with an ordinary word as their id declare. For every other app the form of an id is proof enough.
+ * They are imported as in `capability-targets`, so a new type or action is covered as soon as its app declares it.
+ */
+const ordinaryCapabilities = async (workspaceRoot: string, apps: readonly string[]): Promise<string[]> => {
+  const ids: string[] = [];
+  for (const app of apps.filter((id) => ORDINARY_WORDS.has(id))) {
+    const declaration = declarationOf(join(workspaceRoot, packageDir(app), "src"));
+    if (!declaration) continue;
+    if (declaration instanceof Error) throw declaration;
+    const loaded: Record<string, CapabilityDefinitions | undefined> = await import(declaration.file);
+    const definitions = loaded[declaration.exportName];
+    if (!definitions) throw new Error(`${declaration.exportName} is not exported`);
+    const { types, queries, actions, events } = compileCapabilities(app, definitions).manifest;
+    ids.push(...[...types, ...queries, ...actions, ...(events ?? [])].map(({ localId }) => `${app}.${localId}`));
+  }
+  return ids;
+};
+
+/** A Skill whose folder has `examples.test.ts` is held against the SDK by that test. */
+const testedBy = (workspaceRoot: string, path: string): Tested => {
+  const skill = path.slice(SKILLS.length + 1).split("/")[0]!;
+  const examples = existsSync(join(workspaceRoot, SKILLS, skill, "examples.test.ts"));
+  return { examples, actionRows: examples && path.endsWith("/references/capabilities.md") };
+};
+
+/** The list `routes` in the configuration of Core. */
+const coreRoutesIn = (workspaceRoot: string): string[] => {
+  const file = join(workspaceRoot, packageDir(CORE), "src/config.ts");
+  if (!existsSync(file)) return [];
+  const routes: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node) && node.name.getText() === "routes" && ts.isArrayLiteralExpression(node.initializer))
+      routes.push(...node.initializer.elements.filter(ts.isStringLiteralLike).map((element) => element.text));
+    ts.forEachChild(node, visit);
+  };
+  visit(parseSource(file, readFileSync(file, "utf8")).sourceFile);
+  return routes;
 };
 
 const ADVICE: Record<PlaceKind, string> = {
@@ -544,6 +720,11 @@ export const rule: Rule = {
       files.push(...named);
     }
     const apps = appIds(workspaceRoot);
+    const workspace: Workspace = {
+      apps,
+      capabilities: await ordinaryCapabilities(workspaceRoot, apps),
+      coreRoutes: coreRoutesIn(workspaceRoot),
+    };
     const found = new Map<string, Place[]>();
     for (const file of [...new Set(files)].sort()) {
       const path = relative(workspaceRoot, file);
@@ -551,11 +732,11 @@ export const rule: Rule = {
       const source = readFileSync(file, "utf8");
       const own = /^apps\/cloud\/services\/([^/]+)\//.exec(path)?.[1];
       if (file.endsWith(".md")) {
-        const places = skillPlaces(source, apps, own);
+        const places = skillPlaces(source, workspace, own, testedBy(workspaceRoot, path));
         if (places.length) found.set(path, places);
         continue;
       }
-      const { places, findings: unparsed } = appPlaces(file, source, apps, own);
+      const { places, findings: unparsed } = appPlaces(file, source, workspace, own);
       findings.push(...unparsed);
       if (places.length) found.set(path, places);
     }

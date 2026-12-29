@@ -2,12 +2,16 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { appPlaces, comparePlaces, type Place, rule, skillPlaces } from "./app-neutral-agents";
+import { appPlaces, comparePlaces, type Place, rule, skillPlaces, type Tested, type Workspace } from "./app-neutral-agents";
 
-const APPS = ["core", "mail", "spaces", "filesv2", "files", "assistant", "chat", "runner", "contacts"];
+const WORKSPACE: Workspace = {
+  apps: ["core", "mail", "spaces", "filesv2", "files", "assistant", "chat", "runner", "contacts", "accounts", "quotes"],
+  capabilities: ["chat.message", "chat.conversation", "chat.message.read", "chat.message.post", "chat.message.posted", "accounts.user"],
+  coreRoutes: ["/api/ai", "/open", "/api/accounts/entities"],
+};
 /** Lines with a finding, by kind. */
 const found = (lines: readonly string[], fileName = "code.tsx", own?: string) =>
-  appPlaces(fileName, lines.join("\n"), APPS, own).places.map(({ line, kind }) => `${line} ${kind}`);
+  appPlaces(fileName, lines.join("\n"), WORKSPACE, own).places.map(({ line, kind }) => `${line} ${kind}`);
 const all = (lines: readonly string[], kind: Place["kind"]) => lines.map((_, index) => `${index + 1} ${kind}`);
 
 const decisions = {
@@ -36,6 +40,22 @@ const decisions = {
     "if (/^mail$/.test(appId)) return;",
     'if (new RegExp("^mail\\\\.").test(name)) return;',
     'if (appId.startsWith("files")) return;',
+  ],
+  "a type or a capability of an app whose id is an ordinary word": [
+    'if (ref.type === "chat.message") return;',
+    'if (ref.type.startsWith("chat.")) return;',
+    'if (ref.type === "files.file") return;',
+    'if (new Set(["chat.message", "chat.conversation"]).has(ref.type)) return;',
+    'switch (ref.type) { case "chat.message": break; }',
+    'if (capabilityId === "quotes.quote.read") return;',
+    "if (/^chat\\./.test(ref.type)) return;",
+    'await call("chat.message.post", {});',
+    'await call("quotes.quote.read", {});',
+    'await cloud.capabilities.run("quotes.quote.read", {});',
+    'const tool = "chat.message.post";',
+    'const known = ["chat.message", "chat.conversation"];',
+    'const ref = { type: "chat.message", id };',
+    "await sql`SELECT 1 FROM refs WHERE type = 'chat.message'`;",
   ],
   "a fixed list": [
     'if (["mail", "spaces"].includes(appId)) return;',
@@ -68,6 +88,12 @@ test.each(Object.entries(decisions))("reports a decision by one app: %s", (_name
 test("reports a decision through a constant of the file or another name of the id", () => {
   expect(found(['const OWNER = "mail";', "if (appId === OWNER) return;"])).toEqual(["2 decision"]);
   expect(found(['const apps = ["mail"];', "if (apps.includes(appId)) return;"])).toEqual(["2 decision"]);
+  expect(found(['const MESSAGES = new Set(["chat.message"]);', "if (MESSAGES.has(ref.type)) return;"])).toEqual(["2 decision"]);
+  // Beside the id of another app `chat.cloud-chat` is one too.
+  expect(found(["const titles = {", '  "mail.cloud-mail": "Mail",', '  "chat.cloud-chat": "Chat",', "};"])).toEqual([
+    "2 decision",
+    "3 decision",
+  ]);
   expect(found(["const { appId: id } = ref;", 'if (id === "files") return;'])).toEqual(["2 decision"]);
 });
 
@@ -90,6 +116,13 @@ test("does not report what holds for every app", () => {
       'if (["files", "tools"].includes(key)) return;',
       'if (block.name === "code_run") return;',
       'const scope = { appId: "assistant", tag: "chat" };',
+      'if (operation !== "chat.message") return;',
+      'const operations = { "chat.read": read, "chat.search": search };',
+      'const object = "chat.completion.chunk";',
+      'const name = "files.zip";',
+      // The reference decides, and the setting of an installation is no capability.
+      "if (known.has(ref.type)) return;",
+      'const template = await settings.get<string>("mail.password_reset");',
       // A comment and an import.
       '// if (appId === "mail") return;',
       'import { send } from "../../mail/src/send";',
@@ -115,6 +148,11 @@ test("reports an address of another app that was built by hand, and not one that
     "const link = <a href={`/app/spaces/${id}`}>Open</a>;",
     'const href = ["/app", "mail", id].join("/");',
     'const url = "http://app-mail:3000/health";',
+    'const notice = { targetHref: "/assistant" };',
+    'const notice = { targetHref: ready ? "/mail/inbox" : href };',
+    "const link = <a href={`/mail/${id}`}>Open</a>;",
+    'location.assign("/chat?new=1");',
+    "await fetch(`/api/accounts/${id}`);",
   ];
   expect(found(addresses)).toEqual(all(addresses, "address"));
   expect(found(['const base = "/app";', "const href = `${base}/mail/${id}`;"])).toEqual(["2 address"]);
@@ -127,6 +165,13 @@ test("reports an address of another app that was built by hand, and not one that
       'const href = "/app/core/settings";',
       'const href = "/api/ai/conversations";',
       'const href = "/app/mailbox-export";',
+      // Core serves this one itself, although it begins like an address of Accounts.
+      "await fetch(`/api/accounts/entities?q=${query}`);",
+      'const url = "/api/accounts/entities";',
+      // The path of a file, a command, and the frame of the mobile app.
+      "const file = { path: `/files/${name}` };",
+      'const command = { name: "/files", summary: "List files" };',
+      'const href = "/pwa/settings";',
       "// see /app/mail/inbox",
     ]),
   ).toEqual([]);
@@ -145,6 +190,8 @@ test("reports an instruction to the model that takes one app for granted, and no
     'const messages = [{ role: "system", content: "Look into Spaces first" }];',
     'const find = defineTool({ name: "find", description: "Search Mail and Contacts" });',
     'lines.push("Use mail.message.list to read messages.");',
+    'const systemPrompt = "Tell the team with chat.message.post.";',
+    'const instructions = "Refer to it as chat.message, then answer.";',
   ];
   expect(found(instructions)).toEqual(all(instructions, "instruction"));
   expect(found(['export const text = "Look into Mail first";'], "system-prompt.ts")).toEqual(["1 instruction"]);
@@ -155,6 +202,7 @@ test("reports an instruction to the model that takes one app for granted, and no
       'const guidance = "Read files with core.file.read and answer in the chat.";',
       'const instructions = "Send an email only after the person agreed.";',
       'const label = "Look into Mail first";',
+      'const instructions = "Read files with files.entries, and older chats with chat.read.";',
       'const messages = [{ role: "user", content: "Look into Spaces first" }];',
       'const card = { title: "Mail", description: "Open Mail and Contacts" };',
       "// The prompt once said: use mail.message.list",
@@ -173,8 +221,35 @@ test("reports each line of a Skill that names an app, and not one that says how 
     "Open `/app/mail/inbox`.",
     "See [the reference](references/mail.md).",
     "Use `core.ai.generate`.",
+    "Post it with `chat.message.post`.",
+    "Post into a team chat with `_chat.message.post`.",
+    "Continue with `chat.send`, and count `files.length`.",
   ].join("\n");
-  expect(skillPlaces(skill, APPS).map((place) => place.line)).toEqual([4, 5, 6, 7]);
+  expect(skillPlaces(skill, WORKSPACE).map((place) => place.line)).toEqual([4, 5, 6, 7, 10, 11]);
+});
+
+test("does not count the examples and rows of a Skill that a test holds against the apps, only what they stand between", () => {
+  const skill = [
+    "Data belongs in Grids or Spaces.",
+    "",
+    "<!-- check: resource mail.mailbox -->",
+    "```ts",
+    'await call("mail.message.list");',
+    "```",
+    "",
+    "Then read `mail.message.read`.",
+    "",
+    "| `mail.message.send` | Send a message | never |",
+    "| A to-do | A Spaces task |",
+    "```",
+    "Use mail.message.list",
+    "```",
+  ].join("\n");
+  const lines = (tested?: Tested) => skillPlaces(skill, WORKSPACE, undefined, tested).map((place) => place.line);
+  expect(lines({ examples: true, actionRows: true })).toEqual([1, 8, 11, 13]);
+  expect(lines({ examples: true, actionRows: false })).toEqual([1, 8, 10, 11, 13]);
+  // Without a test that reads them, the examples count as well.
+  expect(lines()).toEqual([1, 3, 5, 8, 10, 11, 13]);
 });
 
 const place = (line: number): Place => ({ line, kind: "decision", text: 'appId === "mail"' });
@@ -204,7 +279,7 @@ test("the list only gets shorter: more places fail, and fewer places fail too", 
   ]);
 });
 
-const run = async (paths: readonly string[]) => {
+const run = async (paths: readonly string[], contents: Record<string, string> = {}) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-app-neutral-"));
   try {
     await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: ["apps/cloud/services/*"] } }));
@@ -216,6 +291,10 @@ const run = async (paths: readonly string[]) => {
     for (const path of paths) {
       await mkdir(dirname(join(root, path)), { recursive: true });
       await writeFile(join(root, path), path.endsWith(".md") ? "Use mail.message.list.\n" : 'export const own = appId === "mail";\n');
+    }
+    for (const [path, content] of Object.entries(contents)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), content);
     }
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     return findings.map(({ file, line, message }) => ({ at: `${relative(root, file ?? "")}:${line ?? ""}`, message }));
@@ -234,13 +313,20 @@ test("covers a new file of every folder with code for agents, and no test, fixtu
     "apps/cloud/services/core/src/api/ai-new.ts",
     "apps/cloud/services/core/src/capabilities-new.ts",
     "apps/cloud/services/core/src/code/new.ts",
+    "apps/cloud/services/core/src/notifications-new.ts",
     "apps/cloud/services/core/src/pages/admin/ai/new.tsx",
     "apps/cloud/services/core/src/pages/admin/code/new.tsx",
+    "apps/cloud/services/core/src/pages/me/PendingApprovalsNew.tsx",
     "packages/cloud/src/_internal/new.ts",
     "packages/cloud/src/ai/chat/new.tsx",
     "packages/cloud/src/api/capabilities-new.ts",
     "packages/cloud/src/capabilities/new.ts",
     "packages/cloud/src/code/new.ts",
+    "packages/cloud/src/contracts/code-new.ts",
+    "packages/cloud/src/services/approvals/new.ts",
+    "packages/cloud/src/services/mandates/new.ts",
+    "packages/cloud/src/shared/ai-new-prompt.ts",
+    "packages/cloud/src/workflows/ai/new.ts",
   ];
   const findings = await run([
     ...covered,
@@ -253,6 +339,28 @@ test("covers a new file of every folder with code for agents, and no test, fixtu
   ]);
   const places = findings.filter(({ at }) => !at.endsWith(":"));
   expect(places.map(({ at }) => at).sort()).toEqual(covered.map((path) => `${path}:1`));
+});
+
+test("reads from the workspace what an app declares, what Core serves, and which Skill has a test", async () => {
+  const skills = "apps/cloud/services/assistant/src/skills";
+  const example = "```ts\nawait call('mail.message.list');\n```\n";
+  const findings = await run([], {
+    "apps/cloud/services/chat/package.json": JSON.stringify({ name: "@k2b/cloud-app-chat" }),
+    "apps/cloud/services/chat/src/index.ts": 'import { chat } from "./capabilities";\napp.start({ capabilities: chat });\n',
+    "apps/cloud/services/chat/src/capabilities.ts":
+      'export const chat = { protocolVersion: 2, types: { note: { title: "Note", description: "A note." } }, queries: {}, actions: {} };\n',
+    "apps/cloud/services/core/src/config.ts": 'export const config = { routes: ["/api/mail/entities"] };\n',
+    "packages/cloud/src/ai/new.ts":
+      'const instructions = "Refer to it as chat.note.";\nconst url = "/api/mail/entities";\nconst other = "/api/mail/list";\n',
+    [`${skills}/tested/SKILL.md`]: example,
+    [`${skills}/tested/examples.test.ts`]: "",
+    [`${skills}/untested/SKILL.md`]: example,
+  });
+  expect(findings.map(({ at }) => at).filter((at) => !at.endsWith(":"))).toEqual([
+    `${skills}/untested/SKILL.md:2`,
+    "packages/cloud/src/ai/new.ts:1",
+    "packages/cloud/src/ai/new.ts:3",
+  ]);
 });
 
 test("a folder that moved fails instead of silently losing its coverage", async () => {
