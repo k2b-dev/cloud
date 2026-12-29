@@ -37,6 +37,17 @@ with plain SQL:
 An account ends with its agent. A personal agent ends with its person. You cannot delete
 the row of an account that still has an agent.
 
+The table of chats, `ai.conversations`, gets two columns. Both are empty in every chat
+until a later release:
+
+| Column | What it holds |
+| --- | --- |
+| `agent_id` | The agent of the chat. The chat ends with the agent |
+| `private_to` | The person of a private chat with a shared agent. The chat ends with the person |
+
+Core adds the columns without reading the table. It builds their two indexes after the
+start, while people keep writing in their chats.
+
 Only Core uses these tables. An application with a database role of its own needs no
 rights on them.
 

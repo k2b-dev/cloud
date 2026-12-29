@@ -77,7 +77,9 @@ const idOf = (rows: { id: string }[]) => {
   return id;
 };
 const addAccount = async () =>
-  idOf(await sql`INSERT INTO auth.service_accounts (name, kind) VALUES ('Example account', 'agent') RETURNING id`);
+  idOf(
+    await sql`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Example account ${crypto.randomUUID()}`}, 'agent') RETURNING id`,
+  );
 /** A group that gets the grant, and one inside it that has the members. */
 const addNestedGroup = async () => {
   const add = async () => {
