@@ -845,16 +845,16 @@ for (const width of [1440, 390]) {
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       const composer = panel.locator('textarea:not([aria-hidden="true"])');
       if (width === 1440) expect(await page.locator("[data-cloud-panel-frame]").getAttribute("src")).toContain("cloud_panel_context");
-      // The empty panel shows no suggestions; "All chats" sits at the end of the Project row and takes keyboard focus.
+      // The empty panel shows no suggestions; "All chats" sits at the end below the field and takes keyboard focus.
       expect(await panel.locator(".assistant-starters").count()).toBe(0);
-      const project = panel.getByRole("button", { name: "No Project", exact: true });
       const allChats = panel.getByRole("button", { name: "All chats", exact: true });
-      const [projectBox, allChatsBox] = [await project.boundingBox(), await allChats.boundingBox()];
-      expect(allChatsBox!.x).toBeGreaterThan(projectBox!.x + projectBox!.width);
-      expect(Math.abs(allChatsBox!.y + allChatsBox!.height / 2 - (projectBox!.y + projectBox!.height / 2))).toBeLessThan(1);
-      const idleBox = await composer.boundingBox();
-      await project.focus();
-      await page.keyboard.press("Tab");
+      const [idleBox, allChatsBox] = [await composer.boundingBox(), await allChats.boundingBox()];
+      expect(allChatsBox!.y).toBeGreaterThanOrEqual(idleBox!.y + idleBox!.height);
+      expect(allChatsBox!.x).toBeGreaterThan(idleBox!.x + idleBox!.width / 2);
+      await composer.focus();
+      // The controls of the field come first; "All chats" follows them.
+      for (let step = 0; step < 12 && !(await allChats.evaluate((element) => element === document.activeElement)); step++)
+        await page.keyboard.press("Tab");
       await settled(page);
       expect(await allChats.evaluate((element) => element === document.activeElement && element.matches(":focus-visible"))).toBe(true);
       expect(await allChats.boundingBox()).toEqual(allChatsBox);

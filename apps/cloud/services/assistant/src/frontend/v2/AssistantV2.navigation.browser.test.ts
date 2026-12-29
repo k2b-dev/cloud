@@ -426,8 +426,10 @@ describe("Assistant on v2", () => {
   test("a chat beside the open one is archived from its settings after a red question that names the discarded queue", async () => {
     const { context, page, errors, posted } = await open(wide, "/app/assistant");
     try {
-      const row = page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Mahnung an Kunde Berger formulieren" });
-      await row.click({ button: "right" });
+      await page
+        .locator('[data-k2-part="Nav"]')
+        .getByRole("button", { name: "Aktionen für „Mahnung an Kunde Berger formulieren“" })
+        .click();
       await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
       const dialog = page.locator('[data-k2-part="Dialog"]');
       await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
@@ -486,7 +488,7 @@ describe("Assistant on v2", () => {
       const former = fixtureConversations("usual").find((chat) => chat.id === FIXTURE_OPEN_ID)!;
       expect(former.projectId).not.toBeNull();
       try {
-        const field = page.locator(".assistant-chat-composer textarea").first();
+        const field = page.locator('textarea:not([aria-hidden="true"])').first();
         await field.waitFor();
         await settled(page);
         await shoot(page, `${view.name}-former-project-start`);
@@ -499,7 +501,7 @@ describe("Assistant on v2", () => {
         expect((await page.getByRole("option").allTextContents()).filter((label) => /proje[ck]t/i.test(label))).toEqual([]);
         await field.fill("/projekt");
         await page.getByRole("option", { name: "Modell wählen" }).first().waitFor({ state: "detached" });
-        expect(await page.getByRole("option").count()).toBe(0);
+        expect(await visibleCount(page.getByRole("option"))).toBe(0);
         await field.fill("");
 
         if (view === wide) await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: former.title }).first().click();

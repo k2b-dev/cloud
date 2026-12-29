@@ -56,8 +56,8 @@ describe("Chats from a former Project in the Cloud app", () => {
       expect(await page.locator("body").innerText()).not.toMatch(/proje[ck]t/i);
       await page.click("a[href='/pwa/assistant/c/messe']");
       await page.waitForURL(/\/pwa\/assistant\/c\/messe$/);
-      await page.getByText("Messe Köln: Standplan").first().waitFor();
-      await field(page).waitFor();
+      await page.getByText("Messe Köln: Standplan").filter({ visible: true }).first().waitFor();
+      await field(page).first().waitFor();
       await settled(page);
       await shot(page, "390-former-project-chat");
       expect(await page.locator("body").innerText()).not.toMatch(/proje[ck]t/i);

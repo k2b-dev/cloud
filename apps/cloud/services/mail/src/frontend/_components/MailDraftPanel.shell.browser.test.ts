@@ -15,7 +15,6 @@ import {
   FIXTURE_NOW,
   FIXTURE_OPEN_ID,
   fixtureConversations,
-  fixtureProjects,
 } from "../../../../assistant/src/frontend/v2/assistant-v2.fixture";
 import { draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 
@@ -196,10 +195,6 @@ const props = () => {
     initialDetail: { conversation: open, messages, hasMoreMessages: false, activeTurn: null, timeline: [] },
     initialContext: context,
     initialTabs: { chatId, snapshot: stored },
-    projects: fixtureProjects("usual"),
-    initialProject: null,
-    initialProjectChats: null,
-    initialProjectContext: null,
     approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
     code: { has: true, open: false },
     initialCodeBlock: null,
@@ -411,8 +406,6 @@ beforeAll(async () => {
         return Response.json(stored);
       }
       if (path === `/api/assistant/workspace/conversations/${chatId}/context`) return Response.json(context);
-      if (/^\/api\/assistant\/workspace\/projects\/\w+\/context$/.test(path))
-        return Response.json({ projectId: path.split("/")[5], knowledge: [], files: [], references: [], skills: { items: [] } });
       const chat = `/api/ai/conversations/${chatId}`;
       if (path === chat && method === "GET") {
         const open = fixtureConversations("usual").find((conversation) => conversation.id === chatId)!;
