@@ -190,6 +190,8 @@ test("nothing counts as read or new before the answer", async () => {
   await open(page, b);
   harness.receive(a.id, nora, "One you have not seen");
   const unread = page.locator('[data-k2-part="Row"]').filter({ has: row(page, a) });
+  // The news reaches the list on its own, so the row is read only once it is there.
+  await unread.getByText("One you have not seen").waitFor();
   const reads: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url().includes(`/${a.id}/read`)) reads.push(request.url());
