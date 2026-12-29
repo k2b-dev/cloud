@@ -31,8 +31,19 @@ afterAll(async () => {
 });
 
 type Point = { x: number; y: number };
-type Options = { part: Part; width?: number; chosen?: readonly string[]; dialog?: boolean; dark?: boolean; height?: number };
-const withPage = async ({ part, width = 1440, chosen = [], dialog, dark, height = 900 }: Options, run: (page: Page) => Promise<void>) => {
+type Options = {
+  part: Part;
+  width?: number;
+  chosen?: readonly string[];
+  dialog?: boolean;
+  long?: boolean;
+  dark?: boolean;
+  height?: number;
+};
+const withPage = async (
+  { part, width = 1440, chosen = [], dialog, long, dark, height = 900 }: Options,
+  run: (page: Page) => Promise<void>,
+) => {
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: width === 390 });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
@@ -43,7 +54,9 @@ const withPage = async ({ part, width = 1440, chosen = [], dialog, dark, height 
         body: `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
       }),
     );
-    await page.goto(`https://press.test/#part=${part}&chosen=${encodeURIComponent(chosen.join(","))}${dialog ? "&dialog" : ""}`);
+    await page.goto(
+      `https://press.test/#part=${part}&chosen=${encodeURIComponent(chosen.join(","))}${dialog ? "&dialog" : ""}${long ? "&long" : ""}`,
+    );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     // the behaviour of a field that searches takes over once the browser is idle
@@ -335,6 +348,107 @@ for (const width of WIDTHS)
         expect(await chosen(page)).toEqual(next);
       });
     }, 30_000);
+
+// The list stands above the last field of a form. A chip that takes a new line makes the form scroll the field into view,
+// and the list goes up with it. The press on the place of the next row took the one below.
+for (const width of WIDTHS)
+  for (const part of ["select", "options", "tags"] as const)
+    test(`${part}, ${width} px: quick presses in a list above its field take their rows or nobody while the field grows`, async () => {
+      await Promise.all(
+        [0, 120, 300].map((gap) =>
+          withPage({ part, width, height: 760, dialog: true, long: true, chosen: ["Greta Falk", "Henri Falk"] }, async (page) => {
+            await input(page).evaluate((field) => field.scrollIntoView({ block: "end" }));
+            await enter(page, part);
+            const box = page.locator(".k2-dialog .k2-input").first();
+            const before = (await box.boundingBox())!;
+            const next = (await names(page)).slice(0, 5);
+            const places: Point[] = [];
+            for (const name of next) places.push(await middle(row(page, name)));
+            expect(places[0]!.y).toBeLessThan(before.y);
+            for (const at of places) {
+              await press(page, at);
+              await wait(page, gap);
+            }
+            await settled(page);
+            const taken = (await chosen(page)).slice(2);
+            expect({ gap, taken }).toEqual({ gap, taken: next.filter((name) => taken.includes(name)) });
+            expect(taken).toContain(next[0]!);
+            expect((await box.boundingBox())!.height).toBeGreaterThan(before.height);
+            // a row that is pressed where it stands now counts
+            await later(page);
+            for (const name of next.filter((each) => !taken.includes(each))) {
+              await press(page, await middle(row(page, name)));
+              await later(page);
+            }
+            expect((await chosen(page)).slice(2).sort()).toEqual(next);
+          }),
+        ),
+      );
+    }, 30_000);
+
+// Whatever moves a list: a press on its old place takes the row that stood there, or nobody.
+for (const width of WIDTHS)
+  for (const part of SEARCHING.filter((each) => each !== "closing"))
+    test(`${part}, ${width} px: a quick press on a list that something moved takes nobody whom the person did not see there`, async () => {
+      await Promise.all(
+        [0, 120, 300].map((gap) =>
+          withPage({ part, width, height: 760, dialog: true, long: true }, async (page) => {
+            await (part === "picker" ? page.getByRole("button", { name: /Team/ }) : input(page)).evaluate((field) =>
+              field.scrollIntoView({ block: "end" }),
+            );
+            await enter(page, part);
+            if (part === "lookup" || part === "one") await page.getByRole("option").nth(3).scrollIntoViewIfNeeded();
+            const [first, second] = (await names(page)) as [string, string];
+            const [one, two] = [await middle(row(page, first)), await middle(row(page, second))];
+            await press(page, one);
+            // the form scrolls by a row, and with it the field and its list
+            await page.locator(".k2-dialog-body").evaluate((body) => body.scrollBy(0, 40));
+            await wait(page, gap);
+            await press(page, two);
+            const taken = await chosen(page);
+            expect({ gap, wrong: taken.filter((name) => name !== first && name !== second) }).toEqual({ gap, wrong: [] });
+            if (part === "one") expect(taken).toHaveLength(1);
+            else expect(taken).toContain(first);
+            await later(page);
+            await settled(page);
+            const next = (await names(page)).find((name) => !taken.includes(name))!;
+            await press(page, await middle(row(page, next)));
+            expect(await chosen(page)).toContain(next);
+          }),
+        ),
+      );
+    }, 30_000);
+
+// Under the finger a second tap and one that is meant for a new button look the same, so there the button waits.
+for (const width of WIDTHS)
+  test(`one, ${width} px: a button that comes with the choice counts at once beside the pressed spot, and on it after half a second`, async () => {
+    for (const aside of [0, 60])
+      await withPage({ part: "one", width }, async (page) => {
+        await enter(page, "one");
+        const at = await middle(page.getByRole("option").nth(1));
+        await page.evaluate(({ x, y }) => {
+          document.addEventListener(
+            "click",
+            () => {
+              const button = document.createElement("button");
+              button.textContent = "Move";
+              button.style.cssText = `position:fixed;z-index:9;left:${x - 90}px;top:${y - 16}px;width:180px;height:32px`;
+              button.onclick = () => (window.__chosen = ["Move"]);
+              document.querySelector(".k2-ui")!.append(button);
+            },
+            { once: true },
+          );
+        }, at);
+        await press(page, at);
+        const [name] = await chosen(page);
+        await wait(page, 120);
+        await press(page, { x: at.x + aside, y: at.y });
+        expect({ aside, chosen: await chosen(page) }).toEqual({ aside, chosen: [aside ? "Move" : name!] });
+        await later(page);
+        await press(page, at);
+        expect(await chosen(page)).toEqual(["Move"]);
+      });
+  }, 30_000);
 
 // In a narrow window the list covers no button of the dialog.
 test("select: a button that the longer list covered counts as soon as a person can have seen it", async () => {

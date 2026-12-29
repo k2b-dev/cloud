@@ -262,12 +262,15 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       box.scrollTop = box.scrollHeight;
     };
     let next = 0;
+    // A list above the field would go up with it, under the hand of a person who presses one row after the other. So the
+    // field grows downwards then, and the browser brings it into view with the next letter.
+    const above = () => open() && !!list && list.getBoundingClientRect().top < box.getBoundingClientRect().top;
     const grown = new ResizeObserver(() => {
       if (picker) {
         // the room of the text can move it to a line of its own; inside this delivery that would resize the box again
         cancelAnimationFrame(next);
         next = requestAnimationFrame(fit);
-      } else if (box.contains(document.activeElement)) box.scrollIntoView({ block: "nearest" });
+      } else if (box.contains(document.activeElement) && !(rows.pressing() && above())) box.scrollIntoView({ block: "nearest" });
     });
     grown.observe(box);
     if (picker) {

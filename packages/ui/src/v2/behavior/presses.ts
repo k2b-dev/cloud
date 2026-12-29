@@ -6,7 +6,8 @@
  * - While the main button or a finger is down on a row, the list keeps its rows (`held`), so the browser alone decides
  *   what a click is and whom it takes.
  * - A press just after an answer brought other rows was aimed at the row that stood there, so it takes nobody.
- * - A row stays on the screen where it was pressed when the field above the list grows by a line.
+ * - A row stays on the screen where it was pressed when the field above the list grows by a line. Where that cannot be,
+ *   a quick press takes nobody instead of the row that came there.
  *
  * There is one pointer on a page, so there is one state for all lists. It outlives the list that was pressed, because a
  * choice can close it, and what lies below must not get the second press either.
@@ -27,6 +28,7 @@ const NEAR_PX = 24;
 const POPUPS = ".k2-menu, .k2-picker";
 const CONTROLS = "a[href], button, input, textarea, select";
 
+type Place = { row: Element; box: DOMRect; text: string | null };
 type Taken = {
   /** The list of the row; a chip has none. */
   list?: HTMLElement;
@@ -36,6 +38,8 @@ type Taken = {
   box: DOMRect;
   x: number;
   y: number;
+  /** The rows of the list, where the person saw them. */
+  rows: Place[];
   /** Since when what is there now stands in its place. */
   since: number;
 };
@@ -44,7 +48,7 @@ let taken: Taken | undefined;
  * Where a list and its rows stood until they changed: a press beside the shorter list was meant for it, and must not
  * close it. `chosen` says that a choice brought the change.
  */
-let left: { pane: HTMLElement; box: DOMRect; rows: { box: DOMRect; text: string | null }[]; chosen: boolean; since: number } | undefined;
+let left: { pane: HTMLElement; box: DOMRect; rows: Place[]; chosen: boolean; since: number } | undefined;
 /** The press that is under way means the row just taken. */
 let again = false;
 /** What the press under way was compared with, and whether a finger or a pen made it. */
@@ -57,6 +61,8 @@ const closest = (target: EventTarget | null, selector: string) =>
   (target instanceof Element && target.closest<HTMLElement>(selector)) || undefined;
 const inside = (box: DOMRect, x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
 const recent = (since: number, ms = AGAIN_MS) => performance.now() - since < ms;
+const placesIn = (list: HTMLElement | undefined): Place[] =>
+  [...(list?.querySelectorAll('[role="option"]') ?? [])].map((row) => ({ row, box: row.getBoundingClientRect(), text: row.textContent }));
 const paneOf = (list: HTMLElement) => list.closest<HTMLElement>(POPUPS) ?? list;
 const listOf = (row: HTMLElement) => [...lists.keys()].find((list) => list.contains(row));
 
@@ -64,14 +70,17 @@ const meansTaken = ({ clientX: x, clientY: y }: MouseEvent) => {
   // the place on the page: a list that `stay` moved back just now stands there again
   const target = document.elementFromPoint(x, y);
   if (taken && recent(taken.since)) {
-    const { list, row, box } = taken;
-    // the row itself, where a list moved with it
-    if (row && closest(target, '[role="option"]') === row) return true;
+    const { list, row, rows, box } = taken;
+    // The same rows still stand there. Whatever moved them, a press counts only for the one that the person saw there.
+    const under = closest(target, '[role="option"]');
+    if (row && under && list?.contains(under) && (under === row || rows.find((place) => inside(place.box, x, y))?.row !== under))
+      return true;
     const open = !list || list.isConnected;
     // A button that came to the place of a wide row is no other row: a person may press it at once.
     const control = !!list && !paneOf(list).contains(target) && !!closest(target, CONTROLS);
     if (open && !control && inside(box, x, y)) return true;
-    // There, and below a list that closed, only the same spot belongs to the row.
+    // There, and below a list that closed, only the same spot belongs to the row: a second tap and one meant for the button
+    // look the same there.
     if ((finger || !open || control) && Math.hypot(x - taken.x, y - taken.y) < NEAR_PX) return true;
   }
   if (!left || !recent(left.since) || !left.pane.isConnected || !inside(left.box, x, y)) return false;
@@ -157,7 +166,8 @@ const hear = (event: Event) => {
   const row = closest(event.target, '[role="option"]:not([aria-disabled="true"]), .k2-chip-x');
   const list = row && listOf(row);
   if (!row || !(list || row.matches(".k2-chip-x"))) return;
-  taken = { list, row, box: row.getBoundingClientRect(), x: event.clientX, y: event.clientY, since: performance.now() };
+  const box = row.getBoundingClientRect();
+  taken = { list, row, rows: placesIn(list), box, x: event.clientX, y: event.clientY, since: performance.now() };
 };
 /** The person types, goes on with the keys or scrolls: what they press next is new to them. */
 const moveOn = (event: Event) => {
@@ -204,6 +214,8 @@ export type Rows = {
   watch: (list: HTMLElement, field?: Element) => void;
   /** Other rows are about to stand in the list. */
   changing: () => void;
+  /** A press on a row was the last thing the person did. */
+  pressing: () => boolean;
 };
 
 /** The rows of one list. Call it in the component of the list, and `watch` in the `ref` of its element. */
@@ -225,30 +237,27 @@ export const watchRows = (): Rows => {
         press = afterPress(event, free);
         setHeld(true);
         for (const part of [field, paneOf(list)])
-          if (part) moved.observe(part, { subtree: true, childList: true, attributeFilter: ["style"] });
+          if (part) moves.observe(part, { subtree: true, childList: true, attributeFilter: ["style"] });
       });
       // The field gets its chip at once, and a popup outside it follows a frame later. Each is put right before anything
       // else happens on the page, so no press can begin on one row and end on another.
-      const moved = new MutationObserver(() => {
+      const moves = new MutationObserver(() => {
         if (taken?.list === list && recent(taken.since)) stay();
       });
       onCleanup(() => {
-        moved.disconnect();
+        moves.disconnect();
         lists.delete(list);
         if (stayed && !stayed.isConnected) stayed = undefined;
         if (shown === list) free();
       });
     },
+    pressing: () => !!shown && taken?.list === shown,
     changing: () => {
       if (!shown?.isConnected) return;
       const since = performance.now();
       const pane = paneOf(shown);
       const chosen = taken?.list === shown;
-      const rows = [...shown.querySelectorAll('[role="option"]')].map((row) => ({
-        box: row.getBoundingClientRect(),
-        text: row.textContent,
-      }));
-      left = { pane, box: pane.getBoundingClientRect(), rows, chosen, since };
+      left = { pane, box: pane.getBoundingClientRect(), rows: placesIn(shown), chosen, since };
       if (taken && chosen) {
         taken.since = since;
         taken.row = undefined;

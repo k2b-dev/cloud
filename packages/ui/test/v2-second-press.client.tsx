@@ -17,7 +17,8 @@ import {
   Workspace,
 } from "../src/v2";
 
-// One field that searches while a person types, alone on a page or in a dialog (`#dialog`): `#part=` names it. The name of
+// One field that searches while a person types, alone on a page or in a dialog (`#dialog`), or at the end of a long one
+// (`#dialog&long`), where its list opens above it: `#part=` names it. The name of
 // each entry is its value too. `__chosen` holds what is chosen, `__ms` how long the next answers take. With `__hold` an
 // answer comes only when the test gives it from `__pressAnswers`, in any order and as often as it likes, also one that the
 // field no longer waits for. Time stands still between two presses until the test moves `__clock`, however busy the machine is.
@@ -102,7 +103,9 @@ render(
         <Pane label="Task">
           {options.has("dialog") ? (
             <Dialog title="Add people" open onOpenChange={() => {}} foot={<Button variant="primary">Add</Button>}>
+              {options.has("long") && <div style={{ height: "900px", flex: "none" }} />}
               <Fields />
+              {options.has("long") && <div style={{ height: "60px", flex: "none" }} />}
             </Dialog>
           ) : (
             <Section title="People">
