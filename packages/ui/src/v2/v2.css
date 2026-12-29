@@ -3702,6 +3702,10 @@
 .k2-ui .k2-dialog {
   --k2-edge: 20px;
 }
+/* it is no control: where it holds the focus itself, because nothing in it should, it shows no ring */
+.k2-ui .k2-dialog:focus-visible {
+  outline: none;
+}
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-dialog {
     --k2-edge: 16px;

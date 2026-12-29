@@ -2,7 +2,22 @@ import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import { renderPersonAvatar } from "@k2b/cloud/shared";
 import { i18n } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { Button, Choice, Dialog, Field, Inline, Input, List, Mark, Picture, Row, Select, Text, useLocale } from "@k2b/ui/v2";
+import {
+  Button,
+  Choice,
+  Dialog,
+  Field,
+  Inline,
+  Input,
+  List,
+  Mark,
+  Picture,
+  Row,
+  Select,
+  Text,
+  useLocale,
+  VisuallyHidden,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
 import { MEMBER_PAGE_SIZE } from "../../service/contracts";
 import { createChannelForm } from "../ChannelDialogs";
@@ -131,13 +146,18 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
   const focus = (element: Element | undefined) => {
     if (element instanceof HTMLElement) element.focus();
   };
-  /** Sends the request. The fields are off meanwhile, so the one that had the focus gets it back after a refusal. */
+  const holdsFocus = (element: Element | null) => !!element?.isConnected && element !== document.body && !element.matches(":disabled");
+  /**
+   * Sends the request. The fields are off meanwhile, so the one that had the focus gets it back after a refusal. Where
+   * it is gone or stays off, the dialog itself takes the focus: a second Enter then presses nothing, no button and no
+   * chat of the list.
+   */
   const send = async (request: () => Promise<void>) => {
     const from = document.activeElement;
     await request();
     if (refusal().stale) void channel.refetch();
-    if (!props.open || (document.activeElement && document.activeElement !== document.body)) return;
-    focus(from && !from.matches(":disabled") ? from : controls().findLast((element) => element instanceof HTMLButtonElement));
+    if (!props.open || holdsFocus(document.activeElement)) return;
+    focus((holdsFocus(from) ? from : form?.closest('[data-k2-part="Dialog"]')) ?? undefined);
   };
   const submit = () => {
     if (busy() || chat.matches() || (kind() === "chat" ? chat.contactConflict() : missing())) return;
@@ -145,7 +165,10 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
   };
   const enter = (event: KeyboardEvent & { target: Element }) => {
     const field = event.target;
-    if (event.key !== "Enter" || isComposingKey(event) || !(field instanceof HTMLInputElement)) return;
+    if (event.key !== "Enter" || isComposingKey(event)) return;
+    // a key that is held down stands for one press, also when the focus moves on meanwhile
+    if (event.repeat) return event.preventDefault();
+    if (!(field instanceof HTMLInputElement)) return;
     if (field.type === "radio") {
       // the question is answered: on to the first field
       event.preventDefault();
@@ -191,6 +214,18 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
     // after an attempt without an answer nothing is counted
     return pending() ? undefined : words().counting;
   };
+  /**
+   * Which right the request gives to whom, where it is not one for all. This dialog never makes such a channel, but an
+   * attempt without an answer can come from a form with a right for each group, and it is sent again as it was.
+   */
+  const rights = createMemo(() => {
+    const named = (["read", "write"] as const).flatMap((right) => {
+      const names = channel.entries().flatMap((entry) => (entry.permission === right ? [entry.displayName] : []));
+      const say = right === "read" ? words().read : words().readAndWrite;
+      return names.length ? [`${say}: ${i18n.formatList(names, locale())}`] : [];
+    });
+    return named.length > 1 ? { read: named[0], write: named[1] } : undefined;
+  });
   const nameError = () => refusal().name ?? (tried() && lacks(channel.name()) ? words().nameMissing : undefined);
 
   const memberError = () => (kind() === "chat" ? refusal().people : undefined);
@@ -249,14 +284,24 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
           />
         }
       >
-        {/* a guest cannot search the directory, so everyone is the only choice */}
+        {/* a guest cannot search the directory, so everyone is the only choice; groups come from an attempt that this
+            person made with a full account, and is sent again as it was */}
         <Select
           multiple
           search
           openOnFocus
           placeholder={words().choose}
-          options={allowEveryone() || !noAudience() ? [{ value: everyone, label: words().everyone, meta: words().everyoneMeta }] : []}
-          value={noAudience() ? [] : [everyone]}
+          options={[
+            ...channel
+              .entries()
+              .flatMap(({ principal, displayName }) =>
+                principal.type === "group" ? [{ value: principal.groupId, label: displayName }] : [],
+              ),
+            ...(allowEveryone() || channel.entries().some(({ principal }) => principal.type === everyone)
+              ? [{ value: everyone, label: words().everyone, meta: words().everyoneMeta }]
+              : []),
+          ]}
+          value={channel.entries().map(({ principal }) => (principal.type === "group" ? principal.groupId : everyone))}
           onChange={edit((values: string[]) =>
             channel.setAudience(values.map(() => ({ principal: { type: everyone }, displayName: words().everyone }))),
           )}
@@ -266,6 +311,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
     </Field>
   );
 
+  const foundWords = () => (chat.matches()?.length === 1 ? t().existingChat : t().existingChats);
   const main = () => (kind() === "chat" ? t().startChat : words().createChannel);
   return (
     <Dialog
@@ -282,6 +328,10 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
             <Failed>{words().contactConflict}</Failed>
           </Match>
           <Match when={refusal().words}>{(said) => <Failed signedOut={refusal().signedOut}>{said()}</Failed>}</Match>
+          <Match when={chat.matches() && !busy()}>
+            {/* the list takes the place of the form, so a screen reader hears that it came */}
+            <VisuallyHidden>{foundWords()}</VisuallyHidden>
+          </Match>
           <Match when={pending() && !busy()}>{words().recovery({ kind: kind() })}</Match>
           <Match when={kind() === "channel" && optionsFailed()}>
             <Failed again={{ label: words().loadAgain, onClick: () => void channel.refetch() }}>{words().optionsFailed}</Failed>
@@ -411,15 +461,28 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
                       <Field.Row pair>
                         <Audience />
                         <Field label={words().joining}>
-                          <Select
-                            options={[
-                              { value: "read", label: words().read },
-                              { value: "write", label: words().readAndWrite },
-                            ]}
-                            value={channel.permission()}
-                            onChange={edit((value: string) => channel.setJoining(value === "write" ? "write" : "read"))}
-                            disabled={locked()}
-                          />
+                          <Show
+                            when={rights()}
+                            fallback={
+                              <Select
+                                options={[
+                                  { value: "read", label: words().read },
+                                  { value: "write", label: words().readAndWrite },
+                                ]}
+                                value={channel.permission()}
+                                onChange={edit((value: string) => channel.setJoining(value === "write" ? "write" : "read"))}
+                                disabled={locked()}
+                              />
+                            }
+                          >
+                            {(each) => (
+                              <Text>
+                                {each().read}
+                                <br />
+                                {each().write}
+                              </Text>
+                            )}
+                          </Show>
                         </Field>
                       </Field.Row>
                     ),
@@ -462,7 +525,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
               <Show when={chat.matches()}>
                 {(found) => (
                   <>
-                    <Text>{found().length === 1 ? t().existingChat : t().existingChats}</Text>
+                    <Text>{foundWords()}</Text>
                     {/* here, not in the foot: three buttons would take a second line of a phone and move the dialog; above the list, which may scroll */}
                     <Inline>
                       <Button icon="plus" busy={busy()} onClick={() => void send(() => chat.create(true))}>
