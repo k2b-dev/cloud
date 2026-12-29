@@ -13,6 +13,7 @@ import * as connectionState from "../../../src/runtime/connections";
 import { withRequestSql } from "../../../src/runtime/request-sql";
 import { requireAppAccess } from "../../../src/server/middleware/app-access";
 import { createTestSession } from "../../../src/services/session/session.test-fixture";
+import { useTestSettings } from "../../../src/services/settings/settings.test-fixture";
 import { capabilities, setupBoards } from "../src/boards";
 import { APP_ID, app } from "../src/config";
 
@@ -93,6 +94,8 @@ export const share = async (boardId: string, { id }: Person, permission: "read" 
 };
 
 export const useExampleApp = () => {
+  // One manager sends the requests of every test, and the limit counts them by person.
+  useTestSettings({ "security.rate_limit_per_second": 1000 });
   const { connections } = connectionState;
   const identity = spyOn(connectionState, "connections").mockImplementation(() => ({ ...connections(), appId: APP_ID }));
   beforeAll(setupBoards);
