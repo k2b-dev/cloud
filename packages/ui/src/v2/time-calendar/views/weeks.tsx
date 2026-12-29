@@ -56,6 +56,8 @@ const KEEP = 16;
 const WORK_A_FRAME = 32;
 /** The same while the view opens and fades in: its weeks are full after four frames then. */
 const WORK_WHILE_OPENING = 2 * WORK_A_FRAME;
+/** So many weeks that were skipped while the rows stretched come back in one frame. */
+const BACK_A_FRAME = 2;
 /** A week without its entries is as much work as so many of them. */
 const BARE = 8;
 /**
@@ -238,9 +240,9 @@ const Weeks = (props: ViewProps) => {
         if (waiting.length === 0) opens = false;
         wait(first - 7);
         wait(last + 7);
+        const chosen = startOfWeek(calendar.day(), calendar.weekStart());
         if (!view.stretching) {
           // The chosen day as well, so that the keyboard can stand on it before the band has glided there.
-          const chosen = startOfWeek(calendar.day(), calendar.weekStart());
           if (!standing.has(chosen) && chosen >= from - 7 * KEEP && chosen <= from + 7 * (view.weeks + KEEP)) {
             standing.set(chosen, createWeek(chosen, { form: goal, days: 0 }, view.rowHeight));
             wait(chosen);
@@ -257,7 +259,20 @@ const Weeks = (props: ViewProps) => {
           if (!isReady(waiting[0]!)) break;
           waiting.shift();
         }
-        left = waiting.length > 0 || (!places.isComplete() && !view.stretching);
+        let gone = false;
+        for (const start of standing.keys()) {
+          if (start >= from - 7 * KEEP && start <= from + 7 * (view.weeks + KEEP)) continue;
+          standing.delete(start);
+          gone = true;
+        }
+        setShown({ from, weeks: view.weeks });
+        if (gone || standing.size !== count || laid !== base) places.lay(base, standing.values());
+        laid = base;
+        // Those right beside the picture and the chosen one come back at once: the next step can lead there.
+        const skips = view.stretching
+          ? places.skip(({ start }) => start < first || start > last)
+          : places.skip(({ start }) => (start < first - 7 || start > last + 7) && start !== chosen, work < most ? BACK_A_FRAME : 0);
+        left = waiting.length > 0 || skips || (!places.isComplete() && !view.stretching);
         if (left || work > 0) {
           nextFrame ??= calendar.clock.frame(() => {
             nextFrame = undefined;
@@ -269,16 +284,6 @@ const Weeks = (props: ViewProps) => {
             if (left) fill();
           });
         }
-        let gone = false;
-        for (const start of standing.keys()) {
-          if (start >= from - 7 * KEEP && start <= from + 7 * (view.weeks + KEEP)) continue;
-          standing.delete(start);
-          gone = true;
-        }
-        setShown({ from, weeks: view.weeks });
-        if (gone || standing.size !== count || laid !== base) places.lay(base, standing.values());
-        laid = base;
-        places.skip((week) => view.stretching && (week.start < first || week.start > last));
       });
     };
 
@@ -295,6 +300,7 @@ const Weeks = (props: ViewProps) => {
           base = next;
         },
         draw(next) {
+          if (next.stretching && places.isComplete()) places.fold();
           getsLower = next.stretching && next.rowHeight <= view.rowHeight;
           view = next;
           fill();

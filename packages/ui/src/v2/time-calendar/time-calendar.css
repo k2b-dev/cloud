@@ -640,10 +640,6 @@
 .k2-ui .k2-tcal-slot[data-empty] {
   border-top: 1px solid var(--k2-line);
 }
-/* Nothing snaps while the rows stretch, and laying out all of these in every frame is what takes longest then. */
-.k2-ui .k2-tcal-band[data-free] > .k2-tcal-slot[data-empty] {
-  display: none;
-}
 /* The weeks beside the picture while the rows stretch. One with the focus stays, because it would lose it. */
 .k2-ui .k2-tcal-slot[data-far]:not(:focus-within) {
   content-visibility: hidden;

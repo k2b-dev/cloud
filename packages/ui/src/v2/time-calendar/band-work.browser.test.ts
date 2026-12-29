@@ -249,6 +249,38 @@ test("the browser skips the weeks beside the picture while the rows stretch, but
   });
 }, 30_000);
 
+test("after a zoom the skipped weeks come back a few in each frame, and the empty places in a frame of their own", async () => {
+  await pages.open(scene(3000, { manual: true }), WIDE, async (page) => {
+    await page.evaluate(measure);
+    const zooms = await page.evaluate(() => {
+      const count = (which: string, isIt: (style: CSSStyleDeclaration) => boolean) =>
+        [...document.querySelectorAll(`.k2-tcal-slot${which}`)].filter((slot) => isIt(getComputedStyle(slot))).length;
+      window.bandWork.frames(60);
+      return [2.6, 1 / 2.6].map((factor) => {
+        window.bandWork.pinch(factor, 30);
+        return Array.from({ length: 70 }, () => {
+          window.bandWork.frames(1);
+          return {
+            skipped: count(":not([data-empty])", (style) => style.contentVisibility === "hidden"),
+            empty: count("[data-empty]", (style) => style.display !== "none"),
+          };
+        });
+      });
+    });
+    for (const frames of zooms) {
+      const back = frames.slice(1).map(({ skipped }, at) => frames[at]!.skipped - skipped);
+      expect(frames[0]!.skipped).toBeGreaterThan(8);
+      expect(frames.at(-1)!.skipped).toBe(0);
+      // Two of them, and at the end of the gesture also those right beside the picture and the chosen one.
+      expect(Math.max(...back)).toBeLessThanOrEqual(5);
+      const comes = frames.findIndex(({ empty }) => empty > 0);
+      expect(frames[0]!.empty).toBe(0);
+      expect(frames[comes]!.empty).toBeGreaterThan(400);
+      expect(back[comes - 1]).toBe(0);
+    }
+  });
+}, 30_000);
+
 /** Runs in the page: waits until nothing has moved for longer than the band takes to go to a week by itself, and says where the first week stands. */
 const rested = async () => {
   const band = () => document.querySelector<HTMLElement>(".k2-tcal-band")!;

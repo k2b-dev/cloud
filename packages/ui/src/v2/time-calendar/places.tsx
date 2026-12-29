@@ -39,6 +39,8 @@ export const createPlaces = <T extends object | number>(options: PlacesOptions<T
   /** Those that have been filled once, and so show whatever their content is. */
   const drawn = new Set<Place<T>>(first);
   let places: (Place<T> | undefined)[] = [];
+  /** Empty ones that were taken out and stand somewhere again as soon as one is missing. */
+  const spare: Place<T>[] = [];
   let scroller: HTMLElement | undefined;
   let complete = false;
   /** The number of the first place. */
@@ -47,14 +49,12 @@ export const createPlaces = <T extends object | number>(options: PlacesOptions<T
   const number = (place: Place<T>, at: number) => {
     place.element.style.gridRow = String(at + 1);
   };
-  const empty = (at: number): Place<T> => {
+  const empty = (): Place<T> => {
     const element = document.createElement("div");
     element.className = options.class;
     element.setAttribute("role", "presentation");
     element.dataset.empty = "";
-    const place = { element, ...createContent() };
-    number(place, at);
-    return place;
+    return { element, ...createContent() };
   };
   const fill = (place: Place<T>, content: T | undefined) => {
     if (content !== undefined && !drawn.has(place)) {
@@ -78,8 +78,10 @@ export const createPlaces = <T extends object | number>(options: PlacesOptions<T
         add();
         next = place.element;
       } else if (isWanted(at)) {
-        places[at] = empty(at);
-        missing.push(places[at]!.element);
+        const made = spare.pop() ?? empty();
+        number(made, at);
+        places[at] = made;
+        missing.push(made.element);
       }
     }
     add();
@@ -115,12 +117,29 @@ export const createPlaces = <T extends object | number>(options: PlacesOptions<T
       complete = true;
       make(() => true);
     },
-    /** Whatever is far from the picture keeps its place, but the browser neither lays it out nor paints it. */
-    skip(isFar: (content: T) => boolean) {
-      for (const place of drawn) {
-        const content = untrack(place.content);
-        place.element.toggleAttribute("data-far", content !== undefined && isFar(content));
+    /** The empty places go until `complete`. Nothing snaps while the rows stretch, and all of them are a lot to lay out. */
+    fold() {
+      complete = false;
+      for (const [at, place] of places.entries()) {
+        if (!place || untrack(place.content) !== undefined) continue;
+        place.element.remove();
+        spare.push(place);
+        places[at] = undefined;
       }
+    },
+    /**
+     * Whatever is far from the picture keeps its place, but the browser neither lays it out nor paints it. With `most` only
+     * so many of them come back, because all at once are a lot for one frame. Answers whether some are left.
+     */
+    skip(isFar: (content: T) => boolean, most?: number): boolean {
+      let back = 0;
+      for (const { element, content } of drawn) {
+        const now = untrack(content);
+        const far = now !== undefined && isFar(now);
+        if (!far || most === undefined) element.toggleAttribute("data-far", far);
+        else if (element.hasAttribute("data-far") && ++back <= most) element.removeAttribute("data-far");
+      }
+      return most !== undefined && back > most;
     },
     /** Puts everything into its place. `next` is the number of the first one. */
     lay(next: number, contents: Iterable<T>) {
