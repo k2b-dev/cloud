@@ -16628,7 +16628,7 @@
 .k2-ui .k2-dialog > [data-slot="head"] > .k2-bar > .k2-bar-start:not([data-sign]) > .k2-dialog-title {
   flex: 0 1 auto;
   min-width: 0;
-  padding-block: calc((var(--k2-h-control-small) - 1lh) / 2);
+  margin-block: calc((var(--k2-h-control-small) - 1lh) / 2);
   overflow-wrap: anywhere;
 }
 /* A dialog about one thing carries its sign (32 px, as leading a row of two lines) and one quiet line of facts under
