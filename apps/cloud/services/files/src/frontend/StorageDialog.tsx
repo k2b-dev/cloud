@@ -1,6 +1,6 @@
 import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
-import { Button, Dialog, Failed, Field, IconInput, Input, List, Menu, type MenuEntry, Row, type RowProps, Section, Text } from "@k2b/ui/v2";
+import { Button, Dialog, Field, IconInput, Input, List, Menu, type MenuEntry, Row, type RowProps, Section, Text } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 import {
   type ChangeStorage,
@@ -193,7 +193,7 @@ export const NewStorageDialog = (props: {
       busy={busy()}
       firstFocus={() => field}
       onOpenChange={(open) => !open && props.onClose()}
-      status={<Show when={problem().other}>{(words) => <Failed>{words()}</Failed>}</Show>}
+      status={problem().other ? <Text tone="bad">{problem().other}</Text> : undefined}
       foot={
         <>
           <Button onClick={props.onClose} disabled={busy()}>
@@ -224,7 +224,7 @@ export const NewStorageDialog = (props: {
       />
       {/* Outside the form, so that Enter in the search for people never creates the storage. */}
       <Section title={t().shareWith}>
-        <List flush label={t().shareWith}>
+        <List label={t().shareWith}>
           <Row
             {...faceOf({ type: "user", userId: props.viewer.id }, { displayName: props.viewer.name, avatarHash: props.viewer.avatarHash })}
             lines={[t().you]}
@@ -315,7 +315,7 @@ export const StorageLooksDialog = (props: {
       busy={busy()}
       firstFocus={() => field}
       onOpenChange={(open) => !open && props.onClose()}
-      status={<Show when={problem().other}>{(words) => <Failed>{words()}</Failed>}</Show>}
+      status={problem().other ? <Text tone="bad">{problem().other}</Text> : undefined}
       foot={
         <>
           <Button onClick={props.onClose} disabled={busy()}>

@@ -63,11 +63,7 @@ const scenes: Scene[] = [
       await openNew(tab);
       await share(tab, "Jonas");
       await tab.keyboard.press("Escape");
-      await tab
-        .locator('[data-k2-part="Dialog"]')
-        .last()
-        .getByRole("button", { name: /Jonas Brandt/ })
-        .click();
+      await levelOf(tab, "Jonas Brandt").click();
       await tab.getByRole("menuitemradio").first().waitFor();
     },
   },

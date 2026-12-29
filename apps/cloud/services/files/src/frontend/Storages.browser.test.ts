@@ -4,7 +4,7 @@ import { launchBrowser, launchHookMs, settled } from "../../../../../../packages
 import { ARCHIVE, first, GARDEN, PLANS, PRICES, usual } from "./files-scenes.fixture";
 import { DIRECTORY, type FakeFiles } from "./files-server.fixture";
 import { type OpenFiles, openFiles, prepareShell } from "./files-shell.fixture";
-import { accessButton, openNew, rowMenu, share } from "./storages.steps.fixture";
+import { accessButton, levelOf, openNew, rowMenu, share } from "./storages.steps.fixture";
 
 // What a person does with a whole storage: create it, share it, change it, delete it and bring it back.
 
@@ -52,15 +52,15 @@ describe("A new storage", () => {
       await dialog(tab)
         .getByRole("button", { name: /Ordner/ })
         .click();
-      await tab.getByRole("option", { name: "Hammer" }).click();
+      await tab.getByRole("gridcell", { name: "Hammer" }).click();
       await share(tab, "Jonas Brandt");
       await share(tab, "Beetgruppe");
       await share(tab, "Beetwächter");
       await tab.keyboard.press("Escape");
       expect(await dialog(tab).count()).toBe(1);
-      await dialog(tab).getByRole("button", { name: "Recht von Jonas Brandt" }).click();
+      await levelOf(tab, "Jonas Brandt").click();
       await tab.getByRole("menuitemradio", { name: /Ansehen/ }).click();
-      await dialog(tab).getByRole("button", { name: "Recht von Beetgruppe" }).click();
+      await levelOf(tab, "Beetgruppe").click();
       await tab.getByRole("menuitem", { name: "Entfernen" }).click();
       await button(tab, "Anlegen").click();
       await tab.getByText("„Werkstatt“ angelegt und geteilt").waitFor();
@@ -91,16 +91,12 @@ describe("A new storage", () => {
       await search(tab).fill("niemand");
       await search(tab).press("Enter");
       await settled(tab);
-      expect(
-        await dialog(tab)
-          .getByRole("button", { name: /^Recht von/ })
-          .count(),
-      ).toBe(0);
+      expect(await dialog(tab).getByRole("button", { name: "Bearbeiten", exact: true }).count()).toBe(0);
       await search(tab).fill("Ilse");
       await tab.getByRole("option", { name: /Ilse Okafor/ }).waitFor();
       await search(tab).press("ArrowDown");
       await tab.keyboard.press("Enter");
-      await dialog(tab).getByRole("button", { name: "Recht von Ilse Okafor" }).waitFor();
+      await levelOf(tab, "Ilse Okafor").waitFor();
       expect(creations(files)).toEqual([]);
       expect(await nameField(tab).inputValue()).toBe("Werkstatt");
       await tab.keyboard.press("Escape");
@@ -118,7 +114,7 @@ describe("A new storage", () => {
       // The row of the search still stands there: a second press adds nobody.
       const again = dialog(tab).locator('[role="option"]', { hasText: "Jonas Brandt" }).first();
       if (await again.count()) await again.click();
-      expect(await dialog(tab).getByRole("button", { name: "Recht von Jonas Brandt" }).count()).toBe(1);
+      expect(await levelOf(tab, "Jonas Brandt").count()).toBe(1);
       const counts = dialog(tab).getByText("gilt das höhere Recht");
       expect(await counts.count()).toBe(0);
       await share(tab, "Beetgruppe");
@@ -169,7 +165,7 @@ describe("A new storage", () => {
       await dialog(tab).getByText("Ein Konto gibt es nicht mehr.").waitFor();
       expect(await nameField(tab).inputValue()).toBe("Werkstatt");
       expect(await nameField(tab).isDisabled()).toBe(false);
-      expect(await dialog(tab).getByRole("button", { name: "Recht von Jonas Brandt" }).isEnabled()).toBe(true);
+      expect(await levelOf(tab, "Jonas Brandt").isEnabled()).toBe(true);
     });
   });
 
@@ -226,10 +222,7 @@ describe("Who has access", () => {
     await inFiles(files, { path: garden }, async ({ tab }) => {
       await tab.getByRole("button", { name: "Mehr", exact: true }).click();
       await tab.getByRole("menuitem", { name: "Zugriff" }).click();
-      await dialog(tab)
-        .getByRole("button", { name: /Ilse Okafor/ })
-        .first()
-        .click();
+      await levelOf(tab, "Ilse Okafor").click();
       await tab.getByRole("menuitemradio", { name: /Verwalten/ }).click();
       await dialog(tab)
         .getByRole("button", { name: /^Speichern/ })
@@ -299,7 +292,7 @@ describe("Name, icon and deleting", () => {
       await dialog(tab)
         .getByRole("button", { name: /Pflanze/ })
         .click();
-      await tab.getByRole("option", { name: "Haus" }).click();
+      await tab.getByRole("gridcell", { name: "Haus" }).click();
       await button(tab, "Speichern").click();
       await tab.getByText("Gespeichert").waitFor();
       await inSidebar(tab, GARDEN).first().getByText("Gemeinschaftsgarten").waitFor();

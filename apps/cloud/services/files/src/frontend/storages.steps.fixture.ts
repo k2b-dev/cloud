@@ -21,6 +21,14 @@ export const share = async (tab: Page, search: string) => {
   await dialog.locator('[data-k2-part="Lookup"] [role="option"]', { hasText: search }).first().click();
 };
 
+/** The menu with the permission of somebody in the open dialog. */
+export const levelOf = (tab: Page, name: string) =>
+  tab
+    .locator('[data-k2-part="Dialog"]')
+    .last()
+    .locator('[data-k2-part="Row"]', { hasText: name })
+    .getByRole("button", { name: /^(Ansehen|Bearbeiten|Verwalten|View|Edit|Manage)$/ });
+
 /** The faces in the head, and on the phone the row under it. */
 export const accessButton = (tab: Page) =>
   tab.locator('[data-k2-part="Pane"] .k2-btn:has([data-k2-part="Avatar.Stack"])').filter({ visible: true });

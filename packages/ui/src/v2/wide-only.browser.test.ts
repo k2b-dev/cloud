@@ -75,10 +75,10 @@ test("a bar for the phone only (`Bar phoneOnly`) stands under the head there, an
     [390, 40],
   ] as const)
     await withPage(width, async (page) => {
-      const words = page.getByText("zuletzt heute, am Telefon");
+      const words = page.getByText("4 Personen");
       await words.waitFor({ state: height ? "visible" : "hidden" });
-      const slot = page.locator('[data-slot="status"]', { has: words });
-      expect(await slot.evaluate((element) => Math.round(element.getBoundingClientRect().height))).toBe(height);
+      const bar = page.locator('[data-slot="status"] > .k2-bar', { has: words });
+      expect(await bar.evaluate((element) => Math.round(element.getBoundingClientRect().height))).toBe(height);
     });
 });
 
