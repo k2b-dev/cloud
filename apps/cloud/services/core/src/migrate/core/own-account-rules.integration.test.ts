@@ -159,7 +159,8 @@ databaseSuite()("an account of a person with rights of its own has only keys wit
         const create = async () => {
           account = await own();
         };
-        await expect(withOlderView(create, (db) => add(account, db))).rejects.toMatchObject(olderView);
+        // Its foreign key does not find an account that came later.
+        await expect(withOlderView(create, (db) => add(account, db))).rejects.toMatchObject({ errno: "23503" });
 
         const changed = await others["with all rights of its person"]!();
         const during = withOlderView(
@@ -178,6 +179,145 @@ databaseSuite()("an account of a person with rights of its own has only keys wit
       }
     },
   );
+
+  /** A part of a statement. It brings a key or a mandate to the account `id` of the rows in `source`. */
+  type Step = (source: string) => string;
+  const newKey =
+    (scopes: "NULL" | "'{read}'"): Step =>
+    (source) =>
+      `INSERT INTO auth.service_account_credentials (service_account_id, name, token_prefix, secret_hash, scopes)
+        SELECT id, 'Example', 'own-rules-${++count}', 'hash', ${scopes} FROM ${source} RETURNING service_account_id AS id`;
+  const newAccount: Step = (source) =>
+    `INSERT INTO auth.service_accounts (id, name, kind, owned_by_user_id, account_access)
+      SELECT id, 'Own', NULL, '${person}', 'own' FROM ${source} RETURNING id`;
+  const bringing: Record<string, () => Promise<Step>> = {
+    "a new key with scopes": async () => newKey("'{read}'"),
+    "a new key of an app": async () => (source) =>
+      `INSERT INTO auth.service_account_credentials (service_account_id, name, kind, public_key, fingerprint)
+        SELECT id, 'Example', 'app_key', '${"A".repeat(43)}', '${"a".repeat(32)}' FROM ${source} RETURNING service_account_id AS id`,
+    "a new mandate": async () => (source) =>
+      `INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy)
+        SELECT 'service_account', id, 'inventory', 'inventory.job', 'job-${++count}', '{"version": 1}' FROM ${source}
+        RETURNING subject_service_account_id AS id`,
+    "a key with scopes of another account": async () => {
+      const key = idOf(await addKey(await others["of the organization"]!(), "'{read}'"));
+      return (source) => `UPDATE auth.service_account_credentials SET service_account_id = source.id FROM ${source}
+        WHERE service_account_credentials.id = '${key}' RETURNING service_account_id AS id`;
+    },
+    "a mandate of another account": async () => {
+      const mandate = idOf(await addMandate({ account: await others["of the organization"]!() }));
+      return (source) => `UPDATE auth.mandates SET subject_service_account_id = source.id FROM ${source}
+        WHERE mandates.id = '${mandate}' RETURNING subject_service_account_id AS id`;
+    },
+  };
+  const ways = Object.keys(bringing);
+  /** Another rule can refuse the key of an app before this one, with the same code and a text of its own. */
+  const refusedFor = (way: string) =>
+    way === "a new key of an app"
+      ? { errno: "23514", message: expect.stringMatching(/rights of its own|^App keys require a cloud\.app account$/) }
+      : refused;
+  const upserted: Step = (source) =>
+    `INSERT INTO auth.service_accounts (id, name, kind, owned_by_user_id, account_access)
+      SELECT id, 'Own', NULL, '${person}', 'own' FROM ${source}
+      ON CONFLICT (id) DO UPDATE SET kind = NULL, delegated_user_id = NULL,
+        owned_by_user_id = EXCLUDED.owned_by_user_id, account_access = EXCLUDED.account_access RETURNING id`;
+  const personal = () => others["with all rights of its person"]!();
+  /** The ways in which one statement can make an account of a person with rights of its own. */
+  const making: { name: string; changes: boolean; id: () => Promise<string>; step: Step }[] = [
+    { name: "INSERT", changes: false, id: async () => crypto.randomUUID(), step: newAccount },
+    { name: "ON CONFLICT that adds", changes: false, id: async () => crypto.randomUUID(), step: upserted },
+    { name: "ON CONFLICT that changes", changes: true, id: personal, step: upserted },
+    {
+      name: "UPDATE",
+      changes: true,
+      id: personal,
+      step: (source) =>
+        `UPDATE auth.service_accounts SET kind = NULL, delegated_user_id = NULL, owned_by_user_id = '${person}', account_access = 'own'
+          FROM ${source} WHERE service_accounts.id = source.id RETURNING service_accounts.id`,
+    },
+  ];
+  const LEVELS = ["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"];
+  const the = (id: string) => `(VALUES ('${id}'::uuid)) AS source(id)`;
+  /** One statement that does `steps` in this order, each for the account of the one before. */
+  const inOneStatement = (id: string, first: Step, ...steps: Step[]) => {
+    const parts = steps.reduce((all, step, index) => [...all, step(`step${index} AS source`)], [first(the(id))]);
+    return `WITH ${parts.map((part, index) => `step${index} AS (${part})`).join(", ")} SELECT id FROM step${steps.length}`;
+  };
+  const at = (level: string, statement: string) => sql.begin(`ISOLATION LEVEL ${level}`, (db) => db.unsafe(statement).execute());
+  const isOwn = async (id: string) =>
+    (await sql`SELECT 1 FROM auth.service_accounts WHERE id = ${id}::uuid AND account_access = 'own'`).length > 0;
+
+  test.each(LEVELS.flatMap((level) => ways.map((way) => [way, level] as const)))(
+    "%s and its account in one statement are refused in both orders (%s)",
+    async (way, level) => {
+      for (const { name, changes, id: prepare, step } of making) {
+        for (const accountFirst of [true, false]) {
+          const id = await prepare();
+          const bring = await bringing[way]!();
+          const statement = accountFirst ? inOneStatement(id, step, bring) : inOneStatement(id, bring, step);
+          // A change of an account needs READ COMMITTED. Whatever the statement wrote first is checked first.
+          const first = changes && accountFirst && level !== "READ COMMITTED" && way !== "a new key of an app";
+          const expected = first ? olderView : refusedFor(way);
+          await expect(at(level, statement), `${name}, account first: ${accountFirst}`).rejects.toMatchObject(expected);
+          expect(await isOwn(id)).toBe(false);
+        }
+      }
+    },
+  );
+
+  test.each(LEVELS)("an account, a key and a mandate in one statement are refused in every order (%s)", async (level) => {
+    for (const scopes of ["NULL", "'{read}'"] as const) {
+      const key = newKey(scopes);
+      const mandate = await bringing["a new mandate"]!();
+      for (const steps of [
+        [newAccount, key, mandate],
+        [key, newAccount, mandate],
+        [key, mandate, newAccount],
+        [mandate, key, newAccount],
+      ] as const) {
+        const id = crypto.randomUUID();
+        await expect(at(level, inOneStatement(id, ...steps))).rejects.toMatchObject(refused);
+        expect(await isOwn(id)).toBe(false);
+      }
+    }
+  });
+
+  test.each(LEVELS)("an account can be created at %s, alone or with a key without scopes in the same statement", async (level) => {
+    for (const steps of [[newAccount], [newAccount, newKey("NULL")], [newKey("NULL"), newAccount], [upserted, newKey("NULL")]] as const) {
+      const id = crypto.randomUUID();
+      const [first, ...rest] = steps;
+      await at(level, inOneStatement(id, first, ...rest));
+      expect(await isOwn(id)).toBe(true);
+    }
+  });
+
+  test.each(ways)("%s is refused when another transaction adds the account while the statement runs", async (way) => {
+    const id = crypto.randomUUID();
+    const bring = await bringing[way]!();
+    const lock = ++count;
+    // The row is written, then the statement waits. The account comes before the statement ends and the foreign key is checked.
+    const meanwhile = race(
+      async (db) => {
+        await db`SELECT pg_advisory_xact_lock(${lock})`;
+        await db.unsafe(newAccount(the(id)));
+      },
+      (db) => db.unsafe(`WITH brought AS (${bring(the(id))}) SELECT pg_advisory_xact_lock(${lock}) FROM brought`).execute(),
+    );
+    await expect(meanwhile).rejects.toMatchObject(refusedFor(way));
+    expect(await sql`SELECT 1 FROM auth.service_account_credentials WHERE service_account_id = ${id}::uuid`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM auth.mandates WHERE subject_service_account_id = ${id}::uuid`).toHaveLength(0);
+  });
+
+  test.each(Object.entries(adding))("%s does not stay when an account takes over the id of its account", async (_name, add) => {
+    const account = await own();
+    const used = await others["of the organization"]!();
+    await add(used, sql);
+    const swap = `WITH away AS (UPDATE auth.service_accounts SET id = '${crypto.randomUUID()}' WHERE id = '${used}' RETURNING 1)
+      UPDATE auth.service_accounts SET id = '${used}' FROM away WHERE service_accounts.id = '${account}'`;
+    await expect(at("READ COMMITTED", swap)).rejects.toMatchObject(refused);
+    for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) await expect(at(level, swap)).rejects.toMatchObject(olderView);
+    expect(await isOwn(account)).toBe(true);
+  });
 
   test.each(Object.entries(others))("an account %s keeps its keys with and without scopes and its mandates", async (_name, create) => {
     const account = await create();

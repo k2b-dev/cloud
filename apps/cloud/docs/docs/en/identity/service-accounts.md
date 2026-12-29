@@ -120,7 +120,8 @@ not exist yet.
 - It has only API keys without scopes, no OAuth client and no
   [mandate](/en/docs/identity/background-mandates). The functions of Cloud refuse
   anything else with an error. The database also refuses a key with scopes and a
-  mandate, even when an existing key, mandate or account changes.
+  mandate, even when an existing key, mandate or account changes, or when one SQL
+  statement adds the account together with them.
 - [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
   name it. This does not mean that it may not read the object.
 - When the person or an administrator revokes the key, its requests are refused and its
