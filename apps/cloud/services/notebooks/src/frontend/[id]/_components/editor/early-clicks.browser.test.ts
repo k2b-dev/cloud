@@ -543,7 +543,12 @@ test("selected lines are replaced only in a note that nobody changed", async () 
 }, 150_000);
 
 const PLAN = note("Mitte Plan hier.");
-const PLAN_ABOVE = PLAN.replace("Mitte", "Ganz neu.\n\nMitte");
+/** What another person did with the note before it arrives. */
+const CHANGES = {
+  unchanged: PLAN,
+  "with a new line above": PLAN.replace("Mitte", "Ganz neu.\n\nMitte"),
+  "with more in the pressed line": PLAN.replace("Plan hier.", "Plan hier und dort."),
+};
 /** A field beside the note, at its right edge in the line with "Plan". */
 const OUTSIDE = "#outside";
 const addOutside = async (page: Page) => {
@@ -593,26 +598,30 @@ const NEXT: Record<string, { press?: "line" | "field"; act: (page: Page) => Prom
   "a key": { act: (page) => page.keyboard.type("NEU") },
   "a paste": { act: (page) => paste(page, "NEU") },
 };
-type Ended = { way: keyof typeof WAYS; next: keyof typeof NEXT; changed: boolean; over?: boolean; early?: boolean };
+type Ended = { way: keyof typeof WAYS; next: keyof typeof NEXT; saved: keyof typeof CHANGES; over?: boolean; early?: boolean };
+const [SAME, ABOVE, WITHIN] = ["unchanged", "with a new line above", "with more in the pressed line"] as const;
 const ENDED: Ended[] = [
   ...Object.keys(WAYS).flatMap((way) =>
-    Object.keys(NEXT).flatMap((next) => [false, true].map((changed) => ({ way: way as Ended["way"], next, changed }))),
+    Object.keys(NEXT).flatMap((next) => [SAME, ABOVE].map((saved) => ({ way: way as Ended["way"], next, saved }))),
   ),
-  // Typed over the selected text first, or the next press comes before the note does.
   ...(["a double click", "a drag"] as const).flatMap((way, index) =>
-    ["a click into another line", "a click into a field outside"].flatMap((next) => [
-      ...[false, true].map((changed): Ended => ({ way, next, changed, over: true })),
-      { way, next, changed: index === 1, early: true },
+    ["a click into another line", "a click into a field outside"].flatMap((next): Ended[] => [
+      { way, next, saved: WITHIN },
+      // Typed over the selected text first, or the next press comes before the note does.
+      { way, next, saved: SAME, over: true },
+      { way, next, saved: ABOVE, over: true },
+      { way, next, saved: index ? ABOVE : SAME, early: true },
     ]),
   ),
 ];
 test("a press ends with its button, and nothing goes back to its place", async () => {
   serverState.given = PLAN;
-  await each(ENDED, async ({ way, next, changed, over = false, early = false }) => {
+  await each(ENDED, async ({ way, next, saved: state, over = false, early = false }) => {
     const { typed, lost = false, twice = false, spot, drag }: Way = WAYS[way];
     const { press, act } = NEXT[next]!;
-    const saved = changed ? PLAN_ABOVE : PLAN;
-    const what = `${way}${over ? ", typed over" : ""}, then ${next}, ${changed ? "changed" : "unchanged"}${early ? ", before the note arrives" : ""}`;
+    const saved = CHANGES[state];
+    const changed = state !== SAME;
+    const what = `${way}${over ? ", typed over" : ""}, then ${next}, ${state}${early ? ", before the note arrives" : ""}`;
     const from: Spot = async (page) => {
       await addOutside(page);
       return spot(page);
