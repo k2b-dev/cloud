@@ -4777,16 +4777,17 @@ export const lookIntoFolders = async (
   return { ...counts, rest };
 };
 
-/** Runs one `mail:look-folders` attempt. */
+/** Runs one `mail:look-folders` attempt and returns how many folders are left for the next look. */
 const runFolderLookJob = async (
   ctx: Pick<JobContext<FolderLookInput>, "input" | "heartbeat" | "resubmit" | "attempt" | "signal">,
-): Promise<void> => {
+): Promise<{ foldersLeft: number }> => {
   try {
     const { rest } = await lookIntoFolders(ctx.input, {
       heartbeat: () => ctx.heartbeat(),
       signal: AbortSignal.any([ctx.signal, folderLookStop.signal]),
     });
     if (rest.length > 0) ctx.resubmit({ delayMs: 0, input: { ...ctx.input, folderIds: rest } });
+    return { foldersLeft: rest.length };
   } catch (error) {
     if (ctx.attempt < FOLDER_LOOK_MAX_ATTEMPTS) throw error;
     // The scheduler asks for a new look every minute; a dead letter would only repeat what the log says.
@@ -4795,13 +4796,18 @@ const runFolderLookJob = async (
       code: normalizeSyncErrorCode(error),
       ...databaseFailure(error),
     });
+    return { foldersLeft: ctx.input.folderIds.length };
   }
 };
+// A look that got through is no work worth a trace; the folder jobs it queued write their own.
+const tracedFolderLookJob = trace.backgroundJob("mail:look-folders", runFolderLookJob, (result) =>
+  result.foldersLeft > 0 ? result : null,
+);
 
 let folderLookWorker: Worker | undefined;
 const startFolderLookJob = async (): Promise<void> => {
   folderLookStop = new AbortController();
-  folderLookWorker = await folderLookJob().process({ concurrency: FOLDER_LOOK_CONCURRENCY }, runFolderLookJob);
+  folderLookWorker = await folderLookJob().process({ concurrency: FOLDER_LOOK_CONCURRENCY }, tracedFolderLookJob);
 };
 
 /** Starts only the folder looks and the folder jobs, without the scheduler; exported for tests. */
