@@ -4,6 +4,8 @@ import { launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser
 import { shopEvents } from "../../../test/time-calendar-events";
 import {
   costs,
+  crowd,
+  DATA,
   DAY,
   focused,
   full,

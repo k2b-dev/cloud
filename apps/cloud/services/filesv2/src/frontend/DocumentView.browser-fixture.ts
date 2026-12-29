@@ -77,7 +77,7 @@ const exists = (path: string) => items.some((item) => item.path === path);
 const refused = (path: string) => (unreachable(path) ? "unavailable" : exists(path) ? null : "not_found");
 
 /** What the server reads for an address, as `page.tsx` does. */
-const snapshot = (url: URL): WorkspaceSnapshot => {
+export const snapshot = (url: URL): WorkspaceSnapshot => {
   const path = url.searchParams.get("file");
   const editing = url.searchParams.get("view") === "edit" && !!path;
   return {

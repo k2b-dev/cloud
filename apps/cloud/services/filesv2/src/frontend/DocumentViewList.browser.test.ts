@@ -25,6 +25,7 @@ import {
   scroller,
   search,
   shoot,
+  snapshot,
   visit,
   WIDTHS,
 } from "./DocumentView.browser-fixture";
