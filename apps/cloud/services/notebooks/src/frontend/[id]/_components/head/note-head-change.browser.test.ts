@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
 import { type NotePage, startNotePage } from "./note-page.browser-fixture";
 
 // From one note to the next on the note's own page: the line, the contents and the lines at the edge are those of the note
@@ -42,7 +42,6 @@ const watch = (tab: Page) =>
     (window as Watched).shown = seen;
     const probe = document.body.appendChild(document.createElement("i"));
     probe.style.cssText = "position:fixed;width:1px;height:1px;visibility:hidden";
-    const words = (selector: string) => [...document.querySelectorAll(selector)].map((element) => element.textContent ?? "");
     // A phone has the contents in the bar and no lines at the edge.
     const strokes = (selector: string) =>
       [...document.querySelectorAll(selector)]
@@ -52,10 +51,15 @@ const watch = (tab: Page) =>
     new ResizeObserver(() => {
       const surface = document.querySelector(".notebook-document-surface")!;
       const port = surface.querySelector(".k2b-scroll-area")!.getBoundingClientRect();
-      const rows = [...surface.querySelectorAll(".cm-content > *, .nb-contents li")].filter((row) => {
-        const { top, bottom } = row.getBoundingClientRect();
+      const seenIn = (element: Element) => {
+        const { top, bottom } = element.getBoundingClientRect();
         return bottom > port.top && top < port.bottom;
-      });
+      };
+      const rows = [...surface.querySelectorAll(".cm-content > *, .nb-contents li")].filter(seenIn);
+      // The editor may keep the head of a note that is read further down, where nobody sees it.
+      const head = [...surface.querySelectorAll(".cm-content .nb-head")].filter(seenIn);
+      const words = (selector: string) =>
+        head.flatMap((shown) => [...shown.querySelectorAll(selector)]).map((element) => element.textContent ?? "");
       const now: Shown = {
         text: rows.map((row) => row.textContent).join("|"),
         line: words(".nb-title-meta").join("|"),
@@ -185,6 +189,16 @@ test("the lines at the edge are those of the open note, also when both notes nam
     const short = await change(tab, "short3");
     expect(short).toHaveLength(1);
     expect(short[0]!.strokes).toEqual([]);
+    // An open list goes with its note: the next one shows only its lines.
+    await change(tab, "note01");
+    await scrollTo(tab, 1500);
+    await hoverInPlace(tab.locator(".nb-strokes-lines"));
+    await tab.locator(".nb-strokes li").first().waitFor();
+    await change(tab, "other2");
+    await tab.mouse.move(400, 400);
+    await scrollTo(tab, 1500);
+    await tab.locator('[data-stroke="boats"]').waitFor();
+    expect(await tab.locator(".nb-strokes li").count()).toBe(0);
   } finally {
     await close();
   }
