@@ -164,13 +164,14 @@ const pressOnceGone = (page: Page, selector: string, points: { x: number; y: num
         const press = () => {
           if (document.querySelector(selector)) return;
           changes.disconnect();
-          const hits = (at: { x: number; y: number }) => document.elementFromPoint(at.x, at.y)?.closest("[data-aim], button");
+          const hits = (at: { x: number; y: number }) => document.elementFromPoint(at.x, at.y)?.closest("[data-aim]");
           const point = points.find(hits) ?? points[0]!;
           const target = document.elementFromPoint(point.x, point.y)!;
           const at = { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, detail: 1 };
           target.dispatchEvent(new PointerEvent("pointerdown", at));
           target.dispatchEvent(new MouseEvent("click", at));
-          done(target.closest("[data-aim], button")?.getAttribute("title") ?? "");
+          // A tile also holds the button for its large view, so the name is the one of the tile.
+          done(target.closest("[data-aim]")?.getAttribute("title") ?? "");
         };
         const changes = new MutationObserver(press);
         changes.observe(document.body, { childList: true, subtree: true });

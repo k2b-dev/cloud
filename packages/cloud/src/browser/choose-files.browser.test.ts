@@ -512,7 +512,7 @@ describe("folders and searches that fail", () => {
     }));
     expect(bar).toEqual({ height: 48, fits: true, last: true });
     await press(page, page.locator(".fw-path button").first());
-    await option(page, "Beside").waitFor();
+    await option(page, "Beside, Folder").waitFor();
     expect(await page.locator(".fw-here").last().innerText()).toBe(`${name} 1`);
     // The folder the person came from is marked.
     expect(await page.locator("[data-mark]").getAttribute("title")).toBe(`${name} 2`);
