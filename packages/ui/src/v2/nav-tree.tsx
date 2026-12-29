@@ -88,96 +88,135 @@ const asksForMenu = (event: KeyboardEvent) => event.shiftKey && event.key === "F
 
 const openMenuOf = (item: Element) => item.querySelector<HTMLElement>(":scope > .k2-nt-row > .k2-nt-menu > button")?.click();
 
-/**
- * A place is its whole branch with its rows, and a browser that focuses it scrolls all of that into view: the row under
- * a pointer moves away before the click. So no `focus()` on a place scrolls, whether the tree calls it, core for a key
- * or a script; the tree shows the row itself (`keepRowsInPlace`). Safari 16.4, Chrome 111 and Firefox 128 know the option.
- */
-const focusWithoutScrolling = (place: HTMLElement) => {
-  place.focus = (options) => HTMLElement.prototype.focus.call(place, { ...options, preventScroll: true });
-};
+/** The room a tree keeps for the focus ring. */
+const RING = 4;
 
-/** Scrolls the tree as little as needed to show the row of a place; a sticky root covers the top of the tree. */
-const showRow = (tree: HTMLElement, place: Element) => {
-  const row = place.querySelector(":scope > .k2-nt-row")?.getBoundingClientRect();
-  if (!row) return;
-  const view = tree.getBoundingClientRect();
+/**
+ * Shows the row of a place, scrolling as little as needed: first in the tree, where a sticky root covers its top, then in
+ * whatever scrolls around it, up to the page (a tree with its full height scrolls nothing itself). What shows stays.
+ */
+const showRow = (place: Element) => {
+  const row = place.querySelector(":scope > .k2-nt-row");
+  const tree = place.closest<HTMLElement>(".k2-nt");
+  const view = place.ownerDocument.defaultView;
+  if (!row || !tree || !view) return;
+  const root = place.ownerDocument.documentElement;
   const covered =
     tree.hasAttribute("data-sticky-roots") && place.getAttribute("aria-level") !== "1"
-      ? Number.parseFloat(getComputedStyle(tree).scrollPaddingTop) || 0
+      ? Number.parseFloat(view.getComputedStyle(tree).scrollPaddingTop) || 0
       : 0;
-  // 4px: the room for the focus ring
-  if (row.top < view.top + covered) tree.scrollTop += row.top - view.top - Math.max(covered, 4);
-  else if (row.bottom > view.bottom) tree.scrollTop += row.bottom - view.bottom + 4;
+  // how far an area from `top` to `bottom` has to scroll, 0 while the row shows in it
+  const by = (top: number, bottom: number, under = 0) => {
+    const box = row.getBoundingClientRect();
+    if (box.top < top + under) return box.top - top - Math.max(under, RING);
+    return box.bottom > bottom ? box.bottom - bottom + RING : 0;
+  };
+  for (let area: HTMLElement | null = tree; area && area !== root && area !== place.ownerDocument.body; area = area.parentElement) {
+    if (area.scrollHeight <= area.clientHeight || !/auto|scroll/.test(view.getComputedStyle(area).overflowY)) continue;
+    const top = area.getBoundingClientRect().top + area.clientTop;
+    area.scrollTop += by(top, top + area.clientHeight, area === tree ? covered : 0);
+  }
+  const delta = by(0, root.clientHeight);
+  if (delta !== 0) view.scrollBy(0, delta);
+};
+
+// set while such a `focus()` runs: the call says itself whether its row shows
+let calling = false;
+
+/**
+ * A place is its whole branch with its rows, and a browser that focuses it scrolls all of that into view: the row under
+ * a pointer moves away before the click. So no `focus()` on a place, or on the name in its row, scrolls, and the call says
+ * what shows instead. Keys and scripts call `focus()`, and then the row of the place comes into view. A press and a
+ * closing menu call `focus({ preventScroll: true })`, and nothing moves. Safari 16.4, Chrome 111 and Firefox 128 know the
+ * option.
+ */
+const focusWithoutScrolling = (element: HTMLElement) => {
+  element.focus = (options) => {
+    calling = true;
+    try {
+      HTMLElement.prototype.focus.call(element, { ...options, preventScroll: true });
+    } finally {
+      calling = false;
+    }
+    // the name of a row has handed the focus on to its place by now
+    const place = element.closest('[role="treeitem"]');
+    if (!options?.preventScroll && place && element.ownerDocument.activeElement === place) showRow(place);
+  };
 };
 
 /**
- * Shows the row of a place that takes the focus, as little as needed, unless the focus comes from a press on the tree
- * (the row is under the pointer) or returns from a menu (nothing moves): keys, a screen reader, a script. The Tab key
- * is the one way into a place that still scrolls the branch, so the tree goes back to where it stood first.
+ * Shows the row of a place that takes the focus without a `focus()` call: the Tab key and a screen reader. Not under a
+ * press (the row is under the pointer), and not when the browser gives the focus back to a window that had left it.
+ * The Tab key scrolls the whole branch into view, so the tree goes back to where it stood first.
  */
 const keepRowsInPlace = (tree: HTMLElement) => {
   const page = tree.ownerDocument;
-  const inMenu = (target: EventTarget | null | undefined) => target instanceof Element && target.closest('[role="menu"]') !== null;
   let pressed = false;
   let lifting: ReturnType<typeof setTimeout> | undefined;
-  // where the focus was before; a menu that closes is still named here
-  let before: Element | undefined;
-  // the place whose menu has the focus, if the focus went there from a place
-  let opener: Element | undefined;
+  // what had the focus as the window lost it; the browser names it again when the window comes back
+  let kept: Element | null = null;
   // where the tree stood as the Tab key went down
   let stood: number | undefined;
-  const press = () => {
+  const release = () => {
     clearTimeout(lifting);
+    pressed = false;
+  };
+  const press = () => {
+    release();
+    kept = null;
     pressed = true;
   };
   // after the click that follows the release
   const lift = () => {
     clearTimeout(lifting);
-    lifting = setTimeout(() => (pressed = false));
+    lifting = setTimeout(release);
   };
+  // a key ends a press whose release never came
   const key = (event: KeyboardEvent) => {
-    // a key outside a menu starts over; the focus it moves is no menu's return
-    if (!inMenu(event.target)) before = undefined;
-    stood = event.key === "Tab" ? tree.scrollTop : undefined;
+    release();
+    kept = null;
+    if (event.key !== "Tab") return;
+    stood = tree.scrollTop;
+    // the focus the key moves arrives before this; a release may never come
+    setTimeout(() => (stood = undefined));
   };
-  const keyUp = () => (stood = undefined);
+  // a press ends with the window, whose release may go elsewhere
+  const leave = (event: Event) => {
+    if (event.target !== page.defaultView) return;
+    release();
+    kept = page.activeElement;
+  };
   const arrive = (event: FocusEvent) => {
     const target = event.target;
-    if (!(target instanceof Element)) return;
-    const place = tree.contains(target) && target.matches('[role="treeitem"]');
-    if (inMenu(target) && !inMenu(event.relatedTarget))
-      opener = (event.relatedTarget as Element | null)?.closest('[role="treeitem"]') ?? undefined;
-    // a row's name and "…" only hand the focus on to their place; a place's menu may stand inside the tree
-    if (!place && tree.contains(target) && !inMenu(target)) return;
-    // another place than the menu's takes the focus on purpose, as a new one that an entry of the menu made
-    const returns = inMenu(before) && (opener === undefined || opener === target);
-    before = target;
-    if (!place || pressed || returns) return;
+    const returned = target === kept;
+    kept = null;
+    if (calling || returned || pressed || !(target instanceof Element)) return;
+    if (!tree.contains(target) || !target.matches('[role="treeitem"]')) return;
     const back = stood;
-    stood = undefined;
     // after the browser's own scroll, before the next frame is painted
     requestAnimationFrame(() => {
       if (back !== undefined) tree.scrollTop = back;
-      const focused = page.activeElement;
-      if (focused && tree.contains(focused) && focused.matches('[role="treeitem"]')) showRow(tree, focused);
+      if (!pressed && page.activeElement === target) showRow(target);
     });
   };
-  const listeners: [EventTarget, string, (event: never) => void][] = [
-    [tree, "pointerdown", press],
-    [tree, "mousedown", press],
-    [page, "pointerup", lift],
-    [page, "pointercancel", lift],
-    [page, "mouseup", lift],
-    [page, "dragend", lift],
-    [page, "keydown", key],
-    [page, "keyup", keyUp],
-    [page, "focusin", arrive],
+  const listeners: [EventTarget | null, string, (event: never) => void, boolean?][] = [
+    [tree, "pointerdown", press, true],
+    [tree, "mousedown", press, true],
+    [page, "pointerup", lift, true],
+    [page, "pointercancel", lift, true],
+    [page, "mouseup", lift, true],
+    [page, "dragend", lift, true],
+    // the browser's own context menu takes the release
+    [page, "contextmenu", release, true],
+    [page, "keydown", key, true],
+    [page, "focusin", arrive, true],
+    // not capturing: the window's own blur, not that of an element
+    [page.defaultView, "blur", leave],
   ];
-  for (const [target, type, listener] of listeners) target.addEventListener(type, listener as EventListener, true);
+  for (const [target, type, listener, capture] of listeners) target?.addEventListener(type, listener as EventListener, capture);
   return () => {
     clearTimeout(lifting);
-    for (const [target, type, listener] of listeners) target.removeEventListener(type, listener as EventListener, true);
+    for (const [target, type, listener, capture] of listeners) target?.removeEventListener(type, listener as EventListener, capture);
   };
 };
 
@@ -188,7 +227,7 @@ const TreeMenu = (props: { label: string; items: readonly MenuEntry[] }) => {
   // (`Menu.Context`). The focus a closing menu gives back to it goes to the tree item instead.
   const back = (event: FocusEvent) => {
     if (event.target instanceof HTMLElement && event.target.matches("button[aria-hidden]"))
-      event.target.closest<HTMLElement>('[role="treeitem"]')?.focus();
+      event.target.closest<HTMLElement>('[role="treeitem"]')?.focus({ preventScroll: true });
   };
   return (
     <span class="k2-nt-menu" on:keydown={stop} on:click={stop} on:pointerdown={stop} on:focusin={back}>
@@ -429,9 +468,10 @@ const NavTreeView = (props: NavTree) => {
             data-current-root={activeRoot() === entry.node.key ? "" : undefined}
             data-has-menu={entry.node.menu ? "" : undefined}
             // A menu opened on the row gives the focus back into the row when it closes (to its name); the place takes it.
+            // Nothing scrolls here: a script's `focus()` on the name shows the row itself.
             on:focusin={(event: FocusEvent) => {
               if (!(event.target instanceof Element) || event.target.closest(".k2-nt-menu")) return;
-              event.target.closest<HTMLElement>('[role="treeitem"]')?.focus();
+              event.target.closest<HTMLElement>('[role="treeitem"]')?.focus({ preventScroll: true });
             }}
           >
             <Show when={isBranch(entry.node)} fallback={<span class="k2-nt-chev" />}>
@@ -446,7 +486,7 @@ const NavTreeView = (props: NavTree) => {
             <Show when={entry.node.href} fallback={<parts.Label class="k2-ni-name">{entry.node.label}</parts.Label>}>
               {(href) => (
                 // the tree item is what assistive technology meets (named by this text); Enter on it follows the link
-                <parts.Link href={href()} onNavigate={entry.node.onNavigate} class="k2-ni-name" role="none">
+                <parts.Link ref={focusWithoutScrolling} href={href()} onNavigate={entry.node.onNavigate} class="k2-ni-name" role="none">
                   {entry.node.label}
                 </parts.Link>
               )}

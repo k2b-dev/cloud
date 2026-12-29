@@ -71,6 +71,8 @@ const focused = (page: Page) =>
   page.evaluate(
     () => document.activeElement?.matches('[role="treeitem"]') && document.activeElement.querySelector(".k2-ni-name")?.textContent,
   );
+/** Focus without the place's `focus()`, as the Tab key, a screen reader and a returning window do it. */
+const focusNatively = (page: Page, name: string) => place(page, name).evaluate((item) => HTMLElement.prototype.focus.call(item));
 const press = (page: Page, touch: boolean, x: number, y: number) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
 
 /** The names of the places whose name's middle shows now, with that middle. */
@@ -176,7 +178,7 @@ for (const { width, touch } of phones) {
       await page.getByRole("menuitem", { name: "Umbenennen" }).waitFor();
       expect(await scrollTop(page)).toBe(300);
       await page.keyboard.press("Escape");
-      await page.getByRole("menuitem").waitFor({ state: "hidden" });
+      await page.getByRole("menuitem").first().waitFor({ state: "hidden" });
       await at(".k2-nt-chev");
       expect(await branch.getAttribute("aria-expanded")).toBe("false");
     });
@@ -216,7 +218,8 @@ for (const { width, touch } of phones) {
       expect(await focused(page)).toBe("Projekte");
       await byKeys(() => page.keyboard.press("Enter"));
       expect(await focused(page)).toBe("Projekte");
-      await byKeys(() => press(page, touch, width - 20, 700));
+      // above the sheet that a menu is on a phone
+      await byKeys(() => press(page, touch, width - 20, 60));
       // the pointer's ways: "…" with a mouse or a finger
       const byDots = async (close: () => Promise<unknown>) => {
         const top = await cut();
@@ -234,7 +237,7 @@ for (const { width, touch } of phones) {
       };
       await byDots(() => page.keyboard.press("Escape"));
       await byDots(() => (touch ? entry().tap() : entry().click()));
-      await byDots(() => press(page, touch, width - 20, 700));
+      await byDots(() => press(page, touch, width - 20, 60));
       expect(await page.evaluate(() => window.__deeds)).toEqual(["rename:projekte", "rename:projekte"]);
     });
   });
@@ -318,6 +321,140 @@ for (const { width, touch } of phones) {
     });
   });
 }
+
+for (const { width, touch } of phones) {
+  test(`${width}px: the menu of another row than the focused one closes and nothing scrolls`, async () => {
+    await withPage(width, touch, async (page) => {
+      await press(page, touch, ...(await middle(page, "Zettel 2")));
+      await scrollTo(page, 700);
+      const row = (await visibleRows(page)).find((each) => each.name === "Plan 9")!;
+      const item = place(page, "Plan 9").locator(":scope > .k2-nt-row");
+      if (!touch) await hoverInPlace(item);
+      await settled(page);
+      const dots = (await item.locator(".k2-nt-menu button").boundingBox())!;
+      await press(page, touch, dots.x + dots.width / 2, row.y);
+      await page.getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+      await settled(page);
+      await page.keyboard.press("Escape");
+      await page.getByRole("menuitem").first().waitFor({ state: "hidden" });
+      await frames(page);
+      await settled(page);
+      expect(await scrollTop(page)).toBe(700);
+    });
+  });
+}
+
+const middle = async (page: Page, name: string): Promise<[number, number]> => {
+  await scrollTo(page, 0);
+  const row = (await visibleRows(page)).find((each) => each.name === name)!;
+  return [row.x, row.y];
+};
+
+test("a window that comes back names the focused place again, and nothing scrolls", async () => {
+  await withPage(1440, false, async (page) => {
+    await press(page, false, ...(await middle(page, "Zettel 2")));
+    await scrollTo(page, 600);
+    // what Chromium and Firefox send as the window goes and comes back
+    await page.evaluate(() => {
+      window.dispatchEvent(new FocusEvent("blur"));
+      document.activeElement!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    await frames(page);
+    expect(await scrollTop(page)).toBe(600);
+    // another place that takes the focus afterwards shows
+    await focusNatively(page, "Ende 3");
+    await expectRowShown(page, "Ende 3");
+  });
+});
+
+test("a press whose release never comes does not keep later moves hidden", async () => {
+  await withPage(1440, false, async (page) => {
+    await place(page, "Zettel 1").evaluate((item) => item.focus());
+    // the browser's own context menu takes the release, a key or another window ends the press
+    for (const [end, name] of [
+      ["contextmenu", "Ende 3"],
+      ["keydown", "Ende 4"],
+      ["blur", "Ende 5"],
+    ] as const) {
+      await tree(page).evaluate((element, end) => {
+        element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+        if (end === "blur") window.dispatchEvent(new FocusEvent(end));
+        else
+          element.dispatchEvent(
+            end === "contextmenu" ? new MouseEvent(end, { bubbles: true }) : new KeyboardEvent(end, { bubbles: true, key: "x" }),
+          );
+      }, end);
+      await scrollTo(page, 0);
+      await focusNatively(page, name);
+      await expectRowShown(page, name);
+    }
+    // an arrow key shows its row even while a press is on
+    await scrollTo(page, 0);
+    await tree(page).dispatchEvent("pointerdown");
+    await page.keyboard.press("ArrowUp");
+    await expectRowShown(page, "Ende 4");
+  });
+});
+
+test("a place that a deed of the menu made and focused shows", async () => {
+  await withPage(1440, false, async (page) => {
+    const row = place(page, "Zettel 2").locator(":scope > .k2-nt-row");
+    await hoverInPlace(row);
+    await row.locator(".k2-nt-menu button").click();
+    await page.getByRole("menuitem", { name: "Neue Seite" }).click();
+    await expectRowShown(page, "Neu");
+  });
+});
+
+test("after a menu closed by a press outside, a script that focuses the place shows it", async () => {
+  await withPage(1440, false, async (page) => {
+    await place(page, "Zettel 2").evaluate((item) => item.focus());
+    await page.keyboard.press("Shift+F10");
+    await page.getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+    await settled(page);
+    await page.mouse.click(1400, 700);
+    await page.getByRole("menuitem").first().waitFor({ state: "hidden" });
+    await scrollTo(page, 600);
+    await place(page, "Zettel 2").evaluate((item) => item.focus());
+    await expectRowShown(page, "Zettel 2");
+  });
+});
+
+test("a Tab key whose release never comes does not move the tree back later", async () => {
+  await withPage(1440, false, async (page) => {
+    await place(page, "Zettel 1").evaluate((item) => item.focus());
+    await page.keyboard.down("Tab");
+    await frames(page);
+    await scrollTo(page, 300);
+    const [row] = (await visibleRows(page)).slice(4);
+    await focusNatively(page, row!.name);
+    await frames(page);
+    expect(await scrollTop(page)).toBe(300);
+  });
+});
+
+test("a tree of full height shows the row in the area that scrolls around it", async () => {
+  await withPage(1440, false, async (page) => {
+    await page.evaluate(() => window.__outer?.());
+    await frames(page);
+    expect(await tree(page).evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+    await place(page, "Zettel 1").evaluate((item) => item.focus());
+    const shown = () =>
+      page.evaluate(() => {
+        const area = document.querySelector(".k2-press-side")!.getBoundingClientRect();
+        const row = document.activeElement!.querySelector(":scope > .k2-nt-row")!.getBoundingClientRect();
+        return row.top >= area.top - 0.5 && row.bottom <= area.bottom + 0.5;
+      });
+    for (let step = 0; step < 25; step += 1) {
+      await page.keyboard.press("ArrowDown");
+      await frames(page);
+      expect(`step ${step}: ${await shown()}`).toBe(`step ${step}: true`);
+    }
+    await page.keyboard.press("Home");
+    await frames(page);
+    expect(await shown()).toBe(true);
+  });
+});
 
 test("the Tab key into a tree scrolled away from its stop shows the row of that place", async () => {
   await withPage(1440, false, async (page) => {
