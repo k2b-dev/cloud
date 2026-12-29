@@ -252,7 +252,7 @@ Arguments are positional and read in declaration order.
 | --- | --- | --- |
 | `arg.required()` | `string` | Required value |
 | `arg.optional()` | `string \| undefined` | Optional value |
-| `arg.rest()` | `string[]` | Remaining values |
+| `arg.rest()` | `string[]` | Remaining values. With `required: true`, `missing` is the sentence for a person who leaves them out |
 
 Flags are named and typed:
 
