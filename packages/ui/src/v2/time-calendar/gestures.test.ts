@@ -290,7 +290,14 @@ const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
     listen(event, cover);
     return prevented;
   };
-  return { calls, begun, send, drop, lock: () => (locked = true) };
+  /** The page runs one task of `task` ms after the other for `ms`, and gets to everything else only in between. */
+  const busy = (ms: number, task: number) => {
+    for (const end = time + ms; time < end; time += task + 4) {
+      clock.hang(task);
+      clock.run(4);
+    }
+  };
+  return { calls, begun, send, busy, drop, lock: () => (locked = true) };
 };
 
 test("a notch of a wheel turns a page or a tall week, and a trackpad stays a trackpad for the whole movement", () => {
@@ -634,6 +641,25 @@ test("a page that hangs in the middle of a movement makes no new one of its rest
   // The page works again, so a pause is one.
   send(150, { deltaY: 10 });
   expect(begun).toHaveLength(2);
+});
+
+test("a page that is busy with one task after the other lives through a pause, and still makes nothing new of a hang", () => {
+  for (const task of [25, 45, 90, 150]) {
+    const { begun, send, busy } = wheel(() => undefined);
+    send(1000, { deltaY: 10 });
+    // The movement goes on, one step after each task, and hangs once.
+    for (let steps = 0; steps < 10; steps++) {
+      busy(task, task);
+      send(0, { deltaY: 10 });
+    }
+    send(600, { deltaY: 600 }, undefined, true);
+    busy(task, task);
+    send(0, { deltaY: 10 });
+    expect({ task, begun: begun.length }).toEqual({ task, begun: 1 });
+    busy(400, task);
+    send(0, { deltaY: 10 });
+    expect({ task, begun: begun.length }).toEqual({ task, begun: 2 });
+  }
 });
 
 test("a window also goes along when a busy page shows the movement before it only much later", () => {

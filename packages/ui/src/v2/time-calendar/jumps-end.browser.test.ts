@@ -263,6 +263,41 @@ for (const [name, given, size, keys] of [
   }, 30_000);
 }
 
+test("after a key that rolls nothing the calendar soon stops waiting for the picture, also on a busy page", async () => {
+  const seen: string[] = [];
+  for (const task of [0, 45]) {
+    for (const after of [100, 400]) {
+      await pages.open({ ...scene("month"), manual: true }, WIDE, async (page) => {
+        await page.locator('.k2-tcal-area [data-entry="costs"]').first().click();
+        await page.locator(".k2-tcal-window").waitFor();
+        expect(await page.evaluate(toPicture)).toBe(true);
+        const state = await page.evaluate(
+          async ({ task, after }) => {
+            const { clock } = window.calendarPage;
+            const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+            // The browser rolls nothing with a key from a script.
+            document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", shiftKey: true, bubbles: true }));
+            for (const end = clock!.now() + after; clock!.now() < end; clock!.run(4)) clock!.hang(task);
+            const scrolled = new Promise((done) => band.addEventListener("scroll", done, { once: true }));
+            band.scrollTop += Number.parseFloat(band.style.gridAutoRows);
+            await scrolled;
+            await new Promise(requestAnimationFrame);
+            return document.querySelector(".k2-tcal-window") ? "open" : "closed";
+          },
+          { task, after },
+        );
+        seen.push(`tasks of ${task} ms, after ${after} ms: ${state}`);
+      });
+    }
+  }
+  expect(seen).toEqual([
+    "tasks of 0 ms, after 100 ms: closed",
+    "tasks of 0 ms, after 400 ms: open",
+    "tasks of 45 ms, after 100 ms: closed",
+    "tasks of 45 ms, after 400 ms: open",
+  ]);
+});
+
 const PAUSES = [100, 120, 140] as const;
 const NEXT = { week: ["2027-03-15", "2027-03-22", "2027-03-29"], day: ["2027-03-11", "2027-03-12", "2027-03-13"] } as const;
 for (const step of ["week", "day"] as const) {

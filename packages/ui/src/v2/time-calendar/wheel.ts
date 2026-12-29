@@ -31,6 +31,8 @@ const isNotch = (mode: number, delta: number, wheelDelta: number | undefined): b
 export type WheelCover = { readonly scrolls: boolean };
 
 const PAUSE = 140;
+/** So much of a pause the page itself must have lived through. Less than all of it, because it looks only once a frame. */
+const LIVED = 120;
 /** The least time between two notches that each turn a page or a row. */
 const PAGE_NOTCH = 110;
 const ROW_NOTCH = 60;
@@ -87,7 +89,7 @@ export const createWheel = (options: {
     lastStep = event.timeStamp;
     paused = false;
     cancelPause();
-    cancelPause = afterAwake(options.clock, PAUSE, () => {
+    cancelPause = afterAwake(options.clock, LIVED, () => {
       paused = true;
     });
     if (isNew && (!cover || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) {

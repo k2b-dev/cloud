@@ -40,12 +40,13 @@ const VIEWS: Record<string, View> = {
 /**
  * Runs one case in the page. `rolls`: it opens while the picture rolls, which then hangs for `hang` ms, and `late`: what became due
  * meanwhile runs before the page hears of the wheel. `after`: it opens at
- * rest, and that long afterwards someone turns the wheel, `goesOn` as part of a movement that began before it opened.
+ * rest, and that long afterwards someone turns the wheel, `goesOn` as part of a movement that began before it opened. `task`:
+ * until then the page is busy with one task of so many ms after the other.
  * Says whether it opened at all, how far the picture went on afterwards, and whether it is still open.
  */
 type Case = { thing: Thing; scroller: string } & (
   | { rolls: "arrow" | "wheel"; hang: number; late?: boolean }
-  | { rolls?: undefined; after: number; goesOn?: boolean }
+  | { rolls?: undefined; after: number; goesOn?: boolean; task?: number }
 );
 const played = async (one: Case) => {
   const { clock } = window.calendarPage;
@@ -91,8 +92,11 @@ const played = async (one: Case) => {
   if (one.rolls === undefined) {
     if (one.goesOn) turn();
     open();
-    const [opened, before] = [isOpen(), place()];
-    await frame(one.after);
+    const opened = isOpen();
+    if (one.task) {
+      for (const end = clock!.now() + one.after; clock!.now() < end; await frame(4)) clock!.hang(one.task);
+    } else await frame(one.after);
+    const before = place();
     turn();
     for (let frames = 0; frames < 6; frames++) await frame();
     return { opened, moved: place() !== before, stays: isOpen() };
@@ -160,15 +164,16 @@ for (const [name, view] of Object.entries(VIEWS)) {
   test(`${name}: a new turn of the wheel closes what is open at once, and one that goes on does not`, async () => {
     const lane = async (thing: Thing) => {
       const seen: string[] = [];
-      for (const [after, goesOn, stays] of [
+      for (const [after, goesOn, stays, task] of [
         [300, false, false],
         [500, false, false],
         [100, true, true],
         [150, true, false],
+        [400, true, false, 45],
       ] as const) {
         await opened(view, async (page) => {
-          const now = await page.evaluate(played, { thing, scroller: view.scroller, after, goesOn });
-          if (!now.opened || !now.moved || now.stays !== stays) seen.push(`${thing}, ${after} ${goesOn}: ${JSON.stringify(now)}`);
+          const now = await page.evaluate(played, { thing, scroller: view.scroller, after, goesOn, task });
+          if (!now.opened || !now.moved || now.stays !== stays) seen.push(`${thing}, ${after} ${goesOn} ${task}: ${JSON.stringify(now)}`);
         });
       }
       return seen;
