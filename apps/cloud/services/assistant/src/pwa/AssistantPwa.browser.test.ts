@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
+import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
 import { pinAssistantPwaClock, startAssistantPwaHarness } from "./AssistantPwa.browser-fixture";
 
 // Which columns stand side by side, where the field sits, and whether the tab bar steps aside are layout results of the
@@ -34,6 +35,11 @@ const open = async (query: string, size = PHONE): Promise<Page> => {
   await page.goto(`${harness.url}?${query}`);
   await page.waitForSelector("body[data-ready]", { state: "attached" });
   return page;
+};
+/** Screenshots only when asked for. */
+const shots = process.env.GUSTAV_SCREENSHOTS?.trim();
+const shot = async (page: Page, name: string) => {
+  if (shots) await page.screenshot({ path: resolve(shots, `${name}.png`) });
 };
 const field = (page: Page) => page.locator("textarea[aria-label]:visible");
 const box = async (page: Page, selector: string) => {
@@ -74,6 +80,55 @@ describe("The Assistant part on a phone", () => {
       await page.context().close();
     }
   }, 30_000);
+
+  test("a chat with a map opens at its end through Back and Forward, and the map opens large", async () => {
+    const page = await open("screen=start&map=1");
+    try {
+      const errors = pageErrors(page);
+      // The map fades in, and the tile changes its colour under the pointer that opened the chat: neither may start while the page settles.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const tile = page.locator(".ai-map .k2b-map-tile__open:enabled");
+      // Where the chat stands, not what it believes: at its first message the button to the latest one is missing too.
+      const standsAtItsEnd = () =>
+        waitInPage(page, "the chat is longer than two screens and stands at its end", () => {
+          const view = document.querySelector(".k2b-chat-timeline__viewport")!;
+          const hidden = view.scrollHeight - view.clientHeight;
+          return hidden >= view.clientHeight && Math.abs(hidden - view.scrollTop) <= 1;
+        });
+      const chatAtItsEnd = async () => {
+        await page.getByText("Drei Museen liegen nah beieinander.").waitFor();
+        await standsAtItsEnd();
+        await tile.waitFor();
+        await page.locator('.ai-map .k2b-map-view[data-state="ready"]').waitFor();
+        expect(await page.locator(".ai-map").innerText()).toContain("3 Orte");
+        await settled(page);
+        await standsAtItsEnd();
+        expect(await page.locator(".k2b-chat-timeline__latest").count()).toBe(0);
+        expect(await page.locator(".ai-map").evaluate((map) => map.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      };
+      await page.click("a[href='/pwa/assistant/c/messe']");
+      await chatAtItsEnd();
+      for (let turn = 0; turn < 2; turn++) {
+        await page.goBack();
+        await page.locator(".assistant-pwa-row").first().waitFor();
+        expect(await page.locator(".ai-map").count()).toBe(0);
+        await page.goForward();
+        await chatAtItsEnd();
+      }
+      await shot(page, "390-phone-map");
+      const small = await box(page, ".ai-map .k2b-map-view");
+      await tile.click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.getByRole("option", { name: /Kunsthalle am Münster/ }).waitFor();
+      await dialog.locator('.k2b-map-view[data-state="ready"]').waitFor();
+      const large = await box(page, "dialog[open] .k2b-map-view");
+      expect(large.width * large.height).toBeGreaterThan(small.width * small.height);
+      await shot(page, "390-phone-map-open");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
 
   test("loading, a failed list and no chats keep the field where it is", async () => {
     const places: number[] = [];

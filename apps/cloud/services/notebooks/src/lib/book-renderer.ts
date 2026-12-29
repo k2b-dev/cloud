@@ -4,7 +4,6 @@ import { parseNotebookChartBlocks, renderNotebookChartFigure } from "@k2b/editor
 import { anchorHash, headingAnchor, parseNoteLink } from "@k2b/editor/markdown/lib/heading-anchors";
 import { frontMatterLength, LIGATURE_CLASS, ligatureHtml } from "@k2b/editor/markdown/lib/ligatures";
 import { literalMarkdownLines, notebookDirectiveLength } from "@k2b/editor/markdown/lib/markdown-context";
-import { parseSizedMarkdownImage } from "@k2b/editor/markdown/lib/markdown-image";
 import { extractNamedBlocks, type NamedDataValue, parseNamedDataBlockResult } from "@k2b/editor/markdown/lib/named-blocks";
 import { renderPrettyTableHtml } from "@k2b/editor/markdown/pretty-table";
 import { dates, highlight, text } from "@k2b/stdlib";
@@ -22,6 +21,7 @@ import sanitizeHtml from "sanitize-html";
 import type { NoteQueryResult } from "../service/note-query";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "./book-renderer-messages";
 import { notebookChartOptions } from "./chart-options";
+import { headingText, inlineMarksSyntax, inlineMathSyntax, sizedImageSyntax } from "./heading-text";
 import { type NotebookMapImage, type NotebookMapState, parseNotebookMapBlocks, renderNotebookMapFigure } from "./map-blocks";
 import { notebookMapMessages } from "./map-messages";
 import { type NotePdfOmission, type NotePdfOmissionKind, notePdfOmissionLabel } from "./pdf-omissions";
@@ -361,10 +361,9 @@ export const renderNotebookBook = (
     insideHeading = true;
     const body = this.parser.parseInline(tokens);
     insideHeading = false;
-    const title = plainText(body);
-    const id = anchorId(headingAnchor(title));
+    const id = anchorId(headingAnchor(plainText(body)));
     const line = headingSource.get(token);
-    headings.push({ id, depth, text: title, ...(line === undefined ? {} : { line }) });
+    headings.push({ id, depth, text: headingText(tokens), ...(line === undefined ? {} : { line }) });
     return `<h${depth} id="${id}">${body}</h${depth}>\n`;
   };
   renderer.link = function (token) {
@@ -485,32 +484,11 @@ export const renderNotebookBook = (
         renderer: (token) => renderMath(String(token.latex), true),
       },
       {
-        name: "bookInlineMath",
-        level: "inline",
-        start: (src) => src.search(/\$(?!\$)|\\\(/),
-        tokenizer(src) {
-          const match = /^(?:\$(?!\$)([^$\n]+)\$(?!\$)|\\\(([^\n]*?)\\\))/.exec(src);
-          return match ? { type: "bookInlineMath", raw: match[0], latex: match[1] ?? match[2] } : undefined;
-        },
+        ...inlineMathSyntax,
         renderer: (token) => renderMath(String(token.latex), false),
       },
       {
-        name: "bookInline",
-        level: "inline",
-        start: (src) => src.search(/==|(?<!~)~(?!~)|\^|(?:^|\s)#[A-Za-z]/),
-        tokenizer(src) {
-          const formatting = /^(?:==([^\n]+?)==|~([^~\s]+)~|\^([^\^\s]+)\^)/.exec(src);
-          if (formatting)
-            return {
-              type: "bookInline",
-              raw: formatting[0],
-              tag: formatting[1] ? "mark" : formatting[2] ? "sub" : "sup",
-              tokens: this.lexer.inlineTokens(formatting[1] ?? formatting[2] ?? formatting[3]!),
-            };
-          // the end of the line before stays a line break
-          const hash = /^([^\S\n]*)#([A-Za-z][\w-]*(?:\/[\w-]+)*)/.exec(src);
-          return hash ? { type: "bookInline", raw: hash[0], hash: hash[2], prefix: hash[1] } : undefined;
-        },
+        ...inlineMarksSyntax,
         renderer(token) {
           if (token.hash)
             return `${String(token.prefix)}${insideLink || plainHashes.has(token) ? escape(`#${token.hash}`) : tag(String(token.hash))}`;
@@ -518,24 +496,7 @@ export const renderNotebookBook = (
         },
       },
       {
-        // Share the sized-image dialect with the editor, including titles after the size.
-        name: "bookSizedImage",
-        level: "inline",
-        start: (src) => src.indexOf("!["),
-        tokenizer(src) {
-          const image = parseSizedMarkdownImage(src);
-          return image
-            ? {
-                type: "bookSizedImage",
-                raw: src.slice(0, image.length),
-                tokens: this.lexer.inlineTokens(image.alt),
-                href: image.href,
-                title: image.title,
-                width: image.width,
-                height: image.height,
-              }
-            : undefined;
-        },
+        ...sizedImageSyntax,
         renderer(token) {
           const alt = plainText(this.parser.parseInline(token.tokens ?? []));
           if (input.print && !input.browserImages)

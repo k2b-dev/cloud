@@ -25,6 +25,7 @@ const initial: BookMetadata = {
   locked: false,
   historyIncomplete: false,
   cursor: null,
+  head: null,
 };
 const snapshot = (noteId: string, title = noteId): BookSnapshot => ({
   ...initial,
@@ -32,6 +33,7 @@ const snapshot = (noteId: string, title = noteId): BookSnapshot => ({
   selectedNoteId: noteId,
   title,
   html: `<h1 id="heading">${title}</h1>`,
+  head: null,
 });
 const flush = () => Bun.sleep(20);
 // Exercise the event sent by the independently bundled Cloud layout.
@@ -469,6 +471,39 @@ describe("Book controller", () => {
       expect(metadata?.canWrite).toBe(false);
       expect(location.pathname).toEndWith("/note01");
       window.removeEventListener(BOOK_SNAPSHOT_EVENT, onSnapshot);
+    } finally {
+      app.cleanup();
+    }
+  });
+
+  test("while others write, what stands under the title keeps its element and the focus, and another note gets its own", async () => {
+    const app = await mount();
+    const { noteHeadOf } = await import("../head/note-head.fixture");
+    const draw = async (noteId: string, markdown: string, html: string) => {
+      app.requests.at(-1)!.resolve(Response.json({ ...snapshot(noteId), html, head: noteHeadOf(markdown) }));
+      await flush();
+    };
+    const refresh = () =>
+      void dispatchWorkspaceEvent({ v: 1, type: "workspace.invalidated", notebookId: "book01", reason: "bulk", scopes: ["tree"] }, "1-0");
+    const under = () => app.article.querySelector<HTMLElement>('[data-nb-part="change"]')!;
+    const tags = () => [...app.article.children].map((element) => element.localName);
+    try {
+      refresh();
+      await flush();
+      await draw("note01", "# Plan\n\nText", "<h1>Plan</h1><p>Text</p>");
+      const button = under();
+      button.focus();
+      refresh();
+      await flush();
+      await draw("note01", "Plan\n\nText", "<p>Plan</p><p>Text</p>");
+      expect(under() === button).toBe(true);
+      expect((app.dom.document.activeElement as unknown) === button).toBe(true);
+      expect(tags()).toEqual(["div", "p", "p"]);
+      app.click("second");
+      await flush();
+      await draw("note02", "# Two", "<h1>Two</h1>");
+      expect(under() === button).toBe(false);
+      expect(tags()).toEqual(["h1", "div"]);
     } finally {
       app.cleanup();
     }

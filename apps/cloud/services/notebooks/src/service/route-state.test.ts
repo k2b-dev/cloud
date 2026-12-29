@@ -1,6 +1,12 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { notebooksService } from "./index";
-import { loadEditableNoteRouteData } from "./route-state";
+import { loadEditableNoteRouteData, type NoteFirstView } from "./route-state";
+
+const firstView: NoteFirstView = {
+  early: { blocks: null, complete: false, imageSizes: { "/picture": { width: 600, height: 300 } } },
+  annotations: null,
+};
+const readFirstView = mock(async () => firstView);
 
 const base = {
   requestId: "route-state-test",
@@ -11,6 +17,7 @@ const base = {
   defaultPresentationMode: "write" as const,
   userId: "22222222-2222-4222-8222-222222222222",
   bypassAccess: false,
+  readFirstView,
 };
 
 describe("notebook route state public IDs", () => {
@@ -24,6 +31,7 @@ describe("notebook route state public IDs", () => {
       { ...base, href: `${href}?mode=write`, canWrite: false },
     ])
       expect(await loadEditableNoteRouteData(args)).toEqual({ kind: "fallback", reason: "readonly" });
+    expect(readFirstView).not.toHaveBeenCalled();
   });
   test("rejects legacy UUID note URLs before resolving data", async () => {
     const result = await loadEditableNoteRouteData({
@@ -70,27 +78,45 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
   const outgoing = spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([linked]);
   const authorsRead = spyOn(notebooksService.activity, "noteAuthors").mockResolvedValue(authors);
   const activityRead = spyOn(notebooksService.activity, "list").mockResolvedValue({ items: [], nextCursor: null });
+  const versionsRead = spyOn(notebooksService.note.versions, "list").mockResolvedValue({ versions: [], total: 0 });
+  const yesterdayRead = spyOn(notebooksService.note.versions, "latestBefore").mockResolvedValue(null);
   try {
     const result = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
     expect(result.kind).toBe("ok");
     if (result.kind !== "ok") throw new Error("Expected editable route state");
-    expect(result.state.detail.noteAuthors).toEqual(authors);
+    expect(result.state.detail.head.noteAuthors).toEqual(authors);
     expect(authorsRead).toHaveBeenCalledWith({ noteId });
     expect(result.state.detail.relations).toEqual({ outgoing: [linked], tags: ["cold-chain"] });
+    expect(result.state.firstView).toEqual(firstView);
     // Outgoing links follow the backlinks' access rule, including the admin bypass.
     expect(outgoing).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });
     // Backlinks are bounded the same way: the first page and the total (#4417).
     expect(backlinks).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });
     expect(result.state.detail.backlinksTotal).toBe(0);
-    expect(result.state.detail.initialActivity).toEqual({ data: [], nextCursor: null });
+    expect(result.state.detail.head.initialActivity).toEqual({ data: [], nextCursor: null });
     expect(activityRead).toHaveBeenCalledWith({ notebookId: base.notebookId, noteId, userId: base.userId, bypassAccess: false, limit: 10 });
+    // A locked note and one of another notebook give away nothing, not even their blocks.
+    readFirstView.mockClear();
+    const open = await notebooksService.note.getByShortId({ shortId: "note01" });
+    for (const [other, reason] of [
+      [{ lockedAt: timestamp }, "readonly"],
+      [{ notebookId: "44444444-4444-4444-8444-444444444444" }, "not-found"],
+    ] as const) {
+      note.mockResolvedValueOnce({ ...open!, ...other });
+      expect(await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" })).toEqual({
+        kind: "fallback",
+        reason,
+      });
+    }
+    expect(readFirstView).not.toHaveBeenCalled();
     activityRead.mockRejectedValueOnce(new Error("Activity unavailable"));
     const logged = spyOn(console, "error").mockImplementation(() => {});
     try {
       const failed = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
-      expect(failed.kind === "ok" && failed.state.detail.initialActivity).toBeNull();
-      expect(logged).toHaveBeenCalledWith("[notebooks:route-state]", "Activity snapshot failed", {
+      expect(failed.kind === "ok" && failed.state.detail.head.initialActivity).toBeNull();
+      expect(logged).toHaveBeenCalledWith("[notebooks:note-head]", "A part under the title failed", {
         requestId: base.requestId,
+        part: "activity",
         error: "Activity unavailable",
       });
     } finally {
@@ -102,5 +128,7 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     outgoing.mockRestore();
     authorsRead.mockRestore();
     activityRead.mockRestore();
+    versionsRead.mockRestore();
+    yesterdayRead.mockRestore();
   }
 });

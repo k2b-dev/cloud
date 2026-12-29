@@ -11,8 +11,11 @@ const markdown = "# Guide\n\nIntro\n\n## Restore\n\nSteps";
 const book = { markdown, headings: [{ id: "heading-restore", line: 5 }] };
 
 /** Mounts an editor the way the note editor wires the jump; each Book request waits until the test answers it. */
-const mount = (initial: LinkedHeading | null = null) => {
+const mount = (initial: LinkedHeading | null = null, drawn?: typeof book, scrolled = () => false) => {
   const dom = createDomTestHarness();
+  // The editor measures before it scrolls to the heading, and that reads this name.
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "Window");
+  Object.defineProperty(globalThis, "Window", { configurable: true, value: dom.window.Window });
   const [linkedHeading, setLinkedHeading] = createSignal<LinkedHeading | null>(initial);
   const requests: { signal: AbortSignal; answer: () => Promise<void> }[] = [];
   let jump!: ReturnType<typeof createLinkedHeadingJump>;
@@ -25,6 +28,8 @@ const mount = (initial: LinkedHeading | null = null) => {
       linkedHeading,
       view: editorView,
       focus: false,
+      drawn,
+      scrolled,
       loadHeadings: (signal) =>
         new Promise((resolve) => {
           requests.push({ signal, answer: () => (resolve(book), new Promise((done) => setTimeout(done, 0))) });
@@ -43,6 +48,8 @@ const mount = (initial: LinkedHeading | null = null) => {
     [Symbol.dispose]: () => {
       dispose();
       dom.cleanup();
+      if (originalWindow) Object.defineProperty(globalThis, "Window", originalWindow);
+      else Reflect.deleteProperty(globalThis, "Window");
     },
   };
 };
@@ -58,6 +65,27 @@ describe("note editor linked heading", () => {
     expect(editor.jump.open()).toBe(true);
     await editor.requests[0]!.answer();
     expect(editor.caret()).toBe(editor.line(5));
+  });
+
+  test("a reader who scrolled before Book answered stays there, and a later link still moves", async () => {
+    using editor = mount({ noteId: "note01", id: "heading-restore" }, undefined, () => true);
+    editor.dispatch({ selection: { anchor: 3 } });
+    expect(editor.jump.open()).toBe(true);
+    await editor.requests[0]!.answer();
+    expect(editor.caret()).toBe(3);
+    editor.setLinkedHeading({ noteId: "note01", id: "heading-restore" });
+    await editor.requests[1]!.answer();
+    expect(editor.caret()).toBe(editor.line(5));
+  });
+
+  test("headings that came with the note open it there before the next frame, and later links ask Book", async () => {
+    using editor = mount({ noteId: "note01", id: "heading-restore" }, book);
+    expect(editor.jump.open()).toBe(true);
+    for (let microtask = 0; microtask < 5; microtask++) await Promise.resolve();
+    expect(editor.caret()).toBe(editor.line(5));
+    expect(editor.requests).toEqual([]);
+    editor.setLinkedHeading({ noteId: "note01", id: "heading-missing" });
+    expect(editor.requests).toHaveLength(1);
   });
 
   test("an address for another note or without a heading opens nothing", () => {

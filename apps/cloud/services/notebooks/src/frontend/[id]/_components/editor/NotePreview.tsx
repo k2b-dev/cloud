@@ -4,8 +4,10 @@ import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { Button, prompts, ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
+import { patchHeadInPage } from "../head/patch-head";
 import { earlyChangeWaits, earlyInputScript, holdEarlyPresses, keepEarlyPlace, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
+import { returnToEntryPlace } from "./entry-position";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
 type Props = {
@@ -16,8 +18,8 @@ type Props = {
   mode: "rich" | "source";
   /** Nothing in the note changes by a press: its tasks stay as they are and its tags have no buttons. */
   readOnly: boolean;
-  /** The line under the title once the note changed after the page was sent. */
-  titleMeta?: string | null;
+  /** What stands under the title now (`noteHeadHtml`). */
+  noteHead?: string | null;
   historyIncomplete: boolean;
   /** The note's symbol and cover, above its text as the editor shows them. */
   head?: JSX.Element;
@@ -39,7 +41,10 @@ export default function NotePreview(props: Props) {
   let view: HTMLDivElement | undefined;
   onMount(() => {
     startEarlyInput(NOTE_PREVIEW_ID);
-    if (view) keepEarlyPlace(view);
+    if (view) {
+      keepEarlyPlace(view);
+      returnToEntryPlace(view, props.noteId);
+    }
     holdEarlyPresses(props.noteId);
     protectUnsavedInput({
       // The editor removes this view and asks for itself from then on.
@@ -53,10 +58,12 @@ export default function NotePreview(props: Props) {
         }),
     });
   });
-  // The rows are the server's string, so a change saved while they stand writes its line into them.
+  // The rows are the server's string, so what the page learns while they stand is written into them.
   createEffect(() => {
-    const line = props.titleMeta && view?.querySelector(".nb-title-meta");
-    if (line) line.outerHTML = props.titleMeta ?? "";
+    const html = props.noteHead;
+    const head = view?.querySelector(".nb-head");
+    const scroller = head?.closest<HTMLElement>(".k2b-scroll-area");
+    if (html && head && scroller) patchHeadInPage(head, html, scroller);
   });
   return (
     <div

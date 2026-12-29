@@ -15,6 +15,7 @@ import * as annotations from "../../service/annotations";
 import "./_components/detail/ssr-test-plugin";
 
 const { default: handler } = await import("./page");
+const { default: api } = await import("../../api");
 const suite = suiteFor("database", "nats", "valkey");
 afterAll(() => annotations.close());
 
@@ -65,13 +66,14 @@ suite("the first HTML of a note", () => {
   test("shows a person no more than they may read: two people, two notebooks", async () => {
     const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
     const [team, closed] = [identity(), identity()];
-    const [owner, reader] = [crypto.randomUUID(), crypto.randomUUID()];
+    const [owner, reader, writer] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
     const [ownFile, ownImage, secretFile, secretImage] = [testShortId(), testShortId(), testShortId(), testShortId()];
     const access: string[] = [];
     try {
       await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name) VALUES
         (${owner}::uuid, ${`early-owner-${owner}`}, 'local', 'user', 'Olga Owner'),
-        (${reader}::uuid, ${`early-reader-${reader}`}, 'local', 'user', 'Ray Reader')`;
+        (${reader}::uuid, ${`early-reader-${reader}`}, 'local', 'user', 'Ray Reader'),
+        (${writer}::uuid, ${`early-writer-${writer}`}, 'local', 'user', 'Wim Writer')`;
       await sql`INSERT INTO notebooks.notebooks (id, short_id, name) VALUES
         (${team.id}::uuid, ${team.shortId}, 'Team'), (${closed.id}::uuid, ${closed.shortId}, 'Closed room')`;
       const write = async (notebook: { id: string }, contentMd: string) => {
@@ -117,6 +119,7 @@ suite("the first HTML of a note", () => {
         [team, owner, "write"],
         [closed, owner, "write"],
         [team, reader, "read"],
+        [team, writer, "write"],
       ] as const) {
         const id = crypto.randomUUID();
         access.push(id);
@@ -149,6 +152,7 @@ suite("the first HTML of a note", () => {
           ...handler,
         ),
       );
+      app.route("/api/notebooks", api);
       const open = async (user: string, notebook: { shortId: string }, note: { shortId: string }, mode: "write" | "readonly") => {
         const response = await app.request(`/app/notebooks/${notebook.shortId}/${note.shortId}?mode=${mode}`, {
           headers: {
@@ -199,10 +203,48 @@ suite("the first HTML of a note", () => {
       expect(refused.status).not.toBe(200);
       for (const secretText of hidden) expect(refused.html, secretText).not.toContain(secretText);
       expect(await notebooksService.note.getByShortId({ shortId: secret.shortId })).not.toBeNull();
+
+      // Going there from an open note brings the same with one answer, for the same people.
+      const go = async (
+        user: string,
+        notebook: { shortId: string },
+        note: { shortId: string },
+        draw: "top" | "whole" | "headings" | null,
+      ) => {
+        const href = `/app/notebooks/${notebook.shortId}/notes/${note.shortId}?mode=write`;
+        const query = new URLSearchParams({ href, ...(draw ? { draw } : {}) });
+        const response = await app.request(`/api/notebooks/${notebook.shortId}/route-state?${query}`, {
+          headers: {
+            cookie: `session_token=${await createTestSession(user)}`,
+            "accept-language": "en",
+            "x-forwarded-for": uniqueCallerAddress(),
+          },
+        });
+        const answer = await response.text();
+        return { status: response.status, answer, state: response.ok ? JSON.parse(answer).state : undefined };
+      };
+      for (const draw of ["top", "whole", "headings"] as const) {
+        const { status, answer, state } = await go(writer, team, plan, draw);
+        expect(status).toBe(200);
+        expect(state.firstView.early.complete).toBe(true);
+        expect(state.firstView.early.blocks.blocks.map(({ html }: { html: string }) => html).join("")).toContain("Stock list");
+        expect(Object.values(state.firstView.early.imageSizes)).toEqual([{ width: 612, height: 306 }]);
+        expect(state.firstView.annotations.items.map(({ body }: { body: string }) => body)).toEqual(["Open remark"]);
+        // The note's own text comes once.
+        expect(state.firstView.annotations.text).toBeUndefined();
+        for (const secretText of [...hidden, "734"]) expect(answer, secretText).not.toContain(secretText);
+      }
+      expect((await go(owner, closed, secret, "top")).answer).toContain("Closed remark");
+      expect((await go(owner, team, plan, null)).state.firstView.early).toBeNull();
+      // A reader gets the page instead, and nothing of a notebook that is closed to them.
+      expect(JSON.parse((await go(reader, team, plan, "whole")).answer)).toEqual({ kind: "fallback", reason: "readonly" });
+      const kept = await go(writer, closed, secret, "whole");
+      expect(kept.status).toBe(403);
+      for (const secretText of hidden) expect(kept.answer, secretText).not.toContain(secretText);
     } finally {
       await sql`DELETE FROM notebooks.notebooks WHERE id IN (${team.id}::uuid, ${closed.id}::uuid)`;
       for (const id of access) await sql`DELETE FROM auth.access WHERE id = ${id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id IN (${owner}::uuid, ${reader}::uuid)`;
+      await sql`DELETE FROM auth.users WHERE id IN (${owner}::uuid, ${reader}::uuid, ${writer}::uuid)`;
     }
   }, 60_000);
 });
