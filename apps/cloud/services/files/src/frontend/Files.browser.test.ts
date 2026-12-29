@@ -380,9 +380,21 @@ describe("The list", () => {
       await tab.keyboard.press("Enter");
       await tab.getByRole("link", { name: "Einladung.docx" }).waitFor();
       expect(files.writes).toEqual([{ method: "PATCH", path: `/entries/${wanted}`, body: { name: "Einladung.docx" } }]);
+      const menus = await menusInTheMiddle(tab, "tbody tr[data-virtual-index]");
+      expect(menus).toEqual(menus.map(() => [true]));
     });
   });
 });
+
+/** For each row, whether each "…" that shows stands in its middle. */
+const menusInTheMiddle = (tab: Page, rows: string) =>
+  tab.locator(rows).evaluateAll((found) =>
+    found.map((row) => {
+      const middle = (box: DOMRect) => box.y + box.height / 2;
+      const signs = [...row.querySelectorAll('.k2-icon[data-name="dots"]')].map((sign) => sign.getBoundingClientRect());
+      return signs.filter(({ width }) => width > 0).map((sign) => Math.abs(middle(sign) - middle(row.getBoundingClientRect())) <= 1);
+    }),
+  );
 
 const openNew = async (tab: Page, ...labels: string[]) => {
   await tab.getByRole("button", { name: "Neu", exact: true }).click();
@@ -733,13 +745,7 @@ describe("The whole way", () => {
     const files = usual();
     await inFiles(files, { path: garden, width: 390 }, async ({ tab }) => {
       await settled(tab);
-      const menus = await tab.locator(".k2-row").evaluateAll((rows) =>
-        rows.map((row) => {
-          const middle = (box: DOMRect) => box.y + box.height / 2;
-          const signs = [...row.querySelectorAll('.k2-icon[data-name="dots"]')].map((sign) => sign.getBoundingClientRect());
-          return signs.filter(({ width }) => width > 0).map((sign) => Math.abs(middle(sign) - middle(row.getBoundingClientRect())) <= 1);
-        }),
-      );
+      const menus = await menusInTheMiddle(tab, ".k2-row");
       expect(menus).toEqual(menus.map(() => [true])); // one "…" in each row, beside both lines
       await tab.locator(`a[href="${plans}"]`).last().tap();
       await tab.waitForURL(`**${plans}`);
