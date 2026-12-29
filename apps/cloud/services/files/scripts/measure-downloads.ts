@@ -64,14 +64,18 @@ suiteFor(
     await server.stop(true);
   }, 600_000);
 
-  test.each(Object.entries(ways))(
-    "memory of the server while 14 readers pause, %s",
-    async (way, open) => {
+  test.each([
+    { way: "before", open: ways.before, readers: 14 },
+    { way: "now", open: ways.now, readers: 14 },
+    { way: "now", open: ways.now, readers: 56 },
+  ])(
+    "memory of the server while $readers readers pause, $way",
+    async ({ way, open, readers }) => {
       const server = Bun.serve({
         port: 0,
         hostname: "127.0.0.1",
         idleTimeout: 240,
-        fetch: ({ signal }) => new Response(ways[way](signal)),
+        fetch: ({ signal }) => new Response(open(signal)),
       });
       const each = (rss: number) => ((rss - before) / readers / MiB).toFixed(2);
       await fetch(server.url).then(async ({ body }) => body?.cancel());
