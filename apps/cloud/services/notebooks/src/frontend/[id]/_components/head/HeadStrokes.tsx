@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
 import { EachHeading } from "./EachHeading";
 import type { NoteHeadStore } from "./head-store";
@@ -95,6 +95,8 @@ export function HeadStrokes(props: Props) {
     setOpen(false);
     setMarked(null);
   };
+  // Another note is open now, whose headings have keys of their own.
+  createEffect(on(props.head.noteId, () => close(), { defer: true }));
   const mark = ({ key, id }: HeadHeading) => {
     setMarked(key);
     list?.querySelector(`[data-nb-stroke-to="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });

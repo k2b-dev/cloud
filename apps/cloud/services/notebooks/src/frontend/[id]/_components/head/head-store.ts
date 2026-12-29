@@ -297,11 +297,14 @@ export const createNoteHead = (options: Options) => {
 
   // ── Contents ──
   const [people, setPeople] = createSignal<NotebookPresenceParticipant[]>([]);
-  const [places, setPlaces] = createSignal<PresenceLocationsEventDetail>({});
+  /** Where they write, in the note whose editor said so. */
+  const [places, setPlaces] = createSignal<{ noteId: string; at: PresenceLocationsEventDetail }>();
   const writers = createMemo(() => {
     const byHeading = new Map<string, Writer[]>();
+    const known = places();
+    if (known?.noteId !== noteId()) return byHeading;
     for (const { userId, displayName, color } of people()) {
-      const place = places()[userId];
+      const place = known.at[userId];
       if (!place?.writing || !place.headingId || userId === options.me) continue;
       byHeading.set(place.headingId, [...(byHeading.get(place.headingId) ?? []), { id: userId, name: displayName, color }]);
     }
@@ -309,7 +312,9 @@ export const createNoteHead = (options: Options) => {
   });
   /** The comparison with yesterday comes with the page; only one that failed is asked for again. */
   const [compared, setCompared] = createSignal<{ noteId: string; yesterday: NoteHeadData["yesterday"] }>();
-  const [comparing, setComparing] = createSignal(false);
+  /** The note whose comparison is read again. */
+  const [comparedNow, setComparedNow] = createSignal<string | null>(null);
+  const comparing = () => comparedNow() === noteId();
   const yesterday = () => {
     const again = compared();
     return data().yesterday === "failed" && again?.noteId === noteId() ? again.yesterday : data().yesterday;
@@ -317,7 +322,7 @@ export const createNoteHead = (options: Options) => {
   const compareAgain = async () => {
     if (comparing()) return;
     const id = noteId();
-    setComparing(true);
+    setComparedNow(id);
     try {
       const response = await apiClient[":id"].notes[":noteId"]["version-before"].$get({
         param: { id: options.notebookId, noteId: id },
@@ -325,6 +330,7 @@ export const createNoteHead = (options: Options) => {
       });
       if (!response.ok) return;
       const { version } = await response.json();
+      if (id !== noteId()) return;
       setCompared({
         noteId: id,
         yesterday:
@@ -337,7 +343,7 @@ export const createNoteHead = (options: Options) => {
     } catch {
       // The place that says so stands with its button.
     } finally {
-      setComparing(false);
+      setComparedNow((now) => (now === id ? null : now));
     }
   };
   const headings = steadyHeadings(noteId, () => headHeadings(read()?.outline ?? data().tocItems, yesterday(), writers()));
@@ -393,7 +399,7 @@ export const createNoteHead = (options: Options) => {
     };
     const onPlaces = (event: Event) => {
       const detail = (event as CustomEvent<PresenceLocationsEventDetail>).detail;
-      if (detail && typeof detail === "object") setPlaces(detail);
+      if (detail && typeof detail === "object") setPlaces({ noteId: noteId(), at: detail });
     };
     window.addEventListener(NOTE_HEAD_EVENT, onText);
     window.addEventListener(PRESENCE_EVENT, onPeople);

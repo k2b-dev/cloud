@@ -14,6 +14,7 @@ import {
 } from "@k2b/editor/markdown";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { notebookExcludedRanges } from "../../../../lib/drawn-parts";
+import { whileUnsent } from "../../../lib/unsent-words";
 import { notebookWorkspaceMessages } from "../../messages";
 import { openNoteLinkPrompt } from "../search/openNoteSearchPrompt";
 import { requestWebLink } from "./web-link";
@@ -542,13 +543,13 @@ function writeLink(view: EditorView, title: string, url: string) {
 }
 
 export const insertLink = async (view: EditorView, locale?: string): Promise<void> => {
-  const url = await requestWebLink(locale);
+  const url = await whileUnsent(requestWebLink(locale));
   if (url) writeLink(view, url, url);
   if (view.dom.isConnected) view.focus();
 };
 
 export const insertNoteLink = async (view: EditorView, notebookId: string, locale?: string): Promise<void> => {
-  const picked = await openNoteLinkPrompt(notebookId, locale);
+  const picked = await whileUnsent(openNoteLinkPrompt(notebookId, locale));
   if (picked) writeLink(view, picked.title, `note://${picked.id}`);
   if (view.dom.isConnected) view.focus();
 };

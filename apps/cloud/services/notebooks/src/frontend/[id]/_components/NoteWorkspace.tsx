@@ -115,6 +115,8 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
     const onState = (event: Event) => setDetailsOpen((event as CustomEvent<{ isOpen: boolean }>).detail.isOpen);
     const onNote = (event: Event) => {
       setOpenedHead((event as CustomEvent<{ head: NoteHeadData }>).detail.head);
+      // Two notes may have a heading of the same name.
+      setHeading(null);
       surface?.style.removeProperty("--nb-retry-space");
     };
     const onHeading = (event: Event) => setHeading((event as CustomEvent<ActiveHeadingEventDetail>).detail.id);

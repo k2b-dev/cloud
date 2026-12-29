@@ -5,7 +5,7 @@ section: Operations
 order: 1254
 description: Back up Code versions and understand run retention and storage budgets.
 tags: [operations, code, postgres]
-updated: 2026-11-11
+updated: 2026-12-29
 ---
 
 # Code storage
@@ -101,8 +101,8 @@ release so generated SDKs and database evidence agree. See
 [Key-value](/en/docs/platform/code-sdk#key-value) for the helper's bounds.
 
 Each Code database lives in RSQL 1.1.0 or newer, separately from Postgres.
-Include those SQLite databases in operator backups; a Postgres backup contains
-only their mappings, versions and reservation records.
+They are a store of their own in the [backup of Cloud](/en/docs/operations/back-up-and-restore);
+a Postgres backup contains only their mappings, versions and reservation records.
 
 **Administration → Code → Limits** exposes `core.code.database_bytes`
 (default 104,857,600 bytes, 100 MiB) and `core.code.database_owner_bytes`

@@ -73,18 +73,33 @@ export const keepReadingPosition = (
 
 /** The line at a scroll port's top edge, from 1, and how many pixels below the top of its first row the edge falls. */
 export type ReadingPosition = { line: number; into: number };
+/** Where a note is read. Its top is a place of its own: what stands above the first line may change its height. */
+export type ReadingPlace = "top" | ReadingPosition;
 
-/** Where the reader scrolled the note's early view, whose rows name the editor's lines; null while it shows the top of the note. */
-export const previewReadingPosition = (preview: HTMLElement): ReadingPosition | null => {
+/** The place that the note's early view shows; its rows name the editor's lines. */
+export const previewReadingPosition = (preview: HTMLElement): ReadingPlace => {
   const scroller = preview.querySelector<HTMLElement>(".k2b-scroll-area");
-  if (!scroller || scroller.scrollTop < 1) return null;
+  if (!scroller || scroller.scrollTop < 1) return "top";
   const portTop = scroller.getBoundingClientRect().top;
   const rows = [...preview.querySelectorAll<HTMLElement>("[data-line]")];
   const edge = rows.find((row) => row.getBoundingClientRect().bottom > portTop) ?? rows.at(-1);
-  if (!edge) return null;
+  if (!edge) return "top";
   // The quiet line under the title and other drawings beside a line belong to it in the editor, too.
   const first = rows.find((row) => row.dataset.line === edge.dataset.line) ?? edge;
   return { line: Number(edge.dataset.line), into: portTop - first.getBoundingClientRect().top };
+};
+
+/** The place that the editor shows. */
+export const editorReadingPosition = (view: EditorView, scroller: HTMLElement): ReadingPlace => {
+  if (scroller.scrollTop < 1) return "top";
+  const portTop = scroller.getBoundingClientRect().top;
+  const lineOf = (row: Element) => view.state.doc.lineAt(view.posAtDOM(row)).number;
+  let first = [...view.contentDOM.children].find((row) => row.getBoundingClientRect().bottom > portTop);
+  if (!first) return "top";
+  const line = lineOf(first);
+  // The contents under the title belong to its line, as in the early view.
+  for (let above = first.previousElementSibling; above && lineOf(above) === line; above = above.previousElementSibling) first = above;
+  return { line, into: portTop - first.getBoundingClientRect().top };
 };
 
 /** Parsing the screen takes a few milliseconds; a slow phone gets more time before it shows the text unformatted. */
@@ -167,11 +182,15 @@ const keepWhileSettling = (view: EditorView, scroller: HTMLElement, place: () =>
 };
 
 /**
- * Scrolls the editor so the given line sits at the port's top edge as it did in the preview, before the next paint. It
+ * Scrolls the editor to a place, before the next paint: the line sits at the port's top edge as it did in the preview. It
  * stays there while the rows above get their last height, until the person scrolls or writes: the editor itself makes
  * up only for more than a pixel.
  */
-export const scrollToReadingPosition = (view: EditorView, scroller: HTMLElement, position: ReadingPosition) => {
+export const scrollToReadingPosition = (view: EditorView, scroller: HTMLElement, position: ReadingPlace) => {
+  if (position === "top") {
+    scroller.scrollTop = 0;
+    return drawFirstScreen(view);
+  }
   const { doc } = view.state;
   const from = doc.line(Math.min(position.line, doc.lines)).from;
   view.dispatch({ effects: EditorView.scrollIntoView(from, { y: "start" }) });
