@@ -5,7 +5,7 @@ section: Platform services
 order: 558
 description: Let people add files from any Cloud application with one chooser, save copies into applications such as Files, and implement the file-provider contract so your application can offer its files.
 tags: [capabilities, files, contracts, streams, upload]
-updated: 2026-12-18
+updated: 2026-12-27
 ---
 
 # Offer and choose files across applications
@@ -352,7 +352,9 @@ function, and `FILE_PROVIDER_FUNCTIONS` lists their names. `save` must declare
   the previous page; send it with the same `parent`, `query`, `limit`, and
   optional `context` and `scope`. A provider may reject a cursor with other
   values; Files answers `409 cursor_invalid`. A provider that can search
-  below a folder accepts `scope: "tree"`; see **Search below a folder**.
+  below a folder accepts `scope: "tree"`; see **Search below a folder**. A
+  provider that knows the newest files accepts `recent: true`; see **Offer
+  places, recent files, and pictures**.
 - **Entries** are `folder` or `file`, with an opaque `id` of up to 2,048
   characters and a `name`. Files also carry `size` and may carry `mediaType`.
   Both kinds may carry `updatedAt`, a Tabler `icon` class, and up to three
@@ -362,7 +364,8 @@ function, and `FILE_PROVIDER_FUNCTIONS` lists their names. `save` must declare
   a folder**). A tree-search hit may carry
   `location`, up to 1,024 characters: the folders between the searched folder
   and the hit as people read them, for example `Team / Reports`. Consumers
-  show it as text, cleaned of control and bidi characters.
+  show it as text, cleaned of control and bidi characters. Entries may also
+  name a picture in `thumbnailHref` and one short line in `detail`.
 - **`read`** takes a file `id` from `list` and returns a read stream. Report
   the file's media type in the stream descriptor.
 - **`save`** takes a `parent` folder `id`, a single file `name`, a
@@ -549,6 +552,78 @@ folder**. It asks after 250 ms and stops a request that is still running when
 the person types again. A provider can accept both `context` and `scope`
 with an input that extends both schemas.
 
+## Offer places, recent files, and pictures
+
+A window that shows files with pictures and a list of places can use four
+more things from your application. All four are optional. A provider without
+them stays valid and works as before. The file chooser of this release shows
+your folders. It does not show recent files, pictures, or short lines yet.
+
+| Part | Where you declare it | Without it |
+| --- | --- | --- |
+| Places | The folders of your root page | Your source has no places below its name, and people start at your root |
+| Recent files | `recent` in the input of `list` | Your source has no recent files |
+| Picture | `thumbnailHref` in an entry | The entry shows its icon |
+| Short line | `detail` in an entry | The entry shows only its name, size, and time |
+
+Places need no declaration. The folders that your root page returns, the page
+without `parent`, are the places of your source. A window shows them in your
+order, with the `name` and `icon` of each folder. Put the folder that most
+people need first. There is no second list to fill.
+
+Declare the other parts with the schemas of the contract:
+
+```ts
+import { FileProviderPreviewListDataSchema, FileProviderRecentListInputSchema } from "@k2b/cloud/contracts";
+
+"folder.list": {
+  title: "Browse archived documents",
+  description: "List one folder, or with recent, the newest documents of all folders.",
+  input: FileProviderRecentListInputSchema,
+  data: FileProviderPreviewListDataSchema,
+  openWorld: false,
+  run: async (input, context) => ok({ data: await listDocuments(context.accessSubject, input) }),
+},
+```
+
+**Recent files.** A consumer sends `recent: true` without `parent` and
+without `query`, and continues with `cursor` and the same `recent`. Answer an
+ordinary page of files from all your folders:
+
+- Return files only, each with `updatedAt`, newest `updatedAt` first.
+- `updatedAt` is the time when the person last used the file. If your
+  application does not know that, use the best time it has, such as the last
+  change or the arrival of the file.
+- List only files that the caller can open, as in every folder.
+- Keep the order total, for example by time and then by ID. Files of the same
+  moment must not repeat or disappear between two pages.
+
+Consumers check `fileProviderListsRecent(manifest)` before they send `recent`.
+Like `scope`, the property must be named in the list input. An open input
+object does not opt in. A provider can accept `context`, `scope`, and `recent`
+with one input that extends the schemas.
+
+**Picture.** `thumbnailHref` is the address of a small picture of the entry, up
+to 2,048 characters. The consumer loads it as the signed-in person, so your
+route checks access again. Name it only for entries where the route answers
+with a picture. The address is input from another application, and
+`@k2b/cloud/browser` accepts only a path of the same Cloud that:
+
+- begins with `/api/<your app ID>/`, `/app/<your app ID>/`, or
+  `/public/<your app ID>/`, and names something below it;
+- is written as the browser sends it, with ASCII characters only, no space, no
+  backslash, no `.` or `..` segment, and no `#`;
+- hides no `.`, `/`, `\`, `%`, or control character behind an escape such as
+  `%2e` or `%2F` in the path. The query may contain any escape.
+
+An address that breaks a rule drops the picture. The entry stays. If a file
+name can contain such characters, put it in the query or use the file's ID.
+
+**Short line.** `detail` is one line of plain text in the language of the
+request, up to 255 characters, for example the sender or the author. Consumers
+show it as text on one line and remove control and bidi characters. A line
+that is too long is left out, so shorten it yourself.
+
 ## Offer matching files
 
 Use `FileProviderContextListInputSchema` as your list Query's input to accept
@@ -621,6 +696,18 @@ checks that it explicitly names `context` and accepts the context list contract;
 a loose object that only allows extra properties does not opt in. The base
 `fileProviderIssues` check stays unchanged.
 
+The optional parts have their own check, `fileProviderOptionIssues`. It reads
+`recent`, `thumbnailHref`, and `detail` where you name them. A wrong part never
+stops your application: `app.start()` runs the check after `fileProviderIssues`,
+writes one warning to the log, and goes on. The warning says that the
+application starts without this part, names the field, for example
+`list (folder.list) $.items[].detail: must be at most 255 characters`, and says
+when you have to change something. Your provider stays available without that
+part. A consumer does not send `recent`, and it leaves `thumbnailHref` or
+`detail` out of every entry. The entries themselves stay. A consumer uses
+`thumbnailHref` and `detail` only when your schema names them;
+`fileProviderEntryParts` returns the parts it uses.
+
 Test a declaration with the same function Cloud uses:
 
 ```ts
@@ -656,11 +743,34 @@ read shows **Try again** in that place instead of an empty list.
 
 ## Roll out a provider
 
-Adding context or tree-search support needs no catalog-reader update: both
-are declared in the list input, with no new field in `fileProvider`. Older
-consumers keep listing the provider without them. Consumers use
-`fileProviderAcceptsContext` and `fileProviderSearchesTree` before sending
-`context` or `scope`.
+Adding context, tree-search, or recent-files support needs no catalog-reader
+update: they are declared in the list input, with no new field in
+`fileProvider`. Older consumers keep listing the provider without them.
+Consumers use `fileProviderAcceptsContext`, `fileProviderSearchesTree`, and
+`fileProviderListsRecent` before sending `context`, `scope`, or `recent`.
+
+`thumbnailHref` and `detail` need no update either. An older Core or consumer
+accepts entries with them and ignores them.
+
+Check the names before you update `@k2b/cloud`: your entries may already have a
+field named `thumbnailHref` or `detail`, or your list input a field named
+`recent`, with another meaning. Cloud uses a field with one of these names as
+soon as it fits the contract. It does not have to look the same. `thumbnailHref`
+and `detail` fit when the contract allows every value that your schema allows,
+and `recent` fits when your schema accepts `true`. There is no warning, because
+Cloud cannot know what the field means to you. These fields fit, for example:
+
+- `recent: z.boolean().optional()`. Cloud may send `recent: true` to ask for the
+  newest files.
+- `detail: z.enum(["draft", "final"])`, or a `detail` of at most 80 characters.
+  The value becomes the short line, visible to everyone who sees the entry.
+
+Rename a field that fits but means something else. The file chooser does not send
+`recent` or show short lines and pictures yet, but it is planned.
+
+A field that does not fit, for example a `detail` that is an object or a text
+without a maximum length, needs no change. Your application starts and writes the
+warning above, and consumers do not use the field.
 
 `title` and `icon` are new fields in `fileProvider`. A catalog reader from a
 release before them leaves out a declaration that carries them, so the

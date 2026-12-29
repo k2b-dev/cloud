@@ -14,6 +14,7 @@ import {
   FileProviderContextListInputSchema,
   FileProviderListDataSchema,
   FileProviderListInputSchema,
+  FileProviderPreviewListDataSchema,
   FileProviderReadInputSchema,
   FileProviderSaveDataSchema,
   FileProviderSaveInputSchema,
@@ -31,6 +32,7 @@ import {
   loadFileProviders,
   nextFreeName,
   providerIcon,
+  providerThumbnailHref,
   readProviderFile,
   readSaveSource,
   safeFileName,
@@ -82,6 +84,7 @@ const provider: FileProviderSource = {
   list: "folder.list",
   context: false,
   tree: false,
+  parts: ["thumbnailHref", "detail"],
   read: "file.read",
   maxBytes: 1024,
 };
@@ -117,6 +120,7 @@ describe("file provider discovery", () => {
         list: "folder.list",
         context: false,
         tree: false,
+        parts: [],
         read: "file.read",
         maxBytes: 1024,
       },
@@ -127,6 +131,7 @@ describe("file provider discovery", () => {
         list: "folder.list",
         context: false,
         tree: false,
+        parts: [],
         read: "file.read",
         maxBytes: 2048,
       },
@@ -937,4 +942,109 @@ test("sends context on every supporting provider page and never sends it to anot
       { parent: "docs", query: "invoice", limit: 50, cursor: "page2", ...(supports ? { context } : {}) },
     ]);
   }
+});
+
+describe("the picture and the short line of an entry", () => {
+  const listed = async (extra: Record<string, unknown>) => {
+    const page = await listProviderFolder(
+      provider,
+      {},
+      {
+        locale: "en",
+        fetch: async () => json({ data: { items: [file("a", 1, extra)], next: null, writable: false } }),
+      },
+    );
+    return page.items;
+  };
+  const plain = { kind: "file" as const, id: "a", name: "a.txt", size: 1 };
+
+  const refused = {
+    "another origin": "https://evil.example/api/drive/a.png",
+    "this origin written out": "https://cloud.invalid/api/drive/a.png",
+    "a host after two slashes": "//evil.example/api/drive/a.png",
+    "a host after a slash and a backslash": "/\\evil.example/api/drive/a.png",
+    "a backslash in the path": "/api/drive/..\\mail/a.png",
+    "an encoded backslash": "/api/drive/..%5Cmail/a.png",
+    "a way up": "/api/drive/../mail/a.png",
+    "an encoded way up": "/api/drive/%2e%2e/mail/a.png",
+    "a half encoded way up": "/api/drive/.%2E/mail/a.png",
+    "an encoded slash": "/api/drive/..%2Fmail/a.png",
+    "a way up encoded twice": "/api/drive/%252e%252e/mail/a.png",
+    "an application whose ID begins the same": "/api/drive-two/a.png",
+    "an application whose ID begins the same, without a separator": "/api/drivetwo/a.png",
+    "another application": "/api/mail/a.png",
+    "Core's own path": "/api/capabilities/v1/catalog",
+    "the application without a file": "/api/drive/",
+    "the application with only a query": "/api/drive/?id=a",
+    "a data address": "data:image/png;base64,AAAA",
+    "a script address": "javascript:alert(1)",
+    "a script address with a tab": "java\tscript:alert(1)",
+    "a space": "/api/drive/a b.png",
+    "a space in front": " /api/drive/a.png",
+    "a line break": "/api/drive/a\n.png",
+    "a control character": "/api/drive/a\u0000.png",
+    "an encoded control character": "/api/drive/a%0d%0a.png",
+    "no slash in front": "api/drive/a.png",
+    "a fragment": "/api/drive/a.png#b",
+    "letters outside ASCII": "/api/drive/ä.png",
+    "an empty address": "",
+    "an address that is too long": `/api/drive/${"x".repeat(2048)}`,
+    "no text": 7,
+  };
+  for (const [reason, thumbnailHref] of Object.entries(refused))
+    test(`drops the picture and keeps the entry: ${reason}`, async () => {
+      expect(await listed({ thumbnailHref })).toEqual([plain]);
+    });
+
+  test("keeps an address below the application's own paths", async () => {
+    for (const thumbnailHref of [
+      "/api/drive/files/a/thumbnail",
+      "/api/drive/files/a%20b.png?size=small&at=2026-01-01T00%3A00%3A00Z",
+      "/api/drive/thumbnail?path=%2Fphotos%2Fa.png",
+      "/app/drive/a.png",
+      "/public/drive/a.v2.png",
+    ])
+      expect(await listed({ thumbnailHref })).toEqual([{ ...plain, thumbnailHref }]);
+    expect(providerThumbnailHref("/api/drive/a.png", "drive")).toBe("/api/drive/a.png");
+    expect(providerThumbnailHref("/api/drive/a.png", "mail")).toBeUndefined();
+  });
+
+  test("shows the line as one line of plain text and drops one it cannot show", async () => {
+    expect(await listed({ detail: "Ada Example" })).toEqual([{ ...plain, detail: "Ada Example" }]);
+    expect(await listed({ detail: "  Ada\n\tExample\u202e\u0007 " })).toEqual([{ ...plain, detail: "Ada Example" }]);
+    // Markup stays text; the page never renders it.
+    expect(await listed({ detail: "<b>Ada</b>" })).toEqual([{ ...plain, detail: "<b>Ada</b>" }]);
+    for (const detail of ["", " \n", "x".repeat(256), 7, null]) expect(await listed({ detail })).toEqual([plain]);
+  });
+
+  test("leaves out a part that the provider does not declare as the contract means it, and keeps the entry", async () => {
+    const entry = { ...file("a", 1), thumbnailHref: "/api/drive/a.png", detail: "Ada Example" };
+    const names = { id: z.string().min(1).max(2048), name: z.string().min(1).max(255) };
+    const page = (extra: Record<string, z.ZodType>) =>
+      z
+        .object({
+          items: z.array(z.object({ kind: z.literal("file"), ...names, size: z.number().int().min(0), ...extra }).strict()).max(100),
+          next: z.string().min(1).max(16_384).nullable(),
+          writable: z.boolean(),
+        })
+        .strict();
+    const shown = async (data: z.ZodType, sent: Record<string, unknown>) => {
+      const declared = defineCapabilities({
+        protocolVersion: 2,
+        queries: { "folder.list": { ...list, data }, "file.read": read(1024) },
+        fileProvider: { list: "folder.list", read: "file.read" },
+      });
+      const [source] = fileProviderSources([app("drive", "Drive", declared)], "en");
+      const fetch = async () => json({ data: { items: [{ ...entry, ...sent }], next: null, writable: false } });
+      return (await listProviderFolder(source!, {}, { locale: "en", fetch })).items;
+    };
+    const { thumbnailHref, detail } = entry;
+    expect(await shown(FileProviderPreviewListDataSchema, {})).toEqual([{ ...plain, thumbnailHref, detail }]);
+    // Fields that the application had before the contract knew the names.
+    expect(await shown(page({ detail: z.string().optional() }), {})).toEqual([plain]);
+    expect(await shown(page({ detail: z.object({ pages: z.number() }).optional() }), { detail: { pages: 3 } })).toEqual([plain]);
+    expect(await shown(page({ thumbnailHref: z.string().nullable() }), {})).toEqual([plain]);
+    expect(await shown(page({ thumbnailHref: z.string().nullable() }), { thumbnailHref: null })).toEqual([plain]);
+    expect(await shown(page({}), {})).toEqual([plain]);
+  });
 });
