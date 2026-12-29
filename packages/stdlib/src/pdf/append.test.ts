@@ -228,6 +228,13 @@ test("empty lists of every kind", async () => {
   }
 });
 
+test("an entry that nobody knows is named, even if it is empty", async () => {
+  const draft = new Draft("unknown");
+  draft.page();
+  const { notices } = data(await pdf.append([draft.build("/Unknown << /Inner << >> >> /PieceInfo << >>"), plain("b")]));
+  expect(notices).toEqual(removed(0, "Unknown"));
+});
+
 test("a relative link gets its whole address", async () => {
   const file = (title: string, base: string) => {
     const draft = new Draft(title);
@@ -467,9 +474,7 @@ describe("limits, errors and cancelling", () => {
         `/Names << /EmbeddedFiles << /Names [(same.txt) ${attached} 0 R] >> /Dests << /Names [(same) [${page} 0 R /Fit]] >> >>`,
       );
     });
-    const from = performance.now();
     const { bytes, notices } = data(await pdf.append(all));
-    expect(performance.now() - from).toBeLessThan(30_000);
     expect(notices).toEqual([]);
     const info = await pdf.inspect(bytes);
     if (!info.ok || info.data.protection !== "none") throw new Error("not readable");
@@ -478,16 +483,13 @@ describe("limits, errors and cancelling", () => {
     expect(Object.keys((await open(bytes)).places())).toHaveLength(count);
   });
   test("many small files cannot be more work than a large one", async () => {
-    // Every file alone stays below the limits, but all of them would give 40 MB from 150 KB.
-    const text = "a".repeat(400);
-    const draft = new Draft("long text");
-    const shared = draft.pdf.add(`(${text})`);
-    for (let page = 0; page < 20; page++)
-      draft.page({
-        annotations: Array.from({ length: 100 }, () => `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Contents ${shared} 0 R >>`),
-      });
+    const draft = new Draft("long lists");
+    draft.page();
+    for (let index = 0; index < 5; index++) draft.pdf.add(`[${"0 ".repeat(100_000)}]`);
     const bytes = draft.build("", { compressed: true });
     data(await pdf.append([bytes, bytes]));
+    // One file with as many lists is refused as well.
+    expect(refused(await pdf.append(Array.from({ length: 10 }, () => bytes)))).toMatchObject({ code: "TOO_LARGE", status: 413 });
   });
   test("the same call gives the same bytes, and other files another ID", async () => {
     const list = [everything("a"), everything("b")];

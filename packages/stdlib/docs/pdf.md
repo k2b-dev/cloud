@@ -596,5 +596,8 @@ compares a picture of every page at 96 dpi:
   color of each square of 4 mm may differ by up to 20 %. The page turned back must be the
   same in every pixel.
 
+It also puts every file in front of and behind the file with something of everything. Each page of these results
+must be the same in every pixel, too.
+
 The script needs `pdfinfo`, `pdftotext`, `pdftoppm` and `pdfdetach`. `--help` lists its
 options. You can also pass your own files.

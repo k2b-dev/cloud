@@ -22,7 +22,7 @@ import type {
   PdfPageInfo,
 } from "./contracts";
 import { altered, Copier } from "./copy";
-import { addedEntries, decisionOf, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES } from "./entries";
+import { addedEntries, decisionOf, ENTRIES, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES } from "./entries";
 import { type Files, findFiles, streamsOf } from "./files";
 import { checkForms } from "./forms";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
@@ -332,7 +332,7 @@ const wordsOf = (source: Source, value: PDFObject, seen = new Set<PDFObject>()):
 /** Nothing is lost with the entry, or another notice says it. */
 const isNoLoss = (source: Source, { document, first }: Joining, entry: string, value: PDFObject): boolean => {
   const parts = source.entries(source.dict(value));
-  if (isHollow(source, value)) return true;
+  if (ENTRIES.has(entry) && isHollow(source, value)) return true;
   if (entry === "MarkInfo")
     return parts.every(([key, item]) => MARKS.includes(key) && (source.catalog.has(TAGS) || String(source.get(item)) === "false"));
   if (document === 0) return false;
@@ -517,7 +517,7 @@ const build = async (opened: Opened, picks: readonly Pick[], joining?: Joining):
   if (source.get(source.trailer.get(name("ID"))) && !firstId(source)) copier.lostEntries.add("Trailer.ID");
   const info = source.trailer.get(name("Info"));
   if (info && joining && copier.isLater) {
-    if (source.get(info) && !isNoLoss(source, joining, "Trailer.Info", info)) copier.lostEntries.add("Trailer.Info");
+    if (!isHollow(source, info) && !isNoLoss(source, joining, "Trailer.Info", info)) copier.lostEntries.add("Trailer.Info");
   } else if (info) {
     const copy = copier.copy(copier.item(info, "data", "Trailer.Info"), "Trailer.Info");
     out.trailerInfo.Info = copy instanceof PDFDict ? out.register(copy) : copy === PDFNull ? undefined : copy;

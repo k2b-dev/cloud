@@ -178,10 +178,15 @@ const problemsOfJoined = async (files: readonly Known[], bytes: Uint8Array, noti
   if (!isDeepStrictEqual(drawn.attachments.toSorted(), left)) problems.push(`Poppler: attachments ${left} became ${drawn.attachments}`);
   for (const [index, { page, document }] of pages.entries()) {
     const now = drawn.pages[index]!;
+    // A notice says that viewers may write a comment in another font, or that the list of layers had an entry that some viewers stop at.
+    const isTold = notices.some(
+      (notice) =>
+        notice.document === document &&
+        (notice.code === "comment_look_changed" || (notice.code === "document_entry_removed" && notice.entry === "OCProperties.OCGs")),
+    );
     for (const key of ["size", "rotation", "words"] as const)
-      if (page[key] !== now[key]) problems.push(`Poppler: page ${index + 1} ${key}: ${page[key]} became ${now[key]}`.slice(0, 300));
-    // A notice says that viewers may write a comment in another font.
-    const isTold = notices.some((notice) => notice.code === "comment_look_changed" && notice.document === document);
+      if (page[key] !== now[key] && !(isTold && key === "words"))
+        problems.push(`Poppler: page ${index + 1} ${key}: ${page[key]} became ${now[key]}`.slice(0, 300));
     if (!isTold && distance(page.picture, now.picture) > 0) problems.push(`Poppler: page ${index + 1} looks different`);
   }
   return problems;
@@ -218,7 +223,10 @@ const checkAppend = async (file: Known, hasFields: boolean, row: Row, codes: Set
 /** Why a file is refused as soon as some of its pages are left out. */
 const refusedToMove = new Map<Row, string>();
 
-const check = async ({ name, bytes }: Sample, refusal?: string) => {
+/** Files for `append` that no function takes. */
+const REFUSED: Record<string, string> = { "turn-as-a-text": "DAMAGED", "bookmarks-as-a-list": "DAMAGED" };
+/** `isForAppend`: the file is made for `append`, so only `append` runs on it. */
+const check = async ({ name, bytes }: Sample, refusal?: string, isForAppend = false) => {
   const row: Row = { name, pages: 0, result: "", problems: [], notices: [], distance: 0 };
   rows.push(row);
   const before = bytes.slice();
@@ -254,7 +262,7 @@ const check = async ({ name, bytes }: Sample, refusal?: string) => {
       row.problems.push("inspect: size or rotation");
   } else row.problems.push("inspect refused");
   const codes = new Set<string>();
-  const list = changes(bytes, read);
+  const list = isForAppend ? [] : changes(bytes, read);
   for (const change of list) {
     try {
       const result = await change.run();
@@ -287,7 +295,7 @@ if (shard) {
         ...sources.map((source) => async () => check(await publicSample(source), source.refused)),
         () => check({ name: "invoice", bytes: invoice("invoice", xml.data.xml) }),
         ...readable().map((sample) => () => check(sample)),
-        ...joinable().map((sample) => () => check(sample)),
+        ...joinable().map((sample) => () => check(sample, REFUSED[sample.name], true)),
       ];
   for (const [position, job] of jobs.entries()) if (position % count === index) await job();
   console.log(`\nROWS ${JSON.stringify(rows)}`);

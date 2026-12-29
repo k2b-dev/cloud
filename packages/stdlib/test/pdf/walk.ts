@@ -770,10 +770,14 @@ class SideBySide {
         continue;
       // The result has that of the first file, and one list for the attached files of all.
       if (isJoined && (shown === "AF" || (this.from.document! > 0 && this.notices.names([shown])))) continue;
+      if (isJoined && this.saysNothing(value)) continue;
+      // The same text can be written in two ways.
+      const [text, other] = [this.from.file.get(value), this.result.get(after.get(key))];
+      if (isJoined && isText(text) && isText(other) && text.decodeText() === other.decodeText()) continue;
       this.entry(before, shown, value, after.get(key), ["Catalog"]);
     }
     const info = this.from.file.document.context.trailerInfo.Info;
-    if (info && !(isJoined && this.from.document! > 0 && this.notices.names(["Trailer.Info"])))
+    if (info && !(isJoined && this.saysNothing(info)) && !(isJoined && this.from.document! > 0 && this.notices.names(["Trailer.Info"])))
       this.entry(before, "Info", info, this.result.document.context.trailerInfo.Info, ["Trailer"]);
     // Several files share one list of layers. What readers show says whether each layer is on.
     for (const part of ["AcroForm", ...(this.from.untagged ? [] : ["StructTreeRoot"]), ...(isJoined ? [] : ["OCProperties"])]) {
@@ -883,6 +887,12 @@ class SideBySide {
     const old = titles(this.from.file, this.from.file.at(before, "D", "Order"));
     for (const title of titles(this.result, this.result.at(after, "D", "Order")))
       if (!old.has(title)) this.say(["OCProperties", "Order"], `has ${title}, which the file does not have`);
+  }
+  /** Lists in lists with nothing in them. No notice names them. */
+  private saysNothing(value: PDFObject | undefined, depth = 0): boolean {
+    const found = this.from.file.get(value);
+    if (depth > 5 || !(found instanceof PDFArray || found instanceof PDFDict)) return found === undefined;
+    return (found instanceof PDFDict ? found.values() : found.asArray()).every((item) => this.saysNothing(item, depth + 1));
   }
   private isEmpty(value: PDFObject | undefined, seen = new Set<PDFObject>()): boolean {
     const found = this.from.file.get(value);

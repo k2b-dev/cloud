@@ -114,6 +114,13 @@ export const expected = ({ source, picks }: Change, notices: readonly PdfAppendN
   });
 };
 
+/** Bookmarks that led nowhere before could lead to a page of another file now. Only one above others stays. */
+const withoutIdle = (lines: readonly string[]) => {
+  const kept: string[] = [];
+  const depthOf = (line: string | undefined) => (line === undefined ? -1 : Number(line.split(" ", 1)[0]));
+  for (const line of lines.toReversed()) if (!line.endsWith(" -> undefined") || depthOf(kept[0]) === depthOf(line) + 1) kept.unshift(line);
+  return kept;
+};
 /** What a reader must find when files are put together, worked out from what it finds in each of them. */
 export const expectedJoined = (sources: readonly ReadPdf[], notices: readonly PdfAppendNotice[], found: ReadPdf): ReadPdf => {
   let before = 0;
@@ -129,6 +136,9 @@ export const expectedJoined = (sources: readonly ReadPdf[], notices: readonly Pd
     const seen = (index: number) => found.pages[at + index];
     return {
       ...part,
+      from: at,
+      // A notice names labels that nobody can read. Readers do different things with the pages behind them.
+      hasWrongLabels: names("PageLabels.Nums"),
       pages: part.pages.map((page, index) => ({
         ...page,
         drawn: lacksFonts ? (seen(index)?.drawn ?? "") : page.drawn,
@@ -137,20 +147,21 @@ export const expectedJoined = (sources: readonly ReadPdf[], notices: readonly Pd
           return { ...item, ...(now === undefined ? {} : { target: typeof target === "number" ? target + at : now }) };
         }),
       })),
-      // One that led nowhere before could lead to a page of another file now, so it goes with a notice.
-      bookmarks: part.bookmarks
-        .filter((line) => !(line.endsWith(" -> undefined") && own.some(({ code }) => code === "bookmarks_removed")))
-        .map((line) => line.replace(/ -> (\d+)$/, (_, target) => ` -> ${Number(target) + at}`)),
+      bookmarks: (own.some(({ code }) => code === "bookmarks_removed") ? withoutIdle(part.bookmarks) : part.bookmarks).map((line) =>
+        line.replace(/ -> (\d+)$/, (_, target) => ` -> ${Number(target) + at}`),
+      ),
     };
   });
   return {
     pages: parts.flatMap(({ pages }) => pages),
     attachments: parts.flatMap(({ attachments }) => attachments).sort(),
     bookmarks: parts.flatMap(({ bookmarks }) => bookmarks),
-    // Viewers count the pages of a file without labels, or with wrong ones, as 1, 2, 3.
+    // Viewers count the pages of a file without labels as 1, 2, 3.
     labels:
       found.labels || parts.some(({ labels }) => labels)
-        ? parts.flatMap(({ labels, pages }) => labels ?? pages.map((_, index) => String(index + 1)))
+        ? parts.flatMap(({ labels, pages, from, hasWrongLabels }) =>
+            hasWrongLabels ? (found.labels ?? []).slice(from, from + pages.length) : (labels ?? pages.map((_, index) => String(index + 1))),
+          )
         : null,
     // A layer of a file that never hid one is listed only for the other files, and it is on.
     layers: Object.assign(
