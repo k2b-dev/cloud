@@ -53,7 +53,7 @@ import { useStartMessages } from "./start/start-messages";
 import TrashView from "./TrashView";
 import { snapshotTitle } from "./trail";
 import { UploadSurface } from "./UploadPanel";
-import { activityUrl, editorUrl, filesUrl, leavesWorkspace, parseActivityFilters, showsOverview } from "./urls";
+import { activityUrl, editorUrl, filesUrl, leavesWorkspace, parseActivityFilters, showsOverview, unlistedReason } from "./urls";
 import { FilesColumns, FilesFrame } from "./v2/FilesFrame";
 import { FilesPhoneNav, type FilesPlace } from "./v2/files-nav";
 import { createQuickAccess } from "./v2/quick-access";
@@ -160,7 +160,10 @@ export default function Workspace(props: {
         : requested
           ? bases.items.find((base) => base.id === requested)
           : (bases.items.find((base) => base.status === "existing") ?? bases.items[0]);
-    if (requested && !selected) throw new LoadError(t().missingDescription, "not_found");
+    if (requested && !selected) {
+      const reason = unlistedReason(bases.issues, requested);
+      throw new LoadError(issueMessage(reason, t), reason);
+    }
     const view = url.searchParams.get("view");
     const file = url.searchParams.get("file");
     let directory: WorkspaceSnapshot["directory"] = null;
@@ -827,7 +830,8 @@ export default function Workspace(props: {
   const wayOn = () => {
     const code = workspace.failure() ? null : snapshot().errorCode;
     if (code === "signed_out") return { href: `/auth/login?redirectTo=${encodeURIComponent(retryHref())}`, label: b().signIn };
-    if (!code || !LASTING.has(code)) return { href: retryHref(), replace: true, label: b().retry, onNavigate };
+    if (!code || !LASTING.has(code))
+      return { href: retryHref(), replace: true, label: code === "load_failed" ? t().refresh : b().retry, onNavigate };
     // the storage itself may be gone, or the folder only
     const storage = selected();
     const inFolder = new URL(retryHref(), "https://files.invalid").searchParams.get("path");

@@ -22,7 +22,9 @@ const { default: Workspace } = await import("./Workspace.island");
 const { browserMessages } = await import("./browser-messages");
 const { FRAME_WIDTHS } = await import("./v2/FilesFrame");
 
-const base = bases.find((item) => item.id === "werkstatt")!;
+// ids as the server builds them: the area stands first
+const storages = bases.map((item) => ({ ...item, id: `${item.area}:groups:${item.id}` }));
+const base = storages.find((item) => item.name === "werkstatt")!;
 const folderPath = "Projekte";
 const PAGE_SIZE = 30;
 const file = (name: string, size = 48_000): FileEntry => ({
@@ -82,7 +84,7 @@ const snapshot = (url: URL): WorkspaceSnapshot => {
   const editing = url.searchParams.get("view") === "edit" && !!path;
   return {
     source: `${url.pathname}${url.search}`,
-    bases: { items: bases, issues: [], editor: { documentFormat: "odf" } },
+    bases: { items: storages, issues: [], editor: { documentFormat: "odf" } },
     selectedId: base.id,
     directory: editing ? null : listing(url),
     editor: editing && !refused(path) ? launch(path) : null,
@@ -96,7 +98,7 @@ const START = addressOf({});
 
 const api = (url: URL, request: { method: string; body: string | null }): unknown => {
   const route = url.pathname.replace("/api/filesv2", "");
-  if (route === "/bases") return { items: bases, issues: [], editor: { documentFormat: "odf" } };
+  if (route === "/bases") return { items: storages, issues: [], editor: { documentFormat: "odf" } };
   if (route === "/recent" || route === "/favorites") return [];
   if (route === "/activity") return { items: [], next: null, visibleCount: 0, batches: [], exhausted: true };
   if (route === "/shares") return { items: [], next: null };
@@ -333,12 +335,37 @@ const FAILURES = [
     name: "the whole storage is gone",
     pattern: "https://files.test/api/filesv2/bases",
     status: 200,
-    body: { items: bases.filter((item) => item.id !== base.id), issues: [], editor: null },
+    body: { items: storages.filter((item) => item.id !== base.id), issues: [], editor: null },
     message: "Dieses Verzeichnis fehlt.",
     way: "Zurück zu den Dateien",
   },
   {
-    name: "the storage does not answer",
+    // as the server answers while the storage's file server is away: the storage is left out and its area named
+    name: "the file server of the storage does not answer",
+    pattern: "https://files.test/api/filesv2/bases",
+    status: 200,
+    body: {
+      items: storages.filter((item) => item.id !== base.id),
+      issues: [{ area: base.area, code: "unavailable" }],
+      editor: null,
+    },
+    message: "Die Ablage ist derzeit nicht erreichbar.",
+    way: "Erneut versuchen",
+  },
+  {
+    name: "only another area does not answer",
+    pattern: "https://files.test/api/filesv2/bases",
+    status: 200,
+    body: {
+      items: storages.filter((item) => item.id !== base.id),
+      issues: [{ area: "freeipa", code: "unavailable" }],
+      editor: null,
+    },
+    message: "Die Dateien konnten nicht geladen werden.",
+    way: "Aktualisieren",
+  },
+  {
+    name: "every request to Files fails",
     pattern: "https://files.test/api/filesv2/**",
     status: 503,
     body: { message: "x", code: "unavailable" },
@@ -655,15 +682,18 @@ for (const [width, height] of WIDTHS) {
             if (failure.way === "Anmelden") expect(await way.getAttribute("href")).toStartWith("/auth/login?redirectTo=%2Fapp%2Ffilesv2");
           } else {
             await page.unroute(failure.pattern);
+            const address = page.url();
             await way.click();
             // a phone comes back to the selected file's details, with the list behind them
             if (phone) {
               await page.getByRole("button", { name: "Bearbeiten", exact: true }).waitFor();
+              // the folder is read where the address already stood
+              expect(page.url()).toBe(address);
               await leaveDetails(page);
             }
             await row(page, "Bericht.odt").waitFor();
             expect(await rowNames(page)).toEqual(list.rows);
-            expect(new URLSearchParams(search(page)).get("order")).toBe("desc");
+            if (!phone) expect(page.url()).toBe(address);
           }
           expect(errors.filter((error) => !error.includes(String(failure.status)))).toEqual([]);
         } finally {

@@ -35,7 +35,7 @@ import { loadStart } from "./start/start-page";
 import { snapshotTitle } from "./trail";
 import FilesTrash from "./trash/FilesTrash.island";
 import { loadTrash } from "./trash/trash-page";
-import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect, v2View } from "./urls";
+import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect, unlistedReason, v2View } from "./urls";
 import { FRAME_WIDTHS } from "./v2/FilesFrame";
 import { loadPlaces } from "./v2/places-loader";
 import Workspace from "./Workspace.island";
@@ -189,7 +189,10 @@ export default ssr<AuthContext>(async (c) => {
         : requestedBase
           ? initial.bases.items.find((base) => base.id === requestedBase)
           : (initial.bases.items.find((base) => base.status === "existing") ?? initial.bases.items[0]);
-    if (requestedBase && !selected) throw new FilesError("not_found", 404);
+    if (requestedBase && !selected) {
+      const reason = unlistedReason(initial.bases.issues, requestedBase);
+      throw new FilesError(reason, reason === "unavailable" ? 503 : 404);
+    }
     initial.selectedId = selected?.id ?? null;
     browse = browseOptions(new URL(c.req.url).searchParams, viewFor(preferences, selected?.id ?? ""));
     if (!activityFilters && !search) for (const [key, value] of Object.entries(browse)) source.searchParams.set(key, String(value));
