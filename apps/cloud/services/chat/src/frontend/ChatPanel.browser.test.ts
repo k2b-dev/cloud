@@ -43,7 +43,7 @@ const verifyPanelGeometry = async (page: Page, width: number) => {
 };
 // A draft saves itself two seconds after the last edit, and the first such save creates the chat. These tests lose the
 // answer to the creation that the person's "Save drafts" sends, so the page's clock stands still until it is sent.
-const stopClock = (page: Page) => page.clock.pauseAt(Date.now() + 1_000);
+const stopClock = (page: Page) => page.clock.pauseAt(Date.now() + 1_000); // real clock: the page runs on it, and this only stops it where it is
 const loseCreationOnSaveDrafts = async (page: Page, panel: ReturnType<Page["frameLocator"]>, draft: string) => {
   await panel.locator('html[data-fixture-ready="true"]').waitFor();
   await stopClock(page);
