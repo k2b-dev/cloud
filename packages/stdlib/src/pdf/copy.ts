@@ -196,6 +196,8 @@ export class Copier {
   private readonly losses = new Map<PDFDict, Loss>();
   /** The layers that viewers can switch. */
   private switched?: ReadonlySet<PDFObject>;
+  /** Content has a rule about layers in itself and not in the list of the page. */
+  hasRules = false;
   private readonly comments = new Map<PDFRef, readonly (number | undefined)[]>();
 
   constructor(
@@ -649,12 +651,14 @@ export class Copier {
   }
   /**
    * Viewers switch only layers in the list of the document, and only if it has a view as well. In the result, another file can bring
-   * both, and any other layer would then listen to an action that did nothing before.
+   * both, and any other layer would then listen to an action that did nothing before. Some viewers switch nothing if anything else
+   * stands in the list.
    */
-  private layers(): ReadonlySet<PDFObject> {
+  layers(): ReadonlySet<PDFObject> {
     const { source } = this;
     const all = source.dict(source.catalog.get(name("OCProperties")));
-    this.switched ??= new Set(source.dict(all?.get(D)) ? source.array(all?.get(name("OCGs"))) : []);
+    const listed = this.switched ? [] : source.array(all?.get(name("OCGs")));
+    this.switched ??= new Set(source.dict(all?.get(D)) && listed.every((layer) => source.dict(layer)) ? listed : []);
     return this.switched;
   }
   /** Tells whether a text in this entry of an action names something that is gone. Undefined when texts there are no names. */

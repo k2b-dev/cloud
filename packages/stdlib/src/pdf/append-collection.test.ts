@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { isDeepStrictEqual } from "node:util";
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFString } from "@cantoo/pdf-lib";
 import { readable, type Sample } from "../../test/pdf/collection";
 import { expectedJoined } from "../../test/pdf/compare";
@@ -17,6 +18,11 @@ const partner: Sample = { name: "partner", bytes: everything("partner") };
 const samples = [...readable(), ...joinable()];
 /** The library that the comparison of objects reads with cannot read these files right. */
 const UNCOMPARED: ReadonlySet<string> = new Set(["packed-without-space"]);
+/** Viewers do not agree which layers of these files are off, so nobody can say how they look beside another file. */
+const REFUSED: ReadonlySet<string> = new Set(["layers-with-a-gap-and-one-off"]);
+
+/** pdf.js does not read a start that is a name. The result names the page itself, and that is this one. */
+const STARTS: Readonly<Record<string, number>> = { "start-name": 2 };
 
 const reads = new Map<string, Promise<ReadPdf>>();
 const read = ({ name, bytes }: Sample) => {
@@ -39,9 +45,10 @@ const check = async (files: readonly Sample[]) => {
     return;
   }
   if (!result.ok) {
-    // What leaving out pages refuses is refused here, for the same reason.
     const { code, document } = result.error;
     expect(document).toBeNumber();
+    if (REFUSED.has(files[document!]!.name)) return void expect(code).toBe("UNSUPPORTED");
+    // What leaving out pages refuses is refused here, for the same reason.
     const alone = await pdf.extractPages(files[document!]!.bytes, [1]);
     expect(alone).toMatchObject({ ok: false, error: { code } });
     return;
@@ -49,6 +56,7 @@ const check = async (files: readonly Sample[]) => {
   const { bytes, notices } = result.data;
   const found = await readPdfjs(bytes);
   const want = expectedJoined(await Promise.all(files.map(read)), notices, found);
+  want.start = STARTS[files[0]!.name] ?? want.start;
   const objects = files.some(({ name }) => UNCOMPARED.has(name))
     ? []
     : await compareJoined(
@@ -105,6 +113,62 @@ describe("the comparison sees when a result is wrong", () => {
     damage?.(document);
     return compareJoined(files, await document.save({ useObjectStreams: false, updateFieldAppearances: false }), joined.data.notices);
   };
+  /** One damage for each thing that pdf.js finds in a file. */
+  const page = (document: PDFDocument) => document.getPages()[3]!;
+  const lying = (document: PDFDocument, kind: string, from = 0) =>
+    document
+      .getPages()
+      .slice(from)
+      .flatMap(({ node }) => node.lookupMaybe(name("Annots"), PDFArray)?.asArray() ?? [])
+      .map((value) => document.context.lookup(value, PDFDict))
+      .find((item) => item.lookup(name("Subtype")) === name(kind))!;
+  const part = ({ catalog }: PDFDocument, ...keys: string[]) =>
+    keys.reduce((from, key) => from.lookup(name(key), PDFDict), catalog as PDFDict);
+  const content = (text: string) => (document: PDFDocument) =>
+    page(document).node.set(name("Contents"), document.context.register(document.context.stream(text)));
+  const READ: Record<string, (document: PDFDocument) => void> = {
+    text: content("BT /F1 10 Tf 25 100 Td (other) Tj ET"),
+    drawn: content("0 0 9 9 re f"),
+    width: (document) => page(document).setMediaBox(0, 0, 100, 400),
+    height: (document) => page(document).setMediaBox(0, 0, 300, 100),
+    rotation: (document) => page(document).node.set(name("Rotate"), PDFNumber.of(90)),
+    visible: (document) => part(document, "OCProperties", "D").delete(name("OFF")),
+    kind: (document) => lying(document, "Link", 3).set(name("Subtype"), name("Square")),
+    rect: (document) => lying(document, "Link", 3).lookup(name("Rect"), PDFArray).set(0, PDFNumber.of(1)),
+    target: (document) => lying(document, "Link", 3).lookup(name("Dest"), PDFArray).set(0, document.getPages()[0]!.ref),
+    field: (document) => lying(document, "Widget").set(name("T"), PDFString.of("another")),
+    value: (document) => lying(document, "Widget").set(name("V"), PDFString.of("another")),
+    contents: (document) => lying(document, "FileAttachment", 3).set(name("Contents"), PDFString.of("another")),
+    file: (document) => lying(document, "FileAttachment", 3).lookup(name("FS"), PDFDict).set(name("UF"), PDFString.of("another")),
+    attachments: (document) => part(document, "Names", "EmbeddedFiles").lookup(name("Names"), PDFArray).remove(0),
+    start: (document) => document.catalog.lookup(name("OpenAction"), PDFArray).set(0, page(document).ref),
+    bookmarks: (document) => part(document, "Outlines", "Last").set(name("Title"), PDFString.of("another")),
+    labels: (document) =>
+      part(document, "PageLabels").lookup(name("Nums"), PDFArray).lookup(1, PDFDict).set(name("P"), PDFString.of("another")),
+    layers: (document) => part(document, "OCProperties", "D").delete(name("OFF")),
+    fields: (document) => lying(document, "Widget").set(name("V"), PDFString.of("another")),
+  };
+  for (const [title, damage] of Object.entries(READ))
+    test(`pdf.js reads another ${title}`, async () => {
+      const both = [everything("first", { form: true }), files[1]!];
+      const joined = await pdf.append(both);
+      if (!joined.ok) throw new Error(joined.error.message);
+      const document = await PDFDocument.load(joined.data.bytes, { updateMetadata: false });
+      const { notices } = joined.data;
+      const sources = await Promise.all(both.map((bytes) => readPdfjs(bytes)));
+      /** The things of this kind, wherever they stand. */
+      const differs = async () => {
+        const bytes = await document.save({ useObjectStreams: false, updateFieldAppearances: false });
+        const found = await readPdfjs(bytes);
+        const [is, want] = [withoutIds(found), expectedJoined(sources, notices, found)].map((read) =>
+          [read, ...read.pages, ...read.pages.flatMap((page) => page.annotations)].map((from) => (from as Record<string, unknown>)[title]),
+        );
+        return !isDeepStrictEqual(is, want);
+      };
+      expect(await differs()).toBe(false);
+      damage(document);
+      expect(await differs()).toBe(true);
+    });
   test("a good one", async () => expect(await saved()).toEqual([]));
   for (const [title, damage] of Object.entries(DAMAGES)) test(title, async () => expect(await saved(damage)).not.toEqual([]));
   test("a notice is missing", async () => {

@@ -156,8 +156,7 @@ export const expectedJoined = (sources: readonly ReadPdf[], notices: readonly Pd
   return {
     pages: parts.flatMap(({ pages }) => pages),
     attachments: parts.flatMap(({ attachments }) => attachments).sort(),
-    // pdf.js does not look for a page under a name, and the result names the page itself.
-    start: parts[0]!.start ?? found.start,
+    start: parts[0]!.start,
     bookmarks: parts.flatMap(({ bookmarks }) => bookmarks),
     // Viewers count the pages of a file without labels as 1, 2, 3.
     labels:

@@ -38,6 +38,10 @@ export type Built = {
   levels: ReadonlySet<PDFRef>;
   /** All dictionaries in it. */
   dicts: ReadonlySet<PDFDict>;
+  /** Viewers find layers in the list of the file. The result may have fewer, and none of them. */
+  hasLayers: boolean;
+  /** Content of the file has a rule about layers in itself. */
+  hasRules: boolean;
 };
 
 const NEXT = name("Next");
@@ -66,10 +70,14 @@ type Place = { key: PDFName | PDFString | PDFHexString; value: PDFObject };
 type Layers = {
   document: number;
   listed: readonly PDFObject[];
-  /** Set if viewers hide layers in this file. They need a list and a view for that. */
+  /** Set if the file has a list of layers and a view. */
   view?: PDFDict;
-  /** The file has a group of layers that shows nothing when all its layers are on. */
-  isOdd: boolean;
+  /** Viewers hide layers in the file alone. They need a view and a layer in the list for that. Undefined if they do not agree. */
+  isHiding?: boolean;
+  /** Everything in the file shows, whether viewers hide layers or not. */
+  isOpen: boolean;
+  /** A group of layers or its rule names something that is no layer. Viewers read such a group in another way in the result. */
+  isBroken: boolean;
 };
 
 /** Puts files together that are complete, and writes anew what stands once in a document. */
@@ -107,7 +115,8 @@ export class Join {
     return list.flatMap((key, at): [PDFString | PDFHexString, PDFObject][] => (at % 2 === 0 && isText(key) ? [[key, list[at + 1]!]] : []));
   }
 
-  add(document: number, { out, catalog, pages, tree, levels, dicts }: Built) {
+  add(document: number, built: Built) {
+    const { out, catalog, pages, tree, levels } = built;
     const shared = new Set(this.parts.values());
     const part = (key: string) => {
       const value = catalog.get(name(key));
@@ -141,7 +150,7 @@ export class Join {
     const associated = catalog.get(name("AF"));
     if (this.dict(associated)) this.associated.push(associated!);
     else for (const file of this.list(associated)) this.associated.push(file);
-    this.addLayers(document, layers instanceof PDFDict ? layers : undefined, out, dicts);
+    this.addLayers(document, layers instanceof PDFDict ? layers : undefined, built);
   }
 
   /** Names each entry of a part that stays behind, because the result has this part from another file. `taken` moves into that one. */
@@ -257,12 +266,14 @@ export class Join {
     });
   }
 
-  private addLayers(document: number, from: PDFDict | undefined, own: PDFContext, dicts: ReadonlySet<PDFDict>) {
+  private addLayers(document: number, from: PDFDict | undefined, built: Built) {
+    const { used, isOpen, isBroken } = this.groupsOf(built);
     const [view, listed] = [this.dict(from?.get(D)), this.lookup(from?.get(OCGS))];
     if (view && listed instanceof PDFArray) {
       const layers = listed.asArray().filter((layer) => layer instanceof PDFRef && this.dict(layer));
-      // Some viewers stop at such a place, and would not find the layers of the next files.
-      if (layers.length < listed.size()) this.lost(document, "OCProperties.OCGs");
+      // Some viewers stop at such a place, and would not find the layers of the next files. Others then hide no layer at all.
+      const hasGap = layers.length < listed.size();
+      if (hasGap) this.lost(document, "OCProperties.OCGs");
       const isEmpty = (value: PDFObject) => {
         const found = this.lookup(value);
         return !found || (found instanceof PDFArray ? found.size() === 0 : found instanceof PDFDict && found.keys().length === 0);
@@ -284,7 +295,10 @@ export class Join {
       for (const key of ["ON", "OFF"])
         if (this.list(view.get(name(key))).some((item) => this.lookup(item) && !own.has(item)))
           this.lost(document, `OCProperties.D.${key}`);
-      this.layers.push({ document, listed: layers, view, isOdd: false });
+      const isOff = this.offIn(view);
+      const isHiding = hasGap ? undefined : built.hasLayers;
+      const areOn = !hasGap || !layers.some((layer) => isOff(layer) || this.isOffByUse(layer));
+      this.layers.push({ document, listed: layers, view, isHiding, isOpen: isOpen && areOn, isBroken });
       return;
     }
     // Viewers show every layer of such a file, whatever it says about them.
@@ -297,41 +311,61 @@ export class Join {
         )
     )
       this.lost(document, "OCProperties");
+    this.layers.push({ document, listed: [...used], isHiding: false, isOpen, isBroken });
+  }
+  /** The layers that a file uses, and whether each group of layers shows its content when all of them are on. */
+  private groupsOf({ out, dicts, hasRules }: Built) {
     const [used, shared] = [new Set<PDFObject>(), new Set(this.parts.values())];
-    let isOdd = false;
-    for (const [ref, object] of own.enumerateIndirectObjects())
+    const isLayer = (layer: PDFObject) => layer instanceof PDFRef && this.dict(layer) !== undefined;
+    let [isOpen, isBroken] = [!hasRules, false];
+    const seen = new Set<PDFArray>();
+    /** Only a rule without `Not` always holds when all layers are on. */
+    const readRule = (rule: PDFObject, depth = 0) => {
+      const found = this.lookup(rule);
+      if (isLayer(rule)) used.add(rule);
+      else if (!(found instanceof PDFArray) || depth > 32) isBroken = true;
+      else if (!seen.has(found)) {
+        seen.add(found);
+        const [kind, ...items] = found.asArray();
+        if (items.length === 0 || !AND_OR.has(this.lookup(kind)!)) isOpen = false;
+        for (const item of items) readRule(item, depth + 1);
+      }
+    };
+    for (const [ref, object] of out.enumerateIndirectObjects())
       if (object instanceof PDFDict && !shared.has(ref) && dicts.has(object) && this.lookup(object.get(TYPE)) === name("OCG"))
         used.add(ref);
     for (const dict of dicts) {
       if (this.lookup(dict.get(TYPE)) !== name("OCMD")) continue;
       const [group, rule] = [this.lookup(dict.get(OCGS)), this.lookup(dict.get(VE))];
-      const members = (group instanceof PDFArray ? group.asArray() : dict.has(OCGS) ? [dict.get(OCGS)!] : []).filter((layer) =>
-        this.lookup(layer),
-      );
-      const isLayer = (layer: PDFObject) => layer instanceof PDFRef && this.dict(layer) !== undefined;
-      for (const layer of members) if (isLayer(layer)) used.add(layer);
-      const isOn = members.length > 0 && members.every(isLayer) && ALL_ON.has(this.lookup(dict.get(name("P"))));
-      if (!(rule && members.length === 0 ? true : isOn) || (rule && !this.isTrue(rule, used))) isOdd = true;
+      const members = group instanceof PDFArray ? group.asArray() : group ? [dict.get(OCGS)!] : [];
+      for (const layer of members)
+        if (isLayer(layer)) used.add(layer);
+        else isBroken = true;
+      if (rule) readRule(rule);
+      // Viewers read the rule if it is a list, and the members if not.
+      if (rule instanceof PDFArray && !group) continue;
+      if (members.length === 0 || !ALL_ON.has(this.lookup(dict.get(name("P"))))) isOpen = false;
     }
-    if (used.size > 0 || isOdd) this.layers.push({ document, listed: [...used], isOdd });
+    return { used, isOpen, isBroken };
   }
-  /** A rule about layers that holds when all of them are on. */
-  private isTrue(rule: PDFObject, used: Set<PDFObject>, depth = 0): boolean {
-    const found = this.lookup(rule);
-    if (found instanceof PDFDict && rule instanceof PDFRef) {
-      used.add(rule);
-      return true;
-    }
-    if (!(found instanceof PDFArray) || found.size() < 2 || depth > 32 || !AND_OR.has(this.lookup(found.get(0))!)) return false;
-    return found
-      .asArray()
-      .slice(1)
-      .every((item) => this.isTrue(item, used, depth + 1));
+  /** What a view says about a layer. */
+  private offIn(view: PDFDict) {
+    const [on, off] = ["ON", "OFF"].map((key) => new Set(this.list(view.get(name(key)))));
+    const isOff = this.lookup(view.get(name("BaseState"))) === name("OFF");
+    return (layer: PDFObject) => off!.has(layer) || (isOff && !on!.has(layer));
+  }
+  /** The layer is meant to be off on a screen or on paper. */
+  private isOffByUse(layer: PDFObject) {
+    const usage = this.dict(this.dict(layer)?.get(name("Usage")));
+    return [["View", "ViewState"] as const, ["Print", "PrintState"] as const].some(
+      ([key, state]) => this.lookup(this.dict(usage?.get(name(key)))?.get(name(state))) === name("OFF"),
+    );
   }
 
   /**
-   * One list of layers, and one view that says for each of them whether it is off. If viewers hide no layer in any of the files, the
-   * result has no list, and they show all layers there as well.
+   * One list of layers, and one view that says for each of them whether it is off. If no file has a list and a view, the result has
+   * no list either, and viewers show everything there as well. A file in which viewers hide layers can stand in a result in which they
+   * do not, and the other way round. Then everything in it has to show in both cases.
    */
   private writeLayers(): PDFDict | undefined {
     const { out } = this;
@@ -345,29 +379,25 @@ export class Join {
       Locked: [] as PDFObject[],
     };
     const isOrdered = this.layers.some(({ view }) => view?.has(ORDER));
-    for (const { document, listed, view, isOdd } of this.layers) {
+    const isHidingNow = this.layers.some(({ listed }) => listed.length > 0);
+    for (const { document, listed, view, isHiding, isOpen, isBroken } of this.layers) {
+      // Some viewers also look into an empty list, but none looks for one that is not there.
+      if ((isBroken && isHidingNow) || (!isOpen && (!view || isHiding !== isHidingNow))) {
+        const refusal = new Refusal("UNSUPPORTED", "Viewers would show or hide other layers of this file beside the other files.");
+        refusal.document = document;
+        throw refusal;
+      }
       if (!view) {
-        if (isOdd) {
-          const refusal = new Refusal("UNSUPPORTED", "Viewers show a group of layers only as long as the document has no list of layers.");
-          refusal.document = document;
-          throw refusal;
-        }
         // Now that the result has a list, viewers would also look at when a layer is meant to be off.
         for (const layer of listed) {
-          const dict = this.dict(layer)!;
-          const usage = this.dict(dict.get(name("Usage")));
-          const isOff = [["View", "ViewState"] as const, ["Print", "PrintState"] as const].some(
-            ([key, state]) => this.lookup(this.dict(usage?.get(name(key)))?.get(name(state))) === name("OFF"),
-          );
-          if (!isOff) continue;
-          dict.delete(name("Usage"));
+          if (!this.isOffByUse(layer)) continue;
+          this.dict(layer)!.delete(name("Usage"));
           this.lost(document, "OCProperties.OCGs.Usage");
         }
         continue;
       }
-      const [on, off] = ["ON", "OFF"].map((key) => new Set(this.list(view.get(name(key)))));
-      const isOff = this.lookup(view.get(name("BaseState"))) === name("OFF");
-      for (const layer of listed) if (off!.has(layer) || (isOff && !on!.has(layer))) lists.OFF.push(layer);
+      const isOff = this.offIn(view);
+      for (const layer of listed) if (isOff(layer)) lists.OFF.push(layer);
       const order = view.has(ORDER) ? this.list(view.get(ORDER)) : isOrdered ? listed : [];
       // A list belongs to the layer in front of it. An empty one between them keeps the layers of two files apart.
       if (lists.Order.length > 0 && this.lookup(order[0]) instanceof PDFArray) lists.Order.push(arrayOf(out, []));

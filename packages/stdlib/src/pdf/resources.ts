@@ -281,6 +281,7 @@ export class Resources {
       const brought = source.dict(holder.get(RESOURCES));
       const own = brought === list ? undefined : brought;
       for (const names of await this.namesOf(next, own ? undefined : done, pace)) {
+        if (names.has("OCMD")) this.copier.hasRules = true;
         // A color may build on another one, and the description of a picture may name its color.
         const colors = new Set(this.colorNames(next));
         for (const key of GROUPS) {

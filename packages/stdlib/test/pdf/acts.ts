@@ -112,10 +112,10 @@ export const acting = (
   const layer = ref(`<< /Type /OCG /Name (layer of ${title}) >>`);
   const target: Named = {
     page: `${own} 0 R`,
-    video: annotation(`/Subtype /Movie /T (${word}) /Movie << /F (film.avi) >>`),
-    comment: annotation("/Subtype /Square /NM (same)"),
+    video: annotation(`/Subtype /Movie /T (${word}) /Movie << /F (film of ${title}.avi) >>`),
+    comment: annotation(`/Subtype /Square /NM (same) /Contents (comment of ${title})`),
     layer,
-    field: annotation(`/Subtype /Widget /FT /Tx /T (${word})`),
+    field: annotation(`/Subtype /Widget /FT /Tx /T (${word}) /TU (field of ${title})`),
     thread: `${thread} 0 R`,
     bead: `${bead} 0 R`,
     part,

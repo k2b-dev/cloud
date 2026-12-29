@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist/types/src/display/api";
+import type { OptionalContentConfig } from "pdfjs-dist/types/src/display/optional_content_config";
 
 /** What `pdfjs-dist` finds in a file. It shares no code with the library that `@k2b/stdlib/pdf` uses. */
 
@@ -10,6 +11,8 @@ export type ReadPage = {
   rotation: number;
   /** Everything that is drawn, with the dots of all pictures, as one number. */
   drawn: string;
+  /** Whether each part of the content that belongs to a layer or to a group of layers shows, in the order of the page. */
+  visible: boolean[];
   /** Kind, place, field, value and target of everything that lies on the page. */
   annotations: {
     /** Object number in this file, only to find the same annotation again. */
@@ -28,7 +31,7 @@ export type ReadPdf = {
   pages: ReadPage[];
   /** Attached files of the document as `name: content`. */
   attachments: string[];
-  /** The page that a viewer opens at first, or the kind of the action that it starts. */
+  /** The page that a viewer opens at first, the kind of the action that it starts, or that pdf.js finds no page for what it opens. */
   start?: number | string;
   /** Bookmarks as `depth title -> page`. */
   bookmarks: string[];
@@ -77,6 +80,22 @@ const drawing = async (page: PDFPageProxy): Promise<string> => {
   return Bun.hash(JSON.stringify(parts)).toString(16);
 };
 
+type Group = Parameters<OptionalContentConfig["isVisible"]>[0];
+/** Everything among the steps of a page that names a layer, also inside patterns. */
+const groupsIn = (value: unknown, found: Group[] = []): Group[] => {
+  if (Array.isArray(value)) for (const item of value) groupsIn(item, found);
+  else if (value && typeof value === "object" && !ArrayBuffer.isView(value)) {
+    const { type } = value as { type?: unknown };
+    if (type === "OCG" || type === "OCMD") found.push(value);
+    else for (const item of Object.values(value)) groupsIn(item, found);
+  }
+  return found;
+};
+
+/** For each part of the page that belongs to a layer or a group of layers, whether pdf.js shows it. */
+export const visibleOn = async (page: PDFPageProxy, config: OptionalContentConfig): Promise<boolean[]> =>
+  groupsIn((await page.getOperatorList()).argsArray).map((group) => config.isVisible(group));
+
 export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<ReadPdf> => {
   const pdf = await openPdfjs(bytes, password);
   try {
@@ -94,6 +113,7 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
     };
     /** Links that name no page say which one they mean in this file. */
     const position = (action: unknown) => (action === "FirstPage" ? 1 : action === "LastPage" ? pdf.numPages : undefined);
+    const config = await pdf.getOptionalContentConfig();
     const pages: ReadPage[] = [];
     for (let number = 1; number <= pdf.numPages; number++) {
       const page = await pdf.getPage(number);
@@ -110,6 +130,7 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
         height: round(height),
         rotation: page.rotate,
         drawn: await drawing(page),
+        visible: await visibleOn(page, config),
         annotations: await Promise.all(
           annotations.map(async (item) => {
             const place = item.url ?? (item.dest ? await target(item.dest) : position(item.action));
@@ -140,9 +161,9 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
       }
     };
     await walk(((await pdf.getOutline()) ?? []) as Item[], 0);
-    const open = (await pdf.getOpenAction()) as { dest?: unknown; action?: string } | null;
-    const start = open?.dest ? await target(open.dest) : (position(open?.action) ?? open?.action);
-    const config = await pdf.getOptionalContentConfig();
+    const open = (await pdf.getOpenAction()) as Map<string, unknown> | null;
+    const action = open?.get("action") as string | undefined;
+    const start = open?.has("dest") ? ((await target(open.get("dest"))) ?? "no page") : (position(action) ?? action);
     const layers: Record<string, boolean> = {};
     for (const [, group] of config) layers[group.name ?? ""] = group.visible;
     const fields: ReadPdf["fields"] = {};

@@ -289,6 +289,10 @@ export const joinable = (): Sample[] => [
   },
   {
     name: "layers-with-a-gap",
+    bytes: layerPages("gap", (groups) => `/OCProperties << /OCGs [null ${groups.join(" ")}] /D << >> >>`),
+  },
+  {
+    name: "layers-with-a-gap-and-one-off",
     bytes: layerPages("gap", (groups) => `/OCProperties << /OCGs [null ${groups.join(" ")}] /D << /OFF [${groups[2]}] >> >>`),
   },
   ...comments(),

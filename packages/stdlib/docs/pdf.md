@@ -271,9 +271,14 @@ Some links depend on the document around them:
   previous page goes on into the file beside it.
 - Scripts work on the whole result. A page number in them counts from the first page of the result.
 
-Viewers hide layers only if a document has both a list of layers and a view. If one file has them and another one does
-not, the result needs them for all. A few files without them name a group of layers that shows something only while a layer is off.
-Such a file is refused with `UNSUPPORTED`.
+Viewers hide layers only if a document has a view and a list with at least one layer. If one file has them and another one does
+not, the result needs them for all. So `append` refuses a few files with `UNSUPPORTED`, because parts of them would appear or
+disappear beside the other files:
+
+- A file with a rule or a group of layers that does not show everything while all layers are on, if viewers hide layers in the
+  result and not in the file alone, or the other way round.
+- A file with a rule or a group that names something that is no layer, if viewers hide layers in the file or in the result.
+- A file with something else than layers in its list, if one of its layers is off. Viewers do not agree about such a list.
 
 `append` does not check whether the result still meets a standard such as PDF/A. An electronic invoice that you put in front keeps its
 metadata and its attached XML file, but the result also has the other pages.
@@ -594,6 +599,8 @@ entry that the functions read.
 `append` puts every file of the collection in front of and behind a file with something of everything, and beside itself. In these pairs,
 both files use the same names for attached files, places, layers, pictures and fonts. What pdf.js finds must be what it
 finds in each file, one after the other, and the comparison by object looks at each file on its own.
+Another test goes through every kind of list, view and group of layers in every place among the files. pdf.js must show each
+page as in its own file, or the call refuses that file.
 
 `bun run test:pdf-collection` adds 46 public files and Poppler as a second reader. It
 compares a picture of every page at 96 dpi:

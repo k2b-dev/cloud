@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { PDFArray, PDFDict, PDFDocument, PDFName } from "@cantoo/pdf-lib";
 import { ACTS, acting, SPOTS } from "../../test/pdf/acts";
 import { compareJoined } from "../../test/pdf/walk";
 import { type PdfAppendNotice, pdf } from ".";
@@ -49,6 +50,43 @@ describe("every action finds what it found in its own file, or goes with a notic
             }
       expect(wrong).toEqual([]);
     });
+});
+
+test("the comparison sees an action that leads to the same thing in another file", async () => {
+  const name = (text: string) => PDFName.of(text);
+  const same: string[] = [];
+  for (const act of ACTS.filter(({ alone, later }) => alone === "stays" && !later)) {
+    const files = [acting("one", { act }), acting("two", { act })];
+    const joined = await pdf.append(files);
+    if (!joined.ok) throw new Error(joined.error.message);
+    const document = await PDFDocument.load(joined.data.bytes, { updateMetadata: false });
+    const [own, other] = [0, 2].map((page) => {
+      const [link] = document.getPages()[page]!.node.lookup(name("Annots"), PDFArray).asArray();
+      return document.context.lookup(link, PDFDict).lookup(name("A"), PDFDict);
+    }) as [PDFDict, PDFDict];
+    if (String(own) === String(other)) {
+      same.push(act.kind);
+      continue;
+    }
+    for (const [key, value] of other.entries()) own.set(key, value);
+    const problems = await compareJoined(files, await document.save({ useObjectStreams: false }), joined.data.notices);
+    expect({ kind: act.kind, isSeen: problems.length > 0 }).toEqual({ kind: act.kind, isSeen: true });
+  }
+  // These lead to nothing in their own file, so they are the same in both.
+  expect(same).toEqual([
+    "GoTo without a target",
+    "GoToR",
+    "GoToE in another file",
+    "Launch",
+    "Thread in another file",
+    "URI",
+    "Named NextPage",
+    "Named PrevPage",
+    "Named Print",
+    "Named GoBack",
+    "Trans",
+    "JavaScript",
+  ]);
 });
 
 test("only a script says the same in two files", async () => {

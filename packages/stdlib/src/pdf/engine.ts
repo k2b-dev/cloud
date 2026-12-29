@@ -9,7 +9,7 @@ import {
   PDFNumber,
   type PDFObject,
   PDFRawStream,
-  type PDFRef,
+  PDFRef,
   type PDFString,
 } from "@cantoo/pdf-lib";
 import type {
@@ -597,5 +597,6 @@ const build = async (opened: Opened, picks: readonly Pick[], joining?: Joining):
   const order = picks.map(({ index }) => index);
   if (catalog.has(TAGS) && order.some((index, i) => i > 0 && index < order[i - 1]!)) notify({ code: "reading_order_unchanged" });
 
-  return { out, catalog, pages: refs, tree, levels, dicts: written, notices, leftOut, pace };
+  const hasLayers = joining !== undefined && [...copier.layers()].some((layer) => layer instanceof PDFRef);
+  return { out, catalog, pages: refs, tree, levels, dicts: written, hasLayers, hasRules: copier.hasRules, notices, leftOut, pace };
 };

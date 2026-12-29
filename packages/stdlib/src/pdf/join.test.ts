@@ -21,7 +21,16 @@ const built = (join: Join, entries: Record<string, (out: PDFContext) => PDFObjec
   tree.set(name("Kids"), out.obj([ref]));
   tree.set(name("Count"), PDFNumber.of(1));
   for (const [key, write] of Object.entries(entries)) catalog.set(name(key), write(out));
-  return { out, catalog, pages: [ref], tree: level, levels: new Set([level]), dicts: new Set([tree, page]) };
+  return {
+    out,
+    catalog,
+    pages: [ref],
+    tree: level,
+    levels: new Set([level]),
+    dicts: new Set([tree, page]),
+    hasLayers: false,
+    hasRules: false,
+  };
 };
 const check = async (join: Join) => {
   const draft = new Draft("any");
