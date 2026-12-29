@@ -65,8 +65,12 @@ For a table people often regroup, put `ListOrder sort={false}` in
 `FilterBar quick` with `statements="below"`. A single button shows the
 current group or invites the reader to group the list. Below 768 px,
 the button keeps its icon and accessible name next to the funnel.
-A quick filter in `quick`, such as a button “2 failed”, stays there too:
-the search field gets shorter first, then its words are cut with “…”.
+A quick filter in `quick` stays there too: the search field gets shorter
+first, then its words are cut with “…”. Use a pressable `Chip`, such as
+“2 failed”: a toolbar without `compact` shows a `Button` there only below
+1024 px of the window while no filter is set. A bar without `search` shows
+its quick filter below 1024 px only under a pane's tabs or path while no
+filter is set.
 For a short result count, put the count and `ListOrder` in one `Inline`.
 If the tabs already show the count, keep it in the tabs.
 
