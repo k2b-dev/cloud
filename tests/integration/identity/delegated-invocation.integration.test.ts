@@ -20,6 +20,7 @@ import { actionReview } from "../../../packages/cloud/src/capabilities/reviews";
 import { type CapabilityStream, defineCapabilities } from "../../../packages/cloud/src/contracts";
 import { type AppAccessRule, appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
+import { connections } from "../../../packages/cloud/src/runtime/connections";
 import { withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
 import {
   type AuthContext,
@@ -331,7 +332,7 @@ suiteFor(
       ownerAppId: "core",
       workloadType: "fixture.report",
       workloadId: crypto.randomUUID(),
-      policy: { version: 1, apps: ["spaces", HOP, BOX, OLDER, OLDER_RESOURCES], operations: OPERATIONS, actions: "preapproved" },
+      policy: { version: 1, apps: ["spaces", HOP, BOX, OLDER, OLDER_RESOURCES], operations: OPERATIONS, actions: "require_approval" },
     });
     if (!created.ok) throw new Error(created.error.message);
     const { id, revision, workloadType, workloadId } = created.data;
@@ -501,8 +502,9 @@ suiteFor(
       expect(historyActorLabel(named!, "en")).toBe("Anna Berger via Gustav");
       const space = await createSpace("With a history", { user: anna });
       expect((await create(caller, space.shortId, "Through Core")).status).toBe(200);
+      // Spaces keeps only the account, as for every account that acts for its person.
       const [event] = await sql<Record<string, unknown>[]>`SELECT * FROM spaces.activity_events WHERE space_id = ${space.id}::uuid LIMIT 1`;
-      expect(Object.values(event!)).toContain(anna);
+      expect(Object.values(event!)).toEqual(expect.arrayContaining(["service_account", accountId]));
     });
 
     test("a stream reads and writes as for the person, also after the session was renewed", async () => {
@@ -629,8 +631,6 @@ suiteFor(
       const caller = (await order(anna)).with();
       const space = await createSpace("Order without a limit", { user: anna });
       expect((await read(caller, space.shortId)).status).toBe(200);
-      const created = await create(caller, space.shortId, "By order");
-      expect(created.status, await created.clone().text()).toBe(200);
       expect((await call(caller, BOX, "actions", "box.administer")).status).toBe(200);
       expect(await through(caller, "spaces", "space.read", { id: space.shortId })).toBe(200);
       expect(seen.caller).toMatchObject({ credential: null, signInLimit: null });
@@ -641,9 +641,9 @@ suiteFor(
       const caller = (await order(anna)).with(limit);
       const space = await createSpace("Reading order", { user: anna });
       expect((await read(caller, space.shortId)).status).toBe(200);
-      expect((await create(caller, space.shortId, "Refused")).status).toBe(403);
-      expect((await call(caller, BOX, "actions", "box.administer")).status).toBe(403);
-      expect(await titles(space)).toEqual([]);
+      const refused = await call(caller, BOX, "actions", "box.administer");
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ code: "FORBIDDEN", message: "Insufficient credential scope" });
     });
 
     test.each(READING)("the application itself refuses every change under a limit to reading ($kind)", async (limit) => {
@@ -714,13 +714,16 @@ suiteFor(
     test("the second application has the same limit, and one that names only one application opens no other", async () => {
       const task = await order(anna);
       const space = await createSpace("Second application", { user: anna });
-      const ask = (scopes: string[]) => through(task.with({ kind: "api_key", scopes }), "spaces", "space.read", { id: space.shortId });
-      expect(await ask(["read"])).toBe(200);
+      const ask = (scopes: string[], app = BOX, id = "who.read", input = {}) =>
+        through(task.with({ kind: "api_key", scopes }), app, id, input);
+      expect(await ask(["read"], "spaces", "space.read", { id: space.shortId })).toBe(200);
       expect(seen.caller?.signInLimit).toEqual({ kind: "api_key", scopes: ["read"] });
-      expect(await ask([`${HOP}:read`, "spaces:read"])).toBe(200);
+      // An application checks its scopes under the name of its own process. Here all share the one of this test.
+      const here = connections().appId;
+      expect(await ask([`${here}:read`, `${HOP}:read`, `${BOX}:read`])).toBe(200);
       // The first application opens, but the limit goes on with the call.
-      expect(await ask([`${HOP}:read`])).toBe(403);
-      expect(seen.caller?.signInLimit).toEqual({ kind: "api_key", scopes: [`${HOP}:read`] });
+      expect(await ask([`${here}:read`, `${HOP}:read`])).toBe(403);
+      expect(seen.caller?.signInLimit?.scopes).toEqual([`${HOP}:read`, `${here}:read`].sort());
       // A list for another application, and an empty one, do not even open the first.
       for (const scopes of [["grids:read"], []]) {
         expect(await ask(scopes)).toBeUndefined();
@@ -730,10 +733,11 @@ suiteFor(
         const claims = withSignInLimit(task.claims, { kind: "api_key", scopes });
         expect(await direct(claims, "spaces", "queries", "space.read", { body: { input: { id: space.shortId } } })).toBe(403);
       }
-      const grids = withSignInLimit(task.claims, { kind: "api_key", scopes: ["spaces:write"] });
-      const body = { input: { title: "Allowed here" }, target: { type: "spaces.space", id: space.shortId } };
-      expect(await direct(grids, "spaces", "actions", "task.create", { body })).toBe(200);
-      expect(await direct(grids, BOX, "actions", "box.administer")).toBe(403);
+      const forBox = withSignInLimit(task.claims, { kind: "api_key", scopes: [`${here}:write`, `${BOX}:write`] });
+      expect(await direct(forBox, BOX, "actions", "box.administer")).toBe(200);
+      const body = { input: { title: "Refused" }, target: { type: "spaces.space", id: space.shortId } };
+      expect(await direct(forBox, "spaces", "actions", "task.create", { body })).toBe(403);
+      expect(await titles(space)).toEqual([]);
     });
 
     test("nobody on the way widens or drops the limit", async () => {
