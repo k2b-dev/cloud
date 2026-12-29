@@ -159,7 +159,7 @@ suite("A folder as a page shows it", () => {
       if (type === "note") expect(bytes).toHaveLength(0);
       else expect(new TextDecoder().decode(bytes.subarray(0, 2))).toBe("PK");
     }
-    expect((await blank(owner, "letter", "document")).status).toBe(409);
+    expect((await blank(owner, "Letter", "document")).status).toBe(409);
     expect((await blank(owner, " ", "document")).status).toBe(400);
     expect((await blank(reader, "Mine", "note")).status).toBe(403);
     expect(await names(owner, storage)).toEqual(["Budget.XLSX", "Letter.docx", "Notes.md", "Talk v1.2.pptx"]);

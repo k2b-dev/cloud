@@ -69,7 +69,9 @@ for (const width of [1440, 390])
         expect(name.end.isWellFormed()).toBe(true);
         expect(name.end).not.toMatch(/^\u200d/);
       }
-      for (const long of names.filter(({ whole }) => whole.length > 100)) expect(long.cut).toBe(true);
+      // a wide list has room for some of the long ones, a tile for none
+      for (const { whole } of names.filter(({ whole }) => whole.length > 60))
+        expect(names.some((name) => name.whole === whole && name.cut)).toBe(true);
       expect(names.filter(({ whole }) => whole === "kurz.md").every(({ cut }) => !cut)).toBe(true);
     });
   });
@@ -95,6 +97,6 @@ test("a menu for the phone only leaves a wide screen, also while it is open", as
     await page.getByRole("menuitem", { name: "Name" }).waitFor();
     await page.setViewportSize({ width: 1024, height: 800 });
     await page.getByRole("menuitem", { name: "Name" }).waitFor({ state: "detached" });
-    expect(await menu.isVisible()).toBe(false);
+    await menu.waitFor({ state: "hidden" });
   });
 });

@@ -135,7 +135,7 @@ const drawPage = async (files: FakeFiles, url: URL, locale: string): Promise<{ s
       timeZone: "Europe/Berlin",
     };
     const extra = `<script type="application/json" id="files-props">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script src="/__files.js"></script>`;
-    return { status: response.status, html: (await response.text()).replace("</body>", `${extra}</body>`) };
+    return { status: response.status, html: (await response.text()).replace("</body>", () => `${extra}</body>`) };
   } finally {
     for (const spy of spies) spy.mockRestore();
   }
@@ -225,7 +225,10 @@ export const openFiles = async (
   await tab.clock.setFixedTime(new Date(NOW));
   const errors = pageErrors(tab);
   await tab.goto(`${SHELL_ORIGIN}${path}`);
-  await tab.waitForSelector("body[data-ready]", { state: "attached" });
+  await tab.waitForSelector("body[data-ready]", { state: "attached" }).catch(async (error: unknown) => {
+    const shown = (await tab.content()).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, "").slice(0, 2_000);
+    throw new Error(`Files did not start: ${JSON.stringify(errors)}\n${shown}`, { cause: error });
+  });
   if (wait) {
     await tab.evaluate(() => document.fonts.ready.then(() => undefined));
     await settled(tab);

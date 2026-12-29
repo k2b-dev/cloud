@@ -68,12 +68,14 @@ describe("Going through folders", () => {
       );
       const chosen = (await focused(tab))!;
       const top = async () => (await tab.locator(`a[href="${chosen}"]`).last().boundingBox())?.y;
+      await settled(tab);
       const before = await top();
       await tab.keyboard.press("Enter");
       await tab.waitForURL(`**${chosen}`);
       await tab.getByText("Der Ordner ist leer").waitFor();
       await tab.goBack();
       await until("the row with the focus again", async () => (await focused(tab)) === chosen);
+      await settled(tab);
       expect(Math.abs(((await top()) ?? 0) - (before ?? -999))).toBeLessThan(2);
       await tab.goForward();
       await tab.getByText("Der Ordner ist leer").waitFor();
@@ -83,6 +85,7 @@ describe("Going through folders", () => {
       await tab.reload();
       await tab.waitForSelector("body[data-ready]", { state: "attached" });
       await until("the row with the focus after a reload", async () => (await focused(tab)) === chosen);
+      await settled(tab);
       expect(Math.abs(((await top()) ?? 0) - (before ?? -999))).toBeLessThan(2);
     });
   });
@@ -254,6 +257,7 @@ describe("The list", () => {
         const box = await entry(tab, id(number)).boundingBox();
         return !!box && box.y > 56 && box.y + box.height <= 900;
       };
+      await settled(tab);
       expect(await inView(5000)).toBe(true);
       await Bun.sleep(700);
       expect(await inView(5000)).toBe(true);
@@ -267,6 +271,7 @@ describe("The list", () => {
       await tab.keyboard.press("End");
       await focusOn(tab, id(5000));
       const loaded = performance.now() - again;
+      await settled(tab);
       // Scrolling through the whole list draws a frame every time, and only a window of the rows.
       const frames = await main(tab).evaluate(async (table) => {
         let scroller: Element | null = table;
@@ -347,10 +352,12 @@ describe("The list", () => {
       files.tell(GARDEN);
       await until("the list read again", () => files.reads.length > reads);
       await Bun.sleep(300);
+      await settled(tab);
       expect((await entry(tab, wanted).boundingBox())!.y).toBe(box.y);
       await tab.mouse.up();
       await until("the download", () => downloads.length === 1);
       expect(downloads).toEqual([wanted]);
+      // settled: the moment after the click is the subject, before a second click can come
       expect((await entry(tab, wanted).boundingBox())!.y).toBe(box.y);
       await until("the new row", async () => (await names(tab)).includes("AAA zuerst"));
     });
