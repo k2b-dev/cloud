@@ -56,7 +56,7 @@ before, in these cases:
   during the look.
 - A person or the mail server asks for the folder.
 - The folder never counts as unchanged. These are the Drafts folder and every
-  folder on a server without CONDSTORE. They cost about 12 entries a minute each.
+  folder on a server without CONDSTORE. They cost about 15 entries a minute each.
 - A full reconciliation is due.
 - The server refuses the folder.
 - The look could not connect, or the server said nothing for 20 seconds. Then
@@ -66,8 +66,8 @@ A look that fails marks no folder or mailbox as broken. The folder's own job
 finds the failure and shows it. While a server that stopped answering is left
 alone, no look asks it either. The first try afterwards is made by a folder job.
 
-Most servers report all folders with one command (`LIST-STATUS`). Mail asks any
-other server folder by folder. If that takes longer than 50 seconds, a new look
+A server that offers `LIST-STATUS` reports all folders with one command. Mail asks
+any other server folder by folder. If that takes longer than 50 seconds, a new look
 continues with the Inbox and the folders that are left. One Mail process looks
 into up to 16 mailboxes at once. If the process stops, another one takes its
 looks over at once. If it crashes, that takes about 30 seconds.
