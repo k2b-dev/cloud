@@ -156,7 +156,7 @@ export const createFileWindow = (props: {
   close: (files: File[]) => void;
 }) => {
   const { options, memory, t } = props;
-  memory.describe(() => apps().length > 0);
+  memory.describe(() => apps().length > 0 || left.size > 0);
   const multiple = options.multiple ?? false;
   const pictures = onlyPictures(options.accept);
   const life = new AbortController();
@@ -179,7 +179,12 @@ export const createFileWindow = (props: {
   const bytes = (value: number) => text.pprintBytes(value, { locale: props.locale() });
 
   // ── What the choice may hold ──
-  const app = (appId: string) => apps().find((entry) => entry.appId === appId);
+  /**
+   * Applications that left the list while the window is open. A file that was selected or a folder that was opened in
+   * one still needs its name, its limits and the way to its files.
+   */
+  const left = new Map<string, App>();
+  const app = (appId: string) => apps().find((entry) => entry.appId === appId) ?? left.get(appId);
   /** The largest single file: the caller's limits or the application's read limit, whichever is smallest. */
   const limitOf = (appId?: string) =>
     Math.min(
@@ -358,7 +363,7 @@ export const createFileWindow = (props: {
       if (kept && !remembered()) {
         if (!decided.view) setTiles(kept.view === "tiles");
         if (!decided.open) setOpen(new Set(kept.open));
-        setFolders(kept.folders);
+        setFolders(kept.folders.filter((place) => !left.has(place.appId)));
       }
       for (const entry of fresh) {
         const answer = kept?.apps[entry.appId];
@@ -395,13 +400,17 @@ export const createFileWindow = (props: {
       const sorted = listed
         .map((entry, index) => ({ entry, index }))
         .sort((a, b) => rankOf(a.entry) - rankOf(b.entry) || a.index - b.index);
+      for (const entry of before) {
+        if (listed.includes(entry)) continue;
+        entry.setRoot("refused");
+        left.set(entry.appId, entry);
+      }
       // A new application never moves the ones that already stand there.
       const rows = untrack(held);
       if (rows) {
         setApps([...before, ...fresh]);
         setHeld(new Map([...rows, ...fresh.map((entry): [string, number] => [entry.appId, HELD_ROWS])]));
       } else setApps(sorted.map(({ entry }) => entry));
-      for (const entry of before) if (!listed.includes(entry)) entry.setRoot("refused");
       untrack(arrangeRecent);
       if (fresh.length) void recall(fresh);
       for (const entry of fresh) {
@@ -1043,12 +1052,13 @@ export const createFileWindow = (props: {
     let confirmed = missing.length === 0 ? memory.confirm() : undefined;
     let unasked = missing.length;
     await eachLimited(missing, FILE_PROVIDER_PARALLEL_READS, async ({ pick, item }) => {
-      const source = app(item.appId)?.source();
-      if (pending.signal.aborted || !source) return;
+      if (pending.signal.aborted) return;
       let reserved = 0;
       let overTotal = false;
       setOne(pick.key, { state: "loading", share: 0 });
       try {
+        const source = app(item.appId)?.source();
+        if (!source) throw new Error(`No application ${item.appId}`);
         const reading = readProviderFile(source, item.entry, {
           ...props.caller(),
           maxBytes: limitOf(item.appId),

@@ -7,6 +7,7 @@ import {
   bring,
   chosen,
   createStage,
+  file,
   moved,
   person,
   poll,
@@ -544,4 +545,91 @@ describe("something goes and the rest takes its place", () => {
       expect(await lastUsed(page).count()).toBe(0);
     }
   }, 60_000);
+});
+
+describe("an application leaves the list while the window is open", () => {
+  /** A second window that shows the applications it knows, until `answer` lets the catalog answer without Drive. */
+  const second = async (phone: boolean, apps: Scene["apps"] = [drive, letters], query?: string) => {
+    const started = await start({ apps, phone, query });
+    const { page, attach } = started;
+    await attach();
+    await until(page, "Notes.txt");
+    await until(page, "Window niche.jpg");
+    await page.keyboard.press("Escape");
+    await page.locator('[data-port="file-window"]').waitFor({ state: "detached" });
+    const catalog = Promise.withResolvers<void>();
+    s.stage.catalogGate = catalog.promise;
+    s.stage.allowed.set("person-1", ["letters"]);
+    const answer = async () => {
+      const response = page.waitForResponse("**/api/capabilities/v1/catalog*");
+      catalog.resolve();
+      await (await response).finished();
+    };
+    /** Goes on once the window took the answer in: the group in the sidebar is gone, or keeps its rows and says so. */
+    const leave = async () => {
+      // The window has stood for a moment, so the files keep their places.
+      await page.waitForTimeout(600);
+      await answer();
+      const group = page.locator('.fw-side [aria-label="Drive"]');
+      if (!phone) return group.getByText("Not available").waitFor();
+      await tab(page, "Places");
+      await group.waitFor({ state: "detached" });
+      await tab(page, "Recent");
+    };
+    await attach();
+    return { ...started, answer, leave };
+  };
+
+  for (const phone of [false, true]) {
+    const size = phone ? "390 px" : "1440 px";
+    test(`a file that was selected from it before is still added, ${size}`, async () => {
+      const { page, click, leave } = await second(phone);
+      await click("Notes.txt");
+      await click("Window niche.jpg");
+      await leave();
+      await click("Add 2", { where: "button" });
+      expect(await answered(page, 2)).toEqual(["Notes.txt", "Window niche.jpg"]);
+    }, 45_000);
+
+    test(`its file is named when it can no longer be loaded, and the others are added without it, ${size}`, async () => {
+      s.stage.errors.set("read/drive:notes", 500);
+      const { page, click, leave } = await second(phone);
+      await click("Notes.txt");
+      await click("Window niche.jpg");
+      await leave();
+      await click("Add 2", { where: "button" });
+      await page.getByText("Loading “Notes.txt” failed.").waitFor();
+      expect(await page.locator(".fw-chip").count()).toBe(2);
+      await click("Add the others", { where: "button" });
+      expect(await answered(page, 2)).toEqual(["Window niche.jpg"]);
+    }, 45_000);
+  }
+
+  test("a single file is still added, and a file above the limit of the application stays blocked, on a phone", async () => {
+    const small = { ...drive, maxBytes: 1_000 };
+    const { page, click, leave } = await second(true, [small, letters], "?single=1");
+    await until(page, "Notes.txt");
+    await leave();
+    expect(await page.getByRole("option", { name: /^Tour of the hall/ }).getAttribute("aria-disabled")).toBe("true");
+    await click("Notes.txt");
+    expect(await answered(page, 2)).toEqual(["Notes.txt"]);
+  }, 45_000);
+
+  test("an open folder of it keeps its name in the path and reads its next page, on a phone", async () => {
+    const photos = Array.from({ length: 80 }, (_, index) => file(`scan-${index}`, `Scan ${index + 1}.jpg`));
+    const paged = { ...drive, page: 60, folders: { ...drive.folders, photos } };
+    const { page, click, answer } = await second(true, [paged, letters]);
+    await page.getByRole("combobox").fill("photos");
+    await click("Photos");
+    await until(page, "Scan 1.jpg");
+    await answer();
+    // Nothing on the screen may change now, so there is no sign to wait for.
+    await page.waitForTimeout(400);
+    expect(await page.locator(".fw-two small").innerText()).toBe("Drive");
+    expect(s.stage.lists.some(({ app, input }) => app === "drive" && input.cursor)).toBe(false);
+    await page.locator(".fw-scroll").evaluate((area) => area.scrollTo(0, area.scrollHeight));
+    await poll(() => s.stage.lists.some(({ app, input }) => app === "drive" && input.cursor === "60"));
+    await page.locator(".fw-scroll").evaluate((area) => area.scrollTo(0, area.scrollHeight));
+    await until(page, "Scan 80.jpg");
+  }, 45_000);
 });
