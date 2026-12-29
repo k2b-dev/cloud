@@ -16612,6 +16612,25 @@
   font-weight: 600;
   margin: 0;
 }
+/* A long title, such as one with a name in it, wraps beside the close button, also inside a word, and the head grows
+   with it: nothing of it is cut or lies under the button. The room above and below is what the head's height leaves
+   around the button, and the first line stands in the button's middle, so a title of one line looks as in any bar. */
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> .k2-bar-start:where(:not([data-sign]))) {
+  height: auto;
+  min-height: var(--k2-h-head);
+  align-items: flex-start;
+  padding-block: calc((var(--k2-h-head) - var(--k2-h-control-small)) / 2);
+}
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar > .k2-bar-start:not([data-sign]) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar > .k2-bar-start:not([data-sign]) > .k2-dialog-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-block: calc((var(--k2-h-control-small) - 1lh) / 2);
+  overflow-wrap: anywhere;
+}
 /* A dialog about one thing carries its sign (32 px, as leading a row of two lines) and one quiet line of facts under
    the title; the head then grows with them and starts at their top, never cut to the bar's height. */
 .k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> .k2-bar-start:where([data-sign])) {
