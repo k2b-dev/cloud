@@ -174,7 +174,7 @@ suiteFor(
       for (const mailbox of mailboxes) await waitFor(async () => (await server.stored(mailbox, "Folder-3")).length === 1, "the messages");
     }, 45_000);
 
-    test("a mailbox that did not get through its folders in the last minute gets their jobs at once, until it does", async () => {
+    test("a mailbox that did not get through its folders in the last minute gets their jobs without a look, until it does", async () => {
       const large = await server.connect("behind-large", { folders: 14 });
       const small = await server.connect("behind-small", { folders: 3 });
       const largeIds = [...large.folders.values()];
@@ -190,13 +190,18 @@ suiteFor(
         expect((await queuedBy(() => submitDueFolderSyncs(EVERY_FOLDER), 14)).sort()).toEqual(largeIds.sort());
         expect(lookedInto(large)).toBe(false);
 
-        // Beside a mailbox with a look, a few of its jobs start at once. The others wait behind the Inbox of that one.
+        // Its jobs wait for the looks into other mailboxes, however slow, so none stands before their Inboxes.
         await onlyDue(large, small);
         server.deliver(small, "INBOX");
-        const beside = await queuedBy(() => submitDueFolderSyncs(EVERY_FOLDER), 15);
-        expect(beside[0]).toBe(large.folders.get("INBOX")!);
-        expect(beside.slice(0, 5).every((id) => largeIds.includes(id))).toBe(true);
-        expect(beside[5]).toBe(small.folders.get("INBOX")!);
+        server.listMs = 200;
+        let due: string[] = [];
+        const beside = await queuedBy(async () => {
+          due = await submitDueFolderSyncs(EVERY_FOLDER);
+        }, 15);
+        server.listMs = null;
+        const inboxes = [large, small].map((mailbox) => mailbox.folders.get("INBOX")!);
+        expect(beside.slice(0, 2).sort()).toEqual(inboxes.sort());
+        expect(beside.slice(0, 15)).toEqual(due.filter((id) => largeIds.includes(id) || id === small.folders.get("INBOX")));
         expect([lookedInto(large), lookedInto(small)]).toEqual([false, true]);
 
         // Once in ten minutes it tries a look: folders that are too many for a minute of jobs may be few for a look.

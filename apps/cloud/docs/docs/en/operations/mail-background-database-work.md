@@ -69,10 +69,12 @@ job costs about 15 entries a minute.
   0.8 seconds, because the folder jobs wait for them.
 - Folder jobs of an earlier minute still wait.
 - The mailbox did not get through its folders in the last minute. It needs the
-  whole minute for its jobs, so the first of them start at once. Looks come back
-  after a minute in which the mailbox got through all its folders. A mailbox with
-  more folders than its jobs can check in a minute, about 300, tries one look every
-  ten minutes.
+  whole minute for its jobs. Looks come back after a minute in which the mailbox
+  got through all its folders. A mailbox with more folders than its jobs can check
+  in a minute, about 300, tries one look every ten minutes.
+
+Jobs without a look also start only after the looks of that minute, so no folder
+stands before an Inbox of another mailbox.
 
 A look that fails marks no folder or mailbox as broken. The folder's own job
 finds the failure and shows it. While a server that stopped answering is left

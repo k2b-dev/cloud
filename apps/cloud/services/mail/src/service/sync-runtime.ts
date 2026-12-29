@@ -4573,9 +4573,6 @@ type DueFolder = { id: string; remote_resource_id: string; inbox: boolean };
 const FOLDER_LOOKS_MS = 800;
 // A look mostly waits for its mail server.
 const FOLDER_LOOK_CONCURRENCY = 50;
-// A folder job takes at least a fifth of a second (`waitForMailProviderSlot`), so this many keep a
-// mailbox busy during the looks.
-const FOLDERS_AHEAD_OF_LOOKS = 5;
 const BEHIND_LOOK_INTERVAL_MS = 10 * 60_000;
 
 /** Whether a mailbox that is behind gets a look after all: once in ten minutes, never in its first run. */
@@ -4589,8 +4586,7 @@ const triesLookWhileBehind = async (resource: string): Promise<boolean> => {
 };
 
 /**
- * The mailboxes of these folders that a run looks into (`lookIntoFolders`), and the ones that are `behind`
- * and idle. A mailbox gets no look when
+ * The mailboxes of these folders that a run looks into (`lookIntoFolders`). A mailbox gets no look when
  * - its server does not report all folders with one command (LIST-STATUS), or has no CONDSTORE, without
  *   which no folder counts as unchanged;
  * - folder jobs of an earlier run wait: a look would only take a connection beside the one they use;
@@ -4602,11 +4598,10 @@ const planFolderLooks = async (
   folders: readonly DueFolder[],
   turns: ReadonlyMap<string, MailboxTurns>,
   everyFolder: boolean,
-): Promise<{ looked: Set<string>; behind: Set<string> }> => {
+): Promise<Set<string>> => {
   const looked = new Set<string>();
-  const behind = new Set<string>();
   const byResource = Map.groupBy(folders, (folder) => folder.remote_resource_id);
-  if (byResource.size === 0) return { looked, behind };
+  if (byResource.size === 0) return looked;
   const listing = await sql<{ id: string }[]>`
     SELECT DISTINCT pb.remote_resource_id AS id
     FROM mail.provider_bindings pb
@@ -4623,9 +4618,8 @@ const planFolderLooks = async (
     // A run at the limit takes another number of folders each time, so the last minute says nothing.
     const isBehind = everyFolder && served > 0 && served < length;
     if (lists.has(resource) && (!isBehind || (await triesLookWhileBehind(resource)))) looked.add(resource);
-    else if (isBehind) behind.add(resource);
   }
-  return { looked, behind };
+  return looked;
 };
 
 /**
@@ -4658,31 +4652,19 @@ export const submitDueFolderSyncs = async (limit = DUE_FOLDER_SYNCS_PER_RUN): Pr
   // Likewise only a run that reaches every eligible folder bounds a mailbox: within a page, its
   // turn would keep landing on the same folders.
   const { due, cursors } = everyFolder ? await boundDueFolders(reachable, turns) : { due: reachable, cursors: new Map<string, string>() };
-  const { looked, behind } = await planFolderLooks(reachable, turns, everyFolder);
+  const looked = await planFolderLooks(reachable, turns, everyFolder);
   const toLook = due.filter((folder) => looked.has(folder.remote_resource_id));
-  const submitted = new Set<string>();
-  const submit = async (batch: readonly DueFolder[]): Promise<void> => {
-    for (const folder of batch) {
-      submitted.add(folder.id);
-      await submitSyncFolderJob(folder.id, "scheduled", false, false, folder.remote_resource_id);
-    }
-  };
   let jobs = due;
   if (toLook.length > 0) {
-    // Few jobs run at once, so only as many go ahead of the other Inboxes as the looks take time.
-    const ahead = new Set(
-      [...Map.groupBy(due, (folder) => folder.remote_resource_id)].flatMap(([resource, group]) =>
-        behind.has(resource) ? group.slice(0, FOLDERS_AHEAD_OF_LOOKS) : [],
-      ),
-    );
-    await submit(due.filter((folder) => ahead.has(folder)).slice(0, MAIL_PROVIDER_JOB_CONCURRENCY * FOLDERS_AHEAD_OF_LOOKS));
+    // No job is queued before the looks are over, not even one of a mailbox without a look: few jobs run at
+    // once, and it would take the place of an Inbox that is still looked into.
     const unchanged = await lookIntoFolders(toLook, folderLookStop.signal);
-    const open = due.filter((folder) => !submitted.has(folder.id) && !unchanged.has(folder.id));
+    const open = due.filter((folder) => !unchanged.has(folder.id));
     // A mailbox that lost its connection during the looks, for example to a new password, has nothing due.
     const stillDue = await stillDueFolders(open.map((folder) => folder.id));
     jobs = open.filter((folder) => stillDue.has(folder.id));
   }
-  await submit(jobs);
+  for (const folder of jobs) await submitSyncFolderJob(folder.id, "scheduled", false, false, folder.remote_resource_id);
   // Not before: a run that stops during its looks comes again and takes the same folders.
   const last = folders.at(-1);
   if (last) await redis.set(DUE_FOLDER_CURSOR_KEY, last.id);
