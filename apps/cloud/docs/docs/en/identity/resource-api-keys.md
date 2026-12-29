@@ -290,7 +290,9 @@ export const stopReminder = (itemId: string, reminderId: string) => removeManage
 `owner` is the object that the account belongs to, and `for` is the thing it works
 for. Both must be types of your application. The account has no access at first. Give
 it what it needs with `createAccess()`, `write` at most. It never gets an API
-key, and it ends with its object.
+key, and it ends with its object. An administrator can
+[disable it](/en/docs/identity/service-accounts#disable-and-enable), so check the `status` that
+`ensureManagedServiceAccount()` returns before you start the work.
 
 Pass `{ db: tx }` as the second argument to run in your own transaction. To create an
 account, it must have the isolation level

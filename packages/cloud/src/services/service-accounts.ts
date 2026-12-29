@@ -477,7 +477,8 @@ export const getForAdmin = async (params: { id: string }): Promise<AdminServiceA
 
 /**
  * Why an administrator does not enable or disable this account by itself, or null: an app's own account and an account
- * of Code are stopped where the app and the Code are stopped.
+ * of Code are stopped where the app and the Code are stopped. One that an app keeps for something of its own, such as an
+ * automation, has no other switch.
  */
 export const administeredElsewhere = (account: Pick<ServiceAccount, "kind" | "owner" | "managedBy">): ServiceError | null =>
   isCodeAccount(account)
@@ -486,7 +487,7 @@ export const administeredElsewhere = (account: Pick<ServiceAccount, "kind" | "ow
         status: 409,
         message: "This account belongs to Code. Stop the Code under Administration › Code.",
       }
-    : account.managedBy
+    : account.managedBy && account.owner?.kind === "resource" && account.owner.ref.type === "cloud.app"
       ? {
           code: "SERVICE_ACCOUNT_OF_APP",
           status: 409,
@@ -538,7 +539,7 @@ export const getOrCreateResourceBound = async (params: ResourceBoundInput): Prom
  * object, so one that is enabled before waits again.
  */
 export const setStatus = async (params: { id: string; status: "active" | "disabled" }): Promise<Result<ServiceAccountStatus>> => {
-  const changed = await sql.begin(async (tx): Promise<Result<ServiceAccountStatus>> => {
+  const change = async (tx: SQL): Promise<Result<ServiceAccountStatus>> => {
     const [account] = await tx<{ status: ServiceAccountStatus; awaits_app: boolean }[]>`
       SELECT status, awaits_app FROM auth.service_accounts WHERE id = ${params.id}::uuid FOR UPDATE`;
     if (!account) return fail(err.notFound("Service account"));
@@ -554,6 +555,14 @@ export const setStatus = async (params: { id: string; status: "active" | "disabl
       await tx`UPDATE auth.changeover_disabled_accounts SET enabled_at = now()
         WHERE service_account_id = ${params.id}::uuid AND enabled_at IS NULL`;
     return ok(status);
+  };
+  const changed = await sql.begin(change).catch((error): Result<ServiceAccountStatus> => {
+    if (!isObjectEndedError(error)) throw error;
+    return fail({
+      code: "SERVICE_ACCOUNT_OBJECT_ENDED",
+      status: 409,
+      message: "The object of this account no longer exists, so the account stays disabled.",
+    });
   });
   if (changed.ok) wakeIdentityAccessChanged();
   return changed;

@@ -12,6 +12,7 @@ import { ApiKeyStateSchema } from "../../../packages/cloud/src/contracts/shared"
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { type AuthContext, auth } from "../../../packages/cloud/src/server";
+import { ensureManagedServiceAccount } from "../../../packages/cloud/src/services/object-service-accounts";
 import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
@@ -72,6 +73,17 @@ suiteFor(
   const asAdmin = (path: string, init?: { method?: string; body?: unknown }) => asked(adminId, path, init);
   const setStatus = (id: string, status: "active" | "disabled") =>
     asAdmin(`/service-accounts/${id}`, { method: "PATCH", body: { status } });
+
+  /** Runs as the application `boxes`, whose objects have the accounts of the sort "object". */
+  const asBoxes = async <T>(run: () => Promise<T>): Promise<T> => {
+    const own = connectionState.connections();
+    const spy = spyOn(connectionState, "connections").mockReturnValue({ ...own, appId: "boxes" });
+    try {
+      return await run();
+    } finally {
+      spy.mockRestore();
+    }
+  };
 
   /** What the programs call: any page of an application that asks for a sign-in. */
   const application = new Hono<AuthContext>().get("/", auth.requireRole("authenticated"), (c) => c.body(null, 204));
@@ -319,15 +331,32 @@ suiteFor(
     if (!bound.ok) throw new Error(bound.error.message);
     const ofObject = await key(bound.data.id);
     await setStatus(bound.data.id, "disabled");
-    const own = connectionState.connections();
-    const spy = spyOn(connectionState, "connections").mockReturnValue({ ...own, appId: "boxes" });
-    try {
-      await sql.begin((tx) => resourceEnded(tx, { type: "boxes.box", id: boxId }));
-    } finally {
-      spy.mockRestore();
-    }
+    await asBoxes(() => sql.begin((tx) => resourceEnded(tx, { type: "boxes.box", id: boxId })));
     expect((await setStatus(bound.data.id, "active")).status).toBe(404);
     expect(await statusFor(ofObject.token)).toBe(401);
+
+    // The database lets a disabled account come to an object that has ended, but none can become active there.
+    const [late] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts (name, kind, status, app_id, resource_type, resource_id)
+      VALUES ('Late', 'resource_bound', 'disabled', 'boxes', 'box', ${boxId}) RETURNING id`;
+    const refused = await setStatus(late!.id, "active");
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "SERVICE_ACCOUNT_OBJECT_ENDED" });
+    expect((await serviceAccounts.get({ id: late!.id }))?.status).toBe("disabled");
+  });
+
+  test("an account that an application keeps for an automation is stopped here, and the application finds it disabled", async () => {
+    const automation = { owner: { type: "boxes.box", id: crypto.randomUUID() }, for: { type: "boxes.rule", id: "1" }, name: "Box rule" };
+    const kept = () => asBoxes(() => ensureManagedServiceAccount(automation));
+    const created = await kept();
+    if (!created.ok) throw new Error(created.error.message);
+    const { id } = created.data;
+    for (const status of ["disabled", "active"] as const) {
+      const changed = await setStatus(id, status);
+      expect(changed.status).toBe(200);
+      expect(await changed.json()).toMatchObject({ id, status, managedBy: { appId: "boxes", for: automation.for } });
+      expect(await kept()).toMatchObject({ ok: true, data: { id, status } });
+    }
   });
 
   test("an application's own account and an account of Code are stopped elsewhere, and nobody else reaches any of it", async () => {

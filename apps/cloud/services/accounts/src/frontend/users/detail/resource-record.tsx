@@ -39,7 +39,7 @@ export const renderResourceRecord = async <E extends AuthContext>(c: Context<E>,
           status: account.status,
           waitsForApp: account.waitsForApp,
           object: account.owner.kind === "resource" ? account.owner.ref : null,
-          ofApp: account.managedBy !== null,
+          ofApp: account.managedBy !== null && account.owner.kind === "resource" && account.owner.ref.type === "cloud.app",
         }}
         keys={keys}
         timeZone={timeZone}

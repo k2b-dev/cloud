@@ -700,14 +700,15 @@ the previous secret at once but leaves already issued access tokens valid until 
 | Account | Where an administrator stops it |
 | --- | --- |
 | Of the organization | On its record in Accounts, or with `cld admin service-accounts disable` and its name or ID |
-| Of an object | On its record in Accounts, or with the same command and its ID |
+| Of an object, also one that an application [keeps for itself](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application) | On its record in Accounts, or with the same command and its ID |
 | Of a person | On the record of the person, under **API keys**, for each key, or with the same command and the ID of the account |
 | Of an application itself | Under **Administration → Apps**, or with `PATCH /api/admin/identity/workloads/<app>`. The account route answers `409` with `SERVICE_ACCOUNT_OF_APP` |
 | Of Code | Where the Code is stopped, under **Administration → Code**. The account route answers `409` with `SERVICE_ACCOUNT_OF_CODE` |
 
 An account that [waits for its application](#accounts-that-wait-for-their-application) cannot
 be made active; the answer is `409` with `SERVICE_ACCOUNT_WAITING`. One that was disabled while
-it waited waits again.
+it waited waits again. A disabled account whose object no longer exists stays disabled; the answer
+is `409` with `SERVICE_ACCOUNT_OBJECT_ENDED`.
 
 Creation, status changes, API-key creation, and OAuth client operations are
 recorded as audit events with the administrator as actor and the service

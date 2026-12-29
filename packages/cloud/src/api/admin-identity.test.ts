@@ -678,6 +678,35 @@ describe("service accounts", () => {
     expect(await (await patch(STANDALONE_ID, "active")).json()).toMatchObject({ status: "active" });
   });
 
+  test("an account that an app keeps for something of its own is stopped here", async () => {
+    const base = dependencies();
+    const kept = storedAccount({
+      kind: "resource_bound",
+      owner: { kind: "resource", ref: { type: "inventory.item", id: "i_1" } },
+      managedBy: { appId: "inventory", for: { type: "inventory.reminder", id: "r_1" } },
+    });
+    const changes: unknown[] = [];
+    const routes = createAdminIdentityRoutes(
+      authenticateAdmin,
+      dependencies({
+        serviceAccounts: {
+          ...base.serviceAccounts,
+          get: async () => kept,
+          setStatus: async (input) => {
+            changes.push(input);
+            return ok(input.status);
+          },
+        },
+      }),
+    );
+    for (const status of ["disabled", "active"])
+      expect((await send(routes, "PATCH", `/service-accounts/${STANDALONE_ID}`, { status })).status).toBe(200);
+    expect(changes).toEqual([
+      { id: STANDALONE_ID, status: "disabled" },
+      { id: STANDALONE_ID, status: "active" },
+    ]);
+  });
+
   test("an app's own account and one of Code are read here and stopped in their own place", async () => {
     const base = dependencies();
     const changes: unknown[] = [];

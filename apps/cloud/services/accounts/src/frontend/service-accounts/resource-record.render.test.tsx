@@ -151,6 +151,11 @@ test("the account of any other object keeps revoke on its keys", async () => {
   expect(html).not.toContain("Automatischer App-Schlüssel");
 });
 
+test("an account that an app keeps for something of its own can be disabled here", async () => {
+  const kept = { ...account("mailbox"), managedBy: { appId: "mail", for: { type: "mail.automation", id: "a1" } } };
+  expect((await render(kept)).html).toContain("Konto deaktivieren");
+});
+
 test("a disabled account of an object says its keys do not work", async () => {
   expect((await render(account("mailbox", "disabled"))).html).toContain("Das Konto ist deaktiviert");
   expect((await render(account("mailbox"))).html).not.toContain("Das Konto ist deaktiviert");
