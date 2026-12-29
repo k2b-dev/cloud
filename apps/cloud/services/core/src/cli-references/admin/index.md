@@ -253,11 +253,13 @@ Run `cld admin <command> --help` for flags, filters, pagination, and confirmatio
 | Area | Commands |
 | --- | --- |
 | Instance | `status`, `diagnose` |
-| App registry | `apps list`, `apps get`, `apps remove` |
+| App registry | `apps list`, `apps get`, `apps status`, `apps remove` |
+| App domains | `apps domains ls`, `apps domains add`, `apps domains set`, `apps domains check`, `apps domains rm` |
+| App keys | `apps keys list`, `apps keys create`, `apps keys revoke`, `apps migration status`, `apps migration observe` |
 | Routes | `routes list` (windowed via `--range`) |
 | Maintenance mode | `maintenance on`, `maintenance until`, `maintenance off`, `maintenance status`, `maintenance bypass` |
-| Logs | `logs list`, `logs summary`, `logs stats`, `logs errors`, `logs problems`, `logs show`, `logs explain`, `logs tail`, `logs sources`, `logs cleanup` |
-| Telemetry | `telemetry routes`, `telemetry overview`, `telemetry timeseries`, `telemetry explain`, `telemetry summary`, `telemetry events`, `telemetry apps` |
+| Logs | `logs list`, `logs summary`, `logs stats`, `logs errors`, `logs problems`, `logs show`, `logs explain`, `logs tail`, `logs sources`, `logs cleanup`, `logs retention show`, `logs retention set` |
+| Telemetry | `telemetry routes`, `telemetry overview`, `telemetry timeseries`, `telemetry explain`, `telemetry summary`, `telemetry events`, `telemetry apps`, `telemetry browser` |
 | Background jobs | `jobs list`, `jobs stats`, `jobs runs`, `jobs show` |
 | Workflows | `workflows health`, `workflows runs`, `workflows show`, `workflows cancel`, `workflows effects`, `workflows resolve`, `workflows events` |
 | Postgres diagnostics | `postgres summary`, `postgres tables`, `postgres schemas`, `postgres extensions`, `postgres indexes`, `postgres sessions` |
@@ -268,10 +270,10 @@ Run `cld admin <command> --help` for flags, filters, pagination, and confirmatio
 | Legal documents | `legal list`, `legal get`, `legal set`, `legal reset` |
 | Linux identities | `linux preview`, `linux config get`, `linux config set` |
 | Account categories | `accounts config get`, `accounts config set` |
+| Account administration | `accounts administration get`, `accounts administration set`, `accounts sources list` |
 | Webhooks | `webhooks list`, `webhooks get`, `webhooks apply`, `webhooks create`, `webhooks update`, `webhooks test`, `webhooks delete` |
 | Metrics | `metrics status`, `metrics read`, `metrics catalogue`, `metrics tokens list`, `metrics tokens create`, `metrics tokens revoke` |
-| Service accounts | `service-accounts show`, `service-accounts enable`, `service-accounts disable` |
-| Agents | `agents create`, `agents ls`, `agents revoke`, `agents rotate-secret`, `agents avatar show`, `agents avatar random`, `agents avatar set`, `agents avatar photo`, `agents avatar use`, `agents avatar delete-photo` |
+| Service accounts | `service-accounts list`, `service-accounts show`, `service-accounts create`, `service-accounts enable`, `service-accounts disable`, `service-accounts rotate-secret`, `service-accounts keys list`, `service-accounts keys create`, `service-accounts keys revoke`, `service-accounts avatar show`, `service-accounts avatar random`, `service-accounts avatar set`, `service-accounts avatar photo`, `service-accounts avatar use`, `service-accounts avatar delete-photo` |
 
 ## AI usage and feedback
 
