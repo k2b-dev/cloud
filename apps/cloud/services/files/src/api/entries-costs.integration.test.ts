@@ -80,6 +80,7 @@ suite("What files and folders cost the database", () => {
           ).length;
         counts[kind] = {
           "open a folder": await count(() => send(caller, "GET", `/entries/${folder.id}/children?limit=200`)),
+          "open a folder as a page": await count(() => send(caller, "GET", `/entries/${folder.id}/view`)),
           "get an entry": await count(() => send(caller, "GET", `/entries/${file.id}`)),
           download: await count(() => request(caller, `/entries/${file.id}/content`)),
           upload: await count(() => send(caller, "POST", `/entries/${folder.id}/files?name=b.txt`, bytesOf("small"))),
@@ -96,25 +97,27 @@ suite("What files and folders cost the database", () => {
       expect(counts).toEqual({
         person: {
           "open a folder": 5,
+          "open a folder as a page": 7,
           "get an entry": 4,
           download: 5,
-          upload: 19,
-          replace: 17,
-          "create a folder": 17,
-          rename: 16,
-          "copy a folder": 16,
-          "move a folder to another storage": 17,
+          upload: 20,
+          replace: 18,
+          "create a folder": 18,
+          rename: 17,
+          "copy a folder": 17,
+          "move a folder to another storage": 19,
         },
         "service account": {
           "open a folder": 6,
+          "open a folder as a page": 8,
           "get an entry": 5,
           download: 6,
-          upload: 19,
-          replace: 17,
-          "create a folder": 17,
-          rename: 16,
-          "copy a folder": 16,
-          "move a folder to another storage": 17,
+          upload: 20,
+          replace: 18,
+          "create a folder": 18,
+          rename: 17,
+          "copy a folder": 17,
+          "move a folder to another storage": 19,
         },
       });
     } finally {

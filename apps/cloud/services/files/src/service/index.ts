@@ -1,11 +1,23 @@
 import { changeStorageAccess, grantStorageAccess, listStorageAccess } from "./access";
 import { handOverStorage, listAllStorages, nameManager, storageUsage } from "./administration";
+import { createBlankFile } from "./blank-files";
 import { changeEntry, copyEntry, createFolder, getEntry, listEntries, previewMove } from "./entries";
 import { createFile, openFile, replaceFile } from "./files";
-import { createStorage, deleteStorage, getPersonalStorage, getStorage, listStorages, renameStorage, restoreStorage } from "./storages";
+import { readFolder, suggestName } from "./folder";
+import {
+  createStorage,
+  deleteStorage,
+  getPersonalStorage,
+  getStorage,
+  listEveryStorage,
+  listStorages,
+  renameStorage,
+  restoreStorage,
+} from "./storages";
 
 export const storagesService = {
   list: listStorages,
+  all: listEveryStorage,
   create: createStorage,
   personal: getPersonalStorage,
   get: getStorage,
@@ -19,8 +31,11 @@ export const storagesService = {
 export const entriesService = {
   get: getEntry,
   list: listEntries,
+  view: readFolder,
+  freeName: suggestName,
   createFolder,
   createFile,
+  createBlankFile,
   open: openFile,
   replace: replaceFile,
   change: changeEntry,

@@ -117,6 +117,11 @@ export const EntryListQuerySchema = z.object({
 });
 export type EntryListQuery = z.infer<typeof EntryListQuerySchema>;
 export const EntryNameSchema = z.object({ name: entryName });
+export const BlankFileSchema = z.object({
+  name: entryName.describe("The extension that belongs to the type is added when the name does not end with it."),
+  type: z.enum(["document", "spreadsheet", "presentation", "note"]).describe("A .docx, .xlsx, .pptx, or .md file."),
+});
+export type BlankFile = z.infer<typeof BlankFileSchema>;
 export const ReplaceQuerySchema = z.object({ version: requestedId.describe("The ID of the version the account has seen last.") });
 export const ChangeEntrySchema = z
   .object({
@@ -141,6 +146,38 @@ export type MovePreview = z.infer<typeof MovePreviewSchema>;
 export const VersionConflictSchema = ErrorResponseSchema.extend({
   current: VersionSchema.optional().describe("The version the file has now."),
 });
+
+/** The most entries one read of a folder view brings. */
+export const FOLDER_VIEW_LIMIT = 1000;
+export const FolderViewQuerySchema = z.object({
+  sort: z.enum(["name", "changed", "size"]).default("name").describe("Folders come before files in every order."),
+  direction: z.enum(["asc", "desc"]).default("asc"),
+  cursor: text.optional().describe("The nextCursor of the page before, read with the same sort and direction."),
+  limit: z.coerce.number().int().min(1).max(FOLDER_VIEW_LIMIT).default(200).describe("How many entries one page holds."),
+});
+export type FolderViewQuery = z.infer<typeof FolderViewQuerySchema>;
+export const FolderItemSchema = z.object({
+  id: z.uuid(),
+  type: z.enum(["folder", "file"]),
+  name: z.string(),
+  size: z.number().int().nullable().describe("Bytes of the current version; null for a folder."),
+  changedAt: when.describe("When it was created, renamed, or got new content. Moving does not count."),
+  changedBy: z.string().nullable().describe("The name of the account that did it, as it was then."),
+});
+export type FolderItem = z.infer<typeof FolderItemSchema>;
+export const FolderViewSchema = z.object({
+  storage: StorageSchema.pick({ id: true, name: true, personal: true, permission: true }),
+  path: z
+    .array(z.object({ id: z.uuid(), name: z.string().nullable() }))
+    .min(1)
+    .describe("From the top folder of the storage, whose name is null, to this folder."),
+  fileId: z.uuid().nullable().describe("The file that was asked for; null when a folder was."),
+  count: z.number().int().describe("How many files and folders are directly in this folder."),
+  items: z.array(FolderItemSchema),
+  nextCursor: z.string().nullable(),
+});
+export type FolderView = z.infer<typeof FolderViewSchema>;
+export const FreeNameSchema = z.object({ name: z.string().describe("The name, with a number when the folder has one like it.") });
 
 export const StorageUsageSchema = z.object({
   files: z.number().int(),

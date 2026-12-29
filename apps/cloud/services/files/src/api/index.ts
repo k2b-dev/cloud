@@ -18,6 +18,7 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import {
   AccessEntrySchema,
+  BlankFileSchema,
   ChangeEntrySchema,
   ChangeStorageAccessSchema,
   CopyEntrySchema,
@@ -27,6 +28,9 @@ import {
   EntryParamSchema,
   EntrySchema,
   ErrorResponseSchema,
+  FolderViewQuerySchema,
+  FolderViewSchema,
+  FreeNameSchema,
   GrantStorageAccessSchema,
   HandoverSchema,
   MAX_COPIED_ENTRIES,
@@ -50,6 +54,8 @@ import {
 import { admitCaller, callerOf } from "../permissions";
 import { entriesService, storagesService } from "../service";
 import type { Incoming } from "../service/files";
+import { filesLive } from "../service/live";
+import { filesLiveChannels } from "../service/live-channels";
 import { downloadHeaders, requestedRange } from "./download";
 
 const refused = (description: string) => jsonResponse(ErrorResponseSchema, description);
@@ -85,6 +91,7 @@ const patiently = async <T>(c: Context, work: Promise<T>): Promise<T> => {
 };
 
 const app = new Hono<AuthContext>()
+  .route("/live", filesLive.routes(filesLiveChannels))
   .use(rateLimit())
   .use(auth.requireRole("authenticated"))
   .use(admitCaller)
@@ -263,6 +270,34 @@ const app = new Hono<AuthContext>()
     v("query", EntryListQuerySchema),
     async (c) => respond(c, entriesService.list(callerOf(c), c.req.valid("param").id, c.req.valid("query"))),
   )
+  .get(
+    "/entries/:id/view",
+    describeRoute({
+      tags: ["Files and folders"],
+      summary: "Read a folder with its path",
+      description:
+        "Needs Read. What a page of a folder shows, in one answer: the storage with the caller's permission, the path, how many entries there are, and one page of them in the wanted order. Names are ordered the way people read them, so 2 comes before 10. For a file, the folder it is in.",
+      ...requiresAuth,
+      responses: { 200: jsonResponse(FolderViewSchema, "The folder"), ...invalid, ...oneEntry },
+    }),
+    v("param", EntryParamSchema),
+    v("query", FolderViewQuerySchema),
+    async (c) => respond(c, entriesService.view(callerOf(c), c.req.valid("param").id, c.req.valid("query"))),
+  )
+  .get(
+    "/entries/:id/free-name",
+    describeRoute({
+      tags: ["Files and folders"],
+      summary: "Find a free name in a folder",
+      description:
+        "Needs Write. The name itself, or the first one with a number that the folder does not have, such as Plan 2.docx. It reserves nothing: creating the entry can still find the name taken.",
+      ...requiresAuth,
+      responses: { 200: jsonResponse(FreeNameSchema, "A free name"), ...entryChanged },
+    }),
+    v("param", EntryParamSchema),
+    v("query", EntryNameSchema),
+    async (c) => respond(c, entriesService.freeName(callerOf(c), c.req.valid("param").id, c.req.valid("query").name)),
+  )
   .post(
     "/entries/:id/folders",
     describeRoute({
@@ -295,6 +330,20 @@ const app = new Hono<AuthContext>()
         await patiently(c, entriesService.createFile(callerOf(c), c.req.valid("param").id, c.req.valid("query"), incoming(c))),
         201,
       ),
+  )
+  .post(
+    "/entries/:id/blank-files",
+    describeRoute({
+      tags: ["Files and folders"],
+      summary: "Create a blank file",
+      description: "Needs Write. A document, spreadsheet, presentation or Markdown note without content, ready to be written in.",
+      ...requiresAuth,
+      responses: { 201: jsonResponse(EntrySchema, "The new file"), ...uploaded },
+    }),
+    v("param", EntryParamSchema),
+    v("json", BlankFileSchema),
+    async (c) =>
+      respond(c, await patiently(c, entriesService.createBlankFile(callerOf(c), c.req.valid("param").id, c.req.valid("json"))), 201),
   )
   .get(
     "/entries/:id/content",
