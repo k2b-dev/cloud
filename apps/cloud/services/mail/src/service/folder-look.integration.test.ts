@@ -174,7 +174,7 @@ suiteFor(
       for (const mailbox of mailboxes) await waitFor(async () => (await server.stored(mailbox, "Folder-3")).length === 1, "the messages");
     }, 45_000);
 
-    test("a mailbox that did not get through its folders in the last minute gets their jobs without a look, until it does", async () => {
+    test("nobody looks while a mailbox did not get through its folders in the last minute, and every Inbox stays first", async () => {
       const large = await server.connect("behind-large", { folders: 14 });
       const small = await server.connect("behind-small", { folders: 3 });
       const largeIds = [...large.folders.values()];
@@ -185,32 +185,39 @@ suiteFor(
       );
       // The jobs of one round may still run in the next one, and only what they got through counts here.
       const waiting = spyOn(leases, "providerLeaseWaiterCount").mockResolvedValue(0);
+      await redis.del("mail:sync-behind");
       try {
         await onlyDue(large);
         expect((await queuedBy(() => submitDueFolderSyncs(EVERY_FOLDER), 14)).sort()).toEqual(largeIds.sort());
         expect(lookedInto(large)).toBe(false);
 
-        // Its jobs wait for the looks into other mailboxes, however slow, so none stands before their Inboxes.
+        // The looks into other mailboxes would take time from its jobs, so all folders get theirs, in the order of the scheduler.
         await onlyDue(large, small);
         server.deliver(small, "INBOX");
-        server.listMs = 200;
         let due: string[] = [];
         const beside = await queuedBy(async () => {
           due = await submitDueFolderSyncs(EVERY_FOLDER);
-        }, 15);
-        server.listMs = null;
+        }, 17);
         const inboxes = [large, small].map((mailbox) => mailbox.folders.get("INBOX")!);
         expect(beside.slice(0, 2).sort()).toEqual(inboxes.sort());
-        expect(beside.slice(0, 15)).toEqual(due.filter((id) => largeIds.includes(id) || id === small.folders.get("INBOX")));
-        expect([lookedInto(large), lookedInto(small)]).toEqual([false, true]);
+        expect(beside.slice(0, 17)).toEqual(due);
+        expect([lookedInto(large), lookedInto(small)]).toEqual([false, false]);
 
-        // Once in ten minutes it tries a look: folders that are too many for a minute of jobs may be few for a look.
-        await onlyDue(large);
-        const behindSince = `mail:sync-behind:{${large.resourceId}}`;
-        await redis.set(behindSince, String(Date.now() - 11 * 60_000));
-        await submitDueFolderSyncs(EVERY_FOLDER);
-        expect(lookedInto(large)).toBe(true);
+        // Once in ten minutes a run looks all the same: folders that are too many for a minute of jobs may be few for a
+        // look. No job of the mailbox that is behind starts before the looks are over, so every Inbox still comes first.
+        await onlyDue(large, small);
+        for (const mailbox of [large, small]) for (const path of mailbox.folders.keys()) server.deliver(mailbox, path);
+        await redis.set("mail:sync-behind", String(Date.now() - 11 * 60_000));
+        server.listMs = 200;
+        const tried = await queuedBy(async () => {
+          due = await submitDueFolderSyncs(EVERY_FOLDER);
+        }, 17);
+        server.listMs = null;
+        expect([lookedInto(large), lookedInto(small)]).toEqual([true, true]);
+        expect(tried.slice(0, 17)).toEqual(due);
+        expect(tried.slice(0, 2).sort()).toEqual(inboxes);
         server.statuses.length = 0;
+        await onlyDue(large);
         await queuedBy(() => submitDueFolderSyncs(EVERY_FOLDER), 14);
         expect(lookedInto(large)).toBe(false);
 

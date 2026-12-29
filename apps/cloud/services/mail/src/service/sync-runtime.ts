@@ -4575,13 +4575,14 @@ const FOLDER_LOOKS_MS = 800;
 const FOLDER_LOOK_CONCURRENCY = 50;
 const BEHIND_LOOK_INTERVAL_MS = 10 * 60_000;
 
-/** Whether a mailbox that is behind gets a look after all: once in ten minutes, never in its first run. */
-const triesLookWhileBehind = async (resource: string): Promise<boolean> => {
-  const key = `mail:sync-behind:{${resource}}`;
+const BEHIND_SINCE_KEY = "mail:sync-behind";
+
+/** Whether a run looks although a mailbox is behind: once in ten minutes, never in the first such run. */
+const triesLooksWhileBehind = async (): Promise<boolean> => {
   const now = Date.now();
-  const since = Number(await redis.get(key).catch(() => now));
+  const since = Number(await redis.get(BEHIND_SINCE_KEY).catch(() => now));
   if (now - since < BEHIND_LOOK_INTERVAL_MS) return false;
-  await redis.send("SET", [key, String(now), "PX", String(2 * BEHIND_LOOK_INTERVAL_MS)]).catch(() => undefined);
+  await redis.send("SET", [BEHIND_SINCE_KEY, String(now), "PX", String(2 * BEHIND_LOOK_INTERVAL_MS)]).catch(() => undefined);
   return since > 0;
 };
 
@@ -4589,10 +4590,12 @@ const triesLookWhileBehind = async (resource: string): Promise<boolean> => {
  * The mailboxes of these folders that a run looks into (`lookIntoFolders`). A mailbox gets no look when
  * - its server does not report all folders with one command (LIST-STATUS), or has no CONDSTORE, without
  *   which no folder counts as unchanged;
- * - folder jobs of an earlier run wait: a look would only take a connection beside the one they use;
- * - it is behind, so it did not get through its folders in the last minute. It needs the whole minute for its
- *   jobs, and whatever it loses leaves folders for the run after the next one. Too many folders for one
- *   minute of jobs can still be few for a look, so it tries one from time to time.
+ * - folder jobs of an earlier run wait: a look would only take a connection beside the one they use.
+ *
+ * No mailbox gets one while any of them is behind, so did not get through its folders in the last minute. That
+ * one needs the whole minute for its jobs, and the time of the looks would leave some of its folders for a later
+ * run. Its jobs cannot start before the looks either: they would take the places of the other Inboxes. Too many
+ * folders for a minute of jobs can still be few for a look, so a run looks all the same from time to time.
  */
 const planFolderLooks = async (
   folders: readonly DueFolder[],
@@ -4601,7 +4604,12 @@ const planFolderLooks = async (
 ): Promise<Set<string>> => {
   const looked = new Set<string>();
   const byResource = Map.groupBy(folders, (folder) => folder.remote_resource_id);
-  if (byResource.size === 0) return looked;
+  // A run at the limit takes another number of folders each time, so the last minute says nothing.
+  const isBehind = ([resource, { length }]: [string, readonly DueFolder[]]): boolean => {
+    const { served } = turns.get(resource)!;
+    return everyFolder && served > 0 && served < length;
+  };
+  if (byResource.size === 0 || ([...byResource].some(isBehind) && !(await triesLooksWhileBehind()))) return looked;
   const listing = await sql<{ id: string }[]>`
     SELECT DISTINCT pb.remote_resource_id AS id
     FROM mail.provider_bindings pb
@@ -4611,14 +4619,7 @@ const planFolderLooks = async (
       AND pc.server_identity -> 'advertisedCapabilities' @> '["LIST-STATUS"]'::jsonb
       AND pc.capabilities -> 'condstore' = 'true'::jsonb
   `;
-  const lists = new Set(listing.map((row) => row.id));
-  for (const [resource, { length }] of byResource) {
-    const { served, waiting } = turns.get(resource)!;
-    if (waiting > 0) continue;
-    // A run at the limit takes another number of folders each time, so the last minute says nothing.
-    const isBehind = everyFolder && served > 0 && served < length;
-    if (lists.has(resource) && (!isBehind || (await triesLookWhileBehind(resource)))) looked.add(resource);
-  }
+  for (const { id } of listing) if (turns.get(id)!.waiting === 0) looked.add(id);
   return looked;
 };
 
