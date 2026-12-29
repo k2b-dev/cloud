@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { createFibelApp, defaultPlugins } from "@k2b/fibel";
+import { createFibelApp } from "@k2b/fibel";
+import { searchPlugin } from "@k2b/fibel/plugins";
 import { lessonsPlugin } from "../plugins/lessons";
 
 const docs = join(import.meta.dir, "..");
@@ -56,9 +57,11 @@ test("the search finds the page first", async () => {
     ],
     defaultCollection: "docs",
     locales: [{ code: "en", label: "English" }],
-    plugins: [...defaultPlugins(), lessonsPlugin()],
+    // Only what the search needs. Coloring the code blocks of all pages takes as long as everything else here.
+    plugins: [searchPlugin(), lessonsPlugin()],
   });
   for (const query of ["backup", "back up", "restore", "How do I back up Cloud?"]) {
     expect(app.context.services.search(query, "en", app.context)[0]?.href).toBe("/en/docs/operations/back-up-and-restore");
   }
-});
+  // It reads every page of the documentation: 3 seconds on a busy machine.
+}, 20_000);
