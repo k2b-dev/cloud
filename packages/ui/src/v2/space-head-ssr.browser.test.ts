@@ -288,6 +288,8 @@ const toQuickEntry = async (page: Page, which: string) => {
   await page.keyboard.press("Enter");
   const entry = page.getByRole("menu").locator('.k2-mi:has-text("2 überfällig")');
   await entry.waitFor({ state: "visible" });
+  // The arrows go to the page until the menu has the focus.
+  await page.locator('[role="menu"]:focus-within').waitFor();
   for (let step = 0; step < 8 && !(await entry.evaluate((own) => own === document.activeElement)); step++)
     await page.keyboard.press("ArrowDown");
   await entry.and(page.locator(":focus")).waitFor();

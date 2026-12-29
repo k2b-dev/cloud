@@ -500,6 +500,9 @@ test("320: in '…' the reason stands under the action, and the arrows reach it"
     const entry = page.getByRole("menuitem", { name: /^Preis und Bestand gemeinsam ändern/ });
     await entry.waitFor();
     expect([await entry.getAttribute("aria-disabled"), await entry.locator(".k2-mi-desc").innerText()]).toEqual(["true", why]);
+    // The arrows go to the page until the menu has the focus. A mouse left where the sheet slides in chooses an entry, too.
+    await page.mouse.move(2, 2);
+    await page.locator('[role="menu"]:focus-within').waitFor();
     for (let press = 0; press < 8 && !(await entry.evaluate((element) => element === document.activeElement)); press++)
       await page.keyboard.press("ArrowDown");
     expect(await entry.evaluate((element) => element === document.activeElement)).toBe(true);
