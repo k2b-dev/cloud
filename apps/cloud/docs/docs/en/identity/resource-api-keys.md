@@ -165,6 +165,11 @@ A new key is in the answer once, as `key.token`. Cloud cannot show it again. If 
 answer to creating or replacing gets lost, the change may be done all the same. Read the
 list before you try again, and replace a key that nobody has seen.
 
+`key.state` says [whether the key works, and what stops
+it](/en/docs/identity/service-accounts#whether-a-key-works). Show it, and do not work it out
+from `expiresAt`, because the clock of a person's device can be wrong. An end in the past is
+refused with `400` and the code `API_KEY_END_IN_PAST`.
+
 `key.lastUsedAt` is the last use of the key. An account of Code has no key, so
 `managedBy.lastRunAt` names the last run of its Code. It is `null` for every other
 account and also while Cloud has no run on record, because it deletes old runs. So `null`

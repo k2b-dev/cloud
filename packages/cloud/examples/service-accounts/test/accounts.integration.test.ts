@@ -26,7 +26,7 @@ const Account = z.object({
   id: z.uuid(),
   name: z.string(),
   level: z.enum(LEVELS).nullable(),
-  key: z.object({ id: z.uuid(), expiresAt: z.string().nullable(), lastUsedAt: z.string().nullable() }).nullable(),
+  key: z.object({ id: z.uuid(), state: z.string(), expiresAt: z.string().nullable(), lastUsedAt: z.string().nullable() }).nullable(),
   managedBy: z.object({ appId: z.string() }).nullable(),
 });
 const Created = z.object({ account: Account, key: z.object({ id: z.uuid(), token: z.string() }) });
@@ -207,7 +207,7 @@ suiteFor(
         ["Board helper", "write"],
         ["Website form", "write"],
       ]);
-      expect(listed.find(({ name }) => name === "Website form")?.key?.id).toBe(key.id);
+      expect(listed.find(({ name }) => name === "Website form")?.key).toMatchObject({ id: key.id, state: "active" });
 
       expect((await cld(manager, ["rm", TYPE, id, account.id], { yes: true })).refused).toBeNull();
       expect(await reach(key.token, id)).toEqual([401, 401]);
@@ -234,6 +234,12 @@ suiteFor(
       expect((await cld(manager, ["ls", "notice-boards.note", "1"])).refused).toBe(
         'Objects of the type "notice-boards.note" cannot have service accounts.',
       );
+      const over =
+        'The key would have ended already. Give --expires a later end: a number of days such as "90d", a date such as "2027-06-30", or "never".';
+      for (const expires of ["2020-01-01", "0d"]) {
+        expect((await cld(manager, ["add", TYPE, id], { name: "Late", level: "read", expires })).refused).toBe(over);
+        expect((await cld(manager, ["replace-key", TYPE, id, account.id], { yes: true, expires })).refused).toBe(over);
+      }
       expect((await cld(manager, ["ls", TYPE, id], {}, { down: true })).refused).toBe(
         `The application of "${TYPE}" does not answer at the moment. Try again shortly.`,
       );

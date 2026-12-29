@@ -12,6 +12,7 @@ import {
 } from "../contracts/object-service-accounts";
 import { AvatarStateSchema, MAX_AVATAR_DATA_URL_LENGTH, SaveServiceAccountAvatarSchema } from "../contracts/profile";
 import {
+  ApiKeyStateSchema,
   createPagination,
   ErrorResponseSchema,
   PaginationQuerySchema,
@@ -37,6 +38,9 @@ export const ObjectServiceAccountSchema = z.object({
   key: z
     .object({
       id: z.uuid(),
+      state: ApiKeyStateSchema.describe(
+        "Whether the key works, and what stops it. Show this and do not work it out from the other fields.",
+      ),
       createdAt: z.string(),
       expiresAt: z.string().nullable().describe("When the key ends, also in the past. Null for a key without an end."),
       lastUsedAt: z.string().nullable(),

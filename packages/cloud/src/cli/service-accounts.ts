@@ -8,7 +8,8 @@ import { z } from "zod";
 import type { ObjectServiceAccountRoutes } from "../api/object-service-accounts";
 import type { createServiceAccountOfferRoutes } from "../api/service-account-offer";
 import { OBJECT_SERVICE_ACCOUNT_LEVELS, objectIdInPath } from "../contracts/object-service-accounts";
-import { CapabilityQualifiedIdSchema, type CloudResourceRef, CloudResourceRefSchema } from "../contracts/resource-reference";
+import { type CloudResourceRef, CloudResourceRefSchema } from "../contracts/resource-reference";
+import { apiKeyStateMark } from "../shared/api-key-state";
 import { arg, command, confirmFlag, defineCliCommands, flag, paginationFlags } from "./commands";
 import type { CloudCliContext, CloudCliModule } from "./index";
 import { cliText, localizeCloudCliText } from "./locale";
@@ -31,8 +32,11 @@ class Refused extends Error {}
 const accepted = async <T extends Answer>(ctx: CloudCliContext, type: string, answer: Promise<T>): Promise<Extract<T, { ok: true }>> => {
   const response = await answer;
   if (isAccepted(response)) return response;
+  throw await refusalOf(ctx, type, response);
+};
+const refusalOf = async (ctx: CloudCliContext, type: string, response: Answer): Promise<Error> => {
   const words = refusalWords(ctx, type, response, RefusalSchema.safeParse(await response.json().catch(() => null)).data);
-  throw response.status < 500 ? new Refused(words) : new Error(words);
+  return response.status < 500 ? new Refused(words) : new Error(words);
 };
 /** A gateway without the application answers without JSON. */
 const refusalWords = (
@@ -41,7 +45,7 @@ const refusalWords = (
   { status, statusText }: Answer,
   refusal: z.infer<typeof RefusalSchema> | undefined,
 ): string => {
-  if (!refusal || status === 502 || status === 503 || status === 504)
+  if (!refusal || status >= 500)
     return cliText(ctx, {
       en: `The application of "${type}" does not answer at the moment. Try again shortly.`,
       de: `Die Anwendung von „${type}“ antwortet gerade nicht. Versuche es gleich noch einmal.`,
@@ -67,7 +71,32 @@ const refusalWords = (
         en: "An API key cannot create, replace or delete a key, and it cannot delete a service account. Sign in with: cld login. An API key can create an account without a key: add --no-key.",
         de: "Ein API-Schlüssel kann keinen Schlüssel erzeugen, ersetzen oder löschen und kein Dienstkonto löschen. Melde dich an mit: cld login. Ein Konto ohne Schlüssel kann er erstellen: add --no-key.",
       });
+    case "API_KEY_END_IN_PAST":
+      return cliText(ctx, {
+        en: 'The key would have ended already. Give --expires a later end: a number of days such as "90d", a date such as "2027-06-30", or "never".',
+        de: 'Der Schlüssel wäre schon abgelaufen. Gib mit --expires ein späteres Ende an: eine Zahl von Tagen wie "90d", ein Datum wie "2027-06-30" oder "never".',
+      });
+    case "SERVICE_ACCOUNT_NOT_ACTIVE":
+      return cliText(ctx, {
+        en: "This service account is not active, so it gets no key. `cld service-accounts ls` shows its status.",
+        de: "Dieses Dienstkonto ist nicht aktiv, deshalb bekommt es keinen Schlüssel. `cld service-accounts ls` zeigt seinen Status.",
+      });
   }
+  if (status === 401)
+    return cliText(ctx, {
+      en: "You are not signed in, or your sign-in has ended. Sign in with: cld login",
+      de: "Du bist nicht angemeldet, oder deine Anmeldung ist abgelaufen. Melde dich an mit: cld login",
+    });
+  if (status === 409)
+    return cliText(ctx, {
+      en: "Something changed at the same time, so this was not done. Look with `cld service-accounts ls`, then run it again.",
+      de: "Gleichzeitig hat sich etwas geändert, deshalb ist das nicht passiert. Sieh mit `cld service-accounts ls` nach und führe es dann noch einmal aus.",
+    });
+  if (status === 429)
+    return cliText(ctx, {
+      en: "Too many requests. Wait a moment, then run this again.",
+      de: "Zu viele Anfragen. Warte einen Moment und führe es dann noch einmal aus.",
+    });
   if (status === 403)
     return cliText(ctx, {
       en: "Only people who manage this object can see and change its service accounts.",
@@ -107,9 +136,9 @@ const OBJECT_MISSING = {
 const splitWords = (ctx: CloudCliContext, words: readonly string[]) => {
   const [first = "", second, ...others] = words;
   if (/^https?:\/\//i.test(first)) return { find: () => objectOfLink(ctx, first), rest: words.slice(1) };
-  const type = CapabilityQualifiedIdSchema.safeParse(first);
-  if (!type.success || !second) throw new Error(cliText(ctx, OBJECT_MISSING));
-  return { find: async (): Promise<CloudResourceRef> => ({ type: type.data, id: second }), rest: others };
+  const object = CloudResourceRefSchema.safeParse({ type: first, id: second });
+  if (!object.success) throw new Error(cliText(ctx, OBJECT_MISSING));
+  return { find: async (): Promise<CloudResourceRef> => object.data, rest: others };
 };
 
 const objectOfLink = async (ctx: CloudCliContext, link: string): Promise<CloudResourceRef> => {
@@ -118,6 +147,8 @@ const objectOfLink = async (ctx: CloudCliContext, link: string): Promise<CloudRe
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ url: link }),
   });
+  // Only these answers say something about the link.
+  if (!response.ok && response.status !== 400 && response.status !== 404) throw await refusalOf(ctx, link, response);
   if (!response.ok)
     throw new Error(
       cliText(ctx, {
@@ -184,12 +215,20 @@ const nameOf = (ctx: CloudCliContext, value: string): string => {
   throw new Error(cliText(ctx, { en: `--name takes 1 to ${NAME_MAX} characters.`, de: `--name nimmt 1 bis ${NAME_MAX} Zeichen.` }));
 };
 
+/** The level as the type offers it, also before a change, so nobody reads the words of a validator. */
+const levelOf = (ctx: CloudCliContext, levels: Target["levels"], wanted: Target["levels"][number] | undefined) => {
+  if (wanted && levels.includes(wanted)) return wanted;
+  const offered = levels.join(", ");
+  throw new Error(cliText(ctx, { en: `Choose a level with --level: ${offered}`, de: `Wähle eine Stufe mit --level: ${offered}` }));
+};
+
 /** The time that `--expires` names: a number of days such as `90d`, a date, or `never`. */
 const endOf = (ctx: CloudCliContext, value: string): string | null => {
   if (value === "never") return null;
   const days = /^(\d{1,5})d$/i.exec(value)?.[1];
   const end = days ? Date.now() + Number(days) * DAY_MS : Date.parse(value);
-  if (Number.isNaN(end))
+  // A year with more than four digits is no date that the server takes.
+  if (Number.isNaN(end) || end > Date.UTC(9999, 11, 31))
     throw new Error(
       cliText(ctx, {
         en: '--expires takes a number of days such as "90d", a date such as "2027-06-30", or "never".',
@@ -334,6 +373,11 @@ const build = (locale?: string): CloudCliModule => {
               value: ({ key }) => (key ? (key.expiresAt ?? t("never", "nie")) : t("no key", "kein Schlüssel")),
             },
             {
+              key: "keyState",
+              label: t("KEY STATE", "SCHLÜSSELSTATUS"),
+              value: ({ key }) => (key ? apiKeyStateMark(key.state, locale).label : "—"),
+            },
+            {
               key: "lastUsedAt",
               label: t("LAST USED", "ZULETZT BENUTZT"),
               value: ({ key, managedBy }) => key?.lastUsedAt ?? managedBy?.lastRunAt ?? "—",
@@ -381,9 +425,7 @@ const build = (locale?: string): CloudCliModule => {
           const name = nameOf(ctx, flags.name ?? "");
           const key = flags.noKey ? null : { expiresAt: endOf(ctx, flags.expires ?? "90d") };
           const { type, client, objectId, levels } = await findObject(ctx, args.object, 0);
-          const level = flags.level ?? (levels.length === 1 ? levels[0] : undefined);
-          if (!level || !levels.includes(level))
-            throw new Error(t(`Choose a level with --level: ${levels.join(", ")}`, `Wähle eine Stufe mit --level: ${levels.join(", ")}`));
+          const level = levelOf(ctx, levels, flags.level ?? (levels.length === 1 ? levels[0] : undefined));
           const lost = key
             ? {
                 en: "No answer arrived. The service account may exist already. Look with `cld service-accounts ls` before you run this again. If it is there, get a key that you can see with `cld service-accounts replace-key`.",
@@ -407,11 +449,14 @@ const build = (locale?: string): CloudCliModule => {
         },
         examples: ["cld service-accounts set inventory.item 42 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --level read"],
         async run({ ctx, args, flags }) {
-          const { type, client, objectId, accountId } = await findObject(ctx, args.account, 1);
+          const { type, client, objectId, accountId, levels } = await findObject(ctx, args.account, 1);
           const { level, name } = flags;
           if (level === undefined && name === undefined)
             throw new Error(t("Say what to change with --level or --name.", "Sag mit --level oder --name, was sich ändern soll."));
-          const json = { ...(level === undefined ? {} : { level }), ...(name === undefined ? {} : { name: nameOf(ctx, name) }) };
+          const json = {
+            ...(level === undefined ? {} : { level: levelOf(ctx, levels, level) }),
+            ...(name === undefined ? {} : { name: nameOf(ctx, name) }),
+          };
           printAccount(
             ctx,
             await changed(ctx, LOST_CHANGE, async () =>
@@ -462,8 +507,7 @@ const build = (locale?: string): CloudCliModule => {
                 "Der alte Schlüssel gilt sofort nicht mehr. Bestätige mit --yes.",
               ),
             );
-          const ended = old?.expiresAt != null && Date.parse(old.expiresAt) <= Date.now();
-          const expiresAt = chosen === undefined && (!old || ended) ? endOf(ctx, "90d") : chosen;
+          const expiresAt = chosen === undefined && (!old || old.state === "expired") ? endOf(ctx, "90d") : chosen;
           const route = target.client[":objectId"][":accountId"].key;
           const lost = old
             ? {

@@ -1557,6 +1557,44 @@ suiteFor(
     });
   });
 
+  test("the list says of each key whether it works, by the clock of the database, and an end in the past is refused", async () => {
+    const id = await shelf();
+    const path = `${SHELF_ROUTES}/${id}`;
+    const [works, ended, disabled, both] = [
+      await createWithKey(path, "read"),
+      await createWithKey(path, "read"),
+      await createWithKey(path, "read"),
+      await createWithKey(path, "read"),
+    ];
+    for (const { key } of [ended, both])
+      await sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 day' WHERE id = ${key.id}::uuid`;
+    for (const { account } of [disabled, both])
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${account.id}::uuid`;
+    const listed = new Map((await listOf(path)).map(({ id: account, status, key }) => [account, [status, key?.state]]));
+    const seen = [];
+    for (const { account, key } of [works, ended, disabled, both]) seen.push([...(listed.get(account.id) ?? []), await signsIn(key.token)]);
+    expect(seen).toEqual([
+      ["active", "active", true],
+      ["active", "expired", false],
+      ["disabled", "account_disabled", false],
+      // The key itself comes first: enabling the account would not bring it back.
+      ["disabled", "expired", false],
+    ]);
+
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const end = `${path}/${ended.account.id}/key/${ended.key.id}/replace`;
+    for (const [at, body] of [
+      [path, { name: "Late", level: "read", key: { expiresAt: past } }],
+      [end, { expiresAt: past }],
+      // Without an end the new key would get the old one, which is over.
+      [end, {}],
+    ] as const) {
+      const refused = await send(managerSession, "POST", at, body);
+      expect([refused.status, await refused.json()]).toMatchObject([400, { code: "API_KEY_END_IN_PAST" }]);
+    }
+    expect((await listOf(path)).length).toBe(4);
+  });
+
   // The role has every right on what was there before, and on new tables only what the notes for the update grant.
   test("an application with a database role of its own creates, ends and restores with the documented grants", async () => {
     const role = `shelves_${crypto.randomUUID().slice(0, 8)}`;

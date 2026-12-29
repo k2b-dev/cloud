@@ -16,7 +16,7 @@ const account = {
   avatarHash: null,
   level: "write",
   status: "active",
-  key: { id: KEY, createdAt: "2027-01-01T00:00:00Z", expiresAt: "2099-06-30T00:00:00Z", lastUsedAt: null },
+  key: { id: KEY, state: "active", createdAt: "2027-01-01T00:00:00Z", expiresAt: "2099-06-30T00:00:00Z", lastUsedAt: null },
   managedBy: null,
   createdAt: "2027-01-01T00:00:00Z",
 };
@@ -96,15 +96,24 @@ describe("cld service-accounts", () => {
       `${PATH}/s%201?page=1&per_page=50`,
     ]);
     expect(byType.printed).toEqual([
-      ["NAME", "ACCESS", "KEY ENDS", "LAST USED", "STATUS", "KEPT BY", "ID"],
-      ["Website form", "edit", "2099-06-30T00:00:00Z", "—", "active", "people", ID],
+      ["NAME", "ACCESS", "KEY ENDS", "KEY STATE", "LAST USED", "STATUS", "KEPT BY", "ID"],
+      ["Website form", "edit", "2099-06-30T00:00:00Z", "Active", "—", "active", "people", ID],
     ]);
     const byLink = await invoke(["ls", `${SERVER}/app/shelves/s1`], {}, { output: "json" });
     expect(byLink.asked[0]).toEqual({ method: "POST", path: "/api/resources/resolve", body: { url: `${SERVER}/app/shelves/s1` } });
     expect(byLink.asked.at(-1)?.path).toBe(`${PATH}/s%201?page=1&per_page=50`);
     expect(byLink.printed).toMatchObject([{ items: [{ id: ID }] }]);
     const german = await invoke(["ls", "shelves.shelf", "s 1"], {}, { locale: "de" });
-    expect(german.printed[0]).toEqual(["NAME", "ZUGRIFF", "SCHLÜSSEL ENDET", "ZULETZT BENUTZT", "STATUS", "VERWALTET VON", "ID"]);
+    expect(german.printed[0]).toEqual([
+      "NAME",
+      "ZUGRIFF",
+      "SCHLÜSSEL ENDET",
+      "SCHLÜSSELSTATUS",
+      "ZULETZT BENUTZT",
+      "STATUS",
+      "VERWALTET VON",
+      "ID",
+    ]);
   });
 
   test("add shows the key once on standard output, and says so beside it", async () => {
@@ -160,7 +169,12 @@ describe("cld service-accounts", () => {
       [["add", "shelves.shelf", "s 1"], { name: "A" }, "Choose a level with --level: read, write"],
       [["add", "shelves.shelf", "s 1"], { name: "A", level: "read", expires: "soon" }, "--expires takes a number of days"],
       [["add", "shelves.shelf", "s 1"], { name: "A", level: "read", "no-key": true, out: "x" }, "Use either --no-key or --out."],
+      [["add", "shelves.shelf", "s 1"], { name: "A", level: "read", expires: "12345" }, "--expires takes a number of days"],
+      [["replace-key", "shelves.shelf", "s 1", ID], { yes: true, expires: "+200000-01-01" }, "--expires takes a number of days"],
+      [["set", "shelves.shelf", "s 1", ID], { level: "admin" }, "Choose a level with --level: read, write"],
+      [["set", "shelves.shelf", "s 1", ID], { level: "admin", name: "B" }, "Choose a level with --level: read, write"],
       [["ls", "shelves"], {}, "Name the object with its type and its ID"],
+      [["ls", "shelves.shelf", "x".repeat(513)], {}, "Name the object with its type and its ID"],
       [["set", "shelves.shelf", "s 1"], { level: "read" }, "Name one service account by its ID after the object."],
       [["set", "shelves.shelf", "s 1", ID], {}, "Say what to change with --level or --name."],
       [["rm", "shelves.shelf", "s 1", ID], {}, "Confirm with --yes."],
@@ -341,7 +355,7 @@ describe("cld service-accounts", () => {
         ? Response.json({ items: [code], pagination: { page: 1, per_page: 50, total: 1, total_pages: 1, has_next: false } })
         : undefined;
     const { printed } = await invoke(["ls", "shelves.shelf", "s 1"], {}, { respond });
-    expect(printed[1]).toEqual(["Website form", "edit", "no key", "2027-01-02T15:02:00Z", "active", "core.code", ID]);
+    expect(printed[1]).toEqual(["Website form", "edit", "no key", "—", "2027-01-02T15:02:00Z", "active", "core.code", ID]);
   });
 
   test("set changes only what was named, and rm deletes the account", async () => {
@@ -367,8 +381,15 @@ describe("cld service-accounts", () => {
     const ended = await invoke(
       ["replace-key", "shelves.shelf", "s 1", ID],
       { yes: true },
+      { respond: withKey({ ...account.key, state: "expired" }) },
+    );
+    // The server says whether a key works: this computer has the wrong time for the end of this one.
+    const works = await invoke(
+      ["replace-key", "shelves.shelf", "s 1", ID],
+      { yes: true },
       { respond: withKey({ ...account.key, expiresAt: "2020-01-01T00:00:00Z" }) },
     );
+    expect(changes(works.asked)[0]?.body).toEqual({});
     expect(changes(ended.asked)[0]).toMatchObject({
       path: `${PATH}/s%201/${ID}/key/${KEY}/replace`,
       body: { expiresAt: expect.any(String) },
@@ -396,11 +417,49 @@ describe("cld service-accounts", () => {
     [404, "NOT_FOUND", "does not exist, or you have no access to it", "gibt es nicht, oder du hast keinen Zugriff"],
     [403, "SERVICE_ACCOUNT_MANAGED", "takes care of this service account", "kümmert sich Cloud oder die Anwendung"],
     [503, "UNAVAILABLE", "does not answer at the moment", "antwortet gerade nicht"],
+    [500, "INTERNAL", "does not answer at the moment", "antwortet gerade nicht"],
+    [401, "UNAUTHENTICATED", "Sign in with: cld login", "Melde dich an mit: cld login"],
+    [409, "CONFLICT", "Something changed at the same time", "Gleichzeitig hat sich etwas geändert"],
+    [429, "TOO_MANY_REQUESTS", "Too many requests. Wait a moment", "Zu viele Anfragen. Warte einen Moment"],
   ])("%i %s has a sentence that says what is the matter", async (status, code, english, german) => {
     const respond: Respond = ({ path }) =>
       path.startsWith("/api/resources/types") ? Response.json({ code, message: "x" }, { status }) : undefined;
     expect((await invoke(["ls", "shelves.shelf", "s 1"], {}, { respond })).refused).toContain(english);
     expect((await invoke(["ls", "shelves.shelf", "s 1"], {}, { respond, locale: "de" })).refused).toContain(german);
+  });
+
+  test("an end that the server refuses names --expires, and an account that is stopped meanwhile says so", async () => {
+    const add = [["add", "shelves.shelf", "s 1"], { name: "A", level: "read", expires: "2020-01-01" }] as const;
+    const replace = [["replace-key", "shelves.shelf", "s 1", ID], { yes: true, expires: "0d" }] as const;
+    for (const [[args, flags], code, english, german] of [
+      [
+        add,
+        "API_KEY_END_IN_PAST",
+        "The key would have ended already. Give --expires a later end",
+        "Gib mit --expires ein späteres Ende an",
+      ],
+      [
+        replace,
+        "API_KEY_END_IN_PAST",
+        "The key would have ended already. Give --expires a later end",
+        "Gib mit --expires ein späteres Ende an",
+      ],
+      [replace, "SERVICE_ACCOUNT_NOT_ACTIVE", "is not active, so it gets no key", "ist nicht aktiv, deshalb bekommt es keinen Schlüssel"],
+    ] as const) {
+      const respond: Respond = ({ method, path }) =>
+        method === "POST" && path.startsWith(PATH) ? Response.json({ code, message: "x" }, { status: 400 }) : undefined;
+      expect((await invoke([...args], { ...flags }, { respond })).refused).toContain(english);
+      expect((await invoke([...args], { ...flags }, { respond, locale: "de" })).refused).toContain(german);
+    }
+  });
+
+  test("a link is only called unknown when Cloud says so", async () => {
+    const refusedWith = async (status: number) =>
+      (await invoke(["ls", `${SERVER}/app/shelves/s1`], {}, { respond: () => Response.json({ message: "x" }, { status }) })).refused;
+    for (const status of [400, 404]) expect(await refusedWith(status)).toStartWith("Cloud does not know what this link leads to.");
+    expect(await refusedWith(401)).toContain("Sign in with: cld login");
+    expect(await refusedWith(429)).toStartWith("Too many requests.");
+    expect(await refusedWith(503)).toEndWith("does not answer at the moment. Try again shortly.");
   });
 
   test("a gateway that answers for a missing app is no riddle", async () => {

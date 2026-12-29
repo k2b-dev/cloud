@@ -8,7 +8,7 @@ import type {
   ServiceAccountObject,
 } from "../contracts/object-service-accounts";
 import type { SaveServiceAccountAvatar } from "../contracts/profile";
-import type { PaginationParams, User } from "../contracts/shared";
+import type { ApiKeyState, PaginationParams, User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { connections } from "../runtime/connections";
@@ -24,6 +24,7 @@ import {
   createServiceAccountWithKey,
   createServiceAccountWithoutKey,
   inAuditedTransaction,
+  keyStateSql,
   orRefuse,
   refuse,
   replaceApiKey,
@@ -43,7 +44,7 @@ export type ObjectServiceAccount = {
   /** The level at this object. Null while the account has no grant here. */
   level: ObjectServiceAccountLevel | null;
   status: ServiceAccountStatus;
-  key: { id: string; createdAt: string; expiresAt: string | null; lastUsedAt: string | null } | null;
+  key: { id: string; state: ApiKeyState; createdAt: string; expiresAt: string | null; lastUsedAt: string | null } | null;
   /** Null for an account created by hand. Cloud or the application looks after the others, so here they are read-only. */
   managedBy: {
     appId: string;
@@ -125,6 +126,7 @@ type AccountRow = {
   managed_for_id: string | null;
   created_at: Date;
   key_id: string | null;
+  key_state: ApiKeyState | null;
   key_created_at: Date | null;
   key_expires_at: Date | null;
   key_last_used_at: Date | null;
@@ -143,11 +145,12 @@ const readAccounts = async (
 ): Promise<ObjectServiceAccount[]> => {
   const rows = await tx<AccountRow[]>`
     SELECT sa.id, COALESCE(sa.title, sa.name) AS name, sa.avatar_hash, sa.status, sa.managed_by_app, sa.managed_for_type,
-      sa.managed_for_id, sa.created_at, key.id AS key_id, key.created_at AS key_created_at, key.expires_at AS key_expires_at,
-      key.last_used_at AS key_last_used_at, run.started_at AS last_run_at
+      sa.managed_for_id, sa.created_at, key.id AS key_id, key.key_state, key.created_at AS key_created_at,
+      key.expires_at AS key_expires_at, key.last_used_at AS key_last_used_at, run.started_at AS last_run_at
     FROM auth.service_accounts sa
     LEFT JOIN LATERAL (
-      SELECT c.id, c.created_at, c.expires_at, c.last_used_at FROM auth.service_account_credentials c
+      SELECT c.id, c.created_at, c.expires_at, c.last_used_at, ${keyStateSql()} FROM auth.service_account_credentials c
+      LEFT JOIN auth.users du ON du.id = sa.owned_by_user_id
       WHERE c.service_account_id = sa.id AND c.kind = 'api_token' AND c.status = 'active'
       ORDER BY (c.expires_at <= now()) IS TRUE, c.created_at DESC, c.id LIMIT 1
     ) key ON true
@@ -174,6 +177,7 @@ const readAccounts = async (
     key: row.key_id
       ? {
           id: row.key_id,
+          state: row.key_state!,
           createdAt: row.key_created_at!.toISOString(),
           expiresAt: row.key_expires_at?.toISOString() ?? null,
           lastUsedAt: row.key_last_used_at?.toISOString() ?? null,

@@ -656,7 +656,8 @@ of another account answers `404`. Every route here requires an administrator.
 ### Whether a key works
 
 A key can be fine itself and still not work, because its account is disabled or the person
-who owns the account may not sign in. So the lists above, the list of a person's own keys, and
+who owns the account may not sign in. So the lists above, the list of a person's own keys, the
+[service accounts of an object](/en/docs/identity/resource-api-keys#the-routes), and
 `serviceAccountCredentials` give every key a `state`. If several things stop a key, it names the
 first one from the top of this table:
 
