@@ -177,6 +177,72 @@ describe("cld service-accounts", () => {
     }
   });
 
+  // Every command as somebody types it who does not know it yet: with nothing, too little, too much and the wrong thing.
+  test("too few, too many and wrong arguments are answered with a whole sentence, before any request", async () => {
+    const object = "Name the object with its type and its ID, such as inventory.item 42, or with its Cloud link.";
+    const objectDe = "Nenne das Objekt mit Typ und ID, zum Beispiel inventory.item 42, oder mit seinem Cloud-Link.";
+    const one = "Name one service account by its ID after the object. `cld service-accounts ls` shows the IDs.";
+    const link = `${SERVER}/app/shelves/s1`;
+    const flagsOf: Record<string, CloudCliFlags> = { ls: {}, add: { name: "A", level: "read" }, set: { level: "read" } };
+    for (const command of ["ls", "add", "set", "replace-key", "rm"]) {
+      const flags = flagsOf[command] ?? { yes: true };
+      const known = ["set", "replace-key", "rm"].includes(command);
+      const cases: [string[], string][] = [
+        [[], object],
+        [["shelves.shelf"], object],
+        [["shelves", "s 1"], object],
+        [["shelves.shelf", "s 1", ...(known ? [ID] : []), "more"], "Unexpected argument: more"],
+        [[link, ...(known ? [ID] : []), "more"], "Unexpected argument: more"],
+      ];
+      if (known) cases.push([["shelves.shelf", "s 1"], one], [[link], one]);
+      for (const [args, words] of cases) {
+        const { refused, asked } = await invoke([command, ...args], flags);
+        expect([command, args, refused]).toEqual([command, args, words]);
+        expect(asked).toEqual([]);
+      }
+      expect((await invoke([command], flags, { locale: "de" })).refused).toBe(objectDe);
+    }
+  });
+
+  test("a blocked and a waiting account get no key, and the command says why before anybody confirms", async () => {
+    for (const [status, words] of [
+      ["disabled", "An administrator has blocked this service account, so it gets no key. Only an administrator can unblock it."],
+      ["waiting", "The application has not taken this service account over yet. Until then it gets no key."],
+    ] as const)
+      for (const yes of [false, true]) {
+        const pagination = { page: 1, per_page: 100, total: 1, total_pages: 1, has_next: false };
+        const { refused, asked } = await invoke(
+          ["replace-key", "shelves.shelf", "s 1", ID],
+          { yes },
+          {
+            respond: ({ path }) =>
+              path.startsWith(`${PATH}/s%201?`) ? Response.json({ items: [{ ...account, status }], pagination }) : undefined,
+          },
+        );
+        expect(refused).toBe(words);
+        expect(changes(asked)).toEqual([]);
+      }
+  });
+
+  test("a wrong name and a key file that cannot be created are refused in words, and nothing changes", async () => {
+    const missing = join(await directory(), "missing", "form.key");
+    const object = ["shelves.shelf", "s 1"];
+    for (const [args, flags, words] of [
+      [["add", ...object], { name: " ", level: "read" }, "--name takes 1 to 120 characters."],
+      [["add", ...object], { name: "x".repeat(121), level: "read" }, "--name takes 1 to 120 characters."],
+      [["set", ...object, ID], { name: "" }, "--name takes 1 to 120 characters."],
+      [
+        ["add", ...object],
+        { name: "A", level: "read", out: missing },
+        `The key file cannot be created, so nothing was changed: ${missing}. Check that its directory exists and that you may write there.`,
+      ],
+    ] as const) {
+      const { refused, asked } = await invoke([...args], { ...flags });
+      expect(refused).toBe(words);
+      expect(changes(asked)).toEqual([]);
+    }
+  });
+
   test("an account argument that is no ID is refused before the first request", async () => {
     for (const command of ["set", "rm", "replace-key"])
       for (const words of [["shelves.shelf", "s 1"], [`${SERVER}/app/shelves/s1`]]) {

@@ -22,6 +22,7 @@ const offerClient = (ctx: CloudCliContext) => ctx.createApiClient<ReturnType<typ
 const RefusalSchema = z.object({ code: z.string().optional(), message: z.string().optional() });
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 100;
+const NAME_MAX = 120;
 
 /** The application or the gateway answered no, so nothing changed. */
 class Refused extends Error {}
@@ -97,18 +98,17 @@ const LOST_CHANGE = {
 };
 const isAccepted = <T extends Answer>(response: T): response is Extract<T, { ok: true }> => response.ok;
 
+const OBJECT_MISSING = {
+  en: "Name the object with its type and its ID, such as inventory.item 42, or with its Cloud link.",
+  de: "Nenne das Objekt mit Typ und ID, zum Beispiel inventory.item 42, oder mit seinem Cloud-Link.",
+};
+
 /** The object at the start of the arguments, as a Cloud link or as a type and an ID, and what follows it. */
 const splitWords = (ctx: CloudCliContext, words: readonly string[]) => {
   const [first = "", second, ...others] = words;
   if (/^https?:\/\//i.test(first)) return { find: () => objectOfLink(ctx, first), rest: words.slice(1) };
   const type = CapabilityQualifiedIdSchema.safeParse(first);
-  if (!type.success || !second)
-    throw new Error(
-      cliText(ctx, {
-        en: "Name the object with its type and its ID, such as inventory.item 42, or with its Cloud link.",
-        de: "Nenne das Objekt mit Typ und ID, zum Beispiel inventory.item 42, oder mit seinem Cloud-Link.",
-      }),
-    );
+  if (!type.success || !second) throw new Error(cliText(ctx, OBJECT_MISSING));
   return { find: async (): Promise<CloudResourceRef> => ({ type: type.data, id: second }), rest: others };
 };
 
@@ -131,14 +131,14 @@ const objectOfLink = async (ctx: CloudCliContext, link: string): Promise<CloudRe
 /** Every argument is checked before the first request: a name in place of an ID is no part of an address. */
 const findObject = async (ctx: CloudCliContext, words: readonly string[], counted: 0 | 1) => {
   const { find, rest } = splitWords(ctx, words);
-  if (rest.length !== counted)
+  if (rest.length > counted)
+    throw new Error(cliText(ctx, { en: `Unexpected argument: ${rest[counted]}`, de: `Unerwartetes Argument: ${rest[counted]}` }));
+  if (rest.length < counted)
     throw new Error(
-      counted === 1
-        ? cliText(ctx, {
-            en: "Name one service account by its ID after the object. `cld service-accounts ls` shows the IDs.",
-            de: "Nenne nach dem Objekt genau ein Dienstkonto mit seiner ID. `cld service-accounts ls` zeigt die IDs.",
-          })
-        : cliText(ctx, { en: `Unexpected argument: ${rest[0]}`, de: `Unerwartetes Argument: ${rest[0]}` }),
+      cliText(ctx, {
+        en: "Name one service account by its ID after the object. `cld service-accounts ls` shows the IDs.",
+        de: "Nenne nach dem Objekt genau ein Dienstkonto mit seiner ID. `cld service-accounts ls` zeigt die IDs.",
+      }),
     );
   const accountId = rest[0] ?? "";
   if (counted === 1 && !z.uuid().safeParse(accountId).success)
@@ -177,6 +177,13 @@ const readAccount = async (ctx: CloudCliContext, target: Target): Promise<Accoun
   }
 };
 
+/** The name as the server takes it, so nobody reads the words of a validator. */
+const nameOf = (ctx: CloudCliContext, value: string): string => {
+  const name = value.trim();
+  if (name && name.length <= NAME_MAX) return name;
+  throw new Error(cliText(ctx, { en: `--name takes 1 to ${NAME_MAX} characters.`, de: `--name nimmt 1 bis ${NAME_MAX} Zeichen.` }));
+};
+
 /** The time that `--expires` names: a number of days such as `90d`, a date, or `never`. */
 const endOf = (ctx: CloudCliContext, value: string): string | null => {
   if (value === "never") return null;
@@ -206,7 +213,13 @@ const withKeyFile = async <T extends { account: { id: string }; key: { token: st
   const handle = await open(file, "wx", 0o600).catch((cause: unknown) => {
     if (cause instanceof Error && "code" in cause && cause.code === "EEXIST")
       throw new Error(cliText(ctx, { en: `The file already exists: ${file}`, de: `Die Datei gibt es schon: ${file}` }), { cause });
-    throw cause;
+    throw new Error(
+      cliText(ctx, {
+        en: `The key file cannot be created, so nothing was changed: ${file}. Check that its directory exists and that you may write there.`,
+        de: `Die Schlüsseldatei lässt sich nicht anlegen, deshalb hat sich nichts geändert: ${file}. Prüfe, ob es den Ordner gibt und ob du dort schreiben darfst.`,
+      }),
+      { cause },
+    );
   });
   let written = false;
   try {
@@ -266,11 +279,13 @@ const build = (locale?: string): CloudCliModule => {
   const object = arg.rest({
     required: true,
     valueLabel: "type> <id> | <link",
+    missing: t(OBJECT_MISSING.en, OBJECT_MISSING.de),
     description: t("The object: its type and ID, or its Cloud link", "Das Objekt: Typ und ID oder sein Cloud-Link"),
   });
   const account = arg.rest({
     required: true,
     valueLabel: "type> <id> <account-id> | <link> <account-id",
+    missing: t(OBJECT_MISSING.en, OBJECT_MISSING.de),
     description: t(
       "The object by its type and ID or its Cloud link, then the ID of the service account",
       "Das Objekt mit Typ und ID oder Cloud-Link, dann die ID des Dienstkontos",
@@ -361,6 +376,7 @@ const build = (locale?: string): CloudCliModule => {
         async run({ ctx, args, flags }) {
           if (flags.noKey && flags.out !== undefined)
             throw new Error(t("Use either --no-key or --out.", "Verwende entweder --no-key oder --out."));
+          const name = nameOf(ctx, flags.name ?? "");
           const key = flags.noKey ? null : { expiresAt: endOf(ctx, flags.expires ?? "90d") };
           const { type, client, objectId, levels } = await findObject(ctx, args.object, 0);
           const level = flags.level ?? (levels.length === 1 ? levels[0] : undefined);
@@ -374,9 +390,7 @@ const build = (locale?: string): CloudCliModule => {
             : LOST_CHANGE;
           const { made, file } = await withKeyFile(ctx, flags.out, () =>
             changed(ctx, lost, async () =>
-              (
-                await accepted(ctx, type, client[":objectId"].$post({ param: { objectId }, json: { name: flags.name ?? "", level, key } }))
-              ).json(),
+              (await accepted(ctx, type, client[":objectId"].$post({ param: { objectId }, json: { name, level, key } }))).json(),
             ),
           );
           printKey(ctx, made, file);
@@ -391,11 +405,11 @@ const build = (locale?: string): CloudCliModule => {
         },
         examples: ["cld service-accounts set inventory.item 42 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --level read"],
         async run({ ctx, args, flags }) {
+          const { type, client, objectId, accountId } = await findObject(ctx, args.account, 1);
           const { level, name } = flags;
           if (level === undefined && name === undefined)
             throw new Error(t("Say what to change with --level or --name.", "Sag mit --level oder --name, was sich ändern soll."));
-          const { type, client, objectId, accountId } = await findObject(ctx, args.account, 1);
-          const json = { ...(level === undefined ? {} : { level }), ...(name === undefined ? {} : { name }) };
+          const json = { ...(level === undefined ? {} : { level }), ...(name === undefined ? {} : { name: nameOf(ctx, name) }) };
           printAccount(
             ctx,
             await changed(ctx, LOST_CHANGE, async () =>
@@ -426,7 +440,19 @@ const build = (locale?: string): CloudCliModule => {
           const chosen = flags.expires === undefined ? undefined : endOf(ctx, flags.expires);
           const target = await findObject(ctx, args.account, 1);
           const { type, objectId, accountId } = target;
-          const { key: old } = await readAccount(ctx, target);
+          const { key: old, status, managedBy } = await readAccount(ctx, target);
+          if (!managedBy && status !== "active")
+            throw new Error(
+              status === "disabled"
+                ? t(
+                    "An administrator has blocked this service account, so it gets no key. Only an administrator can unblock it.",
+                    "Die Administration hat dieses Dienstkonto gesperrt, deshalb bekommt es keinen Schlüssel. Nur sie kann es wieder freigeben.",
+                  )
+                : t(
+                    "The application has not taken this service account over yet. Until then it gets no key.",
+                    "Die Anwendung hat dieses Dienstkonto noch nicht übernommen. Bis dahin bekommt es keinen Schlüssel.",
+                  ),
+            );
           if (old && !flags.yes)
             throw new Error(
               t(
@@ -471,6 +497,7 @@ const build = (locale?: string): CloudCliModule => {
         flags: { yes: confirmFlag(t("Delete the service account", "Das Dienstkonto löschen")) },
         examples: ["cld service-accounts rm inventory.item 42 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --yes"],
         async run({ ctx, args, flags }) {
+          const { type, client, objectId, accountId } = await findObject(ctx, args.account, 1);
           if (!flags.yes)
             throw new Error(
               t(
@@ -478,7 +505,6 @@ const build = (locale?: string): CloudCliModule => {
                 "Das Programm verliert sofort jeden Zugriff. Bestätige mit --yes.",
               ),
             );
-          const { type, client, objectId, accountId } = await findObject(ctx, args.account, 1);
           await changed(ctx, LOST_CHANGE, () =>
             accepted(ctx, type, client[":objectId"][":accountId"].$delete({ param: { objectId, accountId } })),
           );
