@@ -16,7 +16,6 @@ import {
 } from "../../test/pdf/joinable";
 import { drawPoppler, hasPoppler } from "../../test/pdf/poppler";
 import { readPdfjs } from "../../test/pdf/readers";
-import { compareJoined } from "../../test/pdf/walk";
 import { type PdfAppendError, type PdfAppendedFile, type PdfAppendResult, pdf } from ".";
 
 // `append-collection.test.ts` runs `append` on every file of the collection.
@@ -532,7 +531,7 @@ describe("what stands in the catalog itself or beside a list", () => {
   test("two names that look the same: a new one for the second, and nothing is lost", async () => {
     const draft = (key: string) => {
       const file = new Draft("key");
-      const page = file.page();
+      const page = file.page({ annotations: [`<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Dest ${key} >>`] });
       const attached = file.file("a.txt", key);
       const lists = `/Dests << /Names [${key} [${page} 0 R /Fit]] >> /EmbeddedFiles << /Names [${key} ${attached} 0 R] >>`;
       return file.build(`/Names << ${lists} >>`);
@@ -542,10 +541,10 @@ describe("what stands in the catalog itself or beside a list", () => {
       ["<FEFF007800>", "<FEFF007842>"],
       ["<FEFFD800>", "<FEFFD801>"],
     ] as const) {
-      const both = [draft(seen), draft(hidden)];
-      const { bytes, notices } = data(await pdf.append(both));
-      expect({ notices, problems: await compareJoined(both, bytes, notices) }).toEqual({ notices: [], problems: [] });
-      expect((await readPdfjs(bytes)).attachments).toHaveLength(2);
+      const { bytes, notices } = data(await pdf.append([draft(seen), draft(hidden)]));
+      const { attachments, pages } = await readPdfjs(bytes);
+      const targets = pages.flatMap((page) => page.annotations.map((item) => item.target));
+      expect({ hidden, notices, files: attachments.length, targets }).toEqual({ hidden, notices: [], files: 2, targets: [1, 2] });
     }
   });
   test("the first file loses a part of an entry that a later one has as well", async () => {
@@ -565,8 +564,8 @@ describe("what stands in the catalog itself or beside a list", () => {
     expect(data(await pdf.append([video, idle])).notices).toEqual(lost(1));
     // Two titles that look the same are not the same. This file could mean its own video or the one of the other file.
     const alike = new Draft("alike");
-    const actions = ["<< /S /Movie /T <FEFF007842> >>"];
-    alike.page({ actions, annotations: ["<< /Type /Annot /Subtype /Movie /T <FEFF007800> /Rect [0 0 9 9] /Movie << /F (own.avi) >> >>"] });
+    const own = "<< /Type /Annot /Subtype /Movie /T <FEFF007800> /Rect [0 0 9 9] /Movie << /F (own.avi) >> >>";
+    alike.page({ annotations: [own, "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /Movie /T <FEFF007842> >> >>"] });
     expect(data(await pdf.append([alike.build(), video])).notices).toEqual(lost(0));
   });
   test("the first and the last page of a file stay its own", async () => {
