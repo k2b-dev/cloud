@@ -1,6 +1,6 @@
 import { dialogCore, IconButton, type IconButtonProps, panelDialogWorkspaceOptions, toast, useLocale } from "@k2b/ui";
 import { createSignal, type JSX, splitProps } from "solid-js";
-import type { FileProviderList } from "./FileChooser";
+import type { FileProviderList } from "./choose-files-options";
 import type { SavedFile } from "./FileSaver";
 import { fileActionMessages } from "./file-action-messages";
 import type { FileProviderCaller, FileProviderSource, SaveFileSource } from "./file-providers";

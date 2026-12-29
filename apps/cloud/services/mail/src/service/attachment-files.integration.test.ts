@@ -319,18 +319,25 @@ suite("Mail attachments as a file-provider source", () => {
 
   test("the root lists the mailboxes a reader may see by address, never another one, and leaves out hidden ones", async () => {
     expect(await items(owner, {})).toEqual(expect.arrayContaining([address, `Other files ${suffix}`]));
-    expect(await items(reader, {})).toEqual([address]);
-    expect(await items(assigned, {})).toEqual([address]);
+    expect(await items(reader, {})).toEqual(["All files", address]);
+    expect(await items(assigned, {})).toEqual(["All files", address]);
     expect(await items(stranger, {})).toEqual([]);
     expect(await items(owner, { query: "other files" })).toEqual([`Other files ${suffix}`]);
     unwrap(await setMailboxPreference(contextFor(owner), other.id, { hidden: true }));
     try {
-      expect(await items(owner, {})).toEqual([address]);
+      expect(await items(owner, {})).toEqual(["All files", address]);
     } finally {
       unwrap(await setMailboxPreference(contextFor(owner), other.id, { hidden: false }));
     }
     const root = unwrap(await list(reader, {}));
-    expect(root).toEqual({ writable: false, items: [{ kind: "folder", id: mailbox.shortId, name: address }], next: null });
+    expect(root).toEqual({
+      writable: false,
+      items: [
+        { kind: "folder", id: "all-files", name: "All files" },
+        { kind: "folder", id: mailbox.shortId, name: address },
+      ],
+      next: null,
+    });
   });
 
   test("a mailbox folder holds years, months and senders with localized names, newest first", async () => {
@@ -443,7 +450,7 @@ suite("Mail attachments as a file-provider source", () => {
       listAttachmentFiles(context, { limit: 50, ...(parent ? { parent } : {}) }, "en");
     // Granted on both mailboxes, but bound to one: only that one, in the root and below it.
     const bound = await serviceContext("resource_bound", ["mail:read"]);
-    expect(unwrap(await serviceList(bound)).items.map((entry) => entry.name)).toEqual([address]);
+    expect(unwrap(await serviceList(bound)).items.map((entry) => entry.name)).toEqual(["All files", address]);
     expect(inDateOrder(unwrap(await serviceList(bound, aliceMarch)).items.map((entry) => entry.name))).toEqual(aliceFiles);
     expect(await serviceList(bound, other.shortId)).toMatchObject({ ok: false, error: { status: 404 } });
     // A credential without a Mail scope reads nothing, whatever its grants.
@@ -455,7 +462,7 @@ suite("Mail attachments as a file-provider source", () => {
       unwrap(await serviceList(scoped))
         .items.map((entry) => entry.name)
         .sort(),
-    ).toEqual([address, `Other files ${suffix}`].sort());
+    ).toEqual(["All files", address, `Other files ${suffix}`].sort());
   });
 
   test("a reader of one mailbox never reaches another one, and malformed folders are not found", async () => {

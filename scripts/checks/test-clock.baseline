@@ -4,7 +4,6 @@
 apps/cloud/services/assistant/src/frontend/AssistantQuota.behavior.test.tsx | 1
 apps/cloud/services/assistant/src/frontend/assistant-live.behavior.test.tsx | 2
 packages/cloud/src/access/PermissionEditor.browser.test.ts | 1
-packages/cloud/src/browser/choose-files.browser.test.ts | 1
 packages/cloud/src/browser/save-files.behavior.test.tsx | 1
 packages/cloud/src/browser/save-files.browser.test.ts | 1
 packages/cloud/src/ssr/app-badges.behavior.test.tsx | 1

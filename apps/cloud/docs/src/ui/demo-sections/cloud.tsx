@@ -165,9 +165,9 @@ if (files.length > 0) await uploadAttachments(files);
 <SaveFilesButton size="sm" files={() => [{ name: "report.pdf", content: downloadHref, size: 48_213 }]} />;`}
   >
     <BackendRequiredNote title="Live file providers and permissions required">
-      The chooser discovers providers in the capability catalog and reads their folders and files as the signed-in user. Without providers
-      it opens the device's file dialog directly. Saving lists the apps that store files and creates each file through their save action.
-      The catalog shows this contract without inventing files; the list itself is the FileGrid picker layout.
+      One window shows the recent files, the places and the search of every app that offers files, read as the signed-in user. Without
+      providers it opens the device's file dialog directly. Saving lists the apps that store files and creates each file through their save
+      action. The catalog shows this contract without inventing files.
     </BackendRequiredNote>
   </DemoCard>
 );

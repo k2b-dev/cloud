@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
-import { capabilityHash, compileCapabilities, resolveCapabilityManifestPresentation } from "../_internal/capabilities";
+import {
+  capabilityHash,
+  compileCapabilities,
+  fileProviderOptionProblem,
+  resolveCapabilityManifestPresentation,
+} from "../_internal/capabilities";
 import previousFilesManifest from "../_internal/fixtures/filesv2-manifest-cloud-v0.29.0.json";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
@@ -19,12 +24,17 @@ import {
   FileProviderEntrySchema,
   FileProviderListDataSchema,
   FileProviderListInputSchema,
+  FileProviderPreviewListDataSchema,
   FileProviderReadInputSchema,
+  FileProviderRecentListInputSchema,
   FileProviderSaveDataSchema,
   FileProviderSaveInputSchema,
   fileProvider,
   fileProviderAcceptsContext,
+  fileProviderEntryParts,
   fileProviderIssues,
+  fileProviderListsRecent,
+  fileProviderOptionIssues,
 } from "./file-provider";
 
 const run = (): CapabilityInvocationResult<never> => ({
@@ -379,5 +389,161 @@ describe("file-provider caller context", () => {
     expect(fileProviderAcceptsContext(contextual)).toBe(true);
     operation.inputSchema = { $ref: "#/$defs/List", $defs: { List: { $ref: "#/$defs/List" } } };
     expect(fileProviderAcceptsContext(contextual)).toBe(false);
+  });
+});
+
+describe("recent files, pictures and short lines", () => {
+  const declared = (parts: { input?: z.ZodType; data?: z.ZodType }) =>
+    provider({ queries: { "folder.list": { ...list, ...parts }, "file.read": read } });
+  const manifestFor = (parts: { input?: z.ZodType; data?: z.ZodType }) => compileCapabilityManifest("drive", declared(parts));
+  const withPreview = { input: FileProviderRecentListInputSchema, data: FileProviderPreviewListDataSchema };
+
+  // The page as the release before these parts published it, written out so that a later change of the contract shows here.
+  const facts = {
+    id: z.string().min(1).max(2048),
+    name: z.string().min(1).max(255),
+    icon: z.string().min(1).max(120).optional(),
+    updatedAt: z.string().datetime({ offset: true }).optional(),
+    tags: z
+      .array(
+        z
+          .object({ label: z.string().min(1).max(40), tone: z.enum(["neutral", "info", "success", "warning", "danger"]).optional() })
+          .strict(),
+      )
+      .max(3)
+      .optional(),
+    location: z.string().min(1).max(1024).optional(),
+  };
+  const file = { kind: z.literal("file"), ...facts, size: z.number().int().min(0), mediaType: z.string().min(1).max(255).optional() };
+  const folder = { kind: z.literal("folder"), ...facts };
+  const earlierPage = (entry: z.ZodType) =>
+    z
+      .object({
+        items: z.array(entry).max(100),
+        next: z.string().min(1).max(16_384).nullable(),
+        writable: z.boolean(),
+        incomplete: z.boolean().optional(),
+      })
+      .loose();
+  const earlierOpen = earlierPage(z.discriminatedUnion("kind", [z.object(folder).loose(), z.object(file).loose()]));
+  const earlierStrict = earlierPage(z.discriminatedUnion("kind", [z.object(folder).strict(), z.object(file).strict()]));
+
+  test("a provider of the release before stays valid, with open and with closed entries", () => {
+    for (const data of [earlierOpen, earlierStrict]) {
+      const manifest = manifestFor({ data });
+      expect(fileProviderIssues(manifest)).toEqual([]);
+      expect(fileProviderOptionIssues(manifest)).toEqual([]);
+      expect(fileProviderListsRecent(manifest)).toBe(false);
+    }
+  });
+
+  test("a provider with every new part stays valid for the contract of the release before", () => {
+    const manifest = manifestFor(withPreview);
+    expect(capabilityContractIssues({ ...fileProvider.list, data: earlierOpen }, operation(manifest, "folder.list"))).toEqual([]);
+    expect(fileProviderIssues(manifest)).toEqual([]);
+    expect(fileProviderOptionIssues(manifest)).toEqual([]);
+    const entry = { kind: "file", id: "f1", name: "a.png", size: 1, thumbnailHref: "/api/drive/f1/thumbnail", detail: "Ada Example" };
+    expect(earlierOpen.safeParse({ items: [entry], next: null, writable: false }).success).toBe(true);
+  });
+
+  test("only a named, compatible recent input opts in", () => {
+    const recent = manifestFor(withPreview);
+    expect(fileProviderListsRecent(recent)).toBe(true);
+    expect(fileProviderListsRecent({ ...recent, fileProvider: undefined })).toBe(false);
+    expect(fileProviderListsRecent(manifestFor({}))).toBe(false);
+    const changed = (inputSchema: Record<string, unknown>): CapabilityManifest => ({
+      ...recent,
+      queries: recent.queries.map((query) => (query.localId === "folder.list" ? { ...query, inputSchema } : query)),
+    });
+    expect(fileProviderListsRecent(changed(z.toJSONSchema(FileProviderListInputSchema.loose(), { io: "input" })))).toBe(false);
+    const wrong = z.toJSONSchema(FileProviderListInputSchema.extend({ recent: z.string().optional() }).strict(), { io: "input" });
+    expect(fileProviderListsRecent(changed(wrong))).toBe(false);
+    // Published JSON schemas may put the input behind a root $ref.
+    const { inputSchema } = recent.queries.find((query) => query.localId === "folder.list")!;
+    expect(fileProviderListsRecent(changed({ $ref: "#/$defs/List", $defs: { List: inputSchema } }))).toBe(true);
+    // The input of today stays closed, so an app that does not opt in never sees the field.
+    expect(FileProviderListInputSchema.safeParse({ recent: true }).success).toBe(false);
+    expect(FileProviderRecentListInputSchema.safeParse({ recent: true }).success).toBe(true);
+    expect(FileProviderRecentListInputSchema.safeParse({ recent: false }).success).toBe(false);
+  });
+
+  test("bounds the address and the line", () => {
+    const page = (extra: Record<string, unknown>) =>
+      FileProviderPreviewListDataSchema.safeParse({
+        items: [{ kind: "file", id: "f1", name: "a.png", size: 1, ...extra }],
+        next: null,
+        writable: false,
+      }).success;
+    expect(page({})).toBe(true);
+    expect(page({ thumbnailHref: "x".repeat(2048), detail: "x".repeat(255) })).toBe(true);
+    for (const wrong of [{ thumbnailHref: "x".repeat(2049) }, { detail: "x".repeat(256) }, { thumbnailHref: "" }, { detail: "" }])
+      expect(page(wrong)).toBe(false);
+  });
+
+  test("a wrong declaration of a new part is named and left out, and the provider stays valid", () => {
+    const entries = (extra: Record<string, z.ZodType>) =>
+      earlierPage(z.discriminatedUnion("kind", [z.object({ ...folder, ...extra }).strict(), z.object({ ...file, ...extra }).strict()]));
+    const checked = (parts: { input?: z.ZodType; data?: z.ZodType }) => {
+      const manifest = compileCapabilities("drive", declared(parts)).manifest;
+      expect(fileProviderIssues(manifest)).toEqual([]);
+      return {
+        problem: fileProviderOptionProblem(manifest),
+        parts: fileProviderEntryParts(manifest),
+        recent: fileProviderListsRecent(manifest),
+      };
+    };
+    const line = "\n- list (folder.list) ";
+    const wrong: [part: string, declaration: { input?: z.ZodType; data?: z.ZodType }][] = [
+      ["$.recent", { input: FileProviderListInputSchema.extend({ recent: z.string().optional().describe("Wrong.") }).strict() }],
+      ["$.items[].detail", { data: entries({ detail: z.string().optional() }) }],
+      ["$.items[].detail", { data: entries({ detail: z.object({ pages: z.number() }).strict().optional() }) }],
+      ["$.items[].thumbnailHref", { data: entries({ thumbnailHref: z.string().nullable() }) }],
+    ];
+    for (const [part, declaration] of wrong) {
+      const result = checked(declaration);
+      expect(result).toEqual({ problem: expect.stringContaining(`${line}${part}: `), parts: [], recent: false });
+      // Folders and files declare the same field; each issue is reported once.
+      const lines = result.problem?.split("\n") ?? [];
+      expect(lines).toEqual([...new Set(lines)]);
+    }
+    expect(checked({ data: entries({ detail: z.number(), thumbnailHref: z.string().min(1).max(100).optional() }) }).parts).toEqual([
+      "thumbnailHref",
+    ]);
+    expect(checked(withPreview)).toEqual({ problem: undefined, parts: ["thumbnailHref", "detail"], recent: true });
+    // A field that fits is used, also when it is narrower or accepts more than `true`. Nothing shows what it means.
+    for (const detail of [z.enum(["draft", "final"]), z.string().min(1).max(80)])
+      expect(checked({ data: entries({ detail }) })).toEqual({ problem: undefined, parts: ["detail"], recent: false });
+    expect(checked({ input: FileProviderListInputSchema.extend({ recent: z.boolean().optional().describe("Own.") }).strict() })).toEqual({
+      problem: undefined,
+      parts: [],
+      recent: true,
+    });
+    expect(checked({})).toEqual({ problem: undefined, parts: [], recent: false });
+  });
+
+  test("Core keeps a running provider whose optional parts are wrong", () => {
+    const wrong = structuredClone(manifestFor(withPreview));
+    const listing = wrong.queries.find((query) => query.localId === "folder.list")!;
+    listing.dataSchema = JSON.parse(
+      JSON.stringify(listing.dataSchema, (key, value) => (key === "detail" ? { type: "string", minLength: 1, maxLength: 4000 } : value)),
+    );
+    listing.schemaHash = capabilityHash({ inputSchema: listing.inputSchema, dataSchema: listing.dataSchema });
+    const { manifestHash: _hash, ...base } = wrong;
+    wrong.manifestHash = capabilityHash(base);
+    expect(fileProviderOptionIssues(wrong)).toHaveLength(1);
+    const entry = resolveLiveCapabilityRegistryEntry(
+      "capabilities/drive",
+      { appId: "drive", manifest: wrong },
+      {
+        id: "drive",
+        name: "Drive",
+        icon: "ti ti-folders",
+        description: "Drive",
+        baseUrl: "http://drive:3000",
+        routes: ["/app/drive"],
+        capabilities: { protocolVersion: 2, manifestHash: wrong.manifestHash },
+      },
+    );
+    expect(entry?.manifest.fileProvider).toEqual(wrong.fileProvider);
   });
 });

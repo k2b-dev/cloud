@@ -1,10 +1,13 @@
 import { i18n } from "@k2b/stdlib";
 
-// The action and native file picker are available on first paint. The chooser and saver load their own words with the dialog.
+// The action and native file picker are available on first paint. The two file dialogs load the rest of their words with their code.
 export const fileActionMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      addFiles: "Add files",
+      loadingWindow: "Loading the files…",
+      cancel: "Cancel",
       tooLargeTogether: ({ limit }: { limit: string }) => `Too large together, up to ${limit}`,
       tooMany: ({ count }: { count: number }) => i18n.plural(count, "en", { one: "At most 1 file", other: `At most ${count} files` }),
       fileTooLarge: ({ name, limit }: { name: string; limit: string }) => `“${name}” is too large, up to ${limit}`,
@@ -20,6 +23,9 @@ export const fileActionMessages = i18n.define({
       showIn: ({ app }: { app: string }) => `Show in ${app}`,
     },
     de: {
+      addFiles: "Dateien hinzufügen",
+      loadingWindow: "Dateien werden geladen …",
+      cancel: "Abbrechen",
       tooLargeTogether: ({ limit }) => `Zusammen zu groß, höchstens ${limit}`,
       tooMany: ({ count }) => i18n.plural(count, "de", { one: "Höchstens 1 Datei", other: `Höchstens ${count} Dateien` }),
       fileTooLarge: ({ name, limit }) => `„${name}“ ist zu groß, höchstens ${limit}`,

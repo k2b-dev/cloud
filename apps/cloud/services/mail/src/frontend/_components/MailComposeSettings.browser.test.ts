@@ -142,13 +142,13 @@ const controls = async (page: Page) => ({
 
 /**
  * Picks a file from this device. When the page already knows that no Cloud app offers files, the dropzone opens the
- * device's dialog at once; while it still asks, the shared chooser opens on "This device", whose source opens it.
+ * device's dialog at once; while it still asks, the shared window opens, whose button for this device opens it.
  */
 const chooseDeviceFile = async (page: Page, file: { name: string; mimeType: string; buffer: Buffer }) => {
   const picker = page.waitForEvent("filechooser");
   await page.locator(".k2b-dropzone").click();
-  const device = page.locator('[role=dialog] .cloud-file-dialog__source[aria-current="true"]');
-  if ((await Promise.race([picker.then(() => "device"), device.waitFor().then(() => "chooser")])) === "chooser") {
+  const device = page.getByRole("button", { name: /^(?:Von diesem Gerät|Fotos)$/ });
+  if ((await Promise.race([picker.then(() => "device"), device.waitFor().then(() => "window")])) === "window") {
     expect(await page.getByRole("dialog").count()).toBe(1);
     await device.click();
   }

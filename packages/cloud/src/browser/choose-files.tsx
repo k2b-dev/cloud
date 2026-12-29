@@ -1,13 +1,17 @@
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { dialogCore, panelDialogWorkspaceOptions, toast } from "@k2b/ui";
-import { createSignal, onCleanup } from "solid-js";
-import type { FileChooserPlace } from "../contracts/file-chooser-place";
+import { createSignal, onCleanup, Show } from "solid-js";
 import { deviceFilesProblem } from "./choice-limits";
-import type { ChooseFilesOptions, FileProviderList } from "./FileChooser";
-import type { FileChooserPlaceState } from "./file-chooser-place";
+import type { ChooseFilesOptions, FileProviderList } from "./choose-files-options";
+import { fileActionMessages } from "./file-action-messages";
 import type { FileProviderCaller, FileProviderSource } from "./file-providers";
+import type { FilePage } from "./file-window-memory";
 import type { ProviderList } from "./provider-list";
 import { importOnDemand } from "./reload";
+import { signOutGeneration } from "./user-storage";
+
+/** The window's code, once a window of this page has loaded it: the next one opens complete. */
+let windowCode: typeof import("./file-window-page") | undefined;
 
 /**
  * One page's file choosing over its provider list. `caller` carries the locale and, in tests, the transport.
@@ -16,8 +20,13 @@ export const createFileChoosing = (
   list: ProviderList,
   caller: () => FileProviderCaller = () => ({ locale: document.documentElement.lang || "en" }),
 ) => {
-  // The person's last place, read once per page and kept with every place the chooser remembers afterwards.
-  let knownPlace: FileChooserPlaceState | undefined;
+  // Read as the page loads: after a sign-out this page no longer belongs to the person.
+  const page: FilePage = { generation: signOutGeneration(), changed: false };
+  /** The session is someone else's now. The next window begins as on a new page, with the applications of that person. */
+  const changeHands = () => {
+    Object.assign(page, { userId: undefined, generation: signOutGeneration(), changed: true } satisfies FilePage);
+    list.forget();
+  };
   const chooseFiles = (options: ChooseFilesOptions = {}): Promise<File[]> => {
     const { signal } = options;
     if (signal?.aborted) return Promise.resolve([]);
@@ -60,54 +69,55 @@ export const createFileChoosing = (
       );
     const load = () => {
       setProviders({ state: "loading" });
-      void settle(list.providers(discovery.signal));
+      void settle(list.refresh(discovery.signal));
     };
     if (known) void settle(list.refresh(discovery.signal));
     else load();
-    const [place, setPlace] = createSignal<FileChooserPlaceState>(knownPlace ?? { state: "loading" });
-    // The place module validates with Zod, so it loads with the chooser, never with the page. A failed load only
-    // means the chooser opens on This device, like `files.tsx` loading the provider list.
-    const places = () => import("./file-chooser-place");
-    if (!knownPlace)
-      void places()
-        .then((module) => module.readFileChooserPlace(caller(), discovery.signal))
-        .catch(() => null)
-        .then((value) => {
-          if (!open) return;
-          knownPlace = { state: "ready", place: value };
-          setPlace(knownPlace);
-        });
-    const remember = (value: FileChooserPlace | null) => {
-      knownPlace = { state: "ready", place: value };
-      void places()
-        .then((module) => module.rememberFileChooserPlace(caller(), value))
-        .catch(() => undefined);
+    const t = fileActionMessages.resolve([caller().locale]).t;
+    const loading = windowCode ? undefined : importOnDemand(() => import("./file-window-page"));
+    const [code, setCode] = createSignal(windowCode);
+    // The frame stands at once. Only the first window of a page waits for its code, and says so inside the frame.
+    const content = (close: (files: File[]) => void, focus?: (target: HTMLElement | null) => void) => {
+      void loading?.then((module) => {
+        if (!open) return;
+        if (!module) return close([]);
+        windowCode = module;
+        setCode(module);
+      });
+      return (
+        <Show
+          when={code()}
+          fallback={
+            <div class="k2-ui fw-host">
+              <div data-port="file-window-wait" aria-busy="true">
+                <span role="status">{t.loadingWindow}</span>
+                <div />
+                <button type="button" onClick={() => close([])}>
+                  {t.cancel}
+                </button>
+              </div>
+            </div>
+          }
+        >
+          {(module) => {
+            const { FileWindowPage } = module();
+            return (
+              <FileWindowPage
+                options={options}
+                providers={providers}
+                retryProviders={load}
+                caller={caller}
+                page={page}
+                onOther={changeHands}
+                ready={focus}
+                close={close}
+              />
+            );
+          }}
+        </Show>
+      );
     };
     return (async () => {
-      let abort = () => {};
-      const chooser = await Promise.race([
-        importOnDemand(() => import("./FileChooser")),
-        new Promise<undefined>((resolve) => {
-          abort = () => resolve(undefined);
-          signal?.addEventListener("abort", abort, { once: true });
-          if (signal?.aborted) abort();
-        }),
-      ]).finally(() => signal?.removeEventListener("abort", abort));
-      if (!chooser) {
-        discovery.abort();
-        return [];
-      }
-      const content = (close: (files: File[]) => void) => (
-        <chooser.FileChooser
-          options={options}
-          providers={providers}
-          retryProviders={load}
-          caller={caller}
-          place={place}
-          remember={remember}
-          close={close}
-        />
-      );
       try {
         if (options.openDetail) {
           const picked = await options.openDetail<File[]>((close) => {
@@ -115,20 +125,17 @@ export const createFileChoosing = (
             signal?.addEventListener("abort", cancel, { once: true });
             onCleanup(() => signal?.removeEventListener("abort", cancel));
             if (signal?.aborted) queueMicrotask(cancel);
-            return <div class="cloud-file-chooser-dialog cloud-file-chooser-dialog--preview h-full">{content(close)}</div>;
+            return <div class="h-full">{content(close)}</div>;
           });
           return picked ?? [];
         }
         return (
-          (await dialogCore.open<File[]>(content, {
+          (await dialogCore.open<File[]>((close, { focusReady }) => content(close, focusReady), {
             ...panelDialogWorkspaceOptions,
-            // Only choosing has the preview column, so only it grows on wide screens.
-            panelClassName: `${panelDialogWorkspaceOptions.panelClassName} cloud-file-chooser-dialog cloud-file-chooser-dialog--preview`,
-            // A remembered folder that already shows its rows keeps focus there; otherwise the open source takes it.
-            initialFocus: (dialog) =>
-              dialog.querySelector<HTMLElement>('.cloud-file-dialog__list [role="gridcell"][tabindex="0"]') ??
-              dialog.querySelector<HTMLElement>('.cloud-file-dialog__source[aria-current="true"]'),
-            signal: options.signal,
+            panelClassName: `${panelDialogWorkspaceOptions.panelClassName} cloud-file-window`,
+            ariaLabel: t.addFiles,
+            initialFocus: (dialog) => dialog.querySelector<HTMLElement>('[data-port="file-window-wait"] button'),
+            signal,
             history: true,
           })) ?? []
         );

@@ -1,11 +1,11 @@
 import { Button, PanelDialog, Skeleton } from "@k2b/ui";
 import { For, type JSX, Show } from "solid-js";
 
-/** One place in the sources column: This device or an application from the capability catalog. */
+/** One place in the sources column: an application from the capability catalog. */
 export type FileDialogSource = { id: string; name: string; icon: string };
 
 /**
- * The frame both file dialogs share: the title, the sources on the left (tabs on a phone), the toolbar row and the
+ * The frame of the save dialog: the title, the sources on the left (tabs on a phone), the toolbar row and the
  * content on the right, and a footer with the status and the actions. The frame keeps one size in every state.
  */
 export function FileDialogFrame(props: {
@@ -16,10 +16,6 @@ export function FileDialogFrame(props: {
   /** The path and filter row; without it, the content starts at the top of the column. */
   toolbar?: JSX.Element;
   children: JSX.Element;
-  /** A column beside the content on wide screens, such as the chooser's preview; hidden below its breakpoint. */
-  aside?: JSX.Element;
-  /** Covers the dialog while files are dragged over it. */
-  overlay?: JSX.Element;
   status: JSX.Element;
   statusError?: boolean;
   actions: JSX.Element;
@@ -29,16 +25,12 @@ export function FileDialogFrame(props: {
       {/* `display: contents`, so header, body, and footer stay the panel's own rows. */}
       <div ref={props.ref} class="cloud-file-chooser cloud-file-dialog">
         <PanelDialog.Header title={props.title} close={props.close} />
-        {props.overlay}
         <div class="cloud-file-dialog__body">
           {props.sources}
           <div class="cloud-file-dialog__main" data-toolbar={props.toolbar ? "true" : undefined}>
             <Show when={props.toolbar}>{props.toolbar}</Show>
             <div class="cloud-file-dialog__content">{props.children}</div>
           </div>
-          <Show when={props.aside}>
-            <aside class="cloud-file-dialog__aside">{props.aside}</aside>
-          </Show>
         </div>
         <PanelDialog.Footer>
           <span class="cloud-file-chooser__status" role="status" data-error={props.statusError ? "true" : undefined}>

@@ -1106,6 +1106,14 @@ const openConversationIndex: ConcurrentIndex = {
     WHERE (work_status <> 'done'::text)`,
 };
 
+// The folder of all files and the recent files read each mailbox newest first; without it, they read and sort every
+// attachment of the reader's mailboxes.
+const newestAttachmentIndex: ConcurrentIndex = {
+  name: "attachment_files_newest_idx",
+  table: "mail.attachment_files",
+  definition: "(mailbox_id, internal_date DESC, attachment_id DESC)",
+};
+
 type IndexConnection = Awaited<ReturnType<SqlClient["reserve"]>>;
 const readBackgroundIndexState = async (db: SqlClient | IndexConnection, index: UniqueBackgroundIndex) => {
   const [state] = await db<{ present: boolean; valid: boolean; building: boolean }[]>`
@@ -1370,6 +1378,7 @@ export const startMailIndexBuilds = async (): Promise<void> => {
       openConversationIndex,
       activityFeedIndex,
       actorAssignmentIndex,
+      newestAttachmentIndex,
       draftRemoteIdIndex,
       {
         name: "blobs_verify_due_idx",

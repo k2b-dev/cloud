@@ -3,9 +3,9 @@ title: Offer and choose files across applications
 navTitle: File providers
 section: Platform services
 order: 558
-description: Let people add files from any Cloud application with one chooser, save copies into applications such as Files, and implement the file-provider contract so your application can offer its files.
+description: Let people add files from any Cloud application with one window, save copies into applications such as Files, and implement the file-provider contract so your application can offer its files.
 tags: [capabilities, files, contracts, streams, upload]
-updated: 2026-12-18
+updated: 2026-12-27
 ---
 
 # Offer and choose files across applications
@@ -52,65 +52,84 @@ Spaces task media, Notebooks attachments, and Assistant chats and Projects
 attach files this way.
 
 Importing the file controls or rendering a save label does not discover
-providers. Discovery starts with the first choose or save action. The file chooser
-opens on **This device** while its sources load, with reserved space for the
-application list. A failed discovery shows **Try again** in that dialog;
-people can still choose a file from this device or cancel. The successful
-list is shared by choosing and saving for this document.
+providers. Discovery starts with the first choose or save action. The window
+opens at once and shows what it knows. If discovery fails, it says so with
+**Try again**; people can still choose a file from this device or cancel. The
+successful list is shared by choosing and saving for this document.
 
 - **No providers already known:** it opens the device's file dialog
   directly, as an `<input type="file">` would. That dialog needs the user activation of the
   click, so do not `await` anything before calling it. A visitor whom the
   capability catalog refuses, such as someone on a public page, has no
-  providers either. On the first action, the chooser stays on **This device**
-  after an empty or refused answer; its device control opens the native dialog
-  from that new click. A refused answer is not kept: the next call asks the
-  catalog again, so a session renewed in the meantime finds its providers.
-- **With providers:** it opens one file dialog with every provider beside
-  **This device**. Inside a provider, people browse folders page by page,
-  search by name, and choose files; on wide screens the file in focus shows
-  a preview. See the [file chooser](/en/ui/cloud/file-chooser) for the
-  presentation.
-- **Where it opens:** where the person was last, the same in every
-  application and on every device: the provider folder of their last
-  choice, or **This device**. Cloud keeps this place per person
-  (`GET` and `PUT /api/me/file-chooser/place`) and the chooser updates it as
-  it closes; your application passes nothing. The place is a provider app
-  and up to 16 folder IDs with their names, never access: the provider
-  authorizes each folder again. A folder that is gone opens the provider's
-  root, and a provider that is gone leaves **This device** open, both
-  without an error. Only a place the person moved to replaces the stored
-  one; closing where the chooser opened keeps it. If the place cannot be read or saved, the chooser opens
-  on **This device** and works as before.
+  providers either. On the first action, the window stays open after an empty
+  or refused answer and offers the files of this device; its button opens the
+  device's dialog from that new click. A refused answer is not kept: the next
+  call asks the catalog again, so a session renewed in the meantime finds its
+  providers.
+- **With providers:** it opens one window for all of them. A sidebar lists
+  **From this device**, **Recent**, and one group per application with its
+  places, which are the folders of its root page. The groups follow the
+  person's app bar. **Recent** mixes the newest files of every provider that
+  offers them. One search field asks every provider. See the
+  [file chooser](/en/ui/cloud/file-chooser) for the presentation.
+- **Every provider answers for itself:** the window asks all of them at the
+  same time. One that has not answered after 10 seconds, or fails, is marked
+  **Not responding** in its own group, with **Try again**. The others work.
+  An answer that arrives later moves nothing that is already on the screen.
+- **What the browser remembers:** the view (tiles or list), the opened
+  groups, the last three folders someone took a file from, and the last known
+  places and recent files of each provider. This stays in the browser under
+  the signed-in person and is removed when they sign out. It is shown until
+  the providers answer. It is never access: the provider authorizes every
+  folder and file again, and a folder that is gone leaves the list. What a
+  provider answered for a `context` is not kept, neither its places nor its
+  recent files. Before the window shows or keeps any of this, it asks the
+  server whose session it is.
+- **When someone else signs in** or the person signs out while the window is
+  open, the window closes and the call resolves `[]`. A short message says why,
+  and that the files can be chosen again. The next call opens a window for
+  whoever is signed in then, with their applications. The window asks the
+  server whose session it is after each answer of a provider, when the person
+  comes back to **Recent**, to a folder, or to the browser tab, and after
+  **Add**, while the files are still being read. A longer transfer is checked
+  once more before the files are handed over, and a sign-out in another tab
+  closes the window at once. So a call never resolves with provider files of
+  two people. If the server cannot say who is signed in, **Add** says so,
+  offers **Try again**, and hands nothing over. On a page that names no person,
+  such as one of the phone app, the window belongs to the first person the
+  server names. Until then it lists no providers, and only files from this
+  device are possible.
 - **`accept`** (`<input accept>` syntax) limits what can be chosen. Provider
-  files that do not match are shown disabled with the reason.
+  files that do not match are shown disabled with the reason. If you accept
+  only pictures, other files are left out and counted instead.
 - **`maxBytes`** is the largest single file you take from a provider. The
   provider's read limit applies as well; Files reads up to 50 MiB.
 - **`maxFiles`** and **`maxTotalBytes`** bound one choice, for example the
-  attachments a draft can still take and its attachment limit. Above them,
-  **Add** stays disabled and the status says why. A single file above
+  attachments a draft can still take and its attachment limit. They count
+  over all providers together. Above them, **Add** stays disabled and the
+  window says why; it never leaves files out by itself. A single file above
   `maxTotalBytes` is shown disabled like one above `maxBytes`. Without them,
-  only the limit per file applies. The dialog shows the limits you pass on
-  **This device** and in the status. The same limits apply to files picked or
-  dropped from this device: the chooser stays open and says why, and without
+  only the limit per file applies. The window shows the limits you pass. The
+  same limits apply to files picked, dropped, or pasted from this device: the
+  window stays open and says why, and without
   providers, where the device's dialog opens directly, it resolves `[]` and a
   toast says why. `accept` and your own upload checks still apply.
 - **`multiple`** allows several files; it defaults to `false`. **`signal`**
-  closes the chooser, or stops waiting for the device's dialog, and resolves
+  closes the window, or stops waiting for the device's dialog, and resolves
   `[]`.
 - **`context`** tells supporting providers what the person is working on:
   `{ refs: [{ type: "customers.customer", id: "c1" }] }`. Pass an object or an
   async function `(signal) => Promise<FileProviderContext>`. The function runs
-  lazily when someone opens a supporting provider. A successful result is kept
-  for this chooser. If the function cannot determine the context, it should
-  reject instead of returning empty refs, so the chooser shows **Try again**
-  and lets it run again instead of showing "No matching files".
-  The chooser drops invalid and duplicate refs (same type and ID), keeping the
+  once when the window opens and a provider supports it. If it cannot
+  determine the context, it should reject instead of returning empty refs. The
+  provider's group then says **Not responding**, and **Try again** runs the
+  function again.
+  The window drops invalid and duplicate refs (same type and ID), keeping the
   first 20. Only providers whose `list` explicitly accepts compatible `context`
   receive it; other providers keep listing as before. Refs are hints, never
   access. Pass **`noMatchingFiles`** to title an empty provider root that
   received context, for example "No matching files for these recipients".
-  It defaults to "No matching files"; the other sources stay beside it.
+  The other applications stay beside it.
 - **Reads** run through the provider's read stream on the same-origin gateway
   path, at most three at a time, with progress per file. **Cancel** stops
   them, and closing the dialog aborts every request and drops what was read.
@@ -134,19 +153,15 @@ list is shared by choosing and saving for this document.
   take a file by its name or type. Serve stored files with
   `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` as
   for any upload.
-- **Previews** use the provider's read stream after focus rests for 250 ms.
-  The same limits, `accept` and type checks apply. The viewer can show
-  text, Markdown, code, CSV, TSV, XLSX, PDFs, raster images, audio and video.
-  Blocked files and SVGs stay unread. **Add** reuses what a preview read when it still has the listed
-  size; otherwise it reads the file again within the choice's limits. The
-  browser keeps previews of the selected files and the one shown last, at
-  most `maxTotalBytes` together beyond that one, and drops them when the
-  folder changes or the dialog closes. Small screens show no preview and
-  read nothing for one.
-- **A provider that is gone:** when a provider's root answers 403 or 404, it
-  leaves the sources of this dialog, and the status says it is no longer
-  available. A folder deeper inside that answers 403 or 404 shows the
-  reason with **Up**.
+- **The large view** is the [`Lightbox`](/en/ui/content/media#lightbox). It
+  reads a file through the provider's read stream when someone opens it. The
+  same limits, `accept` and type checks apply. It shows text, Markdown, code,
+  CSV, TSV, XLSX, PDFs, raster images, audio and video. Blocked files and SVGs
+  stay unread. **Add** reuses what the large view read when it still has the
+  listed size; otherwise it reads the file again within the choice's limits.
+- **A provider that is gone:** when a provider's root answers 403 or 404, its
+  group leaves the sidebar. A folder that answers 403 or 404 shows the reason
+  and the way back.
 - **Access:** every folder page and every read is an ordinary capability
   call as the signed-in person; the provider authorizes each one, and Cloud
   records it like any other call. Showing a provider is not a grant.
@@ -159,7 +174,7 @@ action: do not add a second "From Cloud" button next to it.
 
 `FileDropzone` and `Chat.Composer` open the device's file dialog by default.
 Pass `chooseFiles` as their `choose` function, and their click or **Attach
-files** goes through the same chooser while drops and pasted files keep their
+files** goes through the same window while drops and pasted files keep their
 path:
 
 ```tsx
@@ -176,10 +191,10 @@ import { Chat, FileDropzone } from "@k2b/ui";
 
 Both call `choose` inside the click or menu activation, so the device's dialog
 still opens directly when an earlier file action found no providers.
-On the first action, the chooser opens while providers load. When a dialog
-holds the dropzone, the chooser opens over it by default. In a v2
+On the first action, the window opens while providers load. When a dialog
+holds the dropzone, the window opens over it by default. In a v2
 `SettingsDialog`, pass `openDetail: settings.openDetail` to `chooseFiles`.
-The chooser then replaces the current panel inside the same window. Picking
+The files then replace the current panel inside the same window. Picking
 files or cancelling restores the panel and its focus.
 
 ### Take dropped files too
@@ -203,7 +218,7 @@ import { FileDropTarget } from "@k2b/ui";
 The whole workspace main area, detail panel, or dialog around it becomes the
 target, never the sidebar, and a calm overlay says what dropping does. A more
 specific target inside, such as a folder row, wins under the pointer. While the
-chooser is open it takes dropped files itself, like files picked from this
+window is open it takes dropped files itself, like files picked from this
 device, and the page behind it does not. Keep the upload button; dropping
 needs a pointer.
 
@@ -290,12 +305,12 @@ Mail attachments, one or all of a message and each in the details panel,
 Spaces task media, Notebooks attachments, Grids base exports, and Assistant
 chat and Project files save this way.
 
-- **Where:** the dialog uses the chooser's frame and lists every provider
+- **Where:** the dialog lists every provider
   whose `save` passes `fileProviderIssues` on the left. It opens in the
   first, such as Files; with none, it says calmly that no application can
   store files and points to the download. When the catalog refused the page earlier, such as
   during a session renewal, the dialog asks it again. Inside a provider,
-  people browse and filter folders as in the chooser. Files are listed so
+  people browse folders page by page and filter them by name. Files are listed so
   that taken names are visible, but only folders open. **Save** is enabled in a folder whose page reports
   `writable`; a provider's root is never a target.
 - **Content:** a `Blob` is saved as it is. A URL is read only after the
@@ -352,7 +367,9 @@ function, and `FILE_PROVIDER_FUNCTIONS` lists their names. `save` must declare
   the previous page; send it with the same `parent`, `query`, `limit`, and
   optional `context` and `scope`. A provider may reject a cursor with other
   values; Files answers `409 cursor_invalid`. A provider that can search
-  below a folder accepts `scope: "tree"`; see **Search below a folder**.
+  below a folder accepts `scope: "tree"`; see **Search below a folder**. A
+  provider that knows the newest files accepts `recent: true`; see **Offer
+  places, recent files, and pictures**.
 - **Entries** are `folder` or `file`, with an opaque `id` of up to 2,048
   characters and a `name`. Files also carry `size` and may carry `mediaType`.
   Both kinds may carry `updatedAt`, a Tabler `icon` class, and up to three
@@ -362,7 +379,8 @@ function, and `FILE_PROVIDER_FUNCTIONS` lists their names. `save` must declare
   a folder**). A tree-search hit may carry
   `location`, up to 1,024 characters: the folders between the searched folder
   and the hit as people read them, for example `Team / Reports`. Consumers
-  show it as text, cleaned of control and bidi characters.
+  show it as text, cleaned of control and bidi characters. Entries may also
+  name a picture in `thumbnailHref` and one short line in `detail`.
 - **`read`** takes a file `id` from `list` and returns a read stream. Report
   the file's media type in the stream descriptor.
 - **`save`** takes a `parent` folder `id`, a single file `name`, a
@@ -499,8 +517,8 @@ Keep these rules in every call:
 
 ## Search below a folder
 
-The chooser's name filter can search the open folder and every folder below
-it, as Files does. Use `FileProviderTreeListInputSchema` as your list Query's
+The search of the window asks every provider. Yours can find names in every
+folder, as Files does. Use `FileProviderTreeListInputSchema` as your list Query's
 input to accept `scope`:
 
 ```ts
@@ -532,8 +550,8 @@ import { FileProviderListDataSchema, FileProviderTreeListInputSchema } from "@k2
   answer 403 or 404 for it, which consumers read as lost access. Only a
   listing without `query` that answers 403 or 404 means the folder or the
   provider is gone. Consumers keep the note once any page of a search sets
-  it; the chooser shows **Some subfolders could not be searched** in its
-  status line and keeps the hits, without an error.
+  it; the window keeps the hits and says that your application could not search
+  some folders, without an error.
 - Files searches as the person's Unix identity, and Filegate refuses such a
   tree search as a whole when any folder below is unreadable, even one that
   would not match. Files then filters names inside `parent` only
@@ -543,11 +561,85 @@ import { FileProviderListDataSchema, FileProviderTreeListInputSchema } from "@k2
 
 Consumers check `fileProviderSearchesTree(manifest)` before they send
 `scope`; like context support, it reads an explicitly named, compatible
-`scope` property from the list input. The chooser then labels its filter
-**Search here and in subfolders**; for other providers it says **Filter this
-folder**. It asks after 250 ms and stops a request that is still running when
-the person types again. A provider can accept both `context` and `scope`
+`scope` property from the list input. For another provider,
+the window searches one folder, the open one or its first place, and says so:
+"Archive searches only “2026”, not its subfolders." It asks after 200 ms and
+stops a request that is still running when the person types again. A provider can accept both `context` and `scope`
 with an input that extends both schemas.
+
+## Offer places, recent files, and pictures
+
+The window that adds files can use four more things from your application.
+All four are optional. A provider without them stays valid and works as
+before.
+
+| Part | Where you declare it | Without it |
+| --- | --- | --- |
+| Places | The folders of your root page | Your group shows only **All files**, the files of your root |
+| Recent files | `recent` in the input of `list` | Your files are missing in **Recent** |
+| Picture | `thumbnailHref` in an entry | The entry shows a sheet with the kind of file |
+| Short line | `detail` in an entry | The entry shows only its name, size, and time |
+
+Places need no declaration. The folders that your root page returns, the page
+without `parent`, are the places of your source. A window shows them in your
+order, with the `name` and `icon` of each folder. Put the folder that most
+people need first: a group shows as many places as fit, at least three, and
+the rest behind **Show all**. Files that lie directly in your root are behind
+one more place in front of your folders, **All files**. There is no second list
+to fill.
+
+Declare the other parts with the schemas of the contract:
+
+```ts
+import { FileProviderPreviewListDataSchema, FileProviderRecentListInputSchema } from "@k2b/cloud/contracts";
+
+"folder.list": {
+  title: "Browse archived documents",
+  description: "List one folder, or with recent, the newest documents of all folders.",
+  input: FileProviderRecentListInputSchema,
+  data: FileProviderPreviewListDataSchema,
+  openWorld: false,
+  run: async (input, context) => ok({ data: await listDocuments(context.accessSubject, input) }),
+},
+```
+
+**Recent files.** A consumer sends `recent: true` without `parent` and
+without `query`, and continues with `cursor` and the same `recent`. Answer an
+ordinary page of files from all your folders:
+
+- Return files only, each with `updatedAt`, newest `updatedAt` first.
+- `updatedAt` is the time when the person last used the file. If your
+  application does not know that, use the best time it has, such as the last
+  change or the arrival of the file.
+- List only files that the caller can open, as in every folder.
+- Keep the order total, for example by time and then by ID. Files of the same
+  moment must not repeat or disappear between two pages.
+
+Consumers check `fileProviderListsRecent(manifest)` before they send `recent`.
+Like `scope`, the property must be named in the list input. An open input
+object does not opt in. A provider can accept `context`, `scope`, and `recent`
+with one input that extends the schemas.
+
+**Picture.** `thumbnailHref` is the address of a small picture of the entry, up
+to 2,048 characters. The consumer loads it as the signed-in person, so your
+route checks access again. Name it only for entries where the route answers
+with a picture. The address is input from another application, and
+`@k2b/cloud/browser` accepts only a path of the same Cloud that:
+
+- begins with `/api/<your app ID>/`, `/app/<your app ID>/`, or
+  `/public/<your app ID>/`, and names something below it;
+- is written as the browser sends it, with ASCII characters only, no space, no
+  backslash, no `.` or `..` segment, and no `#`;
+- hides no `.`, `/`, `\`, `%`, or control character behind an escape such as
+  `%2e` or `%2F` in the path. The query may contain any escape.
+
+An address that breaks a rule drops the picture. The entry stays. If a file
+name can contain such characters, put it in the query or use the file's ID.
+
+**Short line.** `detail` is one line of plain text in the language of the
+request, up to 255 characters, for example the sender or the author. Consumers
+show it as text on one line and remove control and bidi characters. A line
+that is too long is left out, so shorten it yourself.
 
 ## Offer matching files
 
@@ -585,9 +677,11 @@ resource types, for example the contacts a mail goes to.
 Your provider decides how to use these hints. An invoice provider can show only
 invoices for matching customers and nothing without a matching customer. An
 empty `refs` array means the caller supplied context but nothing matched.
-When the root has no files or further pages, the chooser shows "No matching
-files". Name filters keep their own empty state, and empty subfolders still
-say "This folder is empty". Keep the context unchanged across cursor pages.
+The files of your root are one click away under **All files**, which is the
+first place of your group whenever a consumer passes `context`. When the root
+has no files or further pages, the window says "There is no matching file
+here." or shows the caller's `noMatchingFiles`. Empty subfolders still say
+"This folder is empty". Keep the context unchanged across cursor pages.
 Files does not accept context and keeps its ordinary folder browsing.
 
 Refs are hints, never permissions or proof. Authorize every list and read call
@@ -621,6 +715,18 @@ checks that it explicitly names `context` and accepts the context list contract;
 a loose object that only allows extra properties does not opt in. The base
 `fileProviderIssues` check stays unchanged.
 
+The optional parts have their own check, `fileProviderOptionIssues`. It reads
+`recent`, `thumbnailHref`, and `detail` where you name them. A wrong part never
+stops your application: `app.start()` runs the check after `fileProviderIssues`,
+writes one warning to the log, and goes on. The warning says that the
+application starts without this part, names the field, for example
+`list (folder.list) $.items[].detail: must be at most 255 characters`, and says
+when you have to change something. Your provider stays available without that
+part. A consumer does not send `recent`, and it leaves `thumbnailHref` or
+`detail` out of every entry. The entries themselves stay. A consumer uses
+`thumbnailHref` and `detail` only when your schema names them;
+`fileProviderEntryParts` returns the parts it uses.
+
 Test a declaration with the same function Cloud uses:
 
 ```ts
@@ -650,17 +756,39 @@ catalog page while the browser is idle and keeps the applications whose
 passes. Each dialog shows the kept list at once and reads the catalog once
 more behind it, so a new or removed provider shows up without a reload; a
 failed refresh keeps the list. If the list is not known yet when someone
-clicks, the chooser opens at once with two grey loading rows below **This
-device**, and providers take their place as they arrive. A failed catalog
-read shows **Try again** in that place instead of an empty list.
+clicks, the window opens at once and says that it looks for applications with
+files. A failed catalog read shows **Try again** instead of an empty list.
 
 ## Roll out a provider
 
-Adding context or tree-search support needs no catalog-reader update: both
-are declared in the list input, with no new field in `fileProvider`. Older
-consumers keep listing the provider without them. Consumers use
-`fileProviderAcceptsContext` and `fileProviderSearchesTree` before sending
-`context` or `scope`.
+Adding context, tree-search, or recent-files support needs no catalog-reader
+update: they are declared in the list input, with no new field in
+`fileProvider`. Older consumers keep listing the provider without them.
+Consumers use `fileProviderAcceptsContext`, `fileProviderSearchesTree`, and
+`fileProviderListsRecent` before sending `context`, `scope`, or `recent`.
+
+`thumbnailHref` and `detail` need no update either. An older Core or consumer
+accepts entries with them and ignores them.
+
+Check the names before you update `@k2b/cloud`: your entries may already have a
+field named `thumbnailHref` or `detail`, or your list input a field named
+`recent`, with another meaning. Cloud uses a field with one of these names as
+soon as it fits the contract. It does not have to look the same. `thumbnailHref`
+and `detail` fit when the contract allows every value that your schema allows,
+and `recent` fits when your schema accepts `true`. There is no warning, because
+Cloud cannot know what the field means to you. These fields fit, for example:
+
+- `recent: z.boolean().optional()`. Cloud may send `recent: true` to ask for the
+  newest files.
+- `detail: z.enum(["draft", "final"])`, or a `detail` of at most 80 characters.
+  The value becomes the short line, visible to everyone who sees the entry.
+
+Rename a field that fits but means something else. The file chooser does not send
+`recent` or show short lines and pictures yet, but it is planned.
+
+A field that does not fit, for example a `detail` that is an object or a text
+without a maximum length, needs no change. Your application starts and writes the
+warning above, and consumers do not use the field.
 
 `title` and `icon` are new fields in `fileProvider`. A catalog reader from a
 release before them leaves out a declaration that carries them, so the

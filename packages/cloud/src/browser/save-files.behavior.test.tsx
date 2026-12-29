@@ -12,6 +12,8 @@ const drive: FileProviderSource = {
   list: "folder.list",
   context: false,
   tree: false,
+  recent: false,
+  parts: [],
   read: "file.read",
   maxBytes: 1_000,
   save: { id: "file.save", maxBytes: 1_000 },

@@ -88,7 +88,7 @@ import {
   UniversalSearchInputSchema,
 } from "../contracts/capabilities";
 import { discussionContainersPageIssues, discussionsIssues } from "../contracts/discussions";
-import { fileProviderIssues } from "../contracts/file-provider";
+import { type FileProviderIssue, fileProviderIssues, fileProviderOptionIssues } from "../contracts/file-provider";
 import { messageDraftsIssues } from "../contracts/message-drafts";
 import { typeViewIssues } from "../contracts/resource-types";
 import { canonicalLocale, localeFallbackChain, normalizeLocale } from "../shared/locale";
@@ -960,6 +960,18 @@ const assertOneSearchLookup = (queries: Iterable<{ localId: string; universalSea
   if (lookups.length > 1) throw new Error(`Only one Universal Search Query may declare lookup; found ${lookups.join(", ")}`);
 };
 
+const fileProviderIssueLines = (issues: readonly FileProviderIssue[]): string =>
+  issues.map((issue) => `- ${issue.function} (${issue.localId}) ${issue.path}: ${issue.message}`).join("\n");
+
+/** What `app.start()` logs about optional parts of a file provider that do not match; the application starts anyway. */
+export const fileProviderOptionProblem = (manifest: CapabilityManifest): string | undefined => {
+  const issues = fileProviderOptionIssues(manifest);
+  if (issues.length === 0) return undefined;
+  return `The application starts and its files are still offered. Only an optional part of fileProvider is left out, because it does not match the file-provider contract:
+${fileProviderIssueLines(issues)}
+To offer recent files, a picture, or a short line, declare the part as the contract describes. If you do not want to offer it, you do not have to change anything.`;
+};
+
 export const compileCapabilities = (
   appId: string,
   definitions: CapabilityDefinitions,
@@ -1513,13 +1525,8 @@ export const compileCapabilities = (
       `accountSource does not match the account-source contract:\n- ${sourceIssues.map((issue) => `${issue.function} (${issue.localId}) ${issue.path}: ${issue.message}`).join("\n- ")}`,
     );
   const providerIssues = fileProviderIssues(manifest);
-  if (providerIssues.length > 0) {
-    throw new Error(
-      `fileProvider does not match the file-provider contract:\n- ${providerIssues
-        .map((issue) => `${issue.function} (${issue.localId}) ${issue.path}: ${issue.message}`)
-        .join("\n- ")}`,
-    );
-  }
+  if (providerIssues.length > 0)
+    throw new Error(`fileProvider does not match the file-provider contract:\n${fileProviderIssueLines(providerIssues)}`);
   const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest)).byteLength;
   if (manifestBytes > MAX_CAPABILITY_MANIFEST_BYTES) {
     throw new Error(`Capability manifest exceeds the ${MAX_CAPABILITY_MANIFEST_BYTES}-byte registry limit`);

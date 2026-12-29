@@ -1,112 +1,18 @@
-/* The shared file dialogs (@k2b/cloud/browser/files): "Add files" and "Save
-   to…". They open in the workspace frame, which takes the whole screen on
-   phones. On wider screens they keep one fixed size of 680 × 480 px, so moving
-   between sources, folders, and states never resizes or moves the frame. From
-   75 rem, "Add files" grows to 1040 × 640 px with a preview column beside the
-   list. Unlayered, like the shared frame rules.
+/* The shared save dialog (@k2b/cloud/browser/files): "Save to…". It opens in the
+   workspace frame, which takes the whole screen on phones. On wider screens it
+   keeps one fixed size of 680 × 480 px, so moving between sources, folders, and
+   states never resizes or moves the frame. Unlayered, like the shared frame
+   rules.
 
    One grid: every column keeps an outer inset --cloud-file-dialog-inset; title, tiles, and status
-   start at --cloud-file-dialog-text-x; the close button, the filter, the rows, and Add end --cloud-file-dialog-inset
-   before the right edge. The first source, the toolbar row, and the drop zone
+   start at --cloud-file-dialog-text-x; the close button, the filter, the rows, and Save end --cloud-file-dialog-inset
+   before the right edge. The first source and the toolbar row
    share one top edge, and a source is as high as the filter (--cloud-file-dialog-row). */
 @media (min-width: 64rem) {
   .k2b-ui .k2b-dialog.k2b-panel-dialog-frame.cloud-file-chooser-dialog {
     width: min(42.5rem, calc(100vw - 2rem), var(--k2b-dialog-available-width));
     height: min(30rem, calc(100dvh - 2rem), var(--k2b-dialog-available-height));
   }
-}
-
-@media (min-width: 75rem) {
-  .k2b-ui .k2b-dialog.k2b-panel-dialog-frame.cloud-file-chooser-dialog--preview {
-    width: min(65rem, calc(100vw - 2rem), var(--k2b-dialog-available-width));
-    height: min(40rem, calc(100dvh - 2rem), var(--k2b-dialog-available-height));
-  }
-
-  .cloud-file-chooser-dialog--preview .cloud-file-dialog__body {
-    grid-template-columns: 11.75rem minmax(0, 1fr) 20rem;
-  }
-}
-
-/* The preview has its own column, from the divider to the dialog edge. */
-.cloud-file-dialog__aside {
-  display: none;
-  min-width: 0;
-  min-height: 0;
-  border-left: 1px solid var(--k2b-border);
-}
-
-@media (min-width: 75rem) {
-  .cloud-file-chooser-dialog--preview .cloud-file-dialog__aside {
-    display: block;
-  }
-}
-
-.cloud-file-preview {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  overflow: auto;
-}
-
-.cloud-file-preview__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: none;
-  height: 3rem;
-  padding-inline: 1rem 0.5rem;
-  font-weight: 500;
-}
-
-.cloud-file-preview__frame {
-  flex: 0 0 min(24rem, 70%);
-  min-height: 0;
-  border-block: 1px solid var(--k2b-border);
-}
-
-/* A strip of tools brings the line below it. */
-.cloud-file-preview__frame:has([data-tools]) {
-  border-block-end: 0;
-}
-
-.cloud-file-preview__frame > span {
-  display: grid;
-  place-items: center;
-  height: 100%;
-  color: var(--k2b-text-muted);
-  font-size: 0.8125rem;
-}
-
-.cloud-file-preview__details {
-  padding: 0.75rem 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
-}
-
-.cloud-file-preview__name {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.cloud-file-preview__facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
-  margin: 0;
-  color: var(--k2b-text-muted);
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
 }
 
 .cloud-file-chooser {
@@ -336,7 +242,7 @@
   overflow-y: auto;
 }
 
-/* Rows: check, tile, name over size and date, and a chevron for folders. */
+/* Rows: tile, name over size and date, and a chevron for folders. */
 .k2b-ui .cloud-file-dialog__list .k2b-file-grid[data-layout="list"] .k2b-file-grid__item {
   height: 3rem;
   padding: 0 0.5rem;
@@ -356,14 +262,6 @@
 
 .cloud-file-dialog__tile[data-kind="folder"] {
   color: var(--k2b-accent-600, var(--k2b-text-secondary));
-}
-
-.cloud-file-dialog__name-line {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-  font-weight: 500;
 }
 
 .cloud-file-dialog__name {
@@ -387,24 +285,9 @@
   white-space: nowrap;
 }
 
-/* A search hit leads with where it lies; the folders give way before size and date. */
-.cloud-file-chooser__location {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .cloud-file-dialog__chevron {
   color: var(--k2b-text-muted);
   font-size: 1rem;
-}
-
-.cloud-file-chooser__tag {
-  flex: none;
-}
-
-.cloud-file-dialog__narrow {
-  display: none;
 }
 
 .cloud-file-dialog__skeleton-rows {
@@ -460,36 +343,7 @@
   font-size: 0.8125rem;
 }
 
-/* This device: the drop zone fills the content; a click opens the device's
-   own dialog. The source row names the place, so its label is for screen
-   readers only. */
-.cloud-file-dialog__device {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.k2b-ui .cloud-file-dialog__device > .k2b-field {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.k2b-ui .cloud-file-dialog__device .k2b-dropzone {
-  height: 100%;
-  min-height: 0;
-  box-sizing: border-box;
-}
-
-.k2b-ui .cloud-file-dialog__device .k2b-field__label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* The transfer after Add or Save. */
+/* The transfer after Save. */
 .cloud-file-chooser__downloads {
   display: flex;
   flex-direction: column;
@@ -558,7 +412,6 @@
   gap: 0.5rem;
 }
 
-/* Wide enough for "Add (99)", so a growing count never moves Cancel. */
 .k2b-ui .cloud-file-chooser__add {
   min-width: 9.5rem;
 }
@@ -694,7 +547,6 @@
     display: none;
   }
 
-  .cloud-file-dialog__device,
   .cloud-file-chooser__state {
     padding: 0 var(--cloud-file-dialog-inset) var(--cloud-file-dialog-inset);
   }
@@ -714,27 +566,9 @@
     height: 3.5rem;
   }
 
-  /* Only a list with checkboxes has a column for them; the "Save to…" list keeps the columns of FileGrid. */
-  .k2b-ui .cloud-file-dialog__list .k2b-file-grid[data-layout="list"][data-checks="true"] .k2b-file-grid__item {
-    grid-template-columns: 1.25rem 2rem minmax(0, 1fr) auto;
-  }
-
-  .k2b-ui .cloud-file-dialog__list .k2b-file-grid__check-box {
-    width: 1.25rem;
-    height: 1.25rem;
-  }
-
   .cloud-file-dialog__skeleton-row {
     height: 3.5rem;
     grid-template-columns: 1.25rem 2rem minmax(0, 1fr);
-  }
-
-  .cloud-file-dialog__wide {
-    display: none;
-  }
-
-  .cloud-file-dialog__narrow {
-    display: inline;
   }
 
   .cloud-file-dialog > .k2b-panel-dialog__footer {
