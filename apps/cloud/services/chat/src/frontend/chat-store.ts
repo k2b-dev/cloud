@@ -1351,22 +1351,33 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
     },
     /**
      * Opens a chat with the server's answer. A chat the page still knows shows at once, before the first `await`, and the
-     * answer replaces it. `settle` runs the change that the answer makes, so the page can put its own into the same step.
+     * answer replaces it. `settle` runs the change that the answer or a failure makes, so the page can put its own into
+     * the same step. Back to the chat the reader came from asks nothing: it stayed live behind the held one.
      */
     openChat: async (
       id: string,
       message?: string,
       view: ThreadView = "all",
-      settle: (change: () => void, result: { status: "opened"; focus: string | null } | { status: "no-access" }) => void = (change) =>
-        change(),
+      settle: (
+        change: () => void,
+        result: { status: "opened"; focus: string | null } | { status: "no-access" } | { status: "failed" },
+      ) => void = (change) => change(),
     ): Promise<{ status: "opened"; focus: string | null } | { status: "no-access" } | { status: "superseded" }> => {
       const request = ++opening;
       if (disposed) return { status: "superseded" };
       // A linked message lies anywhere in the history, so only the answer knows what stands around it.
       const known = message === undefined ? held.get(heldKey(id, view)) : undefined;
       const back = message === undefined && current?.view.id === id && current.view.view === view;
-      if (known || (back && preview)) {
-        preview = known ?? null;
+      if (back && preview && current?.view.status === "live") {
+        const result = { status: "opened" as const, focus: null };
+        settle(() => {
+          preview = null;
+          notify();
+        }, result);
+        return result;
+      }
+      if (known) {
+        preview = known;
         notify();
       }
       let next: Awaited<ReturnType<ChatStoreApi["snapshot"]>>;
@@ -1376,11 +1387,16 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
         next = await answer;
       } catch (error) {
         if (disposed || request !== opening) return { status: "superseded" };
-        const shown = preview !== null;
-        preview = null;
-        // Signed out: nothing of this session shows again, also not the chat that is still open.
-        if (error instanceof ChatRequestError && error.status === 401) forgetAll();
-        if (shown) notify();
+        settle(
+          () => {
+            const shown = preview !== null;
+            preview = null;
+            // Signed out: nothing of this session shows again, also not the chat that is still open.
+            if (error instanceof ChatRequestError && error.status === 401) forgetAll();
+            if (shown) notify();
+          },
+          { status: "failed" },
+        );
         throw error;
       }
       if (disposed || request !== opening) return { status: "superseded" };
@@ -1458,6 +1474,10 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
     },
     get openConversation(): OpenChat | null {
       return preview ?? current?.view ?? null;
+    },
+    /** The live chat behind a held one: the reader is back in it if the held one is refused. */
+    get behind(): OpenChat | null {
+      return preview && current ? current.view : null;
     },
     get liveStatus() {
       return liveStatus;

@@ -49,6 +49,15 @@ import { lightboxItem, rowAttachments } from "./attachment-views";
 import ChatDiscussionCard, { type ChatDiscussion } from "./ChatDiscussionCard";
 import ChatResourceCards, { type ResourceCards } from "./ChatResourceCards";
 import { createMessageDates } from "./chat-message-dates";
+import {
+  createNextMessage,
+  forgetUpload,
+  type KeptMessages,
+  type NextMessage,
+  releaseFiles,
+  type Upload,
+  uploadOf,
+} from "./chat-next-message";
 import { EmojiPopover } from "./emoji-popover";
 import { followVisualViewport } from "./follow-viewport";
 import ThreadMetadata from "./ThreadMetadata";
@@ -194,6 +203,8 @@ export type ChatConversationProps = {
   onPickResource?: () => Promise<{ ref: CloudResourceRef; title: string; icon?: string } | null>;
   /** The chat shows what the page last knew of it; the server's answer follows. */
   held?: boolean;
+  /** Keeps what is attached here while the chat is off the screen without being left. */
+  kept?: KeptMessages;
   busy: boolean;
   dateConfig: DateContext;
   now: () => Date;
@@ -242,31 +253,46 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   const resourceStatus = () => props.resource?.status ?? (props.resource?.done ? t().threadsDone : null);
   const messageDates = createMemo(() => createMessageDates({ ...props.dateConfig, locale: locale() }));
   const [emojiTarget, setEmojiTarget] = createSignal<{ anchor: HTMLElement; insert: (text: string) => void }>();
-  // Elements picked for the next message; they belong to the draft they were picked for.
-  const [shared, setShared] = createSignal<readonly ChatAttachment[]>([]);
   // People mentioned in the draft; their identity travels as "type:id" in the composer's mention.
   const [mentions, setMentions] = createSignal<readonly ChatMention[]>([]);
   // Each draft keeps its mentions while the reader looks at another thread; coming back restores the ones whose name
   // still stands where it was in the restored text.
   const draftMentions = new Map<string, readonly ChatMention[]>();
+  // A parent that computes the same key again keeps the same draft: only another chat or thread is another message.
+  const draftKey = createMemo(() => props.draftKey ?? props.chatId);
+  /** Puts the message aside for the way back, or lets go of its files. */
+  const leave = (message: NextMessage, discard?: (attachmentId: string) => void) => {
+    message.mentions = mentions();
+    draftMentions.set(message.key, message.mentions);
+    const kept = props.kept?.keep(message);
+    if (!kept) releaseFiles(message, discard);
+    // A refused chat opens anew, a live one goes on where the reader stood.
+    message.place = kept === "behind" ? currentPlace() : undefined;
+  };
+  // Elements and files belong to the draft they were picked for. The next one has the message that was kept for it, or
+  // an empty one; files picked for another thread's draft are not sent there: they are discarded with their chips.
+  const next = createMemo<NextMessage>((previous) => {
+    const key = draftKey();
+    return untrack(() => {
+      if (previous) leave(previous, (attachment) => props.onDiscard?.(attachment));
+      const message = props.kept?.take(key) ?? createNextMessage(key);
+      if (!message.mentions.length) message.mentions = draftMentions.get(key) ?? [];
+      draftMentions.delete(key);
+      message.retry = (id) => runUpload(message, id);
+      return message;
+    });
+  });
+  onCleanup(() => leave(untrack(next)));
+  const shared = () => next().shared();
   createEffect(
-    on(
-      () => props.draftKey ?? props.chatId,
-      (key, previous) => {
-        if (previous !== undefined) draftMentions.set(previous, untrack(mentions));
-        // Files picked for another thread's draft are not sent there: they are discarded with their chips.
-        for (const attachment of untrack(shared)) if (uploads.has(attachment.id)) discardUpload(attachment.id, uploadOf(attachment)?.view);
-        setShared([]);
-        setMentions([]);
-        const saved = draftMentions.get(key) ?? [];
-        draftMentions.delete(key);
-        if (saved.length)
-          queueMicrotask(() =>
-            setMentions(saved.filter((mention) => props.draft.slice(mention.start, mention.end) === mention.attachment.name)),
-          );
-      },
-      { defer: true },
-    ),
+    on(next, (message) => {
+      setMentions([]);
+      const saved = message.mentions;
+      if (saved.length)
+        queueMicrotask(() =>
+          setMentions(saved.filter((mention) => props.draft.slice(mention.start, mention.end) === mention.attachment.name)),
+        );
+    }),
   );
   const mentionsOf = (list: readonly ChatMention[]): Mention[] =>
     list.flatMap((mention) => {
@@ -276,6 +302,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
         : [];
     });
   const pickResource = async () => {
+    const message = next();
     // The server takes at most this many elements per message; the reader learns it before picking more.
     if (shared().filter((attachment) => attachment.kind === "resource").length >= MAX_MESSAGE_REFS) {
       toast(t().tooManyResources({ count: MAX_MESSAGE_REFS }), { iconClass: "ti ti-info-circle" });
@@ -284,66 +311,57 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
     const picked = await props.onPickResource?.();
     if (!picked) return;
     const id = `${picked.ref.type}:${picked.ref.id}`;
-    if (shared().some((attachment) => attachment.id === id)) return;
-    setShared((current) => [...current, { id, name: picked.title, kind: "resource", icon: picked.icon, data: picked.ref }]);
+    if (message.shared().some((attachment) => attachment.id === id)) return;
+    message.setShared((current) => [...current, { id, name: picked.title, kind: "resource", icon: picked.icon, data: picked.ref }]);
   };
   // Files picked for the next message upload at once; a chip shows each one until it is sent or removed.
-  type Upload = { upload: true; state: "pending" | "done" | "failed"; view?: AttachmentView };
-  const uploadOf = (attachment: ChatAttachment) =>
-    attachment.data && typeof attachment.data === "object" && "upload" in attachment.data ? (attachment.data as Upload) : null;
   const hasUpload = (state: Upload["state"]) => shared().some((chip) => uploadOf(chip)?.state === state);
-  const uploads = new Map<string, { file: File; abort: AbortController; preview?: string }>();
-  const forgetUpload = (id: string) => {
-    const entry = uploads.get(id);
-    if (!entry) return;
-    entry.abort.abort();
-    if (entry.preview) URL.revokeObjectURL(entry.preview);
-    uploads.delete(id);
-  };
-  onCleanup(() => {
-    for (const id of [...uploads.keys()]) forgetUpload(id);
-  });
   // The composer empties its chips before it hands a message over and puts them back if the message is not sent, also
   // when the send is refused at once. A chip that went away is therefore released after the current task, and only
   // when no message is being handed over.
   let submitting = false;
-  const discardUpload = (id: string, view: AttachmentView | undefined) => {
-    forgetUpload(id);
-    if (view) props.onDiscard?.(view.id);
-  };
-  const setChips = (next: readonly ChatAttachment[]) => {
-    const kept = new Set(next.map((attachment) => attachment.id));
-    const removed = shared().filter((attachment) => uploads.has(attachment.id) && !kept.has(attachment.id));
-    setShared(next);
+  const setChips = (list: readonly ChatAttachment[]) => {
+    const message = next();
+    const kept = new Set(list.map((attachment) => attachment.id));
+    const removed = message.shared().filter((attachment) => message.uploads.has(attachment.id) && !kept.has(attachment.id));
+    message.setShared(list);
     if (!removed.length) return;
     setTimeout(() => {
       if (submitting) return;
       // A sent message took its uploads over (they are no longer ours); only a chip removed by hand gives one up.
-      for (const attachment of removed)
-        if (uploads.has(attachment.id) && !shared().some((current) => current.id === attachment.id))
-          discardUpload(attachment.id, uploadOf(attachment)?.view);
+      for (const attachment of removed) {
+        if (!message.uploads.has(attachment.id) || message.shared().some((current) => current.id === attachment.id)) continue;
+        forgetUpload(message, attachment.id);
+        const view = uploadOf(attachment)?.view;
+        if (view) props.onDiscard?.(view.id);
+      }
     }, 0);
   };
-  const updateChip = (id: string, change: Partial<ChatAttachment>) =>
-    setShared((current) => current.map((attachment) => (attachment.id === id ? { ...attachment, ...change } : attachment)));
-  const runUpload = (id: string) => {
-    const entry = uploads.get(id);
+  const updateChip = (message: NextMessage, id: string, change: Partial<ChatAttachment>) =>
+    message.setShared((current) => current.map((attachment) => (attachment.id === id ? { ...attachment, ...change } : attachment)));
+  const runUpload = (message: NextMessage, id: string) => {
+    const entry = message.uploads.get(id);
     const upload = props.onUpload;
     if (!entry || !upload) return;
     entry.abort = new AbortController();
     const signal = entry.abort.signal;
-    updateChip(id, { icon: "ti ti-loader-2 animate-spin", action: undefined, data: { upload: true, state: "pending" } satisfies Upload });
+    updateChip(message, id, {
+      icon: "ti ti-loader-2 animate-spin",
+      action: undefined,
+      data: { upload: true, state: "pending" } satisfies Upload,
+    });
+    const retry = t().retry;
     upload(entry.file, signal).then(
       (view) => {
-        if (signal.aborted || !uploads.has(id)) return;
-        updateChip(id, { icon: undefined, data: { upload: true, state: "done", view } satisfies Upload });
+        if (signal.aborted || !message.uploads.has(id)) return;
+        updateChip(message, id, { icon: undefined, data: { upload: true, state: "done", view } satisfies Upload });
       },
       () => {
-        if (signal.aborted || !uploads.has(id)) return;
-        updateChip(id, {
+        if (signal.aborted || !message.uploads.has(id)) return;
+        updateChip(message, id, {
           icon: "ti ti-alert-circle",
           data: { upload: true, state: "failed" } satisfies Upload,
-          action: { id: "retry", label: t().retry, icon: "ti ti-refresh", onSelect: () => runUpload(id) },
+          action: { id: "retry", label: retry, icon: "ti ti-refresh", onSelect: () => message.retry(id) },
         });
       },
     );
@@ -352,6 +370,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   const canWrite = createMemo(() => Boolean(props.canWrite));
   const addFiles = (files: readonly File[]) => {
     if (!props.onUpload || !canWrite()) return;
+    const message = next();
     const room = MAX_MESSAGE_ATTACHMENTS - shared().filter((attachment) => uploadOf(attachment)).length;
     if (files.length > room) toast(t().tooManyAttachments, { iconClass: "ti ti-info-circle" });
     const added: ChatAttachment[] = [];
@@ -363,12 +382,12 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
       const id = `upload:${crypto.randomUUID()}`;
       const image = file.type.startsWith("image/");
       const preview = image ? URL.createObjectURL(file) : undefined;
-      uploads.set(id, { file, abort: new AbortController(), preview });
+      message.uploads.set(id, { file, abort: new AbortController(), preview });
       added.push({ id, name: file.name, size: file.size, kind: image ? "image" : "file", previewUrl: preview, alt: file.name });
     }
     if (!added.length) return;
-    setShared((current) => [...current, ...added]);
-    for (const attachment of added) runUpload(attachment.id);
+    message.setShared((current) => [...current, ...added]);
+    for (const attachment of added) runUpload(message, attachment.id);
   };
   const filesOf = (attachments: readonly ChatAttachment[]) =>
     attachments.flatMap((attachment) => {
@@ -420,13 +439,13 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
 
   // A deep link highlights its message once the history holds it; a later page or a live message does not repeat it.
   // An address without a message ends that link, so returning to it in the same chat highlights the message again.
-  let focused: string | null = null;
   createEffect(() => {
     const key = props.focusKey;
     const controller = feed();
-    if (!key) focused = null;
-    if (!key || key === focused || !controller || !props.items.some((item) => item.key === key)) return;
-    if (controller.scrollToKey(key, { highlight: true, highlightText: untrack(() => props.focusText) })) focused = key;
+    const message = next();
+    if (!key) message.focused = null;
+    if (!key || key === message.focused || !controller || !props.items.some((item) => item.key === key)) return;
+    if (controller.scrollToKey(key, { highlight: true, highlightText: untrack(() => props.focusText) })) message.focused = key;
   });
 
   // Where "New messages" is while it is out of view, so its button points there. Without a marker or with the marker
@@ -461,19 +480,77 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   // Before the server's answer nobody knows where that is. With it, a reader who has scrolled since keeps their place.
   let placed = false;
   let wasHeld = false;
+  onCleanup(() => {
+    placed = true;
+  });
   createEffect(() => {
     const controller = feed();
-    const away = markerAway();
+    markerAway();
+    if (next().place) placed = true;
     if (placed || !controller || !visible()) return;
     if (props.held) {
       wasHeld = true;
       return;
     }
-    const key = markerKey();
-    if (!away || !key || props.focusKey || (wasHeld && !controller.isAtEnd())) placed = true;
-    // The answer's messages can reach the feed after this ran; it runs again once they are shown.
-    else placed = controller.scrollToKey(key, { align: "start" });
+    // The same answer sets the line for new messages, in an effect that may run after this one: look when all have run.
+    queueMicrotask(() => {
+      if (placed) return;
+      const key = markerKey();
+      if (!markerAway() || !key || props.focusKey || (wasHeld && !controller.isAtEnd())) placed = true;
+      // The answer's messages can reach the feed after this ran; it runs again once they are shown.
+      else placed = controller.scrollToKey(key, { align: "start" });
+    });
   });
+
+  const viewport = () => frame.querySelector<HTMLElement>(".k2b-virtual-feed__viewport")!;
+  const topOf = (key: string) => {
+    const row = frame.querySelector(`.k2b-virtual-feed__item[data-key="${CSS.escape(key)}"]`);
+    return row ? row.getBoundingClientRect().top - viewport().getBoundingClientRect().top : undefined;
+  };
+  const currentPlace = (): NextMessage["place"] => {
+    const key = visible()?.first.key;
+    if (feed()?.isAtEnd() || !key) return "end";
+    const offset = topOf(key);
+    return offset === undefined ? "end" : { key, offset };
+  };
+  // Back in a chat that was only covered: the reader stands where they stood, before the browser draws the change.
+  createEffect(
+    on([next, feed], ([message, controller]) => {
+      const { place } = message;
+      if (!place || !controller) return;
+      queueMicrotask(() => {
+        message.place = undefined;
+        if (place === "end") {
+          if (!controller.isAtEnd()) controller.scrollToEnd();
+          return;
+        }
+        if (!controller.scrollToKey(place.key, { align: "start" })) return;
+        // The field grows with the files that are back, and the feed moves its rows for that. This observer runs right
+        // after the feed's, in the same frame.
+        const observer = new ResizeObserver(() => {
+          observer.disconnect();
+          viewport().scrollTop += (topOf(place.key) ?? place.offset) - place.offset;
+        });
+        observer.observe(viewport());
+      });
+    }),
+  );
+  // The number on "Jump to latest" is what arrived below while the reader was further up. What a held chat did not know
+  // yet is no such thing: its answer brings the chat as it opens, however long the reader was away.
+  createEffect(
+    on([next, feed, () => props.held, () => props.items, () => props.hasNewer], ([message, controller, held, items, hasNewer]) => {
+      if (held) {
+        message.newest = undefined;
+        message.setArrived(0);
+        return;
+      }
+      if (!controller) return;
+      const known = message.newest === undefined ? -1 : items.findLastIndex((item) => item.key === message.newest);
+      const away = message.place ? message.place !== "end" : !controller.isAtEnd();
+      if (known >= 0 && away) message.setArrived((count) => count + items.length - known - 1);
+      if (known >= 0 || !hasNewer) message.newest = items.at(-1)?.key;
+    }),
+  );
 
   onMount(() => {
     const escape = (event: KeyboardEvent) => {
@@ -665,6 +742,8 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
         onLoadOlder={props.onLoadOlder}
         onLoadNewer={props.onLoadNewer}
         onLoadNewest={props.onLoadNewest}
+        newCount={next().arrived()}
+        onEndChange={(atEnd) => atEnd && next().setArrived(0)}
         markerKey={props.markerKey}
         markerLabel={t().newMarker}
         onVisibleChange={(range) => {
@@ -891,14 +970,15 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
             value={props.draft}
             onValueChange={props.onDraftChange}
             onSubmit={async ({ text, attachments, mentions: typed }) => {
+              const message = next();
               submitting = true;
               try {
                 const sent = await props.onSend(text, refsOf(attachments), filesOf(attachments), mentionsOf(typed ?? []));
                 if (sent) {
                   // The message holds the files now: their chips and previews go, the stored files stay.
-                  for (const attachment of attachments) forgetUpload(attachment.id);
-                  setShared([]);
-                  setMentions([]);
+                  for (const attachment of attachments) forgetUpload(message, attachment.id);
+                  message.setShared([]);
+                  if (message === next()) setMentions([]);
                 }
                 return sent;
               } finally {
@@ -925,7 +1005,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
                 ? [{ id: "share-resource", label: t().shareResource, icon: "ti ti-share", onSelect: () => pickResource() }]
                 : undefined
             }
-            draftKey={props.draftKey ?? props.chatId}
+            draftKey={draftKey()}
             reply={props.reply}
             accessory={props.quotes?.length ? <ComposerQuotes quotes={props.quotes} /> : undefined}
             focusToken={quoted()}

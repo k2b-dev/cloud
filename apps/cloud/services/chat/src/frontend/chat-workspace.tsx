@@ -58,6 +58,7 @@ import { createChatCommands } from "./chat-commands";
 import { ChatInfoPanel, ChatSearch, ChatThreadColumn, ChatThreadsPage, DiscoverChannels, ForYou } from "./chat-deferred-views";
 import { ChatDraftConflict, chatDrafts } from "./chat-drafts";
 import { lastMessageLine, messageTime, sameDay } from "./chat-format";
+import { createKeptMessages } from "./chat-next-message";
 import type { DraftQuote } from "./chat-quote-selection";
 import { createChatSearch } from "./chat-search-state";
 import { type ChatSend, createAttachmentUpload, createChatSends, createChatSendsApi } from "./chat-sends";
@@ -245,9 +246,10 @@ export function ChatWorkspaceView(
     disposed = true;
   });
   const openCloudResourcePicker = async (options: CloudResourcePickerOptions) => {
-    const source = route();
+    // The draft and not the route: the answer for a chat that already shows makes a new route for the same chat.
+    const source = draftId(route());
     const module = await importOnDemand(() => import("@k2b/cloud/browser/resource-picker"));
-    if (disposed || route() !== source) return undefined;
+    if (disposed || draftId(route()) !== source) return undefined;
     return module?.openCloudResourcePicker(options);
   };
 
@@ -344,6 +346,8 @@ export function ChatWorkspaceView(
   // The latest open whose snapshot is still loading; an older one that a newer navigation superseded no longer counts.
   let openToken = 0;
   let pendingOpen = 0;
+  /** The chat and view that opens, as in `openKey`; null while the server still says which chat that is. */
+  const [openingKey, setOpeningKey] = createSignal<string | null>(null);
   /** Where the reader is while an open runs that already shows its chat: a request that fails leads back here. */
   let openedRoute = route();
   /** An info toggle chosen while a chat was still opening; it runs once that open ends, for the same chat only. */
@@ -634,13 +638,9 @@ export function ChatWorkspaceView(
     if (searchQuery().trim()) chatSearch.retry();
   };
   // A resource discussion opened from "For you", the search, or another app shows where it lives in the list.
-  createEffect(
-    on(
-      () => (system() ? conversation()!.id : null),
-      (id) => id && setSystemExpanded(true),
-      { defer: true },
-    ),
-  );
+  // The chat's record is replaced on every update; a section the reader closed opens again only for another chat.
+  const systemId = createMemo(() => (system() ? conversation()!.id : null));
+  createEffect(on(systemId, (id) => id && setSystemExpanded(true), { defer: true }));
   const [creatingThread, setCreatingThread] = createSignal(false);
   const canCreateThread = () => {
     const current = conversation();
@@ -1125,7 +1125,7 @@ export function ChatWorkspaceView(
   // Reports what the reader sees in the open chat. After the reader marks it unread, nothing is reported until they
   // leave it, so the mark is not read away at once.
   let reporter: { chatId: string; reporter: ReturnType<typeof createReadReporter> } | undefined;
-  let paused = false;
+  const paused = new Set<string | null>();
   let phone: MediaQueryList | undefined;
   // Replay can paint many intermediate windows. Only the caught-up window starts new reading.
   const catchingUp = createMemo(() => openChat()?.status === "live" && !openChat()?.caughtUp);
@@ -1142,14 +1142,48 @@ export function ChatWorkspaceView(
   });
   // A chat from what this page still knows gets neither a line for new messages nor a reader before the server's answer.
   const held = createMemo(() => openChat()?.held ?? false);
-  /** Another chat is opening and does not show yet, so the one on screen takes nothing. */
-  const opening = () => busy() && !held();
+  /**
+   * Whose chat it is while one opens: the one on screen, if it is the one that opens. It takes words, files and sends
+   * before the answer, and they stay its own whatever the answer is. If another chat opens, the one on screen takes nothing.
+   */
+  const awaited = () => held() && openingKey() === openKey();
+  const opening = () => (busy() || held()) && !awaited();
+  // A held chat whose request failed, while it leaves the screen: what was attached there waits for it.
+  let refused: string | null = null;
+  const nextMessages = createKeptMessages({
+    behind: () => (store?.behind ? `${store.behind.id}:${store.behind.view}` : null),
+    refused: () => refused,
+    discard: (message, attachment) => discardFile(message.key.slice(0, message.key.lastIndexOf(":")), attachment),
+  });
+  onCleanup(nextMessages.dispose);
   let readKey: string | null = null;
+  // What reading the live chat behind a held one had come to; it goes on when the reader is back in that chat.
+  let readBehind: { key: string; marker: string | null; gap: ReturnType<typeof unreadGap>; reporter: typeof reporter } | undefined;
   createEffect(
     on([openKey, held], ([key, held]) => {
-      const current = held ? null : openChat();
+      if (held) {
+        if (readKey !== null) readBehind = { key: readKey, marker: marker(), gap: unreadGap(), reporter };
+        reporter = undefined;
+        readKey = null;
+        setMarker(null);
+        setUnreadGap(null);
+        return;
+      }
+      const left = readBehind;
+      readBehind = undefined;
+      nextMessages.left(openChat()?.id);
+      readKey = key;
+      const current = openChat();
       const read = current?.conversation?.read ?? null;
       const start = current ? viewReadStart(current.view, read, current.threads) : null;
+      if (left && left.key === key) {
+        reporter = left.reporter;
+        setMarker(left.marker);
+        setUnreadGap(left.gap);
+        if (start !== null) reporter?.reporter.setStart(start);
+        return;
+      }
+      left?.reporter?.reporter.dispose();
       const first =
         start === null || !current || (current.hasOlder && (current.messages[0]?.seq ?? Infinity) > start + 1)
           ? undefined
@@ -1159,8 +1193,7 @@ export function ChatWorkspaceView(
       reporter?.reporter.dispose();
       reporter = undefined;
       // Marked unread before the answer: the answer does not read it away.
-      if (key !== readKey) paused = false;
-      readKey = key;
+      for (const other of paused) if (other !== key) paused.delete(other);
       if (!key || !current || start === null) return;
       const id = current.id;
       const view = current.view;
@@ -1168,7 +1201,7 @@ export function ChatWorkspaceView(
         chatId: id,
         reporter: createReadReporter({
           start,
-          active: () => reading() && !paused,
+          active: () => reading() && !paused.has(key),
           onGap: (from) => {
             if (from === null) {
               setUnreadGap(null);
@@ -1186,7 +1219,7 @@ export function ChatWorkspaceView(
           },
           // "All threads" reads every thread up to what the reader saw; a thread only itself.
           post: async (seq) => {
-            if (paused) return;
+            if (paused.has(key)) return;
             if (!store) throw new Error("Chat is not live yet");
             if (!(await changeRead(() => store?.markRead(id, seq, view), key))) throw new Error("Chat read failed");
           },
@@ -1248,14 +1281,16 @@ export function ChatWorkspaceView(
     if (openChat()?.id === id) unreadAction++;
     const open = openChat()?.id === id;
     if (!from) {
-      if (open) paused = true;
+      if (open) paused.add(selection);
+      // From the list, while another chat shows before its answer: the reader can still be led back into this one.
+      else if (store?.behind?.id === id) paused.add(`${id}:${store.behind.view}`);
       if (open && reporter?.chatId === id) await reporter.reporter.settled();
       const changed = await changeRead(() => store?.markUnread(id));
       refreshSearch();
       if (open && reporter === target) {
         if (changed) setUnreadGap(null);
         else {
-          paused = false;
+          paused.delete(selection);
           target?.reporter.activate();
         }
       }
@@ -1265,8 +1300,8 @@ export function ChatWorkspaceView(
     // after an await checks that the chat is still open, so a late answer or a retry from another chat never moves
     // the marker of the chat on screen.
     const isOpen = () => openChat()?.id === id && openKey() === selection;
-    const wasPaused = paused;
-    if (open) paused = true;
+    const wasPaused = paused.has(selection);
+    if (open) paused.add(selection);
     // Let earlier reads finish before the server applies the unread mark, so Undo starts from their state.
     if (open && reporter?.chatId === id) await reporter.reporter.settled();
     // Each thread has its own boundary; Undo restores the one of the message's thread.
@@ -1289,7 +1324,7 @@ export function ChatWorkspaceView(
       if (isOpen() && !("closed" in before)) {
         setMarker(before.marker);
         setUnreadGap(previousGap);
-        paused = before.paused;
+        if (!before.paused) paused.delete(selection);
         if (reporter === target) target?.reporter.activate();
       }
       // An action answers once: its message closes, so a second press cannot repeat it.
@@ -1341,7 +1376,8 @@ export function ChatWorkspaceView(
     });
     if (!restored || openChat()?.id !== id || before.closed) return;
     setMarker(before.marker);
-    paused = before.paused;
+    if (before.paused) paused.add(openKey());
+    else paused.delete(openKey());
   };
   // Reactions change in place: rows read them by message, so a new count never rebuilds the message.
   const reactionsById = createMemo(() => new Map(openChat()?.messages.map((message) => [message.id, message.reactions]) ?? []));
@@ -1379,7 +1415,7 @@ export function ChatWorkspaceView(
     await changeRead(async () => {
       await live.markRead(current.id, current.seqHead, current.view);
       if (intent !== unreadAction || target !== reporter || openKey() !== `${current.id}:${current.view}`) return;
-      paused = false;
+      paused.delete(openKey());
       // Retry repeats the accepted-read cleanup too; a failed write keeps both markers.
       target?.reporter.advance(current.seqHead);
       setMarker(null);
@@ -1644,18 +1680,27 @@ export function ChatWorkspaceView(
     pendingOpen = token;
     const live = store;
     const { chatId, view } = next;
+    const goBack = () => {
+      pendingOpen = 0;
+      setBusy(false);
+      if (route() !== openedRoute) applyRoute(openedRoute);
+    };
     try {
       const result = await batch(() => {
         setBusy(true);
-        const answer = live.openChat(chatId, next.messageId ?? undefined, view, (change, result) =>
+        setOpeningKey(`${chatId}:${view}`);
+        const answer = live.openChat(chatId, next.messageId ?? undefined, view, (change, result) => {
+          if (result.status === "failed") refused = held() ? openKey() : null;
           batch(() => {
             change();
+            if (result.status === "failed") return goBack();
             const opened = result.status === "opened";
             applyRoute({ ...next, messageId: opened ? next.messageId : null, panel: opened ? next.panel : null });
             pendingOpen = 0;
             setBusy(false);
-          }),
-        );
+          });
+          refused = null;
+        });
         if (next.messageId === null && live.openConversation?.id === chatId && live.openConversation.view === view) applyRoute(next);
         return answer;
       });
@@ -1663,13 +1708,7 @@ export function ChatWorkspaceView(
       if (result.status === "opened" && live.openConversation?.conversation?.kind === "system") void live.refreshThreads();
       return "applied";
     } catch {
-      if (pendingOpen === token) {
-        pendingOpen = 0;
-        batch(() => {
-          setBusy(false);
-          if (route() !== openedRoute) applyRoute(openedRoute);
-        });
-      }
+      if (pendingOpen === token) batch(goBack);
       toast.error(t().openFailed);
       return "failed";
     } finally {
@@ -1740,6 +1779,8 @@ export function ChatWorkspaceView(
   ) => {
     const token = ++systemOpen;
     setBusy(true);
+    const waiting = openingKey();
+    setOpeningKey(null);
     try {
       const current = await openSystemChat({ resourceType: ref.type, resourceId: ref.id });
       if (token !== systemOpen) return;
@@ -1754,7 +1795,9 @@ export function ChatWorkspaceView(
       if (token === systemOpen) toast.error(t().openFailed);
     } finally {
       if (token === systemOpen) {
-        setBusy(false);
+        // A chat that was opening before still waits for its answer.
+        setBusy(pendingOpen !== 0);
+        setOpeningKey(waiting);
         runDeferredPanel();
       }
     }
@@ -2167,6 +2210,17 @@ export function ChatWorkspaceView(
   // Quoted passages of the draft; they lie in one thread with its reply, which the message goes to.
   const [quotes, setQuotes] = createSignal<readonly DraftQuote[]>([]);
   const quoteDrafts = new Map<string, readonly DraftQuote[]>();
+  // A chat that was refused leaves the screen while its message still waits for a quote: that message keeps to its draft.
+  const replyIn = (draft: string | null) => (draft === draftId(route()) ? reply() : draft === null ? null : (replies.get(draft) ?? null));
+  const quotesIn = (draft: string | null) => (draft === draftId(route()) ? quotes() : draft === null ? [] : (quoteDrafts.get(draft) ?? []));
+  const changeReply = (draft: string | null, next: ChatFeedItem | null) => {
+    if (draft === draftId(route())) setReply(next);
+    else if (draft !== null) replies.set(draft, next);
+  };
+  const changeQuotes = (draft: string | null, next: readonly DraftQuote[]) => {
+    if (draft === draftId(route())) setQuotes(next);
+    else if (draft !== null) quoteDrafts.set(draft, next);
+  };
   // The focus is in the field before a quote's module has loaded, so a send waits for the quotes on their way: the
   // message carries them instead of leaving them behind in the emptied field (#3702). The chain resolves with the
   // quotes whose code did not load. They stay with their draft until its next send or a later load, so that send never
@@ -2190,12 +2244,11 @@ export function ChatWorkspaceView(
       const module = await loadQuoteCode(pending);
       if (!module) return requests;
       for (const request of requests) request.dismissNotice?.();
-      if (draftId(route()) !== draft) return [];
       for (const request of requests) {
-        const next = module.addQuote(quotes(), reply(), request.item, request.text, t().quotesReplaced);
+        const next = module.addQuote(quotesIn(draft), replyIn(draft), request.item, request.text, t().quotesReplaced);
         if (!next) continue;
-        if (!next.keepReply) setReply(null);
-        setQuotes(next.quotes);
+        if (!next.keepReply) changeReply(draft, null);
+        changeQuotes(draft, next.quotes);
       }
       return [];
     });
@@ -2291,6 +2344,8 @@ export function ChatWorkspaceView(
   };
   // A message that only shares Cloud elements has no text.
   const uploads = createAttachmentUpload();
+  // A discard that fails leaves the file to the nightly cleanup of unsent uploads (24 hours).
+  const discardFile = (id: string, attachment: string) => void uploads.discard(id, attachment).catch(() => {});
   const forYouApi = createForYouApi();
   const send = async (
     text: string,
@@ -2310,7 +2365,7 @@ export function ChatWorkspaceView(
       (body === "" ? shares === 0 : !MessageBodySchema.safeParse(body).success) ||
       draftStorageFailed() ||
       (id !== null && draftConflicts()[id] !== undefined) ||
-      (pendingOpen !== 0 && !current.held)
+      (pendingOpen !== 0 && !awaited())
     )
       return false;
     // The composer has cleared its draft, but the outbox does not own it until history is ready.
@@ -2329,7 +2384,7 @@ export function ChatWorkspaceView(
         // This send takes over the quotes of its draft that did not load; those of other drafts are dropped with it.
         const missing = (await waiting).filter((request) => request.draft === id);
         if (quotesOnTheWay === waiting) quotesOnTheWay = undefined;
-        const held = { answered: reply(), quoted: quotes(), missing, target };
+        const held = { answered: replyIn(id), quoted: quotesIn(id), missing, target };
         // A quote whose code did not load keeps the message back as "not sent" until the person retries or sends it
         // without that quote; it never goes out without it unasked.
         if (missing.length) {
@@ -2342,9 +2397,9 @@ export function ChatWorkspaceView(
         } else outbox.release(sent.clientId, target(held.answered, held.quoted));
       }
       if (id !== null && (sent.quotes.length || heldForQuotes.has(sent.clientId))) sendDrafts.set(sent.clientId, id);
-      setReply(null);
-      setQuotes([]);
-      feed?.scrollToEnd();
+      changeReply(id, null);
+      changeQuotes(id, []);
+      if (id === draftId(route())) feed?.scrollToEnd();
       return true;
     } finally {
       pendingSends--;
@@ -2543,6 +2598,7 @@ export function ChatWorkspaceView(
       document.removeEventListener("visibilitychange", activate);
       window.removeEventListener("focus", activate);
       reporter?.reporter.dispose();
+      readBehind?.reporter?.reporter.dispose();
       box.dispose();
       live.dispose();
     });
@@ -3019,8 +3075,7 @@ export function ChatWorkspaceView(
               draft={draft()}
               onDraftChange={changeDraft}
               onSend={send}
-              // A discard that fails leaves the file to the nightly cleanup of unsent uploads (24 hours).
-              onDiscard={(attachment) => void uploads.discard(current().id, attachment).catch(() => {})}
+              onDiscard={(attachment) => discardFile(current().id, attachment)}
               onUpload={(file, signal) =>
                 uploads.upload(
                   current().id,
@@ -3050,6 +3105,7 @@ export function ChatWorkspaceView(
               backCount={props.app ? othersUnread(current().id) : undefined}
               allChats={props.embedded}
               held={held()}
+              kept={nextMessages}
               busy={opening()}
               dateConfig={props.dateConfig}
               now={now}

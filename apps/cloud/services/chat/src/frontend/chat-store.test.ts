@@ -2741,11 +2741,43 @@ test("a failed request leaves the reader in the chat they came from, which staye
   store.dispose();
 });
 
+test("back in the chat the reader came from before the answer: it was live all the time, so nothing is asked and nothing changes", async () => {
+  const { store, connection, asked, texts, visit } = heldFixture();
+  await visit("chatA1");
+  await visit("chatB1");
+  const live = connection.get("conversation");
+  const late = store.openChat("chatA1");
+  expect(store.behind?.id).toBe("chatB1");
+  await live.apply({ type: "message", message: chatMessage("chatB1", 3) });
+  const asks = asked.length;
+  let steps = 0;
+  const back = store.openChat("chatB1", undefined, "all", (change, result) => {
+    expect(result).toEqual({ status: "opened", focus: null });
+    expect(store.openConversation?.id).toBe("chatA1");
+    change();
+    steps++;
+    expect(store.openConversation).toMatchObject({ id: "chatB1", held: false });
+  });
+  expect(steps).toBe(1);
+  expect(await back).toEqual({ status: "opened", focus: null });
+  expect(asked).toHaveLength(asks);
+  expect(store.behind).toBeNull();
+  expect(texts()).toEqual(["chatB1 1", "chatB1 2", "chatB1 3"]);
+  asked.at(-1)!.answer.resolve(answerOf("chatA1", [chatMessage("chatA1", 1)]));
+  expect(await late).toEqual({ status: "superseded" });
+  expect(store.openConversation?.id).toBe("chatB1");
+  expect(connection.get("conversation")).toBe(live);
+  expect(live.closed).toBe(false);
+  store.dispose();
+});
+
 test("quick clicks through ten chats end in the last one, whatever order the answers take", async () => {
   const ids = Array.from({ length: 10 }, (_, index) => `chat0${index}`);
   for (const order of [(count: number) => count, (count: number) => -count]) {
     const { store, asked, texts, visit } = heldFixture();
     for (const id of ids) await visit(id);
+    // The person is in another chat: a click back into that one would ask nothing.
+    await visit("chat10");
     const from = asked.length;
     const opens = ids.map((id) => {
       const opened = store.openChat(id);
@@ -2832,14 +2864,13 @@ test("a held chat loads older messages after its answer, and never those of the 
   await opened;
   await older;
   expect(pages).toBe(1);
-  // The reader went on before the answer: the page is not loaded into the next chat.
+  // The reader went back before the answer: the page is not loaded into the chat they are in.
   void store.openChat("chatB1");
   const late = store.loadOlder();
   const gone = asked.at(-1)!;
-  const next = store.openChat("chatA1");
+  await store.openChat("chatA1");
+  expect(asked.at(-1)).toBe(gone);
   gone.answer.resolve(answerOf("chatB1", [chatMessage("chatB1", 8), chatMessage("chatB1", 9)]));
-  asked.at(-1)!.answer.resolve(answerOf("chatA1", [chatMessage("chatA1", 8), chatMessage("chatA1", 9)]));
-  await next;
   expect(await late).toBe(false);
   expect(pages).toBe(1);
   store.dispose();

@@ -340,6 +340,280 @@ test("a reader who scrolled up before the answer keeps their place", async () =>
   await close();
 }, 60_000);
 
+/** Puts a file into the field, as a paste does. */
+const paste = (page: Page, name: string) =>
+  composer(page).evaluate((field, name) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["notes"], name, { type: "text/plain" }));
+    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, name);
+/** Attaches a file and waits until it is stored. */
+const attach = async (page: Page, name: string) => {
+  await paste(page, name);
+  await chip(page, name).waitFor();
+  await page.locator(".chat-conversation__composer .animate-spin").waitFor({ state: "detached" });
+};
+const chip = (page: Page, name: string) => page.locator(".chat-conversation__composer").getByText(name);
+const send = (page: Page) => page.locator(".chat-conversation__composer").getByRole("button", { name: "Send message" });
+const sent = async (count: number) => {
+  while (harness.posted.length < count) await Bun.sleep(5);
+  return harness.posted;
+};
+
+test("while a chat that nobody knows yet opens, the one on screen takes nothing, also when it waits for an answer itself", async () => {
+  harness.reset();
+  const [a, b, c] = addChats(3) as [Chat, Chat, Chat];
+  const { page, errors, close } = await load("/app/chat");
+  await open(page, a);
+  await open(page, b);
+  const answers = await holdAnswers(page);
+  await row(page, a).click();
+  await shown(page, a);
+  await composer(page).fill("for A");
+  await row(page, c).click();
+  // Team A is still on screen, but Team C opens: whatever the person types now is not meant for A.
+  await shown(page, a);
+  expect(await composer(page).isDisabled()).toBe(true);
+  expect(await send(page).isDisabled()).toBe(true);
+  await paste(page, "for-c.txt");
+  // A's own answer comes too late and changes nothing.
+  await answers.answer(a.id);
+  await settled(page);
+  expect(await composer(page).isDisabled()).toBe(true);
+  await answers.answer(c.id);
+  await page.waitForURL(`**/c/${c.id}`);
+  await shown(page, c);
+  expect(await composer(page).inputValue()).toBe("");
+  expect(await chip(page, "for-c.txt").count()).toBe(0);
+  await composer(page).fill("said in C");
+  await page.keyboard.press("Enter");
+  await sent(1);
+  await answers.release();
+  await open(page, a);
+  expect(await composer(page).inputValue()).toBe("for A");
+  expect(harness.posted.map(({ chat, body }) => ({ chat, body }))).toEqual([{ chat: c.id, body: "said in C" }]);
+  expect(errors).toEqual([]);
+  await close();
+}, 60_000);
+
+for (const way of ["a click that fails", "a second click, back before the answer,"] as const)
+  test(`${way} leaves the person where they were: their place, their files and what they marked unread`, async () => {
+    harness.reset();
+    const [a, b] = addChats(2, { messages: 60 }) as [Chat, Chat];
+    const { page, close } = await load("/app/chat");
+    await page.bringToFront();
+    await open(page, a);
+    await open(page, b);
+    await attach(page, "notes.txt");
+    await feed(page).hover();
+    await page.mouse.wheel(0, -900);
+    await page.waitForFunction(() => document.querySelector(".chat-conversation .k2b-virtual-feed__end"));
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
+    await settled(page);
+    const middle = (await places(page)).filter((item) => item.top > 100).map((item) => item.key!);
+    const target = page.locator(`.k2b-virtual-feed__item[data-key="${middle[1]}"]`);
+    await target.locator(".k2b-message-row__bubble").hover();
+    await target.getByRole("button", { name: "Message actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Mark unread from here/ }).click();
+    const marker = feed(page).locator(".k2b-virtual-feed__marker");
+    await marker.waitFor();
+    const reads: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith(`/${b.id}/read`)) reads.push(request.url());
+    });
+    await settled(page);
+    const before = await places(page);
+    const answers = await holdAnswers(page);
+    await row(page, a).click();
+    await shown(page, a);
+    expect(await chip(page, "notes.txt").count()).toBe(0);
+    if (way === "a click that fails") await answers.fail(a.id);
+    else {
+      await row(page, b).click();
+      await shown(page, b);
+      await answers.answer(a.id);
+    }
+    await shown(page, b);
+    await settled(page);
+    expect(await places(page)).toEqual(before);
+    expect(await marker.count()).toBe(1);
+    expect(await composer(page).isDisabled()).toBe(false);
+    // Longer than the page waits before it reports what the person has read.
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 1_200)));
+    expect(reads).toEqual([]);
+    expect(await places(page)).toEqual(before);
+    expect(harness.discarded).toEqual([]);
+    await send(page).click();
+    expect((await sent(1))[0]).toMatchObject({ chat: b.id, attachments: ["A00001"] });
+    await answers.release();
+    await close();
+  }, 60_000);
+
+test("a file attached before the answer stays with its chat, whether the answer comes or the request fails", async () => {
+  harness.reset();
+  const [a, b] = addChats(2) as [Chat, Chat];
+  const { page, close } = await load("/app/chat");
+  await open(page, a);
+  await open(page, b);
+  const answers = await holdAnswers(page);
+  await row(page, a).click();
+  await shown(page, a);
+  await attach(page, "first.txt");
+  await answers.fail(a.id);
+  await shown(page, b);
+  expect(await chip(page, "first.txt").count()).toBe(0);
+  await row(page, a).click();
+  await shown(page, a);
+  await chip(page, "first.txt").waitFor();
+  await attach(page, "second.txt");
+  await answers.answer(a.id);
+  await page.waitForURL(`**/c/${a.id}`);
+  await settled(page);
+  await chip(page, "first.txt").waitFor();
+  await chip(page, "second.txt").waitFor();
+  expect(harness.discarded).toEqual([]);
+  await send(page).click();
+  expect((await sent(1))[0]).toMatchObject({ chat: a.id, attachments: ["A00001", "A00002"] });
+  await answers.release();
+  // Left for good, a chat lets go of its files as before.
+  await attach(page, "third.txt");
+  await open(page, b);
+  await open(page, a);
+  expect(await chip(page, "third.txt").count()).toBe(0);
+  await close();
+}, 60_000);
+
+const chooseThread = async (page: Page, from: string, to: string) => {
+  await page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]').getByRole("button", { name: from, exact: true }).click();
+  await page.getByRole("menuitemradio", { name: new RegExp(`^${to}`) }).click();
+};
+
+test("a thread that fails leads back to the place and the files in the chat it belongs to", async () => {
+  harness.reset();
+  const [a] = addChats(1, { messages: 60 }) as [Chat];
+  const thread = harness.addThread(a.id, { name: "Harvest", count: 3 });
+  const { page, close } = await load("/app/chat");
+  await row(page, a).click();
+  await shown(page, a);
+  await chooseThread(page, "All threads", "Harvest");
+  await page.waitForURL(`**/t/${thread}`);
+  await chooseThread(page, "Harvest", "All threads");
+  await page.waitForURL(`**/c/${a.id}`);
+  await attach(page, "notes.txt");
+  await feed(page).hover();
+  await page.mouse.wheel(0, -900);
+  await page.locator(".chat-conversation .k2b-virtual-feed__end").waitFor();
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
+  await page.mouse.move(0, 0);
+  await settled(page);
+  const before = await places(page);
+  const answers = await holdAnswers(page);
+  await chooseThread(page, "All threads", "Harvest");
+  await page.waitForFunction(() => document.querySelectorAll(".chat-conversation .k2b-virtual-feed__item").length === 3);
+  expect(await chip(page, "notes.txt").count()).toBe(0);
+  await answers.fail(a.id);
+  await chip(page, "notes.txt").waitFor();
+  await settled(page);
+  expect(await places(page)).toEqual(before);
+  expect(harness.discarded).toEqual([]);
+  await answers.release();
+  await close();
+}, 60_000);
+
+test("what is attached stays while others write, react, join and share in the chat, and goes with another thread", async () => {
+  harness.reset();
+  const [a] = addChats(1) as [Chat];
+  const thread = harness.addThread(a.id, { name: "Harvest", count: 3 });
+  harness.addElement({ id: "inventory", title: "Inventory hall 3" });
+  const dana = { id: "cccccccc-cccc-4ccc-8ccc-000000000001", name: "Dana Example" };
+  harness.addPerson(dana);
+  const { page, close } = await load("/app/chat");
+  await row(page, a).click();
+  await shown(page, a);
+  await attach(page, "notes.txt");
+  await page.getByRole("button", { name: "Add to chat", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Share a Cloud element" }).click();
+  await page.locator('input[role="combobox"]').fill("Inventory");
+  await page.getByRole("option", { name: /Inventory hall 3/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
+  await chip(page, "Inventory hall 3").waitFor();
+  const stays = async () => {
+    // Off the messages, so no row under the pointer changes its colour while the page settles.
+    await page.mouse.move(0, 0);
+    await settled(page);
+    expect(await chip(page, "notes.txt").count()).toBe(1);
+    expect(await chip(page, "Inventory hall 3").count()).toBe(1);
+    expect(harness.discarded).toEqual([]);
+  };
+  harness.receive(a.id, nora, "Somebody else writes");
+  await feed(page).getByText("Somebody else writes").waitFor();
+  await stays();
+  const last = (await feed(page).locator(".k2b-virtual-feed__item").last().getAttribute("data-key"))!;
+  harness.react(a.id, last, tobias.id, "👍", true);
+  await feed(page).locator(`[data-key="${last}"]`).getByText("👍").first().waitFor();
+  await stays();
+  await page.evaluate(
+    async ({ chat, person }) => {
+      const response = await fetch(`/api/chat/conversations/${chat}/members`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ members: [{ type: "user", userId: person }] }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+    },
+    { chat: a.id, person: dana.id },
+  );
+  await feed(page).getByText(dana.name).first().waitFor();
+  await stays();
+  harness.receiveShared(a.id, nora, "Look at this", [{ type: "spaces.task", id: "inventory" }]);
+  await feed(page).getByText("Look at this").waitFor();
+  await stays();
+  // Files picked for one thread are not sent to another.
+  await chooseThread(page, "All threads", "Harvest");
+  await page.waitForURL(`**/t/${thread}`);
+  await settled(page);
+  expect(await chip(page, "notes.txt").count()).toBe(0);
+  expect(harness.discarded).toEqual(["A00001"]);
+  await close();
+}, 60_000);
+
+test("back in a chat with many unread, Jump to latest shows no number until something new arrives below", async () => {
+  harness.reset();
+  const [a, b] = addChats(2, { messages: 60 }) as [Chat, Chat];
+  const { page, close } = await load("/app/chat");
+  await open(page, a);
+  await open(page, b);
+  for (let index = 0; index < 70; index++) harness.receive(a.id, tobias, `News ${index + 1}`);
+  const answers = await holdAnswers(page);
+  await row(page, a).click();
+  await shown(page, a);
+  await answers.answer(a.id);
+  await page.waitForURL(`**/c/${a.id}`);
+  await feed(page).locator(".k2b-virtual-feed__marker").waitFor();
+  const jump = page.locator(".chat-conversation .k2b-virtual-feed__end");
+  const number = jump.locator(".k2b-virtual-feed__count");
+  await jump.waitFor();
+  // Down through the news until all of them are loaded, but not to the end.
+  await feed(page).hover();
+  while ((await feed(page).locator(".k2b-virtual-feed__item").getByText("News 70", { exact: true }).count()) === 0) {
+    expect(await number.count()).toBe(0);
+    await page.mouse.wheel(0, 400);
+    await settled(page);
+  }
+  await page.mouse.wheel(0, -1_500);
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
+  await settled(page);
+  expect(await jump.count()).toBe(1);
+  expect(await number.count()).toBe(0);
+  harness.receive(a.id, nora, "Written just now");
+  await number.waitFor();
+  expect(await number.innerText()).toBe("1");
+  await jump.click();
+  await feed(page).getByText("Written just now").waitFor();
+  await answers.release();
+  await close();
+}, 60_000);
+
 test("a lost chat disappears with the answer and does not come back with Back; a failed one leads back", async () => {
   harness.reset();
   const [a, b, c] = addChats(3) as [Chat, Chat, Chat];
@@ -368,17 +642,19 @@ test("a lost chat disappears with the answer and does not come back with Back; a
 
 test("quick clicks through ten chats end in the last one, with every draft in its own chat", async () => {
   harness.reset();
-  const chats = addChats(10);
+  // The eleventh is the one the person is in: a click on that one would ask the server nothing.
+  const chats = addChats(11);
   const { page, errors, close } = await load("/app/chat");
   for (const chat of chats) {
     await open(page, chat);
     await composer(page).fill(`draft ${chat.name}`);
   }
   const answers = await holdAnswers(page);
-  for (const chat of chats) await row(page, chat).click();
-  const last = chats.at(-1)!;
+  const clicked = chats.slice(0, 10);
+  for (const chat of clicked) await row(page, chat).click();
+  const last = clicked.at(-1)!;
   // Backwards, so every answer but the last chat's comes too late; one of them is broken off.
-  for (const chat of [...chats].reverse()) await (chat === chats[3] ? answers.fail(chat.id) : answers.answer(chat.id));
+  for (const chat of [...clicked].reverse()) await (chat === chats[3] ? answers.fail(chat.id) : answers.answer(chat.id));
   await page.waitForURL(`**/c/${last.id}`);
   await answers.release();
   await settled(page);
