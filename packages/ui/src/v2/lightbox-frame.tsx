@@ -90,6 +90,8 @@ const NEWER_QUIET_MS = 400;
 /** A renewed video address that held this long may be renewed again when it runs out (as in `VideoPlayer`). */
 const RENEWED_GRACE_MS = 10_000;
 const SPREADSHEET = /\.(xlsx?|ods|csv)$/i;
+/** What opens above its place and gives the focus back to its button as it closes. */
+const LAYER = '[popover], dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 /** The boxes around a file that fills the stage; a press on them is a press beside the file. */
 const BESIDE = ".k2-lightbox-content, .k2-lightbox-picture, .k2-lightbox-picture-stack, .k2-lightbox-pdf, .k2-lightbox-pdf-stack";
 /** Up to this width of the viewer the panel comes from below; without a choice it opens at first from `ROOMY` on. */
@@ -388,8 +390,8 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const searchBeside = createMemo(() => floating() && !searchBelow());
   // the same search moves, so what a person wrote in it stays
   createEffect(on(searchBeside, (beside) => (beside ? commandsBar?.before(searchPlace) : main.prepend(searchPlace)), { defer: true }));
-  /** What has the focus in the viewer, as long as the person did not go elsewhere. */
-  let focused: { element: HTMLElement; panel: boolean } | undefined;
+  /** What has the focus in the viewer, as long as the person did not go elsewhere, and whether it is in the panel or a layer. */
+  let focused: { element: HTMLElement; panel: boolean; layer: boolean } | undefined;
   /** Nothing took the focus from it; the sheet from below keeps the focus itself. */
   const unclaimed = () => {
     const active = document.activeElement;
@@ -398,26 +400,28 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const usable = (element: HTMLElement) =>
     element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible" && !element.matches(":disabled");
   const focusLeft = () => Boolean(focused && focused.element !== stage && unclaimed() && !usable(focused.element));
+  const takeFocus = ({ element, panel: inPanel }: NonNullable<typeof focused>) => {
+    const menu = [...dialog.querySelectorAll<HTMLElement>('[role="menu"][data-open]')].at(-1);
+    const next = usable(element) ? element : (menu ?? (inPanel && panel?.isConnected ? panel : stage));
+    next.focus({ preventScroll: true });
+  };
   let waitingFor: typeof focused;
   /**
    * What has the focus can leave: with its file, with the look of another width, or as an entry that its menu has no more.
    * The keys then stay in a menu that is still open, or in the panel, and go to the file otherwise. One rule for every part,
-   * so none hands the focus on itself. Two frames later, because a layer that closes in the viewer (a popover, a picker, a
-   * dialog of the application) gives the focus back to its own button, by itself and only while nothing else has it. A
-   * button of the tools can be back by then, with the next file.
+   * so none hands the focus on itself. A layer that closes in the viewer (a popover, a picker, a dialog of the application)
+   * gives the focus back to its own button, a moment later and only while nothing else has it: there it waits two frames.
    */
   const keepFocus = () => {
-    if (waitingFor || !focusLeft()) return;
+    if (waitingFor || !focused || !focusLeft()) return;
+    if (!focused.layer) return takeFocus(focused);
     waitingFor = focused;
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const left = waitingFor;
         waitingFor = undefined;
-        if (!left || left !== focused) return keepFocus();
-        if (!unclaimed()) return;
-        const menu = [...dialog.querySelectorAll<HTMLElement>('[role="menu"][data-open]')].at(-1);
-        const next = usable(left.element) ? left.element : (menu ?? (left.panel && panel?.isConnected ? panel : stage));
-        next.focus({ preventScroll: true });
+        if (left && left === focused && unclaimed()) takeFocus(left);
+        else keepFocus();
       }),
     );
   };
@@ -707,7 +711,15 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     dialog.addEventListener(
       "focusin",
       ({ target }) => {
-        focused = target instanceof HTMLElement ? { element: target, panel: Boolean(panel?.contains(target)) } : undefined;
+        const layer = target instanceof HTMLElement ? target.closest(LAYER) : null;
+        focused =
+          target instanceof HTMLElement
+            ? {
+                element: target,
+                panel: Boolean(panel?.contains(target)),
+                layer: Boolean(layer && layer !== dialog && dialog.contains(layer)),
+              }
+            : undefined;
       },
       { signal: scope.signal },
     );
