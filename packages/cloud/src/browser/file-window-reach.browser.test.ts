@@ -122,11 +122,14 @@ describe("keyboard", () => {
     await until(page, "Orders");
     await page.keyboard.press("Control+a");
     await page.getByRole("button", { name: /^Add \d$/ }).waitFor();
+    // Which file stood second depends on the application that answered first; it may lie in this folder too.
+    const here = (await page.locator("[data-chosen] .fw-name").allInnerTexts()).map((name) => name.replace("\n", ""));
+    expect(here.length).toBe(5);
     await page.keyboard.press("Control+Enter");
     const all = await answered(page);
     expect(all[0]).toBe(second.replace("\n", ""));
-    expect(new Set(all).size).toBe(6);
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe("attach");
+    expect(all.toSorted()).toEqual([...new Set([...all.slice(0, 1), ...here])].toSorted());
+    await page.waitForFunction(() => document.activeElement?.id === "attach");
   }, 60_000);
 
   test("the places are one stop, and arrows walk through them", async () => {
