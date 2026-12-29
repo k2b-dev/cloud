@@ -43,3 +43,25 @@ export const createPassed = (clock: Clock): ((anew?: boolean) => number) => {
     return way + slept + (anew ? 0 : asleep);
   };
 };
+
+const TICK = 20;
+/**
+ * Runs once the page has been at work for `ms`. Time in which it hung does not count: what happened then reaches the page only
+ * afterwards, and a browser joins all of it into one event with the time of the last. So the times of events cannot tell a rest
+ * from a page that hung, and only a rest that the page has lived through is one.
+ */
+export const afterAwake = (clock: Clock, ms: number, run: () => void): (() => void) => {
+  let left = ms;
+  let cancel = () => {};
+  const tick = () => {
+    const from = clock.now();
+    cancel = clock.after(Math.min(TICK, left), () => {
+      const took = clock.now() - from;
+      if (took <= 2 * TICK) left -= took;
+      if (left > 0) tick();
+      else run();
+    });
+  };
+  tick();
+  return () => cancel();
+};

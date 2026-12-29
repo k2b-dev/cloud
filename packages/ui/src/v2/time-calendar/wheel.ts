@@ -1,3 +1,4 @@
+import { afterAwake, type Clock } from "./clock";
 import { beginsStroke, freshStroke, type Swipe } from "./swipe";
 import type { Zoom } from "./zoom";
 
@@ -38,6 +39,7 @@ export const ZOOM_NOTCH = 1.2;
 const LONG_ZOOM = 60;
 
 export const createWheel = (options: {
+  clock: Clock;
   use: () => WheelUse | undefined;
   zoom: Pick<Zoom, "by" | "end">;
   /** Turns whole pages, rows or years, counted from where the last turn leads. */
@@ -50,8 +52,10 @@ export const createWheel = (options: {
   begins: () => void;
 }): { step: (event: WheelStep, cover?: WheelCover) => void; drop: () => void } => {
   let last = Number.NEGATIVE_INFINITY;
-  /** The last step of any kind, and whether a movement began since then that has not reached the picture yet. */
+  /** The last step of any kind, whether the page saw a pause after it, and whether a movement began that has not reached the picture yet. */
   let lastStep = Number.NEGATIVE_INFINITY;
+  let paused = true;
+  let cancelPause = () => {};
   let isNew = false;
   let lastNotch = Number.NEGATIVE_INFINITY;
   let notches = false;
@@ -78,8 +82,14 @@ export const createWheel = (options: {
   };
   // Over a small window up and down belong to what scrolls inside it, and never reach the picture below.
   const step = (event: WheelStep, cover?: WheelCover) => {
-    if (event.timeStamp - lastStep > PAUSE) isNew = true;
+    // The rest of a movement also comes long after its last step when the page hung meanwhile.
+    if (paused && event.timeStamp - lastStep > PAUSE) isNew = true;
     lastStep = event.timeStamp;
+    paused = false;
+    cancelPause();
+    cancelPause = afterAwake(options.clock, PAUSE, () => {
+      paused = true;
+    });
     if (isNew && (!cover || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
       isNew = false;
       options.begins();

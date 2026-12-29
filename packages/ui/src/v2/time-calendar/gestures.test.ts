@@ -255,7 +255,9 @@ const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
   const calls: string[] = [];
   const begun: number[] = [];
   let locked = false;
+  const clock = manualClock();
   const { step: listen, drop } = createWheel({
+    clock,
     use,
     zoom: { by: (factor, _at, whole) => calls.push(`zoom ${factor.toFixed(2)}${whole ? " whole" : ""}`), end: () => {} },
     turn: (by, what) => calls.push(`${what} ${by}`),
@@ -264,8 +266,12 @@ const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
     begins: () => begun.push(time),
   });
   let time = 1000;
-  const send = (after: number, step: Partial<WheelStep>, cover?: WheelCover) => {
+  /** `hangs`: the page is busy all the time before this step. */
+  const send = (after: number, step: Partial<WheelStep>, cover?: WheelCover, hangs = false) => {
     time += after;
+    if (hangs) clock.hang(after);
+    // What became due meanwhile runs before the step or after it, and here it is the worse of the two.
+    clock.run(hangs ? 0 : after);
     let prevented = false;
     const event = {
       deltaX: 0,
@@ -614,6 +620,20 @@ test("the wheel says that someone begins anew after a pause, once, and over a sm
   send(20, { deltaX: 10, deltaY: 3 }, cover);
   send(20, { deltaX: 10 }, cover);
   expect(begun.slice(3)).toEqual([2862]);
+});
+
+test("a page that hangs in the middle of a movement makes no new one of its rest, however long it takes", () => {
+  const { begun, send } = wheel(() => undefined);
+  send(1000, { deltaY: 10 });
+  for (const hang of [160, 200, 600, 2000]) {
+    send(30, { deltaY: 10 });
+    // The browser joins what came meanwhile into one step with the time of the last.
+    send(hang, { deltaY: hang }, undefined, true);
+  }
+  expect(begun).toEqual([2000]);
+  // The page works again, so a pause is one.
+  send(150, { deltaY: 10 });
+  expect(begun).toHaveLength(2);
 });
 
 test("a window also goes along when a busy page shows the movement before it only much later", () => {

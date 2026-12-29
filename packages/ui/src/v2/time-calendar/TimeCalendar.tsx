@@ -99,6 +99,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       },
     });
     const wheel = createWheel({
+      clock,
       use: () => calendar.handle()?.wheel,
       zoom,
       turn: (by, what) => (what === "row" ? calendar.roll(by) : calendar.turn(by)),
