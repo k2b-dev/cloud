@@ -140,9 +140,10 @@ const run = async ({ way, moment, saved, first, soon, width }: Case) => {
     // One cell without its last blank.
     const plain = (note: string) => note.replace(/ +\|/g, " |").replace(/\| +/g, "| ");
     if (moment === FINISHED && clickCount === 1) {
-      // Its cell puts the caret at the end or the start of its text for the first press. The words stay, and so do the letters.
-      expect(plain(text.replace("RR", "").replace("QQ", ""))).toBe(plain(was.replace("Letzte ", "Letzte VOR")));
-      expect(text.split("\n").find((line) => line.includes("RR"))).toMatch(/^\| [^|]*Mutter[^|]* \| sieben \|$/);
+      // For the first press the browsers put the caret at different places of the cell, and a drag can select in it.
+      const pressed = /\| [^|]*RR[^|]*\| sieben \|/;
+      expect(text).toMatch(pressed);
+      expect(plain(text.replace(pressed, NUT))).toBe(plain(was.replace("Letzte ", "Letzte VOR")));
       return;
     }
     const focus = counts ? "k2b-ste-cell" : early ? "cm-content" : undefined;
