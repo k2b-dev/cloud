@@ -30,7 +30,10 @@ const bearerToken = (c: Context): string | null => {
 };
 
 const reject = (c: Context<AuthContext>): Response =>
-  c.json({ code: "UNAUTHORIZED", message: "A valid Cloud invocation is required" }, 401, { [INVOCATION_FORMS_HEADER]: INVOCATION_FORMS });
+  c.json({ code: "UNAUTHORIZED", message: "A valid Cloud invocation is required" }, 401);
+
+/** Every answer says that this application knows the current forms of a call, so its own 401 never looks like an old one. */
+const markForms = (c: Context<AuthContext>): void => c.header(INVOCATION_FORMS_HEADER, INVOCATION_FORMS);
 
 const installAuthority = (c: Context<AuthContext>, claims: CloudInvocationClaims, authority: ResolvedInvocationAuthority): void => {
   c.set("actor", authority.actor);
@@ -49,6 +52,7 @@ export const requireInvocation = (
   dependencies: InvocationMiddlewareDependencies = {},
 ): MiddlewareHandler<AuthContext> =>
   createMiddleware<AuthContext>(async (c, next) => {
+    markForms(c);
     const token = bearerToken(c);
     const expectation = expected(c);
     if (!token || !expectation || !isInvocationJwtCandidate(token)) return reject(c);
@@ -76,5 +80,9 @@ export const requireInvocation = (
       return c.json({ code: "SCHEMA_MISMATCH", message: "The invocation schema no longer matches the target" }, 409);
     }
     installAuthority(c, claims, authority);
-    return requireOAuthMutationScope(c, next);
+    return requireOAuthMutationScope(c, async () => {
+      await next();
+      // A handler that returns its own `Response` drops the headers set before it.
+      markForms(c);
+    });
   });

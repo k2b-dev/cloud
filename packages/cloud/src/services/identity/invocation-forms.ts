@@ -1,8 +1,8 @@
 import type { InvocationAuthority } from "./invocation-token";
 
 /**
- * On every refusal by an application that knows the forms below. An application without it is older than Core, and its
- * refusal then only says that it does not know the form of the call.
+ * On every answer to a call by an application that knows the forms below, also when its operation itself answers 401. An
+ * application without it is older than Core, and its 401 then only says that it does not know the form of the call.
  */
 export const INVOCATION_FORMS_HEADER = "x-cloud-invocation-forms";
 export const INVOCATION_FORMS = "2";

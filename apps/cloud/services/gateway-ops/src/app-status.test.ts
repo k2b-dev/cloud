@@ -41,6 +41,12 @@ test("Gateway forget rejects an administrator's read-only OAuth authority", asyn
   caller.authority.scopes = ["read"];
   expect((await forgetGatewayAppStatus({ appId: "mail" }, caller)).ok).toBe(false);
   caller.authority.credentialKind = "invocation";
-  caller.authority.actor.delegation = { kind: "invocation", callingAppId: "core", credentialKind: "oauth", invocationId: "test" };
+  const passedOn = { kind: "invocation", callingAppId: "core", invocationId: "test" } as const;
+  caller.authority.actor.delegation = { ...passedOn, credentialKind: "oauth" };
   expect((await forgetGatewayAppStatus({ appId: "mail" }, caller)).ok).toBe(false);
+  caller.authority.scopes = [];
+  for (const kind of ["oauth", "api_key"] as const) {
+    caller.authority.actor.delegation = { ...passedOn, credentialKind: "mandate", signInLimit: { kind, scopes: ["read"] } };
+    expect((await forgetGatewayAppStatus({ appId: "mail" }, caller)).ok).toBe(false);
+  }
 });

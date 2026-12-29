@@ -18,7 +18,7 @@ import {
   CodeVersionReadModelSchema,
 } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
-import { auth } from "@k2b/cloud/server";
+import { auth, type InvocationProvenance } from "@k2b/cloud/server";
 import { approvalArgsDigest, approvalDecisionHints, approvals, migrateApprovals } from "@k2b/cloud/services/approvals";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
@@ -546,6 +546,42 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     ).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
+  });
+  test("an order with a limit to reading sees on a card what its sign-in itself sees", async () => {
+    const code = await newCode();
+    const submission = await submitCodeVersion(input(code, "salaries"), createCodeResourceContext(author));
+    const comment = "Please leave out the salaries.";
+    await decideCodeVersion(submission.binding, { outcome: "changes_requested", comment }, createCodeResourceContext(reviewer));
+    const versions = [{ codeId: code.id, versionId: submission.version.id }];
+    const review = async (authority: Partial<CodeContext["authority"]>, delegation?: Partial<InvocationProvenance>) => {
+      const actor = delegation
+        ? {
+            ...author.authority.actor,
+            delegation: {
+              kind: "invocation" as const,
+              callingAppId: "core",
+              credentialKind: "mandate" as const,
+              invocationId: "test",
+              ...delegation,
+            },
+          }
+        : author.authority.actor;
+      const cards = await readCodeVersionCards({ versions }, { ...author, authority: { ...author.authority, ...authority, actor } });
+      const card = cards.items[0];
+      if (card?.state !== "available" || !card.snapshot.review) throw new Error("Missing card");
+      const { message, decidedBy } = card.snapshot.review;
+      return { message, decidedBy: decidedBy?.id ?? null };
+    };
+    const hidden = { message: null, decidedBy: null };
+    const visible = { message: comment, decidedBy: reviewerId };
+    const passedOn = { credentialKind: "invocation" as const, scopes: [] };
+    expect(await review({ credentialKind: "oauth", scopes: ["read"] })).toEqual(hidden);
+    expect(await review({ credentialKind: "invocation", scopes: ["read"] }, { credentialKind: "oauth" })).toEqual(hidden);
+    for (const kind of ["oauth", "api_key"] as const) {
+      expect(await review(passedOn, { signInLimit: { kind, scopes: ["read"] } }), kind).toEqual(hidden);
+      expect(await review(passedOn, { signInLimit: { kind, scopes: ["write"] } }), kind).toEqual(visible);
+    }
+    expect(await review(passedOn, {})).toEqual(visible);
   });
   test("negative outcomes need text and two admins cannot replay different outcomes", async () => {
     const code = await newCode();

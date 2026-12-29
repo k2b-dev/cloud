@@ -2,7 +2,7 @@
 // behind Core, also through a second application, and an application that is older than Core.
 
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { ok } from "@k2b/stdlib";
+import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { decodeJwt } from "jose";
 import { z } from "zod";
@@ -69,6 +69,8 @@ const paper = (direction: "read" | "write"): CapabilityStream => ({
   size: PAPER.length,
   expiresAt: inOneMinute(),
 });
+/** What an operation of a current application answers with 401 itself, after the application let the call in. */
+const OWN_REFUSAL = "The bookkeeping service wants a new sign-in";
 const Empty = z.object({}).strict();
 /** The Actions that ask for a key against a repeated request. */
 const KEYED = new Set(["task.create", "paper.write"]);
@@ -106,6 +108,25 @@ const box = acceptanceProvider(
         description: "Reads the paper",
         run: () => ok({ data: {}, stream: paper("read") }),
         stream: { direction: "read", maxBytes: 100, read: async () => new Response(PAPER) },
+      },
+      "books.read": {
+        ...common,
+        title: "Read books",
+        description: "Asks a service that does not know the caller",
+        run: () => fail(err.unauthenticated(OWN_REFUSAL)),
+      },
+      "books.copy": {
+        ...common,
+        title: "Copy books",
+        description: "Offers a copy that the service then refuses",
+        run: () => ok({ data: {}, stream: paper("read") }),
+        stream: {
+          direction: "read",
+          maxBytes: 100,
+          read: async () => {
+            throw err.unauthenticated(OWN_REFUSAL);
+          },
+        },
       },
     },
     actions: {
@@ -322,6 +343,7 @@ suiteFor(
     "capability.action.run:task.create",
     "capability.query:ask",
     "capability.query:who.read",
+    "capability.query:books.read",
     "capability.action.run:box.administer",
   ];
   /** An order of the person that runs without a sign-in, and the limit of the sign-in it came from. */
@@ -853,6 +875,46 @@ suiteFor(
       const answer = await call({ authority }, BOX, "queries", "who.read");
       expect(answer.status).toBe(401);
       expect(await answer.json()).toMatchObject({ code: "UNAUTHORIZED", message: "A valid Cloud invocation is required" });
+    });
+
+    test("an operation of a current application that answers 401 itself keeps its own text for every form", async () => {
+      const task = await order(anna);
+      const callers: [string, Caller][] = [
+        ["person", { authority: await browserOf(anna) }],
+        ["account", { authority: await delegated(anna) }],
+        ["order", task.with()],
+        ["order with the limit of a program", task.with({ kind: "oauth", scopes: ["read"] })],
+        ["order with the limit of a key", task.with({ kind: "api_key", scopes: ["read"] })],
+      ];
+      for (const [name, caller] of callers) {
+        const { status, body, logged } = await warnings(() => call(caller, BOX, "queries", "books.read"));
+        expect(status, name).toBe(401);
+        expect(body, name).toMatchObject({ code: "UNAUTHENTICATED", message: OWN_REFUSAL });
+        expect(logged, name).not.toContain("must be updated together with Core");
+        expect(await through(caller, BOX, "books.read"), name).toBe(401);
+        expect(seen.body, name).toMatchObject({ code: "UNAUTHENTICATED", message: OWN_REFUSAL });
+      }
+    });
+
+    // Core never passes on the 401 of a stream, because a browser would renew its session for it.
+    test("a stream of a current application that answers 401 itself says the same for the account as for its person", async () => {
+      const answers = [];
+      for (const authority of [await browserOf(anna), await delegated(anna)]) {
+        const offered = await call({ authority }, BOX, "queries", "books.copy");
+        const { stream } = z.object({ stream: z.object({ id: z.string() }) }).parse(await offered.json());
+        const { status, body, logged } = await warnings(() =>
+          dispatchCapabilityStream(
+            new Request("http://core.test/stream", { method: "POST", headers: { "x-cloud-stream-id": stream.id } }),
+            authority,
+            "read",
+            dependencies,
+          ),
+        );
+        expect(logged).not.toContain("must be updated together with Core");
+        answers.push({ status, body });
+      }
+      expect(answers[0]).toMatchObject({ status: 502, body: { code: "STREAM_FAILED" } });
+      expect(answers[1]).toEqual(answers[0]!);
     });
   });
 });

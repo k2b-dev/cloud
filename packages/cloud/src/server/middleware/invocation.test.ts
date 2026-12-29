@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey, SignJWT } from "jose";
 import type { User } from "../../contracts/shared";
+import { INVOCATION_FORMS, INVOCATION_FORMS_HEADER } from "../../services/identity/invocation-forms";
 import { type CloudInvocationClaims, verifyInvocationToken } from "../../services/identity/invocation-token";
 import type { AuthContext } from "./auth";
 import { requireInvocation } from "./invocation";
@@ -154,6 +155,52 @@ describe("invocation middleware", () => {
     const response = await app.request("/", { headers: { authorization: `Bearer ${invocationCandidate}` } });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ kind: "invocation", scopes: ["read"], userId: user.id });
+  });
+
+  test("every answer names the forms this application knows, whoever gives it and however", async () => {
+    let current: CloudInvocationClaims | null = claims;
+    const app = new Hono<AuthContext>()
+      .use(
+        requireInvocation(expected, {
+          getApp: async () => ({ id: "demo" }),
+          verify: async () => current,
+          resolve: async () => ({
+            actor: { kind: "user", user },
+            accessSubject: { type: "user", userId: user.id },
+            credentialKind: "invocation",
+            scopes: ["read"],
+          }),
+        }),
+      )
+      .get("/context", (c) => c.json({ message: "Mine" }, 401))
+      .get("/response", () => new Response("Mine", { status: 401, headers: { "x-own": "kept" } }))
+      .get("/stream", () => new Response(new Blob(["paper"]).stream(), { headers: { "content-length": "5" } }))
+      .get("/broken", () => {
+        throw new Error("broken");
+      })
+      .post("/change", (c) => c.text("unexpected"))
+      .onError((_, c) => c.body(null, 500));
+    const ask = (path: string, method = "GET") =>
+      app.request(path, { method, headers: { authorization: `Bearer ${invocationCandidate}` } });
+    for (const [path, status, method] of [
+      ["/context", 401],
+      ["/response", 401],
+      ["/stream", 200],
+      ["/broken", 500],
+      ["/change", 403, "POST"],
+    ] as const) {
+      const answer = await ask(path, method);
+      expect(answer.status, path).toBe(status);
+      expect(answer.headers.get(INVOCATION_FORMS_HEADER), path).toBe(INVOCATION_FORMS);
+    }
+    expect((await ask("/response")).headers.get("x-own")).toBe("kept");
+    const stream = await ask("/stream");
+    expect(stream.headers.get("content-length")).toBe("5");
+    expect(await stream.text()).toBe("paper");
+    current = null;
+    const refused = await ask("/context");
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get(INVOCATION_FORMS_HEADER)).toBe(INVOCATION_FORMS);
   });
 
   test("rejects invalid signatures and mismatched invocation schemas", async () => {

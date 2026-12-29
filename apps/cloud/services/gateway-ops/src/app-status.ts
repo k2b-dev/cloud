@@ -8,7 +8,7 @@ import {
   type CapabilityExecutionContext,
   capabilityPage,
 } from "@k2b/cloud/contracts";
-import { err, fail, ok } from "@k2b/cloud/server";
+import { err, fail, hasCredentialScope, ok } from "@k2b/cloud/server";
 import { latestGatewayRouteSnapshot } from "@k2b/cloud/services";
 import { z } from "zod";
 import { gatewayOpsMessages } from "./messages";
@@ -16,15 +16,13 @@ import { TELEMETRY_RANGES } from "./observability/telemetry/contracts";
 import { getTelemetryAppTotals, getTelemetryPrefixTotals } from "./observability/telemetry/service";
 import { listRegisteredApps, removeOfflineRegisteredApp } from "./registered-apps";
 
-/** Refuses everyone but an administrator acting as themselves; `write` also asks an OAuth credential for write scope. */
+/** Refuses everyone but an administrator acting as themselves; `write` also needs a sign-in, or the limit of one, that may write. */
 export const denied = (context: CapabilityExecutionContext, write = false) => {
   const authority = context.authority;
   const user = authority?.actor.kind === "user" ? authority.actor.user : authority?.actor.delegatedUser;
   if (!authority || !user?.roles.includes("admin") || authority.accessSubject.type !== "user" || authority.accessSubject.userId !== user.id)
     return fail(err.forbidden("Administrator access required"));
-  const credentialKind = authority.credentialKind === "invocation" ? authority.actor.delegation?.credentialKind : authority.credentialKind;
-  if (write && credentialKind === "oauth" && !authority.scopes.some((scope) => scope === "write" || scope === "admin"))
-    return fail(err.forbidden("Write scope required"));
+  if (write && !hasCredentialScope(authority, "gateway-ops", "write", "admin")) return fail(err.forbidden("Write scope required"));
   return null;
 };
 
