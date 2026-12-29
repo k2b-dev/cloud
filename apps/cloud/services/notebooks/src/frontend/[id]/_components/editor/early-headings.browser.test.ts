@@ -216,6 +216,7 @@ const wrongAmong = async (cases: Case[]) => {
       await tab.keyboard.type(before);
       await WAYS[way]!.go(tab);
       await settle(tab);
+      // settled: `settle` has waited for the fonts and five frames, also in WebKit, whose page still loads
       const chosen = await headingTop(tab);
       await tab.keyboard.type(meanwhile);
       if (moment === MOMENTS[0]) await alive();
