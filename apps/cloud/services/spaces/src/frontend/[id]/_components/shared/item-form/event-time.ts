@@ -33,7 +33,8 @@ export const nextFullHour = (now: Date, dateConfig: FormDateContext): EventTime 
  * The time of an event as a form changes it: moving the start takes the end along, whole days come and go without
  * losing the hours, and a quick length counts from the start.
  */
-export const createEventTime = (initial: EventTime, dateConfig: FormDateContext) => {
+export const createEventTime = (opened: EventTime, dateConfig: FormDateContext) => {
+  let initial = opened;
   const [time, setTime] = createSignal(initial);
   /** How long the event last was: what it keeps when its start moves, also while its end is wrong or missing. */
   let length = initial.allDay ? HOUR : (lengthOf(initial) ?? HOUR);
@@ -105,7 +106,9 @@ export const createEventTime = (initial: EventTime, dateConfig: FormDateContext)
     days,
     /** The length in minutes, 0 while it has none. */
     minutes: () => Math.round((lengthOf(time()) ?? 0) / MINUTE),
-    /** Whether the time is another one than when the form opened; changed and changed back is the same one. */
+    /** The time the form opened with, or the one it loaded since. */
+    initial: () => initial,
+    /** Whether the time is another one than `initial`; changed and changed back is the same one. */
     changed: () => time().allDay !== initial.allDay || seen(time()) !== seen(initial),
     /** The time as an item keeps it; whole days always run from midnight to midnight. */
     span: (): EventTime =>
@@ -128,6 +131,12 @@ export const createEventTime = (initial: EventTime, dateConfig: FormDateContext)
       if (on === time().allDay) return;
       if (on) toWholeDays();
       else toHours();
+    },
+    /** The event has this time by now: it takes the place of the one in the form, and changes count from it. */
+    load: (current: EventTime) => {
+      initial = current;
+      hours = undefined;
+      change(current);
     },
     /** Times that come from elsewhere, such as a template; hours kept from before are gone. */
     replace: (next: EventTime) => {

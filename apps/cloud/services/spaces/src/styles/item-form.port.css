@@ -20,10 +20,8 @@
    when it is added; a longer one scrolls there, and half a line more shows that it goes on. The foot lets its parts grow
    out of the dialog, so the width ends at the window: 72 px are the dialog's distance to it and its edges */
 .sp-if-changed { width: min(640px, calc(100vw - 72px)); height: 2.5lh; overflow-y: auto; white-space: normal; }
-.sp-if-changed.is-whole { height: auto; min-height: 2.5lh; }
 /* the phone's sheet has one column; the number and the unit of an interval stay side by side */
 @media not all and (min-width: 1024px) {
   .sp-if-pair { grid-template-columns: minmax(0, 1fr); }
   .sp-if-changed { height: 3.5lh; }
-  .sp-if-changed.is-whole { height: auto; min-height: 3.5lh; }
 }

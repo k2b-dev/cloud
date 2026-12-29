@@ -278,19 +278,23 @@ export const spaceMessages = i18n.define({
       titleChanged: "Someone changed the title.",
       titleChangedUnread: "Someone changed the title. Retry loads the new one first.",
       /**
-       * `repetition` is empty for one that was removed; `replaces` says whether the person's own one differs from it. Then
-       * the changed events are single ones that a new repetition does not take back, so a day can have two events.
+       * The form shows the event as it is by now; `repetition` and `time` are what the person had set, if they had. It
+       * says nothing about events that were changed on their own: the form does not know what happened to them.
        */
-      repetitionChangedMeanwhile: ({ repetition, replaces }: { repetition: string; replaces: boolean }) =>
-        `${repetition ? `Someone changed how this event repeats to “${repetition}”.` : "Someone removed the repetition."} ${
-          !replaces
-            ? "Retry keeps that and saves your other changes."
-            : repetition
-              ? "Retry replaces it with yours."
-              : "Events changed on their own are single events now. Retry makes the event repeat as you set it, also on days with changed or deleted events."
+      repetitionLoaded: ({ removed, repetition, time }: { removed: boolean; repetition?: string; time?: string }) =>
+        `${removed ? "Someone removed the repetition." : "Someone changed how this event repeats."} The form shows the event as it is now.${
+          repetition && time
+            ? ` You had set “${repetition}” and “${time}”.`
+            : repetition || time
+              ? ` You had set “${repetition || time}”.`
+              : ""
         }`,
+      noRepetition: "No repetition",
+      repetitionNotLoaded:
+        "Someone changed how this event repeats, and the event as it is now could not be loaded. Retry only loads it. Your text stays.",
+      eventGone: "This event no longer exists. You can still copy your text from here.",
+      eventIsTask: "This event is a task by now. You can still copy your text from here, then open the task.",
       repetitionChanged: "Someone changed how this event repeats.",
-      repetitionChangedUnread: "Someone changed how this event repeats. Retry loads the new repetition first.",
       repetitionChangedNotMoved: "Someone changed how this event repeats, so your change was not saved.",
       endAfterStart: "End time must be after start time",
       validEventUrl: "Event URL must be a valid URL",
@@ -1218,16 +1222,20 @@ export const spaceMessages = i18n.define({
       titleChangedMeanwhile: ({ title }) => `Jemand hat den Titel in „${title}“ geändert. Erneut versuchen ersetzt ihn durch deinen.`,
       titleChanged: "Jemand hat den Titel geändert.",
       titleChangedUnread: "Jemand hat den Titel geändert. Erneut versuchen lädt zuerst den neuen.",
-      repetitionChangedMeanwhile: ({ repetition, replaces }) =>
-        `${repetition ? `Jemand hat die Wiederholung in „${repetition}“ geändert.` : "Jemand hat die Wiederholung entfernt."} ${
-          !replaces
-            ? "Erneut versuchen lässt das so und speichert deine anderen Änderungen."
-            : repetition
-              ? "Erneut versuchen ersetzt sie durch deine."
-              : "Einzeln geänderte Termine sind jetzt eigene Termine. Erneut versuchen wiederholt den Termin so, wie du es eingestellt hast, auch an Tagen mit geänderten oder gelöschten Terminen."
+      repetitionLoaded: ({ removed, repetition, time }) =>
+        `${removed ? "Jemand hat die Wiederholung entfernt." : "Jemand hat die Wiederholung geändert."} Das Formular zeigt den Termin, wie er jetzt ist.${
+          repetition && time
+            ? ` Du hattest „${repetition}“ und „${time}“ eingestellt.`
+            : repetition || time
+              ? ` Du hattest „${repetition || time}“ eingestellt.`
+              : ""
         }`,
+      noRepetition: "Keine Wiederholung",
+      repetitionNotLoaded:
+        "Jemand hat die Wiederholung geändert, und der jetzige Termin konnte nicht geladen werden. Erneut versuchen lädt ihn nur. Dein Text bleibt.",
+      eventGone: "Diesen Termin gibt es nicht mehr. Du kannst deinen Text hier noch kopieren.",
+      eventIsTask: "Dieser Termin ist jetzt eine Aufgabe. Du kannst deinen Text hier noch kopieren und dann die Aufgabe öffnen.",
       repetitionChanged: "Jemand hat die Wiederholung geändert.",
-      repetitionChangedUnread: "Jemand hat die Wiederholung geändert. Erneut versuchen lädt zuerst die neue.",
       repetitionChangedNotMoved: "Nicht gespeichert: Jemand hat die Wiederholung geändert.",
       endAfterStart: "Das Ende muss nach dem Anfang liegen",
       validEventUrl: "Gib eine gültige URL für den Termin ein",

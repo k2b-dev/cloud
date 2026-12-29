@@ -45,20 +45,12 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
       ? { startsAt: given.startsAt, endsAt: given.endsAt, allDay: given.allDay ?? false }
       : nextFullHour(new Date(), dateConfig);
   const time = createEventTime(openedAt, dateConfig);
-  const firstDay = time.firstDay();
-  /** The repetition the person's changes start from: the one the form opened with, or the one its status named since. */
-  const [knownRepeat, setKnownRepeat] = createSignal(given?.recurrence ?? null);
+  let firstDay = time.firstDay();
+  /** The item the person's changes start from: as the form opened with it, field by field as it was loaded since. */
+  const [base, setBase] = createSignal(item);
+  const knownRepeat = () => (base() ?? given)?.recurrence ?? null;
   const [repeat, setRepeat] = createStore<RepeatDraft>(repeatDraft(knownRepeat(), dateConfig));
   const repeatChanged = () => !sameRepeat(repeat, repeatDraft(knownRepeat(), dateConfig), dateConfig);
-  /**
-   * The person read that the event repeats like this by now. Their own repetition stays; without one the form takes the
-   * new one, so the next save never puts the old one back.
-   */
-  const readRepeat = (current: SpaceItem["recurrence"]) =>
-    batch(() => {
-      if (!repeatChanged()) setRepeat(repeatDraft(current, dateConfig));
-      setKnownRepeat(current);
-    });
 
   /** The first thing that keeps the item from being saved, in the order of the form. */
   const check = (): FieldErrors => {
@@ -83,17 +75,17 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
 
   const sameIds = (one: readonly string[], other: readonly string[]) =>
     one.length === other.length && one.every((id) => other.includes(id));
-  const peopleBefore = item?.assignees?.map((person) => person.id) ?? [];
-  const tagsBefore = item?.tags?.map((tag) => tag.id) ?? [];
+  const peopleBefore = () => base()?.assignees?.map((person) => person.id) ?? [];
+  const tagsBefore = () => base()?.tags?.map((tag) => tag.id) ?? [];
   /** The people, only when they changed. */
   const peopleData = (): Partial<ItemFormData> => {
     const ids = people().map((person) => person.id);
-    return sameIds(ids, peopleBefore) ? {} : { assigneeIds: ids };
+    return sameIds(ids, peopleBefore()) ? {} : { assigneeIds: ids };
   };
   // The form shows moments to the minute on the person's clock. What nobody changed is saved as it was, so another zone,
   // a second or the hour that comes twice in autumn never moves an item by opening it.
   const eventData = (): Partial<ItemFormData> => {
-    const when = item && !time.changed() ? openedAt : time.span();
+    const when = item && !time.changed() ? time.initial() : time.span();
     return {
       location: fields.place.trim() || (item ? null : undefined),
       url: fields.link.trim() || (item ? null : undefined),
@@ -127,7 +119,39 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
   });
 
   /** Whether the person changed a text since the form opened; changed and changed back is not changed. */
-  const textChanged = (text: ItemText) => fields[text].trim() !== (item?.[text] ?? "").trim();
+  const textChanged = (text: ItemText) => fields[text].trim() !== (base()?.[text] ?? "").trim();
+  const placeChanged = () => fields.place.trim() !== (base()?.location ?? "").trim();
+  const linkChanged = () => fields.link.trim() !== (base()?.url ?? "").trim();
+  /**
+   * Shows the event as it is by now, because someone else changed how it repeats. Its time and its repetition are one
+   * entry, which is the event's own again; any other field keeps what the person changed in it.
+   */
+  const load = (current: SpaceItem) =>
+    batch(() => {
+      const before = base();
+      if (!before) return;
+      const next = { ...current };
+      if (textChanged("title")) next.title = before.title;
+      else setFields("title", current.title);
+      if (textChanged("description")) next.description = before.description;
+      else setFields("description", current.description ?? "");
+      if (placeChanged()) next.location = before.location;
+      else setFields("place", current.location ?? "");
+      if (linkChanged()) next.url = before.url;
+      else setFields("link", current.url ?? "");
+      if (fields.columnId !== before.columnId) next.columnId = before.columnId;
+      else setFields("columnId", current.columnId);
+      if (fields.priority !== (before.priority ?? "")) next.priority = before.priority;
+      else setFields("priority", current.priority ?? "");
+      if (!sameIds(fields.tagIds, tagsBefore())) next.tags = before.tags;
+      else setFields("tagIds", current.tags?.map((tag) => tag.id) ?? []);
+      if (peopleData().assigneeIds) next.assignees = before.assignees;
+      else setPeople(current.assignees ?? []);
+      setBase(next);
+      setRepeat(repeatDraft(current.recurrence, dateConfig));
+      if (current.startsAt && current.endsAt) time.load({ startsAt: current.startsAt, endsAt: current.endsAt, allDay: current.allDay });
+      firstDay = time.firstDay();
+    });
   /**
    * What the person changed since the form opened, as the server takes it: `null` for a field they emptied. Whatever is
    * left out stays as it is by now, so a save never puts back what someone else changed meanwhile.
@@ -138,11 +162,11 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
     const changed: UpdateItem = {};
     if (textChanged("title")) changed.title = now.title;
     if (textChanged("description")) changed.description = now.description ?? null;
-    if (now.columnId !== item.columnId) changed.columnId = now.columnId;
-    if (now.priority !== item.priority) changed.priority = now.priority;
+    if (now.columnId !== base()?.columnId) changed.columnId = now.columnId;
+    if (now.priority !== base()?.priority) changed.priority = now.priority;
     if (kind() === "event") {
-      if (fields.place.trim() !== (item.location ?? "").trim()) changed.location = now.location;
-      if (fields.link.trim() !== (item.url ?? "").trim()) changed.url = now.url;
+      if (placeChanged()) changed.location = now.location;
+      if (linkChanged()) changed.url = now.url;
       // Start, end and whole days are one entry, and a new repetition brings them along: sent one by one, they could
       // combine with someone else's change into an event nobody wanted.
       const known = knownRepeat();
@@ -163,11 +187,12 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
       if (fields.estimate !== item.estimatedDurationMinutes) changed.estimatedDurationMinutes = fields.estimate;
     }
     if (now.assigneeIds) {
-      changed.addAssigneeIds = now.assigneeIds.filter((id) => !peopleBefore.includes(id));
-      changed.removeAssigneeIds = peopleBefore.filter((id) => !now.assigneeIds?.includes(id));
+      const before = peopleBefore();
+      changed.addAssigneeIds = now.assigneeIds.filter((id) => !before.includes(id));
+      changed.removeAssigneeIds = before.filter((id) => !now.assigneeIds?.includes(id));
     }
     // The server knows no way to add or remove one tag, so a changed list replaces the one there.
-    if (!sameIds(fields.tagIds, tagsBefore)) changed.tagIds = now.tagIds;
+    if (!sameIds(fields.tagIds, tagsBefore())) changed.tagIds = now.tagIds;
     return changed;
   };
 
@@ -183,7 +208,7 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
     setRepeat,
     knownRepeat,
     repeatChanged,
-    readRepeat,
+    load,
     dueOf,
     check,
     data,

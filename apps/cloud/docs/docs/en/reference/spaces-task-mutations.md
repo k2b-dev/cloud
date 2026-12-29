@@ -69,7 +69,10 @@ event repeats or move a whole series:
 The server compares it under the write lock. If somebody changed, ended or
 removed the repetition meanwhile, it answers HTTP 409 with
 `RECURRENCE_CONFLICT` and saves nothing of the request. Read the event again and
-let the person see the current repetition before a retry.
+let the person see it as it is now. Do not send the old repetition or time again
+on your own: the first event may have another time, and events that were changed
+on their own may be single events. The form in Spaces shows the current event,
+and the person sets a repetition again if they still want it.
 
 - **What counts:** the frequency, the interval, the weekdays, the number of
   events and the last day, in the time zone of the person.
@@ -88,10 +91,11 @@ repetition it reads before writing. The `spaces.event.update` capability accepts
 ## Send only what changed
 
 A field that the patch leaves out keeps its current value. The form that edits
-an item relies on this: it compares every field with the value it opened with
-and sends only those that differ, so a save keeps what someone else changed in
-the other fields meanwhile. An emptied field is sent as `null`, or as an empty
-list for tags. A save without a difference sends nothing.
+an item relies on this: it compares every field with the value it opened with,
+or loaded since after a `RECURRENCE_CONFLICT`. It sends only those that differ,
+so a save keeps what someone else changed in the other fields meanwhile. An
+emptied field is sent as `null`, or as an empty list for tags. A save without a
+difference sends nothing.
 
 - **Time of an event:** `startsAt`, `endsAt`, and `allDay` are one entry. When
   one of them or the repetition changed, the form sends all three with

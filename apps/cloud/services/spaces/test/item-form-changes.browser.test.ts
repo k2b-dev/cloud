@@ -32,7 +32,14 @@ const withItem = async (
     view = wide,
     locale = "de",
     answer,
-  }: { view?: typeof wide; locale?: string; answer?: (body: UpdateItem, item: SpaceItem) => unknown } = {},
+    read,
+  }: {
+    view?: typeof wide;
+    locale?: string;
+    answer?: (body: UpdateItem, item: SpaceItem) => unknown;
+    /** What reading the item gives instead of it. */
+    read?: () => unknown;
+  } = {},
 ) => {
   const server = { item: scenes[state]!.item!, writes: [] as UpdateItem[] };
   const { context, tab, errors } = await screen.open(view, "/app/spaces/Space1", {
@@ -42,7 +49,7 @@ const withItem = async (
     now: FORM_NOW,
     api: (url, route) => {
       if (url.pathname.endsWith("/assignable-users")) return findPeople(url.searchParams.get("search") ?? "");
-      if (route.request().method() !== "PATCH") return server.item;
+      if (route.request().method() !== "PATCH") return read?.() ?? server.item;
       const body: UpdateItem = route.request().postDataJSON();
       server.writes.push(body);
       const answered = answer?.(body, server.item);
@@ -423,132 +430,344 @@ describe("the form saves what the person changed in it", () => {
   const WORDS = {
     de: {
       repeat: "Wiederholen",
+      start: "Beginn",
       daily: "Jeden Tag",
       never: "Nie",
+      monthly: "Jeden Monat",
       place: "Ort",
+      description: "Beschreibung",
+      days: ["Montag", "Dienstag", "Mittwoch", "Freitag"],
       save: "Speichern",
       retry: "Erneut versuchen",
-      removed:
-        "Jemand hat die Wiederholung entfernt. Einzeln geänderte Termine sind jetzt eigene Termine. Erneut versuchen wiederholt den Termin so, wie du es eingestellt hast, auch an Tagen mit geänderten oder gelöschten Terminen.",
-      theirs: /Jemand hat die Wiederholung in „[^“]*Monat[^“]*“ geändert\. Erneut versuchen ersetzt sie durch deine\./,
-      kept: "Jemand hat die Wiederholung entfernt. Erneut versuchen lässt das so und speichert deine anderen Änderungen.",
-      wholeDays: "Ganztägig",
+      removed: "Nicht gespeichert. Jemand hat die Wiederholung entfernt. Das Formular zeigt den Termin, wie er jetzt ist. ",
+      changed: "Nicht gespeichert. Jemand hat die Wiederholung geändert. Das Formular zeigt den Termin, wie er jetzt ist. ",
+      mine: (words: string) => `Du hattest „${words}“ eingestellt.`,
+      long: "Alle zwei Wochen am Montag, Dienstag, Mittwoch, Donnerstag und Freitag, zuletzt am 25. März 2027“ und „14. Jan. 2027, 14:00 – 15:30",
+      none: "Keine Wiederholung",
+      daysOn: "Jeden Tag, zuletzt am 25. März 2027",
     },
     en: {
       repeat: "Repeat",
+      start: "Start",
       daily: "Every day",
       never: "Never",
+      monthly: "Every month",
       place: "Location",
+      description: "Description",
+      days: ["Monday", "Tuesday", "Wednesday", "Friday"],
       save: "Save",
       retry: "Retry",
-      removed:
-        "Someone removed the repetition. Events changed on their own are single events now. Retry makes the event repeat as you set it, also on days with changed or deleted events.",
-      theirs: /Someone changed how this event repeats to “[^”]*month[^”]*”\. Retry replaces it with yours\./,
-      kept: "Someone removed the repetition. Retry keeps that and saves your other changes.",
-      wholeDays: "All day",
+      removed: "Not saved. Someone removed the repetition. The form shows the event as it is now. ",
+      changed: "Not saved. Someone changed how this event repeats. The form shows the event as it is now. ",
+      mine: (words: string) => `You had set “${words}”.`,
+      long: "Every two weeks on Monday, Tuesday, Wednesday, Thursday, and Friday, last on March 25, 2027” and “Jan 14, 2027, 14:00 – 15:30",
+      none: "No repetition",
+      daysOn: "Every day, last on March 25, 2027",
     },
   };
+  const status = (tab: Page) => tab.getByRole("dialog").locator(".k2-dialog-status");
+  /** The button at the end of the form, whatever it is called: what a person presses to go on. */
+  const goOn = (tab: Page) => tab.getByRole("dialog").getByRole("button", { name: /^(Speichern|Erneut versuchen|Save|Retry)$/ });
+  const monthly = { rrule: "FREQ=MONTHLY", dtstart: startsAt!, exdate: [] };
+  /** The series after somebody removed its repetition: its first date was changed on its own before, and that is what stays. */
+  const kickOff: Partial<SpaceItem> = {
+    title: "Kick-off",
+    description: "Agenda",
+    startsAt: "2027-01-14T13:00:00.000Z",
+    endsAt: "2027-01-14T14:00:00.000Z",
+    recurrence: null,
+  };
+
   for (const [view, locale] of [
     [wide, "de"],
+    [wide, "en"],
+    [phone, "de"],
     [phone, "en"],
   ] as const)
-    test(`a repetition someone else changed is named at ${view.name}, and only then replaced`, async () => {
+    test(`${view.name} px, ${locale}: after someone else changed the repetition the form shows the current event, and no button brings the old one back`, async () => {
       const t = WORDS[locale];
-      const monthly = { rrule: "FREQ=MONTHLY", dtstart: startsAt!, exdate: [] };
-      const words = (tab: Page) => tab.getByRole("dialog").locator(".k2-dialog-status");
-      const press = (tab: Page, name: string) => tab.getByRole("button", { name, exact: true }).click();
-      await withItem(
-        "edit-event",
-        async (tab, server) => {
-          await elsewhere(tab, server, { ...server.item, recurrence: null });
-          await title(tab).fill("My title");
-          await field(tab, t.place).locator("input").fill("Hall 1");
-          await pick(tab, t.repeat, t.daily);
-          await press(tab, t.save);
-          await words(tab).getByText(t.removed).waitFor();
-          // What the next save does stands at the end of the sentence, so nothing of it may be cut off.
-          const cut = await words(tab)
-            .locator(".sp-if-changed")
-            .evaluate((box) => box.scrollHeight - box.clientHeight);
-          expect(cut).toBeLessThanOrEqual(0);
-          // Read out like a changed title, with everything typed still there and nothing saved.
-          expect(await words(tab).evaluate((status) => status.closest('[role="status"], [aria-live]') !== null)).toBe(true);
-          const typed = async () => {
-            expect(await title(tab).inputValue()).toBe("My title");
-            expect(await field(tab, t.place).locator("input").inputValue()).toBe("Hall 1");
-            expect(await field(tab, t.repeat).getByRole("combobox").textContent()).toContain(t.daily);
+      /** The whole sentence is there, in view and read out, and the only way on is a save of what the form shows. */
+      const says = async (tab: Page, sentence: string) => {
+        const said = status(tab).getByText(sentence, { exact: true });
+        await said.waitFor();
+        const { inside, cut, live } = await said.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const area = element.closest(".k2-dialog-status")!;
+          return {
+            inside: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
+            cut: element.scrollWidth > element.clientWidth + 1 || area.scrollHeight > area.clientHeight + 1,
+            live: area.closest('[role="status"], [aria-live]') !== null,
           };
-          await typed();
-          expect(server.item).toMatchObject({ title: event.title, recurrence: null });
-
-          // Another change before the retry is a new one to read.
-          await elsewhere(tab, server, { ...server.item, recurrence: monthly });
-          await press(tab, t.retry);
-          await words(tab).getByText(t.theirs).waitFor();
-          await typed();
-          expect(server.item.recurrence).toEqual(monthly);
-
-          await press(tab, t.retry);
-          await tab.getByRole("dialog").waitFor({ state: "detached" });
-          expect(server.item).toMatchObject({
-            title: "My title",
-            location: "Hall 1",
-            recurrence: { rrule: expect.stringMatching(/^FREQ=DAILY/) },
-          });
-        },
-        { view, locale },
-      );
-      // Someone who only changed the time keeps the removal.
+        });
+        expect({ inside, cut, live }).toEqual({ inside: true, cut: false, live: true });
+        expect(await goOn(tab).textContent()).toBe(t.save);
+      };
+      const repeats = (tab: Page) => field(tab, t.repeat).getByRole("combobox").textContent();
       await withItem(
         "edit-event",
         async (tab, server) => {
+          await elsewhere(tab, server, { ...server.item, ...kickOff, priority: "low" });
+          const theirs = server.item;
+          await field(tab, t.place).locator("input").fill("Hall 1");
+          for (const name of t.days) await tab.getByRole("checkbox", { name }).press("Space");
+          await write(tab, t.start, "time", "14:00");
+          await goOn(tab).click();
+          await says(tab, t.removed + t.mine(t.long));
+          expect(server.item).toEqual(theirs);
+          expect(await title(tab).inputValue()).toBe("Kick-off");
+          expect(await field(tab, t.description).textContent()).toContain("Agenda");
+          expect(await field(tab, t.place).locator("input").inputValue()).toBe("Hall 1");
+          expect(await repeats(tab)).toContain(t.never);
+
+          // Once more: another change is a new one to read, and the repetition set meanwhile goes the same way.
+          await elsewhere(tab, server, { ...server.item, recurrence: monthly });
+          await pick(tab, t.repeat, t.daily);
+          await goOn(tab).click();
+          await says(tab, t.changed + t.mine(t.daily));
+          expect(await repeats(tab)).toContain(t.monthly);
           await elsewhere(tab, server, { ...server.item, recurrence: null });
-          await tab.getByRole("switch", { name: t.wholeDays }).press("Space");
-          await press(tab, t.save);
-          await words(tab).getByText(t.kept).waitFor();
-          await press(tab, t.retry);
+          await pick(tab, t.repeat, t.never);
+          await goOn(tab).click();
+          await says(tab, t.removed + t.mine(t.none));
+          expect(server.item).toEqual({ ...theirs, recurrence: null });
+
+          // What is left to save is the place, which nobody else changed.
+          await goOn(tab).click();
           await tab.getByRole("dialog").waitFor({ state: "detached" });
-          expect(server.item).toMatchObject({ allDay: true, recurrence: null });
+          expect(server.writes.at(-1)).toEqual({ location: "Hall 1" });
+          expect(server.item).toEqual({ ...theirs, location: "Hall 1" });
         },
         { view, locale },
       );
     }, 60_000);
 
+  // The three findings of the first review: the person goes on with the button that the form offers.
+  test("removed and set to another repetition meanwhile: going on keeps the one that is there", async () => {
+    await withItem("edit-event", async (tab, server) => {
+      await elsewhere(tab, server, { ...server.item, recurrence: monthly });
+      const theirs = server.item;
+      await pick(tab, "Wiederholen", "Jeden Tag");
+      await goOn(tab).click();
+      await status(tab).getByText("Jemand hat die Wiederholung geändert.").waitFor();
+      await goOn(tab).click();
+      await tab.getByRole("dialog").waitFor({ state: "detached" });
+      expect(server.item).toEqual(theirs);
+      expect(server.writes).toHaveLength(1);
+    });
+  }, 30_000);
+
+  test("a changed first event keeps its time, its title and its notes, also when the person makes it repeat again", async () => {
+    for (const again of [false, true])
+      await withItem("edit-event", async (tab, server) => {
+        await elsewhere(tab, server, { ...server.item, ...kickOff });
+        const theirs = server.item;
+        await pick(tab, "Wiederholen", "Jeden Tag");
+        await goOn(tab).click();
+        await status(tab).getByText("Jemand hat die Wiederholung entfernt.").waitFor();
+        if (again) await pick(tab, "Wiederholen", "Jede Woche");
+        await goOn(tab).click();
+        await tab.getByRole("dialog").waitFor({ state: "detached" });
+        expect(server.item).toEqual(
+          again ? { ...theirs, recurrence: { rrule: "FREQ=WEEKLY", dtstart: kickOff.startsAt!, exdate: [] } } : theirs,
+        );
+      });
+  }, 60_000);
+
+  test("after an organizer's update the form says nothing about events that were changed on their own", async () => {
+    for (const locale of ["de", "en"] as const)
+      await withItem(
+        "edit-event",
+        async (tab, server) => {
+          await elsewhere(tab, server, { ...server.item, title: "Einladung", recurrence: null });
+          await pick(tab, WORDS[locale].repeat, WORDS[locale].daily);
+          await goOn(tab).click();
+          await status(tab).getByText(WORDS[locale].removed.trim()).waitFor();
+          expect(await status(tab).textContent()).toBe(WORDS[locale].removed + WORDS[locale].mine(WORDS[locale].daysOn));
+        },
+        { locale },
+      );
+  }, 30_000);
+
+  test("until the current event is loaded nothing is saved, however often and however the person tries", async () => {
+    let answer: "wait" | "fail" | "item" = "wait";
+    const [asked, waiting] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let reads = 0;
+    await withItem(
+      "edit-event",
+      async (tab, server) => {
+        await elsewhere(tab, server, { ...server.item, ...kickOff });
+        const theirs = server.item;
+        await field(tab, "Ort").locator("input").fill("Halle 1");
+        await pick(tab, "Wiederholen", "Jeden Tag");
+        // Pressed twice at once, and Enter while the event is still on its way.
+        await goOn(tab).evaluate((button: HTMLButtonElement) => {
+          button.click();
+          button.click();
+        });
+        await asked.promise;
+        await title(tab).evaluate((input) =>
+          input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })),
+        );
+        await goOn(tab).evaluate((button: HTMLButtonElement) => button.click());
+        expect({ writes: server.writes.length, reads }).toEqual({ writes: 1, reads: 1 });
+        answer = "fail";
+        waiting.resolve();
+        const said = status(tab).getByText("der jetzige Termin konnte nicht geladen werden. Erneut versuchen lädt ihn nur.");
+        await said.waitFor();
+        expect(await field(tab, "Ort").locator("input").inputValue()).toBe("Halle 1");
+        expect(await goOn(tab).textContent()).toBe("Erneut versuchen");
+        // Not even a field that keeps a new item from being saved is in the way of loading.
+        await title(tab).fill("");
+        await Promise.all([tab.waitForResponse((response) => response.status() === 503), goOn(tab).click()]);
+        await said.waitFor();
+        expect(reads).toBe(2);
+        await title(tab).fill("Neuer Titel");
+        // Back at the repetition the form opened with, there is none of this person's to name.
+        await pick(tab, "Wiederholen", "Alle zwei Wochen");
+        answer = "item";
+        await title(tab).press("Enter");
+        await status(tab).getByText("Jemand hat die Wiederholung entfernt.").waitFor();
+        expect(await status(tab).textContent()).toBe(WORDS.de.removed.trim());
+        expect(server.writes).toHaveLength(1);
+        expect(server.item).toEqual(theirs);
+        expect(await title(tab).inputValue()).toBe("Neuer Titel");
+        expect(await field(tab, "Wiederholen").getByRole("combobox").textContent()).toContain("Nie");
+        // The title is the person's, and somebody else changed it too: that is named as always before it is replaced.
+        await goOn(tab).click();
+        await status(tab).getByText("Jemand hat den Titel in „Kick-off“ geändert.").waitFor();
+        expect(server.item).toEqual(theirs);
+        await goOn(tab).click();
+        await tab.getByRole("dialog").waitFor({ state: "detached" });
+        expect(server.item).toEqual({ ...theirs, title: "Neuer Titel", location: "Halle 1" });
+      },
+      {
+        read: () => {
+          reads += 1;
+          asked.resolve();
+          if (answer === "wait") return waiting.promise.then(() => Response.json({ message: "Later" }, { status: 503 }));
+          return answer === "fail" ? Response.json({ message: "Later" }, { status: 503 }) : undefined;
+        },
+      },
+    );
+  }, 60_000);
+
+  test("an event that is gone or a task by now says so, and the text can still be copied", async () => {
+    for (const [said, read] of [
+      ["Diesen Termin gibt es nicht mehr.", () => Response.json({ message: "Item not found" }, { status: 404 })],
+      ["Dieser Termin ist jetzt eine Aufgabe.", () => ({ ...event, startsAt: null, endsAt: null, recurrence: null })],
+    ] as const)
+      await withItem(
+        "edit-event",
+        async (tab, server) => {
+          await elsewhere(tab, server, { ...server.item, recurrence: null });
+          await title(tab).fill("Neuer Titel");
+          await pick(tab, "Wiederholen", "Jeden Tag");
+          server.item = { ...server.item, title: event.title };
+          await goOn(tab).click();
+          for (let again = 0; again < 2; again++) {
+            await status(tab).getByText(said).waitFor();
+            expect(await title(tab).inputValue()).toBe("Neuer Titel");
+            expect(await title(tab).evaluate((input) => (input as HTMLTextAreaElement).matches(":disabled, [inert] *"))).toBe(false);
+            await goOn(tab).click();
+          }
+          expect(server.writes).toHaveLength(1);
+        },
+        { read },
+      );
+  }, 30_000);
+
+  test("a person, a tag and a status that both changed stay as this person set them, and every other field is the current one", async () => {
+    const joined = people[90]!;
+    await withItem("edit-event", async (tab, server) => {
+      await elsewhere(tab, server, {
+        ...server.item,
+        recurrence: null,
+        columnId: "Col003",
+        tags: tags.slice(2, 4),
+        assignees: [...server.item.assignees!, joined],
+        location: "Halle 3",
+        url: "https://meet.example.com/halle-3",
+        priority: "low",
+        description: "Text von jemand anderem",
+      });
+      const theirs = server.item;
+      await toggle(tab, "Zuständig", people[20]!.displayName);
+      await toggle(tab, "Tags", "Barrierefreiheit");
+      await pick(tab, "Status", "Erledigt");
+      await pick(tab, "Wiederholen", "Jeden Tag");
+      await goOn(tab).click();
+      await status(tab).getByText("Jemand hat die Wiederholung entfernt.").waitFor();
+      expect(await field(tab, "Ort").locator("input").inputValue()).toBe("Halle 3");
+      expect(await field(tab, "Link").locator("input").inputValue()).toBe("https://meet.example.com/halle-3");
+      expect(await field(tab, "Priorität").getByRole("combobox").textContent()).toContain("Niedrig");
+      expect(await field(tab, "Beschreibung").textContent()).toContain("Text von jemand anderem");
+      expect(await field(tab, "Status").getByRole("combobox").textContent()).toContain("Erledigt");
+      await goOn(tab).click();
+      await tab.getByRole("dialog").waitFor({ state: "detached" });
+      expect(server.writes.at(-1)).toEqual({
+        columnId: "Col004",
+        addAssigneeIds: [people[20]!.id],
+        removeAssigneeIds: [],
+        tagIds: [...event.tags!.map(({ id }) => id), "Tag006"],
+      });
+      expect(server.item).toMatchObject({ location: theirs.location, priority: "low", description: theirs.description, recurrence: null });
+      expect(server.item.assignees!.map(({ id }) => id)).toContain(joined.id);
+    });
+    // Fields that this person left alone show what is there by now, and nothing of them is sent.
+    await withItem("edit-event", async (tab, server) => {
+      await elsewhere(tab, server, { ...server.item, ...without(othersEvent, ["deadline"]), assignees: [joined] });
+      const theirs = server.item;
+      await pick(tab, "Wiederholen", "Jeden Tag");
+      await goOn(tab).click();
+      await status(tab).getByText("Jemand hat die Wiederholung geändert.").waitFor();
+      expect(await field(tab, "Status").getByRole("combobox").textContent()).toContain("Prüfung");
+      expect(await field(tab, "Zuständig").textContent()).toContain(joined.displayName);
+      expect(await field(tab, "Zuständig").textContent()).not.toContain(MARA.displayName);
+      expect(await field(tab, "Tags").textContent()).toContain(tags[2]!.name);
+      await save(tab);
+      expect(server.writes).toHaveLength(1);
+      expect(server.item).toEqual(theirs);
+    });
+  }, 60_000);
+
   for (const [view, locale] of [
     [wide, "de"],
     [phone, "en"],
   ] as const)
-    test(`${view.name} px: a repetition someone else changed is named before the invitation, and Retry does not lead around it`, async () => {
+    test(`${view.name} px: a repetition someone else changed is named before the invitation, and no save leads around it`, async () => {
       const t = WORDS[locale];
-      const monthly = { rrule: "FREQ=MONTHLY", dtstart: startsAt!, exdate: [] };
       const invited = spacesApiErrorMessage(409, locale, repetitionStaysError(["2027-02-11"], false));
       await withItem(
         "edit-event",
         async (tab, server) => {
-          const words = tab.getByRole("dialog").locator(".k2-dialog-status");
-          const press = (name: string) => tab.getByRole("button", { name, exact: true }).click();
           await elsewhere(tab, server, { ...server.item, recurrence: monthly });
           await title(tab).fill("My title");
           await pick(tab, t.repeat, t.never);
-          await press(t.save);
-          await words.getByText(t.theirs).waitFor();
-          expect(await words.textContent()).not.toContain(invited);
+          await goOn(tab).click();
+          await status(tab)
+            .getByText(t.changed + t.mine(t.none))
+            .waitFor();
+          expect(await field(tab, t.repeat).getByRole("combobox").textContent()).toContain(t.monthly);
+          // Whoever still wants it gone removes it once more, and then the invitation counts, as often as they try.
+          await pick(tab, t.repeat, t.never);
           for (let again = 0; again < 2; again++) {
-            await press(t.retry);
-            await words.getByText(invited).waitFor();
-            expect(await words.getByText(t.theirs).count()).toBe(0);
+            await goOn(tab).click();
+            await status(tab).getByText(invited).waitFor();
             expect(await title(tab).inputValue()).toBe("My title");
             expect(await field(tab, t.repeat).getByRole("combobox").textContent()).toContain(t.never);
             expect(server.item).toMatchObject({ title: event.title, recurrence: monthly });
           }
           expect(server.writes.at(-1)).toMatchObject({ recurrence: null, expectedRecurrence: { rrule: monthly.rrule } });
+          expect(server.writes).toHaveLength(3);
 
           // A repetition that is gone by now is named again: the ways the invitation left are none any more.
           await elsewhere(tab, server, { ...server.item, recurrence: null });
-          await press(t.retry);
-          await words.getByText(t.kept).waitFor();
-          expect(await words.getByText(invited).count()).toBe(0);
-          await press(t.retry);
+          await goOn(tab).click();
+          await status(tab)
+            .getByText(t.removed + t.mine(t.none))
+            .waitFor();
+          expect(await status(tab).getByText(invited).count()).toBe(0);
+          await goOn(tab).click();
           await tab.getByRole("dialog").waitFor({ state: "detached" });
           expect(server.item).toMatchObject({ title: "My title", recurrence: null });
         },

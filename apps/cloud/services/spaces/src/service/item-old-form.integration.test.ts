@@ -326,19 +326,23 @@ suite("saving from an old form of a series", () => {
     expect(await first("PATCH", `/${id}`, old.changes())).toMatchObject(refused);
     expect(await calendar()).toEqual(["Stand-up 03-01 09:00"]);
 
-    old.readRepeat((await read(id)).recurrence);
+    old.load(await read(id));
+    expect(old.changes()).toEqual({});
+    old.time.setStart("2027-03-02T10:00");
     expect((await first("PATCH", `/${id}`, old.changes())).status).toBe(200);
     expect(await calendar()).toEqual(["Stand-up 03-02 10:00"]);
   });
 
-  test("after the person saw the current repetition, theirs replaces it", async () => {
+  test("after the form shows the current repetition, one that the person sets there replaces it", async () => {
     const { first, second, series, openForm, read, calendar } = await twoPeople();
     const { id } = await series("FREQ=WEEKLY;COUNT=5");
     const old = await openForm(id);
     old.setRepeat({ ends: "after", count: "2" });
     expect((await second("PATCH", `/${id}`, { recurrence: null })).status).toBe(200);
     expect(await first("PATCH", `/${id}`, old.changes())).toMatchObject(refused);
-    old.readRepeat((await read(id)).recurrence);
+    old.load(await read(id));
+    expect(old.changes()).toEqual({});
+    old.setRepeat({ choice: "weekly", ends: "after", count: "2" });
     expect((await first("PATCH", `/${id}`, old.changes())).status).toBe(200);
     expect(await calendar()).toEqual(["Stand-up 03-01 09:00", "Stand-up 03-08 09:00"]);
   });
@@ -392,7 +396,7 @@ suite("the repetition of a series with changed dates, removed by one of two peop
   };
   const SINGLES = ["Stand-up 03-01 09:00", "Changed 03-08 11:00", "Changed 03-22 11:00"];
 
-  test("a new number of events from an old form is refused, and only a second save makes the event repeat again", async () => {
+  test("a new number of events from an old form is refused, and the event repeats again only once the person sets that on the current event", async () => {
     const { first, id, noted, stop, openForm, read, calendar, stored, said } = await withChanges();
     const old = await openForm(id);
     old.setRepeat({ ends: "after", count: "4" });
@@ -404,8 +408,10 @@ suite("the repetition of a series with changed dates, removed by one of two peop
     expect(await first("PATCH", `/${id}`, old.changes())).toMatchObject(refused);
     expect(await stored()).toEqual(before);
 
-    // The form now says that changed events are single ones and that the event will repeat on their days too.
-    old.readRepeat((await read(id)).recurrence);
+    // The form now shows the event as it is, and saving it as it is sends nothing.
+    old.load(await read(id));
+    expect(old.changes()).toEqual({});
+    old.setRepeat({ choice: "weekly", ends: "after", count: "4" });
     expect((await first("PATCH", `/${id}`, old.changes())).status).toBe(200);
     expect(await calendar()).toEqual([
       "Stand-up 03-01 09:00",
@@ -417,6 +423,53 @@ suite("the repetition of a series with changed dates, removed by one of two peop
     ]);
     expect(await read(noted.id)).toMatchObject({ description: "Bring the plan", recurringEventId: null });
     expect(await said(noted.id)).toEqual(["I will be late"]);
+  });
+
+  test("somebody who sees another repetition and sets their own gets it beside the single events: that is their decision", async () => {
+    const { first, second, id, stop, openForm, read, calendar, stored } = await withChanges();
+    const old = await openForm(id);
+    old.setRepeat({ ends: "after", count: "4" });
+    await stop();
+    const other = await openForm(id);
+    other.setRepeat({ choice: "monthly", ends: "after", count: "2" });
+    expect((await second("PATCH", `/${id}`, other.changes())).status).toBe(200);
+    const before = [await calendar(), await stored()];
+
+    expect(await first("PATCH", `/${id}`, old.changes())).toMatchObject(refused);
+    old.load(await read(id));
+    // The form shows the monthly event, and nothing of the old one is left to save.
+    expect(old.repeat).toMatchObject({ choice: "monthly", count: "2" });
+    expect(old.changes()).toEqual({});
+    expect([await calendar(), await stored()]).toEqual(before);
+    old.setRepeat({ choice: "weekly", ends: "after", count: "2" });
+    expect((await first("PATCH", `/${id}`, old.changes())).status).toBe(200);
+    expect(await calendar()).toEqual(["Stand-up 03-01 09:00", "Stand-up 03-08 09:00", "Changed 03-08 11:00", "Changed 03-22 11:00"]);
+  });
+
+  test("the changed first date stays as it is when the event repeats again from an old form", async () => {
+    const { first, second, id, stop, change, openForm, read, calendar } = await withChanges();
+    await change(id, instant("2027-03-01"), instant("2027-03-01", "14:00"), { title: "Kick-off", description: "Agenda" });
+    const old = await openForm(id);
+    old.setFields({ place: "Hall 1" });
+    old.setRepeat({ ends: "after", count: "4" });
+    await stop();
+    expect((await second("PATCH", `/${id}`, { priority: "high" })).status).toBe(200);
+    expect(await first("PATCH", `/${id}`, old.changes())).toMatchObject(refused);
+    old.load(await read(id));
+    expect(old.fields).toMatchObject({ title: "Kick-off", description: "Agenda", place: "Hall 1", priority: "high" });
+    expect(old.time.start()).toBe("2027-03-01T14:00");
+    expect(old.changes()).toEqual({ location: "Hall 1" });
+    old.setRepeat({ choice: "weekly", ends: "after", count: "4" });
+    expect((await first("PATCH", `/${id}`, old.changes())).status).toBe(200);
+    expect(await calendar()).toEqual([
+      "Kick-off 03-01 14:00",
+      "Changed 03-08 11:00",
+      "Kick-off 03-08 14:00",
+      "Kick-off 03-15 14:00",
+      "Changed 03-22 11:00",
+      "Kick-off 03-22 14:00",
+    ]);
+    expect(await read(id)).toMatchObject({ description: "Agenda", location: "Hall 1", priority: "high" });
   });
 
   test("whatever else moves a whole series from an old page is refused, and nothing changes", async () => {
@@ -585,7 +638,10 @@ suite("the repetition of a series with changed dates, removed by one of two peop
 
       const changes = { ...old.changes(), expectedTitle: "Stand-up" };
       expect(await first("PATCH", `/${id}`, changes)).toMatchObject(refused);
-      old.readRepeat((await read(id)).recurrence);
+      old.load(await read(id));
+      // The new title is the person's and stays; the repetition is the current one until they remove it once more.
+      expect(old.changes()).toEqual({ title: "Renamed" });
+      old.setRepeat({ choice: "never" });
       for (let again = 0; again < 2; again++) {
         const answer = await first("PATCH", `/${id}`, { ...old.changes(), expectedTitle: "Stand-up" });
         expect(answer).toMatchObject({
@@ -611,10 +667,14 @@ suite("the repetition of a series with changed dates, removed by one of two peop
     old.setRepeat({ choice: "never" });
     await invitation(null, id);
     expect(await first("PATCH", `/${id}`, old.changes())).toMatchObject(refused);
-    old.readRepeat((await read(id)).recurrence);
+    old.load(await read(id));
     // It does not repeat by now, so there is nothing left to save.
     expect(old.changes()).toEqual({});
     expect(await calendar()).toEqual(["Invitation 03-01 09:00"]);
+    // Such an update leaves the changed event with the series, so it is back once somebody makes the event repeat again.
+    old.setRepeat({ choice: "weekly", ends: "after", count: "3" });
+    expect((await first("PATCH", `/${id}`, old.changes())).status).toBe(200);
+    expect(await calendar()).toEqual(["Invitation 03-01 09:00", "Changed 03-08 11:00", "Invitation 03-15 09:00"]);
   });
 });
 

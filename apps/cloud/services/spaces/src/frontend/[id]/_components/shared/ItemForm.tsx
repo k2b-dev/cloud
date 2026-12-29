@@ -22,7 +22,7 @@ import { batch, createSignal, For, onMount, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { apiClient } from "@/api/client";
 import type { SpaceItem, SpaceItemAssignee, UpdateItem } from "@/contracts";
-import { repeatSentence, sameRecurrence } from "@/presentation/recurrence";
+import { repeatSentence } from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
 import { ChangedMeanwhileError, changedMeanwhile, readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
@@ -35,7 +35,7 @@ import { useItemFormMessages } from "./item-form/messages";
 import { OrganizeFields } from "./item-form/OrganizeFields.port";
 import { PlanFields } from "./item-form/PlanFields.port";
 import { RepeatFields } from "./item-form/RepeatFields.port";
-import { repeatDraft, repeatRule, sameRepeat } from "./item-form/repeat";
+import { repeatRule } from "./item-form/repeat";
 import { TimeFields } from "./item-form/TimeFields.port";
 import { createTemplateChoice } from "./item-form/template-choice";
 import { BLANK_TEMPLATE, browserTimeZone, MAX_TEMPLATE_CHIPS } from "./item-form/templates";
@@ -44,9 +44,8 @@ import type { DateProposals, FieldErrors, ItemFormData, ItemFormProps } from "./
 export type { ItemFormData } from "./item-form/types";
 
 /** What a save replaces only once the person saw what someone else made of it, in the order the server checks it. */
-const GUARDED = ["title", "description", "repeat"] as const satisfies readonly (ItemText | "repeat")[];
-type Guarded = (typeof GUARDED)[number];
-const REFUSED = { TITLE_CONFLICT: "title", DESCRIPTION_CONFLICT: "description", RECURRENCE_CONFLICT: "repeat" } as const;
+const GUARDED = ["title", "description"] as const satisfies readonly ItemText[];
+const REFUSED = { TITLE_CONFLICT: "title", DESCRIPTION_CONFLICT: "description" } as const;
 
 /**
  * The one dialog that creates and edits a task or an event. A new item chooses its kind; an existing one keeps it.
@@ -93,67 +92,100 @@ export default function ItemForm(props: ItemFormProps) {
   /** The texts a save replaces: those the form opened with, or those its status has named since. */
   const [replaced, setReplaced] = createStore({ title: props.item?.title ?? null, description: props.item?.description ?? null });
   /** What the server refused because someone else changed it. */
-  const [refused, setRefused] = createSignal<Guarded>();
+  const [refused, setRefused] = createSignal<ItemText>();
   /** How often it did; each time the form reads the item as it is by now. */
   const [refusals, setRefusals] = createSignal(0);
-  const itemRead = query.create<number, Pick<SpaceItem, ItemText | "recurrence" | "startsAt"> | null>({
+  /** The item as it is by now, `undefined` when it is gone. */
+  const readItem = async (itemId: string, signal?: AbortSignal): Promise<SpaceItem | undefined> => {
+    const response = await apiClient[":id"].items[":itemId"].$get({ param: { id: props.space.id, itemId } }, { init: { signal } });
+    if (response.status === 404) return undefined;
+    if (!response.ok) throw new Error(await readResponseError(response, spaces.loadItemFailed));
+    return response.json();
+  };
+  /** The texts as they were last read. */
+  const [lastRead, setLastRead] = createSignal<Pick<SpaceItem, ItemText>>();
+  query.create<number, null>({
     source: refusals,
     enabled: () => refusals() > 0,
     load: async (_, { abortSignal }) => {
-      if (!props.item) return null;
-      const response = await apiClient[":id"].items[":itemId"].$get(
-        { param: { id: props.space.id, itemId: props.item.id } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readResponseError(response, spaces.loadItemFailed));
-      return response.json();
+      const now = props.item && (await readItem(props.item.id, abortSignal));
+      if (now && !abortSignal.aborted) setLastRead(now);
+      return null;
     },
   });
-  const current = (text: ItemText) => (itemRead.data() ?? replaced)[text];
-  /** How the event repeats by now, or `undefined` while that is what the person's changes start from. */
-  const newRepeat = () => {
-    const read = itemRead.data();
-    if (!read || sameRecurrence(draft.knownRepeat(), read.recurrence, dateConfig)) return undefined;
-    const day = dates.formatDateKey(new Date(read.recurrence?.dtstart ?? read.startsAt ?? time.startsAt()), dateConfig);
-    const theirs = repeatDraft(read.recurrence, dateConfig);
-    return {
-      repetition: repeatSentence(repeatRule(theirs), day, locale()),
-      replaces: draft.repeatChanged() && !sameRepeat(draft.repeat, theirs, dateConfig),
-    };
-  };
-  /**
-   * What the status says about a change by someone else. A text the person did not change is not saved, so nothing
-   * replaces it; the repetition also counts for a new time, which moves the whole series.
-   */
-  const changeState = (part: Guarded) => {
-    if (part !== "repeat") return draft.textChanged(part) ? changedMeanwhile(replaced[part], current(part), refused() === part) : undefined;
-    if (!isEvent() || !(time.changed() || draft.repeatChanged())) return undefined;
-    return newRepeat() ? "named" : refused() === part ? "unread" : undefined;
-  };
+  const current = (text: ItemText) => (lastRead() ?? replaced)[text];
+  /** What the status says about a change by someone else. A text the person did not change is not saved, so nothing replaces it. */
+  const changeState = (text: ItemText) =>
+    draft.textChanged(text) ? changedMeanwhile(replaced[text], current(text), refused() === text) : undefined;
   /** One at a time: the status names it, and only then may the next save replace it. */
-  const changedPart = () => GUARDED.find((part) => changeState(part));
-  const changedNotice = (part: Guarded) => {
-    if (part === "repeat") {
-      const now = newRepeat();
-      return now ? spaces.repetitionChangedMeanwhile(now) : spaces.repetitionChangedUnread;
-    }
-    const named = changeState(part) === "named";
-    const words = current(part) ?? "";
-    if (part === "title") return named ? spaces.titleChangedMeanwhile({ title: words }) : spaces.titleChangedUnread;
+  const changedPart = () => GUARDED.find((text) => changeState(text));
+  const changedNotice = (text: ItemText) => {
+    const named = changeState(text) === "named";
+    const words = current(text) ?? "";
+    if (text === "title") return named ? spaces.titleChangedMeanwhile({ title: words }) : spaces.titleChangedUnread;
     return named ? spaces.descriptionChangedMeanwhile({ description: words }) : spaces.descriptionChangedUnread;
   };
 
+  /** The server refused the old repetition, and the form does not show the current one yet: nothing is saved from it. */
+  const [outdated, setOutdated] = createSignal(false);
+  /** What the status says after such a refusal. It goes before a changed text, which the next save names. */
+  const [notice, setNotice] = createSignal("");
+  /** The time the person set, in words; undefined when they left it alone. */
+  const enteredTime = () => {
+    const { startsAt, endsAt, allDay } = time.span();
+    if (!time.changed() || !startsAt || !endsAt) return undefined;
+    const [first, last] = [time.firstDay(), time.lastDay()];
+    const sayDay = (day: string) => dates.formatDate(`${day}T12:00:00Z`, { ...dateConfig, timeZone: "UTC" });
+    if (allDay) return first === last ? sayDay(first) : `${sayDay(first)} – ${sayDay(last)}`;
+    const end = first === last ? dates.formatTime(endsAt, dateConfig) : dates.formatDateTime(endsAt, dateConfig);
+    return `${dates.formatDateTime(startsAt, dateConfig)} – ${end}`;
+  };
+  const enteredRepeat = () =>
+    draft.repeatChanged() ? repeatSentence(repeatRule(draft.repeat), time.firstDay(), locale()) || spaces.noRepetition : undefined;
   const failureText = (words: string) => (
     <Text tone="bad" weight="medium" icon="alert-circle">
       {words}
     </Text>
   );
+  /** Says why nothing was saved after such a refusal; only an event that is still to be loaded offers another try. */
+  const refuse = (words: string) =>
+    batch(() => {
+      setNotice(words);
+      setFailure(t.notSaved({ reason: words }));
+      setAgain(outdated());
+    });
+  /**
+   * Puts the event as it is by now in the place of the old one. Whoever still wants their repetition or time sets it
+   * again, with the current one in view; no button puts it over what someone else saved.
+   */
+  const loadCurrent = mutation.create({
+    mutation: (itemId: string, { abortSignal }) => readItem(itemId, abortSignal),
+    onSuccess: (now) => {
+      if (!now) return refuse(spaces.eventGone);
+      if (!now.startsAt || !now.endsAt) return refuse(spaces.eventIsTask);
+      batch(() => {
+        const mine = { repetition: enteredRepeat(), time: enteredTime() };
+        draft.load(now);
+        setLastRead(now);
+        for (const text of GUARDED) if (!draft.textChanged(text)) setReplaced(text, now[text]);
+        setErrors({});
+        setOutdated(false);
+        refuse(spaces.repetitionLoaded({ removed: !now.recurrence, ...mine }));
+      });
+    },
+    onError: () => refuse(spaces.repetitionNotLoaded),
+  });
   const failed = (error: Error) =>
     batch(() => {
+      if (props.item && error instanceof ChangedMeanwhileError && error.code === "RECURRENCE_CONFLICT") {
+        setOutdated(true);
+        void loadCurrent.mutate(props.item.id);
+        return;
+      }
       // fetch says with a TypeError that no server answered
       setFailure(t.notSaved({ reason: error instanceof TypeError ? t.noConnection : error.message }));
       setAgain(true);
-      if (!(error instanceof ChangedMeanwhileError)) return;
+      if (!(error instanceof ChangedMeanwhileError) || error.code === "RECURRENCE_CONFLICT") return;
       setRefused(REFUSED[error.code]);
       setRefusals((count) => count + 1);
     });
@@ -162,20 +194,21 @@ export default function ItemForm(props: ItemFormProps) {
       Promise.resolve(props.onSubmit(data, abortSignal, changes)),
     onError: failed,
   });
+  const busy = () => save.loading() || loadCurrent.loading();
   let attempt: { input: string; key: string } | undefined;
   let confirming = false;
   const typed = createTypedFields();
   const submit = async () => {
-    if (save.loading() || confirming) return;
+    if (busy() || confirming) return;
+    // Until the form shows the current event, trying again only loads it.
+    if (outdated() && props.item) return void (await loadCurrent.mutate(props.item.id));
     // The person read this in the status, so this save may replace it.
-    const read = failure() ? changedPart() : undefined;
-    const now = itemRead.data();
-    if (read === "repeat") {
-      if (now) draft.readRepeat(now.recurrence);
-    } else if (read && changeState(read) === "named") setReplaced(read, current(read));
+    const read = failure() && !notice() ? changedPart() : undefined;
+    if (read && changeState(read) === "named") setReplaced(read, current(read));
     setRefused(undefined);
     setErrors({});
     setFailure("");
+    setNotice("");
     // A date or time that is none, or a moment without its day or its time, says so at its field.
     if (!typed.check()) {
       setAgain(false);
@@ -285,14 +318,14 @@ export default function ItemForm(props: ItemFormProps) {
       meta={place()}
       open
       wide
-      busy={save.loading()}
+      busy={busy()}
       onOpenChange={(open) => !open && props.onCancel()}
       status={
         failure() ? (
-          <Show when={changedPart()} fallback={failureText(failure())}>
+          <Show when={!notice() && changedPart()} fallback={failureText(failure())}>
             {(part) => (
-              <Canvas label={{ title: spaces.title, description: spaces.description, repeat: t.repeat }[part()]}>
-                <ChangedText whole={part() === "repeat"}>{failureText(t.notSaved({ reason: changedNotice(part()) }))}</ChangedText>
+              <Canvas label={spaces[part()]}>
+                <ChangedText>{failureText(t.notSaved({ reason: changedNotice(part()) }))}</ChangedText>
               </Canvas>
             )}
           </Show>
@@ -300,17 +333,17 @@ export default function ItemForm(props: ItemFormProps) {
       }
       foot={
         <>
-          <Button onClick={props.onCancel} disabled={save.loading()}>
+          <Button onClick={props.onCancel} disabled={busy()}>
             {spaces.cancel}
           </Button>
-          <Button variant="primary" busy={save.loading()} onClick={() => void submit()}>
+          <Button variant="primary" busy={busy()} onClick={() => void submit()}>
             {again() ? spaces.retry : isNew ? (isEvent() ? spaces.createEvent : spaces.createTask) : spaces.save}
           </Button>
         </>
       }
     >
       <Canvas label={heading()}>
-        <FormBody ref={(element) => (form = element)} busy={save.loading()}>
+        <FormBody ref={(element) => (form = element)} busy={busy()}>
           <Show when={fields.references.length > 0}>
             <Field label={commands().linkedSource} name="references">
               <Inline>
