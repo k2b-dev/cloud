@@ -267,7 +267,8 @@ for (const [form, look, width] of [
           const asked = seen.filter(({ id, view }) => !view || (list && files.entries.get(id)?.parent === list)).map(({ id }) => id);
           lines.push(`${delay} ms: ${Math.round(stood)} ms after the change, ${asked.length ? "acts" : "nothing"}`);
           if (stood < STOOD_MS) expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [] });
-          else if (at - noted[what] > STOOD_MS + FRAME_MS && hit) expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [hit] });
+          else if (at - noted[what] > STOOD_MS + FRAME_MS && hit)
+            expect({ name, delay, stood, asked }).toEqual({ name, delay, stood, asked: [hit] });
           files.before = answer;
           const opened = asked.find((id) => files.entries.get(id)?.size === null);
           if (opened) {
