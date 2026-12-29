@@ -51,6 +51,7 @@ import {
   type ValidComponent,
 } from "solid-js";
 import { Dynamic, isServer, Portal, Properties } from "solid-js/web";
+import { followMouse, mouseRests } from "./resting-mouse";
 
 export type Props = Record<string, unknown>;
 
@@ -91,6 +92,7 @@ export const toSolidAttrs = (attrs: Props): Props => {
  * `items`) are snapshotted, so a store array changed in place still reaches the instance.
  */
 export function usePrimitive<P extends Primitive>(primitive: P, given: () => Props = () => ({})): Handle<P> {
+  if (!isServer) followMouse();
   const id = `ui-sdk-${createUniqueId()}`;
   const owner = getOwner();
   const snapshot = createListSnapshots(primitive, <V,>(compute: () => V) => runWithOwner(owner, () => createMemo(compute)) ?? compute);
@@ -213,6 +215,7 @@ export function part<P extends Primitive>(
 
   // Handlers go on the element as native listeners (`on:type`), so core sees the same event order as on a plain
   // element. The author's handler for the same type runs first; `preventDefault` there skips core's.
+  // Core never hears of a mouse that WebKit reports again without a movement: it would choose what slid under it.
   const handlers: Props = {};
   const taken = new Set<string>(["children", "ref", "valueText"]);
   for (const type of Object.keys(partHandlers(record))) {
@@ -220,7 +223,8 @@ export function part<P extends Primitive>(
     if (authorKey) taken.add(authorKey);
     handlers[`on:${type}`] = (event: Event) => {
       if (authorKey) callUser(user[authorKey], event);
-      if (!event.defaultPrevented) partHandlers(current())[type as keyof HTMLElementEventMap]?.(event);
+      if (event.defaultPrevented || (type === "pointermove" && mouseRests(event))) return;
+      partHandlers(current())[type as keyof HTMLElementEventMap]?.(event);
     };
   }
 
