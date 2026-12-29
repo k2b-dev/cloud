@@ -133,6 +133,31 @@ const later: [name: string, status: string | undefined][] = [
   ["no status", undefined],
   ["the long one again", long],
 ];
+for (const [width, height, fields, used] of [
+  [1440, 900, 9, 8],
+  [390, 844, 5, 1],
+] as const)
+  test(`${width} × ${height} px: after a load the person works in field ${used + 1}, a status that changes holds it as in a dialog that opened like that`, async () => {
+    await withPage(width, height, async (page) => {
+      const places = async (loads: boolean) => {
+        await open(page, { fields: loads ? 1 : fields, status: long });
+        if (loads) await set(page, { fields });
+        await field(page, used).click();
+        await page.keyboard.type("!");
+        await settled(page);
+        const loaded = await read(page);
+        await set(page, { status: short });
+        const less = await read(page);
+        await set(page, { status: long });
+        const again = await read(page);
+        // the long status again: nothing is hidden that was in sight before
+        expect(size(again)).toEqual(size(loaded));
+        return { loaded, less, again };
+      };
+      expect(await places(true)).toEqual(await places(false));
+    });
+  }, 20_000);
+
 test("1440 × 900 px: after a load under a status, the next status does not move the field of a person who pressed before", async () => {
   await withPage(1440, 900, async (page) => {
     await open(page, { fields: 2 });
