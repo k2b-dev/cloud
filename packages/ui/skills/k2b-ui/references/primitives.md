@@ -2615,7 +2615,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   (growing would move what is under the finger): two lines have their place,
   and only for a third the content gives room. When the status goes while
   the content is scrolled to its end, its room stays free under the field
-  until the person scrolls up. There is no other
+  until the person scrolls up or leaves the field. There is no other
   place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
