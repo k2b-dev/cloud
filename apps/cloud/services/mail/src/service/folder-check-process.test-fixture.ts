@@ -1,4 +1,4 @@
-import { startProcessSync } from "@k2b/cloud";
+import { connections, startProcessSync } from "@k2b/cloud";
 import { initializeTestPlatform } from "../../../../../../scripts/fixtures/platform";
 
 // A second Mail process for `folder-check-process.integration.test.ts`. It takes one role, says what it
@@ -9,12 +9,12 @@ import { initializeTestPlatform } from "../../../../../../scripts/fixtures/platf
 // - `action`: on the message "go", a person's action that takes the whole mailbox.
 
 const [role, namespace, resourceId = ""] = process.argv.slice(2);
-if (!namespace || process.env.SYNC_NAMESPACE !== namespace) throw new Error("This process does not share the queue of the test");
 const say = (event: string): void => {
   process.send?.(event);
 };
 
 await initializeTestPlatform("mail");
+if (connections().nats.namespace !== namespace) throw new Error("This process does not share the queue of the test");
 const sync = await startProcessSync({ application: "mail" });
 const { imapSmtpConnector } = await import("./connectors");
 const leases = await import("./provider-operation-lock");
