@@ -55,16 +55,16 @@ Inboxes of all mailboxes come first. A folder gets a job in these cases:
 - The state on the server differs from the stored one, or Mail stored something
   during the look.
 - A person or the mail server asks for the folder.
-- The folder never counts as unchanged. These are the Drafts folder and every
-  folder on a server without CONDSTORE. They cost about 15 entries a minute each.
+- It is the Drafts folder, which never counts as unchanged.
 - A full reconciliation is due.
 - The server refuses the folder.
 
-All folders of a mailbox get a job, as if there were no looks, in these cases:
+All folders of a mailbox get a job, as if there were no looks, in these cases. Each
+job costs about 15 entries a minute.
 
-- The server does not offer `LIST-STATUS`. Mail knows this from the last
-  verification of the connection, which runs every 15 minutes, and does not
-  connect for a look.
+- The server does not offer `LIST-STATUS`, or has no `CONDSTORE`, without which no
+  folder counts as unchanged. Mail knows this from the last verification of the
+  connection, which runs every 15 minutes, and does not connect for a look.
 - The server did not answer in time. All looks of a minute together end after
   0.8 seconds, because the folder jobs wait for them.
 - Folder jobs of an earlier minute still wait.

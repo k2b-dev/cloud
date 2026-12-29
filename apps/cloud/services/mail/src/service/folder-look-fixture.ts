@@ -25,10 +25,10 @@ const CAPABILITIES = {
   gmailExtensions: false,
 };
 
-const verification = (account: string, listStatus = true): ConnectorVerification => ({
+const verification = (account: string, listStatus = true, condstore = true): ConnectorVerification => ({
   authenticatedPrincipal: account,
   serverIdentity: { serverInfo: { name: "fixture" }, advertisedCapabilities: ["IMAP4REV1", ...(listStatus ? ["LIST-STATUS"] : [])] },
-  capabilities: CAPABILITIES,
+  capabilities: { ...CAPABILITIES, condstore },
   limits: unavailableProviderLimitSnapshot(),
   accounts: [{ id: account, name: account, locator: {}, namespaces: [{ kind: "personal", prefix: "", delimiter: "/" }] }],
 });
@@ -181,7 +181,7 @@ export const useCheckedMailboxes = () => {
     const created = await createMailbox(state.context, { name: `Folder looks ${label} ${suffix}` });
     if (!created.ok) throw new Error(created.error.message);
     mailboxIds.push(created.data.id);
-    const verify = spyOn(imapSmtpConnector, "verify").mockResolvedValue(verification(account, state.listStatus));
+    const verify = spyOn(imapSmtpConnector, "verify").mockResolvedValue(verification(account, state.listStatus, !state.withoutCondstore));
     const connection = await createProviderConnection({
       context: state.context,
       mailboxId: created.data.id,

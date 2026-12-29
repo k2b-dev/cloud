@@ -4591,7 +4591,8 @@ const triesLookWhileBehind = async (resource: string): Promise<boolean> => {
 /**
  * The mailboxes of these folders that a run looks into (`lookIntoFolders`), and the ones that are `behind`
  * and idle. A mailbox gets no look when
- * - its server does not report all folders with one command (LIST-STATUS);
+ * - its server does not report all folders with one command (LIST-STATUS), or has no CONDSTORE, without
+ *   which no folder counts as unchanged;
  * - folder jobs of an earlier run wait: a look would only take a connection beside the one they use;
  * - it is behind, so it did not get through its folders in the last minute. It needs the whole minute for its
  *   jobs, and whatever it loses leaves folders for the run after the next one. Too many folders for one
@@ -4613,6 +4614,7 @@ const planFolderLooks = async (
     WHERE pb.remote_resource_id = ANY(${toPgUuidArray([...byResource.keys()])}::uuid[])
       AND pb.state = 'active'
       AND pc.server_identity -> 'advertisedCapabilities' @> '["LIST-STATUS"]'::jsonb
+      AND pc.capabilities -> 'condstore' = 'true'::jsonb
   `;
   const lists = new Set(listing.map((row) => row.id));
   for (const [resource, { length }] of byResource) {

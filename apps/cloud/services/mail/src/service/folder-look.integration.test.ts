@@ -185,11 +185,12 @@ suiteFor(
       const serving = spyOn(redis, "get").mockImplementation(async (key) =>
         String(key).startsWith(`mail:sync-served:{${large.resourceId}}`) ? String(served) : get(key),
       );
+      // The jobs of one round may still run in the next one, and only what they got through counts here.
+      const waiting = spyOn(leases, "providerLeaseWaiterCount").mockResolvedValue(0);
       try {
         await onlyDue(large);
         expect((await queuedBy(() => submitDueFolderSyncs(EVERY_FOLDER), 14)).sort()).toEqual(largeIds.sort());
         expect(lookedInto(large)).toBe(false);
-        await nothingWaits(large);
 
         // Beside a mailbox with a look, a few of its jobs start at once. The others wait behind the Inbox of that one.
         await onlyDue(large, small);
@@ -199,7 +200,6 @@ suiteFor(
         expect(beside.slice(0, 5).every((id) => largeIds.includes(id))).toBe(true);
         expect(beside[5]).toBe(small.folders.get("INBOX")!);
         expect([lookedInto(large), lookedInto(small)]).toEqual([false, true]);
-        await nothingWaits(large);
 
         // Once in ten minutes it tries a look: folders that are too many for a minute of jobs may be few for a look.
         await onlyDue(large);
@@ -210,27 +210,36 @@ suiteFor(
         server.statuses.length = 0;
         await queuedBy(() => submitDueFolderSyncs(EVERY_FOLDER), 14);
         expect(lookedInto(large)).toBe(false);
-        await nothingWaits(large);
 
         // A minute in which it got through all of them brings the looks back.
         served = 14;
         await submitDueFolderSyncs(EVERY_FOLDER);
         expect(lookedInto(large)).toBe(true);
       } finally {
+        waiting.mockRestore();
         serving.mockRestore();
       }
     }, 60_000);
 
-    test("a server without the common command is asked by folder jobs alone", async () => {
-      server.listStatus = false;
-      const mailbox = await server.connect("no-list", { folders: 4 });
-      await onlyDue(mailbox);
-      const asked = spyOn(imapSmtpConnector, "getFolderStatuses");
-      asked.mockClear();
-      expect(await queuedBy(() => submitDueFolderSyncs(EVERY_FOLDER), 4)).toHaveLength(4);
-      expect(asked).not.toHaveBeenCalled();
-      await waitFor(() => new Set(server.checked(mailbox)).size === 4, "the check of every folder");
-    });
+    for (const missing of ["the common command", "CONDSTORE"])
+      test(`a server without ${missing} is asked by folder jobs alone`, async () => {
+        if (missing === "CONDSTORE") server.withoutCondstore = true;
+        else server.listStatus = false;
+        const mailbox = await server.connect(`no-${missing.split(" ").at(-1)}`, { folders: 4 });
+        await onlyDue(mailbox);
+        // Nobody waits for looks that can spare nothing.
+        const looked = spyOn(leases, "providerBreakerRemembers");
+        const asked = spyOn(imapSmtpConnector, "getFolderStatuses");
+        asked.mockClear();
+        try {
+          expect(await queuedBy(() => submitDueFolderSyncs(EVERY_FOLDER), 4)).toHaveLength(4);
+          expect(asked).not.toHaveBeenCalled();
+          expect(looked).not.toHaveBeenCalled();
+        } finally {
+          looked.mockRestore();
+        }
+        await waitFor(() => new Set(server.checked(mailbox)).size === 4, "the check of every folder");
+      });
 
     test("a run that stops during its looks fails and queues nothing, so it comes again with the same folders", async () => {
       const mailbox = await server.connect("stops", { folders: 4 });
