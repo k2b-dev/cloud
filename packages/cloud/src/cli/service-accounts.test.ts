@@ -204,9 +204,9 @@ describe("cld service-accounts", () => {
     }
   });
 
-  test("a blocked and a waiting account get no key, and the command says why before anybody confirms", async () => {
+  test("a disabled and a waiting account get no key, and the command says why before anybody confirms", async () => {
     for (const [status, words] of [
-      ["disabled", "An administrator has blocked this service account, so it gets no key. Only an administrator can unblock it."],
+      ["disabled", "An administrator has disabled this service account, so it gets no key. Only an administrator can enable it."],
       ["waiting", "The application has not taken this service account over yet. Until then it gets no key."],
     ] as const)
       for (const yes of [false, true]) {

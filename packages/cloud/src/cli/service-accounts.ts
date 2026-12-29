@@ -302,7 +302,9 @@ const build = (locale?: string): CloudCliModule => {
       ? t("no access", "kein Zugriff")
       : { read: t("view", "ansehen"), write: t("edit", "bearbeiten"), admin: t("manage", "verwalten") }[level];
   const statusWord = (status: Account["status"]) =>
-    ({ active: t("active", "aktiv"), disabled: t("blocked", "gesperrt"), waiting: t("waiting for its app", "wartet auf die App") })[status];
+    ({ active: t("active", "aktiv"), disabled: t("disabled", "deaktiviert"), waiting: t("waiting for its app", "wartet auf die App") })[
+      status
+    ];
   const printAccount = (ctx: CloudCliContext, shown: Account) => {
     if (printStructured(ctx, shown)) return;
     ctx.print(`Name: ${shown.name}\nID: ${shown.id}\n${t("Access", "Zugriff")}: ${levelWord(shown.level)}`);
@@ -445,8 +447,8 @@ const build = (locale?: string): CloudCliModule => {
             throw new Error(
               status === "disabled"
                 ? t(
-                    "An administrator has blocked this service account, so it gets no key. Only an administrator can unblock it.",
-                    "Die Administration hat dieses Dienstkonto gesperrt, deshalb bekommt es keinen Schlüssel. Nur sie kann es wieder freigeben.",
+                    "An administrator has disabled this service account, so it gets no key. Only an administrator can enable it.",
+                    "Die Administration hat dieses Dienstkonto deaktiviert, deshalb bekommt es keinen Schlüssel. Nur sie kann es wieder aktivieren.",
                   )
                 : t(
                     "The application has not taken this service account over yet. Until then it gets no key.",

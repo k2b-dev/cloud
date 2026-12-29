@@ -27,7 +27,7 @@ import type { CloudResourceRef } from "../../contracts/capabilities";
 import { renderAvatarSvg } from "../../shared/avatar-art";
 import { AccountFace, AccountPortrait, nameProblem } from "./AccountFace.port";
 import { accountImage, codeWords, isCode, levelWords } from "./account-words";
-import { type Account, accepted, changed, type Level, refusalText, serviceAccountsOf } from "./api";
+import { type Account, accepted, changed, type Level, refusalText, ServiceAccountError, serviceAccountsOf } from "./api";
 import { KeyOnce, KeyValidityField, type ValidityChoice } from "./KeyParts";
 import { keyEndLine, keyHasEnded, personDay, usedWhen, validUntil } from "./key-time";
 import type { ServiceAccountWords } from "./messages";
@@ -144,7 +144,10 @@ export function ServiceAccountDialog(props: {
   const refused = async (cause: Error) => {
     setError(refusalText(cause, props.t));
     const now = await props.refresh(account()?.id);
-    if (now) follow(now);
+    if (!now) return;
+    follow(now);
+    // Disabled meanwhile, or waiting for its app: trying again gives no key, and the form says why.
+    if (cause instanceof ServiceAccountError && step() === "validity" && !usable()) goTo("form");
   };
   function act<V = void>(run: (vars: V) => Promise<void>) {
     return mutation.create<void, V>({
@@ -445,8 +448,8 @@ export function ServiceAccountDialog(props: {
   const form = () => (
     <>
       <Show when={account()?.status === "disabled"}>
-        <Notice tone="warn" title={props.t.blocked}>
-          {props.t.blockedText}
+        <Notice tone="warn" title={props.t.disabled}>
+          {props.t.disabledText}
         </Notice>
       </Show>
       <Show when={account()?.status === "waiting"}>
@@ -533,8 +536,8 @@ export function ServiceAccountDialog(props: {
         lines={isCode(known) ? [codeWords(props.t.codeRuns, known, time()), props.t.codeRunsText] : [props.t.byApp, props.t.byAppText]}
       />
       <Show when={known.status === "disabled"}>
-        <Notice tone="warn" title={props.t.blocked}>
-          {props.t.blockedText}
+        <Notice tone="warn" title={props.t.disabled}>
+          {props.t.disabledText}
         </Notice>
       </Show>
     </>

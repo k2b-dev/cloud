@@ -36,8 +36,8 @@ export const serviceAccountMessages = i18n.define({
       endsToday: "Ends today",
       endsIn: ({ days }: { days: number }) => i18n.plural(days, "en", { one: "Ends in 1 day", other: `Ends in ${days} days` }),
       ended: "Key ended",
-      blocked: "Blocked",
-      blockedText: "An administrator has blocked this service account. Only an administrator can unblock it.",
+      disabled: "Disabled",
+      disabledText: "An administrator has disabled this service account. Only an administrator can enable it.",
       waiting: "Waiting for its app",
       waitingText: "The app has not taken this service account over yet. Until then it cannot sign in.",
 
@@ -165,8 +165,8 @@ export const serviceAccountMessages = i18n.define({
       endsToday: "Läuft heute ab",
       endsIn: ({ days }: { days: number }) => i18n.plural(days, "de", { one: "Läuft in 1 Tag ab", other: `Läuft in ${days} Tagen ab` }),
       ended: "Schlüssel abgelaufen",
-      blocked: "Gesperrt",
-      blockedText: "Die Administration hat dieses Dienstkonto gesperrt. Nur sie kann es wieder freigeben.",
+      disabled: "Deaktiviert",
+      disabledText: "Die Administration hat dieses Dienstkonto deaktiviert. Nur sie kann es wieder aktivieren.",
       waiting: "Wartet auf die App",
       waitingText: "Die App hat dieses Dienstkonto noch nicht übernommen. Bis dahin kann es sich nicht anmelden.",
 

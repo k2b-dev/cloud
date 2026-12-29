@@ -235,7 +235,8 @@ People can do all of this in the section:
 
 Show the section only to people with `admin` at the object. For everybody else the routes
 answer `403`, and the section then says who can see the accounts. If an administrator
-blocks an account, the section shows that, and only an administrator can unblock it.
+[disables an account](/en/docs/identity/service-accounts#disable-and-enable), the section
+shows that, and only an administrator can enable it again.
 
 The `id` may change while the page is open. The section then shows the accounts of the new
 object, and an open dialog closes, because it belongs to the object it was opened at. Keep

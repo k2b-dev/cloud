@@ -308,6 +308,7 @@ const section = (tab: Page) =>
   tab.locator("section").filter({ has: tab.getByRole("heading", { name: /^(Service accounts|Dienstkonten)$/ }) });
 const row = (tab: Page, name: string) => section(tab).getByRole("button", { name });
 const dialog = (tab: Page, name: string | RegExp) => tab.getByRole("dialog", { name });
+const DISABLED = "An administrator has disabled this service account. Only an administrator can enable it.";
 const question = (tab: Page) => tab.getByRole("alertdialog");
 /** Whether the words of the title stand inside the frame, and left of a close button at their height. */
 const titleFits = (frame: Locator) =>
@@ -441,7 +442,7 @@ describe("the section", () => {
       expect(await line(tab, "Night backup")).toContain("Key ended on Feb 1, 2027 · last used on Jan 31, 2027");
       expect(await line(tab, "Night backup")).toContain("Key ended");
       expect(await line(tab, "Old import")).toContain("Key without an end · never used");
-      expect(await line(tab, "Old import")).toContain("Blocked");
+      expect(await line(tab, "Old import")).toContain("Disabled");
       expect(await line(tab, "Label printer")).toContain("Can edit · No API key");
       expect(await line(tab, "Weekly order")).toContain("Can edit · Code · last used yesterday at 16:02");
       expect(await line(tab, "Restock reminder")).toEndWith("Can edit · Kept by the app");
@@ -1318,7 +1319,7 @@ describe("an account", () => {
     });
   });
 
-  test("of Code or of the app opens to read, and a blocked one offers no new key", async () => {
+  test("of Code or of the app opens to read, and a disabled one offers no new key", async () => {
     await withPage(new Server(usual()), {}, async (tab) => {
       const code = await openAccount(tab, "Weekly order");
       await code.getByText("Runs as code · last used yesterday at 16:02").waitFor();
@@ -1329,13 +1330,38 @@ describe("an account", () => {
       const kept = await openAccount(tab, "Restock reminder");
       await kept.getByText("The app takes care of this service account, so you cannot change it here.").waitFor();
       await kept.getByRole("button", { name: "Close" }).last().click();
-      const blocked = await openAccount(tab, "Old import");
-      await blocked.getByText("An administrator has blocked this service account. Only an administrator can unblock it.").waitFor();
-      expect(await blocked.getByRole("button", { name: "Replace" }).count()).toBe(0);
-      await clean(tab);
-      await picture(tab, "blocked-1440");
     });
+    for (const view of [desktop, phone])
+      await withPage(new Server(usual()), { view }, async (tab) => {
+        const disabled = await openAccount(tab, "Old import");
+        await disabled.getByText(DISABLED).waitFor();
+        expect(await disabled.getByRole("button", { name: "Replace" }).count()).toBe(0);
+        await clean(tab);
+        await picture(tab, `disabled-${view.name}`);
+      });
   });
+
+  test.each([
+    ["Website form", "Replace", "Replace key", 400],
+    ["Label printer", "Create", "Create an API key", 409],
+  ] as const)(
+    "%s, disabled while somebody makes a key: the dialog says so and not that they should try again",
+    async (name, ask, make, status) => {
+      const server = new Server(usual());
+      await withPage(server, {}, async (tab) => {
+        const opened = await openAccount(tab, name);
+        await opened.getByRole("button", { name: ask }).click();
+        server.accounts = server.accounts.map((entry) => (entry.name === name ? { ...entry, status: "disabled" } : entry));
+        server.refuse = (method) => (method === "POST" ? { status } : undefined);
+        await tab.getByRole("dialog").last().getByRole("button", { name: make, exact: true }).click();
+        const shown = dialog(tab, "Service account");
+        await shown.getByText(DISABLED).waitFor();
+        expect(await tab.getByText("Try again", { exact: false }).count()).toBe(0);
+        expect(await shown.getByRole("button", { name: ask }).count()).toBe(0);
+        expect(await shown.evaluate((frame) => frame.contains(document.activeElement))).toBe(true);
+      });
+    },
+  );
 
   test("changes its robot in the picture dialog, and the list shows it", async () => {
     const server = new Server(usual());

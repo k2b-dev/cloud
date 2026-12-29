@@ -26,9 +26,9 @@ export const accountLine = (account: Account, context: TimeContext): string => {
   return [levelWords(account.level, t), keyEndLine(key, context), used].join(" · ");
 };
 
-/** The one thing at an account that somebody has to know: it is blocked, it waits, or its key ends soon. */
+/** The one thing at an account that somebody has to know: it is disabled, it waits, or its key ends soon. */
 export const accountMark = (account: Account, context: TimeContext): { label: string; status: "warn" | "bad" } | null => {
-  if (account.status === "disabled") return { label: context.t.blocked, status: "bad" };
+  if (account.status === "disabled") return { label: context.t.disabled, status: "bad" };
   if (account.status === "waiting") return { label: context.t.waiting, status: "warn" };
   return account.key ? keyEndMark(account.key, context) : null;
 };
