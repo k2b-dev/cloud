@@ -1142,18 +1142,22 @@
 .k2-ui .k2-tcal-hours-scroll::-webkit-scrollbar {
   display: none;
 }
+/* The heads of the week before stand to the left of the picture and can be higher than those in it. So the column with the
+   times lies above all heads, and only the corner above the column. */
 .k2-ui .k2-tcal-hours-pages {
   position: relative;
+  isolation: isolate;
   width: calc(var(--tcal-left) + 61 * var(--tcal-page));
 }
 .k2-ui .k2-tcal-hours-head {
   position: sticky;
-  z-index: 2;
+  z-index: 5;
   top: 0;
 }
 .k2-ui .k2-tcal-corner {
   position: sticky;
-  z-index: 6;
+  z-index: 7;
+  top: 0;
   left: 0;
   box-sizing: border-box;
   width: var(--tcal-left);
@@ -1233,11 +1237,10 @@
 }
 .k2-ui .k2-tcal-net {
   position: relative;
-  isolation: isolate;
 }
 .k2-ui .k2-tcal-times {
   position: sticky;
-  z-index: 5;
+  z-index: 6;
   left: 0;
   width: var(--tcal-left);
   height: 100%;

@@ -351,6 +351,7 @@ export const createHourPages = (options: HourPagesOptions) => {
       stretching.finish();
       if (there) across.finish();
     },
+    rollsToTime: () => goal !== undefined,
     /** A jump begins, and what the browser still scrolls ends here. A page that it leaves halfway glides to its place. */
     brake() {
       if (brake.pull()) waitForRest();

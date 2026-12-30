@@ -231,6 +231,17 @@ const Hours = (props: ViewProps) => {
         room: height - frontHead(),
         hourHeight: clamp(calendar.hourHeight(), Math.floor((height - frontHead()) / 24), Number.POSITIVE_INFINITY),
       });
+    /** "Today" leads to where the hours open. The keys go on there, and so does a focus in the hours that would not show. */
+    const standAtNow = () => {
+      const hour = engine.hour();
+      const top = opening() / 60;
+      const bottom = top + (height - frontHead()) / hour;
+      setCursor(clamp(Math.floor(nowOfDay() / 60), Math.ceil(top), Math.max(Math.ceil(top), Math.floor(bottom) - 1)));
+      const focused = document.activeElement;
+      if (!(focused instanceof HTMLElement) || !net.contains(focused)) return;
+      const { offsetTop, offsetHeight } = focused;
+      if (offsetTop + offsetHeight <= top * hour || offsetTop >= bottom * hour) toCursor();
+    };
     createEffect(
       on([calendar.measured, calendar.columns, calendar.size, calendar.appeared], ([measured, { left, column }], before) => {
         // Hidden nothing has a size and the browser scrolls nowhere, so it finds its place again once it shows.
@@ -323,7 +334,11 @@ const Hours = (props: ViewProps) => {
     const startOfPage = (day: Day): Day => calendar.from() + Math.floor((day - calendar.from()) / days) * days;
     props.ready({
       // Before it was ever seen it has no place yet, and finds the one of the calendar then.
-      show: (how, minute) => opened && engine.show(how, minute === "now" ? () => untrack(opening) : minute),
+      show(how, minute) {
+        if (!opened) return;
+        engine.show(how, minute === "now" ? () => untrack(opening) : minute);
+        if (minute === "now") untrack(standAtNow);
+      },
       spotAt(at, exact) {
         const { left, column } = calendar.columns();
         const box = engine.box();
@@ -368,7 +383,8 @@ const Hours = (props: ViewProps) => {
         return (by !== 0 && engine.rollBy(by)) || turns;
       },
       reveal({ day, minute }) {
-        calendar.begin();
+        // A glide that also rolls to a time would take the picture away from this one, so it ends. One to a page goes on.
+        calendar.begin(engine.rollsToTime());
         if (day < calendar.from() || day >= calendar.from() + days) calendar.goTo(day);
         if (minute === undefined) return;
         setCursor(clamp(Math.floor(minute / 60), 0, 23));
@@ -425,10 +441,10 @@ const Hours = (props: ViewProps) => {
     >
       <div ref={scroller} class="k2-tcal-hours-scroll" role="presentation">
         <div class="k2-tcal-hours-pages" role="presentation">
+          <div class="k2-tcal-corner" aria-hidden="true" style={{ height: `${frontHead()}px`, "margin-bottom": `${-frontHead()}px` }}>
+            <span>{words().wholeDay}</span>
+          </div>
           <div ref={head} class="k2-tcal-hours-head" role="rowgroup">
-            <div class="k2-tcal-corner" aria-hidden="true" style={{ height: `${frontHead()}px` }}>
-              <span>{words().wholeDay}</span>
-            </div>
             <div ref={headPlaces} class="k2-tcal-page-places" role="presentation">
               {heads.first()}
             </div>
