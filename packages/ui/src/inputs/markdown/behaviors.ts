@@ -1,24 +1,24 @@
 import { replaceTextareaRange } from "../editor-dom";
 import { insertLink, toggleBold, toggleBulletList, toggleCode, toggleHeading, toggleItalic, toggleNumberedList } from "./actions";
-import { type EditorShortcut, editorShortcut } from "./shortcut-keys";
+import { editorShortcut } from "./shortcut-keys";
 
-const ACTIONS: Record<EditorShortcut, (element: HTMLTextAreaElement) => void> = {
-  bold: toggleBold,
-  italic: toggleItalic,
-  code: toggleCode,
-  link: insertLink,
-  h1: (element) => toggleHeading(element, 1),
-  h2: (element) => toggleHeading(element, 2),
-  h3: (element) => toggleHeading(element, 3),
-  ordered: toggleNumberedList,
-  bullet: toggleBulletList,
+/** By the key that `editorShortcut` returns. */
+const ACTIONS: Record<string, (element: HTMLTextAreaElement) => void> = {
+  b: toggleBold,
+  i: toggleItalic,
+  e: toggleCode,
+  k: insertLink,
+  Digit1: (element) => toggleHeading(element, 1),
+  Digit2: (element) => toggleHeading(element, 2),
+  Digit3: (element) => toggleHeading(element, 3),
+  Digit7: toggleNumberedList,
+  Digit8: toggleBulletList,
 };
 
 export const handleShortcut = (event: KeyboardEvent, textarea: HTMLTextAreaElement): boolean => {
-  const shortcut = editorShortcut(event);
-  if (!shortcut) return false;
-  ACTIONS[shortcut](textarea);
-  return true;
+  const action = ACTIONS[editorShortcut(event) ?? ""];
+  action?.(textarea);
+  return Boolean(action);
 };
 
 const LIST_RE = /^(\s*)([-*+]|\d+\.)(\s+)(.*)$/;

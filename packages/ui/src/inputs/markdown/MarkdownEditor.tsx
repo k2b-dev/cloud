@@ -53,7 +53,7 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
   const locale = useLocale();
   const formatCount = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const { meta, value: localValue, setValue: setLocalValue } = frame;
-  let textarea = frame.textarea;
+  let textarea: HTMLTextAreaElement | undefined;
   let preview: HTMLDivElement | undefined;
   let dropdown: HTMLDivElement | undefined;
   let completionAbort: AbortController | null = null;
@@ -63,12 +63,16 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
   let renderPendingOverlay: (() => void) | undefined;
   const completionBehavior = createCompletionBehaviorState();
 
+  // First of the effects: with a new field, its elements come after this call.
+  createEffect(() => {
+    textarea = frame.textarea;
+  });
+
   const [textareaSignal, setTextareaSignal] = createSignal<HTMLTextAreaElement | null>(null);
   const [activeFormats, setActiveFormats] = createSignal<Set<string>>(new Set());
   const [editing, setEditing] = createSignal(false);
   const subtle = () => props.variant === "subtle";
   const reading = () => subtle() && (!editing() || Boolean(props.disabled));
-  let editor = frame.root;
   let read: HTMLDivElement | undefined;
   const startEdit = (event: MouseEvent) => {
     if (!textarea || !read || props.disabled) return;
@@ -82,7 +86,7 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
   // Keep the field's height through a pointer click outside. Collapsing on mousedown
   // would move the next field out from under the pointer before it receives the click.
   createEffect(() => {
-    const root = editor;
+    const root = frame.root;
     if (!root || !subtle() || !editing()) return;
     if (props.disabled) {
       setEditing(false);
@@ -522,13 +526,50 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
   );
 
   return {
-    rootRef: (element) => {
-      editor = element;
+    root: {
+      get "data-reading"() {
+        return reading() ? "" : undefined;
+      },
+      get "data-blank"() {
+        return reading() && !props.placeholder && !localValue().trim() ? "" : undefined;
+      },
+      onFocusIn: () => {
+        if (subtle() && !props.disabled) setEditing(true);
+      },
+      onKeyDown: (event) => {
+        if (props.onSave && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+          event.preventDefault();
+          if (!props.disabled && !props.saveDisabled && !props.saving) props.onSave();
+        }
+      },
     },
-    textareaRef: (element) => {
-      textarea = element;
+    control: {
+      get placeholder() {
+        return reading() ? props.placeholder : undefined;
+      },
+      get "aria-controls"() {
+        return dropdownOpen() ? listboxId : undefined;
+      },
+      get "aria-activedescendant"() {
+        return dropdownOpen() && state() ? optionId(state()!.selectedIndex) : undefined;
+      },
+      onInput,
+      onKeyDown,
+      onPaste: (event) => {
+        if (textarea && handleSmartPaste(event, textarea)) event.preventDefault();
+      },
+      onScroll: (event) => {
+        if (!preview) return;
+        preview.scrollTop = event.currentTarget.scrollTop;
+        preview.scrollLeft = event.currentTarget.scrollLeft;
+      },
+      onBlur: (event) => {
+        const next = event.relatedTarget as HTMLElement | null;
+        if (next && dropdown?.contains(next)) return;
+        completionBehavior.reset();
+        clearCompletion();
+      },
     },
-    reading,
     toolbar: () => (
       <Show when={!props.noToolbar && !reading()}>
         <Toolbar
@@ -658,33 +699,6 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
         </Show>
       </>
     ),
-    listboxId: () => (dropdownOpen() ? listboxId : undefined),
-    optionId: () => (dropdownOpen() && state() ? optionId(state()!.selectedIndex) : undefined),
-    onRootFocusIn: () => {
-      if (subtle() && !props.disabled) setEditing(true);
-    },
-    onRootKeyDown: (event) => {
-      if (props.onSave && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        if (!props.disabled && !props.saveDisabled && !props.saving) props.onSave();
-      }
-    },
-    onInput,
-    onKeyDown,
-    onPaste: (event) => {
-      if (textarea && handleSmartPaste(event, textarea)) event.preventDefault();
-    },
-    onScroll: (event) => {
-      if (!preview) return;
-      preview.scrollTop = event.currentTarget.scrollTop;
-      preview.scrollLeft = event.currentTarget.scrollLeft;
-    },
-    onBlur: (event) => {
-      const next = event.relatedTarget as HTMLElement | null;
-      if (next && dropdown?.contains(next)) return;
-      completionBehavior.reset();
-      clearCompletion();
-    },
   };
 };
 

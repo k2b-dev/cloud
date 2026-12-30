@@ -1,5 +1,46 @@
-import { createSignal, type JSX, onCleanup, onMount, sharedConfig } from "solid-js";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { createSignal, type JSX, onMount, Show, sharedConfig } from "solid-js";
 import { type MarkdownEditorProps, MarkdownFrame, type StartMarkdownEditing } from "./MarkdownFrame";
+import { editorShortcut } from "./shortcut-keys";
+
+/** The field before its editor is there: it takes text and keeps the room of the toolbar and the counts. */
+const startPlainEditing: StartMarkdownEditing = (props, frame) => {
+  const write = (text: string) => {
+    frame.setValue(text);
+    props.onValueChange?.(text);
+  };
+  // The server's field takes text before the page's script comes. What a person typed there is part of the text.
+  if (sharedConfig.context)
+    onMount(() => {
+      const textarea = frame.textarea;
+      if (textarea && textarea.value !== textarea.defaultValue) write(textarea.value);
+    });
+  return {
+    root: { "data-plain": "" },
+    control: {
+      get placeholder() {
+        return props.placeholder;
+      },
+      onInput: (event) => write(event.currentTarget.value),
+      onKeyDown: (event) => {
+        if (isComposingKey(event) || event.defaultPrevented) return;
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && props.onSubmit) props.onSubmit();
+        // As in the editor: Escape leaves a field with suggestions and does not close the dialog around it.
+        else if (event.key === "Escape" && (props.completions || props.abbreviations)) event.currentTarget.blur();
+        else if (!editorShortcut(event)) return;
+        event.preventDefault();
+      },
+    },
+    toolbar: () => <div class="k2b-markdown-editor__toolbar" aria-hidden="true" />,
+    after: () => (
+      <Show when={!props.disabled}>
+        <div class="k2b-markdown-editor__stats" aria-hidden="true" data-empty="true">
+          &nbsp;
+        </div>
+      </Show>
+    ),
+  };
+};
 
 let loaded: StartMarkdownEditing | undefined;
 
@@ -9,17 +50,12 @@ let loaded: StartMarkdownEditing | undefined;
  */
 export function MarkdownField(props: MarkdownEditorProps): JSX.Element {
   // The server draws the plain field, so the browser first draws the same over the server's markup.
-  const [start, setStart] = createSignal(sharedConfig.context ? undefined : loaded);
+  const [start, setStart] = createSignal((!sharedConfig.context && loaded) || startPlainEditing);
   onMount(() => {
-    if (start()) return;
-    let gone = false;
-    onCleanup(() => {
-      gone = true;
-    });
     import("./MarkdownEditor").then(
       ({ startMarkdownEditing }) => {
         loaded = startMarkdownEditing;
-        if (!gone) setStart(() => startMarkdownEditing);
+        setStart(() => startMarkdownEditing);
       },
       () => undefined,
     );
