@@ -1,5 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { createSignal, type JSX, onMount, Show, sharedConfig } from "solid-js";
+import { createSignal, type JSX, onMount, sharedConfig } from "solid-js";
 import { type MarkdownEditorProps, MarkdownFrame, type StartMarkdownEditing } from "./MarkdownFrame";
 import { editorShortcut } from "./shortcut-keys";
 
@@ -31,14 +31,13 @@ const startPlainEditing: StartMarkdownEditing = (props, frame) => {
         event.preventDefault();
       },
     },
-    toolbar: () => <div class="k2b-markdown-editor__toolbar" aria-hidden="true" />,
-    after: () => (
-      <Show when={!props.disabled}>
+    toolbar: () => <div class="k2b-markdown-editor__toolbar" />,
+    after: () =>
+      props.disabled ? undefined : (
         <div class="k2b-markdown-editor__stats" aria-hidden="true" data-empty="true">
           &nbsp;
         </div>
-      </Show>
-    ),
+      ),
   };
 };
 

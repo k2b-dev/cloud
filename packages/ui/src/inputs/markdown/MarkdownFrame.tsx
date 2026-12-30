@@ -93,6 +93,14 @@ export function MarkdownFrame(props: MarkdownEditorProps & { start: StartMarkdow
     }
   });
 
+  const look = () => ({
+    "data-disabled": props.disabled ? "true" : undefined,
+    "data-variant": props.variant === "default" ? undefined : props.variant,
+    "data-font": props.font === "sans" ? "sans" : undefined,
+    "data-fill": props.fill ? "true" : undefined,
+    style: { "--k2b-editor-lines": String(props.lines ?? 6) },
+  });
+
   return (
     <Field
       class={props.class}
@@ -105,19 +113,15 @@ export function MarkdownFrame(props: MarkdownEditorProps & { start: StartMarkdow
       disabled={props.disabled}
     >
       <div
-        ref={state.root}
+        ref={(element) => {
+          state.root = element;
+        }}
         class="k2b-markdown-editor"
         role="group"
         aria-labelledby={props.label ? meta.labelId : undefined}
         aria-label={!props.label ? props["aria-label"] : undefined}
-        data-disabled={props.disabled ? "true" : undefined}
         data-invalid={resolveMaybeAccessor(props.error) ? "true" : undefined}
-        data-variant={props.variant === "default" ? undefined : props.variant}
-        data-font={props.font === "sans" ? "sans" : undefined}
-        data-fill={props.fill ? "true" : undefined}
-        style={{
-          "--k2b-editor-lines": String(props.lines ?? 6),
-        }}
+        {...look()}
         {...editing().root}
       >
         {editing().toolbar()}

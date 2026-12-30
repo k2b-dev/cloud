@@ -9,5 +9,5 @@ const isMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPa
 export const editorShortcut = (event: KeyboardEvent): string | undefined => {
   if (event.isComposing || event.altKey || !(isMac() ? event.metaKey : event.ctrlKey)) return undefined;
   const key = event.shiftKey ? event.code : event.key.toLowerCase();
-  return (event.shiftKey ? /^Digit[12378]$/ : /^[biek]$/).test(key) ? key : undefined;
+  return /^(Digit[12378]|[biek])$/.test(key) ? key : undefined;
 };
