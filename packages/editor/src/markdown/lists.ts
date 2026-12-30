@@ -4,7 +4,7 @@ import { Decoration, type DecorationSet, EditorView, ViewPlugin, type WidgetType
 import { changedMarkdownBlocks, intersectsMarkdownSpans } from "./_lib/changed-blocks";
 import { markdownEditorFocused, revealedSelection, treeOrDocChanged } from "./_lib/cursor-zone-field";
 import { escapeHtml } from "./_lib/escape-html";
-import { HtmlWidget } from "./_lib/html-widget";
+import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import {
   type ExcludedSpan,
   excludedSpans,
@@ -38,6 +38,10 @@ class ListGutterWidget extends HtmlWidget {
     );
   }
 
+  override drawn(state: EditorState, from: number, to: number): DrawnPart[] {
+    return this.kind === "task" ? [{ kind: "task", done: this.checked, from: from + state.sliceDoc(from, to).lastIndexOf("[") }] : [];
+  }
+
   override html() {
     const guides = Array.from(
       { length: this.depth },
@@ -64,9 +68,7 @@ class ListGutterWidget extends HtmlWidget {
 }
 
 const decorated = (state: EditorState, item: ListItem): boolean =>
-  item.taskTo !== null
-    ? state.sliceDoc(item.taskTo, item.taskTo + 1) === " "
-    : /[ \t]/.test(state.sliceDoc(item.markerTo, item.markerTo + 1));
+  /[ \t]/.test(state.sliceDoc(item.taskTo ?? item.markerTo, (item.taskTo ?? item.markerTo) + 1));
 
 const selectionParent = (state: EditorState, structure: ListStructure): number => {
   const cursor = revealedSelection(state)?.main;

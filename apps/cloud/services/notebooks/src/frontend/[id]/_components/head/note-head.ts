@@ -8,6 +8,7 @@ import { notebookWorkspaceMessages } from "../../messages";
 
 /** Who changed the note last and when, as far as it is known. */
 export type LastChange = { by: NotebookActivityActor | null; at: string | null };
+export type HeadPart = "change" | "links" | "files" | "tasks";
 export type Writer = { id: string; name: string; color: string };
 
 /** A heading of the contents as it is drawn. */
@@ -29,6 +30,9 @@ export type HeadHeading = {
 /** What stands under the title now. */
 export type NoteHeadState = {
   change: LastChange;
+  links: number;
+  files: number;
+  tasks: TaskProgress;
   headings: HeadHeading[];
   /** The text has contents of its own (`:::toc`), so the note needs no second ones. */
   ownContents: boolean;
@@ -112,6 +116,9 @@ export const keepKeys = (before: readonly HeadHeading[], next: readonly HeadHead
 /** What the server knows: the page's first picture, before the browser follows the note. */
 export const headState = (data: NoteHeadData): NoteHeadState => ({
   change: { by: data.noteAuthors.lastEditedBy, at: data.updatedAt },
+  links: data.backlinksTotal + data.outgoing.length,
+  files: data.attachments.length,
+  tasks: { done: data.tasks.filter((task) => task.done).length, total: data.tasks.length },
   headings: headHeadings(data.tocItems, data.yesterday),
   ownContents: data.ownContents,
   compare: data.yesterday === "failed" ? "failed" : "ready",
@@ -132,6 +139,8 @@ const faceHtml = (person: { name: string; color?: string; src?: string }) =>
     ? `<img class="nb-title-face" alt="" aria-hidden="true" src="${highlight.escape(person.src)}">`
     : `<span class="nb-title-face" aria-hidden="true" style="background:${highlight.escape(person.color ?? personColor(person.name))}">${highlight.escape(initials(person.name))}</span>`;
 
+const partHtml = (part: HeadPart, lead: string, text: string) =>
+  `<button type="button" class="nb-part" data-nb-part="${part}" aria-haspopup="dialog">${lead}<span>${highlight.escape(text)}</span></button>`;
 const icon = (name: string) => `<i class="${name}" aria-hidden="true"></i>`;
 
 type HeadOptions = { now: string; timeZone: string; locale: string };
@@ -147,8 +156,11 @@ const changeHtml = (change: LastChange, options: HeadOptions): string => {
     by?.kind === "user" && by.id && by.avatarHash
       ? `/api/accounts/users/${encodeURIComponent(by.id)}/avatar?rev=${encodeURIComponent(by.avatarHash)}`
       : undefined;
-  const text = by ? t.titleMeta({ name: by.displayName, when }) : t.titleMetaAt({ when });
-  return `<button type="button" class="nb-part" data-nb-part="change" aria-haspopup="dialog">${by ? faceHtml({ name: by.displayName, src }) : icon("ti ti-history")}<span>${highlight.escape(text)}</span></button>`;
+  return partHtml(
+    "change",
+    by ? faceHtml({ name: by.displayName, src }) : icon("ti ti-history"),
+    by ? t.titleMeta({ name: by.displayName, when }) : t.titleMetaAt({ when }),
+  );
 };
 
 const headingHtml = (heading: HeadHeading, locale: string) => {
@@ -198,14 +210,20 @@ const contentsHtml = (state: NoteHeadState, locale: string): string => {
 };
 
 /**
- * What stands under a note's title: the line of who changed it last, and the contents
+ * What stands under a note's title: the line of who changed it last, its links, files and tasks, and the contents
  * below it. One string for the server's preview, the editor and Book, so the three draw the same thing and nothing
  * moves when the browser takes over. Every name and word in it is escaped here.
  */
 export const noteHeadHtml = (state: NoteHeadState, options: HeadOptions): string => {
   const t = notebookWorkspaceMessages.resolve([options.locale]).t;
+  const parts = [
+    changeHtml(state.change, options),
+    state.links > 0 ? partHtml("links", icon("ti ti-link"), t.linkCount({ count: state.links })) : "",
+    state.files > 0 ? partHtml("files", icon("ti ti-paperclip"), t.fileCount({ count: state.files })) : "",
+    state.tasks.total > 0 ? partHtml("tasks", icon("ti ti-checklist"), t.tasksDone(state.tasks)) : "",
+  ].join("");
   // The row leaves its right side to the note's properties.
-  return `<div class="nb-head"><div class="nb-title-meta" role="group" aria-label="${highlight.escape(t.aboutNote)}">${changeHtml(state.change, options)}</div><div class="nb-head-row">${contentsHtml(state, options.locale)}</div></div>`;
+  return `<div class="nb-head"><div class="nb-title-meta" role="group" aria-label="${highlight.escape(t.aboutNote)}">${parts}</div><div class="nb-head-row">${contentsHtml(state, options.locale)}</div></div>`;
 };
 
 /** Where the page's own text starts: after the note's symbol and cover (`bookLookHtml`, service/book.ts), nested divs. */

@@ -3,10 +3,12 @@ import { batch, createMemo, createSignal, DEV, onMount, Show } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
 import {
   Avatar,
+  Button,
   Dialog,
   Inline,
   Menu,
   Pane,
+  Popover,
   Row,
   type RowsHandle,
   Section,
@@ -32,7 +34,9 @@ export type VirtualScene = {
   groupMenu?: boolean;
   grid?: boolean;
   selectable?: boolean;
-  layout?: "section" | "dialog" | "document" | "split";
+  /** In a `popover` the list stands in the panel behind the button "Open"; with `foot`, buttons stand below it. */
+  layout?: "section" | "dialog" | "document" | "split" | "popover";
+  foot?: boolean;
   cachedEmpty?: boolean;
   cachedRetry?: boolean;
   pastTree?: boolean;
@@ -529,6 +533,10 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             Context
           </Pane>
         </Pane.Split>
+      ) : props.layout === "popover" ? (
+        <Popover label="Entries" content={content()} foot={props.foot ? <Button>Done</Button> : undefined}>
+          Open
+        </Popover>
       ) : props.layout === "dialog" ? (
         <Dialog title="Entries" foot={null} wide open onOpenChange={() => {}}>
           {content()}

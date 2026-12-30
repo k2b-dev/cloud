@@ -54,8 +54,8 @@ export type NoteView = {
   look: NoteLook;
   images: LookImage[];
   /** The note's details; absent where the page shows none. */
-  details: Omit<NoteDetailsProps, "contentMd"> | null;
-  /** What stands under its title, with its panel, and the server's time it was read at. */
+  details: Omit<NoteDetailsProps, "contentMd" | "attachments"> | null;
+  /** What stands under its title, with its panels, and the server's time it was read at. */
   head: NoteHeadData;
   now: string;
 };
@@ -193,6 +193,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
               now: view().now,
               me: view().editor.userId,
               live: true,
+              writes: () => mode() === "edit" && view().editor.canWrite,
             });
             const lookHead = () => (
               <NoteLookHead
@@ -263,7 +264,9 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                     </div>
                   </Canvas>
                 </Pane>
-                <Show when={view().details}>{(details) => <NoteDetails {...details()} contentMd={view().text} />}</Show>
+                <Show when={view().details}>
+                  {(details) => <NoteDetails {...details()} contentMd={view().text} attachments={head.files.shown()} />}
+                </Show>
               </Pane.Split>
             );
           }}

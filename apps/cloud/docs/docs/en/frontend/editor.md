@@ -485,6 +485,29 @@ the handlers in the browser. Pass every value from the text through
 Bound the text before you draw it. The first screens are enough, however long
 the document is.
 
+### Count what the text shows
+
+`drawnParts(state)` returns the links, files and tasks that the editor draws of
+a text, in their order, also those far below the visible part. Each entry has
+its place in the text, a link its address, and a task whether it is done. Build
+the state with `staticState(doc, extensions)`, with the extensions that draw or
+cover such a part. A link inside code or a formula is not drawn, so it is not in
+the list. Pass the whole text: its cost grows with the length of the text.
+A link around a picture stays text, and only the picture is drawn. Add
+`linkedPicturesExtension(urls)` to this state to list the link too.
+On a server, import both and the extensions from `@k2b/editor/markdown/static`.
+It leaves out the previews, which need the build of a page.
+
+To ask only about one place of a long text, draw the piece around it:
+`textPieces(text, covers)` returns a function that takes a place and returns the
+paragraph, the table row or the list item there, or `null` inside code and HTML.
+`covers` are the ranges of blocks that show something else in place of their
+text. The piece shows at this place what the whole text shows, except a link
+whose address stands elsewhere under a word, as in `[the plan][p]`.
+
+A widget of the application that draws a link, a file or a box says so in its
+`drawn()`. A widget without it counts as drawing none.
+
 ### Draw diagrams ahead of an editor
 
 An editor that replaces another one should show its diagrams from its first
