@@ -6,8 +6,10 @@
 /** What `watch` keeps on the drawing. */
 type Drawing = HTMLElement & {
   k2bWatched?: true;
-  /** The last button the person pressed. */
+  /** The last button the person pressed that does something. */
   k2bPressed?: HTMLElement;
+  /** The buttons with a state that the person pressed, by their last press. */
+  k2bChosen?: Set<HTMLElement>;
   k2bScrolled?: Map<Element, Place>;
   k2bAround?: Element[];
 };
@@ -15,22 +17,25 @@ type Place = readonly [top: number, left: number];
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
 /** Buttons wait for the code. Links, checkboxes and fields work without it, so the browser keeps handling them. */
-const PRESSED = "button,[role=button],[role=tab],[role=switch]";
+const PRESSED = ":is(button,[role=button],[role=tab],[aria-pressed],[aria-checked]):not(input)";
 const FIELDS = "input,textarea,select";
 /** Every element that can hold the focus or a state of its own. */
 const HELD = `${PRESSED},${FIELDS},a[href],summary,details,[tabindex]`;
-/** The event a drawing fires for each press. */
+/** The event a drawing fires for each press and each change. */
 const DRAWING_PRESS = "k2b-press";
 
 /**
- * Remembers the last button pressed in the drawing, and where the person scrolled in it and around it. It runs as an inline
- * script from the first picture on, so it uses nothing but its arguments.
+ * Remembers what the person pressed in the drawing: the last button that does something and every button that holds a state.
+ * No button shows a change yet, so a second press means the same as the first. Also remembers where the person scrolled in the
+ * drawing and around it. It runs as an inline script from the first picture on, so it uses nothing but its arguments.
  */
 const watch = (drawing: Drawing, pressed: string, event: string) => {
   const scrolled = new Map<Element, Place>();
+  const chosen = new Set<HTMLElement>();
   const around: Element[] = [];
   for (let area = drawing.parentElement; area && area.localName !== "solid-island"; area = area.parentElement) around.push(area);
   drawing.k2bWatched = true;
+  drawing.k2bChosen = chosen;
   drawing.k2bScrolled = scrolled;
   drawing.k2bAround = around;
   drawing.addEventListener(
@@ -39,11 +44,15 @@ const watch = (drawing: Drawing, pressed: string, event: string) => {
       const button = click.target instanceof Element ? click.target.closest<HTMLElement>(pressed) : null;
       if (!button || !drawing.contains(button)) return;
       click.preventDefault();
-      drawing.k2bPressed = button;
+      if (button.matches("[aria-pressed],[aria-checked]")) {
+        chosen.delete(button);
+        chosen.add(button);
+      } else drawing.k2bPressed = button;
       drawing.dispatchEvent(new Event(event));
     },
     true,
   );
+  drawing.addEventListener("change", () => drawing.dispatchEvent(new Event(event)));
   const scroll = ({ target }: Event) => {
     if (!drawing.isConnected) document.removeEventListener("scroll", scroll, true);
     else if (target instanceof Element && (drawing.contains(target) || around.includes(target)))
@@ -74,14 +83,16 @@ const changed = (field: Field): boolean =>
       ? field.checked !== field.defaultChecked
       : field.type !== "file" && field.value !== field.defaultValue;
 
-/** What an element says, without a time and what stands in a field; without `counts` also without a number in an element of its own. */
+/** A number or the size of a file. */
+const COUNT = /^\P{L}*\p{N}\P{L}*(\s[KMGT]?B)?$/u;
+/** What an element says, without a time and what stands in a field; without `counts` also without a count in an element of its own. */
 const words = (element: Element, counts: boolean): string =>
   [...element.childNodes]
     .map((node) => {
       // Solid leaves comments between the words.
       if (!(node instanceof Element)) return node.nodeType === Node.TEXT_NODE ? node.nodeValue : "";
       if (node.matches(`time,${FIELDS}`)) return "";
-      return !counts && /^\P{L}*\p{N}\P{L}*$/u.test(node.textContent ?? "") ? "" : words(node, counts);
+      return !counts && COUNT.test(node.textContent ?? "") ? "" : words(node, counts);
     })
     .join("")
     .replace(/\s+/g, " ");
@@ -94,7 +105,10 @@ const namedBy = (element: Element): Element[] => {
   if (isField(element)) return [...(element.labels ?? [])];
   return element.localName === "details" ? [...element.querySelectorAll(":scope > summary")] : [element];
 };
-/** What a person knows an element by, with the row of a list or a table it stands in. */
+/**
+ * What a person knows an element by: its name and the row of a list or a table it stands in. A row without a key goes by its
+ * words, and a number there always counts: it can be all that tells one invoice from the next.
+ */
 const identity = (element: Element, counts: boolean): string => {
   const said = namedBy(element).map((name) => words(name, counts).trim() || name.textContent);
   const row = element.closest("li,tr");
@@ -105,6 +119,12 @@ const identity = (element: Element, counts: boolean): string => {
     element.closest("[data-virtual-key]")?.getAttribute("data-virtual-key") ?? (row && words(row, true)),
   ].join("\u0000");
 };
+/** The ways to know an element, the strictest first: with its counts, without them, and a link by its address alone. */
+const identities = (element: Element): string[] => [
+  identity(element, true),
+  identity(element, false),
+  ...(element.matches(`a[href]:not(${PRESSED})`) ? [`a ${element.getAttribute("href")}`] : []),
+];
 
 /** How far up the part of the page reaches that holds one of these elements and none of the others. */
 const reach = (equals: readonly Element[]): number =>
@@ -125,37 +145,44 @@ const partAround = (element: Element, levels: number): Element => {
 };
 
 /**
- * Finds the element that took the place of another, only when it is certain which one: the only one with its words, before
- * and after. Of several with the same words, the only one with the same words around it. The order and the number of equals
- * decide nothing, since a press on the wrong row does harm and a lost one does not. A count may change if there is only one
- * such element. A text field that nothing names goes by its place, while the text fields are the same as before. Called
- * before the change, it returns what finds them after it.
+ * Finds the element that took the place of another, only when it is certain which one: the only one with its name and row,
+ * before and after. Of several, the only one with the same words around it. A row can draw a part twice and hide one, so
+ * what shows goes only to what shows. The order and the number of equals decide nothing, since a press on the wrong row does
+ * harm and a lost one does not. A count in the element itself may change if nothing else says the same without it. A text
+ * field that nothing names goes by its place, while the text fields are the same as before. Called before the change, it
+ * returns what finds them after it.
  */
 const counterparts = (parent: Element) => {
   const read = () =>
-    [...parent.querySelectorAll(HELD)].map((element) => ({ element, exact: identity(element, true), lasting: identity(element, false) }));
+    [...parent.querySelectorAll(HELD)].map((element) => ({
+      element,
+      known: identities(element),
+      shows: element.getClientRects().length > 0,
+    }));
   const before = read();
   return () => {
     const after = read();
     return (element: Element): Element | undefined => {
       const asked = before.find((entry) => entry.element === element);
       if (!asked) return undefined;
-      const equals = (list: typeof before, key: "exact" | "lasting") =>
-        list.filter((entry) => entry[key] === asked[key]).map((entry) => entry.element);
       if (isText(element) && !element.name && !element.getAttribute("aria-label") && !namedBy(element).length) {
         const [fields, others] = [before, after].map((list) => list.filter((entry) => isText(entry.element)));
-        const unchanged = fields?.length === others?.length && fields?.every((entry, index) => entry.exact === others?.[index]?.exact);
+        const unchanged =
+          fields?.length === others?.length && fields?.every((entry, index) => entry.known[0] === others?.[index]?.known[0]);
         return unchanged ? others?.[fields?.indexOf(asked) ?? -1]?.element : undefined;
       }
-      const [peers, next] = [equals(before, "exact"), equals(after, "exact")];
-      if (!next.length) {
-        const [only, ...others] = equals(after, "lasting");
-        return others.length || equals(before, "lasting").length > 1 ? undefined : only;
+      for (const [way, known] of asked.known.entries()) {
+        const equals = (list: typeof before) => list.filter((entry) => entry.known[way] === known);
+        let [peers, next] = [equals(before), equals(after)];
+        if (peers.length > 1 || next.length > 1) {
+          const levels = Math.min(...[peers, next].map((list) => reach(list.map((entry) => entry.element))));
+          const around = (entry: Element) => words(partAround(entry, levels), true);
+          const alike = (entry: (typeof before)[number]) => entry.shows === asked.shows && around(entry.element) === around(element);
+          [peers, next] = [peers.filter(alike), next.filter(alike)];
+        }
+        if (peers.length === 1 && next.length === 1) return next[0]?.element;
       }
-      if (peers.length === 1 && next.length === 1) return next[0];
-      const levels = Math.min(reach(peers), reach(next));
-      const alike = (entry: Element) => words(partAround(entry, levels), true) === words(partAround(element, levels), true);
-      return peers.filter(alike).length === 1 && next.filter(alike).length === 1 ? next.find(alike) : undefined;
+      return undefined;
     };
   };
 };
@@ -164,6 +191,13 @@ const placeOf = (element: Element): Place => [element.scrollTop, element.scrollL
 const scrollBack = (element: Element, [top, left]: Place) => {
   if (Math.abs(element.scrollTop - top) + Math.abs(element.scrollLeft - left) > 1) element.scrollTo({ top, left, behavior: "instant" });
 };
+
+const press = (button: Element | undefined) => {
+  if (button instanceof HTMLElement) button.click();
+};
+
+/** The state a button holds. */
+const stateOf = (button: Element) => button.getAttribute("aria-pressed") ?? button.getAttribute("aria-checked");
 
 /** The typed text; in a text area it stands behind the text the view brought itself, such as a restored draft. */
 const joined = (field: Field, next: Field): string => {
@@ -238,8 +272,14 @@ export const takeOverDrawing = (drawing: Drawing, onPress: () => void) => {
     replace();
 
     const next = find();
-    // Found before anything is repeated, since each change can redraw a part.
+    // Found before anything is repeated. A change can redraw the part of the next one, which is then looked up again.
+    const now = (element: Element, found: Element | undefined) => (found?.isConnected ? found : find()(element));
     const pressed = drawing.k2bPressed && next(drawing.k2bPressed);
+    const chosen = [...(drawing.k2bChosen ?? [])].flatMap((button) => {
+      const target = next(button);
+      // A state that changed meanwhile is what the person wanted already.
+      return target && stateOf(target) === stateOf(button) ? [[button, target] as const] : [];
+    });
     const fields = [...drawing.querySelectorAll<Field>(FIELDS)].filter(changed).map((field) => [field, next(field)] as const);
     const opened = details.map((entry) => [entry.open, next(entry)] as const);
     const focus = focused && next(focused);
@@ -252,19 +292,25 @@ export const takeOverDrawing = (drawing: Drawing, onPress: () => void) => {
       return peers.length === equals.length ? equals[peers.indexOf(area)] : undefined;
     };
     const scrolled = places.map(({ area, place }) => [area.isConnected ? area : twin(area), place] as const);
-    for (const [field, target] of fields) repeatChange(field, target);
+    for (const [field, target] of fields) repeatChange(field, now(field, target));
+    for (const [button, target] of chosen) press(now(button, target));
     for (const [open, target] of opened) target?.toggleAttribute("open", open);
     for (const [area, place] of scrolled) if (area) scrollBack(area, place);
-    if (focus instanceof HTMLElement) {
-      focus.focus({ preventScroll: true });
-      if (selection && (focus instanceof HTMLInputElement || focus instanceof HTMLTextAreaElement) && selection[0] !== null) {
-        const moved = focus.value.length - selection[2];
-        focus.setSelectionRange(selection[0] + moved, (selection[1] ?? selection[0]) + moved);
+    const rest = () => {
+      const target = focused && now(focused, focus);
+      if (target instanceof HTMLElement) {
+        target.focus({ preventScroll: true });
+        if (selection && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && selection[0] !== null) {
+          const moved = target.value.length - selection[2];
+          target.setSelectionRange(selection[0] + moved, (selection[1] ?? selection[0]) + moved);
+        }
       }
-    }
-    // A change above can have redrawn the part of the button.
-    const button = pressed?.isConnected ? pressed : drawing.k2bPressed && find()(drawing.k2bPressed);
-    if (button instanceof HTMLElement) button.click();
+      if (drawing.k2bPressed) press(now(drawing.k2bPressed, pressed));
+    };
+    // A long list draws the rows the person scrolled to a frame after it stands there again.
+    const missing = (focused && !focus) || (drawing.k2bPressed && !pressed);
+    if (missing && scrolled.length) requestAnimationFrame(() => requestAnimationFrame(rest));
+    else rest();
   };
 
   return {

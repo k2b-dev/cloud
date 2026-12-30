@@ -148,7 +148,7 @@ test("a press before a view's code is there takes effect when it comes, once", a
 const CHATS = /\/conversations\/page\?/;
 const CONTEXT = /\/projects\/\w+\/context$/;
 type PageProps = Parameters<ReturnType<typeof served>["document"]>[0];
-type ProjectState = { chats?: NonNullable<PageProps["initialProjectChats"]>["items"]; files?: string[] };
+type ProjectState = { chats?: NonNullable<PageProps["initialProjectChats"]>["items"]; files?: string[]; size?: number };
 /**
  * A Project whose view waits for its code while the rest of the page works. The person sees `drawn`; `act` presses in it,
  * then a live update brings `later`, then the code comes.
@@ -163,7 +163,7 @@ const waitingProject = async (
   const start = gate();
   const parts = gate();
   const code = served({ start: start.held, parts: parts.held });
-  const contextOf = (paths: string[]) => ({
+  const contextOf = (paths: string[], size = 48_000) => ({
     projectId: "Prj03",
     knowledge: [],
     files: paths.map((path) => ({
@@ -172,7 +172,7 @@ const waitingProject = async (
       projectId: "Prj03",
       path,
       mediaType: "application/pdf",
-      size: 48_000,
+      size,
       updatedAt: "2026-11-20T08:00:00.000Z",
     })),
     references: [],
@@ -222,7 +222,7 @@ const waitingProject = async (
         );
       });
     });
-    await h.page.route(CONTEXT, (route) => route.fulfill({ json: contextOf(later?.files ?? files) }));
+    await h.page.route(CONTEXT, (route) => route.fulfill({ json: contextOf(later?.files ?? files, later?.size) }));
     if (later?.chats) await h.page.route(CHATS, (route) => route.fulfill({ json: pageOf(later.chats ?? []) }));
     start.release();
     await alive(h.page);
@@ -312,8 +312,36 @@ test("in a Project a press never goes to another chat or file of the same name",
       },
     );
   }
+  // Far down in a long list, where the view draws a row only after it scrolled there again.
+  const many = Array.from({ length: 60 }, (_, index) => ({
+    ...chat(`Hal1${String(index).padStart(2, "0")}`, `Vorgang ${index}`),
+    title: `Chat ${index}`,
+  }));
+  for (const size of [wide, phone]) {
+    let name: string | null = null;
+    await waitingProject(
+      size,
+      { chats: many },
+      async (page) => {
+        const last = page
+          .locator(".gp-r")
+          .getByRole("button", { name: /^Aktionen/ })
+          .last();
+        name = await last.getAttribute("aria-label");
+        await last.click();
+      },
+      null,
+      async (page) => {
+        await page.getByRole("menuitem", { name: /bearbeiten$/ }).waitFor();
+        expect(
+          await page.locator('.gp-r [aria-expanded="true"]').evaluateAll((menus) => menus.map((menu) => menu.getAttribute("aria-label"))),
+        ).toEqual([name]);
+      },
+    );
+    expect(name).not.toBeNull();
+  }
   /** The file the person presses in the side column, and what the page asks for once the code is there. */
-  const asked = async (drawn: string[], press: string, later: string[], opens: boolean) => {
+  const asked = async (drawn: string[], press: string, later: string[], opens: boolean, size?: number) => {
     const files: string[] = [];
     await waitingProject(
       wide,
@@ -325,9 +353,9 @@ test("in a Project a press never goes to another chat or file of the same name",
         });
         await page.locator(`.gp-side button[title="${press}"]`).click();
       },
-      { files: later },
+      { files: later, size },
       async (page) => {
-        await page.locator(`.gp-side button[title="${later[0]}"]`).waitFor();
+        await page.locator(`.gp-side button[title="${later[0]}"]`, { hasText: size ? /50,8.KB/ : /46,9.KB/ }).waitFor();
         expect(await page.locator("dialog[open]").count()).toBe(opens ? 1 : 0);
         if (opens) await until(() => files.length > 0);
       },
@@ -337,6 +365,8 @@ test("in a Project a press never goes to another chat or file of the same name",
   const [february, january] = ["Februar/Rechnung.pdf", "Januar/Rechnung.pdf"] as const;
   expect(await asked([february, january], january, [january, february], true)).toEqual([january]);
   expect(await asked(["Belege/Oktober.pdf"], "Belege/Oktober.pdf", ["Archiv/Oktober.pdf"], false)).toEqual([]);
+  // The same file, changed meanwhile.
+  expect(await asked(["Belege/Oktober.pdf"], "Belege/Oktober.pdf", ["Belege/Oktober.pdf"], true, 52_000)).toEqual(["Belege/Oktober.pdf"]);
 }, 240_000);
 
 test("what a person typed, chose and scrolled in the settings before their code came stays, with the caret", async () => {
@@ -395,6 +425,142 @@ test("what a person typed, chose and scrolled in the settings before their code 
         await h.context.close();
       }
     }
+}, 120_000);
+
+test("every switch a person sets in the settings before their code comes stays, also when a button is pressed after it", async () => {
+  for (const size of [wide, phone])
+    for (const moment of ["start", "parts"] as const)
+      for (const activity of [false, true]) {
+        const start = gate();
+        const parts = gate();
+        const h = await open(size, "/app/assistant?prefs=personalization", { served: served({ start: start.held, parts: parts.held }) });
+        try {
+          const switches = ["In Gustav-Chats verwenden", "Aus privaten Chats lernen"].map((name) =>
+            h.page.getByRole("switch", { name, exact: true }),
+          );
+          const states = () => Promise.all(switches.map((entry) => entry.isChecked()));
+          const colours = () =>
+            h.page.locator("main .k2-switch").evaluateAll((marks) => marks.map((mark) => getComputedStyle(mark).backgroundColor));
+          await switches[0]?.waitFor();
+          if (moment === "parts") {
+            start.release();
+            await alive(h.page);
+          }
+          expect(await states()).toEqual([true, true]);
+          // settled: the server's picture stands still.
+          const on = await colours();
+          for (const index of [0, 1]) await press(h.page.locator("main .k2-switch").nth(index), moment);
+          expect(await states()).toEqual([false, false]);
+          // settled: the code is held back, so the picture changes only what the browser itself does, and at once.
+          expect((await colours()).map((colour, index) => colour === on[index])).toEqual([false, false]);
+          if (activity) await press(h.page.getByRole("button", { name: "Lernaktivität" }), moment);
+          start.release();
+          parts.release();
+          await drawing(h.page, "assistant-prefs").waitFor({ state: "detached" });
+          await settled(h.page);
+          const dialog = h.page.getByRole("dialog", { name: "Lernaktivität" });
+          if (activity) await dialog.waitFor();
+          // An open dialog takes the switches behind it out of the page for their roles.
+          const kept = await h.page
+            .locator('main input[role="switch"]')
+            .evaluateAll((boxes: HTMLInputElement[]) => boxes.map((box) => box.checked));
+          expect({ size: size.name, moment, activity, kept, dialogs: await dialog.count() }).toEqual({
+            size: size.name,
+            moment,
+            activity,
+            kept: [false, false],
+            dialogs: activity ? 1 : 0,
+          });
+        } finally {
+          start.release();
+          parts.release();
+          await h.context.close();
+        }
+      }
+}, 240_000);
+
+test("in the tables of Code a press and the focus stay with their row", async () => {
+  /** What the person does in the drawing of a view, and what the view shows then. */
+  const inTable = async (
+    size: typeof wide,
+    address: string,
+    view: string,
+    act: (page: Page) => Promise<void>,
+    look: (page: Page) => Promise<void>,
+  ) => {
+    const parts = gate();
+    const h = await open(size, address, { served: served({ parts: parts.held }) });
+    try {
+      await alive(h.page);
+      await drawing(h.page, view).waitFor({ state: "attached" });
+      await act(h.page);
+      parts.release();
+      await drawing(h.page, view).waitFor({ state: "detached" });
+      await settled(h.page);
+      await look(h.page);
+      expect(h.errors).toEqual([]);
+    } finally {
+      parts.release();
+      await h.context.close();
+    }
+  };
+  let copied: string[] = [];
+  for (const size of [wide, phone])
+    await inTable(
+      size,
+      `${CODE}?tab=routes`,
+      "assistant-code-project",
+      async (page) => {
+        copied = [];
+        await page.exposeFunction("testCopied", (text: string) => void copied.push(text));
+        await page.evaluate(() =>
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: { writeText: (text: string) => (window as unknown as { testCopied: (text: string) => Promise<void> }).testCopied(text) },
+          }),
+        );
+        await page.locator("tr", { hasText: "/zahlung" }).getByRole("button", { name: "URL kopieren" }).click();
+      },
+      async () => {
+        await until(() => copied.length > 0);
+        expect(copied.map((address) => address.endsWith("/zahlung"))).toEqual([true]);
+      },
+    );
+  const [list, runs] = ["tr a.cp-ttl", ".cp-rtable tr a"];
+  const links = [
+    ...[wide, phone].map((size) => ({ size, address: "/app/assistant?code=1", view: "assistant-apps", links: list, at: 1 })),
+    ...panelViews.map((size) => ({ size, address: PANEL, view: "assistant-apps", links: list, at: 1 })),
+    // A page of a Code, which the row draws once for a wide page and once for a narrow one.
+    ...[wide, phone].map((size) => ({
+      size,
+      address: "/app/assistant?code=1",
+      view: "assistant-apps",
+      links: ".cp-pages a:visible",
+      at: 0,
+    })),
+    // The last run of the drawing is far below the first picture: the person scrolled there.
+    ...[wide, phone].flatMap((size) =>
+      [1, -1].map((at) => ({ size, address: `${CODE}?tab=runs`, view: "assistant-code-project", links: runs, at })),
+    ),
+  ];
+  for (const { size, address, view, links: selector, at } of links) {
+    let href: string | null = null;
+    await inTable(
+      size,
+      address,
+      view,
+      async (page) => {
+        const link = page.locator(selector).nth(at);
+        href = await link.getAttribute("href");
+        await link.focus();
+      },
+      async (page) => {
+        const focused = await page.evaluate(() => document.activeElement?.getAttribute("href") ?? null);
+        expect({ size: size.name, address, at, focused }).toEqual({ size: size.name, address, at, focused: href });
+      },
+    );
+    expect(href).not.toBeNull();
+  }
 }, 120_000);
 
 test("a view whose code cannot load says so, and the next press loads it; the chat and its message stay", async () => {

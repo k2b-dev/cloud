@@ -452,7 +452,7 @@ describe("CodeProject overview (code-ueberall v4)", () => {
     // The page read no words for this run (it only reads the newest finished one); Core's sentence still stands.
     const unread = { ...state.words!, runs: {} };
     const fresh = section(html({ data: ready({ automations: [{ ...first, latestRun: latest }], words: unread }) }), "Automationen");
-    expect(fresh).toContain("<tr data-two");
+    expect(fresh).toMatch(/<tr[^>]* data-two/);
     expect(words(fresh)).toContain("Limit erreicht");
     expect(words(fresh)).toContain("Fehlgeschlagen, heute");
     const old = { ...latest, createdAt: "2026-11-10T07:00:00.000Z" };

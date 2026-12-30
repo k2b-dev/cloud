@@ -9591,10 +9591,11 @@
   border-radius: var(--k2-r-round);
   background: var(--k2-white);
 }
-.k2-ui .k2-switch[data-checked] {
+/* the input says it, so a switch also shows what a person sets before the code is there */
+.k2-ui .k2-mark-input:checked + .k2-switch {
   background: var(--k2-blue);
 }
-.k2-ui .k2-switch[data-checked]::after {
+.k2-ui .k2-mark-input:checked + .k2-switch::after {
   left: 14px;
 }
 /* the native input sits on the mark, invisible, so a label, the keyboard and forms work as usual */

@@ -317,7 +317,8 @@ export default function AssistantProjectV2(
                           {(file) => {
                             const sign = fileSign[fileKind(file.mediaType, file.path)];
                             return (
-                              <li class="gp-r">
+                              // The size of a file goes on while the row stays.
+                              <li class="gp-r" data-virtual-key={file.path}>
                                 <button
                                   type="button"
                                   class="gp-r__main"

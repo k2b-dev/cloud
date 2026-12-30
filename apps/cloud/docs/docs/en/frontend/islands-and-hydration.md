@@ -284,22 +284,30 @@ Let the `imports` field of your `package.json` choose between the two files:
 ```
 
 The drawing stays usable. When the code arrives, the view takes over what the
-person typed, focused, opened, or scrolled in it, and repeats the last button
-they pressed. Earlier presses do not count.
+person typed, focused, opened, or scrolled in it. It also takes over every state
+they set: boxes, switches, radio buttons, selects, and buttons with
+`aria-pressed` or `aria-checked`. After that it repeats the last other button
+they pressed. Earlier presses of such buttons do not count.
 
 The view repeats something only when it is certain which element is meant.
-Otherwise it does nothing, so a press never lands on another row. An element is
-known by its words, its label, or its `title`. In an `li`, a `tr`, or a row of
-`VirtualList`, the row counts too. Of several elements with the same words, the
-one with the same text around it is taken. Give each row of a list something
-that tells it apart, such as its name in the label of its button.
+Otherwise it does nothing, so a press never lands on another row. A link is
+known by its address. Any other element is known by its words, its label, or its
+`title`, together with the row it stands in: a row of `VirtualList` or
+`VirtualTableBody` by its key, an `li` or a `tr` by its words. Of several
+elements with the same words, the one with the same text around it is taken.
+Give each row of a list something that tells it apart, such as its name in the
+label of its button.
 
 A live update may change a time in a `time` element meanwhile. It may also change
-a count beside the words of a button, if the count has an element of its own and
-the button stands in no row.
+a count or a file size in the button itself, if it has an element of its own and
+nothing else says the same without it. Any other number in an `li` or a `tr`
+counts as part of the row's name, because it may be all that tells one invoice
+from the next. If the numbers of a row change while the row stays, set
+`data-virtual-key` on the row, with a key that never changes. The virtual lists
+do that by themselves. A button whose state changed meanwhile is left alone.
 
-If the code cannot load, a toast offers a reload, and the next press tries
-again. Call `preload` after the page works, so a later
+If the code cannot load, a toast offers a reload, and the next press or change
+tries again. Call `preload` after the page works, so a later
 opening waits for nothing. What registers with its surroundings, such as a `Pane`,
 stays outside the view. That includes a `Canvas` with `height="fill"`, because
 a narrow split takes the height of a pane from the canvas right in it. The view

@@ -72,13 +72,13 @@ domTest("a view takes over what the person typed, opened and pressed in its draw
   }
 });
 
-domTest("a press in a drawing whose code could not load tries again and then takes effect", async () => {
+domTest("a press or a change in a drawing whose code could not load tries again and then takes effect", async () => {
   const dom = createDomTestHarness();
   const [{ onDemandView }, { takeOverDrawing }] = await Promise.all([import("./on-demand"), import("./view-handover")]);
   let loads = 0;
   const view = onDemandView(async () => {
     loads += 1;
-    if (loads === 1) throw new Error("offline");
+    if (loads < 3) throw new Error("offline");
     return { Settings };
   }, takeOverDrawing);
   dom.root.innerHTML = drawing;
@@ -98,9 +98,15 @@ domTest("a press in a drawing whose code could not load tries again and then tak
       loads: 1,
       stands: true,
     });
-    dom.root.querySelector("button")!.click();
+    const field = dom.root.querySelector("input")!;
+    field.value = "New";
+    field.dispatchEvent(new Event("change", { bubbles: true }));
     await tick();
     expect(loads).toBe(2);
+    dom.root.querySelector("button")!.click();
+    await tick();
+    expect(loads).toBe(3);
+    expect(dom.root.querySelector("input")!.value).toBe("New");
     expect(dom.root.querySelector("output")!.textContent).toBe("1");
   } finally {
     dispose();
@@ -110,9 +116,14 @@ domTest("a press in a drawing whose code could not load tries again and then tak
 
 /**
  * Draws `before`, lets a person `act` in it, and brings the view, which draws `after` by then. Returns the `data-is` of what
- * was clicked in the view, and what its fields hold. The handover does not read `data-is`.
+ * was clicked in the view and of what holds the focus, and what its fields hold. The handover does not read `data-is`.
  */
-const handedOver = async (before: string, act: (drawing: HTMLElement) => void, after: string, onInput?: (page: HTMLElement) => void) => {
+const handedOver = async (
+  before: string,
+  act: (drawing: HTMLElement) => void,
+  after: string,
+  onChange?: (page: HTMLElement, changed: EventTarget | null) => void,
+) => {
   const dom = createDomTestHarness();
   const [{ onDemandView }, { takeOverDrawing }] = await Promise.all([import("./on-demand"), import("./view-handover")]);
   const clicked: (string | null | undefined)[] = [];
@@ -122,10 +133,11 @@ const handedOver = async (before: string, act: (drawing: HTMLElement) => void, a
       <div
         ref={page}
         innerHTML={after}
-        on:click={(event) =>
-          clicked.push(event.target instanceof Element ? event.target.closest("[data-is]")?.getAttribute("data-is") : null)
-        }
-        on:input={() => onInput?.(page)}
+        on:click={(event) => {
+          clicked.push(event.target instanceof Element ? event.target.closest("[data-is]")?.getAttribute("data-is") : null);
+          if (event.target instanceof HTMLButtonElement) onChange?.(page, event.target);
+        }}
+        on:input={(event) => onChange?.(page, event.target)}
       />
     );
   };
@@ -147,7 +159,8 @@ const handedOver = async (before: string, act: (drawing: HTMLElement) => void, a
     code.resolve({ Page });
     await tick();
     expect(dom.root.querySelector("cloud-chart-drawing")).toBeNull();
-    return { clicked, typed: [...dom.root.querySelectorAll("input")].map((field) => field.value) };
+    const focused = dom.document.activeElement?.getAttribute("data-is");
+    return { clicked, focused, typed: [...dom.root.querySelectorAll("input")].map((field) => field.value) };
   } finally {
     dispose();
     await dom.cleanup();
@@ -204,8 +217,13 @@ domTest("of several buttons with the same words, a press goes to the one in its 
   expect(await pressed(rows("A", "B"), ["A"], rows("B"))).toEqual([]);
   expect(await pressed(rows("A", "B"), ["B"], rows("B"))).toEqual(["B"]);
   expect(await pressed(rows("A"), ["A"], rows("B", "A"))).toEqual(["A"]);
-  // Two rows that say the same.
+  // Two rows that say the same, and one of them left.
   expect(await pressed(rows("A", "A", "B"), ["A"], rows("A", "A", "B"))).toEqual([]);
+  expect(await pressed(rows("A", "A", "B"), ["A"], rows("A", "B"))).toEqual([]);
+  // Only a count tells them apart, and it did not change.
+  const numbers = (...counts: number[]) =>
+    counts.map((count) => `<div>Hello <em>${count}</em><p><button type="button" data-is="${count}">Delete</button></p></div>`).join("");
+  expect(await pressed(numbers(5, 4), ["4"], numbers(4, 5))).toEqual(["4"]);
 });
 
 domTest("the only button of its kind stays with its row of a list or a table", async () => {
@@ -219,6 +237,129 @@ domTest("the only button of its kind stays with its row of a list or a table", a
   expect(await pressed(keyed("a"), ["a"], keyed("b"))).toEqual([]);
   const file = (path: string) => `<button type="button" title="${path}" data-is="${path}">Invoice.pdf</button>`;
   expect(await pressed(file("May/Invoice.pdf"), ["May/Invoice.pdf"], file("June/Invoice.pdf"))).toEqual([]);
+});
+
+const ROWS = [
+  (name: string, extra: string, key = "") =>
+    `<ul><li ${key}>${name} ${extra} <button type="button" data-is="${name}">Open</button></li></ul>`,
+  (name: string, extra: string, key = "") =>
+    `<table><tbody><tr ${key}><td>${name}</td><td>${extra}</td><td><button type="button" data-is="${name}">Open</button></td></tr></tbody></table>`,
+  (name: string, extra: string, key = "") =>
+    `<div ${key}>${name} ${extra} <p><button type="button" data-is="${name}">Open</button></p></div><div>Other <p><button type="button">Open</button></p></div>`,
+  (name: string, extra: string, key = "") =>
+    `<ul><li ${key}><button type="button" title="May/${name}" data-is="${name}"><b>${name}</b> ${extra}</button></li></ul>`,
+];
+domTest("a press finds its row again when the time in it went on", async () => {
+  for (const row of ROWS) {
+    const [then, now] = ["<time>9 minutes ago</time>", "<time>an hour ago</time>"];
+    expect(await pressed(row("A", then), ["A"], row("A", now))).toEqual(["A"]);
+    expect(await pressed(row("A", then), ["A"], row("B", now))).toEqual([]);
+  }
+});
+
+domTest("a number in a row can be its name, so only a row with a key may change it", async () => {
+  for (const row of ROWS)
+    for (const [then, now] of [
+      ["<em>1024</em>", "<em>1025</em>"],
+      ["1024", "1025"],
+      ["<em>46.9 KB</em>", "<em>1.2 MB</em>"],
+      ["<em>512 B</em>", "<em>4 KB</em>"],
+    ] as const)
+      expect(await pressed(row("Invoice", then), ["Invoice"], row("Invoice", now))).toEqual([]);
+  const [list, table, , inside] = ROWS;
+  for (const row of [list, table, inside])
+    for (const [then, now] of [
+      ["<em>3</em>", "<em>1,204</em>"],
+      ["<em>46.9 KB</em>", "<em>1.2 MB</em>"],
+      ["<em>512 B</em>", "<em>4 KB</em>"],
+    ] as const) {
+      const key = (name: string) => `data-virtual-key="${name}"`;
+      expect(await pressed(row?.("A", then, key("a")) ?? "", ["A"], row?.("A", now, key("a")) ?? "")).toEqual(["A"]);
+      expect(await pressed(row?.("A", then, key("a")) ?? "", ["A"], row?.("A", now, key("b")) ?? "")).toEqual([]);
+    }
+});
+
+domTest("what stands in a field does not count as words of its row", async () => {
+  const list = (choice: string) =>
+    `<ul><li>A <select><option>${choice}</option></select> <button type="button" data-is="A">Save</button></li></ul>`;
+  const plain = (choice: string) =>
+    ["A", "B"]
+      .map((name) => `<div>${name} <textarea>${choice}</textarea><p><button type="button" data-is="${name}">Save</button></p></div>`)
+      .join("");
+  for (const row of [list, plain]) expect(await pressed(row("Daily"), ["A"], row("Weekly"))).toEqual(["A"]);
+});
+
+domTest("the focus stays on a link while its address is the same, whatever it says", async () => {
+  const link = (address: string, words: string) => `<ul><li><a href="${address}" data-is="${address}">${words}</a></li></ul>`;
+  const focus = (drawing: HTMLElement) => drawing.querySelector("a")?.focus();
+  expect((await handedOver(link("/runs/1", "Export, running"), focus, link("/runs/1", "Export, 2 s"))).focused).toBe("/runs/1");
+  expect((await handedOver(link("/runs/1", "Export"), focus, link("/runs/2", "Export"))).focused).toBeNull();
+  // A link that acts as a button needs its row, since a press on another one does harm.
+  const button = (name: string) => `<ul><li>${name} <a role="button" href="#" data-is="${name}">Delete</a></li></ul>`;
+  expect(await pressed(button("A"), ["A"], button("B"))).toEqual([]);
+});
+
+domTest("everything that holds a state keeps what the person set, and the last press comes after it", async () => {
+  const boxes = ["A", "B"].map((name) => `<label><input type="checkbox" role="switch" data-is="${name}"> ${name}</label>`).join("");
+  const buttons = (attributes: string) =>
+    ["A", "B"].map((name) => `<button type="button" ${attributes} data-is="${name}">${name}</button>`).join("");
+  const actions = tab("Chats") + tab("Context");
+  // The browser keeps a box that also says its state in `aria-checked`.
+  const said = boxes.replaceAll("<input", '<input aria-checked="false"');
+  for (const states of [boxes, said, buttons('aria-pressed="false"'), buttons('role="switch" aria-checked="false"')]) {
+    expect(await pressed(states, ["A", "B"], states)).toEqual(["A", "B"]);
+    expect(await pressed(states + actions, ["A", "Chats", "B", "Context"], states + actions)).toEqual(["A", "B", "Context"]);
+  }
+  // The browser shows the box at once, so a second press takes the first one back.
+  for (const states of [boxes, said]) expect(await pressed(states, ["A", "B", "A"], states)).toEqual(["B"]);
+  // A button of the drawing shows nothing yet. Of a group the last choice holds.
+  const group = buttons('role="radio" aria-checked="false"');
+  expect(await pressed(group, ["A", "B", "A", "A"], group)).toEqual(["B", "A"]);
+});
+
+domTest("a button whose state changed meanwhile is left alone", async () => {
+  const button = (name: string, state: string, on: string) =>
+    `<button type="button" ${state === "aria-checked" ? 'role="switch"' : ""} ${state}="${on}" data-is="${name}">${name}</button>`;
+  for (const state of ["aria-pressed", "aria-checked"])
+    for (const [then, now] of [
+      ["false", "true"],
+      ["true", "false"],
+    ] as const) {
+      const drawn = button("A", state, then) + button("B", state, then);
+      expect(await pressed(drawn, ["A", "B"], button("A", state, now) + button("B", state, then))).toEqual(["B"]);
+    }
+  // The browser's own boxes too.
+  const box = (on: string) => `<label><input type="checkbox" role="switch" ${on} data-is="A"> A</label>`;
+  expect(await pressed(box(""), ["A"], box("checked"))).toEqual([]);
+  // The last choice of a group holds, also when the press before it takes it away.
+  const radio = (name: string, on: string) => `<button type="button" role="radio" aria-checked="${on}" data-is="${name}">${name}</button>`;
+  const group = radio("A", "false") + radio("B", "true");
+  const { clicked } = await handedOver(
+    group,
+    (drawing) => {
+      for (const choice of drawing.querySelectorAll("button")) choice.click();
+    },
+    group,
+    (view, chosen) => {
+      for (const choice of view.querySelectorAll("button")) choice.setAttribute("aria-checked", String(choice === chosen));
+    },
+  );
+  expect(clicked).toEqual(["A", "B"]);
+});
+
+domTest("a second choice still finds its box when the first one draws that part again", async () => {
+  const boxes = ["A", "B"].map((name) => `<label><input type="checkbox" data-is="${name}"> ${name}</label>`).join("");
+  const { clicked } = await handedOver(
+    boxes,
+    (drawing) => {
+      for (const box of drawing.querySelectorAll("input")) box.click();
+    },
+    boxes,
+    (view) => {
+      view.innerHTML = boxes;
+    },
+  );
+  expect(clicked).toEqual(["A", "B"]);
 });
 
 domTest("a button named by its row through aria-labelledby finds its row again", async () => {
