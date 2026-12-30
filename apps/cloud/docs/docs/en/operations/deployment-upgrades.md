@@ -97,9 +97,7 @@ trash counts as gone. If somebody restores it later, it needs new keys. An OAuth
 signs in as such an account stays, but no longer has an account. Only the backup from before
 the update brings the accounts and keys back.
 
-Some of these keys work today, because until now not every application deleted the keys
-together with the object. Such a key opens nothing at its own object, but it can still read
-what is public and use whatever else was shared with its account.
+A program that still uses such a key stops working with the update.
 
 This query lists these accounts. It only reads and runs on Cloud 0.102.0. For each
 application that never ran in your installation, remove the line that begins with `UNION ALL`
