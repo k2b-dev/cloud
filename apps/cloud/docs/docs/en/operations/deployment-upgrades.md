@@ -28,9 +28,10 @@ is described for the people who use them. For you, four things matter:
   application of the object takes over its accounts.
 - **Keys of a Space, a notebook or another object are refused** until a version of
   their application takes their accounts over. Metrics tokens and the source keys
-  of Pulse are such keys too. You do not have to wait: a new key works right after the
-  update. An OAuth client that signs in as the account of an object is refused as well,
-  until the application takes this account over or you link the client to another one.
+  of Pulse are such keys too. You do not have to wait: a key that you create after the
+  update works right away. An OAuth client that signs in as the account of an object is
+  refused as well, until the application takes this account over or you link the client to
+  another one.
 
 ### Find the keys that end
 
@@ -130,11 +131,14 @@ The query knows only the applications that Cloud ships. For an application from 
 ask its author. The names can contain the titles of deleted objects, so only administrators
 may see the result.
 
-If a program still needs such a key, restore the object from the trash before you update. If
-the object is deleted, create a key at the object that the program really uses. To find the
-OAuth clients, compare `account_id` with `serviceAccountId` in `cld oauth clients list --json`,
-and link such a client to
-[another account](#link-oauth-clients-of-objects-to-another-account).
+If a program still needs such a key, restore the object from the trash before you update. The
+old key works again once the application has taken over its account. If the object is deleted,
+create a key at the object that the program really uses, but only after the update. A key that
+you create before it is refused at first, like every old key of an object.
+
+To find the OAuth clients, compare `account_id` with `serviceAccountId` in
+`cld oauth clients list --json`. Link such a client to
+[another account](#link-oauth-clients-of-objects-to-another-account) after the update, too.
 
 ### Find the scheduled mails that may not go out
 
@@ -213,7 +217,7 @@ loses it, and the query does not show it:
 Ask the people who use these keys whether a program needs the other access. If it does, you
 have two ways:
 
-- Give the program one key for each object. This works right after the update.
+- Right after the update, create a new key at each object and give these keys to the program.
 - After the takeover, [give the account the permission again](#give-an-account-other-access-again).
   It then stays.
 
@@ -368,8 +372,10 @@ Each table is needed for something else:
 - **`auth.deleted_service_accounts`** is new and keeps the
   [name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
   for histories. Without the grant, Accounts cannot show or search entries of a service
-  account in the audit log, and an application cannot show a history that names one. An
-  application also fails where it looks up what belongs to a person, such as their drafts
+  account in the audit log, and an application cannot show a history that names one. The
+  log of outgoing mail still works in an application, but it shows no names of senders, and
+  a warning in the log of the application says so. The same happens without the right on
+  `auth.service_accounts`. An application also fails where it looks up what belongs to a person, such as their drafts
   and comments, or whether a repeated request ran already. Grids, Mail, Notebooks, Pulse
   and Spaces do this, and so does every application that calls `serviceAccounts.ownActors()`
   or `serviceAccounts.ownActorsSql()`.

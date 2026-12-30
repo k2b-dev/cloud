@@ -3,7 +3,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import type { AccessEntry } from "../contracts/shared";
 import type { AppAccessChange } from "../services/app-access-management";
-import { appAccessBrowserFixture, fixtureEntity, fixtureSnapshot } from "./AppAccessEditor.browser-fixture";
+import { appAccessBrowserFixture, fixtureEntity, fixtureProgram, fixtureSnapshot } from "./AppAccessEditor.browser-fixture";
 
 let fixture: Awaited<ReturnType<typeof appAccessBrowserFixture>>;
 let browser: Browser;
@@ -40,7 +40,9 @@ type Transport = {
   requests: { method: string; repair: string | null; change?: AppAccessChange }[];
   readError: boolean;
   readDenied?: boolean;
-  change?: (change: AppAccessChange) => Promise<"reject" | "bad-input" | "last-manager" | "lost" | "lost-applied" | undefined>;
+  change?: (
+    change: AppAccessChange,
+  ) => Promise<"reject" | "bad-input" | "last-manager" | "owner-does-not-manage" | "lost" | "lost-applied" | undefined>;
 };
 const open = async (
   width = 1440,
@@ -76,9 +78,16 @@ const open = async (
       return route.fulfill({ status: 400, json: { code: "BAD_INPUT", message: "Signed-in identities may only receive Use." } });
     if (result === "last-manager")
       return route.fulfill({ status: 409, json: { code: "LAST_MANAGER", message: "At least one person must manage access." } });
+    if (result === "owner-does-not-manage")
+      return route.fulfill({ status: 400, json: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE", message: "This account cannot be added." } });
     if (result === "lost") return route.abort("failed");
     let entry: AccessEntry | undefined;
-    if (change.action === "grant") {
+    const resting = transport.state.entries.find((entry) => entry.atRest);
+    if (change.action === "grant" && change.principal.type === "service_account" && resting) {
+      // Only the account at rest is added again here, and it keeps its entry.
+      delete resting.atRest;
+      entry = resting;
+    } else if (change.action === "grant") {
       entry = {
         id: "00000005-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         principal: change.principal,
@@ -1010,6 +1019,79 @@ test("removing a row moves focus to the next row instead of the page", async () 
       { action: "revoke", accessId: "00000003-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
     ]);
     expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+const pickProgram = async (page: Page) => {
+  await page.getByRole("combobox").first().fill("Nacht");
+  await page.getByRole("option", { name: /Nachtlauf/ }).click();
+  await page.getByRole("button", { name: "Hinzufügen", exact: true }).click();
+};
+for (const width of [390, 1440])
+  test(`${width}px: an entry at rest says so, and adding the account again makes it count`, async () => {
+    const { page, transport, errors } = await open(width, "at-rest");
+    try {
+      const paused = page.getByText("Ruht. Die Person, der dieses Dienstkonto gehört", { exact: false });
+      await paused.waitFor();
+      expect(await row(page, "Nachtlauf").count()).toBe(1);
+      expect(await page.locator("body").evaluate((element) => element.scrollWidth <= innerWidth)).toBe(true);
+      await pickProgram(page);
+      await row(page, "Nachtlauf").getByText("Gespeichert", { exact: true }).waitFor();
+      expect(await paused.count()).toBe(0);
+      expect(await row(page, "Nachtlauf").count()).toBe(1);
+      expect(posts(transport).map((request) => request.change)).toEqual([
+        {
+          action: "grant",
+          principal: { type: "service_account", serviceAccountId: fixtureProgram.serviceAccount.id },
+          permission: "read",
+        },
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 20_000);
+
+test("a lost answer does not show a paused account as added while its entry is still paused", async () => {
+  const { page, transport } = await open(1440, "at-rest", (transport) => {
+    transport.change = async () => "lost";
+  });
+  try {
+    await pickProgram(page);
+    await page.getByText("Nicht gespeichert.", { exact: false }).first().waitFor();
+    expect(await row(page, "Nachtlauf").getByText("Gespeichert", { exact: true }).count()).toBe(0);
+    expect(await page.getByText("Ruht. Die Person, der dieses Dienstkonto gehört", { exact: false }).count()).toBe(1);
+    expect(posts(transport)).toHaveLength(1);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+test("the account of a person who does not manage the list is refused with the reason", async () => {
+  const { page, errors } = await open(1440, "normal", (transport) => {
+    transport.change = async () => "owner-does-not-manage";
+  });
+  try {
+    await pickProgram(page);
+    await page.getByText("Dieses Dienstkonto gehört einer Person, die hier keinen Zugriff verwaltet.", { exact: false }).first().waitFor();
+    expect(await row(page, "Nachtlauf").count()).toBe(0);
+    // The refusal is about this account, so the viewer keeps the list.
+    expect(await row(page, "Buchhaltung").count()).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+test("a service account that cannot manage says so instead of only not saving", async () => {
+  const { page } = await open(1440, "at-rest", (transport) => {
+    transport.change = async () => "bad-input";
+  });
+  try {
+    await changeLevel(page, "Nachtlauf");
+    await page.getByText("Dieses Dienstkonto kann die App nutzen, aber den Zugriff nicht verwalten.", { exact: false }).first().waitFor();
   } finally {
     await page.close();
   }
