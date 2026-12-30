@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { buildMarkdownPdfHtml } from "@k2b/cloud/services/pdf";
 import { markdown } from "@k2b/cloud/shared";
+import { renderSafeMarkdown } from "@k2b/ui";
 import { earlyViewOf } from "../frontend/[id]/_components/editor/early-view.fixture";
 import { earlyViewHtml } from "../frontend/[id]/_components/editor/note-preview";
 import { renderNotebookBook } from "./book-renderer";
@@ -47,6 +48,8 @@ const LINES = [
   "> ```",
   "> ## Heading",
   "lazy line",
+  ">\u00a0",
+  "\u3000",
   "",
   "",
   "- item",
@@ -71,6 +74,22 @@ const noticesOf = (html: string) =>
     html.matchAll(/<aside class="k2b-notice-card k2b-callout" data-tone="(\w+)"[^>]*><svg.*?<\/svg>(?:<p[^>]*>(.*?)<\/p>)?/g),
     ([, tone, title]) => [tone, title?.replaceAll("&quot;", '"').replaceAll("&#39;", "'")].join(": "),
   );
+
+test.each([
+  ["a sentence below it", "> [!recipe] Pancakes\n> Mix flour and milk.\n>\u00a0\nLet the dough rest.", ["neutral: Pancakes"]],
+  ["a notice further down", "> Quoted words\n>\u00a0\nlazy words\n> [!warning] Hot\n> The pan is hot.", []],
+])("a quote goes on after a line with a no-break space in every view: %s", (_name, note, expected) => {
+  const views = [
+    renderNotebookBook({ markdown: note, notebookId: "book01", locale: "en" }).html,
+    renderSafeMarkdown(note),
+    markdown.renderSync(note),
+    buildMarkdownPdfHtml({ markdown: note }),
+    earlyViewHtml(earlyViewOf(note), undefined),
+  ];
+  for (const html of views) expect(noticesOf(html)).toEqual(expected);
+  // The sentence belongs to the notice, so nothing follows it.
+  if (expected.length) for (const html of views) expect(html.slice(0, html.indexOf("</aside>"))).toContain("Let the dough rest.");
+});
 
 test("the editor, Book, every other Markdown view and the PDF draw the same notices", () => {
   let drawn = 0;

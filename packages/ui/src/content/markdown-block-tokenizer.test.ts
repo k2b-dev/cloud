@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
-import { Lexer } from "marked";
+import { Lexer, Marked } from "marked";
 import { BlockTokenizer, blockLexer } from "./markdown-block-tokenizer";
-import { findMarkdownInfoBlocks } from "./markdown-info-blocks";
+import { findMarkdownInfoBlocks, markdownInfoBlocks, scanMarkdownInfoBlock } from "./markdown-info-blocks";
 
 /** The same numbers for the same seed (mulberry32). */
 const dice = (seed: number) => {
@@ -14,15 +14,19 @@ const dice = (seed: number) => {
   };
 };
 
+/** They look empty, but only spaces and tabs are nothing in Markdown. */
+const BLANKS = ["\u00a0", "\u202f", "\u3000", "\ufeff", "\u2028", "\f", "\v"];
 const QUOTE_LINES = [
   ["> [!recipe] Pancakes", ">\t[!tip]\tTab", "  > [!a]- Folded", "> > [!recipe] Nested", "- > [!recipe] In a list", "    > [!recipe] Code"],
   ["> Quote", ">", "> ", ">   more", "> - item", "> 1. one", "> > quoted", "> > > deep", "> > - item", "> > # Heading", "> > ```"],
   ["> ```", "> ## Heading", "> ---", "> ===", "> a | b", "> | --- | --- |", "> <div>", "> </div>", ">     code", ">\tcode", "> [x]: /url"],
+  BLANKS.flatMap((blank) => [`>${blank}`, `> \`\`\`${blank}`, `> [!tip] Title${blank}`, `> [!tip]${blank}Title`]),
 ].flat();
 const OTHER_LINES = [
   ["lazy line", "lazy", "", "", "", "   ", "\t", "- item", "- ", "-", "* a", "1. one", "2)", "  indented", "    code", "\tcode"],
   ["# Heading", "```", "~~~", "---", "- - -", "===", "--", "| a | b |", "|---|---|", "a | b", "--- | ---", ":::info Old", ":::"],
   ["<div>", "</div>", "<b>", "<!--", "-->", "<pre>", "</pre>", "[x]: /url", "[x]:", "'title", "\\", "\u2028x", "x\u2028"],
+  BLANKS.flatMap((blank) => [blank, `\`\`\`${blank}`, `  \`\`\`${blank}`, `:::note Title${blank}`, `:::${blank}`]),
 ].flat();
 
 /** A few lines, most of them from a small choice, so the same ones meet in many orders. */
@@ -47,6 +51,19 @@ test("blocks start and end where marked itself starts and ends them", () => {
     lazy += expected.filter(([type, raw]) => type === "blockquote" && /\n(?! {0,3}>)./.test(`${raw}`)).length;
   }
   expect(lazy).toBeGreaterThan(500);
+});
+
+test("the finder finds the boxes that a page draws", () => {
+  const page = new Marked(markdownInfoBlocks());
+  let drawn = 0;
+  for (let seed = 1; seed <= 4_000; seed++) {
+    const source = generated(seed);
+    const boxes = page.lexer(source).flatMap((token) => (token.type === "markdownInfoBlock" ? [token.block] : []));
+    expect(findMarkdownInfoBlocks(source), `seed ${seed}: ${JSON.stringify(source)}`).toEqual(boxes);
+    for (const { from, ...box } of boxes) expect(scanMarkdownInfoBlock(source.slice(from)), `seed ${seed}`).toEqual(box);
+    drawn += boxes.length;
+  }
+  expect(drawn).toBeGreaterThan(500);
 });
 
 test.each([

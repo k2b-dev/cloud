@@ -28,7 +28,8 @@ const quoteExtent = (source: string): { length: number; lazy: boolean } => {
   while (length < source.length) {
     const end = lineEnd(source, length);
     const sign = /^ {0,3}>/.exec(source.slice(length, Math.min(length + 4, end)));
-    if (sign) paragraph = source.slice(length + sign[0].length, end).trim() !== "";
+    // Only spaces and tabs leave a line empty in Markdown; a no-break space is a word.
+    if (sign) paragraph = /[^ \t]/.test(source.slice(length + sign[0].length, end));
     else if (paragraph && Lexer.rules.block.gfm.blockquote.exec(`> x\n${source.slice(length, end + 1)}`)![0].length > 4) lazy = true;
     else break;
     length = Math.min(end + 1, source.length);
