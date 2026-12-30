@@ -155,14 +155,16 @@ const keysMark = (
   const { store, listbox, hover, choose } = internal;
   const { highlight, move } = listbox;
   let pressed: string | null = null;
+  const goOnFrom = (key: string) => {
+    if (!searching() || store.get().focusInList || listbox.isItemDisabled(key)) return;
+    listbox.highlight(null);
+    pressed = key;
+  };
   internal.hover = (key, event) => {
     if (!searching()) hover(key, event);
   };
   internal.choose = (key, event) => {
-    if (searching() && !store.get().focusInList && !listbox.isItemDisabled(key)) {
-      listbox.highlight(null);
-      pressed = key;
-    }
+    goOnFrom(key);
     choose(key, event);
   };
   listbox.highlight = (key, details) => {
@@ -177,6 +179,7 @@ const keysMark = (
   store.subscribe(() => {
     if (!store.get().open) pressed = null;
   });
+  return goOnFrom;
 };
 
 type EmptyProps = { [key: string]: unknown; children?: JSX.Element };
@@ -240,7 +243,20 @@ export function useSelect(
   const filter = (item: { value: unknown }, query: string) => options().matches?.(String(item.value), query) ?? true;
   const handle = usePrimitive(selectPrimitive, () => ({ ...options(), matches: undefined, filter, announcement }));
   prepareLabels(handle);
-  keysMark(handle.api, () => handle.api.internal.searchElement() !== undefined);
+  const { internal } = handle.api;
+  const goOnFrom = keysMark(handle.api, () => internal.searchElement() !== undefined);
+  // One press can open the list at its field and end on a row, which takes that row without `choose`.
+  const { hover, pointerPress } = internal;
+  let dragged = false;
+  internal.pointerPress = (trigger, event) => {
+    dragged = true;
+    window.addEventListener("pointerup", () => (dragged = false), { capture: true, once: true });
+    pointerPress(trigger, event);
+  };
+  internal.hover = (key, event) => {
+    if (dragged && event.buttons) goOnFrom(key);
+    hover(key, event);
+  };
   return {
     Input: slotComponent(handle, "input", "input"),
     show: (by) => handle.api.internal.show({ by, reason: "trigger-press" }),

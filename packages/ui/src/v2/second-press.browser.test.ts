@@ -609,6 +609,7 @@ for (const hand of browserName === "chromium" ? (["mouse", "finger", "pen"] as c
             await press(page, await middle(row(page, name)));
             if (scene === "out") {
               await later(page);
+              await settled(page);
               await press(page, await middle(row(page, name)));
             }
             let before = await chosen(page);
@@ -641,6 +642,36 @@ for (const hand of browserName === "chromium" ? (["mouse", "finger", "pen"] as c
         ),
       );
     }, 30_000);
+
+test("eight: after a press that opened the list and ended on a row, the keys go on from that row", async () => {
+  await withPage({ part: "eight" }, async (page) => {
+    // the list's behaviour takes over with the first opening
+    await enter(page, "eight");
+    await page.keyboard.press("Escape");
+    await page.getByRole("option").first().waitFor({ state: "hidden" });
+    await later(page);
+    const field = await middle(page.locator("[data-k2-part=Select]"));
+    await page.mouse.move(field.x, field.y);
+    await page.mouse.down();
+    await page.getByRole("option").first().waitFor();
+    await settled(page);
+    const third = await middle(row(page, "Ada Conrad"));
+    await page.mouse.move(third.x, third.y, { steps: 5 });
+    // letting go counts once the press has lasted 200 ms
+    await wait(page, 300);
+    await page.mouse.up();
+    await settled(page);
+    expect(await chosen(page)).toEqual(["Ada Conrad"]);
+    await page.keyboard.press("Enter");
+    expect(await chosen(page)).toEqual(["Ada Conrad"]);
+    for (let turn = 1; turn <= 2; turn += 1) {
+      await page.keyboard.press("ArrowDown");
+      await settled(page);
+      await page.keyboard.press("Enter");
+    }
+    expect(await chosen(page)).toEqual(["Ada Conrad", "Ada Ebert", "Ada Falk"]);
+  });
+}, 30_000);
 
 // What stood there at the last press already is no second tap, however near it is.
 test("lookup: a button right below the list counts for a finger at once after the last row", async () => {
