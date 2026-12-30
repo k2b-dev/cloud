@@ -401,7 +401,7 @@ databaseSuite()("live updates after Projects", () => {
     expect(own).toHaveLength(written);
   }, 60_000);
 
-  test("a start that finds nothing to remove waits for nobody who writes grants, groups or chats", async () => {
+  test("the migration of AI that finds nothing to remove waits for nobody who writes grants, groups or chats", async () => {
     await migrateCloudAi();
     await sql.begin(async (tx) => {
       // The lock of every INSERT, UPDATE and DELETE. Dropping or creating a trigger would wait for it.
