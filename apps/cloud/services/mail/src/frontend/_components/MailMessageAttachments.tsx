@@ -363,7 +363,7 @@ export default function MailMessageAttachments(props: {
             }
             inlineAction={
               props.state === "failed" && props.onRetry
-                ? { label: messages().retry, busy: props.onRetry.busy, onClick: props.onRetry.run }
+                ? { label: messages().retryBody, busy: props.onRetry.busy, onClick: props.onRetry.run }
                 : undefined
             }
           />
