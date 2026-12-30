@@ -1,15 +1,20 @@
 import { batch, createEffect, on, onCleanup, untrack } from "solid-js";
 import { useToast } from "../toast";
 import type { Calendar } from "./calendar";
+import { keyOfDay } from "./days";
 import { type Entry, readEntry } from "./entries";
 import { entryMessages } from "./entry-messages";
 import type { TimeCalendarAnswer, TimeCalendarEvent } from "./types";
 
-/** Shows a change at once and keeps it until the application has answered. `failed` says why it did not, instead of a message. */
+/**
+ * Shows a change at once and keeps it until the application has answered. `failed` says why it did not, instead of a
+ * message, and `listed` is the event before the change, for one that only the list of a day had.
+ */
 export type SaveChange = (
   next: TimeCalendarEvent,
   save: () => TimeCalendarAnswer,
   failed?: (message: string | undefined) => void,
+  listed?: TimeCalendarEvent,
 ) => Promise<"saved" | "back" | "failed">;
 
 /** What someone can change here, to compare. Everything else of an event always is what the application gives. */
@@ -18,8 +23,8 @@ type Field = keyof Values;
 const FIELDS: readonly Field[] = ["times", "done"];
 
 /**
- * How long a new entry waits for the application's own event after the answer, once other events have come. Then the
- * application shows it in another way or not at all, such as behind a filter.
+ * How long a new entry, and one that only the list of a day had, waits for the application's own event after the answer,
+ * once other events have come. Then the application shows it in another way or not at all, such as behind a filter.
  */
 const OWN_EVENT = 30_000;
 
@@ -31,6 +36,8 @@ type Change = {
   readonly old: readonly Values[];
   /** The calendar made this event up: nobody has given it yet. */
   readonly isNew: boolean;
+  /** Only the list of a day had the event when it was moved. The calendar shows it at its new place until the application gives it. */
+  readonly isLent: boolean;
   /** The application's events when it was made, and their ids. */
   readonly given: readonly TimeCalendarEvent[];
   readonly known: ReadonlySet<string>;
@@ -69,6 +76,10 @@ const isLikeEntry = (made: Entry, given: Entry): boolean =>
  * application's own events show it: new events that still hold the old state are no answer, because someone else may have
  * changed something else. It also ends with the first answer of `loadDay` that was asked for after it was saved. From then
  * on the answer counts, also when it says something else. A newer change of the same event takes the place of an older one.
+ *
+ * An event that only the list of a day had stands in the calendar once it was moved, because that list has closed and the
+ * application may not give the event for a long time. An answer that shows it in its new place is no reason to take it away
+ * again: only the application's own event is, or a word that it is somewhere else or gone.
  */
 export const createChanges = (calendar: Calendar): SaveChange => {
   const show = useToast();
@@ -115,18 +126,24 @@ export const createChanges = (calendar: Calendar): SaveChange => {
     }
     return own;
   };
+  /** The application gives all events of the day on which this one begins. */
+  const givesDayOf = ({ first }: Entry): boolean => untrack(() => calendar.isLoaded(first) && !calendar.props.omitted?.[keyOfDay(first)]);
   const isDone = (id: string, change: Change, own: string | undefined): boolean => {
     if (change.state !== "saved") return false;
-    if (change.isNew) {
-      return own !== undefined || (events() !== change.given && calendar.clock.now() - change.savedTime >= OWN_EVENT);
-    }
+    const waited = events() !== change.given && calendar.clock.now() - change.savedTime >= OWN_EVENT;
+    if (change.isNew) return own !== undefined || waited;
     const said = untrack(calendar.lent.said);
     const isNewer = said.call > change.savedAt;
     const event = find(events(), id);
-    if (event) {
-      const answer = isNewer ? said.events.get(id) : undefined;
-      // An answer that shows the change says nothing about events that do not have it yet.
-      return isTold(change, event) || (!!answer && !change.fields.every((field) => valuesOf(answer)[field] === change.values[field]));
+    const answer = isNewer ? said.events.get(id) : undefined;
+    // An answer that shows the change says nothing about events that do not have it yet.
+    const isElsewhere = !!answer && !change.fields.every((field) => valuesOf(answer)[field] === change.values[field]);
+    if (event) return isTold(change, event) || isElsewhere;
+    if (change.isLent) {
+      const entry = readEntry(change.next, untrack(calendar.zone));
+      if (!entry || isElsewhere) return true;
+      const isGone = isNewer && !answer && said.day !== undefined && entry.first <= said.day && entry.until >= said.day;
+      return isGone || (waited && givesDayOf(entry));
     }
     // The answer to a list that shows can still be one from before the change. The next list asks anew.
     return isNewer || untrack(calendar.window)?.kind !== "day";
@@ -148,6 +165,7 @@ export const createChanges = (calendar: Calendar): SaveChange => {
       if (own !== undefined) continue;
       const [event, answer] = [find(events(), id), said.get(id)];
       if (event) shown.set(id, withChange(event, change));
+      else if (change.isLent) shown.set(id, withChange(answer ?? change.next, change));
       else if (answer) rest.set(id, withChange(answer, change));
       else if (change.isNew) shown.set(id, change.next);
       // Everyone else has none at the moment: someone took it away, or the list still asks for it.
@@ -164,7 +182,7 @@ export const createChanges = (calendar: Calendar): SaveChange => {
     gone = true;
     for (const stop of waits) stop();
   });
-  /** Looks again when a new entry has waited long enough, because no more events may come. */
+  /** Looks again when an entry has waited long enough, because no more events may come. */
   const drawLater = () => {
     // The answer can come after the calendar has left the page.
     if (gone) return;
@@ -185,21 +203,25 @@ export const createChanges = (calendar: Calendar): SaveChange => {
     else latest.delete(id);
     draw();
   };
-  return async (next, save, failed) => {
+  return async (next, save, failed, listed) => {
     const { id } = next;
     const event = find(events(), id);
     const before = latest.get(id);
     const rest = untrack(calendar.lent.rest).get(id)?.event;
-    const shown = untrack(calendar.index).get(id)?.event ?? rest ?? event;
+    const shown = untrack(calendar.index).get(id)?.event ?? rest ?? event ?? listed;
     const values = valuesOf(next);
     const was = shown && valuesOf(shown);
+    // What an earlier one changed still belongs to it.
+    const fields = FIELDS.filter((field) => values[field] !== was?.[field] || before?.fields.includes(field));
+    const isNew = calendar.isMade(id);
     const mine: Change = {
       next,
       values,
-      // What an earlier one changed still belongs to it.
-      fields: FIELDS.filter((field) => values[field] !== was?.[field] || before?.fields.includes(field)),
+      fields,
       old: [...(was ? [was] : []), ...(event ? [valuesOf(event)] : []), ...(before?.old ?? [])],
-      isNew: calendar.isMade(id),
+      isNew,
+      // One that someone took away meanwhile does not come back with an Undo.
+      isLent: !isNew && !event && fields.includes("times") && (listed !== undefined || before?.isLent === true),
       given: events(),
       known: new Set(events().map((given) => given.id)),
       before,
@@ -219,7 +241,7 @@ export const createChanges = (calendar: Calendar): SaveChange => {
       mine.state = "saved";
       mine.savedAt = calendar.asked();
       mine.savedTime = calendar.clock.now();
-      if (mine.isNew) drawLater();
+      if (mine.isNew || mine.isLent) drawLater();
       draw();
       return "saved";
     } catch (error) {

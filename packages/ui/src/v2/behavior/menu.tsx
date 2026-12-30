@@ -14,6 +14,7 @@ import { type Handle, keyed, type Props, part, popupComponent, present, type Slo
 import { bindSlot } from "./bind";
 import { useCoreBehaviorMessages } from "./core-messages";
 import { holdSheetOpen, type OverlayOptions } from "./overlays";
+import { mouseRests } from "./resting-mouse";
 
 export type MenuLevelParts = {
   /** Opens the menu. In a submenu it is an item of the parent menu. */
@@ -138,6 +139,28 @@ const entriesHoldStill = (element: HTMLElement) => {
 };
 
 /**
+ * Core takes the choice away as the mouse leaves the menu. A menu that moves away under a mouse at rest is left by it
+ * too, and the choice of the arrow keys stays (#7205). A choice the mouse made goes with it, also when its own movement
+ * closed a submenu and so moved the menu. A `pointerleave` cannot be cancelled, so it ends before core.
+ */
+const choiceStays = (element: HTMLElement) => {
+  /** The entry the mouse moved to last. Once the focus left it, a key chooses, also where it comes back to it. */
+  let hovered: Element | null = null;
+  const move = (event: PointerEvent) => {
+    if (event.target instanceof Element && !mouseRests(event)) hovered = event.target.closest('[role^="menuitem"]') ?? hovered;
+  };
+  const blur = (event: FocusEvent) => {
+    if (event.target === hovered) hovered = null;
+  };
+  const leave = (event: PointerEvent) => {
+    if (event.target === element && !hovered?.hasAttribute("data-highlighted") && mouseRests(event)) event.stopImmediatePropagation();
+  };
+  element.addEventListener("pointermove", move, true);
+  element.addEventListener("focusout", blur, true);
+  element.addEventListener("pointerleave", leave, true);
+};
+
+/**
  * A context area of a menu that presents as a sheet. Core keeps every menu opened from a context area a popover,
  * whatever the menu asks for (vercel-labs/ui#1947); a menu opened without a trigger presents as it asks. So the area
  * opens the menu itself, on the browser's context menu event, on Shift+F10 and the context menu key (Safari fires no
@@ -210,6 +233,7 @@ const levelParts = (
         ref={(element: HTMLElement) => {
           holdSheetOpen(element);
           entriesHoldStill(element);
+          choiceStays(element);
           props.ref?.(element);
         }}
       />

@@ -2129,7 +2129,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   closes when one is chosen, so confirm its result with a toast. Set
   `danger: true` on an action that destroys something: red, last, set
   apart by space. An action with the icon `ti ti-external-link` replaces Open
-  in new tab. Set `newTab: false` on an item its server only offers as a download.
+  in new tab. Set `newTab: false` on an item its server only offers as a download
+  and `print: false` on one without a print command; both remove a command and
+  replace no permission check.
   In a pane with a height, pass `embedded`, `items`
   and `renderers`. Use `initialPages="open"` or `"closed"` for the
   panel at first or `initialFit="page"` for the whole page. A pane expands and
@@ -2623,7 +2625,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   dialog moves up, then the content scrolls as little as shows the field.
   A sheet keeps its box (growing would move the field under the finger):
   two lines have their place, and only for a third the content gives the
-  room and scrolls. There is no other
+  room and scrolls. Content that loads gives the dialog the height of that
+  content once, as far as the window allows, whether the status changed before
+  it or with it; the next status holds the field again. What the person
+  changes themselves (typing, a paste, a part that a press opens), a hint or
+  an error under a field, and a height that changes where nothing came (a
+  turned phone, a late font) do not count as loaded. There is no other
   place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,

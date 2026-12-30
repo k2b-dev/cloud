@@ -65,7 +65,9 @@ export const startNotebookEditorFixture = async (port = 0) => {
   const css =
     (await buildCss(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"))) +
     (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
-    (await Bun.file(resolve(import.meta.dir, "../../../../../../../../../packages/ui/src/styles/text-editor.css")).text());
+    (await Bun.file(resolve(import.meta.dir, "../../../../../../../../../packages/ui/src/styles/text-editor.css")).text()) +
+    // Formulas take the room they have on the note page; their fonts are not served here.
+    (await Bun.file(fileURLToPath(import.meta.resolve("katex/dist/katex.min.css"))).text()).replace(/@font-face\{[^}]*\}/g, "");
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
