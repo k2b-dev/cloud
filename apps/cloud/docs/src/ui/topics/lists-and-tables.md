@@ -6,11 +6,17 @@ thumbnail: table
 
 Many things of one kind. Use a `List` when each entry reads as a line of text, a `Table` when people compare values across rows. Both open an entry by its address.
 
-A quiet underline marks the title of a `Row` with `href` or `onOpen` and the first line of the first data cell in a `Table` with `open`. Completed tasks stay struck through. The line becomes stronger on hover and keyboard focus. A separate button in the row has its own feedback. If only one value leads somewhere, use `Text href` on that value and leave the row itself without a destination.
+A quiet underline marks the title of a `Row` with `href` or `onOpen`. Completed tasks stay struck through. The line becomes stronger on hover and keyboard focus. In a `Table` with `open`, the first line of the first data cell is the name of the row, slightly bolder than the other cells. It is underlined only while the pointer is where a click opens the row. A separate button in the row has its own feedback. If only one value leads somewhere, use `Text href` on that value and leave the row itself without a destination.
 
 Each line shares one text baseline across its cells and end; icons centre on the text, and lead marks stay centred beside multi-line cells. In a table, the lead cell's words centre on its mark and line up with the neighbouring columns, with or without selection. Keep a row to at most two type styles (font, size, weight); colour carries quiet and state inside them, and an accent is colour OR weight, never both. Numbers in a table's cells and at a row's end use tabular figures, a title or a sentence does not. Codes such as `B-05-1` use the row font; units keep its size, only quiet. Reserve monospace for a `Facts` value read or copied sign by sign. Give names and codes room, wrap at word boundaries or hide a lesser column on narrow widths; never cut them mid-word.
 
 Quiet status chips inherit the row's weight, including warning and failure states in `Row states`. Their colour and mark carry the state, so they add no third type style.
+
+## One look for every table
+
+A table looks the same with groups, with selection, as a long list, with personal columns and on the phone. The column head and every group head are 36 px high. The head of the current group stays under the column head while people scroll. One line separates rows and columns, and it is equally strong on every ground. The row under the pointer gets one step stronger as a whole. A chosen row stays blue and the open row keeps the colour of the app.
+
+A table for touch selection has a column head of 50 px and rows of 68 px. A table inside a card has a small head and no lines.
 
 ## A table to compare
 

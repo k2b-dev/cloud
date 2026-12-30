@@ -1,0 +1,219 @@
+import type { JSX } from "solid-js";
+import {
+  Bar,
+  Button,
+  type Column,
+  ColumnMenu,
+  createTableLayout,
+  Dot,
+  Group,
+  Pane,
+  Table,
+  type TableGroup,
+  type TableLayoutValue,
+  Text,
+  Workspace,
+} from "../src/v2";
+
+// Every form of the shared Table with the same made-up orders (src/v2/table-look.browser.test.ts): plain, with groups,
+// as a window over many rows, with personal columns, with boxes, with a "…" and every kind of control in its cells, as a
+// tree, inside a card and as whole rows to choose. In each of them "b" is chosen and "d" is open where the form can.
+
+export const tableLooks = ["plain", "groups", "long", "personal", "select", "controls", "tree", "card", "touch", "frozen"] as const;
+export type TableLook = (typeof tableLooks)[number];
+
+type Order = { id: string; name: string; customer: string; state: string; amount: string; late: boolean };
+const orders: Order[] = [
+  { id: "a", name: "Oak shelf", customer: "Northwind Studio", state: "Ready", amount: "240.00", late: false },
+  { id: "b", name: "Walnut table", customer: "Blue Harbor Books", state: "In work", amount: "1,180.00", late: false },
+  { id: "c", name: "Ash bench", customer: "Maple and Stone", state: "Ready", amount: "95.50", late: false },
+  { id: "d", name: "Maple chair", customer: "Northwind Studio", state: "Late", amount: "310.00", late: true },
+  { id: "e", name: "Pine door", customer: "Lakeside School", state: "Late", amount: "78.00", late: true },
+  { id: "f", name: "Birch frame", customer: "Lakeside School", state: "Late", amount: "64.00", late: true },
+];
+const many: Order[] = Array.from({ length: 300 }, (_, index) => ({
+  ...orders[index % orders.length]!,
+  id: index < orders.length ? orders[index]!.id : `r${index}`,
+  name: `${orders[index % orders.length]!.name} ${index + 1}`,
+  late: index % 20 > 9,
+}));
+
+const key = (row: Order) => row.id;
+const open = (row: Order) => ({ href: `#${row.id}` });
+const phone = (row: Order) => ({ lines: [row.name, row.customer] as const, time: row.amount });
+const group = (row: Order): TableGroup => ({ key: String(row.late), head: () => (row.late ? "Late" : "On time"), count: "3" });
+// runs of ten rows, so many heads pass while a person scrolls
+const run = (row: Order): TableGroup => {
+  const at = Math.floor(many.indexOf(row) / 10);
+  return { key: `run-${at}`, head: () => `Shelf ${at + 1}`, count: "10" };
+};
+const select = {
+  selected: ["b"],
+  onChange: () => undefined,
+  all: "All orders",
+  row: (row: Order) => row.name,
+};
+
+const columns: Column<Order>[] = [
+  { title: "Order", cell: (row) => row.name, width: { min: 160, default: 260 }, rest: true },
+  { title: "Customer", cell: (row) => row.customer, width: { min: 120, default: 200 } },
+  {
+    title: "State",
+    cell: (row) => (
+      <Text>
+        <Dot status={row.late ? "warn" : "ok"} /> {row.state}
+      </Text>
+    ),
+    width: { min: 100, default: 140 },
+  },
+  { title: "Amount", cell: (row) => row.amount, align: "end", width: { fixed: 120 } },
+];
+// two columns leave a narrow window; the table has no phone rows, so its group heads show the columns that stay
+const leaving: Column<Order>[] = [
+  { title: "Order", cell: (row) => row.name, width: { min: 120, default: 140 }, rest: true },
+  { title: "Customer", cell: (row) => row.customer, width: { fixed: 200 }, from: 900 },
+  { title: "State", cell: (row) => row.state, width: { fixed: 110 }, drop: true },
+  { title: "Amount", cell: (row) => row.amount, align: "end", width: { fixed: 110 } },
+];
+const withControls: Column<Order>[] = [
+  columns[0]!,
+  { title: "Customer", cell: (row) => <Text href={`#customer-${row.id}`}>{row.customer}</Text>, width: { fixed: 200 } },
+  { title: "Deed", cell: (row) => <Button aria-label={`Print ${row.name}`}>Print</Button>, width: { fixed: 110 } },
+  {
+    id: "note",
+    title: "Note",
+    cell: (row) => row.state,
+    width: { fixed: 130 },
+    editor: { input: "text", value: (row) => row.state, save: async () => undefined },
+  },
+  columns[3]!,
+];
+
+const Personal = (props: { initial?: TableLayoutValue }) => {
+  const layout = createTableLayout<Order>({
+    initial: props.initial,
+    columns: [
+      { ...columns[0]!, id: "order", hideable: false },
+      { ...columns[1]!, id: "customer", from: 820 },
+      { ...columns[2]!, id: "state" },
+      { ...columns[3]!, id: "amount" },
+    ],
+  });
+  return (
+    <Pane label="Orders" status={<Bar start="Orders" end={<ColumnMenu layout={layout} />} />}>
+      <Table label="Orders" columns={layout} rows={orders} rowKey={key} open={open} current="d" group={group} phone={phone} />
+    </Pane>
+  );
+};
+
+type Folder = { id: string; name: string; size: string; children?: Folder[] };
+const folders: Folder[] = [
+  {
+    id: "a",
+    name: "Drawings",
+    size: "3 files",
+    children: [
+      { id: "b", name: "Shelf.pdf", size: "1.2 MB" },
+      { id: "d", name: "Table.pdf", size: "2.4 MB" },
+    ],
+  },
+  { id: "c", name: "Invoices", size: "12 files", children: [] },
+];
+
+const scenes: Record<Exclude<TableLook, "personal">, () => JSX.Element> = {
+  plain: () => <Table label="Orders" rows={orders} rowKey={key} columns={columns} open={open} current="d" phone={phone} />,
+  groups: () => (
+    <Table
+      label="Orders"
+      rows={orders}
+      rowKey={key}
+      columns={leaving}
+      open={open}
+      current="d"
+      group={group}
+      menu={() => [{ label: "Copy", onClick: () => undefined }]}
+    />
+  ),
+  long: () => (
+    <Table label="Orders" rows={many} rowKey={key} columns={columns} open={open} current="d" group={run} virtual={{}} phone={phone} />
+  ),
+  select: () => (
+    <Table
+      label="Orders"
+      rows={orders}
+      rowKey={key}
+      columns={columns}
+      open={open}
+      current="d"
+      group={group}
+      select={select}
+      phone={phone}
+    />
+  ),
+  controls: () => (
+    <Table
+      label="Orders"
+      rows={orders}
+      rowKey={key}
+      columns={withControls}
+      open={open}
+      current="d"
+      select={select}
+      rowAction={(row) => ({ icon: "printer", label: `Print ${row.name}`, onClick: () => undefined })}
+      menu={() => [{ label: "Copy", onClick: () => undefined }]}
+      phone={phone}
+    />
+  ),
+  tree: () => (
+    <Table
+      label="Files"
+      rows={folders}
+      rowKey={(row) => row.id}
+      columns={[
+        { title: "Name", cell: (row: Folder) => row.name, width: { min: 160, default: 260 }, rest: true },
+        { title: "Size", cell: (row: Folder) => row.size, align: "end", width: { fixed: 120 } },
+      ]}
+      open={(row) => ({ href: `#${row.id}` })}
+      current="d"
+      tree={{ children: (row) => row.children, branch: (row) => row.children !== undefined }}
+      phone={(row) => ({ lines: [row.name, row.size] })}
+    />
+  ),
+  card: () => (
+    <Group title="Delivery 12" count={3}>
+      <Table
+        label="Orders"
+        rows={orders.slice(0, 3)}
+        columns={[
+          { title: "Order", cell: (row: Order) => row.name },
+          { title: "Customer", cell: (row: Order) => row.customer },
+          { title: "Amount", cell: (row: Order) => row.amount, align: "end" },
+        ]}
+      />
+    </Group>
+  ),
+  touch: () => (
+    <Table label="Orders" rows={orders} rowKey={key} columns={columns} group={group} select={{ ...select, mode: "row" }} phone={phone} />
+  ),
+  frozen: () => (
+    <Table
+      label="Orders"
+      rows={orders}
+      rowKey={key}
+      columns={columns.map((column) => ({ ...column, rest: undefined, width: { fixed: 420 } }))}
+      open={open}
+      current="d"
+      group={group}
+      select={select}
+      sticky
+      menu={() => [{ label: "Copy", onClick: () => undefined }]}
+      phone={phone}
+    />
+  ),
+};
+
+export const TableLookFixture = (props: { look: TableLook; initial?: TableLayoutValue }) => (
+  <Workspace>
+    {props.look === "personal" ? <Personal initial={props.initial} /> : <Pane label="Orders">{scenes[props.look]()}</Pane>}
+  </Workspace>
+);

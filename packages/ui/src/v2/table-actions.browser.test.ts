@@ -189,16 +189,19 @@ test("an editable cell under the pointer takes the blue tint as a whole, over it
       return color;
     });
     expect(await style(cell, "background-color")).toBe(tint);
-    expect(await style(cell, "box-shadow")).toBe("none");
+    // the line between the columns stays as in a row at rest, and nothing frames the cell
+    expect(await style(cell, "box-shadow")).toBe(await style(row(page, "Schubladenschiene").locator("td[data-edit-column]"), "box-shadow"));
     expect(await style(pencil, "color")).toBe(await token(page, "--k2-blue-ink"));
     // the neighbour keeps the row's own tint
     expect(await style(row(page, "Scharnier").locator("td").last(), "background-color")).not.toBe(tint);
-    // a chosen row has the tint itself: the cell still stands out from it
+    // a chosen row has the tint itself and goes one step under the pointer: the cell still stands out from it
     await row(page, "Scharnier").getByRole("checkbox").click();
     await hoverInPlace(cell);
     await settled(page);
-    expect(await style(row(page, "Scharnier").locator("td").last(), "background-color")).toBe(tint);
+    const chosen = await style(row(page, "Scharnier").locator("td").last(), "background-color");
+    expect(chosen).not.toBe(tint);
     expect(await style(cell, "background-color")).not.toBe(tint);
+    expect(await style(cell, "background-color")).not.toBe(chosen);
   });
 });
 
