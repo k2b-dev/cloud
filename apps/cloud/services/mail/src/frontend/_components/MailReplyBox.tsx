@@ -508,26 +508,36 @@ export default function MailReplyBox(props: {
     const place = active === first ? null : active?.closest(OTHER_PLACE);
     return mode() !== "note" && (!place || place.contains(frame ?? null));
   };
-  // The second tap of a double tap on Reply or Forward lands on the ways to answer, which stand there now. It chooses
-  // nothing, and the caret stays in the reply.
-  let lastTap: MouseEvent | undefined;
+  // The second tap of a double tap on Reply, Forward or Internal note lands on the ways to answer, which stand there now.
+  // It chooses nothing, and the caret stays where the person writes. Only the tap that opened the box counts, and only
+  // until something is typed: a press after that is meant.
+  let openingTap: MouseEvent | undefined;
   const tappedTwice = (event: MouseEvent) => {
-    const opening = lastTap;
-    lastTap = event;
+    if (!frame?.getClientRects().length) openingTap = event;
+    if (!openingTap || openingTap === event || event.detail === 0) return;
     const modes = event.target instanceof Element && event.target.closest(".mail-reply-modes");
-    if (!opening || !modes || !frame?.contains(modes) || (opening.target instanceof Node && frame.contains(opening.target))) return;
-    const apart = Math.hypot(event.clientX - opening.clientX, event.clientY - opening.clientY);
-    if (event.detail === 0 || event.timeStamp - opening.timeStamp > DOUBLE_TAP_MS || apart > DOUBLE_TAP_PX) return;
-    lastTap = opening; // a third quick tap is one too many as well
+    const apart = Math.hypot(event.clientX - openingTap.clientX, event.clientY - openingTap.clientY);
+    const twice = event.timeStamp - openingTap.timeStamp <= DOUBLE_TAP_MS && apart <= DOUBLE_TAP_PX;
+    if (!twice || !modes || !frame?.contains(modes)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (windowIntent() || !wantsToWrite()) return;
-    if (firstField()) first?.focus({ preventScroll: true });
+    if (mode() === "note") noteField?.focus({ preventScroll: true });
+    else if (windowIntent() || !wantsToWrite()) return;
+    else if (firstField()) first?.focus({ preventScroll: true });
     else controls()?.focusText();
+  };
+  const typedSince = () => {
+    openingTap = undefined;
   };
   onMount(() => {
     document.addEventListener("click", tappedTwice, true);
-    onCleanup(() => document.removeEventListener("click", tappedTwice, true));
+    document.addEventListener("input", typedSince, true);
+    document.addEventListener("keydown", typedSince, true);
+    onCleanup(() => {
+      document.removeEventListener("click", tappedTwice, true);
+      document.removeEventListener("input", typedSince, true);
+      document.removeEventListener("keydown", typedSince, true);
+    });
   });
   // Until the editor stands, a tap or the Tab key moves the focus off the field, to a button that was not meant. A tap in
   // the box brings it back, and so does the first letter typed, which would be a shortcut or lost there.

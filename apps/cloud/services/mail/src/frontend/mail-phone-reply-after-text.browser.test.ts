@@ -265,11 +265,12 @@ describe("the first words of a reply on a phone", () => {
   }, 60_000);
 
   for (const width of [390, 1440])
-    test(`a double tap on Reply or Forward chooses nothing else at ${width} px, also when the editor stands already`, async () => {
+    test(`a double tap on Reply, Forward or Internal note chooses nothing else at ${width} px, also when the editor stands already`, async () => {
       for (const [name, taps] of [
         ["Antworten", 2],
         ["Antworten", 3],
         ["Weiterleiten", 2],
+        ["Interne Notiz", 2],
       ] as const) {
         const { page } = await openPhone({ width });
         try {
@@ -277,12 +278,64 @@ describe("the first words of a reply on a phone", () => {
           const box = await page.locator(".mail-start").getByRole("button", { name, exact: true }).boundingBox();
           if (!box) throw new Error(`${name} has no place`);
           await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { clickCount: taps });
-          const text = name === "Antworten" ? EDITOR : "[data-mail-compose-window] .cm-content";
+          const note = '.reply [data-mail-reply-box="note"] textarea';
+          const text = { Antworten: EDITOR, Weiterleiten: "[data-mail-compose-window] .cm-content", "Interne Notiz": note }[name];
           await page.locator(`${text}:focus`).first().waitFor();
           await page.keyboard.type("Hallo");
-          expect(await page.locator(text).first().innerText()).toStartWith("Hallo");
-          expect(await page.locator('[data-mail-reply-box="note"]').count()).toBe(0);
+          if (name === "Interne Notiz") expect(await page.locator(note).inputValue()).toBe("Hallo");
+          else expect(await page.locator(text).first().innerText()).toStartWith("Hallo");
+          expect(await page.locator(note).count()).toBe(name === "Interne Notiz" ? 1 : 0);
+          expect(await page.getByRole("button", { name: "Zusammenfassung speichern" }).count()).toBe(0);
         } finally {
+          await page.close();
+        }
+      }
+    }, 60_000);
+
+  for (const width of [390, 1440])
+    test(`a press on a way to answer counts once something is written, however quick it comes, at ${width} px`, async () => {
+      for (const [open, typed, choose, chosen] of [
+        ["Interne Notiz", "Notiz", "Zusammenfassung", "summary"],
+        ["Interne Notiz", "", "Zusammenfassung", "note"],
+        ["Antworten", "Hallo", "Interne Notiz", "note"],
+        ["Antworten", "", "Interne Notiz", "reply"],
+      ] as const) {
+        const { page, release } = await openPhone({ width });
+        try {
+          await editorStands(page);
+          // Both taps in one task: no machine is quicker, so the time between them never decides.
+          await page.evaluate(
+            ({ open, typed, choose }) => {
+              const tap = (place: string, name: string) => {
+                const buttons = [...document.querySelectorAll<HTMLElement>(`${place} button`)];
+                const button = buttons.find((one) => (one.getAttribute("aria-label") ?? one.textContent)?.trim() === name);
+                if (!button) throw new Error(`${place} has no ${name}`);
+                button.focus();
+                button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 90, clientY: 150 }));
+              };
+              tap(".mail-start", open);
+              const box = open === "Antworten" ? "mail" : "note";
+              const field = document.querySelector<HTMLElement>(`.reply [data-mail-reply-box="${box}"] :is(.cm-content, textarea)`);
+              if (!field) throw new Error("Nothing to write in");
+              field.focus();
+              if (typed) document.execCommand("insertText", false, typed);
+              tap(".reply .mail-reply-modes", choose);
+            },
+            { open, typed, choose },
+          );
+          await settled(page);
+          const note = page.locator('.reply [data-mail-reply-box="note"]');
+          const shown = !(await note.isVisible())
+            ? "reply"
+            : (await note.getByRole("button", { name: "Zusammenfassung speichern" }).count())
+              ? "summary"
+              : "note";
+          expect({ open, typed, choose, shown }).toEqual({ open, typed, choose, shown: chosen });
+          // The caret is where the person writes, also after a tap that chose nothing.
+          if (!typed)
+            await page.locator(`${open === "Antworten" ? EDITOR : '.reply [data-mail-reply-box="note"] textarea'}:focus`).waitFor();
+        } finally {
+          release();
           await page.close();
         }
       }
