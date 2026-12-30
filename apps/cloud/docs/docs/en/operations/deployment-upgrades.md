@@ -487,7 +487,7 @@ deletes an object today. This also holds for an account that is disabled, that h
 or that an OAuth client uses. [Find these
 accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) before the update, because
 only the backup brings them back. If somebody takes the object out of the trash later, create
-new keys there.
+new keys there. An account that was created after the update stays, because its key works.
 
 The application deletes them 10 minutes after its start, so this holds up neither its start nor
 another application. As soon as it is ready, a warning in its log says how many accounts of a
@@ -509,7 +509,8 @@ made-up data this took about 10 to 25 ms for each key: a few seconds for some hu
 up to eight and a half minutes for 20,000. Your installation can be faster or slower. The log
 says at the start how many accounts there are, then twice a minute how far it is. Its last line
 says how long it took, how many permissions it removed (`removedGrants`), and how many accounts
-have no object any more (`objectMissing`). Those end 10 minutes after the start.
+have no object any more (`objectMissing`). Those from before the update end 10 minutes after the
+start.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and

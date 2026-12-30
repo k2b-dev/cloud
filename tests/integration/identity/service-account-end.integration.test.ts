@@ -90,12 +90,16 @@ suiteFor(
   };
   const removeShelf = (id: string) => sql`DELETE FROM library_shelves WHERE id = ${id}`.execute();
   type Account = { id: string; token: string };
-  /** An account with one key, written like a release that knows only the columns from before. */
+  let converted = false;
+  /**
+   * An account with one key, written like a release that knows only the columns from before. An active one is created the old
+   * way after the conversion.
+   */
   const addAccount = async (
     oldId: string,
     {
       key = "Import",
-      status = "active",
+      status = "waiting",
       at = [LIBRARY, "bookcase"],
       client = false,
     }: { key?: string; status?: "active" | "waiting" | "disabled"; at?: [appId: string, type: string]; client?: boolean } = {},
@@ -106,7 +110,8 @@ suiteFor(
       VALUES (${`${TITLE} API keys`}, 'resource_bound', ${status === "waiting" ? "active" : status}, ${at[0]}, ${at[1]}, ${oldId}, ${person}::uuid)
       RETURNING id`;
     const { id } = row!;
-    if (status === "waiting") await sql`UPDATE auth.service_accounts SET status = 'waiting', awaits_app = true WHERE id = ${id}::uuid`;
+    if (converted && status !== "active")
+      await sql`UPDATE auth.service_accounts SET status = ${status}, awaits_app = true WHERE id = ${id}::uuid`;
     const prefix = createHash("md5").update(id).digest("hex").slice(0, 24);
     const secret = createHash("sha256").update(`secret ${++count}`).digest("hex");
     await sql`INSERT INTO auth.service_account_credentials (service_account_id, name, kind, token_prefix, secret_hash, scopes, created_by)
@@ -114,6 +119,25 @@ suiteFor(
     if (client)
       await sql`INSERT INTO oauth.clients (name, redirect_uris, service_account_id) VALUES (${`Program ${++count}`}, '{}', ${id}::uuid)`;
     return { id, token: `cld_${prefix}_${secret}` };
+  };
+  /** An account that people created with the declared type, under its name of that release. */
+  const addDeclared = async (type: string, id: string): Promise<Account> => {
+    const created = await as(LIBRARY, async () =>
+      serviceAccountCredentials.createServiceAccountWithKey({
+        owner: {
+          type: "resource",
+          appId: LIBRARY,
+          resourceType: type,
+          resourceId: id,
+          actor: (await loadCurrentUser({ userId: person }))!,
+          accessSubject: { type: "user", userId: person },
+          authorize: async () => ok(),
+        },
+        name: "Today",
+      }),
+    );
+    if (!created.ok) throw new Error(created.error.message);
+    return { id: created.data.credential.serviceAccountId, token: created.data.token };
   };
   const addGrant = async (shelfId: string, accountId: string) => {
     const [access] = await sql<
@@ -261,6 +285,7 @@ suiteFor(
     await migrateAuth();
     await migrateRoomAccess();
     await changeOver();
+    converted = true;
   }, 120_000);
   beforeEach(async () => {
     hooks.before = undefined;
@@ -292,10 +317,10 @@ suiteFor(
       blocked: await addAccount(shelves.blocked.oldId, { status: "disabled" }),
     };
     await addGrant(shelves.kept.id, kept.living.id);
+    // Created the old way since the conversion: its key works, so it stays although its object is gone.
+    const oldWay = await addAccount(shelves.gone.oldId, { status: "active", key: "Backup" });
     const gone = {
       waiting: await addAccount(shelves.gone.oldId, { status: "waiting", key: "Export" }),
-      // Made the old way after the conversion: it is active, and its key works.
-      active: await addAccount(shelves.gone.oldId, { key: "Backup" }),
       blocked: await addAccount(shelves.gone.oldId, { status: "disabled", key: "Blocked" }),
       program: await addAccount(shelves.gone.oldId, { status: "waiting", key: "Beside a program", client: true }),
       trash: await addAccount(shelves.trash.oldId, { status: "waiting", key: "In the trash" }),
@@ -303,42 +328,25 @@ suiteFor(
       converted: atOnce[0]!.account,
       convertedBlocked: atOnce[1]!.account,
     };
-    for (const account of [gone.waiting, gone.active, gone.trash]) await addGrant(shelves.kept.id, account.id);
+    for (const account of [gone.waiting, oldWay, gone.trash]) await addGrant(shelves.kept.id, account.id);
     for (const { id } of [shelves.gone, shelves.renumbered, ...atOnce.map(({ shelf }) => ({ id: shelf }))]) await removeShelf(id);
     trash.add(shelves.trash.id);
     await addShelf("17");
 
     // People created these at a shelf of today, one of them at the number that another shelf had before.
     const today = [];
-    for (const id of [shelves.kept.id, "17"]) {
-      const created = await as(LIBRARY, async () =>
-        serviceAccountCredentials.createServiceAccountWithKey({
-          owner: {
-            type: "resource",
-            appId: LIBRARY,
-            resourceType: "shelf",
-            resourceId: id,
-            actor: (await loadCurrentUser({ userId: person }))!,
-            accessSubject: { type: "user", userId: person },
-            authorize: async () => ok(),
-          },
-          name: "Today",
-        }),
-      );
-      if (!created.ok) throw new Error(created.error.message);
-      today.push({ id: created.data.credential.serviceAccountId, token: created.data.token });
-    }
-    expect(await signsIn(gone.active.token)).toBe(true);
+    for (const id of [shelves.kept.id, "17"]) today.push(await addDeclared("shelf", id));
+    expect(await signsIn(oldWay.token)).toBe(true);
 
     await startLibrary(before);
-    expect(await existing(Object.values(gone))).toBe(8);
+    expect(await existing(Object.values(gone))).toBe(7);
     const all = await living(Object.values(gone));
     await as(LIBRARY, pass);
 
     expect(await existing(Object.values(gone))).toBe(0);
     expect(await living()).toEqual(all);
     for (const { token } of Object.values(gone)) expect(await signsIn(token)).toBe(false);
-    for (const { token } of [kept.living, ...today]) expect(await signsIn(token)).toBe(true);
+    for (const { token } of [kept.living, oldWay, ...today]) expect(await signsIn(token)).toBe(true);
     const [client] = await sql<
       { account: string | null }[]
     >`SELECT service_account_id AS account FROM oauth.clients ORDER BY created_at DESC, id LIMIT 1`;
@@ -349,7 +357,6 @@ suiteFor(
     // The history goes on naming them, never with the name that the application gave them.
     const named = [
       [gone.waiting, "Export"],
-      [gone.active, "Backup"],
       [gone.blocked, "Blocked"],
       [gone.program, "API key", "Beside a program"],
       [gone.trash, "In the trash"],
@@ -498,6 +505,23 @@ suiteFor(
       },
     );
 
+    test("are counted right if both are taken over at the same time", async () => {
+      // More objects than one package takes, so each takeover meets accounts that the other one has not reached yet.
+      for (let i = 0; i < 65; i++) {
+        const drawer = crypto.randomUUID();
+        drawers.set(drawer, `today-${drawer}`);
+        await addAccount(drawer, { status: "waiting" });
+        await addAccount((await addShelf()).oldId, { status: "waiting" });
+      }
+      const gone = await addAccount(crypto.randomUUID(), { status: "waiting" });
+      await as(LIBRARY, () => Promise.all([takeOver.shelf(), takeOver.drawer()]));
+      expect(accountsToEnd.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[gone.id]]);
+      const before = await living([gone]);
+      await pass();
+      expect(await existing([gone])).toBe(0);
+      expect(await living()).toEqual(before);
+    }, 30_000);
+
     test("keep the accounts of the second one, if the application starts although its takeover failed", async () => {
       drawers.set("drawer-3", "today-3");
       const account = await addAccount("drawer-3", { status: "waiting" });
@@ -520,6 +544,50 @@ suiteFor(
       expect(accountsToEnd).toEqual([]);
       expect(await existing([account])).toBe(1);
     });
+  });
+
+  test.each(["bookcase", "shelf"])("a key that works never ends, if the type was called %s before", async (type) => {
+    // This lookup knows only the ids from before.
+    const before: ServiceAccountsBefore = { ...shelvesBefore, type };
+    const shelf = await addShelf();
+    const works = [
+      await addAccount(shelf.id, { status: "active", at: [LIBRARY, type] }),
+      await addAccount(crypto.randomUUID(), { status: "active", at: [LIBRARY, type] }),
+      await addDeclared(type, shelf.id),
+      await addDeclared(type, crypto.randomUUID()),
+    ];
+    const gone = await addAccount(crypto.randomUUID(), { at: [LIBRARY, type] });
+    await startLibrary(before);
+    expect(accountsToEnd.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[gone.id]]);
+    // Also if it got into the list.
+    accountsToEnd[0]!.accounts.push(...works.map(({ id }) => ({ id, object_before: shelf.id, awaits_app: true })));
+    const all = await living([gone]);
+    await pass();
+    expect(await living()).toEqual(all);
+    for (const { token } of works) expect(await signsIn(token)).toBe(true);
+  });
+
+  test("a lookup that also knows the ids of today keeps the keys that somebody created with them", async () => {
+    // As in the guide for authors.
+    const before: ServiceAccountsBefore = {
+      type: "bookcase",
+      objects: async (tx, ids) => {
+        const rows = await tx<{ id: string; old_id: string }[]>`
+          SELECT id, old_id FROM library_shelves WHERE (old_id IN ${tx(ids)} OR id IN ${tx(ids)}) ORDER BY id FOR SHARE`;
+        const today = new Map(rows.flatMap(({ id, old_id }) => [[id, id] as const, [old_id, id] as const]));
+        return ids.map((id) => ({ before: id, id: today.get(id) ?? null }));
+      },
+    };
+    const shelf = await addShelf();
+    const old = await addAccount(shelf.oldId, { status: "waiting" });
+    const oldWay = await addAccount(shelf.id, { status: "active" });
+    const declared = await addDeclared("bookcase", shelf.id);
+    const gone = await addAccount(crypto.randomUUID(), { status: "waiting" });
+    await startLibrary(before);
+    expect(accountsToEnd.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[gone.id]]);
+    await pass();
+    expect(await existing([gone])).toBe(0);
+    for (const token of [old.token, oldWay.token, declared.token]) expect(await signsIn(token)).toBe(true);
   });
 
   test("two containers at the same time end each account once", async () => {

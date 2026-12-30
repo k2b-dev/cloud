@@ -29,7 +29,8 @@ export type ServiceAccountsBefore = {
   /**
    * The public id of each object today, or `null` for one that is gone or in the trash. `null` is final: Cloud deletes the
    * accounts of this object with their keys ten minutes after the start, and asks once more right before. A wrong `null` ends
-   * the keys of a living object for good, so throw if you cannot know the answer. Answer every id that it receives, because a
+   * the keys of a living object for good, so throw if you cannot know the answer. It also receives ids of today, if a key was
+   * created under the old type with one: find these objects too, or throw. Answer every id that it receives, because a
    * missing answer stops the takeover. An id can be any text. Read with `tx` only, and lock the rows with
    * `ORDER BY id FOR SHARE`: the deletion of an object then waits, instead of meeting this transaction in a deadlock.
    */
@@ -46,10 +47,19 @@ export type Source = {
   type: string;
   declaration: ObjectServiceAccountsDeclaration;
   before: ServiceAccountsBefore;
+  /** The accounts whose object this takeover did not know, once it is done. */
+  missing?: ReadonlySet<string>;
 };
-export type AccountRow = { id: string; name: string; status: "active" | "waiting" | "disabled"; object_before: string };
-/** An account from before whose object the application no longer has, exactly as the takeover read it. */
-export type MissingAccount = Pick<AccountRow, "id" | "object_before">;
+export type AccountRow = {
+  id: string;
+  name: string;
+  status: "active" | "waiting" | "disabled";
+  /** It is from before the conversion, so nobody can sign in with it. An account that was created since then does not wait. */
+  awaits_app: boolean;
+  object_before: string;
+};
+/** An account whose object the application does not know, exactly as the takeover read it. */
+export type MissingAccount = Pick<AccountRow, "id" | "object_before" | "awaits_app">;
 type KeyRow = {
   id: string;
   service_account_id: string;
@@ -189,7 +199,7 @@ export const waitingAccounts = (
 const nextAccounts = async (tx: TransactionSQL, source: Source, after: string | null): Promise<Taken[]> => {
   // The lock on the row keeps out every change of the account or of its keys, so no further lock for each one is needed.
   const accounts = await tx<AccountRow[]>`
-    SELECT a.id, a.name, a.status, a.resource_id AS object_before FROM auth.service_accounts a
+    SELECT a.id, a.name, a.status, a.awaits_app, a.resource_id AS object_before FROM auth.service_accounts a
     WHERE ${waitingAccounts(source, after)} AND a.resource_id IN (
       SELECT a.resource_id FROM auth.service_accounts a WHERE ${waitingAccounts(source, after)}
       GROUP BY a.resource_id ORDER BY a.resource_id LIMIT ${OBJECTS_PER_PACKAGE})
@@ -447,7 +457,7 @@ const takeOverPackage = async (tx: TransactionSQL, source: Source, attempt: Atte
   for (const account of accounts) {
     const today = objects.get(account.object_before);
     if (!today) {
-      done.objectMissing.push({ id: account.id, object_before: account.object_before });
+      done.objectMissing.push({ id: account.id, object_before: account.object_before, awaits_app: account.awaits_app });
       continue;
     }
     const taken = await naming(attempt, failedAt(source, account), () => takeOverAccount(tx, source, today, account));
@@ -495,8 +505,9 @@ const runPackage = async (db: SQL, source: Source, after: string | null): Promis
  * the application created the old way since. It takes over a limited number of objects in each transaction. If one fails, it
  * throws, and the next start goes on there.
  *
- * Accounts whose object is gone or in the trash end with their keys, as when an object is deleted. That happens after the
- * start, so it never holds up the application, see `startEndingServiceAccounts()`.
+ * Accounts from before the conversion whose object is gone or in the trash end with their keys, as when an object is
+ * deleted. That happens after the start, so it never holds up the application, see `startEndingServiceAccounts()`. An
+ * account that was created since the conversion stays, because its key works.
  */
 export const takeOverServiceAccounts = async <const Definitions extends Pick<CapabilityDefinitions, "types">>(
   capabilities: Definitions,
@@ -560,8 +571,13 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
       objectMissing: missing.length,
       seconds: Math.round((performance.now() - started) / 1000),
     });
-  // This one saw every account that an earlier takeover under the same old name left, so its list takes the place of that one.
-  const earlier = accountsToEnd.findIndex((task) => takeoversLike(source).includes(task.source));
+  // Takeovers under the same old name can also run at the same time. Then each one misses accounts that another one takes
+  // over, so only an account that every one of them missed counts. The last one to finish knows all lists.
+  source.missing = new Set(missing.map(({ id }) => id));
+  const alike = takeoversLike(source);
+  // The key of an account that was created since the conversion works, so nobody may delete it here.
+  const missedByAll = missing.filter(({ id, awaits_app }) => awaits_app && alike.every((other) => other.missing?.has(id) ?? true));
+  const earlier = accountsToEnd.findIndex((task) => alike.includes(task.source));
   if (earlier >= 0) accountsToEnd.splice(earlier, 1);
-  if (missing.length) accountsToEnd.push({ source, accounts: missing });
+  if (missedByAll.length) accountsToEnd.push({ source, accounts: missedByAll });
 };

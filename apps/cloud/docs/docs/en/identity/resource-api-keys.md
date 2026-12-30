@@ -416,8 +416,10 @@ export const takeOverItemAccounts = () =>
     type: "inventory_item",
     objects: async (tx, ids) => {
       const items = await tx<{ id: string; old_id: string }[]>`
-        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
-      const today = new Map(items.map((item) => [item.old_id, item.id]));
+        SELECT id, old_id FROM inventory.items WHERE (old_id IN ${tx(ids)} OR id IN ${tx(ids)}) AND deleted_at IS NULL
+        ORDER BY id FOR SHARE`;
+      // Somebody can have created a key with the ID of today, so both IDs lead to the item.
+      const today = new Map(items.flatMap(({ id, old_id }) => [[id, id] as const, [old_id, id] as const]));
       return ids.map((before) => ({ before, id: today.get(before) ?? null }));
     },
     // Only for scopes that Cloud does not know.
@@ -458,6 +460,20 @@ somebody restores later needs new keys. A missing answer stops the takeover.
 **A wrong `null` ends the keys of an object that is still there, and only a backup brings them
 back.** So `objects` must throw if it cannot know the answer. Never turn an error into `null`.
 
+**Only accounts from before the changeover are deleted.** An account that was created since then,
+the old way or with the declared type, stays also if its object is gone, because its key works. An
+administrator can disable it.
+
+**`objects` can also receive IDs of today,** if keys were created under the old type with such an
+ID: before the update, through a route that you forgot, or in an earlier release that declared the
+type under its old name. These objects are there, so `objects` has to find them too, as the example
+does, or throw. If it answers `null`, the accounts from before the changeover are deleted with
+their keys.
+
+Search for both IDs only if no ID of today was ever the old ID of another object. Otherwise the
+key of one object can open another one. This can happen with numbers, for example. Then nobody can
+tell which object such an ID means, and Cloud cannot either: search only for the old ID.
+
 The deletion begins 10 minutes after `app.start()` has made your application ready, and takes a
 few accounts at a time. The log says at the start how many accounts will end, so an operator
 can stop the application if this number cannot be right. Cloud calls `objects` once more in the
@@ -485,8 +501,9 @@ type out, for example until a later release, its accounts are deleted with their
 This does not work if one of your types still has the old name, because the function throws for
 the others. Their accounts are then deleted after the takeover of that type.
 
-In the log of the first call, `objectMissing` also counts the accounts of the types that come
-after it. The number of accounts that will end is right.
+You can make these calls one after the other or at the same time. In the log of each call,
+`objectMissing` can also count accounts that another call takes over. The warning about the
+accounts that will end counts only those that no call knows.
 
 ### Lock the objects that you look up
 
@@ -548,8 +565,9 @@ later. Stop using `createResourceApiToken()` in the same release.
 If your application still creates a key the old way, for example in an older container that
 runs beside the new one, no key that is there gets more access. `getByResource()` and
 `getOrCreateResourceBound()` no longer find an account that was taken over. The new key gets
-an account of its own, and the next start takes it over. It must have the old type and the
-old ID, because your query gets this ID.
+an account of its own, and the next start takes it over. It must have the old type, and an ID
+that your `objects` finds. Otherwise the account stays as it is, and its key goes on working with
+its scopes.
 
 There is one exception. A container with a version of `@k2b/cloud` from before this function
 still finds the account if neither the type nor the ID has changed. If it raises the access

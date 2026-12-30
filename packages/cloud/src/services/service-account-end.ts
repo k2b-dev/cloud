@@ -79,8 +79,8 @@ const endPackage = async (
   // That the memberships come first only makes a conflict rarer, and no test fails if somebody turns the order around.
   await tx`LOCK TABLE auth.service_account_groups, auth.access IN ROW EXCLUSIVE MODE NOWAIT`;
   const locked = await tx<AccountRow[]>`
-    SELECT a.id, a.name, a.status, a.resource_id AS object_before FROM auth.service_accounts a
-    WHERE ${waitingAccounts(source, null)} AND (a.id, a.resource_id) IN (
+    SELECT a.id, a.name, a.status, a.awaits_app, a.resource_id AS object_before FROM auth.service_accounts a
+    WHERE ${waitingAccounts(source, null)} AND a.awaits_app AND (a.id, a.resource_id) IN (
       SELECT id, object FROM unnest(${toPgUuidArray(missing.map(({ id }) => id))}::uuid[],
         ${toPgTextArray(missing.map((account) => account.object_before))}::text[]) read(id, object))
     ORDER BY a.id FOR UPDATE OF a NOWAIT`;
