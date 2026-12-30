@@ -133,6 +133,8 @@ export const Lookup = (incoming: LookupProps) => {
   const chosenGroup = createUniqueId();
   const offeredGroup = createUniqueId();
   let field: HTMLInputElement | undefined;
+  /** Whether the row was chosen before the key that is being handled: `aria-selected`. */
+  let before: string | null;
   let box: HTMLDivElement | undefined;
   const focusList = () => {
     const target = box?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ?? box?.querySelector<HTMLElement>('[role="option"]');
@@ -246,6 +248,13 @@ export const Lookup = (incoming: LookupProps) => {
       <div
         ref={box}
         class="k2-lookup-body"
+        on:keydown={{
+          // before the listbox hears of the key
+          handleEvent: (event: KeyboardEvent) => {
+            before = event.target instanceof Element ? event.target.ariaSelected : null;
+          },
+          capture: true,
+        }}
         onKeyDown={(event) => {
           if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
           // the listbox moves the focus before the key reaches this box, so the option the key was pressed on is
@@ -254,11 +263,18 @@ export const Lookup = (incoming: LookupProps) => {
           const free = (option: HTMLElement) => option.matches('[aria-selected="false"]:not([aria-disabled="true"])');
           const [first, last] = [options[0], options.at(-1)];
           let next: HTMLElement | undefined;
-          // Arrow up from the first entry goes back to the search, where typing goes on
-          if (event.key === "ArrowUp" && event.target === first) next = field;
+          // Arrow up from the first entry goes back to the search, where typing goes on. With Shift the key can choose
+          // that entry, and then it stays there.
+          if (event.key === "ArrowUp" && event.target === first && first?.ariaSelected === before) next = field;
           // Arrow down from the last entry stays there. Once that one is chosen, the next Enter would take it out again,
-          // so the arrow starts over with the first one that is not
-          if (event.key === "ArrowDown" && event.target === last && last?.ariaSelected === "true") next = options.find(free);
+          // so the arrow starts over with the first one that is not. Only the arrow alone, pressed anew: Shift extends a
+          // range, which ends with the list, and a key held down ends there too.
+          const alone = !(event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.repeat);
+          if (event.key === "ArrowDown" && alone && event.target === last && last?.ariaSelected === "true") {
+            next = options.find(free);
+            // a range from the last entry up to here would hold the whole list
+            if (next) list.forgetRange();
+          }
           if (!next) return;
           event.preventDefault();
           next.focus();

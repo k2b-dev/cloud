@@ -219,9 +219,11 @@ const hear = (event: Event) => {
   };
   follow();
 };
+/** Shift, Ctrl, Alt or Cmd by itself. It repeats while a person holds it during their presses, and does nothing yet. */
+export const isModifier = (event: KeyboardEvent): boolean => ["Shift", "Control", "Alt", "Meta"].includes(event.key);
 /** The person types, goes on with the keys or scrolls: what they press next is new to them. */
 const moveOn = (event: Event) => {
-  if (event.isTrusted) forget();
+  if (event.isTrusted && !(event instanceof KeyboardEvent && isModifier(event))) forget();
 };
 
 // Heard from the moment this module loads, so before any layer that opens later: a layer listens on the window as well,

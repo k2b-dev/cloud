@@ -643,6 +643,52 @@ for (const hand of browserName === "chromium" ? (["mouse", "finger", "pen"] as c
       );
     }, 30_000);
 
+// From this row, these keys: then these are chosen, and the focus is there ("" is the search). The list ends with Ben
+// Conrad. Only the arrow alone starts over at the top.
+const RANGES = [
+  ["Ben Albers", "Enter Shift+ArrowDown Shift+ArrowDown", "BA BB BC", "BC"],
+  ["Ben Albers", "Enter Shift+ArrowDown Shift+ArrowDown Shift+ArrowDown Shift+ArrowDown", "BA BB BC", "BC"],
+  ["Ben Albers", "Enter Shift+ArrowDown Shift+ArrowDown Shift+ArrowDown Shift+ArrowUp", "BA BB", "BB"],
+  ["Ben Conrad", "Shift+ArrowDown", "BC", "BC"],
+  ["Ben Conrad", "Enter Shift+ArrowDown Shift+ArrowDown", "BC", "BC"],
+  ["Ben Conrad", "Enter Control+ArrowDown", "BC", "BC"],
+  ["Ben Conrad", "Enter Meta+ArrowDown", "BC", "BC"],
+  ["Ben Conrad", "Enter Alt+ArrowDown", "BC", "BC"],
+  ["Ben Conrad", "Enter ArrowDown", "BC", "AA"],
+  ["Ben Conrad", "Enter ArrowDown Shift+ArrowDown", "AA AB BC", "AB"],
+  ["Ben Conrad", "Enter ArrowDown Shift+Enter", "AA BC", "AA"],
+  ["Ada Albers", "Shift+ArrowUp", "AA", "AA"],
+  ["Ada Albers", "Shift+ArrowUp Shift+ArrowUp", "AA", ""],
+] as const;
+for (const [from, keys, people, at] of RANGES)
+  test(`lookup, ${from}: ${keys}`, async () => {
+    await withPage({ part: "lookup" }, async (page) => {
+      await row(page, from).focus();
+      for (const key of keys.split(" ")) await page.keyboard.press(key);
+      await settled(page);
+      const focus = await page.evaluate(() => document.activeElement?.textContent ?? "");
+      expect([(await chosen(page)).map(initials).sort().join(" "), initials(focus).slice(0, 2)]).toEqual([people, at]);
+    });
+  });
+
+for (const part of ["picker", "tags"] as const)
+  test(`${part}: Shift held down, which repeats, changes nothing between the two presses of a double click`, async () => {
+    await withPage({ part }, async (page) => {
+      await enter(page, part);
+      const before = await names(page);
+      const at = await middle(row(page, "Ada Brandt"));
+      await page.keyboard.down("Shift");
+      await press(page, at);
+      await page.keyboard.down("Shift");
+      await settled(page);
+      expect(await names(page)).toEqual(before);
+      await press(page, at, 2);
+      await page.keyboard.up("Shift");
+      await settled(page);
+      expect(await chosen(page)).toEqual(["Ada Brandt"]);
+    });
+  });
+
 test("eight: after a press that opened the list and ended on a row, the keys go on from that row", async () => {
   await withPage({ part: "eight" }, async (page) => {
     // the list's behaviour takes over with the first opening

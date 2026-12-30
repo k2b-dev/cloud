@@ -30,6 +30,7 @@ import { useFilePick } from "./behavior/files";
 import { useListbox } from "./behavior/lists";
 import { usePopover } from "./behavior/overlays";
 import { colorCode, useColor, useRange } from "./behavior/pickers";
+import { isModifier } from "./behavior/presses";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
 import { useTip } from "./behavior/tip";
@@ -1471,7 +1472,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
             composing = false;
           }}
           onKeyDown={(event: KeyboardEvent) => {
-            setKeys((count) => count + 1);
+            if (!isModifier(event)) setKeys((count) => count + 1);
             if (!props.onDone || event.key !== "Enter" || isComposingKey(event) || composing) return;
             if (query().trim() || input?.getAttribute("aria-activedescendant")) return;
             event.preventDefault();
