@@ -724,18 +724,18 @@
 .k2b-ui .cloud-blocks__form-date > .k2-field > .k2-field-label {
   min-height: 0;
   color: var(--k2b-text-secondary);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  line-height: 1.125rem;
+  /* v2-field-type: allow the other fields of a view's form are not v2 yet, and one form has one size of labels */
+  font: 600 0.8125rem / 1.125rem var(--k2-font);
 }
 
 :is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .cloud-blocks__form-date > .k2-field > .k2-field-label {
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  /* v2-field-type: allow the labels of the other fields grow on the phone, too */
+  font: 600 0.875rem / 1.25rem var(--k2-font);
 }
 
 @media (pointer: fine) {
   .k2b-ui .cloud-blocks__form-date .k2-input > input {
+    /* v2-field-type: allow what a person enters has the size of the fields beside it, which are not v2 yet */
     font-size: 0.875rem;
   }
 }
