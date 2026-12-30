@@ -61,7 +61,7 @@ export const nextFrames = (page: Page) =>
 
 /**
  * Waits until the picture and what lies on it have not moved for a while, however long a busy machine takes to roll, zoom or
- * open something. The band waits up to 700 ms before it straightens itself, so it is still for a little longer than that.
+ * open something. The band never stands between two weeks for that long: it straightens itself as soon as the browser stops.
  */
 export const atRest = (page: Page) =>
   page.evaluate(async () => {

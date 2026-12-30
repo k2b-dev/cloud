@@ -49,7 +49,7 @@ const tools = () => {
     const { from, to } = cal.visible();
     return known.step === cal.chosen() && known.date === key(cal.day()) && (ranges.at(-1) ?? range) === `${key(from)} ${key(to)}`;
   };
-  /** The band stands on the week that the calendar names. WebKit does not snap, and the calendar straightens it only later. */
+  /** The band stands on the week that the calendar names. WebKit does not always snap, and the calendar then straightens it. */
   const isWhole = () => {
     const { off, names, shows } = stand();
     return off === 0 && names === shows && band().dataset.free === undefined;

@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
+import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled, waitInPage } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
-import { soon } from "../../../test/time-calendar-hand";
+import { atRest, drag, newWindow, runClock, soon } from "../../../test/time-calendar-hand";
 import { axeFaults, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, keyOfDay } from "./days";
@@ -341,6 +341,142 @@ test("the band rolls with the wheel, rests on whole weeks and tells the applicat
     expect(places.every(([, history]) => history === "replace")).toBe(true);
   });
 }, 20_000);
+
+/** Watches the band: where it stands in rows, where the browser said it stopped, and how often the calendar set a place. */
+const watchBand = (page: Page, { snaps = true, tells = true } = {}) =>
+  page.evaluate(
+    ({ snaps, tells }) => {
+      const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+      if (!snaps) band.style.scrollSnapType = "none";
+      if (!tells) window.addEventListener("scrollend", (event) => event.stopImmediatePropagation(), { capture: true });
+      const row = () => band.scrollTop / Number.parseFloat(band.style.gridAutoRows);
+      const seen = { row, stops: [] as number[], sets: 0 };
+      const scrollTo = band.scrollTo.bind(band);
+      band.scrollTo = (options?: ScrollToOptions | number) => {
+        seen.sets++;
+        scrollTo(options as ScrollToOptions);
+      };
+      band.addEventListener("wheel", () => seen.stops.splice(0), { passive: true });
+      band.addEventListener("scrollend", () => seen.stops.push(row()));
+      Object.assign(window, { seen });
+    },
+    { snaps, tells },
+  );
+const watched = (page: Page) =>
+  page.evaluate(() => {
+    const { seen } = window as unknown as { seen: { row: () => number; stops: number[]; sets: number } };
+    return { row: seen.row(), stops: seen.stops, sets: seen.sets };
+  });
+const isWhole = (row: number) => Math.abs(row - Math.round(row)) < 0.01;
+
+/**
+ * The time of the calendar stands still here, so none of its waits ends. WebKit on Linux stops between two weeks after a few
+ * quick steps of the wheel, and what brings the band to a whole week then is only that the browser says it has stopped.
+ */
+for (const step of ["month", "2weeks"] as const) {
+  test(`the band goes to the nearest week as soon as the browser stops: ${step}`, async () => {
+    await pages.open(scene({ step, manual: true }), WIDE, async (page) => {
+      await runClock(page, 2000);
+      await hoverInPlace(day(page, "2027-03-17"));
+      await watchBand(page);
+      for (const way of [150, -90, 240, 70, -200, 130]) {
+        await swing(page, 0, way, 6);
+        await atRest(page);
+        const { row, stops, sets } = await watched(page);
+        expect({ way, row, whole: isWhole(row) }).toEqual({ way, row, whole: true });
+        const between = stops.find((at) => !isWhole(at));
+        if (between !== undefined) expect(row).toBeCloseTo(Math.round(between), 1);
+        // Chromium snaps by itself, so the calendar has nothing to do there.
+        if (browserName === "chromium") expect({ way, sets }).toEqual({ way, sets: 0 });
+        await runClock(page, 2000);
+        // settled: the band is at rest since before the clock ran, and must not move with it
+        const { week, off } = await top(page);
+        expect({ week, off }).toEqual({ week: keyOfDay(await page.evaluate(() => window.calendarPage.calendar!.from())), off: 0 });
+      }
+    });
+  }, 30_000);
+}
+
+test("a band that stands at a whole week when the browser stops is left alone", async () => {
+  for (const step of ["month", "2weeks"] as const) {
+    await pages.open(scene({ step }), WIDE, async (page) => {
+      await hoverInPlace(day(page, "2027-03-17"));
+      await watchBand(page);
+      const before = (await watched(page)).row;
+      // Every browser snaps after a single step.
+      for (const way of [120, 120, -120]) {
+        await page.mouse.wheel(0, way);
+        await atRest(page);
+      }
+      const { row, stops, sets } = await watched(page);
+      expect({ step, moved: row !== before, whole: isWhole(row), stops: stops.length > 0, sets }).toEqual({
+        step,
+        moved: true,
+        whole: true,
+        stops: true,
+        sets: 0,
+      });
+      await page.evaluate(() => document.querySelector(".k2-tcal-band")!.dispatchEvent(new Event("scrollend")));
+      expect(await watched(page)).toMatchObject({ row, sets: 0 });
+    });
+  }
+}, 30_000);
+
+test("where the browser leaves the band between two weeks, it goes on as it stops, or after the old wait where no end is told", async () => {
+  for (const [tells, reducedMotion] of [[true], [true, "reduce"], [false]] as const) {
+    await pages.open(scene({ manual: true }), { ...WIDE, reducedMotion }, async (page) => {
+      await runClock(page, 2000);
+      await hoverInPlace(day(page, "2027-03-17"));
+      await watchBand(page, { snaps: false, tells });
+      const before = (await watched(page)).row;
+      await page.mouse.wheel(0, 40);
+      await atRest(page);
+      if (!tells) {
+        const { row, sets } = await watched(page);
+        expect({ whole: isWhole(row), sets }).toEqual({ whole: false, sets: 0 });
+        await runClock(page, 800);
+        expect(await watched(page)).toMatchObject({ row, sets: 0 });
+        await runClock(page, 100);
+        await atRest(page);
+      }
+      const { row, stops, sets } = await watched(page);
+      expect({ tells, reducedMotion, row, sets }).toEqual({ tells, reducedMotion, row: before, sets: 1 });
+      // With less motion it stands there as the browser stops, without a glide.
+      expect({ reducedMotion, glides: stops.some((at) => !isWhole(at)) }).toEqual({ reducedMotion, glides: tells && !reducedMotion });
+    });
+  }
+}, 30_000);
+
+/** What someone does while the calendar brings the band to the nearest week, and the week that has to be the first one then. */
+const meanwhile: [name: string, act: (page: Page) => Promise<unknown>, week?: string][] = [
+  ["the wheel goes on", (page) => page.mouse.wheel(0, 360)],
+  ["Today", (page) => page.locator(".k2-tcal-today").click(), "2027-03-01"],
+  ["the next page", (page) => page.locator(".k2-tcal-arrow").last().click(), "2027-05-31"],
+  ["a click on a day", (page) => page.mouse.click(300, 400), "2027-04-26"],
+  ["a drag over days", (page) => drag(page, { x: 300, y: 400 }, { x: 700, y: 400 }), "2027-04-26"],
+];
+test("what someone does while the band goes to the nearest week counts", async () => {
+  for (const [name, act, week] of meanwhile) {
+    await pages.open(scene({ step: "month", date: "2027-03-10", events: [], edits: "apply" }), WIDE, async (page) => {
+      await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-05-12" }));
+      await rested(page);
+      expect((await top(page)).week).toBe("2027-04-26");
+      await page.mouse.move(300, 400);
+      await watchBand(page, { snaps: false });
+      await page.mouse.wheel(0, 50);
+      await waitInPage(page, "the calendar to move the band", () => (window as unknown as { seen: { sets: number } }).seen.sets > 0);
+      const before = (await watched(page)).row;
+      const pressed = await under(page, { x: 300, y: 400 });
+      await act(page);
+      await rested(page);
+      if (week) expect({ name, week: (await top(page)).week }).toEqual({ name, week });
+      else expect({ name, further: (await watched(page)).row - before > 2 }).toEqual({ name, further: true });
+      if (name === "a click on a day")
+        expect(await page.locator("[data-day][aria-selected='true']").getAttribute("data-day")).toBe(pressed!);
+      if (name === "a drag over days") expect((await newWindow(page))?.typing).toBe(true);
+    });
+  }
+}, 60_000);
 
 test("quick clicks all count, Today comes back, and there is no end in either direction", async () => {
   await pages.open(scene({ step: "4weeks" }), WIDE, async (page) => {

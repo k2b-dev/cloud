@@ -16,7 +16,10 @@ const MOST_ROW = BAND_ROWS - 60;
 const NEAR = 8;
 /** After this long without scrolling, the next scroll is a new movement of the band. */
 const PAUSE = 250;
-/** The band rests when it has not scrolled for this long; a glide of the browser may take a moment to begin. */
+/**
+ * The band rests when it has not scrolled for this long; a glide of the browser may take a moment to begin. A browser that
+ * tells when it stops is not waited for.
+ */
 const REST = 140;
 const GLIDE_REST = 700;
 
@@ -204,14 +207,22 @@ export const createBand = (options: BandOptions) => {
   };
 
   /**
-   * The browser does not always snap: Safari leaves out some movements, and Chromium goes on to the old place when the
-   * height of a row changes in the middle of its glide. The band then goes to the nearest week itself.
+   * The browser does not always snap: WebKit on Linux ends between two weeks after a few quick steps of the wheel, Safari
+   * leaves out some movements, and Chromium goes on to the old place when the height of a row changes in the middle of its
+   * glide. The band then goes to the nearest week itself.
    */
   const straighten = () => {
     if (free || brake.finger() || !isAway()) return;
     if (target === undefined) rollTo(weekOf(topRow()));
     else place(weekOf(target));
     restAfter(GLIDE_REST);
+  };
+  /**
+   * The browser says that it has stopped, so nothing has to be waited for. On the way to a week that was asked for this can
+   * still be the end of the scroll before it.
+   */
+  const stopped = () => {
+    if (target === undefined) straighten();
   };
 
   /** It lost its size or got it back. What was on its way when it went ends where it led to, and stands there afterwards. */
@@ -259,6 +270,7 @@ export const createBand = (options: BandOptions) => {
     });
   };
   scroller.addEventListener("scroll", scrolled, { passive: true, signal: listening.signal });
+  scroller.addEventListener("scrollend", stopped, { passive: true, signal: listening.signal });
   scroller.addEventListener("wheel", wheeled, { passive: true, signal: listening.signal });
   scroller.addEventListener("touchstart", takes, { passive: true, signal: listening.signal });
 
