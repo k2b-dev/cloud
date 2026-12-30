@@ -288,8 +288,9 @@ person typed, focused, opened, or scrolled in it, and repeats each button they
 pressed once. If the code cannot load, a toast offers a reload, and the next
 press tries again. Call `preload` after the page works, so a later opening
 waits for nothing. What registers with its surroundings, such as a `Pane`,
-stays outside the view. The view stands on the page at most once, and both
-files use the same `name`.
+stays outside the view. That includes a `Canvas` with `height="fill"`, because
+a narrow split takes the height of a pane from the canvas right in it. The view
+stands on the page at most once, and both files use the same `name`.
 
 Never load a whole package entry such as `@k2b/ui` or `@k2b/stdlib/browser` on
 demand when other browser code imports it statically. For a static import, the
