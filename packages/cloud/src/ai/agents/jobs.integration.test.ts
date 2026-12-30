@@ -736,7 +736,6 @@ databaseSuite()("jobs of agents", () => {
         modelId: "fixture",
         runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
         userMessage: { role: "user", content: [{ type: "text", text }] },
-        expectedProjectId: null,
       },
       [{ type: "text", text }],
     );
