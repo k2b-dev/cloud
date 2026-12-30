@@ -1380,6 +1380,7 @@ export const compileCapabilities = (
         description: true,
         subject: true,
         place: true,
+        group: true,
         schema: true,
         automation: true,
         catchup: true,
@@ -1389,6 +1390,8 @@ export const compileCapabilities = (
     if (!types.some((type) => type.localId === definition.subject)) throw new Error(`Event ${localId} subject must reference a local Type`);
     if (definition.place && !types.some((type) => type.localId === definition.place && type.reader))
       throw new Error(`Event ${localId} place must reference a local Type with a reader`);
+    if (definition.group !== undefined && !types.some((type) => type.localId === definition.group))
+      throw new Error(`Event ${localId} group must reference a local Type`);
     const schemas = compileAppEventSchema(definition.schema, `Event ${localId} data`);
     if (definition.catchup && !queries.has(definition.catchup)) throw new Error(`Event ${localId} catchup must reference a local Query`);
     assertAppEventDeclarationSize(appId, localId, definition, schemas.dataSchema);
@@ -1405,6 +1408,9 @@ export const compileCapabilities = (
     });
     events.set(localId, { definition, manifest });
   }
+  const eventGroups = Object.fromEntries(
+    [...events].flatMap(([localId, event]) => (event.definition.group === undefined ? [] : [[localId, event.definition.group]])),
+  );
   const subscribes = new Map<string, CompiledAppEventSubscription>();
   for (const [type, definition] of Object.entries(definitions.subscribes ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
     CapabilityQualifiedIdSchema.parse(type);
@@ -1475,6 +1481,8 @@ export const compileCapabilities = (
     actions: [...actions.values()].map((entry) => entry.manifest),
     commands,
     ...(definitions.events !== undefined ? { events: [...events.values()].map((event) => event.manifest) } : {}),
+    // Omitted when unused so manifests without a group keep their earlier hash.
+    ...(Object.keys(eventGroups).length ? { eventGroups } : {}),
     ...(definitions.subscribes !== undefined ? { subscribes: [...subscribes.values()].map((subscription) => subscription.manifest) } : {}),
     ...(Object.keys(policies).length ? { policies } : {}),
     // Omitted when unused so manifests without a provider keep their earlier hash.
@@ -1773,6 +1781,7 @@ export const resolveCapabilityManifestPresentation = (
             }),
           }
         : {}),
+      ...(current.eventGroups ? { eventGroups: current.eventGroups } : {}),
       ...(current.subscribes ? { subscribes: current.subscribes } : {}),
       ...(current.resourceTypes ? { resourceTypes: current.resourceTypes } : {}),
       ...(current.code ? { code: current.code } : {}),

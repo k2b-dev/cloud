@@ -153,7 +153,7 @@ const platformTools: Tool[] = [
     name: EVENT_LIST_TOOL,
     title: "List declared Cloud events",
     description:
-      "Discover declared event types of apps you may discover. Returns publisher appId, type, version, title, description, subject and place types (place may be null), and automation metadata. Filter by appId or automation; pass nextCursor to continue. This reads declarations only.",
+      "Discover declared event types of apps you may discover. Returns publisher appId, type, version, title, description, subject, place and group types (place and group may be null), and automation metadata. Filter by appId or automation; pass nextCursor to continue. This reads declarations only.",
     inputSchema: cloneObjectSchema(z.toJSONSchema(eventListArguments, { io: "input" })),
     outputSchema: cloneObjectSchema(z.toJSONSchema(eventPageSchema)),
     annotations: {

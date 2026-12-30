@@ -24,6 +24,7 @@ const sdkManifestNames = z.object({
   actions: z.array(sdkOperationNames),
   commands: z.array(sdkLocalName),
   events: z.array(sdkLocalName.extend({ subject: sdkLocalId, place: sdkLocalId.optional() })).optional(),
+  eventGroups: z.record(z.string(), sdkLocalId).optional(),
 });
 
 export const sdkPath = (value: string): string[] =>

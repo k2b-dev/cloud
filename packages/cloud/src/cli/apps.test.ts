@@ -14,8 +14,20 @@ const fixture: AppDetails = {
       description: "Changed",
       subject: "demo.item",
       place: null,
+      group: "demo.folder",
       automation: true,
       subscriberCount: 1,
+    },
+    {
+      type: "demo.removed",
+      version: 1,
+      title: "Removed",
+      description: "Removed",
+      subject: "demo.item",
+      place: null,
+      group: null,
+      automation: true,
+      subscriberCount: 0,
     },
   ],
   hears: [
@@ -55,7 +67,7 @@ const fixture: AppDetails = {
       excludedReason: "SMS is unavailable for this kind.",
     },
   ],
-  totals: { sends: 1, hears: 1, notifications: 1 },
+  totals: { sends: 2, hears: 1, notifications: 1 },
 };
 
 const context = (
@@ -121,7 +133,7 @@ test("show text groups app, access, sends, hears and notifications with new and 
     "Access: roles",
     "Roles: admin",
     "mail:send",
-    "Sends (1/1)",
+    "Sends (2/2)",
     "Hears (1/1)",
     "new",
     "8 failed",
@@ -132,10 +144,12 @@ test("show text groups app, access, sends, hears and notifications with new and 
     fixture.hears[0]!.failedDeliveries[0]!.id,
   ])
     expect(output).toContain(text);
+  expect(output.split("\n").filter((line) => line.includes("group="))).toEqual([expect.stringContaining("group=demo.folder")]);
   result.ctx.options.locale = "de-CH";
   result.printed.length = 0;
   await apps.run(result.ctx);
   expect(result.printed.join("\n")).toContain("neu · 8 fehlgeschlagen");
+  expect(result.printed.join("\n")).toContain("Gruppe=demo.folder");
 });
 
 test("show encodes app IDs and propagates missing/forbidden responses", async () => {
@@ -200,9 +214,9 @@ test("show discloses how many entries each bounded list omits", async () => {
   const payload = { ...fixture, totals: { sends: 3, hears: 4, notifications: 5 } };
   const result = context(["show", "demo"], {}, "text", () => Response.json(payload));
   await apps.run(result.ctx);
-  for (const omitted of [2, 3, 4]) expect(result.printed.join("\n")).toContain(`… ${omitted} more omitted`);
+  for (const omitted of [1, 3, 4]) expect(result.printed.join("\n")).toContain(`… ${omitted} more omitted`);
   result.ctx.options.locale = "de";
   result.printed.length = 0;
   await apps.run(result.ctx);
-  for (const omitted of [2, 3, 4]) expect(result.printed.join("\n")).toContain(`… ${omitted} weitere ausgelassen`);
+  for (const omitted of [1, 3, 4]) expect(result.printed.join("\n")).toContain(`… ${omitted} weitere ausgelassen`);
 });

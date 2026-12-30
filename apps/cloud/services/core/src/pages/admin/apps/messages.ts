@@ -33,6 +33,7 @@ export const appDetailsMessages = i18n.define({
       subscribers: ({ count }: { count: number }) =>
         count === 0 ? "No subscribers" : i18n.plural(count, "en", { one: `${count} subscriber`, other: `${count} subscribers` }),
       resourceEvent: "Resource event",
+      group: ({ type }: { type: string }) => `Group: ${type}`,
       noAutomation: "Not a trigger",
       delivered: ({ count }: { count: number }) => `${count} delivered`,
       waiting: ({ count }: { count: number }) => `${count} waiting`,
@@ -80,6 +81,7 @@ export const appDetailsMessages = i18n.define({
       subscribers: ({ count }: { count: number }) =>
         count === 0 ? "Keine Abonnenten" : i18n.plural(count, "de", { one: `${count} Abonnent`, other: `${count} Abonnenten` }),
       resourceEvent: "Ressourcenereignis",
+      group: ({ type }) => `Gruppe: ${type}`,
       noAutomation: "Kein Auslöser",
       delivered: ({ count }: { count: number }) => `${count} zugestellt`,
       waiting: ({ count }: { count: number }) => (count === 1 ? "1 wartet" : `${count} warten`),

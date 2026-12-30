@@ -8,7 +8,7 @@ import {
   parseCapabilityManifest,
   resolveCapabilityManifestPresentation,
 } from "../_internal/capabilities";
-import { AppEventEnvelopeSchema } from "../contracts/app-events";
+import { AppEventEnvelopeSchema, appEventGroup } from "../contracts/app-events";
 import { defineCapabilities } from "../contracts/capabilities";
 import { appEventFromOutbox, appEventTopicConfig } from "./app-event-delivery";
 import { appEventBinding, appEvents, bindAppEvents, deliverAppEvent } from "./app-events";
@@ -342,4 +342,106 @@ test("an app-ID publisher resolves the framework binding lazily without importin
   } finally {
     await client.close();
   }
+});
+
+const grouped = (group?: string) =>
+  defineCapabilities({
+    protocolVersion: 2,
+    types: {
+      message: { title: "Message", description: "A message." },
+      conversation: { title: "Conversation", description: "Messages that answer each other." },
+    },
+    events: {
+      received: {
+        ...event,
+        title: "Message received",
+        subject: "message",
+        ...(group === undefined ? {} : { group }),
+        schema: z.strictObject({ id: z.string().max(64) }),
+      },
+    },
+  });
+
+test("a group travels beside the events, so a release that does not know it keeps every event", () => {
+  const plain = compileCapabilities("post", grouped()).manifest;
+  const manifest = compileCapabilities("post", grouped("conversation")).manifest;
+  expect(Object.hasOwn(plain, "eventGroups")).toBe(false);
+  expect(manifest.eventGroups).toEqual({ received: "conversation" });
+  expect(manifest.events).toEqual(plain.events);
+  expect(parseCapabilityManifest(manifest, "post")).toEqual(manifest);
+  // Everything an earlier release reads is what the application declared without a group.
+  const { eventGroups: _groups, manifestHash: _hash, ...known } = manifest;
+  const { manifestHash: _plainHash, ...before } = plain;
+  expect(known).toEqual(before);
+  expect(() => compileCapabilities("post", grouped("missing"))).toThrow("Event received group must reference a local Type");
+});
+
+test("a group this release cannot use leaves its event as it is", () => {
+  const { manifestHash: _hash, ...base } = compileCapabilities("post", grouped("conversation")).manifest;
+  for (const eventGroups of [{ received: "missing" }, { received: { type: "conversation" } }, { other: "conversation" }, "conversation"]) {
+    const sent = { ...base, eventGroups };
+    const read = parseCapabilityManifest({ ...sent, manifestHash: capabilityHash(sent) }, "post");
+    expect(read.events).toEqual(base.events);
+    expect(read.eventGroups ?? {}).toEqual({});
+  }
+});
+
+test("the group is part of the publishing type and of the envelope, and the subject stands in without one", () => {
+  const withGroup = defineCapabilities({
+    protocolVersion: 2,
+    types: grouped().types,
+    events: { received: { ...event, subject: "message", group: "conversation", schema: z.strictObject({ id: z.string().max(64) }) } },
+  });
+  const without = defineCapabilities({
+    protocolVersion: 2,
+    types: grouped().types,
+    events: { received: { ...event, subject: "message", schema: z.strictObject({ id: z.string().max(64) }) } },
+  });
+  bindAppEvents("post-grouped", withGroup);
+  bindAppEvents("post-plain", without);
+  const input = { subject: "message-1", data: { id: "message-1" } };
+
+  const sent = appEventFixture(withGroup, "received", { ...input, group: "conversation-1" });
+  expect(sent.group).toEqual({ type: "post-grouped.conversation", id: "conversation-1" });
+  expect(appEventGroup(sent)).toEqual({ type: "post-grouped.conversation", id: "conversation-1" });
+  const plain = appEventFixture(without, "received", input);
+  expect(Object.hasOwn(plain, "group")).toBe(false);
+  expect(appEventGroup(plain)).toEqual({ type: "post-plain.message", id: "message-1" });
+
+  // @ts-expect-error A declared group is required.
+  expect(() => appEventFixture(withGroup, "received", input)).toThrow("Event received needs the ID of its group conversation");
+  // @ts-expect-error A group that is not declared cannot be given.
+  expect(() => appEventFixture(without, "received", { ...input, group: "conversation-1" })).toThrow(
+    "Event received was given a group, but declares none",
+  );
+  for (const wrong of ["", { type: "other.conversation", id: "conversation-1" }]) {
+    expect(() => Reflect.apply(appEventFixture, undefined, [withGroup, "received", { ...input, group: wrong }])).toThrow(
+      "Event received was given a group that is not an ID of conversation",
+    );
+  }
+});
+
+test("a subscriber refuses a group of another application", async () => {
+  const seen: unknown[] = [];
+  const receiver = defineCapabilities({
+    protocolVersion: 2,
+    subscribes: { "core.user.created": { version: 1, schema: event.schema, run: async (received) => void seen.push(received.group) } },
+  });
+  bindAppEvents("group-receiver", receiver);
+  const fixture = envelope();
+  await deliverTestAppEvent(receiver, "core.user.created", { ...fixture, group: { type: "core.user", id: "team-1" } });
+  await deliverTestAppEvent(receiver, "core.user.created", fixture);
+  await expect(
+    deliverTestAppEvent(receiver, "core.user.created", { ...fixture, group: { type: "other.user", id: "team-1" } }),
+  ).rejects.toThrow("namespaced types");
+  expect(seen).toEqual([{ type: "core.user", id: "team-1" }, undefined]);
+});
+
+test("the size limit counts the group", () => {
+  const empty = AppEventEnvelopeSchema.parse({ ...envelope(), group: { type: "core.team", id: "t".repeat(40) }, data: { text: "" } });
+  const { group: _group, ...without } = empty;
+  expect(appEventJsonbBytes(empty)).toBeGreaterThan(appEventJsonbBytes(without) + 40);
+  const text = "x".repeat(4096 - appEventJsonbBytes(empty));
+  expect(() => assertAppEventSize({ ...empty, data: { text } })).not.toThrow();
+  expect(() => assertAppEventSize({ ...empty, data: { text: `${text}x` } })).toThrow("4096");
 });

@@ -353,7 +353,10 @@ export function EventsView(props: Ctx & { app: AppPageData; redeliver: (id: stri
         <For each={details().sends} fallback={<Empty quiet text={t.none} />}>
           {(event) => (
             <Row
-              lines={[event.title, `${event.type} v${event.version} · ${d.subscribers({ count: event.subscriberCount })}`]}
+              lines={[
+                event.title,
+                `${event.type} v${event.version} · ${d.subscribers({ count: event.subscriberCount })}${event.group ? ` · ${d.group({ type: event.group })}` : ""}`,
+              ]}
               icon="send"
               end={
                 <Show when={event.place}>

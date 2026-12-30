@@ -59,7 +59,15 @@ const IndexSchema = z
         .strict(),
     ),
     events: z.array(
-      z.object({ type: z.string(), subject: z.string(), place: z.string().nullable(), description: z.string().optional() }).strict(),
+      z
+        .object({
+          type: z.string(),
+          subject: z.string(),
+          place: z.string().nullable(),
+          group: z.string().optional(),
+          description: z.string().optional(),
+        })
+        .strict(),
     ),
   })
   .strict();
@@ -115,7 +123,13 @@ export function codeChatSdkIndex(manifests: readonly CapabilityManifest[], optio
       const [appId] = event.type.split(".");
       const localId = event.type.slice(appId!.length + 1);
       const description = byApp.get(appId!)?.events?.find((entry) => entry.localId === localId)?.description ?? "";
-      return { type: event.type, subject: event.subject, place: event.place, description: oneLine(description) };
+      return {
+        type: event.type,
+        subject: event.subject,
+        place: event.place,
+        ...(event.group ? { group: event.group } : {}),
+        description: oneLine(description),
+      };
     }),
   };
 }

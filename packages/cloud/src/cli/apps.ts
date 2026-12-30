@@ -47,7 +47,7 @@ const build = (locale?: string) => {
           for (const event of result.sends) {
             ctx.print(`${event.type} v${event.version} · ${event.title} · ${event.subscriberCount} ${t("subscribers", "Abonnenten")}`);
             ctx.print(
-              `  ${event.subject}${event.place ? ` @ ${event.place}` : ""} · ${t("automation", "Automatisierung")}=${event.automation ? t("yes", "ja") : t("no", "nein")}`,
+              `  ${event.subject}${event.place ? ` @ ${event.place}` : ""}${event.group ? ` · ${t("group", "Gruppe")}=${event.group}` : ""} · ${t("automation", "Automatisierung")}=${event.automation ? t("yes", "ja") : t("no", "nein")}`,
             );
           }
           printOmitted(result.sends.length, result.totals.sends);
