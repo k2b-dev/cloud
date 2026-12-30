@@ -558,7 +558,7 @@ databaseSuite()("jobs of agents", () => {
   });
 
   /** Everything that belongs to jobs, with the ids that change when it is made again. */
-  const objects = () =>
+  const objects = (): Promise<string[][]> =>
     sql`SELECT 'relation' AS sort, oid::regclass::text AS name, oid::text || ' ' || relfilenode AS made FROM pg_class
         WHERE relnamespace = 'ai'::regnamespace AND relname ~ '(agent_job|_job$)'
       UNION ALL SELECT 'column', attrelid::regclass || '.' || attname, attnum::text FROM pg_attribute
