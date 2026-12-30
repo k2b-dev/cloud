@@ -135,6 +135,8 @@
     .positions th.code-column { width: 92px; }
     .positions th:last-child { width: calc(28px + var(--k2-edge)); }
     .positions[data-drop-code] .code-column { display: none; }
+    /* the first column names the row: Table sets it in 500, every other cell stays in 400 */
+    .positions td:first-child { font-weight: 500; }
     .positions .part { white-space: nowrap; overflow-wrap: normal; }
     .positions[data-drop-code] .part { white-space: normal; }
     .positions td:nth-child(2) { white-space: nowrap; }

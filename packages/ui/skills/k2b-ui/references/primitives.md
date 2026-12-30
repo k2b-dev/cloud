@@ -1314,7 +1314,8 @@ one.
 ### Text
 
 In a row, keep one shared baseline per line and at most two type styles
-(font, size, weight); an accent is colour OR weight, never both. Codes such as `B-05-1` use the row
+(font, size, weight). Only a table row may have three, which `Table` sets: the name
+in 500, a quiet second line in `meta`, every other cell at 400. An accent is colour OR weight, never both. Codes such as `B-05-1` use the row
 font with proportional figures, also in a table (only its end column is tabular). Units keep the row's size and are only quiet.
 `mono` belongs in a `Facts` value for sign-by-sign reading or copying. Names and codes are never
 cut mid-word: give their column room, wrap or drop a lesser column.

@@ -174,7 +174,9 @@ compare first lines, not a second line to a first.
 
 Use up to three meaningful colours and two styles per row. A style combines font, size and weight
 (a name in 500 and the rest in 400, or a 13 px line over a 12 px meta
-line). Colour works inside them: quiet for what recedes (units, meta),
+line). Only a row of a `Table` may have three, and the table sets them: the
+name in 500, a quiet second line at 12 px and every other cell in 13 px at
+400, also in its phone rows. Colour works inside them: quiet for what recedes (units, meta),
 one state colour for what stands out. An accent is colour OR weight, never
 both: "2 damaged" is red in 400, not red in 500. Keep units the same
 size, only quiet. Numbers in a column (a table's end column, the time or
@@ -193,7 +195,7 @@ a single amount in a head or headline. One exception: an app with an
 approved money-direction language may use amount chips in rows, as a badge
 or as `variant="mark"` for the arrow in a circle and the number without a
 badge ground. Both keep the row's type and weight, never larger, so colour
-adds no third type style. The host sets `--k2-amount-in` and
+adds no type style. The host sets `--k2-amount-in` and
 `--k2-amount-out` as readable inks for each theme; the badge derives a 10%
 tint. Without them, incoming is text on the surface and outgoing secondary
 text on n100. The arrow names the direction in the inherited locale.
