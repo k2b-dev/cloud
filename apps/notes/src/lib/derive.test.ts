@@ -94,6 +94,28 @@ test.each([
   expect(time(16_000) / time(4_000)).toBeLessThan(9);
 });
 
+test.each([
+  ["signs of notices", (count: number) => "> [!a]\n".repeat(count)],
+  ["words", (count: number) => `> [!a] Title\n${"> word\n".repeat(count)}`],
+  ["a notice above it", (count: number) => `> [!a] Title\n\n${"> word\n".repeat(count)}`],
+  ["text below it", (count: number) => `${"> [!a]\n".repeat(count)}\n${"word\n".repeat(count)}`],
+  ["lines without a sign", (count: number) => "> [!a]\nword\n".repeat(count / 2)],
+])("one long quotation derives in time proportional to its length: %s", (_name, text) => {
+  const time = (count: number) => {
+    const note = text(count);
+    return Math.min(
+      ...Array.from({ length: 3 }, () => {
+        const start = performance.now();
+        deriveMeta(note);
+        return performance.now() - start;
+      }),
+    );
+  };
+  time(1_000);
+  // Four times the text takes about four times as long.
+  expect(time(60_000) / Math.max(time(15_000), 1)).toBeLessThan(9);
+});
+
 test("plain text keeps no tag, also where removing one joins two halves", () => {
   expect(deriveMeta("# Hallo <b>Welt</b>\n").title).toBe("Hallo Welt");
   expect(deriveMeta("# <scr<script>ipt>alert(1)</script>\n").title).not.toContain("<");

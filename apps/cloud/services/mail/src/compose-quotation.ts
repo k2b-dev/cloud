@@ -1,5 +1,5 @@
 import { type DateContext, dates, i18n } from "@k2b/stdlib";
-import { findMarkdownInfoBlocks } from "@k2b/ui";
+import { findMarkdownInfoBlocks, scanMarkdownInfoBlock } from "@k2b/ui";
 import type { MailAddress } from "./contracts";
 import { messageForwardTextOf } from "./forward-text";
 
@@ -134,5 +134,7 @@ export const quoteReplyBody = (
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n");
-  return keepQuotes(`${t.quoteAttribution({ date, sender })}\n${quote}\n\n`);
+  // Every line has a `>`, so this is one quote and its first line alone decides what it is.
+  const opensBlock = scanMarkdownInfoBlock(quote.slice(0, quote.search(/\n|$/))) !== null;
+  return `${t.quoteAttribution({ date, sender })}\n${opensBlock ? ">\n" : ""}${quote}\n\n`;
 };

@@ -1,5 +1,6 @@
 import { Lexer, Marked, type MarkedExtension, Tokenizer, type TokenizerAndRendererExtension } from "marked";
 import { NOTICE_CARD_CLASSES } from "../surfaces/notice-card-classes";
+import { BlockTokenizer, blockLexer, lineEnd, paragraphLength } from "./markdown-block-tokenizer";
 import { type MarkdownInfoBlockMessages, resolveMarkdownInfoBlockMessages } from "./markdown-info-block-messages";
 
 /**
@@ -143,11 +144,6 @@ type ContainerToken = NonNullable<ReturnType<Tokenizer[ContainerKind]>>;
 const escapeHtml = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
-const lineEnd = (source: string, from: number): number => {
-  const end = source.indexOf("\n", from);
-  return end < 0 ? source.length : end;
-};
-
 const closes = (line: string, indent: number): boolean => {
   const closing = CLOSING.exec(line);
   return !!closing && closing[1]!.length <= indent;
@@ -220,8 +216,8 @@ const infoBlockReader = (source: string) => {
   // One tokenizer per document: its lexer queues inline work that nothing drains.
   const blocks = (): Tokenizer => {
     if (!tokenizer) {
-      tokenizer = new Tokenizer({ gfm: true });
-      new Lexer({ gfm: true, tokenizer });
+      tokenizer = new BlockTokenizer();
+      blockLexer(tokenizer);
     }
     return tokenizer;
   };
@@ -398,7 +394,7 @@ const firstAtOrAfter = (offsets: readonly number[], from: number): number => {
  */
 const nextBlockStart = (document: DocumentState, position: number, rules: RegExp): number | undefined => {
   if (position < document.paragraph.start || position >= document.paragraph.end) {
-    const extent = rules.exec(document.source.slice(position))?.[0].length ?? 0;
+    const extent = paragraphLength(document.source.slice(position), rules);
     document.paragraph = { start: position, end: position + extent };
   }
   for (let index = firstAtOrAfter(document.openers, position + 1); index < document.openers.length; index++) {
@@ -508,7 +504,10 @@ export const markdownInfoBlocks = (options: { locale?: string } = {}): MarkedExt
 export const findMarkdownInfoBlocks = (source: string): (MarkdownInfoBlock & { from: number })[] => {
   const normalized = source.replace(/\r\n?/g, "\n");
   if (!/^ {0,3}(?::::|>[ \t]*\[!)/m.test(normalized)) return [];
-  const lexer = new Lexer(new Marked(createExtension()).defaults);
+  const marked = new Marked({ gfm: true });
+  marked.defaults.tokenizer = new BlockTokenizer();
+  marked.use(createExtension());
+  const lexer = blockLexer(marked.defaults.tokenizer, marked.defaults);
   // The blocks alone: nothing drains the inline work.
   lexer.blockTokens(normalized, lexer.tokens);
   const found = lexer.tokens.flatMap((token) =>
