@@ -71,7 +71,7 @@ export function tableRules(id: string, columns: readonly SizedColumn[], widths: 
   let css = `${scope}{${distribution(values, reserved)}}`;
   for (const px of steps) {
     const cell = `[data-from="${px}"]`;
-    css += `@container k2-columns (width < ${px}px){${scope}>colgroup>${cell},${scope}>:is(thead,tbody)>tr>${cell}{display:none}`;
+    css += `@container k2-columns (width < ${px}px){${scope}>colgroup>${cell},${scope}>:is(thead,tbody)>tr>${cell}{display:none}${scope}>colgroup>[data-spare="${px}"]{display:table-column}`;
     css += `${scope}{${distribution(
       values.filter((c) => c.from < px),
       reserved,

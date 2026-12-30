@@ -60,8 +60,9 @@ const rules: readonly Rule[] = [
     text: (
       <p>
         Components pick the size for you; only <code>Text</code> lets you choose one with <code>type</code>. To stress something, make it
-        heavier (500 or 600), not bigger. A row uses at most two text styles. <code>Figures</code>, <code>ErrorScreen</code> and message
-        lists have a size of their own that other parts don't use.
+        heavier (500 or 600), not bigger. A row uses at most two text styles. Only a table row may have three: its name, a quiet second line
+        and the other cells. <code>Figures</code>, <code>ErrorScreen</code> and message lists have a size of their own that other parts
+        don't use.
       </p>
     ),
     example: {
