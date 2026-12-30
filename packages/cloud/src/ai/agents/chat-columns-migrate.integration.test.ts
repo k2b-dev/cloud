@@ -122,7 +122,6 @@ databaseSuite()("the columns of a chat for its agent and its person", () => {
           modelId: "fixture",
           runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
           userMessage: { role: "user", content: [{ type: "text", text }] },
-          expectedProjectId: null,
         },
         [{ type: "text", text }],
       );

@@ -31,8 +31,8 @@ packages/cloud/src/ai/quota-report.ts | 1
 packages/cloud/src/ai/quotas.ts | 1
 packages/cloud/src/ai/recent-resources.ts | 1
 packages/cloud/src/ai/review-content.ts | 1
-packages/cloud/src/ai/routes.ts | 17
-packages/cloud/src/ai/store.ts | 25
+packages/cloud/src/ai/routes.ts | 16
+packages/cloud/src/ai/store.ts | 24
 packages/cloud/src/ai/structured-runs.ts | 1
 packages/cloud/src/ai/tool-audit.ts | 1
 packages/cloud/src/ai/turn-guidance.ts | 4
