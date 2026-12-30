@@ -195,7 +195,7 @@ Put the question in `title`, and name the action on the button: “Delete invoic
 - **Focus.** It starts on the button that says no, so Enter never agrees by accident. Escape says no. A press outside does nothing.
 - **From a menu.** Do not return the promise from a menu entry, or the menu stays open while the question waits. Write `onClick: () => void remove()`.
 - **From a popover.** The popover and what was typed in it stay open. After the answer the focus returns to it.
-- **Leaving the page.** If the `Workspace` that shows the question is removed, the promise resolves to `false`.
+- **Leaving the page.** If the `Workspace` that shows the question is removed, the promise resolves to `false`. If only what the question is about can leave, such as a dialog that closes with Back, pass a `signal` and abort it in `onCleanup`. The question then closes, and the promise resolves to `false`.
 
 <Props of="ConfirmOptions" />
 

@@ -43,6 +43,7 @@ for the complete binding, grant, and scope check.
 Declare `serviceAccounts` at the type of the object in your capabilities. Cloud
 then adds the routes with which people create service accounts and API keys for
 one object. You write no route, no key handling and no audit entry of your own.
+Show the accounts on your page with [one component](#show-the-section).
 
 Each account belongs to one object, has at most one key and has one level at that
 object. An account without a key keeps its access and only cannot sign in.
@@ -155,7 +156,7 @@ of the OpenAPI document of your application.
 
 Write the ID of the object as one part of the path, for example with
 `encodeURIComponent(id)`. An ID can hold `/`, `?`, `#` or `%`, and `hc` from
-`hono/client` does not encode a parameter. `cld` does this itself.
+`hono/client` does not encode a parameter. The section and `cld` do this themselves.
 An object whose ID is exactly `.` or `..` cannot have service accounts, because an
 address drops these parts even when they are encoded.
 
@@ -199,7 +200,55 @@ To find these routes from the type alone, ask Core with
 `/<object>` and the `levels` of the type. It is `404` with the code
 `RESOURCE_TYPE_UNKNOWN` if no running application has the type or the caller cannot use
 that application, and `404` with `SERVICE_ACCOUNTS_NOT_OFFERED` if the type has no service
-accounts. `cld` uses this address.
+accounts. The section and `cld` use this address.
+
+### Show the section
+
+Place `ServiceAccounts` from `@k2b/cloud/access/v2` on the page or in the settings of the
+object. The page must be built with `@k2b/ui/v2`:
+
+```tsx
+import { ServiceAccounts } from "@k2b/cloud/access/v2";
+import { Show } from "solid-js";
+
+export function ItemAccounts(props: { item: { id: string; level: "read" | "write" | "admin" } }) {
+  return (
+    <Show when={props.item.level === "admin"}>
+      <ServiceAccounts type="inventory.item" id={props.item.id} />
+    </Show>
+  );
+}
+```
+
+`type` is the full type with the ID of your application, and `id` is the ID of the
+object. There are no other props. The section finds the routes and the levels itself. It
+loads the list in the browser, page by page, and says so when loading fails.
+
+People can do all of this in the section:
+
+- See each account with its level, the end of its key and its last use. An account that
+  Cloud or your application manages is in the same list and can only be read. An account of
+  Code shows its last run. Whether a key still works comes from the server, also if the
+  device of the person has the wrong date.
+- Create an account with a name, a robot, a level and a key. The key is valid for 90 days
+  unless the person chooses another end.
+- Copy a new key. The section shows it once, and asks before somebody closes it or goes
+  Back in the browser without a copy.
+- Change the name, the robot and the level, replace or delete the key, and delete the
+  account. If somebody took the access of an account away elsewhere, or if the type does
+  not offer its level, the dialog says so and lets the person choose an offered level.
+
+Show the section only to people with `admin` at the object. For everybody else the routes
+answer `403`, and the section then says who can see the accounts. If an administrator
+[disables an account](/en/docs/identity/service-accounts#disable-and-enable), the section
+shows that, and only an administrator can enable it again.
+
+The `id` may change while the page is open. The section then shows the accounts of the new
+object, and an open dialog closes, because it belongs to the object it was opened at. Keep
+the chosen object in the address and change it with `navigate()` or `listenPopState()` from
+`@k2b/ssr/nav`. Then Back asks first if a new key or something typed would be lost.
+
+Texts, dates and times follow the language and the time zone of the person.
 
 ### Use the command line
 
@@ -598,8 +647,8 @@ in the service with a context created from the verified authority.
 
 ## Add the API-key UI
 
-There is no ready-made section for the declared routes yet. For routes of your own,
-use `ResourceApiKeys` in the resource's admin-only settings surface:
+For a declared type, [show the section](#show-the-section) and skip this chapter. For
+routes of your own, use `ResourceApiKeys` in the admin-only settings of the resource:
 
 ```tsx
 import {
