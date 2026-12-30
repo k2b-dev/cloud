@@ -70,7 +70,7 @@ export const textEditorMessages = i18n.define({
         `${row === 0 ? "Header" : `Row ${row}`}, ${name || `column ${column + 1}`}`,
       structureUnavailable: "Reconnect to insert, move, delete, align or change the header. You can still type and append a row.",
       recoveredInput: "Preserved input — copy it before continuing",
-      cellRemoved: "The table changed. Select the cell again to continue. Interrupted input is preserved below for copying.",
+      cellRemoved: "The table changed. Select the cell again to continue.",
       structureFailed: "The table changed or the action could not be confirmed. Check the table before trying again.",
       pasteTooLarge: "This table is too large to paste. Paste a smaller selection.",
       textTooLarge: "This text is too long. Copy your changes and shorten the text before continuing.",
@@ -174,7 +174,7 @@ export const textEditorMessages = i18n.define({
       structureUnavailable:
         "Einfügen, Verschieben, Löschen, Ausrichten und die Kopfzeile ändern geht wieder mit Verbindung. Tippen und Zeilen anhängen geht weiter.",
       recoveredInput: "Gesicherte Eingabe — vor dem Fortfahren kopieren",
-      cellRemoved: "Die Tabelle hat sich geändert. Die Zelle erneut auswählen. Unterbrochene Eingaben bleiben unten zum Kopieren erhalten.",
+      cellRemoved: "Die Tabelle hat sich geändert. Die Zelle erneut auswählen.",
       structureFailed:
         "Die Tabelle hat sich geändert oder die Aktion konnte nicht bestätigt werden. Vor einem neuen Versuch die Tabelle prüfen.",
       pasteTooLarge: "Diese Tabelle ist zu groß zum Einfügen. Eine kleinere Auswahl einfügen.",

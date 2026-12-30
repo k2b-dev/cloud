@@ -521,6 +521,25 @@ test("a cell, a row, a column or the whole table goes: everything typed comes ba
         text: left,
       });
     }
+  // Who had only chosen the cell lost nothing, so there is nothing to say before they type.
+  for (const change of [
+    ["deleteRow", 1],
+    ["deleteTable", 0],
+  ] as const) {
+    await page.evaluate((doc) => window.sharedEditorHarness.load(doc), small);
+    await cell(page, 1, 1).click();
+    await page.evaluate(([change, at]) => window.sharedEditorHarness.remoteStructure(change, at), change);
+    const left = await text(page);
+    await page.waitForTimeout(1_100);
+    expect(await errors(page)).toEqual([]);
+    await page.keyboard.type("abc");
+    await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 1);
+    expect({ change, errors: await errors(page), text: await text(page) }).toEqual({
+      change,
+      errors: ["recovery:abc", "cellRemoved"],
+      text: left,
+    });
+  }
   // Leaving at once gives it back at once, and a click into the text goes on there.
   await page.evaluate((doc) => window.sharedEditorHarness.load(doc), small);
   await cell(page, 1, 1).click();

@@ -4,6 +4,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../test/browser";
 import type {} from "../../test/clipboard-grid.fixture";
 import type {} from "../../test/text-editor-browser-harness";
+import { CELLS } from "./table-lines";
 
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
@@ -308,6 +309,146 @@ for (const outcome of ["late", "gone"] as const)
       await context.close();
     }
   });
+
+/** The editor before its later part is there. `arrives` lets it come, or fail. */
+const early = async (outcome: "late" | "never" = "late") => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const failures = pageErrors(page);
+  const { promise: blocked, resolve: release } = Promise.withResolvers<void>();
+  await page.route(`**${sanitizerPath}`, async (route) => {
+    await blocked;
+    if (outcome === "never") await route.abort();
+    else await route.continue();
+  });
+  await page.goto(server.url.href);
+  await page.waitForSelector(".k2b-ste-cell");
+  return {
+    page,
+    cell: (r: number, c: number) => page.locator(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`),
+    text: () => page.evaluate(() => window.sharedEditorHarness.text()),
+    errors: () => page.evaluate(() => window.sharedEditorHarness.errors()),
+    paste: (data: Record<string, string>) =>
+      page.evaluate((data) => {
+        const clipboard = new DataTransfer();
+        for (const [type, value] of Object.entries(data)) clipboard.setData(type, value);
+        document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }));
+      }, data),
+    arrives: release,
+    async [Symbol.asyncDispose]() {
+      release();
+      await context.close();
+      expect(failures).toEqual([]);
+    },
+  };
+};
+
+test("a paste into a table that waits never takes the letters along that were typed meanwhile", async () => {
+  const several = {
+    "tab-separated text": { "text/plain": "P\tR" },
+    "copied cells": { "text/plain": "P\tR", [CELLS]: JSON.stringify([["P", "R"]]) },
+    "a table of a web page": { "text/plain": "P\tR", "text/html": "<table><tr><td>P</td><td>R</td></tr></table>" },
+  };
+  const one = { "text/plain": "P", "text/html": "<b>P</b>" };
+  for (const [name, data] of Object.entries({ ...several, "one word": one }))
+    for (const opened of [false, true]) {
+      await using editor = await early();
+      const { page } = editor;
+      await editor.cell(1, 0).click();
+      if (opened) await page.keyboard.press("F2");
+      await editor.paste(data);
+      await page.keyboard.type("x");
+      const typed = await editor.text();
+      expect(typed).toContain(opened ? "| Paperx | 4 |" : "| x | 4 |");
+      editor.arrives();
+      // Formatted text goes into the text of an open cell, where it was meant to go.
+      const both = opened && data === one;
+      await page.waitForFunction(
+        (typed) => window.sharedEditorHarness.text() !== typed || window.sharedEditorHarness.errors().length > 0,
+        typed,
+      );
+      expect({ name, opened, text: await editor.text(), errors: await editor.errors() }).toEqual({
+        name,
+        opened,
+        text: both ? typed.replace("Paperx", "Paper**P**x") : typed,
+        errors: both ? [] : [`recovery:${data["text/plain"]}`],
+      });
+      await page.keyboard.type("y");
+      if (!both) expect(await editor.text()).toContain(opened ? "| Paperxy | 4 |" : "| xy | 4 |");
+    }
+}, 60_000);
+
+test("a format that waits goes around the letters typed since, and never beside them", async () => {
+  for (const [name, keys, expected] of [
+    ["chosen", [], "| **newer** | 4 |"],
+    ["opened", ["F2"], "| Paper**newer** | 4 |"],
+    ["in the middle", ["F2", "ArrowLeft", "ArrowLeft"], "| Pap**newer**er | 4 |"],
+    ["over a selection", ["F2", "Shift+ArrowLeft", "Shift+ArrowLeft"], "| Pap**newer** | 4 |"],
+  ] as const) {
+    await using editor = await early();
+    const { page } = editor;
+    await editor.cell(1, 0).click();
+    for (const key of keys) await page.keyboard.press(key);
+    await page.keyboard.press("Control+b");
+    await page.keyboard.type("new");
+    editor.arrives();
+    await page.waitForFunction(() => window.sharedEditorHarness.text().includes("**"));
+    // The person goes on in the middle of the word.
+    await page.keyboard.type("er");
+    const row = (await editor.text()).split("\n").find((line) => line.includes("**"));
+    expect({ name, row, errors: await editor.errors() }).toEqual({ name, row: expected, errors: [] });
+  }
+  // Nothing typed: the whole cell, as without the wait.
+  await using editor = await early();
+  await editor.cell(1, 0).click();
+  await editor.page.keyboard.press("Control+b");
+  editor.arrives();
+  await editor.page.waitForFunction(() => window.sharedEditorHarness.text().includes("| **Paper** | 4 |"));
+  expect(await editor.errors()).toEqual([]);
+}, 60_000);
+
+test("a move of the row that waits does not end the word that is typed meanwhile", async () => {
+  for (const opened of [false, true]) {
+    await using editor = await early();
+    const { page } = editor;
+    await editor.cell(1, 0).click();
+    if (opened) await page.keyboard.press("F2");
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.type("ab");
+    editor.arrives();
+    await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 0);
+    await page.keyboard.type("c");
+    expect(await editor.errors()).toEqual(["structureFailed"]);
+    expect(await editor.text()).toContain(opened ? "| Paperabc | 4 |" : "| abc | 4 |");
+  }
+}, 60_000);
+
+for (const outcome of ["late", "never"] as const)
+  test(`another person moves or deletes the row or the column before the later part is there, and it comes ${outcome}: everything typed is in the cell or comes back`, async () => {
+    for (const change of [
+      ["moveRow", 1, 2],
+      ["moveColumn", 0, 1],
+      ["deleteRow", 1, 0],
+      ["deleteColumn", 0, 0],
+      ["deleteTable", 0, 0],
+    ] as const) {
+      await using editor = await early(outcome);
+      const { page } = editor;
+      await editor.cell(1, 0).click();
+      await page.keyboard.type("abc");
+      await page.evaluate(([change, at, to]) => window.sharedEditorHarness.remoteStructure(change, at, to), change);
+      const left = await editor.text();
+      await page.keyboard.type("de");
+      editor.arrives();
+      await page.keyboard.type("f");
+      await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 1);
+      expect({ change, errors: await editor.errors(), text: await editor.text() }).toEqual({
+        change,
+        errors: ["cellRemoved", "recovery:abcdef"],
+        text: left,
+      });
+    }
+  }, 60_000);
 
 for (const place of ["the text", "a cell"] as const)
   for (const kind of ["plain", "html"] as const)

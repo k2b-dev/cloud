@@ -98,6 +98,8 @@ let online = true;
 let mode: ServerMode = "apply";
 let posts = 0;
 const uploads: string[] = [];
+/** Table actions that the server did already and this editor does not know yet. */
+let held: (() => void)[] | undefined;
 const serverSession = crypto.randomUUID();
 
 doc.on("update", (update: Uint8Array, origin: unknown) => {
@@ -140,7 +142,10 @@ const post = async (request: NoteTableActionRequest) => {
   const update = encoding.fromBase64(result.update);
   Y.applyUpdate(server, update, "remote");
   Y.applyUpdate(peer, update, "remote");
-  actions.apply(update, request.actionId, result.cursor, result.retained);
+  const { cursor, retained } = result;
+  const arrive = () => actions.apply(update, request.actionId, cursor, retained);
+  if (held) held.push(arrive);
+  else arrive();
   if (mode === "accepted-failure")
     return respond(500, { message: "Saved later.", code: "table_action_persist_failed", accepted: true, cursor: "2", receipt: null });
   return respond(200, { changed: true, cursor: result.cursor, receipt: null, focus: "focus" in result ? result.focus : null });
@@ -447,6 +452,11 @@ function Harness() {
           column,
         });
       },
+      hold(on) {
+        const arriving = held;
+        held = on ? [] : undefined;
+        for (const arrive of arriving ?? []) arrive();
+      },
       peerCursor(inside, color = "#0a7f5a") {
         peerAwareness.setLocalStateField("user", { userId: "u2", name: "Paul", color });
         const text = peer.getText("codemirror");
@@ -593,6 +603,8 @@ export type NoteHarness = {
   /** The second person writes something else in one place. */
   peerReplace: (find: string, insert: string) => void;
   peerTable: (action: MenuAction, column: number, row?: number) => Promise<void>;
+  /** Keeps the table actions of the server back, and then lets them all arrive at once. */
+  hold: (on: boolean) => void;
   peerCursor: (inside: string, color?: string) => void;
   insertTable: (rows: number, cols: number) => Promise<void>;
   placeCaret: (text: string, offset: number, selectedLength?: number) => void;

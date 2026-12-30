@@ -41,6 +41,7 @@ import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
 import { shownCells, tableHtml, tsv } from "./table-copy";
 import { CELLS, escapeHtml, firstRow, hasHeader } from "./table-lines";
+import type { Owed } from "./table-moves";
 import { actionAllowed } from "./table-ops";
 import { scanTables, type TableScan, tableIssues } from "./table-scan";
 
@@ -120,6 +121,8 @@ export type Edit = {
   back: ChangeSet;
   wrote: boolean;
   caret: [number, number];
+  /** Until the next moment, while the field holds more than its cell. */
+  owed?: Owed;
   /** The title of a column before the first change, for the formulas that name it. */
   title?: { title: string; start: T.Table; shown: Set<string> };
   closeUndo?: () => void;
@@ -517,35 +520,12 @@ const buildGrid = (view: EditorView, t: T.Table, wrap: HTMLElement) => {
   return parts;
 };
 
-/** Another number of rows or columns: what is new comes from a grid of that shape, and everything else stays where it is. */
+/** Another number of rows or columns. Until the later part keeps everything that stays, the whole table is drawn anew. */
 const reshape = (view: EditorView, t: T.Table, wrap: HTMLElement) => {
-  const next = gridParts(view, t, wrap).querySelector("table")!;
-  const table = wrap.querySelector("table")!;
-  const [body, fresh] = [table.tBodies[0]!, next.tBodies[0]!];
-  if (table.rows[0]?.cells.length !== next.rows[0]?.cells.length && table.dataset.sized) {
-    // Another number of columns finds its widths anew.
-    table.querySelector("colgroup")?.remove();
-    table.removeAttribute("style");
-    delete table.dataset.sized;
-  }
-  const rowsOf = (part: Element) => part.querySelectorAll<HTMLTableRowElement>(":scope > tr");
-  const rowOf = (part: Element, r?: string) => part.querySelector<HTMLTableRowElement>(`:scope > tr[data-r="${r}"]`);
-  for (const row of rowsOf(body)) if (!rowOf(fresh, row.dataset.r)) row.remove();
-  rowsOf(fresh).forEach((row, at) => {
-    const old = rowOf(body, row.dataset.r);
-    if (!old) return body.insertBefore(row, body.children[at] ?? null);
-    while (old.cells.length > row.cells.length) old.lastElementChild!.remove();
-    [...row.cells].forEach((cell, c) => {
-      const same = old.cells[c];
-      if (!same) return old.append(cell);
-      // Only the first row has the handles of the columns.
-      const [grip, wanted] = [same.querySelector(".k2b-ste-columnMenu"), cell.querySelector(".k2b-ste-columnMenu")];
-      if (!wanted) grip?.remove();
-      else if (!grip) same.append(wanted);
-    });
-  });
-  // What is new has to learn whether it can be written in.
-  table.removeAttribute("aria-readonly");
+  const [table, next] = [wrap, gridParts(view, t, wrap)].map((part) => part.querySelector("table")!);
+  const parts = deferredParts();
+  if (parts) parts.reshapeTable(table!, next!);
+  else table!.replaceWith(next!);
 };
 
 /** Draws the cells whose text changed; `all` also asks for those that may depend on other cells. */
@@ -683,8 +663,10 @@ const recover = (view: EditorView, text: string, error?: "cellRemoved") =>
     if (error) host?.onError(error);
   });
 
-/** The fields that still take the rest of a word whose cell is gone, each with what ends that. */
-const homeless = new WeakMap<HTMLElement, () => void>();
+/** How long after the last letter a person gets back what they typed. */
+const REST_MS = 1_000;
+/** The fields that still take the rest of a word whose cell is gone. Each ends that at once, or after this time. */
+const homeless = new WeakMap<HTMLElement, (after?: number) => void>();
 
 /** Brings what the field holds into the note. */
 const commit = (view: EditorView) => {
@@ -803,6 +785,7 @@ const finish = (view: EditorView): boolean => {
   const wrap = chosenWrap(view);
   if (wrap) fieldOf(wrap).textContent = "";
   if (!edit.wrote) return false;
+  deferredParts()?.leaveCell(view, edit, { ...choice.a, table: choice.table });
   if (edit.title) renameTitle(view, choice.a.c, edit.title);
   if (edit.closeUndo) edit.closeUndo();
   else hostOf(view)?.boundary();
@@ -823,13 +806,12 @@ const cancel = (view: EditorView, wrap: HTMLElement, choice: Choice, edit: Edit)
  * The one answer to where a cell stands after a change that somebody else made; null when it is gone. `moved`: its text was
  * written anew there, as a row or a column that moves is, and nothing that counted in the old place leads to it.
  */
-const follow = (update: ViewUpdate, index: number, spot: Spot, edit?: Edit): Place | null => {
+const follow = (update: ViewUpdate, index: number, spot: Spot): Place | null => {
   const { changes, startState, state } = update;
-  const old = tablesIn(startState)[index];
   const parts = deferredParts();
-  if (parts && old) return parts.followCell(update, tableTools, old, spot, edit);
+  if (parts) return parts.followCell(update, tableTools, index, spot);
   // Only that part can tell a cell that moved from one that somebody wrote in.
-  const cell = cellOf(old, spot);
+  const cell = cellOf(tablesIn(startState)[index], spot);
   const pos = cell ? changes.mapPos(cell.from, 1, MapMode.TrackAfter) : null;
   const hit = pos === null ? null : cellAtPos(state, pos);
   return hit && { table: tablesIn(state).indexOf(hit.table), r: hit.r, c: hit.c };
@@ -838,15 +820,20 @@ const follow = (update: ViewUpdate, index: number, spot: Spot, edit?: Edit): Pla
 /** After every update: the choice stays with its cell, wherever others move it, and the field with its text. */
 const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   const { view } = update;
-  if (update.docChanged) waits.get(view)?.follow(update);
+  const parts = deferredParts();
+  if (update.docChanged) {
+    waits.get(view)?.follow(update);
+    parts?.followLetters(update, tableTools);
+  }
   const choice = choices.get(view);
   if (!choice) return;
   const { edit } = choice;
   const mine = writing.has(view);
   const selected = !mine && update.transactions.some((tr) => tr.selection !== undefined);
-  const at = !mine && update.docChanged ? follow(update, choice.table, choice.a, edit) : null;
-  if (at?.moved) deferredParts()!.moveEdit(update, tableTools, choice, at);
-  else if (edit && update.docChanged) {
+  let at = !mine && update.docChanged ? follow(update, choice.table, choice.a) : null;
+  if (at?.moved) {
+    if (!parts!.moveEdit(update, tableTools, choice, at)) at = null;
+  } else if (edit && update.docChanged) {
     const [from, to] = edit.from === null ? [] : [edit.desc.mapPos(edit.from, -1), edit.desc.mapPos(edit.from + edit.base.length, 1)];
     // A completion or dictated words are this person's own as well.
     const typed =
@@ -878,7 +865,8 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   }
   // The browser may have moved the caret and not said so yet.
   if (edit && !choice.composing && active === field) edit.caret = selectionOffsets(field);
-  if (edit && !choice.composing && (update.docChanged || selected)) refresh(view, wrap, selected ? update.state.selection.main : undefined);
+  if (edit && !edit.owed && !choice.composing && (update.docChanged || selected))
+    refresh(view, wrap, selected ? update.state.selection.main : undefined);
   if (update.docChanged && field.dataset.state) {
     show(view, wrap);
     if (choice.held) tellCell(wrap, choice);
@@ -896,10 +884,14 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
     });
 });
 
-/** The chosen cell is gone. What was typed never goes to another one: the person gets it back and sees why. */
+/**
+ * The chosen cell is gone. What was typed never goes to another one: the person gets it back and sees why. It can happen in
+ * the middle of a word, so the field takes the rest as well, until the person stops for a moment or leaves.
+ */
 const lose = (view: EditorView, choice: Choice) => {
   const { field, edit } = choice;
   const wrap = field?.dataset.state && field.parentElement;
+  const told = choice.composing || edit;
   const text = field && (choice.composing || edit?.wrote) ? textOf(field) : "";
   choices.delete(view);
   edit?.closeUndo?.();
@@ -908,9 +900,30 @@ const lose = (view: EditorView, choice: Choice) => {
   hide(wrap);
   if (Date.now() - (choice.expected ?? 0) < 3000 && !text)
     return queueMicrotask(() => wrap.isConnected && choice.held && choose(view, wrap, choice.a));
-  const parts = choice.held && deferredParts();
-  recover(view, parts ? "" : text, "cellRemoved");
-  if (parts) parts.keepRest(view, tableTools, field, text);
+  if (told) recover(view, choice.held ? "" : text, "cellRemoved");
+  if (!choice.held) return;
+  let timer: ReturnType<typeof setTimeout>;
+  homeless.set(field, (after) => {
+    clearTimeout(timer);
+    if (after) {
+      timer = setTimeout(homeless.get(field)!, after);
+      return;
+    }
+    homeless.delete(field);
+    const rest = textOf(field);
+    field.textContent = "";
+    if (field.parentElement === view.dom) field.remove();
+    // Who had only chosen the cell hears of it with the first letters.
+    recover(view, rest, rest && !told ? "cellRemoved" : undefined);
+  });
+  field.textContent = text;
+  if (!field.isConnected) {
+    // The table is gone as well. Out of sight, but still there for the letters that come.
+    field.style.cssText = "height:1px;overflow:hidden";
+    view.dom.append(field);
+  }
+  placeSelection(field, text.length);
+  if (text) homeless.get(field)!(REST_MS);
 };
 
 /** Freezes the widths, so that nothing moves while a person writes. */
@@ -1119,9 +1132,11 @@ export const runTableAction = (
     const { doc } = view.state;
     // Others may write until it runs. The chosen cell moves along with that, any other place only counts in this text.
     const chosen = choice?.table === index && choice.a.r === r && choice.a.c === c ? choice : null;
+    // It ends the writing, and the next letter would then replace what the person typed since.
+    const written = chosen?.field?.textContent;
     return later(
       view,
-      () => (chosen ? choices.get(view) === chosen : view.state.doc.eq(doc)),
+      () => (chosen ? choices.get(view) === chosen && chosen.field?.textContent === written : view.state.doc.eq(doc)),
       ({ changeTable }) => {
         const from = chosen ? tableOf(view)!.from : tableFrom;
         changeTable(view, tableTools, from, chosen?.a.r ?? r, chosen?.a.c ?? c, action, options);
@@ -1495,7 +1510,9 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     choice.composing = true;
     show(view, wrap);
   });
+  field.addEventListener("blur", () => homeless.get(field)?.());
   field.addEventListener("compositionend", () => {
+    homeless.get(field)?.(REST_MS);
     const choice = choices.get(view);
     if (!choice?.composing) return;
     choice.composing = false;
@@ -1517,6 +1534,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     }
   });
   field.addEventListener("input", (event) => {
+    homeless.get(field)?.(REST_MS);
     // During composition the text is provisional; the browser owns the field.
     const choice = choices.get(view);
     if (choice && !choice.composing && !(event as InputEvent).isComposing) commit(view);
@@ -1547,10 +1565,13 @@ export const formatActiveCell = (view: EditorView, name: InlineFormat): boolean 
   const wrap = chosenWrap(view);
   if (!wrap || (view.state.readOnly && !sources.get(wrap)?.element.contains(view.dom.ownerDocument.activeElement))) return false;
   const choice = choices.get(view);
+  const field = fieldOf(wrap);
+  // Who types on while it waits means these letters.
+  const before = { text: textOf(field), caret: selectionOffsets(field) };
   later(
     view,
     () => choices.get(view) === choice,
-    ({ formatCells }) => formatCells(view, tableTools, wrap, name),
+    ({ formatCells }) => formatCells(view, tableTools, wrap, name, before),
   );
   return true;
 };
@@ -1759,7 +1780,6 @@ const tableTools = {
   follow,
   formatLabels,
   formatMarker,
-  homeless,
   inlineFormat,
   inTable,
   MapMode,
@@ -1783,6 +1803,7 @@ const tableTools = {
   waits,
   write,
   writeCells,
+  writing,
 };
 export type TableTools = typeof tableTools;
 

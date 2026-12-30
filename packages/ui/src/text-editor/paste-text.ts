@@ -8,7 +8,7 @@ import type { EditorView } from "@codemirror/view";
 import { convertHtml, parseClipboardHtml } from "./clipboard-html";
 import type { PendingPaste } from "./clipboard-loading";
 import type { PasteTools } from "./paste";
-import type { Table } from "./table-lines";
+import { CELLS, type Table } from "./table-lines";
 import { parseTsv, tableFromGrid } from "./table-ops";
 
 /** What a clipboard holds, for the text and for a table; or that it is too large, before anything is converted. */
@@ -140,7 +140,7 @@ export const pasteText = (
 export const replayPaste = (view: EditorView, queued: PendingPaste, syncSelection?: (view: EditorView) => void): void => {
   // Publish a native cell selection before deciding if a newer gesture took over.
   if (view.dom.isConnected) syncSelection?.(view);
-  const { target, focused, range, clipboard } = queued;
+  const { target, text, focused, range, clipboard } = queued;
   const current = view.dom.ownerDocument.getSelection();
   const currentRange = current?.rangeCount ? current.getRangeAt(0) : null;
   const sameRange =
@@ -159,6 +159,10 @@ export const replayPaste = (view: EditorView, queued: PendingPaste, syncSelectio
     !target.isConnected
   )
     return queued.recover();
+  // Over a cell, or over several of them, it would take the letters along that were typed there meanwhile.
+  const field = target.closest(".k2b-ste-field");
+  const [html, plain, copied] = ["text/html", "text/plain", CELLS].map((type) => clipboard.getData(type));
+  if (field && field.textContent !== text && (!text || copied || /<table/i.test(html!) || parseTsv(plain!))) return queued.recover();
   // Both prose and table cells follow an explicit mapped source selection.
   // Keep later typing's caret by mapping it through the replay transaction.
   if (!view.state.selection.eq(queued.selection)) queued.restore = view.state.selection;

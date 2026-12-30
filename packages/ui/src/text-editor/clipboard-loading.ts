@@ -13,6 +13,8 @@ export type PendingPaste = {
   replaying: boolean;
   restore?: EditorSelection;
   target: EventTarget | null;
+  /** What the field of a table held. */
+  text: string | false | null;
   focused: Element | null;
   range: Range | null;
   clipboard: DataTransfer;
@@ -74,6 +76,7 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
         edited: false,
         replaying: false,
         target,
+        text: field && field.textContent,
         focused: document.activeElement,
         range: native?.rangeCount ? native.getRangeAt(0).cloneRange() : null,
         clipboard,

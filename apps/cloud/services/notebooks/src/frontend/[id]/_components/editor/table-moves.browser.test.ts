@@ -148,6 +148,82 @@ for (const opened of [false, true])
     }
   }, 60_000);
 
+/** One way and back again, the second time because the neighbor moves, and then once more. */
+const ways: Record<string, Move[]> = {
+  "a column": [
+    ["moveColRight", 1, 0],
+    ["moveColRight", 1, 0],
+    ["moveColLeft", 1, 0],
+  ],
+  "a row": [
+    ["moveRowDown", 0, 1],
+    ["moveRowDown", 0, 1],
+    ["moveRowDown", 0, 1],
+  ],
+};
+for (const [what, steps] of Object.entries(ways))
+  for (const together of [false, true])
+    test(`another person moves ${what} two and three times ${together ? "and all of it arrives at once" : "in a row"}: every letter stays, in the right order`, async () => {
+      const lanes = [0, 1, 2, 3].map(async (first) => {
+        for (let round = first; round < 24; round += 4) {
+          await using note = await open();
+          const { page } = note;
+          const count = 2 + (round % 2);
+          const pause = (round * 7) % 40;
+          await cell(page, 1, 1).click();
+          // Sometimes everything is on its way, sometimes only the end.
+          const before = "ab".repeat(round % 3);
+          await page.keyboard.type(before);
+          if (together) await page.evaluate(() => window.noteHarness.hold(true));
+          const moving = page.evaluate(
+            async (steps) => {
+              for (const [action, column, row] of steps) await window.noteHarness.peerTable(action, column, row);
+            },
+            steps.slice(0, count),
+          );
+          // Letters between the lines would keep the server from the second move of a row.
+          if (together && what === "a row") await moving;
+          const words = ["w30x", "w31x", "w 3x"];
+          for (const word of words) {
+            await page.keyboard.type(word);
+            await page.waitForTimeout(pause);
+          }
+          await moving;
+          if (together) await page.evaluate(() => window.noteHarness.hold(false));
+          await page.keyboard.type("w34x");
+          await page.keyboard.press("Tab");
+          const typed = `${before}${words.join("")}w34x`;
+          const rows = structuredClone(start);
+          rows[1]![1] = typed;
+          await holds(page, steps.slice(0, count).reduce(apply, rows), `round ${round}`);
+          expect(await page.locator(".k2b-ste-notice").count()).toBe(0);
+        }
+      });
+      // One that fails leaves no page behind that still works beside the next test.
+      for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason;
+    }, 60_000);
+
+test("the last letters before Tab come along when another person moves the column or the row at that moment", async () => {
+  for (const [move] of moves) {
+    await using note = await open();
+    const { page } = note;
+    await cell(page, 1, 1).click();
+    await page.keyboard.type("abc");
+    await page.evaluate(() => window.noteHarness.hold(true));
+    await peer(page, ...move);
+    await page.keyboard.type("def");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("next");
+    await page.evaluate(() => window.noteHarness.hold(false));
+    await page.keyboard.type("ing");
+    const rows = structuredClone(start);
+    rows[1]![1] = "abcdef";
+    rows[1]![2] = "nexting";
+    await holds(page, apply(rows, move), move.join(" "));
+    expect(await page.locator(".k2b-ste-notice").count()).toBe(0);
+  }
+}, 60_000);
+
 for (const [key, move, [r, c]] of [
   ["Alt+ArrowRight", ["moveColRight", 1, 0], [1, 2]],
   ["Alt+ArrowLeft", ["moveColLeft", 1, 0], [1, 0]],
@@ -427,8 +503,10 @@ for (const seed of [1, 2, 3, 4, 5, 6])
           if (!gone) at = { r: row, c: marks[row]!.indexOf("here") };
         }
         if (gone) {
-          await appears(page.locator(".k2b-ste-notice"));
+          // Who had only chosen the cell hears of it with the first letter.
+          if (state !== "chosen") await appears(page.locator(".k2b-ste-notice"));
           await page.keyboard.type("z");
+          await appears(page.locator(".k2b-ste-notice"));
           await appears(recovered(page));
           expect({ log: log.join(" "), text: await recovered(page).inputValue() }).toEqual({ log: log.join(" "), text: `${typed}z` });
           await page.locator(".k2b-ste-notice").getByRole("button", { name: "Discard" }).click();

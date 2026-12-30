@@ -200,6 +200,35 @@ export const changeTable = (
   if (wrap) choose(view, wrap, { r: target[0]!, c: target[1]! });
 };
 
+/** Another number of rows or columns: what is new comes from a table of that shape, and everything else stays where it is. */
+export const reshapeTable = (table: HTMLTableElement, next: HTMLTableElement) => {
+  const [body, fresh] = [table.tBodies[0]!, next.tBodies[0]!];
+  if (table.rows[0]?.cells.length !== next.rows[0]?.cells.length && table.dataset.sized) {
+    // Another number of columns finds its widths anew.
+    table.querySelector("colgroup")?.remove();
+    table.removeAttribute("style");
+    delete table.dataset.sized;
+  }
+  const rowsOf = (part: Element) => part.querySelectorAll<HTMLTableRowElement>(":scope > tr");
+  const rowOf = (part: Element, r?: string) => part.querySelector<HTMLTableRowElement>(`:scope > tr[data-r="${r}"]`);
+  for (const row of rowsOf(body)) if (!rowOf(fresh, row.dataset.r)) row.remove();
+  rowsOf(fresh).forEach((row, at) => {
+    const old = rowOf(body, row.dataset.r);
+    if (!old) return body.insertBefore(row, body.children[at] ?? null);
+    while (old.cells.length > row.cells.length) old.lastElementChild!.remove();
+    [...row.cells].forEach((cell, c) => {
+      const same = old.cells[c];
+      if (!same) return old.append(cell);
+      // Only the first row has the handles of the columns.
+      const [grip, wanted] = [same.querySelector(".k2b-ste-columnMenu"), cell.querySelector(".k2b-ste-columnMenu")];
+      if (!wanted) grip?.remove();
+      else if (!grip) same.append(wanted);
+    });
+  });
+  // What is new has to learn whether it can be written in.
+  table.removeAttribute("aria-readonly");
+};
+
 /** The place in the source of a cell that is drawn at this point. */
 export const offsetAt = (cell: HTMLElement, source: string, x: number, y: number): number => {
   const document = cell.ownerDocument;
@@ -343,12 +372,21 @@ const htmlTableGrid = (html: string): string[][] | null => {
   return rows.filter((row) => row.length).length ? rows.filter((row) => row.length) : null;
 };
 
-/** Formats the selection in the open cell, or everything in the chosen ones, instead of the hidden caret of the text. */
-export const formatCells = (view: EditorView, tools: TableTools, wrap: HTMLElement, name: InlineFormat): void => {
+/**
+ * Formats the selection in the open cell, or everything in the chosen ones, instead of the hidden caret of the text.
+ * `before`: what the field held when the person asked for it. What they typed since then gets the format.
+ */
+export const formatCells = (
+  view: EditorView,
+  tools: TableTools,
+  wrap: HTMLElement,
+  name: InlineFormat,
+  before: { text: string; caret: [number, number] },
+): void => {
   const { areaOf, cellAtPos, cellDisplayMap, cellOf, ChangeSet, choices, dispatchChanges, EditorSelection, EditorState, fieldOf } = tools;
   const { findTables, formatLabels, formatMarker, inlineFormat, open, queueSelection, selectionOffsets, setCellText, show, sources } =
     tools;
-  const { sync, tableHost, tableOf, titleOf, write, writeCells } = tools;
+  const { sync, tableHost, tableOf, textOf, titleOf, write, writeCells } = tools;
   const source = sources.get(wrap);
   if (source?.element.contains(view.dom.ownerDocument.activeElement)) {
     if (!view.state.readOnly && !source.editor.state.readOnly) source.editor.dispatch(inlineFormat(source.editor.state, name));
@@ -359,14 +397,30 @@ export const formatCells = (view: EditorView, tools: TableTools, wrap: HTMLEleme
   if (!choice || !table || view.state.readOnly) return;
   const { edit } = choice;
   const field = fieldOf(wrap);
+  // Half a word is not in the note yet.
+  if (choice.composing === true)
+    return field.addEventListener("compositionend", () => formatCells(view, tools, wrap, name, before), { once: true });
   if (edit && field.ownerDocument.activeElement === field) edit.caret = selectionOffsets(field);
+  const text = textOf(field);
+  /** The letters typed since then, and the caret in them. */
+  let typed: { from: number; to: number; caret: [number, number] } | undefined;
+  if (edit && text !== before.text) {
+    const from = Math.min(...before.caret);
+    const rest = before.text.slice(Math.max(...before.caret));
+    const to = text.length - rest.length;
+    if (to < from || text.slice(0, from) !== before.text.slice(0, from) || text.slice(to) !== rest)
+      return view.state.facet(tableHost)?.onError("structureFailed");
+    typed = { from, to, caret: edit.caret };
+  }
   let doc = view.state.doc;
   let first = ChangeSet.empty(doc.length);
   const ranges: ReturnType<typeof EditorSelection.range>[] = [];
   if (edit && edit.from !== null) {
     const { offsets } = cellDisplayMap(edit.base);
     const position = (offset: number) => edit.from! + (offsets[offset] ?? edit.base.length);
-    ranges.push(EditorSelection.range(position(edit.caret[0]), position(edit.caret[1])));
+    const [anchor, head] = typed ? [typed.from, typed.to] : edit.caret;
+    ranges.push(EditorSelection.range(position(anchor), position(head)));
+    if (typed) typed.caret = [position(typed.caret[0]) - position(anchor), position(typed.caret[1]) - position(anchor)];
   } else {
     const { r0, r1, c0, c1 } = areaOf(choice);
     const one = r0 === r1 && c0 === c1;
@@ -400,7 +454,11 @@ export const formatCells = (view: EditorView, tools: TableTools, wrap: HTMLEleme
   // An empty cell and a link need more typing, so the cell opens for it.
   if (!edit && ranges.length === 1 && (ranges[0]!.empty || name === "link")) open(view, wrap);
   const now = choice.edit;
-  const { anchor, head } = formatted.newSelection.main;
+  const { main } = formatted.newSelection;
+  // The person goes on typing where they are; the address of a link is the next thing to type anyway.
+  const inside = (at: number) => Math.max(main.from, Math.min(main.from + at, main.to));
+  const [anchor, head]: [number, number] =
+    typed && name !== "link" ? [inside(typed.caret[0]), inside(typed.caret[1])] : [main.anchor, main.head];
   if (!now) {
     writeCells(view, table, changes);
     show(view, wrap);
