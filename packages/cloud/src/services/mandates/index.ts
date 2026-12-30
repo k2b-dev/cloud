@@ -428,13 +428,13 @@ const createMandateInDb = async (
   const workloadType = WorkloadTypeSchema.safeParse(input.workloadType);
   const workloadId = WorkloadIdSchema.safeParse(input.workloadId);
   if (!ownerAppId.success || !workloadType.success || !workloadId.success) return fail(err.badInput("Invalid mandate workload"));
-  let personId: string | null = null;
-  if (input.subject.type === "user") personId = input.subject.id;
-  else {
-    const [account] = await db<{ person: string }[]>`SELECT owned_by_user_id AS person FROM auth.service_accounts
-      WHERE id = ${input.subject.id}::uuid AND account_access = 'owner'`;
-    personId = account?.person ?? null;
-  }
+  const [account] =
+    input.subject.type === "service_account"
+      ? await db<{ kind: string; person: string | null }[]>`
+          SELECT kind, CASE WHEN account_access = 'owner' THEN owned_by_user_id END AS person
+          FROM auth.service_accounts WHERE id = ${input.subject.id}::uuid`
+      : [];
+  const personId = input.subject.type === "user" ? input.subject.id : (account?.person ?? null);
   if (input.subject.type === "service_account" && personId !== null) requireCoreToGive();
   if (!mayGive(input.authority, { subject: input.subject, personId }))
     return fail(err.forbidden("Cannot create a mandate for this subject"));
@@ -447,10 +447,7 @@ const createMandateInDb = async (
   if (input.subject.type === "service_account" && personId !== null) await lockAccountOfPerson(input.subject.id, personId, db);
   const subject = await checkSubject(input.subject, personId, db);
   if (!subject.ok) return subject;
-  if (input.subject.type === "service_account") {
-    const [account] = await db<{ kind: string }[]>`SELECT kind FROM auth.service_accounts WHERE id = ${input.subject.id}::uuid`;
-    if (account?.kind === "code" && !isCodeVersionWorkload(input)) return fail(err.forbidden("Code requires a Core version mandate"));
-  }
+  if (account?.kind === "code" && !isCodeVersionWorkload(input)) return fail(err.forbidden("Code requires a Core version mandate"));
   const ownerConfirmation = input.confirmation === "owner";
   if (ownerConfirmation) {
     // Serialize quota decisions across Core replicas; expired registrations do

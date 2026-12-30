@@ -658,7 +658,7 @@ suiteFor(
       expect(await mandates.confirm(change(pending, asApp(WORK)))).toMatchObject(refused);
     });
 
-    test("issuing for the other subjects needs as many database queries as before", async () => {
+    test("mandates for the other subjects need as many database queries as before", async () => {
       const [agent] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES ('Counted', 'agent') RETURNING id`;
       const [object] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
         VALUES ('Counted', 'resource_bound', ${WORK}, 'job', ${`job-${++count}`}) RETURNING id`;
@@ -669,24 +669,40 @@ suiteFor(
       };
       const meter = await meterSql();
       try {
-        const queries: Record<string, number> = {};
+        const queries: Record<string, Record<string, number>> = {};
         for (const [name, subject] of Object.entries(subjects)) {
-          const mandate = valueOf(await mandates.create({ ...order(""), subject, authority: asAdmin(anna) }));
-          const statements = await meter.during(async () => {
-            valueOf(
-              await mandates.validateIssueAuthority({
-                mandateId: mandate.id,
-                expectedRevision: mandate.revision,
+          const counted: Record<string, number> = {};
+          const measure = async <T>(step: string, run: () => Promise<T>): Promise<T> => {
+            let result: T | undefined;
+            const statements = await meter.during(async () => {
+              result = await run();
+            });
+            counted[step] = statements.length;
+            return result as T;
+          };
+          const created = valueOf(
+            await measure("create", () => mandates.create({ ...order("", [READ]), subject, authority: asAdmin(anna) })),
+          );
+          valueOf(
+            await measure("issue", () =>
+              mandates.validateIssueAuthority({
+                mandateId: created.id,
+                expectedRevision: created.revision,
                 ownerAppId: WORK,
                 targetAppId: BOXES,
                 operation: READ,
               }),
-            );
-          });
-          queries[name] = statements.length;
+            ),
+          );
+          const wider = { ...change(created, asAdmin(anna)), policy: policy() };
+          const widened = valueOf(await measure("widen", () => mandates.updatePolicy(wider)));
+          const paused = valueOf(await measure("pause", () => mandates.pause(change(widened, asApp(WORK)))));
+          valueOf(await measure("resume", () => mandates.resume(change(paused, asAdmin(anna)))));
+          queries[name] = counted;
         }
         // Measured before mandates for the account of a person existed.
-        expect(queries).toEqual({ person: 5, organization: 2, object: 2 });
+        const account = { create: 7, issue: 2, widen: 5, pause: 5, resume: 8 };
+        expect(queries).toEqual({ person: { create: 7, issue: 5, widen: 5, pause: 5, resume: 9 }, organization: account, object: account });
       } finally {
         await meter.close();
       }

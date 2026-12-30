@@ -22,6 +22,10 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION 'Locking or unlocking a person or a service account needs a READ COMMITTED transaction' USING ERRCODE = '25000';
       END IF;
+      -- Most changes meet no mandate. In a new database a person can also change before the audit log has its table.
+      IF NOT EXISTS (SELECT 1 FROM auth.mandates WHERE subject_service_account_id = ANY(account_ids) AND state = 'active') THEN
+        RETURN;
+      END IF;
       WITH paused AS (
         UPDATE auth.mandates SET state = 'paused', revision = revision + 1, updated_at = now()
         WHERE subject_service_account_id = ANY(account_ids) AND state = 'active'
