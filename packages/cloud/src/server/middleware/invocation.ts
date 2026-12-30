@@ -3,6 +3,7 @@ import { createMiddleware } from "hono/factory";
 import { bindAppAccessRequest } from "../../_internal/app-access-request";
 import { getApp } from "../../_internal/registry";
 import type { AppMeta } from "../../contracts/app";
+import { REQUEST_ID_ISSUED_HEADER } from "../../runtime/request-id";
 import { AppAccessUnavailableError, canUseApp } from "../../services/app-access";
 import { recordAppAccessDenied } from "../../services/app-access-metrics";
 import { type ResolvedInvocationAuthority, resolveInvocationAuthority } from "../../services/identity/invocation-actor";
@@ -44,7 +45,7 @@ const installAuthority = (c: Context<AuthContext>, claims: CloudInvocationClaims
   else if (authority.actor.delegatedUser) c.set("user", authority.actor.delegatedUser);
   if (claims.credential_kind === "oauth") c.set("oauthScopes", authority.scopes);
   else if (claims.sign_in_limit?.kind === "oauth") c.set("oauthScopes", claims.sign_in_limit.scopes);
-  noteRequestAccount(authority);
+  noteRequestAccount(authority, { issued: c.req.header(REQUEST_ID_ISSUED_HEADER) === "1" });
 };
 
 export const requireInvocation = (

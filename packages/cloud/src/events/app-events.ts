@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { assertAppEventSize } from "../_internal/app-event-schemas";
+import { assertAppEventSize } from "../_internal/app-event-size";
 import { type CompiledCapabilities, compileCapabilities } from "../_internal/capabilities";
 import { capabilityHash } from "../_internal/capability-schemas";
 import {
@@ -10,8 +10,11 @@ import {
   type AppEventEnvelope,
   AppEventEnvelopeSchema,
   appEventSubscriptionId,
+  withAppEventAccount,
 } from "../contracts/app-events";
 import { CapabilityAppIdSchema, type CapabilityDefinitions, CloudResourceRefSchema } from "../contracts/capabilities";
+import { runningServiceAccount } from "../runtime/request-sql";
+import { logger } from "../services/logging";
 import { registerAppEventPublisher, wakeAppEventDelivery } from "./app-event-delivery";
 
 type EventBinding = { appId: string; compiled: CompiledCapabilities };
@@ -41,7 +44,11 @@ type EventDeclarations<T extends CapabilityDefinitions> = NonNullable<T["events"
 export type AppEventPublishInput<T extends CapabilityDefinitions, Key extends keyof EventDeclarations<T>> = {
   subject: string;
   data: z.input<EventDeclarations<T>[Key]["schema"]>;
+  /** The ID of the request this change happens in, as Cloud gave it to the application. Leave it out for other work. */
   requestId?: string;
+  /** Cloud alone names the account that acts in the request. */
+  cause?: never;
+  serviceAccountId?: never;
 } & (EventDeclarations<T>[Key] extends { place: string } ? { place: string } : { place?: never }) &
   (EventDeclarations<T>[Key] extends { group: string } ? { group: string } : { group?: never });
 
@@ -58,6 +65,8 @@ export const buildAppEventEnvelope = <const T extends CapabilityDefinitions, Key
   if ((event.manifest.place !== undefined) !== (input.place !== undefined)) {
     throw new Error(`Event ${localId} place does not match its declaration`);
   }
+  if (Object.hasOwn(input, "cause") || Object.hasOwn(input, "serviceAccountId"))
+    throw new Error(`Event ${localId} cannot name its account: give requestId, and Cloud adds the account that acts in this request`);
   const groupType = event.definition.group;
   if (groupType === undefined && input.group !== undefined) throw new Error(`Event ${localId} was given a group, but declares none`);
   if (groupType !== undefined && input.group === undefined) throw new Error(`Event ${localId} needs the ID of its group ${groupType}`);
@@ -96,9 +105,25 @@ export const scopedAppEventId = (appId: string, id: string) => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
+let accountColumn: "unknown" | "missing" | "ready" = "unknown";
+/** Core adds the column when it is updated. Until then an event goes without its account, which is only a hint. */
+const canStoreAccount = async (tx: SQL, appId: string): Promise<boolean> => {
+  if (accountColumn === "ready") return true;
+  const [column] = await tx<{ ready: boolean }[]>`SELECT EXISTS(SELECT FROM pg_attribute
+    WHERE attrelid = to_regclass('events.outbox') AND attname = 'service_account_id' AND NOT attisdropped) AS ready`;
+  const known = accountColumn;
+  accountColumn = column?.ready ? "ready" : "missing";
+  if (accountColumn === "missing" && known === "unknown")
+    logger("events:app").warn("App events name no service account until Cloud Core is updated", { appId });
+  return accountColumn === "ready";
+};
+
 /**
  * Writes in the domain transaction; wake only after commit. Delivery is at least once. `options.id` names the event,
  * unique per app: publishing the same fact again with the same ID (a retry after a crash) adds no second event.
+ *
+ * With the ID of the running request, Cloud adds the service account that acts in it. It names nobody for a person, for
+ * another ID, and outside a request.
  */
 export const appEvents = <const T extends CapabilityDefinitions>(definitions: T | string) => ({
   publish: async <Key extends Extract<keyof EventDeclarations<T>, string>>(
@@ -107,6 +132,8 @@ export const appEvents = <const T extends CapabilityDefinitions>(definitions: T 
     input: AppEventPublishInput<T, Key>,
     options: { id?: string } = {},
   ): Promise<AppEventEnvelope> => {
+    // Before anything is awaited: a change that is reported later belongs to no request any more.
+    const actingAccount = runningServiceAccount(input.requestId);
     const original = buildAppEventEnvelope<T, Key>(definitions, localId, input, {
       id: options.id === undefined ? crypto.randomUUID() : scopedAppEventId(appEventBinding(definitions).appId, options.id),
       time: new Date().toISOString(),
@@ -119,6 +146,13 @@ export const appEvents = <const T extends CapabilityDefinitions>(definitions: T 
     assertAppEventSize(envelope);
     // A full valid resource ref can exceed the existing outbox's 600-character key bound.
     const orderingKey = capabilityHash(envelope.subject);
+    if (actingAccount !== null && (await canStoreAccount(tx, envelope.source))) {
+      await tx`INSERT INTO events.outbox (id, app_id, kind, ordering_key, payload, service_account_id)
+        VALUES (${envelope.id}::uuid, ${envelope.source}, 'event', ${orderingKey}, ${JSON.stringify(envelope)}::text::jsonb,
+          ${actingAccount}::uuid)
+        ON CONFLICT (id) DO NOTHING`;
+      return withAppEventAccount(envelope, actingAccount);
+    }
     if (options.id === undefined)
       await tx`SELECT events.enqueue(${envelope.id}::uuid, ${envelope.source}, 'event', ${orderingKey}, ${JSON.stringify(envelope)}::text::jsonb)`;
     // A named event still waiting in the outbox stays as it is; one already sent is dropped again at acceptance.

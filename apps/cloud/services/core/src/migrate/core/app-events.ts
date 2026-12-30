@@ -20,6 +20,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       state TEXT NOT NULL CHECK(state IN ('accepted','rejected')), code TEXT,
       received_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )`.simple();
+    // Beside the envelope, like in events.outbox: the size limit and an earlier Core see the event as it was published.
+    await addColumns(tx, "events.app_events", { service_account_id: "UUID" });
     await createIndexes(tx, "events.app_events", [
       { name: "app_events_type", definition: "(type,version,seq DESC)" },
       { name: "app_events_retention", definition: "(received_at)" },

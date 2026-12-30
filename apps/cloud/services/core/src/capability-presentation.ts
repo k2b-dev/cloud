@@ -612,6 +612,7 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
             "events[].group.id": "Öffentliche Ressourcen-ID.",
             "events[].cause": "Optionale Angaben zur ursprünglichen Anfrage.",
             "events[].cause.requestId": "Identität der ursprünglichen Anfrage.",
+            "events[].cause.serviceAccountId": "Dienstkonto, das in dieser Anfrage gehandelt hat. Fehlt bei einer Person.",
             "events[].data": "Daten gemäß dem deklarierten Ereignisschema.",
           },
         },

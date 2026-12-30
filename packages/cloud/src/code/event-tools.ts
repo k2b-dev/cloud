@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { APP_EVENT_MAX_BYTES, AppEventEnvelopeSchema } from "../contracts/app-events";
+import { APP_EVENT_TOO_LARGE, appEventFits } from "../_internal/app-event-size";
+import { AppEventEnvelopeSchema } from "../contracts/app-events";
 
 /** Same per-operation ceiling as Mail's existing-message application. Progress pages dispatch 20 at a time. */
 export const CODE_EVENT_CATCHUP_LIMIT = 100;
@@ -8,12 +9,7 @@ export const CodeEventCatchupInputSchema = z
     operationId: z.uuid().describe("Caller-chosen catch-up receipt UUID; reuse the exact snapshot on retry."),
     versionId: z.uuid().describe("Active immutable Code version to pin."),
     events: z
-      .array(
-        AppEventEnvelopeSchema.refine(
-          (event) => new TextEncoder().encode(JSON.stringify(event)).byteLength <= APP_EVENT_MAX_BYTES,
-          "Historical event exceeds the event byte budget",
-        ),
-      )
+      .array(AppEventEnvelopeSchema.refine(appEventFits, APP_EVENT_TOO_LARGE))
       .min(1)
       .max(CODE_EVENT_CATCHUP_LIMIT)
       .refine(

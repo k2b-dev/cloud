@@ -1,6 +1,6 @@
 /** Platform-owned events schema. Core and the public test installer share this DDL. */
 import type { TransactionSQL } from "bun";
-import { createIndexes } from "./migration-ddl";
+import { addColumns, createIndexes } from "./migration-ddl";
 import { ensureSchema } from "./postgres";
 
 /** Run in the owning migration transaction; applications use events/testing instead. */
@@ -25,6 +25,9 @@ export const migrateEventsSchema = async (tx: TransactionSQL): Promise<void> => 
       created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `.simple();
+  // The account of an app event stays beside the payload: the size limit is for what the application published, and an
+  // application or a Core of an earlier release reads the same payload as before.
+  await addColumns(tx, "events.outbox", { service_account_id: "UUID" });
   await tx`DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='events.outbox'::regclass
       AND conname='outbox_kind_check' AND pg_get_constraintdef(oid) LIKE '%code_owner_deleted%') THEN

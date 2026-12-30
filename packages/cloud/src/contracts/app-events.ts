@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { CapabilityAppIdSchema, CapabilityQualifiedIdSchema, CloudResourceRefSchema } from "./capabilities";
 
-/** Maximum PostgreSQL jsonb-text size of the complete envelope, including separator spaces. */
+/**
+ * Maximum PostgreSQL jsonb-text size of what the application publishes, including separator spaces. The account that
+ * Cloud adds to the cause does not count.
+ */
 export const APP_EVENT_MAX_BYTES = 4096;
 
 export const AppEventEnvelopeSchema = z
@@ -15,7 +18,10 @@ export const AppEventEnvelopeSchema = z
     place: CloudResourceRefSchema.optional().describe("Place of the event."),
     group: CloudResourceRefSchema.optional().describe("Larger thing it belongs to."),
     cause: z
-      .object({ requestId: z.string().min(1).max(256).describe("Originating request identity.") })
+      .object({
+        requestId: z.string().min(1).max(256).describe("Originating request identity."),
+        serviceAccountId: z.uuid().optional().describe("Service account that acted in this request. Absent for a person."),
+      })
       .strict()
       .optional()
       .describe("Originating request."),
@@ -24,6 +30,22 @@ export const AppEventEnvelopeSchema = z
   .strict();
 
 export type AppEventEnvelope<Data = unknown> = Omit<z.infer<typeof AppEventEnvelopeSchema>, "data"> & { data: Data };
+
+/**
+ * The service account that caused the event, apart from what the application published. Cloud stores and sends it beside
+ * the event, so everything that only knows events without it keeps working.
+ */
+export const splitAppEventAccount = <Event extends Pick<AppEventEnvelope, "cause">>(
+  event: Event,
+): { event: Event; serviceAccountId: string | null } => {
+  if (event.cause?.serviceAccountId === undefined) return { event, serviceAccountId: null };
+  const { serviceAccountId, ...cause } = event.cause;
+  return { event: { ...event, cause }, serviceAccountId };
+};
+
+/** The event as a subscriber gets it. Without a named request there is no account either. */
+export const withAppEventAccount = <Event extends Pick<AppEventEnvelope, "cause">>(event: Event, serviceAccountId: string | null): Event =>
+  event.cause && serviceAccountId !== null ? { ...event, cause: { ...event.cause, serviceAccountId } } : event;
 
 /**
  * The thing whose events belong together: the group the application gave, otherwise the subject itself.

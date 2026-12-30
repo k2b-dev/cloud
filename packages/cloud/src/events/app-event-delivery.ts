@@ -1,8 +1,8 @@
 import type { Topic, TopicConfig } from "@k2b/sync";
-import { assertAppEventSize } from "../_internal/app-event-schemas";
+import { assertAppEventSize } from "../_internal/app-event-size";
 import { lazySync } from "../_internal/process-sync";
 import { notifyPgOutbox } from "../_internal/work-wake";
-import { type AppEventEnvelope, AppEventEnvelopeSchema } from "../contracts/app-events";
+import { type AppEventEnvelope, AppEventEnvelopeSchema, splitAppEventAccount } from "../contracts/app-events";
 import { sql } from "../runtime/clients";
 import { logger } from "../services/logging";
 import { createPgOutbox, PgOutboxDeferred } from "../services/outbox";
@@ -10,7 +10,8 @@ import { createPgOutbox, PgOutboxDeferred } from "../services/outbox";
 /**
  * Frozen shared stream. It only buffers events until Core has stored them, and
  * JetStream reserves `maxBytes` on every replica: 256 MiB hold 52,428 envelopes
- * at the 4096-byte limit plus a 1024-byte transport allowance. The shared
+ * at the 4096-byte limit plus a 1024-byte transport allowance, which also covers
+ * the account beside an event. The shared
  * producer budget and thin-envelope outage scenarios are in operations/app-events.
  * Retention passing unseen events becomes a visible gap.
  */
@@ -23,8 +24,14 @@ export const appEventTopicConfig = () =>
     deadLetterRetention: { maxBytes: 1024 ** 2 },
   }) satisfies TopicConfig;
 
-const topic = lazySync((sync) => sync.topic<AppEventEnvelope>(appEventTopicConfig()));
-export const appEventTopic = (): Topic<AppEventEnvelope> => topic();
+/**
+ * The event with the account of `publish()` beside it. A Core of an earlier release drops a top-level field that it does
+ * not know and accepts the event, but refuses one with an unknown field in its cause.
+ */
+export type AppEventMessage = AppEventEnvelope & { serviceAccountId?: string };
+
+const topic = lazySync((sync) => sync.topic<AppEventMessage>(appEventTopicConfig()));
+export const appEventTopic = (): Topic<AppEventMessage> => topic();
 
 export type AppEventOutboxRow = {
   id: string;
@@ -33,10 +40,15 @@ export type AppEventOutboxRow = {
   attempts: number;
   ordering_key: string;
   payload: AppEventEnvelope;
+  /** Absent while a Core of an earlier release owns the table. */
+  service_account_id?: string | null;
 };
 
-/** The committed row owns identity, source and timestamp, including for SQL writers. */
-export const appEventFromOutbox = (row: AppEventOutboxRow): AppEventEnvelope => {
+/**
+ * The committed row owns identity, source and timestamp, including for SQL writers. The account comes only from the
+ * column that `publish()` fills: one inside the payload was written past it and is dropped.
+ */
+export const appEventFromOutbox = (row: AppEventOutboxRow): AppEventMessage => {
   const envelope = AppEventEnvelopeSchema.parse({
     ...row.payload,
     id: row.id,
@@ -44,7 +56,8 @@ export const appEventFromOutbox = (row: AppEventOutboxRow): AppEventEnvelope => 
     time: new Date(row.created_at).toISOString(),
   });
   assertAppEventSize(envelope);
-  return envelope;
+  const { event } = splitAppEventAccount(envelope);
+  return row.service_account_id ? { ...event, serviceAccountId: row.service_account_id } : event;
 };
 
 export const appEventOutbox = (appId: string, publish: (row: AppEventOutboxRow) => Promise<unknown>) => {

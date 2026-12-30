@@ -2,7 +2,7 @@ import { link, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { assertAppEventSize } from "../_internal/app-event-schemas";
+import { APP_EVENT_TOO_LARGE, appEventFits } from "../_internal/app-event-size";
 import { APP_EVENT_MAX_BYTES, AppEventEnvelopeSchema, appEventSubscriptionId } from "../contracts/app-events";
 import { CapabilityQualifiedIdSchema } from "../contracts/capabilities";
 import { arg, command, confirmFlag, defineCliCommands, flag } from "./commands";
@@ -32,6 +32,9 @@ const catalogSchema = z.object({
 const read = async <T>(ctx: CloudCliContext, path: string, init?: RequestInit) => ctx.readJson<T>(await ctx.fetch(`${API}${path}`, init));
 const catalog = async (ctx: CloudCliContext) => catalogSchema.parse(await read(ctx, "/catalog"));
 
+/** An event at its limit, plus what Cloud adds to its cause: `,"serviceAccountId":"<uuid>"`. */
+const MAX_LINE_BYTES = APP_EVENT_MAX_BYTES + 58;
+
 // Consume one bounded envelope at a time, including when the input has no newline.
 async function* jsonLines(stream: ReadableStream<Uint8Array>, locale?: string, maxBytes?: number) {
   const t = (en: string, de: string) => localizeCloudCliText(locale, { en, de });
@@ -39,15 +42,18 @@ async function* jsonLines(stream: ReadableStream<Uint8Array>, locale?: string, m
   let pending = new Uint8Array(0);
   let line = 0;
   let bytesRead = 0;
+  const tooLarge = (at: number) =>
+    new Error(t(`Event fixture line ${at}: ${APP_EVENT_TOO_LARGE}.`, `Event-Fixture in Zeile ${at}: ${APP_EVENT_TOO_LARGE}.`));
   const decode = (bytes: Uint8Array) => {
     line++;
+    let envelope: z.infer<typeof AppEventEnvelopeSchema>;
     try {
-      const envelope = AppEventEnvelopeSchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
-      assertAppEventSize(envelope);
-      return envelope;
+      envelope = AppEventEnvelopeSchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
     } catch (cause) {
       throw new Error(t(`Invalid event fixture at line ${line}.`, `Ungültige Event-Fixture in Zeile ${line}.`), { cause });
     }
+    if (!appEventFits(envelope)) throw tooLarge(line);
+    return envelope;
   };
   try {
     while (true) {
@@ -63,14 +69,7 @@ async function* jsonLines(stream: ReadableStream<Uint8Array>, locale?: string, m
       for (let index = 0; index <= value.length; index++) {
         if (index < value.length && value[index] !== 10) continue;
         const part = value.subarray(start, index);
-        if (pending.length + part.length > APP_EVENT_MAX_BYTES) {
-          throw new Error(
-            t(
-              `Event fixture line ${line + 1} exceeds ${APP_EVENT_MAX_BYTES} bytes.`,
-              `Event-Fixture in Zeile ${line + 1} überschreitet ${APP_EVENT_MAX_BYTES} Bytes.`,
-            ),
-          );
-        }
+        if (pending.length + part.length > MAX_LINE_BYTES) throw tooLarge(line + 1);
         const next = new Uint8Array(pending.length + part.length);
         next.set(pending);
         next.set(part, pending.length);
@@ -212,7 +211,7 @@ const build = (locale?: string) => {
           }
           if (!response.body) throw new Error(t("Cloud returned no fixture stream.", "Cloud hat keinen Fixture-Stream geliefert."));
           const fixtures = [];
-          for await (const envelope of jsonLines(response.body, locale, flags.limit! * (APP_EVENT_MAX_BYTES + 1))) {
+          for await (const envelope of jsonLines(response.body, locale, flags.limit! * (MAX_LINE_BYTES + 1))) {
             if (fixtures.length >= flags.limit!) {
               throw new Error(t("Cloud returned too many fixtures.", "Cloud hat zu viele Fixtures geliefert."));
             }

@@ -1,7 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { SQL } from "bun";
 import { z } from "zod";
-import { appEventJsonbBytes, assertAppEventSize } from "../_internal/app-event-schemas";
+import { appEventJsonbBytes, assertAppEventSize } from "../_internal/app-event-size";
 import {
   capabilityHash,
   compileCapabilities,

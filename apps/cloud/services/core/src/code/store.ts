@@ -725,7 +725,15 @@ export const readCodeRun = async (input: z.input<typeof codeQueryContracts.runRe
  * entrypoint is the declared handler name, including path handlers; never store concrete URLs, IDs or query strings.
  */
 export const insertCodeRun = async (
-  input: { codeId: string; versionId: string; trigger: CodeRun["trigger"]; entrypoint: string; input: CodeCall["result"] },
+  input: {
+    codeId: string;
+    versionId: string;
+    trigger: CodeRun["trigger"];
+    entrypoint: string;
+    input: CodeCall["result"];
+    /** The account of the event, beside the input: a Core of an earlier release reads the same input as before. */
+    eventServiceAccountId?: string | null;
+  },
   db: CodeDb = sql,
 ): Promise<string> => {
   const payloadBytes = await setting("core.code.payload_bytes", db);
@@ -734,7 +742,7 @@ export const insertCodeRun = async (
   if ((await jsonbBytes(encoded, db)) > payloadBytes) throw new CodeDataError("BAD_INPUT", "Run input exceeds storage limit.");
   const [row] = await db<
     { id: string }[]
-  >`INSERT INTO code.runs(code_id,version_id,trigger,entrypoint,input,payload_bytes,calls_limit) VALUES(${input.codeId},${input.versionId}::uuid,${input.trigger},${input.entrypoint},${encoded}::text::jsonb,${payloadBytes},${callsLimit}) RETURNING id`;
+  >`INSERT INTO code.runs(code_id,version_id,trigger,entrypoint,input,payload_bytes,calls_limit,event_service_account_id) VALUES(${input.codeId},${input.versionId}::uuid,${input.trigger},${input.entrypoint},${encoded}::text::jsonb,${payloadBytes},${callsLimit},${input.eventServiceAccountId ?? null}::uuid) RETURNING id`;
   if (!row) throw new Error("Run insert returned no row");
   return row.id;
 };
