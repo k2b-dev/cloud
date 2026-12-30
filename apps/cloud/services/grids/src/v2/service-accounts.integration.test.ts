@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
@@ -101,9 +102,12 @@ describe("Service accounts in Grids", () => {
   let stopSync: (() => Promise<void>) | undefined;
   /** A base that nobody but Anna reaches. */
   let shut = "";
+  // the query check's program lies in the package's assets, whatever directory the runner starts in
+  const previousAppDir = process.env.APP_DIR;
 
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql || !testInfra.nats || !testInfra.valkey) return;
+    process.env.APP_DIR = resolve(import.meta.dir, "../..");
     database = await useMigratedDatabase("grids_service_accounts");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
@@ -126,6 +130,8 @@ describe("Service accounts in Grids", () => {
     await stopSync?.();
     await clearTestObjects(bases);
     clearProcessApplicationId();
+    if (previousAppDir === undefined) delete process.env.APP_DIR;
+    else process.env.APP_DIR = previousAppDir;
     await database.drop();
   });
 
