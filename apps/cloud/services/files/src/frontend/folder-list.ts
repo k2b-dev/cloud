@@ -155,6 +155,8 @@ export const createFolderList = (options: FolderListOptions) => {
   /** Somebody has changed what this list shows since it was asked for. */
   let old = false;
   const arrived = () => shown()?.key === key();
+  /** Nothing to see here for this person, who hears of no change either: only asking again tells whether that is still so. */
+  const closed = () => untrack(() => arrived() && !shown()?.folder);
   const navigation = createNavigation<Visit>({
     source: place,
     setSource: (next) =>
@@ -162,7 +164,7 @@ export const createFolderList = (options: FolderListOptions) => {
         untouched = options.calm.since();
         // Another list is read by itself. The same one, as tiles or once more, holds only what was read before.
         if (listKey(next) !== key()) old = false;
-        else if (old) void refresh();
+        else if (old || closed()) void refresh();
         setEnabled(true);
         setPlace(next);
       }),
@@ -281,7 +283,9 @@ export const createFolderList = (options: FolderListOptions) => {
     refresh,
     /** The person comes back to the page. With `missed` it may not have heard of every change meanwhile. */
     back: (missed: boolean) => {
-      if ((missed || old) && !navigation.failed()) void refresh();
+      if (navigation.failed()) return;
+      // One return can come as two events. Here one question is enough for both.
+      if (closed() ? !pages.refreshing() : missed || old) void refresh();
     },
     /** The shown list could not be read again. */
     stale: () => !navigation.failed() && pages.error() !== null && pages.stale(),

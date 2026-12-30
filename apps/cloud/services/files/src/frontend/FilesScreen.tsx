@@ -270,7 +270,40 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const refreshed = (problem: Problem) => {
     if (problem.status) void list.refresh();
   };
+  /** Says what a lost right has stopped, all of it in one message. */
+  const sayStopped = (files: readonly string[], deeds: readonly string[]) => {
+    if (!files.length && !deeds.length) return;
+    const level = here();
+    const reason = level ? t().nowViewOnly({ name: nameOf(level) }) : t().nowGone;
+    const [name] = files;
+    const said = [...deeds, reason].join(" ");
+    if (name === undefined) return void failedToast(said);
+    failedToast(
+      files.length === 1
+        ? t().uploadFailed({ name, reason: said })
+        : `${t().notUploaded({ names: files.slice(0, 3), count: files.length })} ${said}`,
+    );
+  };
   const [task, setTask] = createSignal<NameTask | null>(null);
+  /** A dialog for a name in one folder. If that closes while the request is on its way, a refusal is still told. */
+  const nameTask = (undone: { file: string } | { deed: string }, asked: Omit<NameTask, "undone">): NameTask => {
+    let sent = false;
+    const own: NameTask = {
+      ...asked,
+      undone: () => (sent ? null : undone),
+      async run(name) {
+        sent = true;
+        const result = await asked.run(name);
+        sent = false;
+        if (!result.ok && task1() !== own) {
+          const reason = result.problem.code === "NAME_TAKEN" ? t().nameTaken({ name: asked.place }) : reasonOf(result.problem);
+          failedToast("file" in undone ? t().uploadFailed({ name: undone.file, reason }) : `${undone.deed} ${reason}`);
+        }
+        return result;
+      },
+    };
+    return own;
+  };
   /** Shows what a deed has made, unless the person has gone on to another folder meanwhile. */
   const showEntry = async (folderId: string, id: string, untouched: () => boolean, late?: true) => {
     if (here()?.id !== folderId) return;
@@ -313,22 +346,28 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const rename = (item: Pick<FolderItem, "id" | "name">) => {
     const folderId = here()?.id;
     if (!folderId || !writable()) return;
-    setTask({
-      title: t().rename,
-      name: item.name,
-      action: t().rename,
-      place: nameOf(here()),
-      async run(name) {
-        if (name === item.name) return { ok: true, data: null };
-        const untouched = calm.since();
-        const result = await renameEntry(item.id, name);
-        if (result.ok) {
-          toast(t().renamed({ name: result.data.name ?? name }), { status: "ok" });
-          void showEntry(folderId, item.id, untouched);
-        } else refreshed(result.problem);
-        return result;
-      },
-    });
+    setTask(
+      nameTask(
+        { deed: t().notRenamed },
+        {
+          title: t().rename,
+          name: item.name,
+          action: t().rename,
+          place: nameOf(here()),
+          folder: folderId,
+          async run(name) {
+            if (name === item.name) return { ok: true, data: null };
+            const untouched = calm.since();
+            const result = await renameEntry(item.id, name);
+            if (result.ok) {
+              toast(t().renamed({ name: result.data.name ?? name }), { status: "ok" });
+              void showEntry(folderId, item.id, untouched);
+            } else refreshed(result.problem);
+            return result;
+          },
+        },
+      ),
+    );
   };
 
   const uploads = createUploads(calm, ({ target, untouched, stored, failed }) => {
@@ -380,16 +419,17 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const [taken, setTaken] = createSignal<readonly NameTask[]>([]);
   const askForName = async (target: { id: string; name: string }, file: File, name: string) => {
     const free = await freeName(target.id, name);
-    if (here()?.id === target.id && !writable()) return;
-    const suggestion = free.ok ? free.data : name;
-    setTaken((tasks) => [
-      ...tasks,
+    if (here()?.id === target.id && !writable()) return sayStopped([name], []);
+    if (!free.ok && isGone(free.problem.status)) return void failedToast(t().uploadFailed({ name, reason: reasonOf(free.problem) }));
+    const asked = nameTask(
+      { file: name },
       {
         title: t().uploadTaken,
         meta: t().nameTaken({ name: target.name }),
-        name: suggestion,
+        name: free.ok ? free.data : name,
         action: t().upload,
         place: target.name,
+        folder: target.id,
         async run(chosen) {
           // Asked first, so a name that is taken shows at the field; the upload itself decides again.
           const check = await freeName(target.id, chosen);
@@ -400,18 +440,19 @@ export const FilesScreen = (props: FilesScreenProps) => {
           return { ok: true, data: null };
         },
       },
-    ]);
+    );
+    setTaken((tasks) => [...tasks, asked]);
   };
   const target = () => {
     const level = here();
     return level && writable() ? { id: level.id, name: nameOf(level) } : null;
   };
-  let choosing: AbortController | null = null;
+  let choosing: { folder: string; ends: AbortController } | null = null;
   const upload = async () => {
     const into = target();
     if (!into || choosing) return;
-    choosing = new AbortController();
-    const files = await chooseFiles({ multiple: true, maxBytes: MAX_REQUEST_BYTES, signal: choosing.signal }).finally(() => {
+    choosing = { folder: into.id, ends: new AbortController() };
+    const files = await chooseFiles({ multiple: true, maxBytes: MAX_REQUEST_BYTES, signal: choosing.ends.signal }).finally(() => {
       choosing = null;
     });
     if (files.length)
@@ -431,41 +472,58 @@ export const FilesScreen = (props: FilesScreenProps) => {
       refreshed(free.problem);
       return void failedToast(reasonOf(free.problem));
     }
-    if (target()?.id !== into.id) return;
-    setTask({
-      title: kind === "folder" ? t().newFolder : t().newTitle({ kind: t()[kind] }),
-      meta: t().inPlace({ name: into.name }),
-      name: free.ok ? free.data : usual,
-      action: t().create,
-      place: into.name,
-      async run(name) {
-        const untouched = calm.since();
-        const result = kind === "folder" ? await createFolder(into.id, name) : await createBlankFile(into.id, { name, type: kind });
-        if (!result.ok) {
-          refreshed(result.problem);
-          return result;
-        }
-        toast(t().created({ name: result.data.name ?? name }), { status: "ok" });
-        if (kind === "folder") go(result.data.id);
-        else void showEntry(into.id, result.data.id, untouched);
-        return result;
-      },
-    });
+    if (here()?.id !== into.id) return;
+    if (!writable()) return sayStopped([], [t().notCreated]);
+    setTask(
+      nameTask(
+        { deed: t().notCreated },
+        {
+          title: kind === "folder" ? t().newFolder : t().newTitle({ kind: t()[kind] }),
+          meta: t().inPlace({ name: into.name }),
+          name: free.ok ? free.data : usual,
+          action: t().create,
+          place: into.name,
+          folder: into.id,
+          async run(name) {
+            const untouched = calm.since();
+            const result = kind === "folder" ? await createFolder(into.id, name) : await createBlankFile(into.id, { name, type: kind });
+            if (!result.ok) {
+              refreshed(result.problem);
+              return result;
+            }
+            toast(t().created({ name: result.data.name ?? name }), { status: "ok" });
+            if (kind === "folder") go(result.data.id);
+            else void showEntry(into.id, result.data.id, untouched);
+            return result;
+          },
+        },
+      ),
+    );
   };
   const newItems = () =>
     newMenu(t(), { upload: () => void upload(), folder: () => void create("folder"), blank: (type) => void create(type) });
 
-  // Whoever loses the storage loses what stands over it too: a name that is being typed, files that are being chosen,
-  // and files on their way there.
-  // Going to another place takes nothing away: an upload goes on, and its own folder answers for it.
+  // Whoever loses the open folder, or the right to change it, loses what belongs to it too: a name that is being typed,
+  // files that are being chosen, and files on their way there. One message says what did not happen.
+  // What belongs to another folder goes on, and that folder answers for it.
   createEffect(
     on([shown, writable], ([now, writes], before) => {
       const [was, wrote] = before ?? [];
       if (!now || !was?.folder || was.key !== now.key || (now.folder && (writes || !wrote))) return;
-      setTask(null);
-      setTaken([]);
-      choosing?.abort();
-      uploads.stop();
+      const left = was.folder.path.at(-1)?.id;
+      if (!left) return;
+      const [open, asked] = [task(), taken()];
+      const ended = [...(open ? [open] : []), ...asked].filter(({ folder }) => folder === left);
+      const undone = ended.flatMap((each) => each.undone() ?? []);
+      const files = [...uploads.stop(left), ...undone.flatMap((each) => ("file" in each ? each.file : []))];
+      const deeds = undone.flatMap((each) => ("deed" in each ? each.deed : []));
+      if (choosing?.folder === left) {
+        choosing.ends.abort();
+        deeds.push(t().noneUploaded);
+      }
+      if (open?.folder === left) setTask(null);
+      setTaken(asked.filter(({ folder }) => folder !== left));
+      sayStopped(files, deeds);
       // New goes, and with it the focus in its open menu. The menu beside it stays.
       queueMicrotask(() => {
         const head = listColumn()?.closest('[data-k2-part="Pane"]');
@@ -651,7 +709,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
                       </Text>
                     }
                     end={
-                      <Button variant="text" onClick={uploads.stop}>
+                      <Button variant="text" onClick={() => void uploads.stop()}>
                         {t().stopUpload}
                       </Button>
                     }

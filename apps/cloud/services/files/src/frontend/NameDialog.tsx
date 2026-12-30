@@ -13,6 +13,10 @@ export type NameTask = {
   action: string;
   /** The folder of the entry, for the words when the name is taken there. */
   place: string;
+  /** Its ID: who loses the right for this folder loses the dialog. */
+  folder: string;
+  /** What did not happen then: a file that was not uploaded, or a sentence. Null while the request is on its way. */
+  undone: () => { file: string } | { deed: string } | null;
   /** Stores it. A refusal keeps the dialog open with what was typed. */
   run: (name: string) => Promise<Answer<unknown>>;
 };
