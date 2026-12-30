@@ -528,6 +528,7 @@ The value is a full class such as `ti ti-book`, but `Icon` and most other compon
 - **Search.** The names follow the language of the page. English words find an icon in every language.
 - **Phone.** On a page the catalogue opens as a sheet from the bottom.
 - **In a panel or a dialog** no second window opens: the catalogue shows inside it, as the picker of a [`ColorInput`](/en/ui/v2/forms-and-input/color-input) does.
+- **Width.** The icons stand in as many columns as fit, so their names stay readable in half of a `Field.Row` or a narrow panel too.
 
 <Props of="IconInput" />
 

@@ -1901,7 +1901,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   `onChange`. Clearing sends `null`. Set `clearable={false}` to keep a choice.
   Pass `options={[{ value: "book", label: "Book", icon: "ti ti-book" }]}`
   for a smaller set that keeps the application's exact values. Search,
-  arrow keys and Enter work in every layout. Its picker finds its place
+  arrow keys and Enter work in every layout, and the icons stand in as
+  many columns as fit its width. Its picker finds its place
   itself, as that of `ColorInput`: on a page a panel at the field (a sheet
   on the phone), in a `Popover` a step in the place of the content with an
   arrow back, in a `Dialog` or any other window unfolded under the field.
