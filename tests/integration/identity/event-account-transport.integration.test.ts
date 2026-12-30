@@ -262,14 +262,25 @@ suiteFor(
     expect((await messages()).map((message) => message.serviceAccountId)).toEqual([undefined]);
   });
 
-  test("the audit log has the ID that the caller sent", async () => {
+  test("the audit log has the ID that the caller sent, and its search finds it with the ending too", async () => {
     const account = await robot();
-    await requestOf("service_account", account, async (requestId) => {
+    const marked = await requestOf("service_account", account, async (requestId) => {
       expect(requestId).toStartWith("req-1~sa-");
       await audit.record({ action: "fixture.sent_id", outcome: "allowed", requestId, metadata: { requestId, other: 1 } });
+      await audit.record({ action: "fixture.sent_id", outcome: "allowed", metadata: { requestId: "req-10" } });
+      return requestId;
     });
-    const rows = await sql`SELECT request_id, metadata FROM audit.events WHERE action = 'fixture.sent_id'`.values();
-    expect([...rows]).toEqual([["req-1", { requestId: "req-1", other: 1 }]]);
+    const rows = await sql`SELECT request_id, metadata FROM audit.events WHERE action = 'fixture.sent_id' ORDER BY id`.values();
+    expect([...rows]).toEqual([
+      ["req-1", { requestId: "req-1", other: 1 }],
+      [null, { requestId: "req-10" }],
+    ]);
+    const found = async (search: string) =>
+      (await audit.list({ filter: { action: "fixture.sent_id", search } })).items.map((entry) => entry.metadata.requestId).sort();
+    expect(await found(marked)).toEqual(["req-1"]);
+    expect(await found("req-1")).toEqual(["req-1", "req-10"]);
+    // Only the ending, a part of it and an ID that is cut off find what they found before: nothing.
+    for (const text of [marked.slice("req-1".length), "~sa-", marked.slice(0, -1), marked.slice(1)]) expect(await found(text)).toEqual([]);
   });
 
   test("a start that finds everything takes no lock from the writers", async () => {

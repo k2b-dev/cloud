@@ -6,7 +6,7 @@
 Cloud knows which service account caused an app event. When your application passes the ID of the running request to `publish()`, Cloud keeps the account that acts in this request beside the event. Nobody who receives the event gets it: no handler of an application, no Code and no command of `cld`. Events look the same as before. For a person, for another request and for work outside a request Cloud keeps nothing. Naming the request stays voluntary, and `publish()` accepts no account from an application.
 
 - In a request of a service account your application now sees `x-request-id` and `context.requestId` with an ending, for example `req-17~sa-Vq3x0ZkP1aE`. So two accounts never share an ID, although callers choose it. The ending does not show which account it is. The same call sent again keeps its ID, and the IDs of people stay as they were sent.
-- Events, the audit log and the history of capabilities have the ID without the ending, so you find a call with the ID that the caller sent. What your application stores itself has the ending.
+- Events, the audit log and the history of capabilities have the ID without the ending, so you find a call with the ID that the caller sent. The history and the search of the audit log also accept the ID with the ending. What your application stores itself has the ending.
 - An event at the limit of 4096 bytes is accepted, and one that is a byte larger is refused with the same message, in `publish()`, `cld events` and the catch-up of Code.
 - You can update Core and your applications in any order. No event waits or gets lost.
 - The account can be missing or wrong. It never decides about access and is no proof of who made a change. Administrators can see it in the raw data of a message that could not be delivered.

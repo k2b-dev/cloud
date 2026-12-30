@@ -636,9 +636,12 @@ Do not take the ID apart, and compare it only as a whole.
 Only your application sees the ending. What Cloud keeps and sends on has the ID
 as the caller sent it: `cause.requestId` of an event, the history of
 capabilities, and the audit log, there also as `requestId` in the `metadata` of
-an entry. So an administrator finds a call with the ID that the caller knows.
-What your application stores itself, such as its log entries or its own tables,
-has the ID with the ending. There, search for the beginning of the ID.
+an entry. The only exception is an ID that already had such an ending when the
+caller sent it: Cloud keeps it without the ending. So an administrator finds a
+call with the ID that the caller knows. The history of capabilities and the
+search of the audit log also accept the whole ID with the ending. What your
+application stores itself, such as its log entries or its own tables, has the ID
+with the ending. There, search for the beginning of the ID.
 
 An ID that has more than 185 characters or contains something else than visible
 ASCII stays as it was sent, and Cloud keeps no account for such a request. A

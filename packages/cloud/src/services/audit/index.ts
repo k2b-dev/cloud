@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import type { UserProvider } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import { withoutAccountMark } from "../../runtime/request-id";
 import { requestAccount, sentRequestId } from "../../runtime/request-sql";
 import { err, fail, type PageParams, type Paginated, paginate, type Result, type ServiceError } from "../../server/services";
 import { logger } from "../logging";
@@ -412,6 +413,10 @@ const buildWhere = (filter: AuditListFilter = {}) => {
 
   if (search) {
     const pattern = `%${escapeLikePattern(search)}%`;
+    // An application shows the request ID of a service account with an ending, and the log keeps it without. A text that is
+    // no such ID, or only the ending, finds nothing more.
+    const sentId = withoutAccountMark(search);
+    const bySentId = sentId && sentId !== search ? sql`OR metadata->>'requestId' = ${sentId}` : sql``;
     conditions.push(sql`(
       action ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(actor_user_id::text, '') ILIKE ${pattern} ESCAPE '\\'
@@ -424,6 +429,7 @@ const buildWhere = (filter: AuditListFilter = {}) => {
       OR COALESCE(reason, '') ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(error_message, '') ILIKE ${pattern} ESCAPE '\\'
       OR metadata::text ILIKE ${pattern} ESCAPE '\\'
+      ${bySentId}
     )`);
   }
 
