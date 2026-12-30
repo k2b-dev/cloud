@@ -26360,9 +26360,8 @@
 .k2-ui .k2-table[data-select-row][data-grid] :is(th, td)[data-select] {
   width: 56px;
 }
-/* Stretch only an unshared sort target. Filter buttons and resize grips keep their own areas. */
-.k2-ui .k2-table[data-select-row] th:not([data-filter]) > .k2-th-sort:only-child::after,
-.k2-ui .k2-table[data-select-row] th:not([data-filter]) > .k2-cgrip + .k2-th-sort:last-child::after {
+/* Stretch only an unshared sort target. Filter buttons, locks and the line between two columns keep their own areas. */
+.k2-ui .k2-table[data-select-row] th:not([data-filter], :has(> .k2-cell-lock)) > .k2-th-sort::after {
   content: "";
   position: absolute;
   inset: 0;

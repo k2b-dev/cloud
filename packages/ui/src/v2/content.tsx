@@ -3628,8 +3628,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   >
                     {/* without a head the column's name is only for assistive technology: no grip, no sort */}
                     <Show when={props.head !== false} fallback={<span class="k2-hidden-text">{column.title}</span>}>
-                      {/* the line after a column that moves, while the next one moves too */}
-                      <Show when={personal.pair(index())}>{(pair) => <PairGrip pair={pair()} index={index()} />}</Show>
                       <Show
                         when={column.sort?.disabled ? undefined : column.sort}
                         fallback={
@@ -3648,6 +3646,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                           return props.filters(name());
                         }}
                       </Show>
+                      {/* The line after a column that moves, while the next one moves too. It stands at the end of the head, so
+                          it comes last here too: the Tab key goes from the heading to its line to the next heading. */}
+                      <Show when={personal.pair(index())}>{(pair) => <PairGrip pair={pair()} index={index()} />}</Show>
                     </Show>
                   </th>
                 )}

@@ -279,6 +279,31 @@ for (const attach of [false, true]) {
       expect(await widths(page)).toEqual(before);
     }));
 
+  for (const scene of ["plain", "personal"] as const)
+    test(`${way}, ${scene}: the Tab key goes through the head from its start to its end`, () =>
+      withPage(scene, { attach }, async (page) => {
+        const stops = await page.locator("thead :is(button, .k2-cgrip)").count();
+        await page.locator("thead :is(button, .k2-cgrip)").first().focus();
+        const found: { stop: string; x: number }[] = [];
+        for (let i = 0; i < stops; i += 1) {
+          if (i > 0) await page.keyboard.press("Tab");
+          found.push(
+            await page.evaluate(() => {
+              const stop = document.activeElement!;
+              const box = stop.getBoundingClientRect();
+              const name = stop.getAttribute("aria-label") ?? stop.textContent;
+              return { stop: stop.matches(".k2-cgrip") ? `line ${name}` : `sort ${name}`, x: box.x + box.width / 2 };
+            }),
+          );
+        }
+        expect(found.map(({ stop }) => stop)).toEqual(
+          scene === "plain"
+            ? ["Order", "Customer", "No", "Place"].flatMap((name) => [`sort ${name}`, `line ${name}`]).concat("sort Amount")
+            : ["line Order", "sort Customer", "line Customer", "line Place"],
+        );
+        expect(found.map(({ x }) => x)).toEqual(found.map(({ x }) => x).toSorted((a, b) => a - b));
+      }));
+
   test(`${way}: right to left, the line stands at the left of its column and goes with the pointer and the arrows`, () =>
     withPage("plain", { attach, dir: "rtl" }, async (page) => {
       const before = await widths(page);
