@@ -67,6 +67,10 @@ bun run build
 bun run start
 ```
 
+A production process needs a Cloud with an `https` address. If yours has an `http` address,
+such as `http://localhost`, use `bun run dev`. Otherwise the pages answer every signed-in
+person with `401`.
+
 At its first start the application creates the schema `notice_boards`. Open
 `/app/notice-boards` through the gateway.
 
