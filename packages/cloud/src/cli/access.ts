@@ -281,7 +281,7 @@ const accessRows = (
       accessId: entry.id,
       principal: entryDisplayName(entry, options.locale),
       type: entryTypeLabel(entry),
-      permission: entry.permission,
+      permission: entry.atRest ? `${entry.permission} (paused)` : entry.permission,
       ...(options.scopes ? { scope: entry.scope ?? options.scopes[0] } : {}),
       createdAt: entry.createdAt,
     }));
@@ -311,6 +311,8 @@ export const printAccessEntries = (
     ...(options.scopes ? [{ key: "scope" as const, label: "SCOPE" }] : []),
     { key: "accessId", label: "ACCESS ID" },
   ]);
+  if (entries.some((entry) => entry.atRest))
+    ctx.print("Paused: the service account belongs to a person who no longer manages access here. It counts again when they do.");
 };
 
 const printPrincipalEntities = (ctx: CloudCliContext, payload: EntitiesResponse) => {
@@ -466,16 +468,24 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
       const scope = scopeOf(flags);
 
       if (flags.accessId) {
+        // A new level does not make a paused entry count again, so a plain success would be wrong.
+        const paused = (await adapter.list(ctx, resource)).some((entry) => entry.id === flags.accessId && entry.atRest);
         await adapter.update(ctx, resource, flags.accessId, permission, scope);
-        if (!printStructured(ctx, { resource, accessId: flags.accessId, permission, scope, action: "updated" })) {
+        const updated = { resource, accessId: flags.accessId, permission, scope, action: "updated", ...(paused ? { atRest: true } : {}) };
+        if (!printStructured(ctx, updated)) {
           ctx.print(`Updated ${flags.accessId} to ${permission}${scopeSuffix(scope)} on ${resource.label}.`);
+          if (paused)
+            ctx.print(
+              "This entry is still paused and gives no access. If the person who owns the service account manages access here, `access grant` for the same service account makes it count again.",
+            );
         }
         return;
       }
 
       const principal = await resolveAccessPrincipal(ctx, flags as PrincipalFlags, { ...adapter, target: resource.target });
       const entries = await adapter.list(ctx, resource);
-      const existing = entries.find((entry) => principalKey(entry.principal) === principalKey(principal));
+      const same = entries.filter((entry) => principalKey(entry.principal) === principalKey(principal));
+      const existing = same.find((entry) => !entry.atRest);
       if (existing) {
         await adapter.update(ctx, resource, existing.id, permission, scope);
         if (!printStructured(ctx, { resource, accessId: existing.id, permission, scope, action: "updated" })) {
@@ -485,9 +495,13 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
         }
         return;
       }
-      const entry = await adapter.grant(ctx, resource, principal, permission, scope);
+      // An entry that is paused counts as not there: only a new grant makes it count again. It keeps the part it covers.
+      const grantScope = scope ?? same[0]?.scope;
+      const entry = await adapter.grant(ctx, resource, principal, permission, grantScope);
       if (!printStructured(ctx, { resource, entry, action: "created" })) {
-        ctx.print(`Granted ${permission}${scopeSuffix(scope)} on ${resource.label} to ${entryDisplayName(entry, ctx.options.locale)}.`);
+        ctx.print(
+          `Granted ${permission}${scopeSuffix(grantScope)} on ${resource.label} to ${entryDisplayName(entry, ctx.options.locale)}.`,
+        );
       }
     },
   });

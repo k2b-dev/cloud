@@ -188,6 +188,9 @@ Only a person who has `admin` at the object right now can use these routes:
 - **Someone who can only view or edit** gets `403`, also for the list.
 - **Someone who cannot see the object** gets the same `404` as for an object that
   does not exist.
+- **Someone who signed in with OAuth but without the scope `admin`**, such as with a
+  plain `cld login`, gets `403` with the code `ADMIN_SCOPE_REQUIRED`. The answer is the
+  same for every object and says nothing about it. A browser never gets it.
 - **A service account** gets `403`, whatever level it has.
 - **A personal API key** can list and rename accounts, change their level up to
   `admin`, and create accounts without a key. It cannot create, replace or delete a
@@ -198,7 +201,8 @@ Only a person who has `admin` at the object right now can use these routes:
   (`SERVICE_ACCOUNT_MANAGED`).
 
 Every route can answer `409` if someone else changes the same object at that moment.
-The person can try again.
+The person can try again. Deletions of accounts do not get in each other's way. If two
+people delete the same account, the second one gets `404`.
 
 An account keeps working after the person who created it is gone. Each change
 writes one entry to the audit log, with the person who made it.
@@ -273,6 +277,15 @@ cld service-accounts rm inventory.item 42 <account> --yes
 
 A Cloud link can stand in place of the type and the ID. `--out` writes the key to a new
 file that only the person can read. Without it the key is on standard output once.
+
+Every command needs a sign-in with the scope `admin`, which `cld login` does not ask for
+by itself. If it is missing, `cld` names the command that signs in with it:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+Instead of a sign-in, a personal API key is enough for what the routes allow it.
 `cld service-accounts reference` explains every command.
 
 ### What a new key can enter
@@ -733,10 +746,9 @@ const account = await serviceAccounts.get({ id: serviceAccountId });
 if (
   !account ||
   account.status !== "active" ||
-  account.kind !== "resource_bound" ||
-  account.appId !== "inventory" ||
-  account.resourceType !== "item" ||
-  account.resourceId !== item.id
+  account.owner?.kind !== "resource" ||
+  account.owner.ref.type !== "inventory.item" ||
+  account.owner.ref.id !== item.id
 ) {
   return fail(err.notFound("Resource service account"));
 }
@@ -776,7 +788,6 @@ List keys with resource filters:
 const page = await serviceAccountCredentials.listOverview({
   pagination: { page: 1, perPage: 100 },
   filter: {
-    serviceAccountKind: "resource_bound",
     credentialStatus: "active",
     appId: "inventory",
     resourceType: "item",
@@ -806,10 +817,9 @@ const credential = await serviceAccountCredentials.getOverview({
 
 if (
   !credential ||
-  credential.serviceAccount.kind !== "resource_bound" ||
-  credential.serviceAccount.appId !== "inventory" ||
-  credential.serviceAccount.resourceType !== "item" ||
-  credential.serviceAccount.resourceId !== item.id
+  credential.serviceAccount.owner?.kind !== "resource" ||
+  credential.serviceAccount.owner.ref.type !== "inventory.item" ||
+  credential.serviceAccount.owner.ref.id !== item.id
 ) {
   return fail(err.notFound("API key"));
 }
@@ -882,11 +892,16 @@ one-time token and revoke confirmation appear in place. Keep the token
 out of draft values, change descriptions and logs.
 
 Keep every other grant in `PermissionEditor` next to the key list, and hide
-only the resource-bound entries that `ResourceApiKeys` manages:
+only the entries of the accounts that `ResourceApiKeys` shows. Compare the
+account of each key:
 
 ```tsx
+const keyAccounts = new Set(apiKeys.map((key) => key.serviceAccountId));
+
 <PermissionEditor
-  initialEntries={entries.filter((entry) => entry.serviceAccountKind !== "resource_bound")}
+  initialEntries={entries.filter(
+    ({ principal }) => principal.type !== "service_account" || !keyAccounts.has(principal.serviceAccountId),
+  )}
   grantAccess={grantAccess}
   updateAccess={updateAccess}
   revokeAccess={revokeAccess}

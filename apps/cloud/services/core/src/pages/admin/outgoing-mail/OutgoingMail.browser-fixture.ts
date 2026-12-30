@@ -75,7 +75,12 @@ export const outgoingMailStart = () => ({
     app("core", "Cloud"),
   ],
   messages: [
-    record("aaaaaaaa-0000-4000-8000-000000000001", "Rechnung 2026-114"),
+    record("aaaaaaaa-0000-4000-8000-000000000001", "Rechnung 2026-114", {
+      sentBy: {
+        person: { id: "dddddddd-0000-4000-8000-000000000001", name: "Anna Beispiel" },
+        account: { id: "dddddddd-0000-4000-8000-000000000002", name: "Monatsabschluss" },
+      },
+    }),
     record("aaaaaaaa-0000-4000-8000-000000000002", "Mahnung 2026-099", {
       status: "queued",
       sentAt: undefined,

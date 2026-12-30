@@ -35,8 +35,9 @@ import { busyOnLockConflict, resourceEnded, sql } from "@k2b/cloud";
 
 await busyOnLockConflict(() =>
   sql.begin(async (tx) => {
-    await tx`UPDATE example.projects SET deleted_at=now() WHERE short_id=${projectId}`;
-    await resourceEnded(tx, { type: "example.project", id: projectId });
+    const [project] = await tx<{ id: string }[]>`
+      UPDATE example.projects SET deleted_at = now() WHERE short_id = ${projectId} RETURNING short_id AS id`;
+    if (project) await resourceEnded(tx, { type: "example.project", id: project.id });
   }),
 );
 ```

@@ -2,7 +2,7 @@ import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { getProcessApplicationId } from "../_internal/process-identity";
 import { withTransaction } from "../_internal/sql-transaction";
-import { isCodeAccount } from "../access/service-account-facts";
+import { isCodeAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
 import type { AdminServiceAccount, AdminServiceAccountOwner } from "../contracts/admin-service-accounts";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
@@ -293,18 +293,25 @@ export const get = async (params: { id: string }, db: SQL = sql): Promise<Servic
 };
 
 /**
- * Whether the account may still act, for work that was stored before and runs without a sign-in: it is active, and if a
- * person gave it rights of its own, that person may sign in. For an account that uses the rights of its owner, ask about
- * that person instead.
+ * The account as a sign-in would load it, for work that was stored before or that nobody signed in for, or null if it may
+ * not act now: it is not active, or a person gave it rights of its own and may not sign in. For an account that uses the
+ * rights of its owner, ask about that person as well.
  */
-export const isActive = async (params: { id: string }, db: SQL = sql): Promise<boolean> => {
-  const [row] = await db<(ServiceAccountOwnerRow & { of_person: boolean })[]>`
-    SELECT sa.owned_by_user_id IS NOT NULL AND sa.account_access = 'own' AS of_person, ${serviceAccountOwnerSql()}
+export const getActive = async (params: { id: string }, db: SQL = sql): Promise<ServiceAccount | null> => {
+  const [row] = await db<(DbServiceAccount & ServiceAccountOwnerRow)[]>`
+    SELECT ${accountSql()}, ${serviceAccountOwnerSql()}
     FROM auth.service_accounts sa ${serviceAccountOwnerJoin()}
     WHERE sa.id = ${params.id}::uuid AND sa.status = 'active'
   `;
-  return row !== undefined && (!row.of_person || (await currentOwnerPerson(row)) !== null);
+  if (!row) return null;
+  const account = mapServiceAccount(row);
+  if (!isOwnAccountOfPerson(account)) return account;
+  const ownerPerson = await currentOwnerPerson(row);
+  return ownerPerson && { ...account, ownerPerson };
 };
+
+/** Whether the account may still act, as {@link getActive} says it. */
+export const isActive = async (params: { id: string }, db: SQL = sql): Promise<boolean> => (await getActive(params, db)) !== null;
 
 /**
  * The functions give a person an account or a key for one only in Core, whose routes ask the person to confirm it in the
@@ -615,6 +622,7 @@ export const delete_ = async (params: { id: string }): Promise<Result<void>> => 
 
 export const serviceAccounts = {
   get,
+  getActive,
   isActive,
   ownActors,
   ownActorsSql,
