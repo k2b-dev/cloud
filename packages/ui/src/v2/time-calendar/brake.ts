@@ -1,7 +1,11 @@
-import type { Clock } from "./clock";
+import { afterAwake, type Clock } from "./clock";
 
 /** Px that a browser rounds away are no movement. */
 const ROUNDED = 1;
+/*
+ * Every time below counts only what the page has lived through (`afterAwake`). While the page hangs the browser scrolls on,
+ * and the page hears of that with its next frame, however long that takes.
+ */
 /** So long after its last sign the browser can still be about to scroll on. */
 const SIGN = 250;
 /**
@@ -44,15 +48,34 @@ export const createBrake = (
   let finger = false;
   /** The browser snaps after a finger, or rolls with a wheel. */
   let snaps = false;
-  let signed = Number.NEGATIVE_INFINITY;
-  /** When it last scrolled while the brake was on, which only the calendar does then. */
-  let put = Number.NEGATIVE_INFINITY;
+  /** True from `begin` on, until the page has been at work for `ms`. */
+  const lasting = (ms: number) => {
+    let cancel: (() => void) | undefined;
+    const end = () => {
+      cancel?.();
+      cancel = undefined;
+    };
+    return {
+      begin() {
+        end();
+        cancel = afterAwake(clock, ms, end);
+      },
+      lasts: () => cancel !== undefined,
+      end,
+    };
+  };
+  /** The browser gave a sign that it scrolls, or is about to. */
+  const signed = lasting(SIGN);
+  /** It scrolled while the brake was on, which only the calendar does then. */
+  const put = lasting(ECHO);
+  /** What is left of the old swipe can still disturb a new one. */
+  const takes = lasting(TAKES);
   let pulled = false;
   let cancelOff = () => {};
   /** The finger came after the jump. */
   let fresh = false;
-  /** A new swipe takes the brake off: where it began, where its finger is now, and until when the old one can still disturb. */
-  let anew: { left: number; top: number; from: Touch; at: Touch; until: number } | undefined;
+  /** A new swipe took the brake off: where it began, and where its finger is now. */
+  let anew: { left: number; top: number; from: Touch; at: Touch } | undefined;
   const listening = new AbortController();
   const listen = (target: EventTarget, type: string, run: (event: Event) => void) =>
     target.addEventListener(type, run, { passive: true, signal: listening.signal });
@@ -64,11 +87,11 @@ export const createBrake = (
   };
   const waitForOff = () => {
     cancelOff();
-    if (!finger) cancelOff = clock.after(snaps ? SNAPS : ROLLS, off);
+    if (!finger) cancelOff = afterAwake(clock, snaps ? SNAPS : ROLLS, off);
   };
   const lifted = (event: Event) => {
     finger = (event as TouchEvent).touches.length > 0;
-    signed = clock.now();
+    signed.begin();
     anew = undefined;
     if (pulled) waitForOff();
     options.onLetGo();
@@ -82,7 +105,8 @@ export const createBrake = (
     if (anew) anew.at = touches[0]!;
     if (!pulled || !fresh || touches.length > 1) return;
     if (event.cancelable) event.preventDefault();
-    anew = { ...options.place(), from: touches[0]!, at: touches[0]!, until: clock.now() + TAKES };
+    anew = { ...options.place(), from: touches[0]!, at: touches[0]! };
+    takes.begin();
     off();
   };
   listen(scroller, "touchstart", (event) => {
@@ -100,8 +124,8 @@ export const createBrake = (
   listen(scroller, "wheel", () => pulled && waitForOff());
   listen(scroller, "scroll", () => {
     if (!pulled) {
-      if (clock.now() - signed < SIGN) signed = clock.now();
-      if (!anew || clock.now() > anew.until) return;
+      if (signed.lasts()) signed.begin();
+      if (!anew || !takes.lasts()) return;
       const { left, top, from, at } = anew;
       const isFar = (way: number, fingers: number) => Math.abs(way) > NEAR + 4 * Math.abs(fingers);
       const strays =
@@ -109,28 +133,28 @@ export const createBrake = (
       if (strays) scroller.scrollTo({ left, top, behavior: "instant" });
       return;
     }
-    put = clock.now();
+    put.begin();
     const { left, top } = options.place();
     if (Math.abs(scroller.scrollLeft - left) >= ROUNDED) scroller.scrollLeft = left;
     if (Math.abs(scroller.scrollTop - top) >= ROUNDED) scroller.scrollTop = top;
   });
   listen(scroller, "scrollend", () => {
-    if (pulled && !finger && clock.now() - put > ECHO) off();
+    if (pulled && !finger && !put.lasts()) off();
   });
   return {
     pull() {
-      if (!finger && clock.now() - signed >= SIGN && !pulled) return false;
+      if (!finger && !signed.lasts() && !pulled) return false;
       pulled = true;
       fresh = false;
       anew = undefined;
-      put = clock.now();
+      put.begin();
       scroller.dataset.held = "";
       waitForOff();
       return true;
     },
     pulled: () => pulled,
     wheeled() {
-      signed = clock.now();
+      signed.begin();
       snaps = false;
     },
     finger: () => finger,
@@ -139,6 +163,7 @@ export const createBrake = (
     },
     dispose() {
       cancelOff();
+      for (const waits of [signed, put, takes]) waits.end();
       listening.abort();
     },
   };
