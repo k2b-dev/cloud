@@ -227,7 +227,8 @@ large attachments:
 - a line starts like a boundary and is none;
 - a boundary line is missing, is one too many, or is in another place than the
   list says, also behind the last attachment;
-- two boundary lines follow each other with nothing between them;
+- two boundary lines follow each other with nothing or only a blank line between
+  them;
 - an attachment does not end where its announced size says, give or take 4 KB;
 - the parser finds other attachments than the list names.
 
@@ -237,8 +238,8 @@ Mail cannot check the content of a large attachment before it is downloaded. If
 a server overlooks a real boundary line in there, the first text can lack a part
 that stands behind this line, and the list of attachments can lack a file. This
 lasts until the whole message is loaded. Then Mail replaces the text and the list,
-and the attachments get new IDs. For a message above 128 MB, whose attachments are
-never loaded, it stays.
+and the attachments keep their IDs only if all of them are the same files. For a
+message above 128 MB, whose attachments are never loaded, it stays.
 
 ## Text missing from a complete message
 
