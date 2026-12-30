@@ -159,6 +159,23 @@ for (const mode of [
       await other.close();
     });
 
+    test("what is typed stays while the list is read again", async () => {
+      harness.addChannel("Atlas", "Project decisions");
+      await mount(page, mode.locale, "/app/chat/channels");
+      await catalog().getByRole("listitem").filter({ hasText: "Atlas" }).waitFor();
+      const again = page.waitForRequest((request) => request.url().includes("/api/chat/channels"));
+      // In one task, so the page has not put the words into its address yet when it reads the list again.
+      await catalog()
+        .getByRole("searchbox")
+        .evaluate((field: HTMLInputElement) => {
+          field.focus();
+          document.execCommand("insertText", false, "Atl");
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+      await again;
+      expect(await catalog().getByRole("searchbox").inputValue()).toBe("Atl");
+    });
+
     test("loading skeleton, catalog error/retry and empty/search-empty states", async () => {
       let fail = true;
       let release!: () => void;

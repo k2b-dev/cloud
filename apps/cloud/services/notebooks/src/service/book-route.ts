@@ -93,10 +93,11 @@ export const loadBookRoute = async ({
       loadNoteHead({
         requestId: params.requestId,
         note: loaded.note,
+        notebookShortId: params.notebookShortId,
         canWrite: common.canWrite,
         userId: params.userId,
         bypassAccess: params.bypassAccess ?? false,
-        anchors: loaded.document.headings,
+        book: loaded.document,
       }),
     ]);
     const snapshot: BookSnapshot = {

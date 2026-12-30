@@ -19,6 +19,8 @@
     "./markdown/mermaid-render": "./src/markdown/mermaid-render.ts",
     "./markdown/mermaid-viewport": "./src/markdown/mermaid-viewport.tsx",
     "./markdown/inline-syntax": "./src/markdown/_lib/inline-syntax.ts",
+    "./markdown/inline-references": "./src/markdown/_lib/inline-references.ts",
+    "./markdown/static": "./src/markdown/static.ts",
     "./markdown/math-syntax": "./src/markdown/_lib/math-syntax.ts",
     "./markdown/fade-scroll-margins": "./src/markdown/fade-scroll-margins.ts",
     "./collab": "./src/collab/index.ts",

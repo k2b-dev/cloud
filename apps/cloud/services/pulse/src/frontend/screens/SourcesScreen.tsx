@@ -560,12 +560,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                   mark: sourceMark,
                   // its name and what it is: the kind and how often it fetches or is expected (concept v3, image 01)
                   cell: (source) => ({
-                    lines: [
-                      <Text weight="strong" muted={store.down()}>
-                        {source.name}
-                      </Text>,
-                      kindLine(source),
-                    ],
+                    lines: [<Text muted={store.down()}>{source.name}</Text>, kindLine(source)],
                   }),
                 },
                 {

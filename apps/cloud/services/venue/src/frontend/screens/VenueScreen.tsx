@@ -505,7 +505,7 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
                     title: words().shiftColumn,
                     width: { min: 180, default: 240 },
                     mark: mineMark,
-                    cell: (shift) => <Text weight="strong">{assignmentTitle(shift)}</Text>,
+                    cell: (shift) => assignmentTitle(shift),
                   },
                   {
                     title: words().whenColumn,
