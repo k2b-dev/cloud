@@ -7,7 +7,7 @@ import { reviewFixture } from "../_internal/capability-review.test-fixture";
 import { serializeReviewSnapshot } from "../capabilities/review-storage";
 import { sql } from "../runtime/clients";
 import { editedDraftArguments } from "./draft-edit";
-import { userResourceContext } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 import { readReviewContent } from "./review-content";
 import "../../../../scripts/fixtures/authorization-preload";
 import { approvalArgsDigest, approvalReviewDigest, approvals } from "../services/approvals";

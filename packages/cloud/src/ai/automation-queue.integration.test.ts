@@ -18,9 +18,9 @@ import {
   requestQueuedMessageSendNow,
   updateQueuedMessage,
 } from "./message-queue";
-import { userResourceContext } from "./projects.test-fixture";
 import { AiQuotaError } from "./quotas";
 import { aiQuoteModelText } from "./quote-markers";
+import { userResourceContext } from "./resource-context.test-fixture";
 import { aiConversations } from "./store";
 
 const owner = "50000000-0000-4000-8000-000000000001";

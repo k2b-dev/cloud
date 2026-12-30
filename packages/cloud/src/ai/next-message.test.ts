@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { aiNextMessageEnabled, nextMessageRequest, validateAiNextMessage } from "./next-message";
 import { AI_NEXT_MESSAGE_MIN_CHARS, aiNextMessageText } from "./next-message-text";
 import type { AiUserPrefs } from "./prefs";
-import { userResourceContext } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 import type { AiChatTurnRunConfig } from "./types";
 
 const config: AiChatTurnRunConfig = {

@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { userResourceContext } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 import type { AiChatTurnRunConfig } from "./types";
 import { createAiWakeupTools } from "./wakeup-tools";
 import { AiWakeupError, aiWakeups } from "./wakeups";

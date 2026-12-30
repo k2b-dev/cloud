@@ -4,7 +4,7 @@ import type { AccessSubject } from "../server";
 import { __aiExecutorTest, AiTurnExecutor } from "./executor";
 import { aiModelAccess } from "./model-access";
 import { aiModelFixture, aiSettingsFixture } from "./model-fixture";
-import { userResourceContext } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 import { aiConversations } from "./store";
 import type { AiTurnFailureInfo } from "./turn-failure";
 import type { AiChatTurnRunConfig, AiCompactionTurnRunConfig, AiConversation, AiTurnClaim } from "./types";
