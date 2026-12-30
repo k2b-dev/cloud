@@ -103,14 +103,9 @@ reads as one plane.
 
 ## Glass
 
-Glass stays the one exception, for a floating layer over a picture, video, or
-map. Use `k2-overlay-surface` inside a v2 page (`k2-ui`), which has it without
-the v1 styles, and `k2b-overlay-surface` everywhere else. The v1 class uses
-`--k2b-overlay-lift`. A toolbar over a document is solid, so text that scrolls
-beneath it never shows through.
-
-The floating bars of the `Lightbox` are glass over every file, also over pages.
-Their own ground is dense enough to read the controls without the blur.
+Glass (`k2b-overlay-surface`) stays the one exception, for a floating layer
+over a picture, video, or map. It uses `--k2b-overlay-lift`. A toolbar over a
+document is solid, so text that scrolls beneath it never shows through.
 
 ## Floating pills
 

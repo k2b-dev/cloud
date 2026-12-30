@@ -357,9 +357,12 @@ test("what the page hides takes no Escape from what it shows", async () => {
           await show(page, "two");
           await openers[hidden](page, "#two");
           await show(page, "one");
-          expect([shown, hidden, await windows(page, "one"), await windows(page, "two")]).toEqual([shown, hidden, [shown], [hidden]]);
+          // only a typed text waits in a calendar that the page hides
+          const [left, waits]: [string[], string[]] = [shown === "new" ? [shown] : [], hidden === "new" ? [hidden] : []];
+          expect([shown, hidden, await windows(page, "one"), await windows(page, "two")]).toEqual([shown, hidden, left, waits]);
+          if (shown !== "new") await openers[shown](page, "#one");
           await page.keyboard.press("Escape");
-          expect([shown, hidden, await windows(page, "one"), await windows(page, "two")]).toEqual([shown, hidden, [], [hidden]]);
+          expect([shown, hidden, await windows(page, "one"), await windows(page, "two")]).toEqual([shown, hidden, [], waits]);
           await show(page, "two");
           await page.keyboard.press("Escape");
           expect([shown, hidden, await windows(page, "two")]).toEqual([shown, hidden, []]);

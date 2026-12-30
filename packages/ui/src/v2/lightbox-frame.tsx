@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   type Accessor,
   batch,
@@ -5,6 +6,7 @@ import {
   createMemo,
   createSignal,
   DEV,
+  For,
   type JSX,
   Match,
   on,
@@ -23,23 +25,29 @@ import { swipeDirection } from "./behavior/swipe";
 import { Button } from "./button";
 import { Icon } from "./icon";
 import type { LightboxItem, LightboxProps, LightboxRenderers } from "./lightbox";
-import { LightboxArrow } from "./lightbox-arrow";
-import { bytesOf, createCommands, LightboxCommands } from "./lightbox-commands";
 import { crowdedPlaces, LightboxFacts, LightboxFoot, type LightboxMeasure } from "./lightbox-facts";
 import { useLightboxMessages } from "./lightbox-frame-messages";
 import { watchGestures } from "./lightbox-gestures";
 import { LightboxImage } from "./lightbox-image";
-import { useKeyTips } from "./lightbox-keys";
-import { LightboxPageSign } from "./lightbox-page-sign";
 import { LightboxPanel, LightboxSheet, type PanelTab } from "./lightbox-panel";
 import { printSurface } from "./lightbox-paper";
 import type { PdfControls, PdfFacts, PdfFailure } from "./lightbox-pdf";
-import { fileSign, standIn } from "./lightbox-sign";
-import { LightboxStrip, NUMBERED } from "./lightbox-strip";
-import type { TableControls, TableMeasure } from "./lightbox-table";
-import { LightboxSheetTools, LightboxTools, type LightboxView, scaleEntries } from "./lightbox-tools";
-import { clampZoom, type FitMode, type Grab, type LightboxGesture, outgrows, type ReadingPlace, ZOOM_STEP } from "./lightbox-zoom";
-import { ActionMenu, type MenuEntry } from "./menu";
+import { fileSign, standIn, tabler } from "./lightbox-sign";
+import type { TableMeasure, TableSettings } from "./lightbox-table";
+import {
+  clampZoom,
+  type FitMode,
+  type Grab,
+  type LightboxGesture,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  outgrows,
+  type ReadingPlace,
+  ZOOM_CHOICES,
+  ZOOM_STEP,
+} from "./lightbox-zoom";
+import { Menu, type MenuEntry } from "./menu";
+import { tipText } from "./tips";
 
 /*
  * The frame of the v2 Lightbox, loaded by its shell (lightbox.tsx) when one opens. Pictures, video, audio, content and
@@ -90,8 +98,6 @@ const NEWER_QUIET_MS = 400;
 /** A renewed video address that held this long may be renewed again when it runs out (as in `VideoPlayer`). */
 const RENEWED_GRACE_MS = 10_000;
 const SPREADSHEET = /\.(xlsx?|ods|csv)$/i;
-/** What opens above its place and gives the focus back to its button as it closes. */
-const LAYER = '[popover], dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 /** The boxes around a file that fills the stage; a press on them is a press beside the file. */
 const BESIDE = ".k2-lightbox-content, .k2-lightbox-picture, .k2-lightbox-picture-stack, .k2-lightbox-pdf, .k2-lightbox-pdf-stack";
 /** Up to this width of the viewer the panel comes from below; without a choice it opens at first from `ROOMY` on. */
@@ -99,11 +105,8 @@ const NARROW = 880;
 const ROOMY = 1120;
 /** With the focus in the panel these keys scroll it, not the document. */
 const SCROLLS = /^(?:ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/;
-/**
- * The floating bars, in pixels; v2.css draws them. The strip starts right of the room for the widest `tools`, so it stays
- * where it is whether a file has tools or not. Beside an open search the name keeps its sign and some letters.
- */
-const BARS = { between: 8, tools: 352, thumb: 38, count: 100, close: 52, name: 140 };
+/** From this many files on, each small picture on the strip carries its number: more files than the strip shows. */
+const NUMBERED = 10;
 
 /** The text renderer needs the full stylesheet of @k2b/ui, whose tokens stand on its `.k2b-ui` scope. */
 const fullSheet = (inside: Element) => getComputedStyle(inside).getPropertyValue("--k2b-surface").trim() !== "";
@@ -159,6 +162,17 @@ const vector = (item: LightboxItem) =>
  * begins what follows an address, and nobody can tell which: "drawing.svg#a.png" counts as an SVG here, whatever it ends in.
  */
 const scripted = (item: LightboxItem) => vector(item) || /\.svg[?#]/i.test(item.file?.path ?? item.name);
+const DATA = /^data:/i;
+/** A picture, video or sound in a data address. The type has no "+", so an SVG is none of them. */
+const MEDIA_DATA = /^data:((?:image|video|audio)\/[\w.-]+);base64,/i;
+/**
+ * Whether a tab may show the address. A copy of the bytes (`data:`, `blob:`) runs with the rights of the page, so only
+ * a type that brings no scripts opens; for any other address its server decides.
+ */
+const opens = (address: string, item: LightboxItem) =>
+  DATA.test(address)
+    ? MEDIA_DATA.test(address)
+    : !/^blob:/i.test(address) || /^(?:image|video|audio)\/[\w.-]+$/i.test(item.file?.mediaType ?? "");
 /** Keys inside these keep their own meaning. */
 const interactive = (target: EventTarget | null) =>
   target instanceof Element &&
@@ -170,6 +184,12 @@ const field = (target: EventTarget | null) =>
 const media = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest("video, audio"));
 /** A stream has no length. */
 const lengthOf = ({ duration }: HTMLMediaElement) => (Number.isFinite(duration) ? duration : undefined);
+const bytesOf = (base64: string) => {
+  const text = atob(base64);
+  const bytes = new Uint8Array(text.length);
+  for (let n = 0; n < text.length; n++) bytes[n] = text.charCodeAt(n);
+  return bytes;
+};
 // Stop at the byte limit even on chunked responses or a missing/incorrect size in the file list. `size` is the file's
 // own; words that were decoded before they came here have another one, so then the application's counts.
 const readFile = async (item: LightboxItem, signal: AbortSignal, table: boolean): Promise<{ blob: Blob; size: number }> => {
@@ -209,7 +229,6 @@ const readFile = async (item: LightboxItem, signal: AbortSignal, table: boolean)
 /** The frame of `Lightbox` (lightbox.tsx); see there. */
 export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const t = useLightboxMessages();
-  const { tip, withValue } = useKeyTips();
   const [localIndex, setLocalIndex] = createSignal(0);
   const [expanded, setExpanded] = createSignal(!props.embedded);
   const [width, setWidth] = createSignal(0);
@@ -241,12 +260,9 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   /** Why the last command did not work, until the next press or the next file. */
   const [problem, setProblem] = createSignal("");
   let dialog!: HTMLDialogElement;
-  let head!: HTMLDivElement;
-  let commandsBar: HTMLDivElement | undefined;
-  let main!: HTMLDivElement;
-  /** Holds the search of a PDF, in the head or over the pages. */
-  let searchPlace!: HTMLDivElement;
   let stage!: HTMLDivElement;
+  let strip: HTMLDivElement | undefined;
+  let tools: HTMLDivElement | undefined;
   let fitImage: ((mode: FitMode) => void) | undefined;
   let grab: Grab | undefined;
   const [gesturing, setGesturing] = createSignal(false);
@@ -322,13 +338,15 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       setPages(0);
       setPage(0);
       setState("loading");
+      // the tools of the file before leave with it; the keys stay with the viewer
+      if (tools?.contains(document.activeElement)) stage?.focus({ preventScroll: true });
     }),
   );
   const printable = () => state() === "ready" && (kind() === "image" || kind() === "text") && item()?.print !== false;
   /** What the shown file says about itself once it is read. */
   const [measure, setMeasure] = createSignal<LightboxMeasure>({});
-  /** The sheets or the settings of a table, for the panel, and the open sheet, for the bar. */
-  const [settings, setSettings] = createSignal<TableControls>();
+  /** The sheets or the settings of a table, for the panel. */
+  const [settings, setSettings] = createSignal<TableSettings>();
   // The panel: the width decides until the person opens or closes it. That choice, and the chosen tab, hold for every
   // file until the viewer closes. In a narrow viewer the panel comes from below, each time a person asks for it.
   const initialPages = () => props.initialPages ?? (props.embedded ? "closed" : "auto");
@@ -372,66 +390,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       !file?.downloadUrl
     );
   };
-  /** Over the whole window the viewer has one of two looks; in a page and as a gallery it has a look of its own. */
-  const whole = createMemo(() => expanded() && !props.compact && !gallery());
-  /** Its bars float around the file. */
-  const floating = createMemo(() => whole() && width() > NARROW);
-  /** The shared glass of a layer over a file. */
-  const glass = () => ({ "k2-overlay-surface": floating() });
-  /** As on a phone: flat, with one strip, and the tools stand in "…". */
-  const single = createMemo(() => whole() && width() > 0 && width() <= NARROW);
-  /** The width of the bar with the commands: the name and the search end before it. */
-  const [commandsWidth, setCommandsWidth] = createSignal(0);
-  /** The room of the bars beside the panel: from the first in the head to its last. */
-  const [room, setRoom] = createSignal(0);
-  /** The search stands before the commands, or below them where the name would lose its place. */
-  const searchBelow = () => room() - commandsWidth() - 2 * BARS.between - BARS.close - BARS.name < 220;
-  /** Beside the commands it stands between them and the name in the page too, so Tab reaches it there. */
-  const searchBeside = createMemo(() => floating() && !searchBelow());
-  // the same search moves, so what a person wrote in it stays
-  createEffect(on(searchBeside, (beside) => (beside ? commandsBar?.before(searchPlace) : main.prepend(searchPlace)), { defer: true }));
-  /** What has the focus in the viewer, as long as the person did not go elsewhere, and whether it is in the panel or a layer. */
-  let focused: { element: HTMLElement; panel: boolean; layer: boolean } | undefined;
-  /** Nothing took the focus from it; the sheet from below keeps the focus itself. */
-  const unclaimed = () => {
-    const active = document.activeElement;
-    return !sheet() && (!active || active === document.body || active === focused?.element);
-  };
-  const usable = (element: HTMLElement) =>
-    element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible" && !element.matches(":disabled");
-  const focusLeft = () => Boolean(focused && focused.element !== stage && unclaimed() && !usable(focused.element));
-  const takeFocus = ({ element, panel: inPanel }: NonNullable<typeof focused>) => {
-    const menu = [...dialog.querySelectorAll<HTMLElement>('[role="menu"][data-open]')].at(-1);
-    const next = usable(element) ? element : (menu ?? (inPanel && panel?.isConnected ? panel : stage));
-    next.focus({ preventScroll: true });
-  };
-  let waitingFor: typeof focused;
-  /**
-   * What has the focus can leave: with its file, with the look of another width, or as an entry that its menu has no more.
-   * The keys then stay in a menu that is still open, or in the panel, and go to the file otherwise. One rule for every part,
-   * so none hands the focus on itself. A layer that closes in the viewer (a popover, a picker, a dialog of the application)
-   * gives the focus back to its own button, a moment later and only while nothing else has it: there it waits two frames.
-   */
-  const keepFocus = () => {
-    if (waitingFor || !focused || !focusLeft()) return;
-    if (!focused.layer) return takeFocus(focused);
-    waitingFor = focused;
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const left = waitingFor;
-        waitingFor = undefined;
-        if (left && left === focused && unclaimed()) takeFocus(left);
-        else keepFocus();
-      }),
-    );
-  };
-  /** The browser takes the focus from what moves in the page, such as an entry of a menu that gets others before it. */
-  const followFocus = (changes: readonly MutationRecord[]) => {
-    const element = focused?.element;
-    const moved = changes.some(({ removedNodes }) => [...removedNodes].some((node) => element && node.contains(element)));
-    if (moved && element?.isConnected && document.activeElement === document.body) element.focus({ preventScroll: true });
-    keepFocus();
-  };
   /** A picture or pages, drawn or still loading; never a file that failed. */
   const scaled = () => zoomable(kind()) && state() !== "failed";
   /** The scale can change: the file is drawn. */
@@ -440,10 +398,23 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     endGesture();
     return kind() === "image" ? fitImage?.(mode) : pdf()?.fit(mode);
   };
-  /** How many files the strip shows at once. */
-  const stripSize = () => {
-    if (floating()) return Math.max(1, Math.min(9, Math.floor((room() - BARS.tools - BARS.between - BARS.count) / BARS.thumb)));
-    return width() < 380 ? 3 : width() < 621 ? 5 : width() < 880 ? 7 : 9;
+  const [roving, setRoving] = createSignal<number>();
+  const pointer = () => roving() ?? index();
+  createEffect(on(index, () => setRoving(undefined)));
+  const stripWindow = createMemo(() => {
+    const count = props.items.length;
+    const size = Math.min(count, width() < 380 ? 3 : width() < 621 ? 5 : width() < 880 ? 7 : 9);
+    const start = count === size ? 0 : pointer() - Math.floor(size / 2);
+    return Array.from({ length: size }, (_, i) => (start + i + count) % count);
+  });
+  const stripKeys = (event: KeyboardEvent) => {
+    if (!(event.target instanceof HTMLElement) || !event.target.closest(".k2-lightbox-thumb")) return;
+    const next = { ArrowLeft: pointer() - 1, ArrowRight: pointer() + 1, Home: 0, End: props.items.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setRoving((next + props.items.length) % props.items.length);
+    strip?.querySelector<HTMLButtonElement>('.k2-lightbox-thumb[tabindex="0"]')?.focus({ preventScroll: true });
   };
   const step = (direction: 1 | -1) => choose(index() + direction);
   /** The keys and two fingers scale a text too. */
@@ -455,15 +426,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     setZoom(clampZoom(value));
   };
   const zoomBy = (direction: 1 | -1) => zoomTo(direction > 0 ? zoom() * ZOOM_STEP : zoom() / ZOOM_STEP);
-  const view: LightboxView = { zoom, zoomTo, zoomBy, fit, turn };
-  /** The width chooses the look first; its bars then have their own width. */
-  const measureBars = () => {
-    setWidth(dialog.clientWidth);
-    setRoom(head.offsetWidth);
-    setCommandsWidth(commandsBar?.offsetWidth ?? 0);
-    // a narrower head folds buttons away without a change in the page
-    keepFocus();
-  };
   let leave = () => {};
   /** Covers the page, above a dialog that is open below. */
   const cover = () => {
@@ -474,16 +436,11 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   // like every large surface; it leaves without a fade, because a fade would keep the owner's state open meanwhile.
   const toggleSize = () => {
     const active = document.activeElement;
-    const held = active instanceof HTMLElement && dialog.contains(active);
     leave();
     dialog.close();
     if (!expanded()) cover();
     setExpanded(!expanded());
-    measureBars();
-    if (!held) return;
-    // the bars of the other look are other elements: the keys go to the button that leads back
-    const next = active.isConnected ? active : (dialog.querySelector<HTMLElement>(".k2-lightbox-size button") ?? stage);
-    next.focus({ preventScroll: true });
+    if (active instanceof HTMLElement && dialog.contains(active)) active.focus({ preventScroll: true });
   };
   const close = () => {
     if (props.embedded) {
@@ -613,11 +570,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     const first = event.touches.length === 1 ? event.touches[0] : undefined;
     // the film strip, the controls and the panel keep their own touches
     const own =
-      sheet() ||
-      (event.target instanceof Element &&
-        event.target.closest(
-          ".k2-lightbox-strip, .k2-lightbox-head, .k2-lightbox-panel, .k2-lightbox-tools, .k2-lightbox-search, .k2-lightbox-arrow",
-        ));
+      sheet() || (event.target instanceof Element && event.target.closest(".k2-lightbox-strip, .k2-lightbox-head, .k2-lightbox-panel"));
     touch =
       first && expanded() && kind() !== "table" && !own && !inside(event.target, larger("Width"))
         ? // a pull down first scrolls back up what is scrolled down, such as a PDF's pages
@@ -654,8 +607,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
    * selection may start, nor a scroll bar of that ground.
    */
   const stagePress = (event: MouseEvent) => {
-    // a table fills its view, but among floating bars it is a card with ground around it
-    if (props.embedded || (kind() === "table" && !floating())) return;
+    if (props.embedded || kind() === "table") return;
     const target = event.target;
     if (target === stage || target === dialog) return close();
     if (!(target instanceof HTMLElement) || !target.matches(BESIDE)) return;
@@ -666,13 +618,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     close();
   };
 
-  /** WebKit leaves out the `scroll-padding` for what Tab goes to, so a bar could lie over it. */
-  const clearOfBars = (event: FocusEvent) => {
-    const target = event.target;
-    if (floating() && target instanceof HTMLElement && target.matches(":is(a, button):focus-visible"))
-      target.scrollIntoView({ block: "nearest", inline: "nearest" });
-  };
-
   // Registration and teardown both live in onMount: onCleanup also runs when an SSR render is disposed.
   onMount(() => {
     const scope = new AbortController();
@@ -680,7 +625,8 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     createEffect(() => {
       // over the whole window everything belongs to the viewer, also what stands at the end of the page, such as a tip
       endGesture = watchGestures(expanded() ? document : dialog, {
-        over: (target): target is GlobalEventHandlers & Element => target instanceof Element && stage.contains(target),
+        over: (target): target is GlobalEventHandlers & Element =>
+          target instanceof Element && stage.contains(target) && !target.closest(".k2-lightbox-search"),
         scales: scalable,
         zoom,
         grab: (at) => {
@@ -708,36 +654,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       { passive: false, signal: scope.signal },
     );
     dialog.addEventListener("keydown", keepChoiceFromOuterForm, { capture: true, signal: scope.signal });
-    dialog.addEventListener(
-      "focusin",
-      ({ target }) => {
-        const layer = target instanceof HTMLElement ? target.closest(LAYER) : null;
-        focused =
-          target instanceof HTMLElement
-            ? {
-                element: target,
-                panel: Boolean(panel?.contains(target)),
-                layer: Boolean(layer && layer !== dialog && dialog.contains(layer)),
-              }
-            : undefined;
-      },
-      { signal: scope.signal },
-    );
-    const leaving = new MutationObserver(followFocus);
-    leaving.observe(dialog, { subtree: true, childList: true, attributeFilter: ["disabled", "data-ready"] });
-    onCleanup(() => leaving.disconnect());
-    dialog.addEventListener(
-      "focusout",
-      ({ target }) =>
-        // the browser may tell it while the element still stands there on its way out
-        queueMicrotask(() => {
-          followFocus(leaving.takeRecords());
-          // the person went elsewhere: the viewer takes nothing back
-          if (focused?.element === target && document.activeElement !== target && waitingFor !== focused && !focusLeft())
-            focused = undefined;
-        }),
-      { signal: scope.signal },
-    );
     printSurface(dialog, scope.signal, (paper) => {
       paper.replaceChildren();
       if (!printable()) return;
@@ -783,11 +699,9 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       cover();
       stage.focus({ preventScroll: true });
     }
-    const size = new ResizeObserver(measureBars);
+    const size = new ResizeObserver(() => setWidth(dialog.clientWidth));
     size.observe(dialog);
-    size.observe(head);
-    if (commandsBar) size.observe(commandsBar);
-    measureBars();
+    setWidth(dialog.clientWidth);
     // a viewer in a page never takes the page by itself
     if (narrow() && !props.embedded && initialPages() === "open") setSheet(true);
     onCleanup(() => size.disconnect());
@@ -806,46 +720,89 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     SPREADSHEET.test(item()?.file?.path ?? item()?.name ?? "")
       ? t().sheet({ number: page() + 1, total: pages() })
       : t().page({ number: page() + 1, total: pages() });
-  const commands = createCommands({
-    item: () => (gallery() ? undefined : item()),
-    tab: () => {
-      const current = item();
-      if (paged(kind())) return "pages";
-      return current && (kind() === "image" || kind() === "video" || kind() === "audio") && !scripted(current) ? "media" : undefined;
-    },
-    source,
-    pdf,
-    pages,
-    print: () => {
-      if (gallery() || item()?.print === false) return;
-      if (paged(kind())) return { ready: Boolean(pdf()), run: () => pdf()?.print() };
-      return kind() === "image" || kind() === "text" ? { ready: printable(), run: () => window.print() } : undefined;
-    },
-    onProblem: setProblem,
+  const downloadable = () => Boolean(item()?.downloadUrl || item()?.onDownload);
+  const download = () => {
+    const current = item();
+    if (!current?.downloadUrl) return current?.onDownload?.();
+    const link = document.createElement("a");
+    link.href = current.downloadUrl;
+    link.download = "";
+    link.click();
+  };
+  /** The item's own way to a new tab, which takes the place of the viewer's. */
+  const ownTab = () => item()?.actions?.find((action) => tabler(action.icon) === "external-link");
+  /** Browsers open no data address in a tab, so its bytes get an address of their own until the viewer closes. */
+  const copies = new Map<string, string>();
+  onCleanup(() => {
+    for (const copy of copies.values()) URL.revokeObjectURL(copy);
   });
-  /** On a phone the view of a file has no bar of its own: its commands stand first in "…". */
-  const viewEntries = (): MenuEntry[] => {
-    if (!single()) return [];
-    const sheets = settings()?.sheets?.();
-    if (sheets?.entries.length) return [{ label: t().sheets, icon: "table", current: sheets.name, items: sheets.entries }, "separator"];
-    if (!zooms()) return [];
+  const tabAddress = (address: string, current: LightboxItem) => {
+    if (!opens(address, current)) throw new Error("No tab for this type");
+    const type = MEDIA_DATA.exec(address)?.[1];
+    if (!type) return address;
+    const copy = copies.get(address) ?? URL.createObjectURL(new Blob([bytesOf(address.slice(address.indexOf(",") + 1))], { type }));
+    copies.set(address, copy);
+    return copy;
+  };
+  const openTab = async (current: LightboxItem, address: string) => {
+    const { src } = current;
+    let tab: Window | null = null;
+    setProblem("");
+    try {
+      // bytes the page holds stay valid, and so does an address the item names itself
+      if (typeof src !== "function" || /^(?:data|blob):/i.test(address)) {
+        window.open(tabAddress(address, current), "_blank", "noopener");
+        return;
+      }
+      // A resolved address may have run out since the file opened, so the tab asks for a new one. It opens with the
+      // press, before the address is there, because a browser blocks a tab that opens later.
+      tab = window.open("", "_blank");
+      if (!tab) return void setProblem(t().tabBlocked);
+      tab.opener = null;
+      tab.location.replace(tabAddress(await src(new AbortController().signal), current));
+    } catch {
+      tab?.close();
+      if (item() === current) setProblem(t().tabFailed);
+    }
+  };
+  const newTab = (): { label: string; run?: () => void } | undefined => {
+    const own = ownTab();
+    if (own) return { label: own.label, run: () => own.onClick() };
+    const current = item();
+    if (!current || current.newTab === false || gallery()) return;
+    const address = source();
+    if (paged(kind()))
+      return { label: t().newTab, run: pdf()?.open ?? (address ? () => window.open(address, "_blank", "noopener") : undefined) };
+    if ((kind() !== "image" && kind() !== "video" && kind() !== "audio") || scripted(current)) return;
+    if (typeof current.src === "string" && !opens(current.src, current)) return;
+    return { label: t().newTab, run: address && opens(address, current) ? () => void openTab(current, address) : undefined };
+  };
+  /** Every command with its words, also those a narrow head shows no button for. */
+  const more = (): MenuEntry[] => {
+    const current = item();
+    if (!current || gallery()) return [];
+    const own = ownTab();
+    const tab = newTab();
+    const document = pdf();
+    const { open } = current;
+    const deeds = (danger: boolean) =>
+      (current.actions ?? [])
+        .filter((action) => Boolean(action.danger) === danger)
+        .map((action) => ({ label: action.label, icon: tabler(action.icon), danger, onClick: () => action.onClick() }));
     return [
-      ...(pages() > 1
+      ...(open ? [{ label: open.label ?? t().open, icon: "file-arrow-right", onClick: () => open.onOpen() }] : []),
+      ...deeds(false),
+      ...(downloadable() ? [{ label: t().download, icon: "download", onClick: download }] : []),
+      ...(tab?.run && !own ? [{ label: tab.label, icon: "external-link", onClick: tab.run }] : []),
+      ...(document
         ? [
-            {
-              label: t().pages,
-              icon: "files",
-              current: `${page() + 1} / ${pages()}`,
-              onClick: () => {
-                setTab("pages");
-                setSheet(true);
-              },
-            },
+            "separator" as const,
+            { label: t().first, icon: "arrow-bar-to-up", onClick: () => document.jump(0) },
+            { label: t().last, icon: "arrow-bar-to-down", onClick: () => document.jump(pages() - 1) },
           ]
         : []),
-      { label: t().scale, icon: "zoom", current: t().percent({ value: Math.round(zoom() * 100) }), items: scaleEntries(t(), view) },
-      { label: t().rotate, icon: "rotate-clockwise", onClick: turn },
-      "separator",
+      // what destroys stands last, after a line of the menu
+      ...deeds(true),
     ];
   };
   const fileList = (): MenuEntry[] => [
@@ -859,6 +816,13 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       }),
     },
   ];
+  /** The offered scales: the one the file has now carries the tick, none does between two of them. */
+  const scales = (): MenuEntry => ({
+    title: "",
+    choice: String(ZOOM_CHOICES.find((value) => Math.abs(zoom() * 100 - value) < 0.1) ?? ""),
+    onChoose: (value) => zoomTo(Number(value) / 100),
+    items: ZOOM_CHOICES.map((value) => ({ label: t().percent({ value }), icon: "zoom", value: String(value) })),
+  });
   /** The size of a picture, the pages, the length or the rows still come with the file. */
   const measureAwaited = () => {
     const current = item();
@@ -874,7 +838,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             <Show when={item()}>
               {(shown) => <LightboxFacts item={shown()} sign={sign()} awaited={measureAwaited()} measure={measure()} />}
             </Show>
-            <Show when={settings()}>{(table) => <Dynamic component={table().Settings} onChosen={onChosen} />}</Show>
+            <Show when={settings()}>{(Settings) => <Dynamic component={Settings()} onChosen={onChosen} />}</Show>
           </div>
           <Show when={item()}>{(shown) => <LightboxFoot item={shown()} />}</Show>
         </>
@@ -885,53 +849,11 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       </Show>
     </Show>
   );
-  /** What a person wants to know of a file at a glance; the panel has the rest. */
-  const fact = () => {
-    const current = item();
-    if (!floating() || !current || standIn(current)) return;
-    const { pages, pixels } = measure();
-    return pages ? t().pageCount({ count: pages }) : pixels && t().pixels(pixels);
-  };
   const nameParts = () => (
     <>
       <Show when={sign()}>{(shown) => <Icon name={shown().icon} color={shown().color} />}</Show>
       <b>{shownName()}</b>
-      <Show when={fact()}>{(words) => <small aria-hidden="true">{words()}</small>}</Show>
     </>
-  );
-  const leaveButton = () => (
-    <Button
-      variant="ghost"
-      icon={props.embedded ? "arrows-minimize" : "x"}
-      label={props.embedded ? t().shrink : t().close}
-      tip={tip(props.embedded ? t().shrink : t().close, "Esc")}
-      onClick={close}
-    />
-  );
-  /** The arrow keys go to another file, except in a video or a sound, where they seek. */
-  const stepKeys = () => kind() !== "video" && kind() !== "audio";
-  const arrow = (direction: "previous" | "next") => (
-    <Show when={floating() && props.items.length > 1}>
-      <LightboxArrow
-        direction={direction}
-        disabled={direction === "previous" ? index() === 0 : index() === props.items.length - 1}
-        keys={stepKeys()}
-        onStep={() => step(direction === "previous" ? -1 : 1)}
-      />
-    </Show>
-  );
-  /** One set of tools: in the head of a viewer in a page, in a bar of its own over the window. */
-  const toolBar = () => (
-    <Show when={scaled()}>
-      <LightboxTools
-        view={view}
-        ready={zooms()}
-        pages={paged(kind()) ? { count: pages(), current: page(), label: pageLabel(), onJump: (n) => pdf()?.jump(n) } : undefined}
-        fit={floating() ? "page" : "width"}
-        floating={floating()}
-        onLeave={() => stage.focus({ preventScroll: true })}
-      />
-    </Show>
   );
 
   return (
@@ -942,20 +864,13 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       role={expanded() ? undefined : "group"}
       aria-label={shownName()}
       data-kind={kind()}
-      data-tools={scaled() && !whole() ? "" : undefined}
-      data-whole={whole() ? "" : undefined}
-      data-floating={floating() ? "" : undefined}
-      data-search={floating() && pdf()?.searching() ? (searchBelow() ? "below" : "beside") : undefined}
+      data-tools={scaled() ? "" : undefined}
       data-strip={props.items.length >= NUMBERED ? "numbered" : props.items.length > 1 ? "" : undefined}
       data-touch-gallery={gallery() ? "" : undefined}
       data-inline={!expanded() ? "" : undefined}
       data-compact={props.compact ? "" : undefined}
       data-panel={beside() ? "" : undefined}
-      style={{
-        "--k2-lightbox-pull": pull() ? String(Math.min(1, pull() / (PULL_CLOSE * 2))) : undefined,
-        "--k2-lightbox-commands": floating() ? `${commandsWidth()}px` : undefined,
-        "--k2-lightbox-slot": floating() ? `${BARS.tools}px` : undefined,
-      }}
+      style={pull() ? { "--k2-lightbox-pull": String(Math.min(1, pull() / (PULL_CLOSE * 2))) } : undefined}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -974,90 +889,157 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         setPull(0);
       }}
     >
-      <div ref={head} class="k2-lightbox-head">
+      <div class="k2-lightbox-head">
         <Show when={!props.compact}>
           <div class="k2-lightbox-start">
-            <Show when={floating()}>
-              <span class="k2-lightbox-leave k2-overlay-surface" classList={{ "k2-lightbox-size": props.embedded }}>
-                {leaveButton()}
-              </span>
-            </Show>
             <Show
               when={props.items.length > 1}
               fallback={
-                <p class="k2-lightbox-name" classList={glass()} title={hint()}>
+                <p class="k2-lightbox-name" title={hint()}>
                   {nameParts()}
                 </p>
               }
             >
-              <div class="k2-lightbox-name" classList={glass()}>
-                <ActionMenu variant="ghost" name={t().switch} title={withValue(t().switch, hint())} items={fileList()}>
+              <div class="k2-lightbox-name" title={hint()}>
+                <Menu variant="ghost" name={t().switch} items={fileList()}>
                   {nameParts()}
-                </ActionMenu>
+                </Menu>
               </div>
             </Show>
           </div>
         </Show>
-        {/* In the middle of a wide head, a strip of its own under the file in a narrow one. */}
-        <Show when={!whole()}>{toolBar()}</Show>
-        <Show when={!props.compact}>
+        {/* One set of tools: in the middle of a wide head, a strip of its own under the file in a narrow one. Their place
+            is there while the file loads, so nothing moves when they appear. */}
+        <Show when={scaled()}>
           <div
-            ref={(element) => {
-              commandsBar = element;
-            }}
-            class="k2-lightbox-actions"
-            classList={glass()}
-            data-k2-part="Lightbox.Actions"
+            ref={tools}
+            class="k2-lightbox-tools"
+            data-k2-part="Lightbox.Tools"
+            data-ready={zooms() ? "" : undefined}
             role="group"
-            aria-label={t().actions}
+            aria-label={t().view}
           >
+            <Show when={paged(kind())}>
+              <span class="k2-lightbox-page" aria-live="polite">
+                {pages() ? pageLabel() : ""}
+              </span>
+              <input
+                class="k2-lightbox-jump"
+                aria-label={t().goPage}
+                inputmode="numeric"
+                value={page() + 1}
+                style={{ width: `${Math.max(32, 13 + String(pages()).length * 9)}px` }}
+                onFocus={(e) => e.currentTarget.select()}
+                onKeyDown={(e) => {
+                  if (isComposingKey(e)) return;
+                  if (e.key === "Enter") pdf()?.jump(Number(e.currentTarget.value) - 1);
+                  else if (e.key !== "Escape") return;
+                  // Escape leaves the field first; the next one closes
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                  stage.focus({ preventScroll: true });
+                }}
+                onBlur={(e) => {
+                  e.currentTarget.value = String(page() + 1);
+                }}
+              />
+              <span class="k2-lightbox-total">/ {pages()}</span>
+              <span class="k2-lightbox-separator" aria-hidden="true" />
+            </Show>
+            <Button variant="ghost" icon="minus" label={t().zoomOut} disabled={zoom() <= MIN_ZOOM} onClick={() => zoomBy(-1)} />
+            <div class="k2-lightbox-scale">
+              <Menu
+                variant="ghost"
+                name={t().scale}
+                items={[
+                  { label: t().whole, icon: "arrows-minimize", onClick: () => fit("page") },
+                  { label: t().width, icon: "arrows-horizontal", onClick: () => fit("width") },
+                  scales(),
+                ]}
+              >
+                <span class="k2-lightbox-percent" aria-live="polite">
+                  {zooms() ? t().percent({ value: Math.round(zoom() * 100) }) : ""}
+                </span>
+              </Menu>
+            </div>
+            <Button variant="ghost" icon="plus" label={t().zoomIn} disabled={zoom() >= MAX_ZOOM} onClick={() => zoomBy(1)} />
+            <span class="k2-lightbox-separator" aria-hidden="true" />
+            <span class="k2-lightbox-fit">
+              <Button variant="ghost" icon="arrows-horizontal" label={t().width} onClick={() => fit("width")} />
+            </span>
+            <Button variant="ghost" icon="rotate-clockwise" label={t().rotate} onClick={turn} />
+          </div>
+        </Show>
+        <Show when={!props.compact}>
+          <div class="k2-lightbox-actions" data-k2-part="Lightbox.Actions" role="group" aria-label={t().actions}>
             <Show when={item()}>{(shown) => props.actions?.(shown())}</Show>
-            <LightboxCommands
-              commands={commands}
-              item={item()}
-              floating={floating()}
-              search={paged(kind()) ? { run: pdf()?.find } : undefined}
-              before={viewEntries()}
-              menu={paged(kind()) || (single() && scaled())}
-              resize={
-                <Show when={props.embedded && !floating()}>
-                  <span class="k2-lightbox-size">
-                    <Button
-                      variant="ghost"
-                      icon={expanded() ? "arrows-minimize" : "arrows-maximize"}
-                      label={expanded() ? t().shrink : t().expand}
-                      tip={expanded() ? tip(t().shrink, "Esc") : undefined}
-                      onClick={toggleSize}
-                    />
-                  </span>
+            <Show when={paged(kind())}>
+              <Button variant="ghost" icon="search" label={t().search} disabled={!pdf()} onClick={() => pdf()?.find()} />
+            </Show>
+            <Show when={item()?.open}>
+              {(open) => (
+                <span class="k2-lightbox-open">
+                  <Button variant="ghost" icon="file-arrow-right" label={open().label ?? t().open} onClick={() => open().onOpen()} />
+                </span>
+              )}
+            </Show>
+            <Show when={newTab()}>
+              {(tab) => (
+                <span class="k2-lightbox-tab">
+                  <Button variant="ghost" icon="external-link" label={tab().label} disabled={!tab().run} onClick={() => tab().run?.()} />
+                </span>
+              )}
+            </Show>
+            <Show when={props.embedded}>
+              <Button
+                variant="ghost"
+                icon={expanded() ? "arrows-minimize" : "arrows-maximize"}
+                label={expanded() ? t().shrink : t().expand}
+                onClick={toggleSize}
+              />
+            </Show>
+            <Show when={(paged(kind()) || kind() === "image" || kind() === "text") && !gallery() && item()?.print !== false}>
+              <Button
+                variant="ghost"
+                icon="printer"
+                label={t().print}
+                disabled={!pdf() && !printable()}
+                onClick={() => (paged(kind()) ? pdf()?.print() : window.print())}
+              />
+            </Show>
+            <Show when={downloadable()}>
+              <span class="k2-lightbox-download">
+                <Show
+                  when={item()?.downloadUrl}
+                  fallback={<Button variant="ghost" icon="download" label={t().download} onClick={download} />}
+                >
+                  {(url) => <Button variant="ghost" icon="download" label={t().download} href={url()} download />}
                 </Show>
-              }
-            />
+              </span>
+            </Show>
+            <Show when={more().length > 0 || paged(kind())}>
+              <Menu items={more()} disabled={more().length === 0} />
+            </Show>
             <span ref={panelButton} class="k2-lightbox-info">
               <Button
                 variant="ghost"
                 icon="info-circle"
                 label={t().details}
-                tip={tip(t().details, "I")}
                 pressed={narrow() ? undefined : beside()}
                 // the sheet from below answers its button itself
                 onClick={() => !narrow() && togglePanel()}
               />
             </span>
-            <Show when={!props.embedded && !floating()}>
+            <Show when={!props.embedded}>
               <span class="k2-lightbox-separator" aria-hidden="true" />
-              {leaveButton()}
+              <Button variant="ghost" icon="x" label={t().close} onClick={close} />
             </Show>
           </div>
         </Show>
       </div>
       <div class="k2-lightbox-body">
-        <div ref={main} class="k2-lightbox-main">
-          <div ref={searchPlace} class="k2-lightbox-search-place">
-            <Show when={pdf()}>{(shown) => <Dynamic component={shown().Search} floating={floating()} />}</Show>
-          </div>
-          {arrow("previous")}
-          <div ref={stage} class="k2-lightbox-stage" tabIndex={-1} onFocusIn={clearOfBars}>
+        <div class="k2-lightbox-main">
+          <div ref={stage} class="k2-lightbox-stage" tabIndex={-1}>
             {/* Each file mounts its own stage and starts its own loading; its newer states stay on it. */}
             <Show keyed when={file()}>
               {(staged) => (
@@ -1084,7 +1066,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                         fitImage = fit;
                       }}
                       onPdf={setPdf}
-                      onSettings={setSettings}
+                      onSettings={(next) => setSettings(() => next)}
                       onMeasure={setMeasure}
                       onPages={setPages}
                       onPage={(index) => {
@@ -1101,6 +1083,8 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                         setState(next);
                         // a state of another kind has nothing to stand on while it loads: the one before is gone
                         if (next === "loading" && named) name(undefined);
+                        if (next === "failed" && expanded() && document.activeElement === document.body && dialog.open)
+                          stage.focus({ preventScroll: true });
                       }}
                     />
                   }
@@ -1113,10 +1097,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
               )}
             </Show>
           </div>
-          {arrow("next")}
-          <Show when={single() && paged(kind())}>
-            <LightboxPageSign stage={stage} page={page()} pages={pages()} />
-          </Show>
           <Show when={late()}>
             <span class="k2-lightbox-newer" aria-hidden="true" />
           </Show>
@@ -1131,6 +1111,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             ref={(element) => {
               panel = element;
             }}
+            file={item()}
             tab={shownTab()}
             onTab={setTab}
             onClose={togglePanel}
@@ -1139,22 +1120,65 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
           </LightboxPanel>
         </Show>
       </div>
-      <Show when={floating()}>
-        {toolBar()}
-        <Show when={state() === "ready" && settings()?.sheets?.()}>
-          {(sheets) => <LightboxSheetTools name={sheets().name} entries={sheets().entries} />}
-        </Show>
-      </Show>
       <Show when={props.items.length > 1}>
-        <LightboxStrip
-          items={props.items}
-          index={index()}
-          size={stripSize()}
-          floating={floating()}
-          keys={stepKeys()}
-          files={fileList()}
-          onChoose={choose}
-        />
+        <nav ref={strip} class="k2-lightbox-strip" data-k2-part="Lightbox.Strip" aria-label={t().files} on:keydown={stripKeys}>
+          <button
+            type="button"
+            class="k2-lightbox-edge"
+            data-direction="previous"
+            aria-label={t().previous}
+            data-k2-tip={tipText(props.items[(index() + props.items.length - 1) % props.items.length]?.name)}
+            onClick={() => step(-1)}
+          >
+            <Icon name="chevron-left" />
+          </button>
+          <div class="k2-lightbox-film">
+            <For each={stripWindow()}>
+              {(position) => {
+                const entry = () => props.items[position]!;
+                const look = () => fileSign(entry());
+                const current = () => position === index();
+                return (
+                  <button
+                    type="button"
+                    class="k2-lightbox-thumb"
+                    data-picture={look().icon === "photo" ? "" : undefined}
+                    aria-label={current() ? `${entry().name}, ${t().current}` : entry().name}
+                    data-k2-tip={tipText(entry().name)}
+                    aria-current={current() ? "true" : undefined}
+                    tabIndex={position === pointer() ? 0 : -1}
+                    onClick={() => {
+                      setRoving(undefined);
+                      choose(position);
+                    }}
+                  >
+                    <Show when={entry().thumbnail} fallback={<Icon name={look().icon} color={look().color} />}>
+                      {(src) => <img src={src()} alt="" draggable={false} />}
+                    </Show>
+                    <Show when={props.items.length >= NUMBERED}>
+                      <small aria-hidden="true">{position + 1}</small>
+                    </Show>
+                  </button>
+                );
+              }}
+            </For>
+          </div>
+          <button
+            type="button"
+            class="k2-lightbox-edge"
+            data-direction="next"
+            aria-label={t().next}
+            data-k2-tip={tipText(props.items[(index() + 1) % props.items.length]?.name)}
+            onClick={() => step(1)}
+          >
+            <Icon name="chevron-right" />
+          </button>
+          <div class="k2-lightbox-count">
+            <Menu variant="ghost" name={t().files} items={fileList()}>
+              {index() + 1} / {props.items.length}
+            </Menu>
+          </div>
+        </nav>
       </Show>
       <Show when={narrow() && panelButton?.querySelector("button")}>
         {(button) => (
@@ -1199,7 +1223,7 @@ const LightboxStage = (props: {
   onScale: (value: number) => void;
   onFit: (fit: (mode: FitMode) => void) => void;
   onPdf: (tools: PdfControls | undefined) => void;
-  onSettings: (controls: TableControls | undefined) => void;
+  onSettings: (settings: TableSettings | undefined) => void;
   /** What the shown state says about itself; after a failure only its size is known. */
   onMeasure: (measure: LightboxMeasure) => void;
   onPages: (pages: number) => void;
@@ -1244,6 +1268,7 @@ const LightboxStage = (props: {
   /** How far down a text was read, for its newer states. */
   const reading = { top: 0 };
   const settle = (load: Load, end: StageState, before: Load | undefined, measure: LightboxMeasure = {}) => {
+    const held = content.closest("dialog")?.contains(document.activeElement);
     batch(() => {
       props.onShown(load.item);
       props.onSource(typeof load.value === "string" ? load.value : undefined);
@@ -1252,6 +1277,8 @@ const LightboxStage = (props: {
       setState(end);
     });
     if (before !== load) before?.stop.abort();
+    // a failure takes the pages and the tools away, but not the keys
+    if (held && document.activeElement === document.body) content.parentElement?.focus({ preventScroll: true });
     props.onSettled?.(end === "ready" ? load.item : undefined);
   };
   const failed = () => {
@@ -1534,7 +1561,7 @@ const LightboxStage = (props: {
             {(loaded) => (
               <Dynamic
                 component={loaded().default}
-                menu={ActionMenu}
+                menu={Menu}
                 compact={props.compact}
                 workbook={workbook(given()?.item ?? props.item)}
                 data={document_()!}

@@ -419,11 +419,13 @@ suiteFor(
         // coverage independently of the guard. Trigger state rolls back on failure.
         const [credential] = await sql.begin(async (tx) => {
           await tx`ALTER TABLE auth.service_account_credentials DISABLE TRIGGER service_account_credential_owner`;
+          await tx`ALTER TABLE auth.service_account_credentials DISABLE TRIGGER service_account_credential_fits_account`;
           const rows = await tx<{ id: string }[]>`INSERT INTO auth.service_account_credentials
             (service_account_id, name, kind, public_key, fingerprint)
             SELECT ${account.id}::uuid, 'legacy key', 'app_key', public_key, fingerprint
             FROM auth.service_account_credentials WHERE id = ${key.keyId}::uuid RETURNING id`;
           await tx`ALTER TABLE auth.service_account_credentials ENABLE TRIGGER service_account_credential_owner`;
+          await tx`ALTER TABLE auth.service_account_credentials ENABLE TRIGGER service_account_credential_fits_account`;
           return rows;
         });
         if (!credential) throw new Error("Missing test credential");

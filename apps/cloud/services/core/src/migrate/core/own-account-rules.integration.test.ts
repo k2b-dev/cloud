@@ -505,7 +505,7 @@ databaseSuite()("an account of a person with rights of its own has only keys wit
       sql`SELECT oid::text, tgname, pg_get_triggerdef(oid) AS definition FROM pg_trigger
         WHERE starts_with(tgname, 'own_account_') OR tgname = 'service_account_id_kept' ORDER BY tgname`;
     const installed = await triggers();
-    expect(installed).toHaveLength(4);
+    expect(installed).toHaveLength(5);
     await migrate();
     expect(await triggers()).toEqual(installed);
     expect(await sql`SELECT id FROM auth.mandates WHERE id = ${before}::uuid`).toHaveLength(1);

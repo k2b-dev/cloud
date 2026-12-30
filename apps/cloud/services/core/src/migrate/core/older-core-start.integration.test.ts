@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { createAccess, getEffectivePermission } from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { brokenRules } from "../../../test/service-account-rules.test-fixture";
 
 /**
  * A Core of the release before can start after this one has migrated: a replica that restarts during the update, or a step
@@ -334,6 +335,48 @@ databaseSuite()("an older Core that starts after the migration", () => {
     await expect(manage(withKey).execute()).rejects.toMatchObject(refused);
     await expect(manage(withManage).execute()).rejects.toMatchObject(refused);
     await manage(plain);
+  });
+
+  test("the rules for service accounts still hold when one statement adds the account and its key or permission", async () => {
+    const person = await addPerson();
+    const addKey = (kind: "api_token" | "app_key") =>
+      kind === "app_key"
+        ? `INSERT INTO auth.service_account_credentials (service_account_id, name, kind, public_key, fingerprint)
+            SELECT id, 'Example', 'app_key', '${"A".repeat(43)}', '${"a".repeat(32)}' FROM source RETURNING service_account_id AS id`
+        : `INSERT INTO auth.service_account_credentials (service_account_id, name, token_prefix, secret_hash)
+            SELECT id, 'Example', 'older-core-${++count}', 'hash' FROM source RETURNING service_account_id AS id`;
+    const addAccess = (permission: string) =>
+      `INSERT INTO auth.access (service_account_id, permission) SELECT id, '${permission}' FROM source RETURNING service_account_id AS id`;
+    const accounts = {
+      own: `(id, name, kind, owned_by_user_id, account_access) SELECT id, 'Own', NULL, '${person}'::uuid, 'own'`,
+      managed: `(id, name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access, managed_by_app,
+        managed_for_type, managed_for_id) SELECT id, 'Rule', 'resource_bound', 'inventory', 'item', 'item-1', 'inventory.item',
+        'item-1', 'own', 'inventory', 'inventory.rule', 'rule-${++count}'`,
+      // As the older Core writes them.
+      code: `(id, name, kind) SELECT id, 'code:inventory.item:older-${++count}', 'code'`,
+      app: `(id, name, kind, app_id, resource_type, resource_id) SELECT id, 'App', 'resource_bound', 'older', 'cloud.app', 'older'`,
+      organization: `(id, name, kind) SELECT id, 'Organization ${++count}', 'agent'`,
+    };
+    const write = (first: string, account: keyof typeof accounts) =>
+      sql
+        .unsafe(
+          `WITH source AS (SELECT gen_random_uuid() AS id), first AS (${first})
+            INSERT INTO auth.service_accounts ${accounts[account]} FROM first`,
+        )
+        .execute();
+    for (const [first, account] of [
+      [addAccess("read"), "own"],
+      [addAccess("admin"), "own"],
+      [addKey("api_token"), "managed"],
+      [addAccess("admin"), "managed"],
+      [addKey("api_token"), "code"],
+      [addKey("app_key"), "organization"],
+    ] as const)
+      await expect(write(first, account), `${account}: ${first}`).rejects.toMatchObject({ errno: "23514" });
+    await write(addKey("app_key"), "app");
+    await write(addKey("api_token"), "organization");
+    await write(addAccess("write"), "code");
+    expect(await brokenRules()).toEqual([]);
   });
 
   test("a new account of Code is still tied to its Code", async () => {

@@ -161,7 +161,8 @@ accounts of the object and its Code. If the object can come back, call
   resourceType: "item", resourceId })`, pass `{ type: "inventory.item", id: resourceId }`.
 - **After the end, nobody can add an account or Code to the object.** Without
   `resourceRestored()`, a restored object cannot get new ones.
-- **A failure throws.** Answer `AccessMutationBusyError` with `409`.
+- **A failure throws.** Put `busyOnLockConflict()` from `@k2b/cloud` around the
+  transaction, and answer `AccessMutationBusyError` with `409`.
 
 `createAccess()` and `updateAccess()` refuse `admin` for the account of an object with
 `ACCOUNT_MANAGES_ONLY_ITS_OBJECT`, unless you pass the object of the entry as `object`.

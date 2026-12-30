@@ -769,9 +769,10 @@ export const useVirtualRows = (options: {
             getComputedStyle(parent).flexGrow !== "0" &&
             parent.parentElement !== null &&
             scrolls(parent.parentElement);
-          // Horizontal overflow computes vertical auto too; only constrained flex scrollports own later overflow.
-          if (scrolls(parent) && (tableViewport || parent.matches(".k2-scroll, .k2-dialog-body") || overflowsVertically(parent, 1)))
-            return parent;
+          // Horizontal overflow computes vertical auto too; only constrained flex scrollports own later overflow, and the
+          // panel of a popover: it slides in, so a place in the page measured on its way is wrong once it stands.
+          const viewport = parent.matches(".k2-scroll, .k2-dialog-body, .k2-pop, .k2-pop-body");
+          if (scrolls(parent) && (tableViewport || viewport || overflowsVertically(parent, 1))) return parent;
           parent = parent.parentElement;
         }
         return document.documentElement;
