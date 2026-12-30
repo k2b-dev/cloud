@@ -140,6 +140,10 @@ Active accounts of the organization can also be mandate subjects. Only an
 administrator can create authority for a machine; the editing person's grants
 are never substituted for the machine's own grants.
 
+An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
+cannot be the subject. `mandates.create()` answers with an error, and the database
+refuses such a mandate too.
+
 ## The limit of the sign-in that gave the order
 
 A mandate itself has no scopes. But the person may have given the order through a program

@@ -415,6 +415,24 @@ into a block's source for the person, also in a read-only editor that cannot
 take focus, adds `placeMarkdownCaret.of()` to its transaction. The math extension expects the
 host to load KaTeX’s stylesheet and fonts.
 
+Block previews, data blocks, diagrams, and formulas on lines of their own show
+their source only while the caret stands in it or at its edge, or a selection
+reaches into it. A selection that begins further up than the line right above
+shows the source as soon as it ends at the block. Any other selection that only
+touches an edge shows the source of a formula or a data block, and leaves the
+other blocks drawn. A selection within the one line above the block never shows
+the source. A click on or beside such a block leaves the caret and the focus where they are,
+and the arrow keys go on to the next text that is visible, so nothing moves. The
+button `</>` in the block opens the source; the same button or **Esc** closes it
+and returns the caret to the text beside the block. Where a key such as **Esc**,
+then **Tab** leaves the text, **Tab** goes from the line right above a block to
+this button, and **Shift+Tab** from the line right below. For a reader it is the
+line of their last click. Where the note has no text on that side, an arrow key
+goes to the edge of the block and opens it. These
+extensions only decide where a press and a key put the caret, the selection, or
+the focus. They never change an edit, and an edit beside a block gives the same
+text as in the source.
+
 On iOS, CodeMirror uses the browser's native highlight for the main selection
 and draws selection handles. Other selections keep their editor highlights.
 
@@ -424,8 +442,10 @@ and draws selection handles. Other selections keep their editor highlights.
 | `listCommandsExtension` | The same `excludedRanges`, plus `isRemoteTransaction(transaction)` to prevent automatic number repairs on collaboration updates. Supply the same range callback to lists and commands. |
 | `imageExtension`, `linksExtension` | `resolveUrl(kind, ref)` resolves application schemes. `openImage(image, url, label)` and `openLink(url, ref, label)` keep previews and navigation in the host. Without callbacks, links use document navigation and images open their URL in a new tab. Unresolved custom schemes stay source. For an image, `resolveUrl` may return a `blob:` URL, such as one for an image stored in the browser; a `blob:` URL written into the text itself stays source. |
 | `imageExtension` | `foreignImagesAsLinks: true` renders images from other origins as links without fetching them. The default renders images as before. |
-| `mermaidExtension` | Required `configuration({ dark })` returns a Mermaid configuration. Optional `title(markdown)` names fullscreen views and exports; `locale` sets the detached preview's locale. Rendering is serialized, and cached SVGs are separated by configuration callback and theme. |
+| `imageExtension` | `loadedImage(url)` returns an `<img>` element that the host has already loaded from this resolved URL, or found missing. The editor shows that element, so the image stands in its first frame. Return each element once. |
+| `mermaidExtension` | Required `configuration({ dark })` returns a Mermaid configuration. Optional `title(markdown)` names fullscreen views and exports; `locale` sets the detached preview's locale. Rendering is serialized, and cached results are separated by configuration callback and theme. |
 | `infoBlocksExtension` | Pass the current locale for untitled notice labels. An optional second argument `(body, source, from) => void` can decorate the rendered body. The trimmed Markdown in `source` starts at offset `from` in the document. |
+| `dataBlocksExtension`, `katexExtension` | Pass the current locale for the name of a block and its button. Without it, the page's `lang` decides. |
 | `namedBlocksExtension` | No options. The anchor line `@name` above a table, list, or other named block reads as a quiet label `name` until the caret enters that line. Data block anchors stay with `dataBlocksExtension` when the host adds it; without it they get the same label. |
 
 For application directive ranges, the subpath exports `extractDataBlocks` and
@@ -464,6 +484,16 @@ the handlers in the browser. Pass every value from the text through
 
 Bound the text before you draw it. The first screens are enough, however long
 the document is.
+
+### Draw diagrams ahead of an editor
+
+An editor that replaces another one should show its diagrams from its first
+frame. Call `drawDiagramsAhead(text, options)` from `@k2b/editor/markdown` with
+the same `configuration` as `mermaidExtension()`, and mount the editor when the
+promise settles. For a long text, pass the lines that show first as a third
+argument, `{ from, to }`, counted from 1. For a diagram that cannot be drawn, the
+editor shows the error from its first frame. Load the colors of code in the same way with
+`loadCodeLanguages(text)`.
 
 ## Keep a note in context
 

@@ -35,6 +35,7 @@ const canonicalSharedStylesheetImports: readonly string[] = [
   "search-dialog.port.css",
   "file-chooser.css",
   "profile-picture.css",
+  "service-accounts.port.css",
   "panel.css",
   "privacy-screen.css",
 ];

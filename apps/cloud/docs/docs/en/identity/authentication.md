@@ -49,7 +49,9 @@ A person receives `kind: "user"`, `id`, and `name`, without
 and `serviceAccountKind: "user_delegated"`; it still acts with its person's
 grants. Use `isAgentServiceAccountKind` from `@k2b/cloud/contracts` to recognize
 an account of the organization (`agent` or `standalone`). Resource-bound credentials report
-`resource_bound`. The response
+`resource_bound`. An
+[account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
+reports `null`. The response
 contains no token, credential metadata, roles, or group memberships, and
 grants no access. Models-only keys cannot use this endpoint.
 
@@ -75,8 +77,9 @@ invalid explicit bearer does not silently fall back to the cookie.
 | Session cookie | Browser | User |
 | App session cookie (preview) | The installed [Cloud app](#app-sessions-preview) | User |
 | Personal API key | CLI or personal automation | Service account with delegated user |
-| Resource API key | Integration of one resource; the key can enter every application that is open to all signed-in people, and gets there only what is public or shared with its account | Resource-bound service account |
+| Resource API key | Integration of one resource; the key can enter every application that is open to all signed-in people, and there only reads what is public, and gets what is shared with its account | Resource-bound service account |
 | API key of the organization | Integration or program with its own identity | Service account of the organization |
+| API key of an [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Program that may do less than its person | Service account of the kind `null`, without a delegated user |
 | OAuth authorization-code token | App acting for a user | User |
 | OAuth client-credentials token | Service integration | Service account of an object or of the organization |
 
@@ -167,6 +170,7 @@ type AccessSubject =
 | --- | --- | --- |
 | Session or authorization-code token | User | User |
 | Personal API key | Service account with delegated user | User |
+| API key of an account of a person with rights of its own | Service account of the kind `null`, without a delegated user | Service account |
 | Resource API key or client credentials | Resource-bound service account | Service account |
 | API key or client credentials of the organization | Service account of the organization (`standalone` or `agent`) | Service account |
 | Verified Code run invocation | Code service account (`code`), without a delegated user | The exact Code service account |

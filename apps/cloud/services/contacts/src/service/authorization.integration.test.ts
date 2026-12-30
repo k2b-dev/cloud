@@ -838,9 +838,14 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     }
   });
 
-  test.each(["write", "admin"] as const)("Code reads a public book and changes nothing in it, also when everyone has %s", async (level) => {
+  test.each([
+    ["Code", "write"],
+    ["Code", "admin"],
+    ["The key of a book", "write"],
+    ["The key of a book", "admin"],
+  ] as const)("%s reads a public book and changes nothing in it, also when everyone has %s", async (who, level) => {
     const fresh = await makeFixture();
-    const code = await codeCaller();
+    const caller = who === "Code" ? await codeCaller() : scoped(await account("resource_bound", fresh.bookId), ["read", "write"]);
     const helper = scoped(await account("agent"), ["read", "write"]);
     const share = async (bookId: string) => {
       const [row] = await sql<{ id: string }[]>`INSERT INTO auth.access (permission) VALUES (${level}) RETURNING id`;
@@ -848,34 +853,34 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
       accessIds.push(row.id);
       await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${bookId}::uuid, ${row.id}::uuid)`;
     };
-    const live = async (caller: BookCaller) =>
-      (await contactsLiveChannels.book.authorize(fresh.bookId, [{ id: "viewer", ...caller, scopes: ["read"] }])).size;
-    expect(await live(code)).toBe(0);
-    denied(await contactsService.book.get({ ...(await entry(code, fresh)), id: fresh.bookId }), "FORBIDDEN");
+    const live = async (viewer: BookCaller) =>
+      (await contactsLiveChannels.book.authorize(fresh.bookId, [{ id: "viewer", ...viewer, scopes: ["read"] }])).size;
+    expect(await live(caller)).toBe(0);
+    denied(await contactsService.book.get({ ...(await entry(caller, fresh)), id: fresh.bookId }), "FORBIDDEN");
     await share(fresh.bookId);
     await share(fresh.targetBookId);
-    expect(await live(code)).toBe(1);
+    expect(await live(caller)).toBe(1);
 
     for (const operation of [...operations, ...denialOnly])
-      if (operation.level !== "read") denied(await operation.run(await entry(code, fresh), fresh), "FORBIDDEN");
+      if (operation.level !== "read") denied(await operation.run(await entry(caller, fresh), fresh), "FORBIDDEN");
     // A favorite belongs to a person.
     for (const operation of operations.filter(({ name, level }) => level === "read" && !name.startsWith("favorite.")))
-      expect((await operation.run(await entry(code, fresh), fresh)).ok, operation.name).toBeTrue();
-    const listed = async (caller: BookCaller) =>
-      unwrap(await contactsService.book.list(caller)).items.find((book) => book.id === fresh.bookId)?.permission;
-    const writable = async (caller: BookCaller) =>
+      expect((await operation.run(await entry(caller, fresh), fresh)).ok, operation.name).toBeTrue();
+    const listed = async (viewer: BookCaller) =>
+      unwrap(await contactsService.book.list(viewer)).items.find((book) => book.id === fresh.bookId)?.permission;
+    const writable = async (viewer: BookCaller) =>
       unwrap(
-        await contactsService.book.listPage({ ...caller, pagination: { page: 1, perPage: 100 }, filter: { minimumPermission: "write" } }),
+        await contactsService.book.listPage({ ...viewer, pagination: { page: 1, perPage: 100 }, filter: { minimumPermission: "write" } }),
       ).items.some((book) => book.id === fresh.bookId);
-    expect([await listed(code), await writable(code)]).toEqual(["read", false]);
+    expect([await listed(caller), await writable(caller)]).toEqual(["read", false]);
     // For everyone else the public share still gives its own level.
     expect([await listed(helper), await writable(helper)]).toEqual(["write", true]);
     const create = { bookId: fresh.bookId, data: { firstName: marker } };
     expect((await contactsService.contact.create({ ...(await entry(helper, fresh)), ...create })).ok).toBeTrue();
 
-    await grant(fresh.bookId, code, "write");
-    expect([await listed(code), await writable(code)]).toEqual(["write", true]);
-    expect((await contactsService.contact.create({ ...(await entry(code, fresh)), ...create })).ok).toBeTrue();
+    await grant(fresh.bookId, caller, "write");
+    expect([await listed(caller), await writable(caller)]).toEqual(["write", true]);
+    expect((await contactsService.contact.create({ ...(await entry(caller, fresh)), ...create })).ok).toBeTrue();
   });
 
   test("new service reads and writes share identity grants, credential ceilings, and exact bindings", async () => {

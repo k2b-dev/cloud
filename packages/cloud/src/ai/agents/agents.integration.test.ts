@@ -18,6 +18,7 @@ const answer = (statement: Statement) =>
 const IDENTITY = "23514 An agent keeps its id, its kind, its person and its account";
 const FOREIGN_ACCOUNT = "23514 The account of an agent must be made for exactly this agent";
 const ACCOUNT_KEPT = "23514 The account of an agent keeps its owner, its access and its agent";
+const ACCOUNT_ID_KEPT = "23514 The ID of a service account never changes. Create a new account instead.";
 const ONLY_SHARED = "23514 Only a shared agent can have grants and places";
 const LEVELS = "23514 An agent has only the levels Use (read) and Manage (admin)";
 const ONE_DEFAULT = "23505 uniq_ai_agents_default";
@@ -329,20 +330,19 @@ databaseSuite()("agents in the database", () => {
           await answer(sql`WITH away AS (${first}) UPDATE auth.service_accounts SET id = ${accountId}::uuid
             WHERE id = ${taken}::uuid AND (SELECT count(*) FROM away) = 1`),
           `${how}, then another account`,
-        ).toBe(ACCOUNT_KEPT);
+        ).toBe(ACCOUNT_ID_KEPT);
+        // No account can be moved away, but one can be deleted and followed by another in the same statement.
         expect(
           await answer(sql`WITH away AS (${first}) INSERT INTO auth.service_accounts
               (id, name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
             SELECT ${accountId}::uuid, 'Example', ${ben}::uuid, 'owner', 'core', 'example.thing', '2' FROM away`),
           `${how}, then a new account`,
-        ).toBe(ACCOUNT_KEPT);
+        ).toBe(how === "moved" ? ACCOUNT_ID_KEPT : ACCOUNT_KEPT);
       }
       expect(await answer(sql`UPDATE auth.service_accounts SET id = gen_random_uuid() WHERE id = ${accountId}::uuid`)).toBe(
-        "23503 agents_account_id_fkey",
+        ACCOUNT_ID_KEPT,
       );
     }
-    // An account that no agent has can change as before.
-    expect(await answer(sql`UPDATE auth.service_accounts SET id = gen_random_uuid() WHERE id = ${taken}::uuid`)).toBe("accepted");
   });
 
   test("creating an agent and changing its account at the same moment never ends with a foreign account", async () => {

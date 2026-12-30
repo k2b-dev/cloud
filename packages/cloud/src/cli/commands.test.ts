@@ -323,6 +323,14 @@ describe("CLI command builder", () => {
     });
 
     await expect(mod.run(createContext(["logs", "get"]).ctx)).rejects.toThrow("Missing id");
+    const rest = (missing?: string) =>
+      defineCliCommands({
+        name: "notes",
+        summary: "Notes",
+        commands: [command("ls", { summary: "List", args: { note: arg.rest({ required: true, missing }) }, run: () => undefined })],
+      }).run(createContext(["ls"]).ctx);
+    await expect(rest()).rejects.toThrow("Missing note.");
+    await expect(rest("Name the note.")).rejects.toThrow(/^Name the note\.$/);
     await expect(mod.run(createContext(["logs", "get", "1"], { page: "0" }).ctx)).rejects.toThrow("--page must be at least 1");
     await expect(mod.run(createContext(["logs", "get", "1"], { level: "debug" }).ctx)).rejects.toThrow(
       "--level must be one of: info, warn, error",

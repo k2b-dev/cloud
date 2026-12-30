@@ -228,6 +228,8 @@ export const readAppAccess = async (params: {
       authenticatedOnly: sql`a.authenticated_only`,
       basisId: sql`a.basis_id`,
       basisInherited: sql`a.basis_inherited`,
+      // Access to an application is never public.
+      permission: null,
     },
   });
   const own = await sql<{ id: string }[]>`SELECT a.id FROM auth.app_access j JOIN auth.access a ON a.id = j.access_id

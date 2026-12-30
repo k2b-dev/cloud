@@ -262,6 +262,10 @@ scope. Authentication failures retain the normal Core authentication response.
 Foreign origins never invoke an application; the reader authorizes every
 candidate under the caller's authority.
 
+If you have only the type of an object,
+`GET /api/resources/types/<type>/service-accounts` answers where its application manages
+[service accounts](/en/docs/identity/resource-api-keys#the-routes).
+
 Server code can call `resolveCloudResourceUrl({ url, request, authority,
 locale? })` from `@k2b/cloud/api` for the same result or `null`. Agents and
 scripts can run `cld capabilities resolve <url>`; its text, JSON, and JSONL
