@@ -206,8 +206,8 @@ const workspace = renderToString(() =>
 // list. A rule such as `.a + :not(.b)`, which the browser tries on every element, shows in plain rows of common tags.
 // The same plain rows stand in the phone shell and in a workspace too: a rule below one of these, such as
 // `.shell > .main ~ *`, is tried on every element inside it and on none outside. A rule for one tag, such as
-// `.shell .a + li`, shows only in rows of that tag: these tests cover `div` and `li`, and the repository check
-// `css-page-wide-rules` refuses such a rule for every tag.
+// `.shell .a + li`, shows only in rows of that tag, and these tests cover `div` and `li`. A rule for another tag, or
+// below an element that is not on these pages, stays unseen here.
 const lists: [name: string, body: string][] = [
   [
     "rows with a + rule",
