@@ -18,6 +18,7 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
 await import("../../../../../scripts/fixtures/authorization-preload");
 const { mountExample, ORIGIN, person, programOf, headersOf, share, useExampleApp } = await import("./cloud");
 const { api } = await import("../src/api");
+const { listBoards } = await import("../src/boards");
 type Person = Awaited<ReturnType<typeof person>>;
 
 const LEVELS = ["read", "write", "admin"] as const;
@@ -225,6 +226,15 @@ suiteFor(
     expect(shown.id).toBe(gone.id);
   });
 
+  test("the list of boards names only those that a person has access to", async () => {
+    const { id } = await board("Rehearsal room");
+    const [stranger, refused] = [await person("Pia Probe"), await person("Tom Test")];
+    await share(id, refused, "none");
+    const listed = async (who: Person) => (await listBoards({ type: "user", userId: who.id })).map((entry) => entry.id);
+    for (const who of [manager, editor]) expect(await listed(who)).toContain(id);
+    for (const who of [stranger, refused]) expect(await listed(who)).toEqual([]);
+  });
+
   test("a program does no more than its sign-in allows, also for the person who manages the board", async () => {
     const { id } = await board("Harbour");
     const { key } = await create(id, "Wall screen", "write");
@@ -250,15 +260,25 @@ suiteFor(
     });
     afterAll(() => rm(folder, { recursive: true, force: true }));
 
-    /** Runs the command as this person. `down` stands for a gateway that finds no running application. */
-    const cld = async (who: Person, args: string[], flags: CloudCliFlags = {}, { down = false, text = false } = {}) => {
+    /**
+     * Runs the command as this person. `down` stands for a gateway that finds no running application, `scope` for a sign-in
+     * with `cld login`, and `twice` for a connection that breaks before the answer: Bun then sends a deletion again.
+     */
+    const cld = async (
+      who: Person,
+      args: string[],
+      flags: CloudCliFlags = {},
+      { down = false, text = false, twice = false, scope }: { down?: boolean; text?: boolean; twice?: boolean; scope?: string } = {},
+    ) => {
+      const credential = scope ? await programOf(who, scope) : who.session;
       const printed: unknown[] = [];
       const errors: string[] = [];
       const answer = async (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(String(input), ORIGIN);
         if (down && url.pathname.startsWith("/api/notice-boards/")) return new Response("<h1>Bad gateway</h1>", { status: 502 });
         const headers = new Headers(init?.headers);
-        for (const [name, value] of Object.entries(headersOf(who.session))) headers.set(name, value);
+        for (const [name, value] of Object.entries(headersOf(credential))) headers.set(name, value);
+        if (twice && init?.method === "DELETE") await fetch(new Request(url, { ...init, headers }));
         return fetch(new Request(url, { ...init, headers }));
       };
       const ctx: CloudCliContext = {
@@ -322,6 +342,67 @@ suiteFor(
       expect(await reach(token, id)).toEqual([200, 403]);
       expect((await send(manager.session, "DELETE", `/api/notice-boards/boards/${id}`)).status).toBe(200);
       expect(await reach(token, id)).toEqual([401, 401]);
+    });
+
+    test("an account ID in capitals changes, gets a new key and is deleted like the stored one", async () => {
+      const { id } = await board("Capitals");
+      const { account, key } = await create(id, "Website form", "read");
+      const capitals = account.id.toUpperCase();
+      expect(capitals).not.toBe(account.id);
+      expect((await cld(manager, ["set", TYPE, id, capitals], { level: "write" })).refused).toBeNull();
+      const replaced = await cld(manager, ["replace-key", TYPE, id, capitals], { yes: true });
+      expect(replaced.refused).toBeNull();
+      const next = Created.parse(replaced.printed[0]).key.token;
+      expect([await reach(key.token, id), await reach(next, id)]).toEqual([
+        [401, 401],
+        [200, 200],
+      ]);
+      expect(await cld(manager, ["rm", TYPE, id, capitals], { yes: true })).toEqual({
+        printed: [{ id: account.id, deleted: true }],
+        errors: [],
+        refused: null,
+      });
+      expect(await reach(next, id)).toEqual([401, 401]);
+      expect((await list(id)).map(({ name }) => name)).toEqual(["Board helper"]);
+    });
+
+    test("a deletion whose answer is lost says that the account is gone, and never that there was none", async () => {
+      const { id } = await board("Lost answer");
+      for (const text of [true, false]) {
+        const { account } = await create(id, "Website form", "write");
+        const removed = await cld(manager, ["rm", TYPE, id, account.id], { yes: true }, { twice: true, text });
+        const gone =
+          "The service account is gone already. This command deleted it and the answer got lost, or somebody else deleted it at the same time.";
+        expect(removed).toEqual(
+          text
+            ? { printed: [gone], errors: [], refused: null }
+            : { printed: [{ id: account.id, deleted: true }], errors: [gone], refused: null },
+        );
+        expect((await cld(manager, ["rm", TYPE, id, account.id], { yes: true })).refused).toBe(
+          `This object has no service account with the ID "${account.id}".`,
+        );
+      }
+      expect((await list(id)).map(({ name }) => name)).toEqual(["Board helper"]);
+    });
+
+    test("an ordinary sign-in reads which one the command needs, and that one works", async () => {
+      const { id } = await board("Sign-in");
+      const { account } = await create(id, "Website form", "write");
+      const ordinary = "openid profile email offline_access read write";
+      const words = `This sign-in cannot manage service accounts, because it does not have the scope "admin". If you manage the object, sign in with: cld login test --scope '${ordinary} admin'`;
+      for (const who of [manager, editor])
+        for (const [args, flags] of [
+          [["ls", TYPE, id], {}],
+          [["add", TYPE, id], { name: "Mine", level: "read" }],
+          [["set", TYPE, id, account.id], { level: "read" }],
+          [["replace-key", TYPE, id, account.id], { yes: true }],
+          [["rm", TYPE, id, account.id], { yes: true }],
+        ] as const)
+          expect((await cld(who, [...args], { ...flags }, { scope: ordinary })).refused).toBe(words);
+      expect((await cld(editor, ["ls", TYPE, id], {}, { scope: `${ordinary} admin` })).refused).toBe(
+        "Only people who manage this object can see and change its service accounts.",
+      );
+      expect((await cld(manager, ["rm", TYPE, id, account.id], { yes: true }, { scope: `${ordinary} admin` })).refused).toBeNull();
     });
 
     test("says what is wrong: no right, no such type, a type without accounts, an app that does not answer", async () => {

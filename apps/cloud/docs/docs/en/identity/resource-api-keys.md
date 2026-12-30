@@ -188,6 +188,9 @@ Only a person who has `admin` at the object right now can use these routes:
 - **Someone who can only view or edit** gets `403`, also for the list.
 - **Someone who cannot see the object** gets the same `404` as for an object that
   does not exist.
+- **Someone who signed in with OAuth but without the scope `admin`**, such as with a
+  plain `cld login`, gets `403` with the code `ADMIN_SCOPE_REQUIRED`. The answer is the
+  same for every object and says nothing about it. A browser never gets it.
 - **A service account** gets `403`, whatever level it has.
 - **A personal API key** can list and rename accounts, change their level up to
   `admin`, and create accounts without a key. It cannot create, replace or delete a
@@ -198,7 +201,8 @@ Only a person who has `admin` at the object right now can use these routes:
   (`SERVICE_ACCOUNT_MANAGED`).
 
 Every route can answer `409` if someone else changes the same object at that moment.
-The person can try again.
+The person can try again. Deletions of accounts do not get in each other's way. If two
+people delete the same account, the second one gets `404`.
 
 An account keeps working after the person who created it is gone. Each change
 writes one entry to the audit log, with the person who made it.
@@ -273,6 +277,15 @@ cld service-accounts rm inventory.item 42 <account> --yes
 
 A Cloud link can stand in place of the type and the ID. `--out` writes the key to a new
 file that only the person can read. Without it the key is on standard output once.
+
+Every command needs a sign-in with the scope `admin`, which `cld login` does not ask for
+by itself. If it is missing, `cld` names the command that signs in with it:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+Instead of a sign-in, a personal API key is enough for what the routes allow it.
 `cld service-accounts reference` explains every command.
 
 ### What a new key can enter
