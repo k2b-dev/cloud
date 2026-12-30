@@ -7,6 +7,7 @@ import { type MailRequestContext, personalPrincipal } from "./auth";
 import { resolveMailExecution } from "./execution";
 import { MESSAGE_TEXT_REPAIR_FAILED } from "./message-text-projection";
 import { repairMessageText } from "./message-text-repair";
+import { isMessageTextStored } from "./message-text-state";
 import { canHydrateMessage, enqueueMessageHydration } from "./sync-runtime";
 
 /**
@@ -66,8 +67,10 @@ export const requestMessageBody = async (params: {
   if (!access.ok) return access;
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
-  const [message] = await sql<{ hydration_status: string; hydration_error_code: string | null; has_source: boolean }[]>`
-    SELECT mc.hydration_status, mc.hydration_error_code, ${sql.unsafe(messageHasSource)} AS has_source
+  const [message] = await sql<
+    { hydration_status: string; hydration_error_code: string | null; text_stored: boolean; has_source: boolean }[]
+  >`
+    SELECT mc.hydration_status, mc.hydration_error_code, ${isMessageTextStored(sql`mc`)} AS text_stored, ${sql.unsafe(messageHasSource)} AS has_source
     FROM mail.message_contents mc
     WHERE mc.id = ${params.messageId}::uuid AND mc.mailbox_id = ${params.mailboxId}::uuid
       AND ${messageVisibleTo(visibility, sql`mc.id`)}
@@ -83,7 +86,9 @@ export const requestMessageBody = async (params: {
     await repairMessageText({ messageId: params.messageId, retry: true, signal: params.context.signal });
     return ok({ state: "loaded", waitedMs: 0 });
   }
-  if (message.hydration_status === "body" || message.hydration_status === "complete") return ok({ state: "loaded", waitedMs: 0 });
+  // A person who asks again for a message with its text asks for the attachments that failed.
+  if ((message.hydration_status === "body" || message.text_stored) && !(params.retry && message.hydration_status === "failed"))
+    return ok({ state: "loaded", waitedMs: 0 });
   if (message.hydration_error_code === "MESSAGE_TOO_LARGE") return ok({ state: "unavailable", waitedMs: 0 });
 
   let restarted = false;

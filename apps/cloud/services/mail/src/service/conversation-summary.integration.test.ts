@@ -228,22 +228,24 @@ suite("durable conversation summaries", () => {
   });
 
   test("automation coverage excludes pending and failed bodies even with unchanged conversation revision", async () => {
-    const scope = await conversation(3);
-    // The pending envelope is older than a complete body; a failed body is newer.
+    const scope = await conversation(4);
+    // The pending envelope is older than a complete body; a failed body is newer. The newest has its text and still
+    // loads its attachments, which counts like a complete one.
     await sql`UPDATE mail.message_contents content
-      SET hydration_status = CASE WHEN link.position = 0 THEN 'envelope' ELSE 'failed' END
+      SET hydration_status = CASE link.position WHEN 0 THEN 'envelope' WHEN 2 THEN 'failed' ELSE 'body' END,
+        plain_text = CASE WHEN link.position = 3 THEN content.plain_text END
       FROM mail.conversation_messages link
       WHERE link.message_id = content.id AND link.conversation_id = ${scope.conversationId}::uuid
-        AND link.position IN (0, 2)`;
+        AND link.position IN (0, 2, 3)`;
     const result = unwrap(
       await writeAutomatedConversationSummary({
         ...scope,
         context,
-        input: { summary: "Only the loaded message", expectedRevision: 1, expectedSummaryRevision: 1 },
+        input: { summary: "Only the loaded messages", expectedRevision: 1, expectedSummaryRevision: 1 },
       }),
     );
-    expect(result.value).toMatchObject({ coveredMessageCount: 1, newMessagesSince: 2, source: "automation" });
-    expect(await state(scope)).toMatchObject({ coveredMessageCount: 1, newMessagesSince: 2 });
+    expect(result.value).toMatchObject({ coveredMessageCount: 2, newMessagesSince: 2, source: "automation" });
+    expect(await state(scope)).toMatchObject({ coveredMessageCount: 2, newMessagesSince: 2 });
   });
 
   const seedTask = async (scope: { mailboxId: string; conversationId: string }, suffix: string) => {

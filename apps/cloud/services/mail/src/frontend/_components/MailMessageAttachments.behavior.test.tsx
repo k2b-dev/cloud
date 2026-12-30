@@ -49,7 +49,7 @@ describe("Mail attachment preview", () => {
     const { default: MailMessageAttachments } = await import("./MailMessageAttachments");
     const { render } = await import("solid-js/web");
     const dispose = render(
-      () => createComponent(MailMessageAttachments, { mailboxId: "Box001", messageId: "Msg001", attachments }),
+      () => createComponent(MailMessageAttachments, { mailboxId: "Box001", messageId: "Msg001", attachments, state: "complete" }),
       dom.root,
     );
     const lightbox = () => dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")!;
@@ -144,6 +144,7 @@ describe("Mail attachment preview", () => {
           mailboxId: "Box001",
           messageId: "Msg001",
           attachments,
+          state: "complete",
           onOpen: (attachment) => {
             asked.push(attachment.id);
             return opened.promise;
@@ -187,7 +188,7 @@ describe("Mail attachment preview", () => {
     const { dialogCore } = await import("@k2b/ui");
     const { render } = await import("solid-js/web");
     const dispose = render(
-      () => createComponent(MailMessageAttachments, { mailboxId: "Box001", messageId: "Msg001", attachments }),
+      () => createComponent(MailMessageAttachments, { mailboxId: "Box001", messageId: "Msg001", attachments, state: "complete" }),
       dom.root,
     );
     try {
