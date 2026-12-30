@@ -25,7 +25,11 @@ export const isObjectEndedError = (error: unknown): boolean => {
 /** Another transaction got in the way: nothing is wrong, the whole transaction can run again. */
 export const isLockConflict = (error: unknown): boolean => ["55P03", "40P01", "40001"].includes(sqlState(error) ?? "");
 
-/** Says "Try again" instead of passing on the error of the database when another transaction got in the way. */
+/**
+ * Throws `AccessMutationBusyError`, which answers 409 "Try again", when another transaction got in the way of `run`. Put it
+ * around a whole transaction that locks an object: a request that only waits for the object can be the one that PostgreSQL
+ * ends when others block each other. Nothing of the transaction is saved then.
+ */
 export const busyOnLockConflict = async <T>(run: () => Promise<T>): Promise<T> => {
   try {
     return await run();

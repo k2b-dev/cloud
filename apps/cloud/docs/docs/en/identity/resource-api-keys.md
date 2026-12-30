@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Resource API keys
@@ -44,6 +44,8 @@ Declare `serviceAccounts` at the type of the object in your capabilities. Cloud
 then adds the routes with which people create service accounts and API keys for
 one object. You write no route, no key handling and no audit entry of your own.
 Show the accounts on your page with [one component](#show-the-section).
+The [notice boards example](/en/docs/frontend/service-accounts-example) is a small
+application with all of it.
 
 Each account belongs to one object, has at most one key and has one level at that
 object. An account without a key keeps its access and only cannot sign in.
@@ -123,6 +125,12 @@ Pass `object.ref` to `createAccess()` and `updateAccess()`, or they refuse
 in `authorize`, never the one you received. Cloud compares the two and answers `404` if
 they differ. A `uuid` column also finds an ID in capitals, and an account
 with that spelling would not end with its object.
+
+For these routes, Cloud itself checks how much the sign-in allows. In your own routes, use
+the lower one of the access at the object and
+[what the credential allows](/en/docs/identity/service-accounts#ask-the-platform-what-a-credential-allows).
+Otherwise a program that may only read and write can delete the object of a person who
+manages it.
 
 Put rules of your application into `authorize`. For example, a source of
 measurements can be changed only while its base is active. Read the level first and
@@ -300,21 +308,27 @@ Call `resourceEnded()` in the transaction that deletes the object, also for a so
 delete. Call it for every object that goes with another one, too:
 
 ```ts
-import { resourceEnded, resourceRestored, sql } from "@k2b/cloud";
+import { busyOnLockConflict, resourceEnded, resourceRestored, sql } from "@k2b/cloud";
 
 const itemRef = (id: string) => ({ type: "inventory.item", id });
 
 export const deleteItem = (id: string) =>
-  sql.begin(async (tx) => {
-    await tx`UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid`;
-    await resourceEnded(tx, itemRef(id));
-  });
+  busyOnLockConflict(() =>
+    sql.begin(async (tx) => {
+      const [item] = await tx<{ id: string }[]>`
+        UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid RETURNING id`;
+      if (item) await resourceEnded(tx, itemRef(item.id));
+    }),
+  );
 
 export const restoreItem = (id: string) =>
-  sql.begin(async (tx) => {
-    await tx`UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid`;
-    await resourceRestored(tx, itemRef(id));
-  });
+  busyOnLockConflict(() =>
+    sql.begin(async (tx) => {
+      const [item] = await tx<{ id: string }[]>`
+        UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid RETURNING id`;
+      if (item) await resourceRestored(tx, itemRef(item.id));
+    }),
+  );
 ```
 
 `resourceEnded()` stops every account of the object, whoever manages it. The keys
@@ -330,6 +344,10 @@ The rules for both functions:
 
 - Use the type and ID that the accounts have. For accounts from the routes, this is
   `<app>.<type>` and the ID that `authorize` returns.
+- Take the ID from your table, as the example does with `RETURNING id`, never from the
+  request. A `uuid` column also finds an ID in capitals, but Cloud finds no account with
+  it. The object would then be gone, while its keys go on working at every other object that
+  somebody shared with their accounts.
 - Lock the object first, for example with the `UPDATE` above.
 - Use an ordinary transaction. Both refuse another isolation level than
   `READ COMMITTED`. The same applies when you add an account to an object, move it
@@ -342,9 +360,18 @@ The rules for both functions:
   your transaction is over and then ends the account too.
 - Only the application of the object can call them. They throw for a type of another
   application.
-- Both throw `AccessMutationBusyError` if someone changes the object or one of its
-  accounts at the same time. Do not catch it inside your transaction. Answer with
-  `409`; the person can try again.
+- Put `busyOnLockConflict()` around the whole transaction, as in the example, and around
+  every other transaction of yours that locks the object. When several people change the
+  object and its accounts at the same moment, their transactions can block each other.
+  PostgreSQL then ends one of them, and it can be one that only waits for the object. The
+  function turns this error into `AccessMutationBusyError`, which answers `409`. Nothing
+  is saved, so the person can try again.
+- Both throw `AccessMutationBusyError` themselves if someone changes the object or one of
+  its accounts at the same time. Do not catch it inside your transaction.
+- If you delete the row for good, delete the grants that are left at the object in the
+  same transaction, with `deleteAccess()` for each entry. `resourceEnded()` removes only the
+  grants of the object's own accounts, so those of people and groups would stay behind.
+  After a soft delete keep them, because the object can come back.
 - Do not call `resourceEnded()` when your application only goes offline.
 
 Every application needs a test for this, because Cloud cannot notice a missing call.
@@ -382,7 +409,8 @@ export const stopReminder = (itemId: string, reminderId: string) => removeManage
 ```
 
 `owner` is the object that the account belongs to, and `for` is the thing it works
-for. Both must be types of your application. The account has no access at first. Give
+for. Both must be types of your application. Take the ID in `owner` from your table too, or
+the account does not end with its object. The account has no access at first. Give
 it what it needs with `createAccess()`, `write` at most. It never gets an API
 key, and it ends with its object. An administrator can
 [disable it](/en/docs/identity/service-accounts#disable-and-enable), so check the `status` that
@@ -472,8 +500,8 @@ waits until the package is done and then ends the new accounts with the object.
 
 Without it, the two can block each other if you delete the row before you call
 [`resourceEnded()`](#end-the-accounts-with-the-object). PostgreSQL then stops one of them
-with the error `40P01`. It can be the deletion, and the error comes from your own statement, so
-Cloud cannot turn it into "Try again" for you.
+with the error `40P01`. It can be the deletion. `busyOnLockConflict()` answers it with "Try
+again", but the lock avoids it.
 
 ### What happens to each account
 
