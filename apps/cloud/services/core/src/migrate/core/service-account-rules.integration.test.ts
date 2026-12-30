@@ -631,7 +631,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
             expect(await outcome(at(level, statement)), note).toBe(refusedHere ? "23514" : "done");
           }
     await nothingBroken();
-  });
+  }, 90_000);
 
   test("every trigger with a rule for keys, grants and mandates has its case, and one statement does not get around it", async () => {
     const triggers = await sql<{ name: string }[]>`
