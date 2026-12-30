@@ -285,9 +285,9 @@ organization, has no scopes of its own. Only the access of its account limits it
   keys. After a person has a
   second key, an older Core does not start on this database, because it wants to
   allow one account per person again.
-- **You replace a personal key.** The new key reaches what the old one made, with
-  two exceptions in Grids: only the key that confirmed a permanent removal can
-  retry it, and only the key that began a file upload can finish it.
+- **You replace a personal key.** The new key reaches what the old one made. It
+  can also finish a file upload in Grids that the old one began, and retry a
+  permanent removal that the old one confirmed.
 
 See [Service accounts](/en/docs/identity/service-accounts#keys-have-no-scopes-of-their-own).
 
