@@ -223,13 +223,20 @@ export const EntryList = (props: EntryListProps) => {
     const id = entries[index]?.id;
     return id ? { ids: neighbors(entries, id), at: tileTop(elements[index]!) } : null;
   };
+  /** Goes on once this tile is drawn. An effect draws only after it has ended. */
+  const drawTo = (index: number, more: number, then: () => void) => {
+    if (index < drawn()) return then();
+    setDrawn(index + more);
+    queueMicrotask(then);
+  };
   /** Puts the tiles where `top` says; false while its entry is not there yet. */
   const standAt = (top: NonNullable<Spot["top"]>): boolean => {
     const index = top.ids.map((id) => props.shown.items.findIndex((item) => item.id === id)).find((each) => each >= 0) ?? -1;
     if (index < 0) return props.shown.complete;
-    if (index >= drawn()) setDrawn(index + TILES);
-    const [tile, area] = [tileElements()[index], listColumn()];
-    if (tile && area) area.scrollTop += tileTop(tile) - top.at;
+    drawTo(index, TILES, () => {
+      const [tile, area] = [tileElements()[index], listColumn()];
+      if (tile && area) area.scrollTop += tileTop(tile) - top.at;
+    });
     return true;
   };
   /** Gives an entry the focus: with `own` by a key the person has just pressed, otherwise by itself. */
@@ -238,10 +245,11 @@ export const EntryList = (props: EntryListProps) => {
     if (!props.tiles) return void (reveal ? table()?.reveal(id) : table()?.focus(id));
     const index = props.shown.items.findIndex((item) => item.id === id);
     if (index < 0) return;
-    if (index >= drawn()) setDrawn(index + 1);
-    const link = tileElements()[index]?.querySelector<HTMLElement>("a[href]");
-    link?.focus({ preventScroll: true });
-    if (reveal) link?.closest("[role=listitem]")?.scrollIntoView({ block: "nearest" });
+    drawTo(index, 1, () => {
+      const link = tileElements()[index]?.querySelector<HTMLElement>("a[href]");
+      link?.focus({ preventScroll: true });
+      if (reveal) link?.closest("[role=listitem]")?.scrollIntoView({ block: "nearest" });
+    });
   };
   onMount(() =>
     props.ref({

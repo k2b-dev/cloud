@@ -197,6 +197,7 @@ for (const [form, look, width] of FORMS)
         });
         await column.evaluate((area) => area.scrollTo(0, area.scrollHeight * 0.8));
         await settled(tab);
+        const place = (await under(tab, point))!;
         if (!phone) await tab.mouse.move(...point);
         for (const delay of DELAYS) {
           await tab.evaluate(() => {
@@ -220,7 +221,7 @@ for (const [form, look, width] of FORMS)
           await until("the place", () => changed.has("place"));
           await Bun.sleep(delay);
           await press();
-          const { at, on, since } = await tab.evaluate(() => window.__press);
+          const { at, since } = await tab.evaluate(() => window.__press);
           const stood = at - since.place;
           await Bun.sleep(150);
           lines.push(`${delay} ms: ${Math.round(stood)} ms after the change, ${asked.length ? "acts" : "nothing"}`);
@@ -228,11 +229,10 @@ for (const [form, look, width] of FORMS)
           if (asked.length === 0) {
             await Bun.sleep(600);
             await stand(tab);
-            const hit = await under(tab, point);
             await press();
             await until("the next press", () => asked.length > 0);
-            expect({ delay, asked }).toEqual({ delay, asked: [hit!] });
-          } else expect({ delay, asked: `${on.place}` }).toEqual({ delay, asked: `/api/files/entries/${asked[0]}/content` });
+          }
+          expect({ delay, asked }).toEqual({ delay, asked: [place] });
           await Bun.sleep(600);
         }
         console.info(`${form} ${width} ${phone ? "finger" : "mouse"} | the place comes with the rest | ${lines.join(" | ")}`);

@@ -80,8 +80,18 @@ export const createCalm = (): Calm => {
       event.preventDefault();
       event.stopImmediatePropagation();
     };
+    let top = listColumn()?.scrollTop;
+    // The place that Back or a reload leads to may be there only once the rest of the folder has come.
+    const scrolled = () => {
+      const now = listColumn()?.scrollTop;
+      if (now === top) return;
+      top = now;
+      if (!scrolls) changed("list");
+    };
     const down = (event: PointerEvent) => {
       deeds++;
+      // The browser tells of a scroll only with the next frame, and a press can come before it.
+      scrolled();
       // Beside the entries lies the scroll bar.
       if (event.target === listColumn()) scrolls = true;
       clearTimeout(release);
@@ -125,10 +135,6 @@ export const createCalm = (): Calm => {
     const swipe = (event: Event) => {
       deeds++;
       if (areaOf(event.target) === "list") scrolls = true;
-    };
-    // The place that Back or a reload leads to may be there only once the rest of the folder has come.
-    const scrolled = (event: Event) => {
-      if (event.target === listColumn() && !scrolls) changed("list");
     };
     const ends = new AbortController();
     const on = <Name extends keyof WindowEventMap>(names: Name[], listener: (event: WindowEventMap[Name]) => void, passive = false) => {
