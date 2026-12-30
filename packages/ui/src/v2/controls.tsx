@@ -3037,12 +3037,6 @@ export const Choice = (incoming: ChoiceProps) => {
   return <ChoiceGroup {...props} />;
 };
 
-/** What has the focus in the tree of an element: its page, or the shadow tree it stands in. */
-const focusedNear = (element: Element) => {
-  const root = element.getRootNode();
-  return root instanceof Document || root instanceof ShadowRoot ? root.activeElement : null;
-};
-
 const ChoiceGroup = (props: ChoiceProps) => {
   const field = useField();
   field?.group();
@@ -3057,7 +3051,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
   let held: { input: HTMLInputElement; at: number } | undefined;
   const hold = () => {
     const all = inputs();
-    const at = all.findIndex((input) => input === focusedNear(input));
+    const at = all.findIndex((input) => input === document.activeElement);
     if (at >= 0) held = { input: all[at]!, at };
   };
   // read once: an option may bring JSX, its picture
@@ -3128,7 +3122,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
       if (!held || !group) return;
       const { input, at } = held;
       held = undefined;
-      const now = focusedNear(group);
+      const now = document.activeElement;
       if (now && now !== input && now !== document.body) return;
       const all = inputs();
       if (input.isConnected && !input.disabled) {
