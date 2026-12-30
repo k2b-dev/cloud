@@ -280,9 +280,6 @@ suiteFor(
       FROM auth.service_account_credentials WHERE id = ${key.id}::uuid`;
     expect(row).toEqual({ scopes: null, grants: 0 });
     expect(await audited(anna.user.id, "service_account_credential.create")).toEqual([{ outcome: "allowed", access: "own" }]);
-    // The page "API keys" and `cld` call every entry of that list a key with full access.
-    expect(await (await send("GET", "/api-keys", anna.token)).json()).toEqual({ items: [] });
-    expect((await send("DELETE", `/api-keys/${key.id}`, anna.token)).status).toBe(404);
     expect(await list(anna.token)).toEqual([account]);
   });
 
@@ -419,9 +416,6 @@ suiteFor(
       { outcome: "allowed", access: "owner" },
       { outcome: "allowed", access: "owner" },
     ]);
-    // The page "API keys" of today shows keys, so an account without one is no dead entry there.
-    const { items } = await (await send("GET", "/api-keys", anna.token)).json();
-    expect(items.map(({ name }: { name: string }) => name)).toEqual(["owner with a key"]);
   });
 
   test("nobody creates anything without a confirmed browser sign-in, also no account without a key", async () => {
@@ -565,29 +559,81 @@ suiteFor(
       expect((await send("DELETE", `${path}/${fourth.key.id}`, anna.token)).status).toBe(200);
       expect((await list(anna.token)).find(({ id }) => id === first.account.id)?.key).toBeNull();
     }
-    // The old route of the page ends a key of this kind the same way.
-    const { account, key } = await created(anna.token, { access: "owner" });
-    expect((await send("DELETE", `/api-keys/${key.id}`, anna.token)).status).toBe(200);
-    expect(await stored(account.id)).toMatchObject({ status: "active", valid: 0 });
-    expect((await send("POST", `${PATH}/${account.id}/keys`, anna.token, {})).status).toBe(201);
   });
 
-  test("a key only for AI models stays one, however the person gets the next", async () => {
+  test("after a key only for AI models the next one is like every other, replaced or created", async () => {
     const anna = await person();
-    const models = await serviceAccountCredentials.createUserApiToken({ ...anna, name: "Models", access: "models" });
-    if (!models.ok) throw new Error(models.error.message);
-    const { serviceAccountId } = models.data.credential;
-    const path = `${PATH}/${serviceAccountId}/keys`;
     const scopesOf = async (id: string) => (await serviceAccountCredentials.getOverview({ id }))?.scopes;
-    expect((await send("POST", path, anna.token, {})).status).toBe(409);
-    const replaced = ChangedPersonServiceAccountKeySchema.parse(
-      await (await send("POST", `${path}/${models.data.credential.id}/replace`, anna.token, {})).json(),
-    );
-    expect(await scopesOf(replaced.key.id)).toEqual([AI_INFERENCE_SCOPE]);
-    expect((await send("DELETE", `${path}/${replaced.key.id}`, anna.token)).status).toBe(200);
-    const next = ChangedPersonServiceAccountKeySchema.parse(await (await send("POST", path, anna.token, {})).json());
-    expect(await scopesOf(next.key.id)).toEqual([AI_INFERENCE_SCOPE]);
-    expect(await stored(serviceAccountId)).toMatchObject({ valid: 1 });
+    /** The account of such a key, which the changeover disabled and an administrator enabled again. */
+    const enabledAgain = async (name: string) => {
+      const models = await serviceAccountCredentials.createUserApiToken({ ...anna, name, access: "models" });
+      if (!models.ok) throw new Error(models.error.message);
+      const { id, serviceAccountId, scopes } = models.data.credential;
+      expect(scopes).toEqual([AI_INFERENCE_SCOPE]);
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${serviceAccountId}::uuid`;
+      await sql`INSERT INTO auth.changeover_disabled_accounts (service_account_id) VALUES (${serviceAccountId}::uuid)`;
+      expect((await list(anna.token)).some((account) => account.id === serviceAccountId)).toBe(false);
+      expect((await serviceAccounts.setStatus({ id: serviceAccountId, status: "active" })).ok).toBe(true);
+      return { serviceAccountId, keyId: id, keys: `${PATH}/${serviceAccountId}/keys` };
+    };
+    const next = async (path: string) => {
+      const answer = await send("POST", path, anna.token, {});
+      expect(answer.status).toBe(201);
+      return ChangedPersonServiceAccountKeySchema.parse(await answer.json());
+    };
+
+    const [first, second] = [await enabledAgain("Replaced"), await enabledAgain("Created again")];
+    const replaced = await next(`${first.keys}/${first.keyId}/replace`);
+    expect((await send("DELETE", `${second.keys}/${second.keyId}`, anna.token)).status).toBe(200);
+    const created = await next(second.keys);
+    for (const [{ serviceAccountId }, { account, key }] of [
+      [first, replaced],
+      [second, created],
+    ] as const) {
+      expect(account).toMatchObject({ id: serviceAccountId, access: "owner", status: "active" });
+      expect(await scopesOf(key.id)).toBeNull();
+      expect(await stored(serviceAccountId)).toMatchObject({ valid: 1, access: "owner" });
+      expect((await send("GET", "/", key.token)).status).toBe(200);
+    }
+  });
+
+  test("the routes of the page before answer an older cld with the address of the new page", async () => {
+    const anna = await person();
+    const before = await settings.get<string>("app.url");
+    await settings.set("app.url", "https://cloud.example.test");
+    try {
+      for (const [method, path, body] of [
+        ["GET", "/api-keys", undefined],
+        ["POST", "/api-keys", { name: "Desktop", access: "full" }],
+        ["DELETE", `/api-keys/${crypto.randomUUID()}`, undefined],
+      ] as const)
+        for (const [language, words] of [
+          ["en", "Look after your keys on this page: https://cloud.example.test/me/service-accounts "],
+          ["de", "kümmerst du dich auf dieser Seite: https://cloud.example.test/me/service-accounts "],
+        ] as const) {
+          const answer = await send(method, path, anna.token, body, language);
+          const { code, message } = await answer.json();
+          expect([answer.status, code], `${method} ${path}`).toEqual([410, "API_KEYS_MOVED"]);
+          expect(message).toContain(words);
+        }
+      expect((await send("GET", "/api-keys", null)).status).toBe(401);
+    } finally {
+      await settings.set("app.url", before);
+    }
+  });
+
+  test("the list has the accounts with rights of their own first, each group oldest first, also across pages", async () => {
+    const anna = await person();
+    for (const [access, name] of [
+      ["owner", "Report"],
+      ["own", "Form"],
+      ["owner", "Desktop"],
+      ["own", "Backup"],
+    ])
+      await made(anna.token, { access, name, key: null });
+    expect((await list(anna.token)).map(({ name }) => name)).toEqual(["Form", "Backup", "Report", "Desktop"]);
+    const pages = [await page(anna.token, "?page=1&per_page=3"), await page(anna.token, "?page=2&per_page=3")];
+    expect(pages.flatMap(({ items }) => items.map(({ name }) => name))).toEqual(["Form", "Backup", "Report", "Desktop"]);
   });
 
   test("a deleted account is gone with its key and its access, and only its name stays", async () => {
@@ -786,7 +832,7 @@ suiteFor(
     expect((await serviceAccounts.setStatus({ id: account.id, status: "active" })).ok).toBe(true);
     expect(await cld(anna.token, ["remove-key", account.id], true)).toEqual([
       'API key of "Night backup" removed. The service account keeps its access.',
-      "Nobody can sign in with this account until it gets a new key.",
+      "Nobody can sign in with this account until it gets a new key. Create one on this page: https://cloud.example.test/me/service-accounts",
     ]);
     expect(await signsIn(key.token)).toBe(false);
     expect(await stored(account.id)).toMatchObject({ status: "active", valid: 0 });

@@ -605,8 +605,7 @@ export const createServiceAccountWithoutKey = async (params: {
 
 /**
  * Gives an account of a person or an object that has no valid key a new one. A key that has expired ends for good. The new
- * key has no scopes, unless the last key of a person's account was only for AI models: then this one is as well, because
- * ending a key and creating another must not open more than replacing it.
+ * key has no scopes: what it opens stands only in the access of its account.
  */
 export const createApiKey = async (params: {
   serviceAccountId: string;
@@ -636,29 +635,20 @@ export const createApiKey = async (params: {
         UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now(), revoked_by = ${actor.id}::uuid
         WHERE service_account_id = ${serviceAccountId}::uuid AND kind = 'api_token' AND status = 'active' AND expires_at <= now()
       `;
-      const modelsOnly = owner.type === "person" && (await lastKeyWasForModels(db, serviceAccountId));
       const created = orRefuse(
         await insertApiToken(db, {
           serviceAccountId,
           name: account.name,
           expiresAt: params.expiresAt,
           createdBy: actor.id,
-          scopes: modelsOnly ? [AI_INFERENCE_SCOPE] : null,
+          scopes: null,
         }),
       );
       const { target, metadata } = createdKey(created);
-      const access = modelsOnly ? "models" : account.access === "own" && owner.type === "person" ? "own" : "full";
+      const access = account.access === "own" && owner.type === "person" ? "own" : "full";
       return { data: created, target, metadata: { ...metadata, access } };
     },
   );
-};
-
-const lastKeyWasForModels = async (db: SQL, serviceAccountId: string): Promise<boolean> => {
-  const [last] = await db<{ scopes: string[] | null }[]>`
-    SELECT scopes FROM auth.service_account_credentials WHERE service_account_id = ${serviceAccountId}::uuid AND kind = 'api_token'
-    ORDER BY created_at DESC, id DESC LIMIT 1
-  `;
-  return last !== undefined && isModelsOnlyApiKey(last);
 };
 
 /**
@@ -669,8 +659,9 @@ export const createServiceAccountWithKey = (params: NewServiceAccountWithKey): P
 
 /**
  * Replaces the API key of an account created by hand. The old key is refused from the next request on and its live
- * connections end; the account keeps its access everywhere, and the new key keeps the name and the limit of the old one.
- * Without `expiresAt` it also ends when the old one would have. Of two replacements at the same time one is refused.
+ * connections end; the account keeps its access everywhere, and the new key keeps the name of the old one. It also keeps
+ * its limit, except at an account of a person: there it is like every new key, also after one that was only for AI models.
+ * Without `expiresAt` it ends when the old one would have. Of two replacements at the same time one is refused.
  */
 export const replaceApiKey = async (params: {
   credentialId: string;
@@ -712,7 +703,7 @@ export const replaceApiKey = async (params: {
           name: old.name,
           expiresAt: params.expiresAt === undefined ? (old.expires_at?.toISOString() ?? null) : params.expiresAt,
           createdBy: keyActor(owner).id,
-          scopes: old.scopes,
+          scopes: owner.type === "person" ? null : old.scopes,
         }),
       );
       return { data: created, ...createdKey(created) };
@@ -736,7 +727,10 @@ const isAccountOfOwner = (account: ServiceAccount, owner: ServiceAccountKeyOwner
   );
 };
 
-/** A new key of a person: with full access or only for AI models, each with an account of its own. */
+/**
+ * A new key of a person with full access and an account of its own. No route and no page calls it with `access: "models"`
+ * any more: that is for tests of the keys that people made before.
+ */
 export const createUserApiToken = async (params: {
   user: User;
   browserSignIn: BrowserSignIn;

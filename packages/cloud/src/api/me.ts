@@ -13,7 +13,6 @@ import { z } from "zod";
 import {
   AccountActivityListResponseSchema,
   AvatarStateSchema,
-  apiKeyAnswer,
   BrowserNotificationConfigurationSchema,
   BrowserNotificationEndpointSchema,
   BrowserPushSubscriptionSchema,
@@ -22,8 +21,6 @@ import {
   CreateAccountRequestSchema,
   CreatePersonServiceAccountResponseSchema,
   CreatePersonServiceAccountSchema,
-  CreateUserApiKeyResponseSchema,
-  CreateUserApiKeySchema,
   CreateWebAuthnPasskeySchema,
   createPagination,
   ErrorResponseSchema,
@@ -35,6 +32,7 @@ import {
   NotificationDeliveryStatusSchema,
   NotificationQuietSettingsSchema,
   PaginationQuerySchema,
+  PERSON_SERVICE_ACCOUNTS_PAGE,
   PersonServiceAccountSchema,
   parsePagination,
   RegisterBrowserNotificationEndpointSchema,
@@ -42,7 +40,6 @@ import {
   SaveAvatarResponseSchema,
   SaveAvatarSchema,
   SaveServiceAccountAvatarSchema,
-  ServiceAccountCredentialSchema,
   SignOutOthersResponseSchema,
   UpdateNotificationQuietSettingsSchema,
   UpdatePersonServiceAccountSchema,
@@ -69,7 +66,6 @@ import {
   logger,
   mandates,
   notifications,
-  serviceAccountCredentials,
   webauthn,
 } from "../services";
 import { hasReservedEmergencyUid } from "../services/accounts/identity";
@@ -77,6 +73,7 @@ import { MandatePolicyV1Schema } from "../services/mandates";
 import { personServiceAccounts } from "../services/person-service-accounts";
 import { ConfirmedBrowserSignInError, requireConfirmedBrowserSignIn } from "../services/session/recent";
 import { coreSettings } from "../services/settings/api";
+import { publicCloudOrigin } from "../shared/app-url";
 import { historyActorLabel } from "../shared/history-actor";
 import { localizeAdminAuthorityErrors } from "./admin-authority-messages";
 import { lastingAccessApiMessages } from "./lasting-access-messages";
@@ -100,7 +97,7 @@ const toAccountsActor = (user: AuthContext["Variables"]["user"]) => ({
 const webOnly = (c: Context) => c.json(APP_SESSION_FORBIDDEN, 403);
 
 /**
- * Guards passkey and key removal, password changes, and account deletion.
+ * Guards passkey removal, password changes, and account deletion.
  * Browser sessions and user OAuth actors may perform these actions; personal
  * API keys and mobile app sessions may not. Adding keys and sign-in methods
  * requires a confirmed browser sign-in through the separate creation gate.
@@ -216,10 +213,6 @@ const ExtendAccountResponseSchema = z.object({
 const AccountRequestResponseSchema = z.object({
   id: z.uuid(),
   message: z.string(),
-});
-
-const ListApiKeysResponseSchema = z.object({
-  items: z.array(ServiceAccountCredentialSchema),
 });
 
 const SERVICE_ACCOUNT_BODY_MAX_BYTES = 4096;
@@ -857,100 +850,17 @@ const app = new Hono<AuthContext>()
       }),
   )
 
-  .post(
-    "/api-keys",
-    requireBrowserSignIn,
-    describeRoute({
-      tags: ["Me"],
-      summary: "Create current user API key",
-      description:
-        "Create a personal API key with full access (default) or models-only access to the OpenAI-compatible API when enabled. The raw token is returned once.",
-      ...requiresAuth,
-      responses: {
-        201: jsonResponse(CreateUserApiKeyResponseSchema, "API key created"),
-        400: jsonResponse(ErrorResponseSchema, "Failed to create API key"),
-        401: jsonResponse(ErrorResponseSchema, "Authentication required"),
-        403: jsonResponse(
-          ErrorResponseSchema,
-          "Confirmed browser sign-in required (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE), sign-in method unavailable (SIGN_IN_METHOD_UNAVAILABLE), or models-only API turned off",
-        ),
+  // Older installed versions of `cld` still ask here and show the message of the answer.
+  .on(["GET", "POST", "DELETE"], ["/api-keys", "/api-keys/:id"], async (c) =>
+    c.json(
+      {
+        code: "API_KEYS_MOVED",
+        message: lastingAccessApiMessages.resolve([getLocale(c)]).t.apiKeysMoved({
+          page: publicCloudOrigin(await coreSettings.get<string>("app.url")) + PERSON_SERVICE_ACCOUNTS_PAGE,
+        }),
       },
-    }),
-    v("json", CreateUserApiKeySchema),
-    async (c) =>
-      respond(
-        c,
-        async () => {
-          const user = c.get("user");
-          const data = c.req.valid("json");
-          if (data.access === "models" && !(await coreSettings.get<boolean>("ai.openai_api_enabled")))
-            return fail(
-              err.forbidden(
-                "Models-only API keys are turned off. An administrator can turn on the OpenAI-compatible API in the AI settings.",
-              ),
-            );
-          const browserSignIn = await auth.browserSignIn(c);
-          if (!browserSignIn) throw new Error("Browser sign-in gate was not applied");
-          const created = await serviceAccountCredentials.createUserApiToken({
-            browserSignIn,
-            access: data.access,
-            user,
-            name: data.name,
-            expiresAt: data.expiresAt ?? null,
-          });
-          return localizeLastingAccessResult(
-            c,
-            created.ok ? ok({ ...created.data, credential: apiKeyAnswer(created.data.credential, "owner") }) : created,
-          );
-        },
-        201,
-      ),
-  )
-
-  .get(
-    "/api-keys",
-    describeRoute({
-      tags: ["Me"],
-      summary: "List current user API keys",
-      description:
-        "List the active personal API keys of the authenticated person. The keys of service accounts with rights of their own are not part of this list.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(ListApiKeysResponseSchema, "API keys"),
-        401: jsonResponse(ErrorResponseSchema, "Authentication required"),
-      },
-    }),
-    async (c) =>
-      respond(c, async () => {
-        const items = await serviceAccountCredentials.listForDelegatedUser({ userId: c.get("user").id });
-        return ok({ items: items.map((key) => apiKeyAnswer(key, "owner")) });
-      }),
-  )
-
-  .delete(
-    "/api-keys/:id",
-    requireDirectUserActor,
-    describeRoute({
-      tags: ["Me"],
-      summary: "Revoke current user API key",
-      description: "Revoke a personal API key of the authenticated person.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(MessageResponseSchema, "API key revoked"),
-        401: jsonResponse(ErrorResponseSchema, "Authentication required"),
-        403: jsonResponse(ErrorResponseSchema, "Not permitted for API keys or other credentials"),
-        404: jsonResponse(ErrorResponseSchema, "API key not found"),
-      },
-    }),
-    async (c) =>
-      respond(c, async () => {
-        const result = await serviceAccountCredentials.revokeForDelegatedUser({
-          credentialId: c.req.param("id"),
-          user: c.get("user"),
-        });
-        if (!result.ok) return result;
-        return ok({ message: "API key revoked." });
-      }),
+      410,
+    ),
   )
 
   .post(
@@ -989,7 +899,7 @@ const app = new Hono<AuthContext>()
       tags: ["Me"],
       summary: "List current user service accounts",
       description:
-        "List the service accounts that the authenticated person created, oldest first. Never a key itself. Accounts that Cloud or an application looks after are not part of this list, and neither are those that the changeover to one account for each API key disabled.",
+        "List the service accounts that the authenticated person created, first those with rights of their own (`own`), then the others (`owner`), both oldest first. Never a key itself. Accounts that Cloud or an application looks after are not part of this list, and neither are those that the changeover to one account for each API key disabled.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(ListPersonServiceAccountsResponseSchema, "Service accounts of the person"),

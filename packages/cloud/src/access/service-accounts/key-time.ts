@@ -11,11 +11,18 @@ const SOON_DAYS = 30;
 
 /** The server says with `state` whether a key works. The clock of the person's device can be wrong, so nothing here decides it. */
 export type KeyTime = { state: ApiKeyState; expiresAt: string | null; lastUsedAt: string | null };
-export type TimeContext = { t: ServiceAccountWords; locale: string; now?: Date };
+export type TimeContext = {
+  t: ServiceAccountWords;
+  locale: string;
+  now?: Date;
+  /** The person's time zone, for a page that the server renders first. */
+  timeZone?: string;
+};
 
-/** The browser runs in the time zone of the person. */
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-export const personDay = (value: string, { locale }: Pick<TimeContext, "locale">) => dates.formatDate(value, { locale, timeZone: zone() });
+/** Without the zone of the page: the browser runs in the time zone of the person. */
+const zoneOf = ({ timeZone }: Pick<TimeContext, "timeZone">) => timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const personDay = (value: string, context: Pick<TimeContext, "locale" | "timeZone">) =>
+  dates.formatDate(value, { locale: context.locale, timeZone: zoneOf(context) });
 
 export const keyEndLine = (key: KeyTime, context: TimeContext): string => {
   if (!key.expiresAt) return context.t.keyForever;
@@ -26,7 +33,7 @@ export const keyEndLine = (key: KeyTime, context: TimeContext): string => {
 /** "today at 09:40", "yesterday at 16:02", "on 22 Dec 2026", by the calendar days of the person. */
 export const usedWhen = (lastUsedAt: string, context: TimeContext): string => {
   const { t, locale, now = new Date() } = context;
-  const timeZone = zone();
+  const timeZone = zoneOf(context);
   const key = (date: Date) => dates.formatDateKey(date, { timeZone });
   const used = new Date(lastUsedAt);
   const time = dates.formatTime(used, { locale, timeZone });
@@ -48,5 +55,5 @@ export const keyEndMark = (key: KeyTime, { t, now = new Date() }: TimeContext): 
 
 export const KEY_VALIDITIES = ["30", "90", "365", "never"] as const;
 export type KeyValidity = (typeof KEY_VALIDITIES)[number];
-export const validUntil = (validity: KeyValidity, now = Date.now()): string | null =>
-  validity === "never" ? null : new Date(now + Number(validity) * DAY_MS).toISOString();
+export const validUntil = (validity: KeyValidity, now: Date): string | null =>
+  validity === "never" ? null : new Date(now.getTime() + Number(validity) * DAY_MS).toISOString();

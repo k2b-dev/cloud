@@ -84,6 +84,9 @@ export const refusalText = (error: unknown, t: ServiceAccountWords): string => {
   if (error.code === "SERVICE_ACCOUNT_MANAGED") return t.managedElsewhere;
   if (error.code === "RESOURCE_TYPE_UNKNOWN") return t.appMissing;
   if (error.code === "API_KEY_END_IN_PAST") return t.endInPast;
+  // A person's own accounts: the server says what to do, in the language of the person.
+  if (error.code === "BROWSER_SIGN_IN_REQUIRED" || error.code === "SIGN_IN_METHOD_UNAVAILABLE" || error.code === "REAUTHENTICATE")
+    return error.reason ?? t.failed;
   switch (error.status) {
     case 401:
       return t.signedOut;

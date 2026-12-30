@@ -526,19 +526,6 @@ export const apiKeyAnswer = <T extends { scopes: string[] | null }>(
   access: ServiceAccountAccess | undefined,
 ): Omit<T, "scopes"> & { scopes: string[] } => ({ ...key, scopes: key.scopes ?? (access === "owner" ? [] : ["read", "write", "admin"]) });
 
-export const CreateUserApiKeySchema = z.object({
-  access: z.enum(["full", "models"]).optional(),
-  name: z.string().trim().min(1).max(120),
-  expiresAt: z.string().datetime().nullable().optional(),
-});
-export type CreateUserApiKey = z.infer<typeof CreateUserApiKeySchema>;
-
-export const CreateUserApiKeyResponseSchema = z.object({
-  credential: ServiceAccountCredentialSchema,
-  token: z.string(),
-});
-export type CreateUserApiKeyResponse = z.infer<typeof CreateUserApiKeyResponseSchema>;
-
 /** The API key of a service account, as everyone reads it who may look after the account. */
 export const ServiceAccountKeySchema = z.object({
   id: z.uuid(),

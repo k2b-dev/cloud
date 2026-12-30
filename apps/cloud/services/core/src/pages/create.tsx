@@ -49,6 +49,7 @@ import notificationsPage from "./me/notifications.page";
 import { oldAccountAddresses } from "./me/old-addresses";
 import profilePage from "./me/page";
 import securityPage from "./me/security.page";
+import serviceAccountsPage from "./me/service-accounts.page";
 import notFoundPage from "./NotFound";
 import { createResourceOpenRoutes } from "./open";
 
@@ -111,6 +112,7 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
     .get("/me", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...profilePage)
     .get("/me/profile", (c) => c.redirect("/me", 302))
     .get("/me/security", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...securityPage)
+    .get("/me/service-accounts", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...serviceAccountsPage)
     .get("/me/activity", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...activityPage)
     .get("/me/security/pair", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...pairDevicePage)
     .get("/me/notifications", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...notificationsPage)

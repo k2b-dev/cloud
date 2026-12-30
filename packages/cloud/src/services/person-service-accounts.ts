@@ -53,7 +53,11 @@ type AccountRow = {
   key_last_used_at: Date | null;
 };
 
-/** Oldest first, each with its newest key that is not revoked. */
+/**
+ * First the accounts with rights of their own, then those that may do everything the person may, both oldest first. The
+ * page shows these two groups, and a page of the list never tears them apart. Each comes with its newest key that is not
+ * revoked.
+ */
 const readAccounts = async (db: SQL, userId: string, only: { id: string } | PaginationParams): Promise<PersonServiceAccount[]> => {
   const rows = await db<AccountRow[]>`
     SELECT sa.id, sa.name, sa.avatar_hash, sa.account_access, sa.status, sa.created_at, key.id AS key_id, key.key_state,
@@ -66,7 +70,7 @@ const readAccounts = async (db: SQL, userId: string, only: { id: string } | Pagi
       ORDER BY (c.expires_at <= now()) IS TRUE, c.created_at DESC, c.id LIMIT 1
     ) key ON true
     WHERE ${createdByPerson(userId)} AND ${"id" in only ? db`sa.id = ${only.id}::uuid` : db`TRUE`}
-    ORDER BY sa.created_at, sa.id
+    ORDER BY sa.account_access = 'owner', sa.created_at, sa.id
     ${"id" in only ? db`` : db`LIMIT ${only.perPage} OFFSET ${only.offset}`}
   `;
   return rows.map((row) => ({
