@@ -5,11 +5,14 @@ section: Operations
 order: 1196
 description: Distinguish body queue wait, provider contention, and delayed message discovery.
 tags: [mail, operations, synchronization]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Diagnose delayed Mail content
 
+A new message normally appears together with its text; see
+[New messages arrive with their text](#new-messages-arrive-with-their-text) for
+the cases where it does not.
 When a message appears but its content is still synchronizing, inspect the
 mailbox with `cld mail operator status --mailbox <mailbox> --json`. The mailbox operations
 API, `GET /api/mail/mailboxes/:mailboxId/operations`, returns the same
@@ -108,6 +111,44 @@ Direct requests use the existing hydration queue index and the same tie order as
 the mailbox scan and its durable cursor. No schema change or index build is
 required for this batch-selection change.
 
+## New messages arrive with their text
+
+When a folder sync finds at most 20 new messages in an IMAP folder, it fetches
+their text over the connection it already has, with one command. Mail reads the
+texts first and then stores messages and texts in one database transaction. The
+row, the unread count, the place in the list, the work status and the event for
+agents and automations change together. Such a message needs no hydration job
+and adds no sample to `coverage.hydration.timing`.
+
+A message appears without its text, and the hydration job loads the text as
+described above, when:
+
+- the text has not arrived 3 seconds after its sender and subject;
+- a person's action, such as sending or moving, waits for the mailbox. The sync
+  then stores what it has at once;
+- the message is larger than 1 MB, or does not fit into the 8 MB that one sync
+  fetches for all new messages;
+- the server returned the text incomplete, no longer has the message, or the
+  text could not be read or stored. The other messages keep their text;
+- it arrived in a Sent folder.
+
+More than 20 new messages at once, the first sync of a mailbox, a folder that is
+read for the first time, and JMAP accounts show senders and subjects first and
+load every text with the job.
+
+Mail tells agents and automations about a received message once, as it appears.
+A message counts as received when its first copy outside All Mail comes into a
+folder other than Trash and Junk. Where it lies later does not matter. A message
+that appears with its text and is a copy of a received one starts no event. A
+message that appears without its text starts its event at once, because nothing
+shows yet that it is a copy.
+
+A sync that stops before the transaction stores nothing, and the next sync
+fetches the same messages again. The transaction locks the mailbox before any
+message or conversation, as actions and conversation merges do, and locks
+conversations in the order of their IDs. The hydration job stores a text with
+the same function and the same order.
+
 ## Text missing from a complete message
 
 `multipart/alternative` mail can contain HTML with an empty or absent plain-text
@@ -134,7 +175,8 @@ search, previews and agents with the existing maintenance command:
 cld mail repair hydration --mailbox Mail01 --wait
 ```
 
-The first start builds two small candidate indexes in the background without
+The first start of a release that adds or changes them builds two small candidate
+indexes in the background without
 blocking startup or message writes. Construction reads the existing messages
 once and may increase database I/O. Until both indexes are valid, the operations
 page and repair command can take longer. Later checks and repair pages use
@@ -161,6 +203,25 @@ copy is gone. Reader retries share the mailbox's rate limit. `cat` distinguishes
 a failed body from a message with no text; a failed text read exits with status
 1 and prints the retry command. Ordinary reads do not repeatedly parse a source
 that already failed.
+
+## The original of a message cannot be built
+
+Mail can read the original of a message from two forms: the complete original, or
+a compact form that leaves out large Base64 attachments and names them by length
+and SHA-256. Mail still stores only the complete form. When a message has both,
+the complete one counts.
+
+To give the original of a compact form, Mail puts it together from the attachments
+of the same message and compares every byte with the recorded SHA-256. When an
+attachment is missing or was changed, the message inspector says that the original
+cannot be built, and the download answers with status 409 and the code
+`MESSAGE_SOURCE_UNBUILDABLE`. The text, the headers, and the other attachments stay
+readable.
+
+Mail may notice a changed attachment only during a download. It then resets the
+connection and never sends the last block. A browser reports a failed download,
+`curl` exits with an error, and `cld mail message source` keeps no file. Trying
+again does not help until the attachment is restored, for example from a backup.
 
 ## Separate discovery from body delay
 

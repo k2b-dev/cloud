@@ -80,6 +80,14 @@ export type SourceDownload = SourceDownloadRequest & {
   stream: Readable;
 };
 
+export type SmallSourcesRequest = {
+  uidValidity: string;
+  /** The messages to fetch, with the size the provider announced for each. */
+  messages: { uid: number; sizeBytes: number }[];
+  /** A source above this many bytes is not delivered. */
+  maxBytes: number;
+};
+
 export type FolderStatusSnapshot = {
   uidValidity: string;
   uidNext: number;
@@ -272,6 +280,18 @@ export interface MailConnector {
     folderPath: string,
     requests: SourceDownloadRequest[],
     consume: (source: SourceDownload) => Promise<void | "stop">,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  /**
+   * Fetches the whole sources of a few small messages with one command and delivers each as it
+   * arrives. A message that is gone, empty, larger than allowed, or cut short is not delivered.
+   * Aborting closes the connection; what was delivered before stays valid.
+   */
+  fetchSmallSources(
+    config: ProviderConnectionInput,
+    folderPath: string,
+    request: SmallSourcesRequest,
+    deliver: (uid: number, source: Buffer) => void,
     signal?: AbortSignal,
   ): Promise<void>;
   send(config: ProviderConnectionInput, request: SendRequest): Promise<SendResult>;

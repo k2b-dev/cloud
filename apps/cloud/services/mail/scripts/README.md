@@ -48,6 +48,16 @@ The script takes the heavy lock, creates a disposable `mail_*_test` database and
 
 Results go to `.local/mail-memory/<UTC timestamp>/`: `samples.ndjson`, `summary.json` and `summary.md`. RSS is sampled by a worker every 20 ms; heap and database state samples pause during main-thread stalls. API traffic stays in process; there is no browser or real IMAP/network latency. See [measurement details and limits](../../../docs/docs/en/contributing/performance-baseline.md#measure-mail-memory-under-hydration-load).
 
+## Measure the compact form of messages
+
+`measure-compact-source.ts` takes 1,000 generated office messages and 1,000 newsletters apart, puts them together again, compares every byte and adds up the sizes. It then does the same with messages of 128 MiB, each step in a process of its own, and reports the time and the highest memory. It needs no services:
+
+```sh
+bun apps/cloud/services/mail/scripts/measure-compact-source.ts
+```
+
+The texts decide how well a message compresses. Give a large collection with `--german <file>` and `--english <file>`, one sentence in each line; the few built-in sentences only show that the messages come back. `--help` lists the options.
+
 ## Measure external shared-draft body edits
 
 `measure-draft-body-diff.ts` compares five warmed CPU/wall samples of the previous

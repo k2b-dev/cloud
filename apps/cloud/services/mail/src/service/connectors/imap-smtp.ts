@@ -53,6 +53,7 @@ import type {
   SendRequest,
   SendResult,
   SendSourceRequest,
+  SmallSourcesRequest,
   SmtpConnectionConfig,
   SourceDownload,
   SourceDownloadRequest,
@@ -1446,6 +1447,12 @@ type SourceDownloadClient = SelectedMailboxClient &
     download(uid: number, part: undefined, options: { uid: true }): Promise<Partial<DownloadObject>>;
   };
 
+/** Only an explicit empty literal at the next byte proves that a source ends there; a missing answer does not. */
+const endsAt = async (client: Pick<ImapFlow, "fetchOne">, uid: number, length: number): Promise<boolean> => {
+  const probe = await client.fetchOne(uid, { uid: true, source: { start: length, maxLength: 1 } }, { uid: true });
+  return !!probe && probe.source?.length === 0;
+};
+
 /**
  * Streams the requested sources of the selected folder in order. An absent UID or a listed message
  * whose partial-source probe answers metadata without a source yields nothing for the caller's
@@ -1478,9 +1485,7 @@ export const downloadSelectedSources = async (
       assertSelectedMailbox(client, request.uidValidity);
       if (expectedSize == null || receivedBytes >= expectedSize) return;
       // A short source can be a provider size quirk or exhausted midstream FETCH retries.
-      // Only an explicit empty literal at the next byte proves EOF; a missing answer does not.
-      const probe = await client.fetchOne(request.uid, { uid: true, source: { start: receivedBytes, maxLength: 1 } }, { uid: true });
-      if (!probe || probe.source?.length !== 0) throw unconfirmedAbsence([request.uid]);
+      if (!(await endsAt(client, request.uid, receivedBytes))) throw unconfirmedAbsence([request.uid]);
       assertSelectedMailbox(client, request.uidValidity);
     };
     const guarded = new Transform({
@@ -1527,6 +1532,53 @@ const downloadSourceBatch = async (
       try {
         assertSelectedUidValidity(client, requests[0]!.uidValidity);
         await downloadSelectedSources(client, requests, consume);
+      } finally {
+        lock.release();
+      }
+    },
+    signal,
+  );
+
+/**
+ * Fetches small sources of the selected folder with one command and delivers each as it arrives.
+ * A message that is gone, delivered empty, larger than allowed or cut short is left out.
+ */
+export const fetchSelectedSmallSources = async (
+  client: SelectedMailboxClient & Pick<ImapFlow, "fetch" | "fetchOne">,
+  request: SmallSourcesRequest,
+  deliver: (uid: number, source: Buffer) => void,
+): Promise<void> => {
+  const announced = new Map(request.messages.map((message) => [message.uid, message.sizeBytes]));
+  if (announced.size === 0) return;
+  assertSelectedMailbox(client, request.uidValidity);
+  const short: { uid: number; source: Buffer }[] = [];
+  for await (const { uid, source } of client.fetch(
+    imapUidSet([...announced.keys()]),
+    // One byte more than allowed tells a source that is larger than its announced size.
+    { uid: true, source: { start: 0, maxLength: request.maxBytes + 1 } },
+    { uid: true },
+  )) {
+    const size = announced.get(uid);
+    if (size === undefined || !source?.length || source.length > request.maxBytes) continue;
+    if (source.length < size) short.push({ uid, source });
+    else deliver(uid, source);
+  }
+  for (const { uid, source } of short) if (await endsAt(client, uid, source.length)) deliver(uid, source);
+};
+
+const fetchSmallSources = async (
+  config: ProviderConnectionInput,
+  folderPath: string,
+  request: SmallSourcesRequest,
+  deliver: (uid: number, source: Buffer) => void,
+  signal?: AbortSignal,
+): Promise<void> =>
+  withImapClient(
+    config,
+    async (client) => {
+      const lock = await client.getMailboxLock(folderPath, { readOnly: true });
+      try {
+        await fetchSelectedSmallSources(client, request, deliver);
       } finally {
         lock.release();
       }
@@ -1949,6 +2001,7 @@ export const imapSmtpConnector: MailConnector = {
   fetchUidWindow,
   countDraftMessages,
   downloadSourceBatch,
+  fetchSmallSources,
   send,
   sendSource,
   setFlags,

@@ -17,6 +17,7 @@ import {
   disposeImapClient,
   downloadSelectedSources,
   fetchRemoteMessageState,
+  fetchSelectedSmallSources,
   folderStatusSnapshot,
   type ImapSession,
   imapSmtpConnector,
@@ -2613,5 +2614,82 @@ describe("SMTP capability connection", () => {
       connection.close();
       server.stop(true);
     }
+  });
+});
+
+describe("small sources in one command", () => {
+  const source = (uid: number) => Buffer.from(`Subject: ${uid}\r\n\r\nText ${uid}`);
+  type Reply = { uid: number; bytes?: Buffer };
+  const serve = (replies: Reply[], options: { end?: number; closeAfter?: number } = {}) => {
+    const commands: string[] = [];
+    const client = {
+      usable: true,
+      mailbox: { path: "INBOX", delimiter: "/", flags: new Set<string>(), uidValidity: 10n, uidNext: 10, exists: 9 },
+      async *fetch(range: unknown, query: { source?: unknown }) {
+        commands.push(`${range} ${JSON.stringify(query.source)}`);
+        for (const [index, reply] of replies.entries()) {
+          if (index === options.closeAfter) throw Object.assign(new Error("Connection closed"), { code: "EConnectionClosed" });
+          yield { uid: reply.uid, seq: reply.uid, source: reply.bytes };
+        }
+      },
+      async fetchOne(range: unknown, query: { source?: { start: number } }) {
+        commands.push(`${range} from ${query.source?.start}`);
+        return { uid: Number(range), seq: 1, source: query.source?.start === options.end ? Buffer.alloc(0) : Buffer.from("x") };
+      },
+    };
+    return { client: client as never, commands };
+  };
+  const fetchAll = async (server: ReturnType<typeof serve>, messages: { uid: number; sizeBytes: number }[], uidValidity = "10") => {
+    const delivered = new Map<number, string>();
+    const done = fetchSelectedSmallSources(server.client, { uidValidity, messages, maxBytes: 100 }, (uid, bytes) => {
+      delivered.set(uid, bytes.toString());
+    });
+    return {
+      delivered,
+      error: await done.then(
+        () => null,
+        (error: { code?: string }) => error.code,
+      ),
+    };
+  };
+  const wanted = (...uids: number[]) => uids.map((uid) => ({ uid, sizeBytes: source(uid).length }));
+
+  test("one command brings all of them, and one that is gone, empty or too large is left out", async () => {
+    const server = serve([
+      { uid: 1, bytes: source(1) },
+      { uid: 3, bytes: Buffer.alloc(0) },
+      { uid: 4, bytes: Buffer.alloc(101, "x") },
+      { uid: 5 },
+      { uid: 6, bytes: source(6) },
+      { uid: 8, bytes: source(8) },
+    ]);
+    const { delivered, error } = await fetchAll(server, wanted(1, 2, 3, 4, 5, 6));
+    expect(error).toBeNull();
+    expect([...delivered]).toEqual([1, 6].map((uid) => [uid, source(uid).toString()]));
+    expect(server.commands).toEqual(['1:6 {"start":0,"maxLength":101}']);
+  });
+
+  test("a source shorter than announced counts only when the server confirms its end", async () => {
+    const overstated = [{ uid: 1, sizeBytes: source(1).length + 5 }];
+    const confirmed = await fetchAll(serve([{ uid: 1, bytes: source(1) }], { end: source(1).length }), overstated);
+    expect([...confirmed.delivered.keys()]).toEqual([1]);
+    const cut = await fetchAll(serve([{ uid: 1, bytes: source(1) }]), overstated);
+    expect(cut).toMatchObject({ error: null });
+    expect(cut.delivered.size).toBe(0);
+  });
+
+  test("a lost connection keeps what was delivered, and a replaced folder delivers nothing", async () => {
+    const lost = await fetchAll(
+      serve(
+        [1, 2, 3].map((uid) => ({ uid, bytes: source(uid) })),
+        { closeAfter: 2 },
+      ),
+      wanted(1, 2, 3),
+    );
+    expect(lost.error).toBe("EConnectionClosed");
+    expect([...lost.delivered.keys()]).toEqual([1, 2]);
+    const replaced = await fetchAll(serve([{ uid: 1, bytes: source(1) }]), wanted(1), "11");
+    expect(replaced.error).toBeTruthy();
+    expect(replaced.delivered.size).toBe(0);
   });
 });

@@ -576,6 +576,32 @@ export const providerLeaseWaitedForByOtherWork = async (resource: string): Promi
     .catch(() => true);
 };
 
+// KEYS: places, presence, priorities. Reports whether a present command is in line.
+const commandWaitsScript = `
+  local time = redis.call("TIME")
+  local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
+  for _, waiter in ipairs(redis.call("ZRANGE", KEYS[1], 0, -1)) do
+    if string.sub(waiter, 1, 12) ~= "sync-folder:" and redis.call("HGET", KEYS[3], waiter) == "command" then
+      local presentUntil = redis.call("ZSCORE", KEYS[2], waiter)
+      if presentUntil and tonumber(presentUntil) >= now then return 1 end
+    end
+  end
+  return 0
+`;
+
+/**
+ * Whether a person's action, such as a send or a move, waits for the resource's lease. A pushed
+ * folder sync has the same rank and does not count. A Valkey error answers no: callers also limit
+ * how long they keep such an action waiting.
+ */
+export const providerLeaseWaitedForByCommand = async (resource: string): Promise<boolean> => {
+  const [places, present, , priorities] = leaseLineKeys(resource);
+  return redis
+    .send("EVAL", [commandWaitsScript, "3", places, present, priorities])
+    .then((reply) => Number(reply) === 1)
+    .catch(() => false);
+};
+
 // KEYS: places, presence. ARGV: name prefix. Counts the present waiters whose name has the prefix.
 const presentWaitersScript = `
   local time = redis.call("TIME")
