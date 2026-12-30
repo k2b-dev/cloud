@@ -99,7 +99,7 @@ let mode: ServerMode = "apply";
 let posts = 0;
 const uploads: string[] = [];
 /** What the server has already and this editor does not know yet: `update` alone comes from the second person. */
-type Arrival = { update: Uint8Array; receipt?: () => void };
+type Arrival = { update?: Uint8Array; receipt?: () => void };
 let held: Arrival[] | undefined;
 /** What else is kept back than table actions. */
 let holdsText = false;
@@ -113,7 +113,7 @@ const later = (run: () => void, by = latency) => {
   if (by) setTimeout(run, by);
   else run();
 };
-const land = ({ update, receipt }: Arrival) => (receipt ? receipt() : actions.apply(update, ""));
+const land = ({ update, receipt }: Arrival) => (receipt ? receipt() : update && actions.apply(update, ""));
 const arrive = (arrival: Arrival, text = false) => {
   if (held && (!text || holdsText)) held.push(arrival);
   else later(() => land(arrival));
@@ -123,20 +123,27 @@ const serverSession = crypto.randomUUID();
 doc.on("update", (update: Uint8Array, origin: unknown) => {
   if (origin === "remote" || actions.isRemoteOrigin(origin)) return;
   unconfirmed++;
-  later(() => {
-    Y.applyUpdate(server, update, "remote");
-    Y.applyUpdate(peer, update, "remote");
-    later(() => {
-      unconfirmed--;
-      if (latency) bump();
-    });
-  });
+  later(() =>
+    atServer(() => {
+      Y.applyUpdate(server, update, "remote");
+      Y.applyUpdate(peer, update, "remote");
+      const confirm = () => {
+        unconfirmed--;
+        if (latency) bump();
+      };
+      // The echo comes in the order of the server, so never before what the server did earlier.
+      if (held?.length) held.push({ receipt: confirm });
+      else later(confirm);
+    }),
+  );
 });
 peer.on("update", (update: Uint8Array, origin: unknown) => {
   if (origin === "remote") return;
-  Y.applyUpdate(server, update, "remote");
-  if (held && holdsText) arrive({ update }, true);
-  else later(() => actions.apply(update));
+  atServer(() => {
+    Y.applyUpdate(server, update, "remote");
+    if (held && holdsText) arrive({ update }, true);
+    else later(() => actions.apply(update));
+  });
 });
 
 const respond = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body });
@@ -148,7 +155,28 @@ const post = async (request: NoteTableActionRequest) => {
   if (latency) await new Promise((resolve) => setTimeout(resolve, latency));
   return answer;
 };
-const plan = async (request: NoteTableActionRequest, mine: boolean) => {
+/** The server does one thing after the other: it plans an action on the text that is still there when it writes it. */
+let turn: Promise<unknown> = Promise.resolve();
+let busy = false;
+const queue: (() => void)[] = [];
+const atServer = (run: () => void) => {
+  if (busy) queue.push(run);
+  else run();
+};
+const plan = (request: NoteTableActionRequest, mine: boolean) => {
+  const answer = turn.then(async () => {
+    busy = true;
+    try {
+      return await act(request, mine);
+    } finally {
+      busy = false;
+      for (const run of queue.splice(0)) run();
+    }
+  });
+  turn = answer.catch(() => {});
+  return answer;
+};
+const act = async (request: NoteTableActionRequest, mine: boolean) => {
   if (mode === "reject")
     return respond(409, { message: "The table changed. Check it and try again.", code: "table_target_rejected", accepted: false });
   if (mode === "unknown") return respond(500, { message: null, code: "table_action_outcome_unknown", accepted: null });
@@ -496,9 +524,11 @@ function Harness() {
         const arriving = held ?? [];
         held = on ? [] : undefined;
         holdsText = text;
-        const together = once && arriving.every(({ receipt }) => !receipt);
-        if (together && arriving.length) land({ update: Y.mergeUpdates(arriving.map(({ update }) => update)) });
-        else for (const arrival of arriving) land(arrival);
+        const updates = arriving.flatMap(({ update }) => update ?? []);
+        // An own action ends with its own receipt.
+        const together = once && updates.length && arriving.every(({ update, receipt }) => !update || !receipt);
+        if (together) land({ update: Y.mergeUpdates(updates) });
+        for (const arrival of arriving) if (!together || arrival.receipt) land(arrival);
       },
       delay(ms) {
         latency = ms;

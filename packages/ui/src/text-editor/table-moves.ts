@@ -252,7 +252,7 @@ const mapRanges = (ranges: Range[], changes: ChangeDesc) =>
 /** How long the last letters can be on their way. */
 const SENT_MS = 3_000;
 /** How many of them count, the last ones, so that a look for them stays short. */
-const MOST = 8;
+const MOST = 32;
 /** Letters beside a cell that is not certain any more. The person gets them back, so they do not stay with another cell. */
 const strays = new WeakMap<EditorView, Range[]>();
 /** Letters that were taken away from where they were left. Until the server knows that, it can write them into another cell. */
@@ -264,19 +264,19 @@ const remember = (view: EditorView, ranges: Range[]) => {
   ghosts.set(view, [...(ghosts.get(view) ?? []), ...texts.filter(({ text }) => text)]);
 };
 /** Whether a text consists of parts of these letters, each of them used once at most. */
-const madeOf = (text: string, letters: readonly string[]): boolean =>
-  !text ||
-  letters.some((some, index) => {
-    let size = Math.min(text.length, some.length);
-    while (size && !some.includes(text.slice(0, size))) size--;
-    return (
-      size > 0 &&
-      madeOf(
-        text.slice(size),
-        letters.filter((_, other) => other !== index),
-      )
-    );
-  });
+const madeOf = (text: string, letters: readonly string[]) => {
+  let steps = 0;
+  const from = (text: string, letters: readonly string[]): boolean =>
+    !text ||
+    (steps++ < 500 &&
+      letters.some((some, index) => {
+        let size = Math.min(text.length, some.length);
+        while (size && !some.includes(text.slice(0, size))) size--;
+        const rest = letters.filter((_, other) => other !== index);
+        return size > 0 && from(text.slice(size), rest);
+      }));
+  return from(text, letters);
+};
 type Mine = { edit: Edit; at: Place };
 /** The texts of all cells before a change that do not belong to this person, and one for no text. */
 const textsBefore = (tables: readonly Table[], own: Mine[]) => {
@@ -292,27 +292,29 @@ const textsBefore = (tables: readonly Table[], own: Mine[]) => {
 type Cell = Table["lines"][number]["cells"][number];
 /**
  * Letters of this person that the server took for the text of another cell when it wrote that one anew: the cell holds one
- * of the `texts`, and beside that only what `covers` says is theirs.
+ * of the `texts`, and beside that only what `covers` says is theirs. `keep`: where their own cells begin, and their texts.
  */
 const swallowed = (
   seen: Seen,
   { tablesIn }: TableTools,
   texts: Set<string>,
-  covers: (more: string, others: Cell[]) => boolean,
-  keep?: Set<number>,
+  covers: (more: string, others: Cell[], text: string) => boolean,
+  keep?: Map<number, string[]>,
 ): Range[] => {
   const ranges: Range[] = [];
-  const longest = [...texts].sort((a, b) => b.length - a.length);
+  const sorted = (texts: Iterable<string>) => [...texts].sort((a, b) => b.length - a.length);
+  const longest = sorted(texts);
   for (const { cells, pipes } of tablesIn(seen.state).flatMap(({ lines }) => lines))
     for (const cell of cells) {
-      if (texts.has(cell.text) || keep?.has(cell.from)) continue;
+      const held = keep?.get(cell.from);
+      if (held ? held.includes(cell.text) : texts.has(cell.text)) continue;
       const edges = [pipes.filter((pos) => pos < cell.from).at(-1), pipes.find((pos) => pos >= cell.to)];
       if (!edges.some((pos) => pos !== undefined && fresh(seen.changes, pos))) continue;
       const others = cells.filter((other) => other !== cell);
-      for (const text of longest) {
+      for (const text of held ? sorted(held) : longest) {
         const [lead, trail] = added(text, cell.text) ?? [];
         const more = bare(`${lead ?? ""}${trail ?? ""}`);
-        if (!more || !covers(more, others)) continue;
+        if (!more || !covers(more, others, text)) continue;
         if (lead) ranges.push({ from: cell.from, to: cell.from + lead.length });
         if (trail) ranges.push({ from: cell.to - trail.length, to: cell.to });
         break;
@@ -511,10 +513,10 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   keepField(view, tools);
   const mine = writing.has(view);
   const choice = choices.get(view);
-  const cells = leftCells.get(view) ?? [];
   const before = seen(update);
   // Without a connection, the server cannot have the letters, however long ago they were typed.
   const sent = state.facet(tableHost)?.structure?.available() ?? true;
+  const cells = (leftCells.get(view) ?? []).filter(({ edit, until }) => edit.owed || !sent || Date.now() < until);
   const waiting = strays.get(view);
   if (waiting) {
     strays.set(view, mapRanges(waiting, changes));
@@ -566,23 +568,24 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     // First only what is certain without knowing where the cells are, so that they can be found.
     if (known.length || taken.some(Boolean))
       sweep(
-        swallowed(seen(update), tools, new Set([...others, ...all.flatMap(({ edit }) => heldIn.get(edit) ?? [])]), (more, others) => {
-          // The rest of what the change took has to be in the cell that it was typed in.
-          const exact = taken.some((letters) => {
-            const rest = letters.includes(more) ? letters.replace(more, "") : null;
-            return rest === "" || (!!rest && others.some((other) => bare(other.text) === rest));
-          });
-          return exact || madeOf(more, known);
+        swallowed(seen(update), tools, new Set([...others, ...all.flatMap(({ edit }) => heldIn.get(edit) ?? [])]), (more, others, text) => {
+          // The rest of what the change took has to be in the cell that it was typed in. That can be this cell itself.
+          const exact = taken.some(
+            (letters) =>
+              letters === more || [text, ...others.map((other) => other.text)].some((cell) => bare(cell) && letters === bare(cell) + more),
+          );
+          // One letter alone could be from somebody else.
+          return exact || madeOf(more, known) || (more.length > 1 && madeOf(more, [...known, ...taken]));
         }),
       );
     // Then their letters stand in the cells that were found, and nowhere else.
     const now = seen(update);
-    const keep = new Set<number>();
+    const keep = new Map<number, string[]>();
     const letters = [...known];
-    for (const [index, { at }] of all.entries()) {
+    for (const [index, { edit, at }] of all.entries()) {
       const place = followCell(update, tools, at.table, at);
       const cell = place && gridLine(tablesIn(now.state)[place.table]!, place.r)?.cells[place.c];
-      if (cell) keep.add(cell.from);
+      if (cell) keep.set(cell.from, heldIn.get(edit)!);
       const rest = place ? taken[index]!.replace(bare(cell?.text ?? ""), "") : whole[index]!;
       if (rest) letters.push(rest);
     }
@@ -607,9 +610,11 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     view,
     cells.filter((cell) => {
       const { edit, at } = cell;
-      const again = open && choice.table === at.table && choice.a.r === at.r && choice.a.c === at.c;
-      if (!edit.owed && again) join(edit, open);
-      if (!edit.owed && (again || (sent && Date.now() > cell.until))) return false;
+      // Who only opened the cell again gives nothing back, so it still counts as left.
+      if (!edit.owed && open && open.wrote && choice.table === at.table && choice.a.r === at.r && choice.a.c === at.c) {
+        join(edit, open);
+        return false;
+      }
       const now = followCell(update, tools, at.table, at);
       const [own] = lettersOf(edit, update);
       const text = edit.owed?.source ?? (own ? startState.sliceDoc(own.from, own.to) : "");
