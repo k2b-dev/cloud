@@ -156,7 +156,7 @@ export const Lookup = (incoming: LookupProps) => {
     // the listbox does nothing with Alt
     if (down && event.altKey) return;
     // a single choice has no range, so there Shift changes nothing
-    const extend = event.shiftKey && !props.single;
+    const extend = event.shiftKey && !event.altKey && !props.single;
     const rows = reachable();
     // the focus can be on a row that nobody can choose: after a press on it, or once it was taken out
     const open = rows.includes(from);
