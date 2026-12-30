@@ -300,7 +300,12 @@ for (const step of ["week", "day"] as const)
           await page.evaluate((way) => {
             const scroller = document.querySelector(".k2-tcal-hours-scroll")!;
             const init = { deltaX: way * 55, clientX: 700, clientY: 600, bubbles: true, cancelable: true };
-            for (let step = 0; step < 10; step++) scroller.dispatchEvent(new WheelEvent("wheel", init));
+            for (let step = 0; step < 10; step++) {
+              const event = new WheelEvent("wheel", init);
+              // A pause tells two swipes apart, so they need the time of the calendar: a quick machine leaves no real one.
+              Object.defineProperty(event, "timeStamp", { value: window.calendarPage.clock!.now() });
+              scroller.dispatchEvent(event);
+            }
           }, way);
           await look(`from ${at}, half way by ${way}`);
           await rest();
