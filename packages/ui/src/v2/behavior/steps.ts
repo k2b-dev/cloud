@@ -571,7 +571,8 @@ export const unfold = (surface: HTMLElement, panel: HTMLElement, from: HTMLEleme
     unanswer();
     const stop = tripOf(scroller)?.stops.get(panel);
     const other = scroller && goneTo(scroller);
-    if (other && !inSight(scroller, other)) leftAlone = other;
+    // where nobody has scrolled, the browser has yet to bring it into sight: WebKit does that a moment after the focus
+    if (other && !stop && !inSight(scroller, other)) leftAlone = other;
     if (panel.contains(document.activeElement)) {
       const place = scroller?.scrollTop ?? 0;
       focusIn(surface, from);

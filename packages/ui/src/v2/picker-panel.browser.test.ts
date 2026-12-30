@@ -770,8 +770,11 @@ test("a person who has scrolled or gone to another field while a picker shows is
       await target.focus();
       await unfoldNow(page, target);
       const other = field(page, "Sixth").getByRole("textbox");
-      await other.focus();
-      await pressNow(target);
+      // in one go: WebKit scrolls to a field only a moment after it has the focus
+      await other.evaluate((input: HTMLElement) => {
+        input.focus();
+        document.querySelector<HTMLElement>('.k2-dialog [aria-expanded="true"]')?.click();
+      });
       await folded(page);
       expect(await focused(other)).toBe(true);
       await wholeInSight(page, other);
@@ -779,7 +782,10 @@ test("a person who has scrolled or gone to another field while a picker shows is
       await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
       await target.focus();
       await unfoldNow(page, target);
+      const shown = await scrolled(page);
       await field(page, "Name").getByRole("textbox").focus();
+      // or WebKit scrolls to the field only after the person has scrolled
+      await expectSoon(page, async () => (await scrolled(page)) !== shown);
       await page.locator(".k2-dialog-body").evaluate((body) => {
         body.scrollTop = 200;
       });
@@ -791,10 +797,8 @@ test("a person who has scrolled or gone to another field while a picker shows is
       await target.focus();
       await unfoldNow(page, target);
       // in one go, so the picker is still there
-      const folding = await other.evaluate(async (input: HTMLElement) => {
-        const button = document.querySelector<HTMLElement>('.k2-dialog [aria-expanded="true"]');
-        button?.click();
-        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+      const folding = await other.evaluate((input: HTMLElement) => {
+        document.querySelector<HTMLElement>('.k2-dialog [aria-expanded="true"]')?.click();
         input.focus();
         return document.querySelector(".k2-below") !== null;
       });
