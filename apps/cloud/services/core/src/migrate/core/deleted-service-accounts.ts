@@ -10,7 +10,8 @@ import type { SQL } from "bun";
  * - The title of an object is never kept, because nobody can check afterwards who managed that object. An account of
  *   Code keeps its technical name without the id of the object, which is enough for the general label.
  * - Its columns do not repeat the names of the facts in `auth.service_accounts`, which have to stay unique in the database.
- * - `kind` is empty for an account of a person with rights of its own, as in `auth.service_accounts`.
+ * - `kind` is empty for an account of a person with rights of its own, as in `auth.service_accounts`. The account of a
+ *   personal agent has none either, but it stays until its person leaves, so it never comes here.
  * - The accounts of a person leave together with the person: a name that somebody gave a key can say something about them.
  * - The functions run with the rights of their owner, so whoever may delete an account or a person needs no right on this
  *   table. Nobody else can put them on a table of their own and write names that way.

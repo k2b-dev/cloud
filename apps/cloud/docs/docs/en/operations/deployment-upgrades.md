@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Coordinate deployment upgrades
@@ -152,6 +152,18 @@ Each table is needed for something else:
   [offers service accounts for its objects](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
   cannot list, create or change them. Grant only these four columns. The others hold what
   every Code of the installation received and answered.
+
+The role of the Assistant needs one more right (replace `assistant_role`):
+
+```sql
+GRANT SELECT (owner_user_id, is_default) ON ai.agents TO assistant_role;
+```
+
+**`ai.agents`** is new and holds the [agents](/en/docs/reference/migrations-ai#tables-for-agents)
+of all people. When somebody opens the Assistant, it looks whether they have an agent, and asks
+Core for one if not. Without the grant, the Assistant opens but never asks Core, so people without
+an agent never get one. Its log then says "The Assistant could not find or create the agent of a
+person." Grant only these two columns. The others hold what people write into their agents.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere

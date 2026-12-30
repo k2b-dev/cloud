@@ -14,6 +14,14 @@ export {
   type AgentRuleLevel,
 } from "./agents/contracts";
 export { AGENT_KINDS, type AgentKind, agentKindOf } from "./agents/kinds";
+export {
+  createPersonalAgent,
+  DEFAULT_AGENT_NAME,
+  deletePersonalAgent,
+  ensureDefaultAgent,
+  giveDefaultAgents,
+  makeDefaultAgent,
+} from "./agents/personal-agents";
 export { type AiAppSkillIssue, aiAppSkills, appSkillsRegistryState, reconcileAppSkills } from "./app-skill-store";
 export {
   type ApplicationAiTaskInput,

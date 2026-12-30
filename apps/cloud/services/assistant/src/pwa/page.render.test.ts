@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as ai from "@k2b/cloud/ai";
 import { aiLive } from "@k2b/cloud/ai/live";
+import * as aiServer from "@k2b/cloud/ai/server";
 import type { RuntimeAppMeta, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as server from "@k2b/cloud/server";
@@ -105,6 +106,7 @@ const spies = [
   })),
   spyOn(ai.aiConversations, "listConversationTimeline").mockResolvedValue([]),
   stubRailSnapshot(),
+  spyOn(aiServer, "giveAgentOnOpen").mockResolvedValue(),
   spyOn(announcements.active, "forState").mockResolvedValue({ banners: [], announcements: [], latestAnnouncementVersion: 0 }),
 ];
 const readSpy = spyOn(ai.aiConversations, "getConversationByShortId").mockImplementation(async ({ shortId, ownerUserId }) =>

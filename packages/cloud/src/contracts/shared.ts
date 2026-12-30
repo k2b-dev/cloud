@@ -444,8 +444,8 @@ export const ServiceAccountSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   /**
-   * The older description. Null for an account of a person with rights of its own, which fits none of the kinds; ask
-   * `owner` and `access` instead.
+   * The older description. Null for an account of a person with rights of its own and for the account of a personal agent,
+   * which fit none of the kinds; ask `owner` and `access` instead.
    */
   kind: ServiceAccountKindSchema.nullable(),
   status: ServiceAccountStatusSchema,
