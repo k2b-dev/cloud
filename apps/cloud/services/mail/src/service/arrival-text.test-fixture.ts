@@ -11,6 +11,8 @@ import { syncFolderBatch } from "./sync-runtime";
 /** What `arrival-text.integration.test.ts` hands to the process that it kills. */
 export type KilledTurn = {
   stopAt: "fetch" | "read" | "transaction" | "committed";
+  databaseUrl: string;
+  namespace: string;
   folderId: string;
   folderStableKey: string;
   mails: { envelope: Omit<ConnectorEnvelope, "remoteRef" | "internalDate" | "sentAt">; date: string; source: string }[];
@@ -18,6 +20,9 @@ export type KilledTurn = {
 
 test("one folder turn that stops where it is told to", async () => {
   const turn = JSON.parse(process.env.MAIL_ARRIVAL_KILLED_TURN ?? "") as KilledTurn;
+  // The preload of the repository gives this process a database of its own; it works in the parent's.
+  process.env.DATABASE_URL = turn.databaseUrl;
+  process.env.SYNC_NAMESPACE = turn.namespace;
   await initializeTestPlatform("mail");
   createAppEventTestHarness("mail", mailCapabilities);
   await startProcessSync({ application: "mail" });

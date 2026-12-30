@@ -670,6 +670,8 @@ suiteFor(
       const mails = [mail(`killed-${stopAt}-1`), mail(`killed-${stopAt}-2`)];
       const turn: KilledTurn = {
         stopAt,
+        databaseUrl: process.env.DATABASE_URL!,
+        namespace: process.env.SYNC_NAMESPACE!,
         folderId: fixture.folders.INBOX.id,
         folderStableKey: "INBOX:10",
         mails: mails.map(({ envelope: { internalDate, sentAt: _sentAt, ...envelope }, source }) => ({
