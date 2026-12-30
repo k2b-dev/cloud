@@ -32,3 +32,7 @@ export const isOrganizationAccount = (account: AccountFacts): boolean =>
   account.owner === undefined || account.managedBy === undefined
     ? account.kind === "standalone" || account.kind === "agent"
     : account.owner.kind === "organization" && account.managedBy === null && !isCodeAccount(account);
+
+/** Belongs to one object or to an app, and ends with it. The account of a Code has rules of its own, so it is not one. */
+export const isAccountOfObject = (account: AccountFacts): boolean =>
+  !isCodeAccount(account) && (account.owner === undefined ? account.kind === "resource_bound" : account.owner.kind === "resource");

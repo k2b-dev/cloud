@@ -5,7 +5,7 @@ section: AI
 order: 1050
 description: Give AI controlled access to chat files, shared Project context and Skills, and durable personal preferences.
 tags: [ai, files, projects, skills, memory]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Files, Projects, Skills, and personalization
@@ -282,8 +282,15 @@ resolved `RequestAuthority` argument (or `authority` list option) for app-entry
 checks; missing authority denies Skills whose app declares an access rule. Accounts of the organization
 use their own grants; their credential's `read`, `write`, or `admin` scope caps
 the granted permission. Creating a Project or Skill needs `write` or `admin`.
-Scopes alone grant no resource access. Resource-bound credentials cannot access
-Projects or user-owned Skills. They can read an app Skill of their own app or of
+Scopes alone grant no resource access.
+
+A Skill can also be shared with the account of an object and with an account of a
+person that has rights of its own. Such an account gets the shared level, at most
+`write`, and its credential scopes cap that level. It never manages a Skill,
+creates no Skill and no Project, and reaches no Project. A Project that contains
+a Skill gives it nothing, unless the Skill belongs to an app.
+
+The account of an object can read an app Skill of its own app or of
 another app when app access, credential scopes, and a Skill grant all allow it.
 The Skill grant can name the account of the key, or be the audience of an app that
 is open to every signed-in caller. A key with an app-prefixed scope reaches only
@@ -305,8 +312,26 @@ answers, and for a person who manages the Skill also what `/access` and
 requires a signed-in person, as the Skill routes do.
 
 User, group, authenticated-audience, and admin grants of the organization's service accounts
-can keep a resource manageable when another admin grant is removed. Delegated
-and resource-bound account grants cannot replace the last manager.
+can keep a resource manageable when another admin grant is removed. Grants of every
+other service account cannot replace the last manager.
+
+### Share a Skill with a service account of a person
+
+A person who manages a Skill can share it with their own account that has rights
+of its own. The grant rests on the entry through which this person manages the
+Skill. This has these effects:
+
+- When the person no longer manages the Skill, the grant gives nothing. The list of
+  grants then returns `atRest: true` for it.
+- When the person manages the Skill through the same entry again, the grant works again.
+- When the person manages the Skill in another way, for example through a group,
+  add the account again. The existing grant then rests on the new entry.
+- When that entry is deleted, the grant of the account is deleted with it.
+
+Being an administrator of Cloud, or managing a Project that contains the Skill,
+is not enough. Cloud then refuses the grant with `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
+Such an account does not read the Skills that apps bring along until somebody
+shares them with it.
 
 If the sole Skill administrator is removed outside the Skill service, a
 platform administrator can restore access under **Administration > AI Skills**. The
@@ -345,6 +370,7 @@ Use `--user`, `--group`, `--service-account`, or `--authenticated` to choose
 one recipient. Names require directory access; use the recipient's UUID when
 that access is unavailable. `access search-principals <query>` uses the same
 directory policy. `set` creates or updates a direct grant. Revoking needs `--yes`.
+For a grant at rest, use `grant` again. `set` changes only its level.
 
 Skill HTTP management, including these CLI writes, requires a user-backed actor
 and Core app access. The list and read routes broker access through the Skill's
