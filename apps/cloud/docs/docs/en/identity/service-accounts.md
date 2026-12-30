@@ -60,6 +60,8 @@ account of a program. An account of the organization authenticates as a
 - `code` is a service account for Code.
 - `null` is an account of a person with rights of its own. None of the other
   cases fits it, so ask for `owner` and `access` instead of the kind.
+  `actsForPersonId(account)` from `@k2b/cloud/services` returns the person whose rights
+  an account uses, or null for an account with rights of its own.
 
 A third-party app shows `agent` and `standalone` the same way, as "Service account"
 with the robot icon: use `isAgentServiceAccountKind(kind)` from
@@ -461,7 +463,8 @@ covers:
 
 - repeated requests with the same idempotency key, see
   [Retry an Action safely](/en/docs/platform/capabilities#retry-an-action-safely)
-- saved SQL queries and runs in Grids
+- saved SQL queries and runs in Grids, file uploads and imports that are not finished yet, and
+  the permanent removals that one of them confirmed
 - drafts and comments in Mail, the lock on a draft, sent messages that count as
   their own, and the events that concern them
 - comments on notes
@@ -483,8 +486,6 @@ Some things do not follow this rule yet:
   claimed, and a person cannot edit a comment that their key wrote.
 - A repeated request that saves an alert rule in Pulse is found across the keys,
   but not between the browser and a key.
-- Only the key that confirmed a permanent removal in Grids can retry it. Only the
-  key that began a file upload in Grids can finish it.
 
 An application that stores who acted stores two values: `kind` is `user` or
 `service_account`, and `id` is the id of the person or the account. Do not compare

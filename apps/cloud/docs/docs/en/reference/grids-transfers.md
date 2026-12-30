@@ -16,10 +16,17 @@ snapshot as a new base. These routes require authentication.
 An export requires current Read access to its source. Only its requesting
 principal can read its status or download it. Source access is checked again
 while processing and before each download chunk. An import requires a
-credential with write scope and a principal allowed to create a base.
-Resource-bound keys can export their own base but cannot import a new one.
-For delegated accounts, `accessSubject` owns the transfer and receives its
-base grant. Audit preserves the requesting `actor` identity separately.
+credential with write scope and a principal allowed to create a base: a person,
+an account that acts with all rights of a person, or an account of the
+organization. Every other service account can export each base it may read, but
+an import answers `403` before a byte is stored. The same is checked again
+when the import becomes a base.
+
+`accessSubject` owns the transfer and receives its base grant. So a person can
+go on in the browser with a transfer that a personal key began, and the other
+way round. Every request checks the access of its caller and the limit of its
+sign-in. Whoever finishes the upload or retries stands behind the import from
+then on. Audit preserves the requesting `actor` identity separately.
 
 ## Export a base
 

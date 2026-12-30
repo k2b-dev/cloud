@@ -8,7 +8,6 @@ import {
   lockAccessMutationAuthority,
   type PermissionLevel,
   type Principal,
-  userFromActor,
 } from "@k2b/cloud/server";
 import { audit, backgroundWork, logger } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
@@ -28,9 +27,9 @@ import {
   type BaseCaller,
   baseGrantLevel,
   basePrincipalCondition,
-  boundToOneBase,
   includingTrash,
   listBaseAccess,
+  reachesTrash,
   requireBase,
   scopeCap,
 } from "./access";
@@ -45,7 +44,7 @@ import {
 } from "./change-delivery";
 import { checkDestructionRestore, DestructionStateUnavailable } from "./destruction-state";
 import { gridsLive, gridsLiveKey } from "./live";
-import { actorIdOf, people, type V2Person } from "./people";
+import { actorIdOf, people, personIdOf, type V2Person } from "./people";
 import { attemptObject, BASE_OBJECTS_MAX, baseUsage, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { baseTemplate, installTemplate, type TemplateId } from "./templates";
 import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
@@ -267,7 +266,7 @@ const cleanName = (name: string): Result<string> => {
   return trimmed.length >= 1 && trimmed.length <= 200 ? ok(trimmed) : fail(err.badInput("A base name has 1 to 200 characters."));
 };
 
-/** Who manages a new base: the person, or the machine account acting on its own. A resource-bound key creates none. */
+/** Who manages a new base: the person, or the account of the organization. Every other account creates none. */
 const creatorPrincipal = (caller: BaseCaller): Principal | null =>
   caller.accessSubject.type === "user"
     ? { type: "user", userId: caller.accessSubject.userId }
@@ -277,7 +276,6 @@ const creatorPrincipal = (caller: BaseCaller): Principal | null =>
 
 /** Bases the caller may read, oldest first, one page after the given base id. */
 export const listBases = async (caller: BaseCaller, opts: { limit?: number; after?: string } = {}): Promise<Result<V2BaseListItem[]>> => {
-  if (boundToOneBase(caller.actor)) return fail(err.forbidden("A resource-bound key names its one base directly."));
   if (opts.after !== undefined && !UUID.test(opts.after)) return fail(err.badInput("after is not a base id"));
   const limit = Math.min(Math.max(1, Math.trunc(Number.isFinite(opts.limit) ? opts.limit! : PAGE)), PAGE_MAX);
   // A service account without a read scope reads nothing; scopes never grant.
@@ -453,7 +451,7 @@ export const createBase = async (
       {
         action: "grids.base.create",
         outcome: "allowed",
-        actor: { userId: userFromActor(caller.actor)?.id },
+        actor: { userId: personIdOf(caller) },
         target: { type: "grids_v2_base", id },
       },
       tx,
@@ -466,7 +464,7 @@ export const createBase = async (
       return fail(err.forbidden("This account cannot create bases."));
     const [row] = await tx<{ id: string }[]>`
       INSERT INTO grids.bases (name, icon, color, created_by, initializing_at, attachments_external)
-      VALUES (${name.data}, ${template?.sign.icon ?? "database"}, ${template?.sign.color ?? "blue"}, ${userFromActor(caller.actor)?.id ?? null},
+      VALUES (${name.data}, ${template?.sign.icon ?? "database"}, ${template?.sign.color ?? "blue"}, ${personIdOf(caller) ?? null},
         CASE WHEN ${template !== undefined} THEN now() END,true) RETURNING id`;
     return template ? ok({ id: row!.id }) : publish(row!.id, tx);
   });
@@ -567,7 +565,7 @@ export const updateBase = async (
       {
         action: "grids.base.update",
         outcome: "allowed",
-        actor: { userId: userFromActor(caller.actor)?.id },
+        actor: { userId: personIdOf(caller) },
         target: { type: "grids_v2_base", id },
         metadata: { name: name?.data, icon: input.icon, color: input.color },
       },
@@ -610,7 +608,7 @@ const auditBaseTrash = (tx: SQL, caller: BaseCaller, id: string, deletionId: str
     {
       action: `grids.base.${action}`,
       outcome: "allowed",
-      actor: { userId: userFromActor(caller.actor)?.id, uid: actorIdOf(caller.actor) },
+      actor: { userId: personIdOf(caller), uid: actorIdOf(caller.actor) },
       target: { type: "grids_v2_base", id },
       metadata: { deletionId },
     },
@@ -670,13 +668,12 @@ export const getTrashedBase = async (id: string, caller: BaseCaller): Promise<Re
 };
 
 export const listTrashedBases = async (caller: BaseCaller, input: TrashPageInput = {}): Promise<Result<TrashPage<TrashBase>>> => {
-  if (boundToOneBase(caller.actor)) return fail(err.forbidden("A resource-bound key names its one base directly."));
   const page = trashPage(input, "bases");
   if (!page.ok) return page;
   const { after, limit } = page.data;
   if (after !== undefined && (typeof after !== "string" || !UUID.test(after))) return fail(err.badInput("Invalid trash cursor."));
   const cap = scopeCap(caller.actor);
-  if (cap === "none") return ok({ entries: [], next: null });
+  if (cap === "none" || !reachesTrash(caller.actor)) return ok({ entries: [], next: null });
   const rows = await sql<(TrashBaseRow & { permission: Exclude<PermissionLevel, "none"> })[]>`
     SELECT b.*, CASE max(CASE ${baseGrantLevel(caller.accessSubject)} WHEN 'admin' THEN 3 WHEN 'write' THEN 2 ELSE 1 END)
       WHEN 3 THEN 'admin' WHEN 2 THEN 'write' ELSE 'read' END AS permission
@@ -1112,7 +1109,7 @@ export const restoreBackup = async (
         {
           action: "grids.base.restore",
           outcome: "allowed",
-          actor: { userId: userFromActor(caller.actor)?.id },
+          actor: { userId: personIdOf(caller) },
           target: { type: "grids_v2_base", id },
           metadata: { before: input.before, version },
         },
@@ -1251,7 +1248,7 @@ const removeDirectoryRows = async (id: string, caller: BaseCaller | undefined, t
       {
         action: "grids.base.purge",
         outcome: "allowed",
-        actor: { userId: userFromActor(caller.actor)?.id, uid: actorIdOf(caller.actor) },
+        actor: { userId: personIdOf(caller), uid: actorIdOf(caller.actor) },
         target: { type: "grids_v2_base", id },
       },
       tx,

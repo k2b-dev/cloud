@@ -115,8 +115,8 @@ adds its own. Its history survives physical removal of the base or actors.
 
 Read grants allow listing policies and holds. Manage is checked again after
 locking the base for every change. Grants follow `accessSubject`; stamps
-and audit identify `actor`, including delegated service accounts. Credential
-scopes and resource binding still cap access.
+and audit identify `actor`, including service accounts. Credential
+scopes still cap access.
 
 ## Review and remove expired drafts through HTTP
 
@@ -236,7 +236,7 @@ its supported definition; reconciliation records it as `superseded`. Schema vers
 only increase, including during backup restoration, and the engine checks the
 expected version atomically when writing. Missing files, partial receipts and
 an unchanged schema prove neither outcome and remain `unknown`.
-For that ambiguous case, the confirming actor may retry the exact destructive
+For that ambiguous case, whoever confirmed it may retry the exact destructive
 selection while still authorized and while all guards pass. Alternatively,
 after a real schema change, a current manager may reconcile against the newer
 version fence. Without either proof, backup restoration remains blocked.
@@ -432,13 +432,20 @@ attempt or job retains its own uncertainty.
 or background recovery before the job can be retried. Finish or cancel the
 active job before cancelling an older failed job for the same base.
 `POST …/retention/jobs/:jobId/retry` resumes only unfinished items, using
-the same review and the confirming identity's current Manage permission.
-Another current manager may inspect or cancel the job, but cannot retry as
-its creator. Changed generations require a fresh review.
+the same review. Only whoever confirmed the job can retry it. For a person this
+is the browser and every account that acts with all their rights, also after
+the account that confirmed the job is gone. The job keeps the name of who
+confirmed it, and from the retry on, the access and the limit of the new sign-in
+count. Another current manager may inspect or cancel the job and confirm a new
+one, but cannot retry it. Changed generations require a fresh review.
 
 The confirmation and audit are saved before queue submission. Workers
 recheck current principal standing, Manage, generation, record identity,
 Holds and retention before each step. No saved grant authorizes later work.
+For a service account, the account and the API key that confirmed the job must
+still work, and the key must still allow Manage. Otherwise the job fails with
+`DESTRUCTION_CONFIRMER_GONE`, and its message says who can go on. A job from
+before every API key had its own account can fail this way once: retry it.
 Queue failure is a durable `failed` result with `queue_unavailable`; retry
 after the queue is available. The existing synchronous `/retention/destroy`
 endpoint remains available while the screen is moved to jobs.

@@ -85,8 +85,14 @@ with its finalized records intact.
 Ordinary reads, lists, search, counts, references, views and SQL see active
 records and bases. Explicit trash reads require Read. Deleting and restoring
 a draft require Write; deleting or restoring a base and every removal from trash
-require Manage. Credential scopes and resource bindings still apply. The
+require Manage. The lower of access and credential scopes counts. The
 request actor supplies audit stamps; the access subject supplies grants.
+
+A base in the trash is out of reach for the service accounts that cannot create
+a base: those of a base or another object, those of Code, and those of a person
+with rights of their own. They get `404` and an empty list, whatever their access is. After a
+restore their access is back. People, accounts that act with all rights of
+a person, and accounts of the organization see and restore a base as their access allows.
 Deleting a finalized record returns `FINAL_RECORD` (409), replacing the
 earlier `LOCKED` (400) refusal. The client directs the person to a reversal
 or counter-entry.

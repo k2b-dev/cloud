@@ -43,7 +43,8 @@ computes SHA-256 from the bytes. A new upload follows three steps.
 
 For an existing hash, the service verifies the object and calls
 `claimFile(actor, sha256)` to renew the save window. A draft can set
-only an attachment claimed by its own actor for this base, table and
+only an attachment claimed by its own actor, or by the same person in the
+browser or with a personal key, for this base, table and
 field. The record write redeems the claim. Keeping the same reference
 on an existing record needs no new claim.
 
@@ -116,6 +117,11 @@ return `{ uploadId, file: { ref, name, type, size } }`. The name defaults to
 The file is uploaded for that caller, table and field. Assign `file.ref` in a
 record write within the normal 24-hour claim window. Uploading does not assign
 a file to a record or change its revision.
+
+An upload belongs to whose rights apply. A person can go on in the browser with
+an upload that a personal key began, and the other way round, and the same
+idempotency key in both places is one upload. Whoever goes on needs Write, and
+so does their sign-in.
 
 Lasting Code can prepare a draft invoice: calculate VAT, generate PDF and XML
 FileRefs, upload both files and attach their references with `record.update`.

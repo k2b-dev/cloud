@@ -346,7 +346,14 @@ export async function checkFileRefs(
   base: GridsBase,
   table: Table,
   values: Row,
-  ctx: { baseId: string; actor: string; current?: () => Promise<Row | null>; claims?: UploadClaims },
+  ctx: {
+    baseId: string;
+    actor: string;
+    /** Every identity whose uploads this actor may set, read only when the actor uploaded nothing itself. */
+    own?: () => Promise<string[]>;
+    current?: () => Promise<Row | null>;
+    claims?: UploadClaims;
+  },
 ): Promise<Result<string[]>> {
   const refs = table.fields.flatMap((field) => {
     const value = values[field.name];
@@ -369,14 +376,25 @@ export async function checkFileRefs(
     const headers = await Promise.all(fresh.map((entry) => base.readFile(entry.sha256)));
     const missing = fresh.find((_, index) => !headers[index]);
     if (missing) return fail({ code: "FILE_MISSING", message: `${missing.field} names a file this base does not have.`, status: 400 });
-    const keys = fresh.map((entry) =>
-      claimKey({ baseId: ctx.baseId, actor: ctx.actor, table: table.name, field: entry.field, sha256: entry.sha256 }),
-    );
-    const held = await (ctx.claims ?? valkeyClaims).held(keys).catch(() => keys.map(() => false));
-    const unclaimed = fresh.find((_, index) => !held[index]);
-    if (unclaimed)
-      return fail({ code: "FILE_UNCLAIMED", message: `${unclaimed.field} names a file that was not uploaded for it.`, status: 403 });
-    return ok(keys);
+    const claims = ctx.claims ?? valkeyClaims;
+    const keysOf = (entries: typeof fresh, actor: string) =>
+      entries.map((entry) => claimKey({ baseId: ctx.baseId, actor, table: table.name, field: entry.field, sha256: entry.sha256 }));
+    const heldOf = (keys: string[]) => claims.held(keys).catch(() => keys.map(() => false));
+    const keys = keysOf(fresh, ctx.actor);
+    const held = await heldOf(keys);
+    const redeemed = keys.filter((_, index) => held[index]);
+    let unclaimed = fresh.filter((_, index) => !held[index]);
+    if (unclaimed.length && ctx.own) {
+      // A person sets in the browser what their program uploaded, and the other way round.
+      const others = (await ctx.own()).filter((id) => id !== ctx.actor);
+      const theirs = unclaimed.flatMap((entry) => others.flatMap((id) => keysOf([entry], id)));
+      const found = theirs.length ? await heldOf(theirs) : [];
+      redeemed.push(...theirs.filter((_, index) => found[index]));
+      unclaimed = unclaimed.filter((_, n) => !found.slice(n * others.length, (n + 1) * others.length).some(Boolean));
+    }
+    if (unclaimed[0])
+      return fail({ code: "FILE_UNCLAIMED", message: `${unclaimed[0].field} names a file that was not uploaded for it.`, status: 403 });
+    return ok(redeemed);
   } catch (error) {
     return refused(error);
   }

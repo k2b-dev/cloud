@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { lockAccessMutationAuthority, userFromActor } from "@k2b/cloud/server";
+import { lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
@@ -15,7 +15,17 @@ import { openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
 import { checkFileRefs, redeemFileClaims } from "./files";
-import { actorIdOf, type PersonRow, people, resolvePeople, selectPeople, type V2Person } from "./people";
+import {
+  accountInAudit,
+  actorIdOf,
+  ownActorIds,
+  type PersonRow,
+  people,
+  personIdOf,
+  resolvePeople,
+  selectPeople,
+  type V2Person,
+} from "./people";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
 
 /**
@@ -217,6 +227,7 @@ export const createRecord = async (
   const files = await checkFileRefs(opened.data.base, opened.data.table, values, {
     baseId: opened.data.baseId,
     actor: actorIdOf(caller.actor),
+    own: () => ownActorIds(caller.actor),
   });
   if (!files.ok) return files;
   try {
@@ -245,6 +256,7 @@ export const updateRecord = async (
   const files = await checkFileRefs(base, opened.data.table, input.values, {
     baseId: opened.data.baseId,
     actor: actorIdOf(caller.actor),
+    own: () => ownActorIds(caller.actor),
     current: () => base.get(table, Number(record)),
   });
   if (!files.ok) return files;
@@ -298,6 +310,7 @@ export const reverseRecord = async (
   const files = await checkFileRefs(base, opened.data.table, input.values ?? {}, {
     baseId: opened.data.baseId,
     actor: actorIdOf(caller.actor),
+    own: () => ownActorIds(caller.actor),
   });
   if (!files.ok) return files;
   try {
@@ -561,7 +574,7 @@ export const purgeRecord = async (
         {
           action: "grids.record.purge",
           outcome: "allowed",
-          actor: { userId: userFromActor(caller.actor)?.id, uid: actorIdOf(caller.actor) },
+          actor: { userId: personIdOf(caller), uid: actorIdOf(caller.actor) },
           target: { type: "grids_v2_base", id: baseId },
           metadata: {
             table,
@@ -570,7 +583,7 @@ export const purgeRecord = async (
             revision: input.revision,
             deletionId: saved.deletion.deletionId,
             minimumDays: policy?.minimum_days ?? null,
-            ...(caller.actor.kind === "service_account" ? { serviceAccountId: caller.actor.serviceAccount.id } : {}),
+            ...accountInAudit(caller.actor),
             ...(input.review ? { source: "retention_review" } : {}),
           },
         },
@@ -642,7 +655,7 @@ export const purgeRecord = async (
             {
               action: "grids.record.purge",
               outcome: "denied",
-              actor: { userId: userFromActor(caller.actor)?.id, uid: actorIdOf(caller.actor) },
+              actor: { userId: personIdOf(caller), uid: actorIdOf(caller.actor) },
               target: { type: "grids_v2_base", id: baseId },
               reason: allowed.error.message,
               error: allowed.error,
@@ -651,7 +664,7 @@ export const purgeRecord = async (
                 record,
                 revision: input.revision,
                 deletionId: intent.deletion_id,
-                ...(caller.actor.kind === "service_account" ? { serviceAccountId: caller.actor.serviceAccount.id } : {}),
+                ...accountInAudit(caller.actor),
               },
             },
             tx,

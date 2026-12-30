@@ -1,0 +1,474 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { sql } from "@k2b/cloud";
+import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import type { RequestAuthority } from "@k2b/cloud/server";
+import { type ServiceAccount, serviceAccounts } from "@k2b/cloud/services";
+import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
+import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { gridsCapabilities } from "../capabilities";
+import { GridsBase } from "../engine/base";
+import { frozenClock } from "../engine/engine.test-fixture";
+import { applySchema } from "../engine/schema-change";
+import { activeTableIdentity } from "../engine/table-lifetimes";
+import { testUuid } from "../integration-test-utils";
+import { startGridsTestSync } from "../sync-test-utils";
+import {
+  type BaseCaller,
+  grantBaseAccess,
+  listBaseAccess,
+  lookupManagedV2Bases,
+  managedV2Bases,
+  revokeBaseAccess,
+  updateBaseAccess,
+} from "./access";
+import { testCaller, testIdentity } from "./access.test-fixture";
+import {
+  createBase,
+  deleteBase,
+  getBase,
+  getTrashedBase,
+  listBases,
+  listTrashedBases,
+  openBase,
+  purgeBase,
+  restoreTrashedBase,
+} from "./bases";
+import { cancelDestruction, createDestruction } from "./destruction-jobs";
+import { v2FileActions } from "./file-capabilities";
+import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
+import { listRecords } from "./record-list";
+import { createRecord, getRecord, listTrashedRecords, recordHistory } from "./records";
+import { installRetentionGuards } from "./retention-guard";
+import { searchBases } from "./search";
+import { deleteSaved, listSaved, runSql, SAVED_MAX, saveSql } from "./sql";
+import { cancelTransfer, createTransfer, finishTransferUpload, listTransfers, uploadTransferChunk } from "./transfers";
+import { createView, listViews } from "./views";
+
+const accountTest = testFor("s3", "database", "valkey", "rsql", "nats");
+type Refusal = { status: number };
+type Answer<T> = { ok: true; data: T } | { ok: false; error: Refusal & { message: string } };
+const must = <T>(result: Answer<T>): T => {
+  if (!result.ok) throw new Error(result.error.message);
+  return result.data;
+};
+/** A refusal is its HTTP status. */
+const status = (result: { ok: true } | { ok: false; error: Refusal }): number => (result.ok ? 200 : result.error.status);
+const userOf = (name: string): User => ({
+  id: testUuid(),
+  uid: `accounts-${name}`,
+  roles: ["user"],
+  provider: "local",
+  profile: "user",
+  givenname: name,
+  sn: "Test",
+  displayName: `${name} Test`,
+  mail: null,
+  avatarHash: null,
+  accountExpires: null,
+  lastLoginLocal: null,
+  memberofGroup: [],
+  memberofGroupIds: [],
+  manages: [],
+  managesGroupIds: [],
+  ipa: null,
+});
+type Level = "none" | "read" | "write" | "admin";
+type SignIn = { scopes: string[]; unscoped?: true };
+const EVERYTHING: SignIn = { scopes: [], unscoped: true };
+
+const browserOf = (user: User): BaseCaller =>
+  testCaller({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } });
+const programOf = (account: ServiceAccount, person: User | null, signIn: SignIn = EVERYTHING, credentialId = testUuid()): BaseCaller => {
+  const owner = account.access === "owner" ? person : null;
+  return testCaller({
+    actor: { kind: "service_account", serviceAccount: account, delegatedUser: owner, ...signIn, credentialId },
+    accessSubject: owner
+      ? { type: "user", userId: owner.id, delegatedByServiceAccountId: account.id }
+      : { type: "service_account", serviceAccountId: account.id },
+  });
+};
+
+describe("Service accounts in Grids", () => {
+  const anna = userOf("Anna");
+  const ben = userOf("Ben");
+  const manager = testIdentity({ actor: { kind: "user", user: anna }, accessSubject: { type: "user", userId: anna.id } });
+  const bases: string[] = [];
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+  let stopSync: (() => Promise<void>) | undefined;
+  /** A base that nobody but Anna reaches. */
+  let shut = "";
+
+  beforeAll(async () => {
+    if (!testInfra.database || !testInfra.rsql || !testInfra.nats || !testInfra.valkey) return;
+    database = await useMigratedDatabase("grids_service_accounts");
+    clearProcessApplicationId();
+    bindProcessApplicationId("grids");
+    createAppEventTestHarness("grids", gridsCapabilities);
+    await configureTestObjects();
+    stopSync = await startGridsTestSync();
+    const url = new URL(requireInfraUrl("rsql"));
+    await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
+    await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
+    await writeKey("rsql.allowed_targets", [url.hostname]);
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
+    for (const user of [anna, ben])
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,display_name) VALUES(${user.id}::uuid,${user.uid},'local','user',${user.displayName})`;
+    installRetentionGuards();
+    if (testInfra.s3) shut = (await fixture("Shut")).id;
+  }, 120_000);
+  afterAll(async () => {
+    if (!database) return;
+    for (const id of bases) await deleteBase(id, manager).catch(() => undefined);
+    await stopSync?.();
+    await clearTestObjects(bases);
+    clearProcessApplicationId();
+    await database.drop();
+  });
+
+  /** One table with a record, a draft in the trash and a file field. */
+  const fixture = async (name: string) => {
+    const { id } = must(await createBase({ name }, manager));
+    bases.push(id);
+    const opened = must(await openBase(id, manager, "admin"));
+    const engine = new GridsBase(opened.store, opened.schema, frozenClock());
+    const actor = { id: `account:${anna.id}` };
+    await applySchema(
+      engine,
+      actor,
+      {
+        version: 2,
+        tables: [
+          {
+            name: "entry",
+            label: "Entries",
+            fields: [
+              { name: "body", type: "text" },
+              { name: "scan", type: "file" },
+            ],
+            rules: {},
+          },
+        ],
+      },
+      { expectVersion: 1, backupName: "accounts" },
+    );
+    const record = await engine.insert(actor, "entry", { body: "Kept" });
+    const gone = await engine.insert(actor, "entry", { body: "Draft" });
+    await engine.delete(actor, "entry", gone);
+    const trash = (await engine.getTrashed("entry", gone))!;
+    const item = {
+      table: "entry",
+      tableId: await activeTableIdentity(engine.store, "entry"),
+      recordId: String(gone),
+      revision: Number(trash.record.revision),
+      deletionId: trash.deletion.deletionId,
+    };
+    return { id, engine, record: String(record), removal: () => ({ id: testUuid(), generation: 0, items: [item] }) };
+  };
+  type Fixture = Awaited<ReturnType<typeof fixture>>;
+  const grant = async (baseId: string, principal: Parameters<typeof grantBaseAccess>[0]["principal"], level: Level) =>
+    level === "none" ? null : must(await grantBaseAccess({ baseId, principal, permission: level, caller: manager }));
+  const contextOf = (caller: BaseCaller, baseId: string, idempotencyKey = testUuid()): CapabilityExecutionContext => ({
+    ...caller,
+    authority: "authority" in caller ? caller.authority : (undefined as unknown as RequestAuthority),
+    user: caller.actor.kind === "user" ? caller.actor.user : null,
+    locale: "en",
+    requestId: testUuid(),
+    idempotencyKey,
+    origin: "app",
+    signal: new AbortController().signal,
+    target: { type: "grids.base", id: baseId },
+  });
+  const upload = v2FileActions["file.upload"];
+  const scan = upload.input.parse({ table: "entry", field: "scan", file: { name: "scan.pdf", mediaType: "application/pdf", size: 3 } });
+
+  /** What one caller gets for each thing somebody can do in Grids. Every line is a request of its own. */
+  const answers = async (open: Fixture, caller: () => BaseCaller) => {
+    const names = (rows: { id: string }[]) => [
+      ...(rows.some((row) => row.id === open.id) ? ["open"] : []),
+      ...(rows.some((row) => row.id === shut) ? ["shut"] : []),
+    ];
+    const listed = await listBases(caller());
+    const found = await searchBases(caller(), { query: "", tags: [], limit: 50 });
+    const rows = await listRecords(open.id, "entry", { limit: 20, offset: 0 }, caller());
+    const made = await createRecord(open.id, "entry", { body: rows.ok ? "Copy" : "New" }, caller());
+    const exported = await createTransfer({ kind: "export", key: testUuid(), baseId: open.id }, caller());
+    const transfers = await listTransfers(caller());
+    if (exported.ok) must(await cancelTransfer(exported.data.id, caller()));
+    const imported = await createTransfer(
+      { kind: "import", key: testUuid(), name: "Import", fileName: "base.sqlite", bytes: 512 },
+      caller(),
+    );
+    const part = imported.ok ? status(await uploadTransferChunk(imported.data.id, 0, new Uint8Array(512), caller())) : null;
+    if (imported.ok) must(await cancelTransfer(imported.data.id, caller()));
+    const prepared = await upload.run(scan, contextOf(caller(), open.id));
+    const removal = open.removal();
+    const removed = await createDestruction(open.id, removal, caller());
+    if (removed.ok) must(await cancelDestruction(open.id, removal.id, caller()));
+    const live = {
+      list: listed.ok ? names(listed.data) : status(listed),
+      search: names(found.map(({ ref }) => ref)),
+      managed: names(await managedV2Bases([open.id, shut], caller())),
+      managedByName: names(await lookupManagedV2Bases(open.id, caller())),
+      base: status(await getBase(open.id, caller())),
+      records: status(rows),
+      record: status(await getRecord(open.id, "entry", open.record, caller())),
+      views: status(await listViews(open.id, "entry", caller())),
+      saveView: status(await createView(open.id, "entry", { name: "Mine", kind: "table", config: {} }, caller())),
+      query: status(await runSql(open.id, "SELECT body FROM entry", caller())),
+      saveQuery: status(await saveSql(open.id, { name: "Mine", sql: "SELECT 1" }, caller())),
+      queries: status(await listSaved(open.id, caller())),
+      create: status(made),
+      copyFromShut: status(await listRecords(shut, "entry", { limit: 20, offset: 0 }, caller())),
+      copyIntoShut: status(await createRecord(shut, "entry", { body: "Copy" }, caller())),
+      export: status(exported),
+      transfers: transfers.ok ? exported.ok && transfers.data.some(({ id }) => id === exported.data.id) : status(transfers),
+      import: status(imported),
+      importPart: part,
+      upload: status(prepared),
+      trashedRecords: status(await listTrashedRecords(open.id, "entry", {}, caller())),
+      remove: status(removed),
+      createBase: await createBase({ name: "Made" }, caller()).then((created) => {
+        if (created.ok) bases.push(created.data.id);
+        return status(created);
+      }),
+    };
+    must(await deleteBase(open.id, manager));
+    const { deletion } = must(await getTrashedBase(open.id, manager));
+    const trashed = await getTrashedBase(open.id, caller());
+    const trash = await listTrashedBases(caller(), { limit: 100 });
+    const inTrash = {
+      trashedBase: trashed.ok ? trashed.data.permission : status(trashed),
+      trash: trash.ok ? names(trash.data.entries.map(({ base }) => base)) : status(trash),
+      restore: status(await restoreTrashedBase(open.id, { deletionId: deletion.deletionId }, caller())),
+    };
+    // Whoever may restore has done it, so the base goes to the trash once more.
+    if (inTrash.restore === 200) must(await deleteBase(open.id, manager));
+    const again = must(await getTrashedBase(open.id, manager)).deletion.deletionId;
+    return { ...live, ...inTrash, purge: status(await purgeBase(open.id, { deletionId: again }, caller())) };
+  };
+
+  accountTest(
+    "a person and the program with all rights of the person get what they always got",
+    async () => {
+      const program = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Script", delegatedUserId: ben.id })));
+      const differing: Level[] = [];
+      for (const level of ["none", "read", "write", "admin"] as const) {
+        const seen = [];
+        for (const caller of [() => browserOf(ben), () => programOf(program, ben)]) {
+          const open = await fixture(`Open ${level}`);
+          await grant(open.id, { type: "user", userId: ben.id }, level);
+          seen.push(await answers(open, caller));
+        }
+        console.log("ANSWERS", level, JSON.stringify(seen[0]), JSON.stringify(seen[1]));
+        asPerson.set(level, seen[0]!);
+        if (JSON.stringify(seen[0]) !== JSON.stringify(seen[1])) differing.push(level);
+      }
+      expect(differing).toEqual([]);
+    },
+    240_000,
+  );
+
+  type Answers = Awaited<ReturnType<typeof answers>>;
+  /** What a person gets with the same access, as the test above holds it. */
+  const asPerson = new Map<Level, Answers>();
+
+  const newAccount = async (made: Promise<Answer<ServiceAccount>>) => must(await made);
+  let names = 0;
+  /** Every sort of account that has rights of its own. `open` is the base that the test shares with it. */
+  const sorts = {
+    own: () => newAccount(asCore(() => serviceAccounts.createOwnOfPerson({ name: "Own", userId: anna.id }))),
+    base: (open: Fixture) =>
+      newAccount(serviceAccounts.createResourceBound({ name: "Scale", appId: "grids", resourceType: "base", resourceId: open.id })),
+    "other base": () =>
+      newAccount(serviceAccounts.createResourceBound({ name: "Scale", appId: "grids", resourceType: "base", resourceId: shut })),
+    organization: () => newAccount(serviceAccounts.createStandalone({ name: `Import ${++names}` })),
+    code: async (open: Fixture) => {
+      const { id } = await insertCodeAccount(`grids.base:${open.id}`, { title: "Entry form" });
+      return (await serviceAccounts.get({ id }))!;
+    },
+  };
+  type Sort = keyof typeof sorts;
+  /** An account that may not found a base neither restores one: nothing in the trash is there for it. */
+  const cannotFound: Partial<Answers> = {
+    import: 403,
+    importPart: null,
+    createBase: 403,
+    trashedBase: 404,
+    trash: [],
+    restore: 404,
+    purge: 404,
+  };
+  const founds = (sort: Sort) => sort === "organization";
+  /** Only an account of the base itself, of the organization or of Code may manage it. */
+  const manages = (sort: Sort) => sort !== "own" && sort !== "other base";
+
+  for (const sort of Object.keys(sorts) as Sort[])
+    accountTest(
+      `an account of the sort "${sort}" gets what its access says, like a person, and founds ${founds(sort) ? "bases as well" : "no base"}`,
+      async () => {
+        for (const level of ["none", "read", "write", "admin"] as const) {
+          const open = await fixture(`Open ${level}`);
+          const account = await sorts[sort](open);
+          const principal = { type: "service_account" as const, serviceAccountId: account.id };
+          if (level === "admin" && !manages(sort)) {
+            expect(await grantBaseAccess({ baseId: open.id, principal, permission: level, caller: manager })).toMatchObject({ ok: false });
+            continue;
+          }
+          await grant(open.id, principal, level);
+          expect({ level, ...(await answers(open, () => programOf(account, null))) }).toEqual({
+            level,
+            ...asPerson.get(level)!,
+            ...(founds(sort) ? {} : cannotFound),
+          });
+        }
+      },
+      240_000,
+    );
+
+  accountTest(
+    "the lower of access and sign-in counts for every account and for the program of a person",
+    async () => {
+      const program = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Script", delegatedUserId: ben.id })));
+      for (const [scopes, level] of [
+        [["read"], "read"],
+        [["read", "write"], "write"],
+        [[], "none"],
+      ] as const)
+        for (const sort of ["program", "own", "base", "organization", "code"] as const) {
+          const open = await fixture(`Open ${sort} ${level}`);
+          const account = sort === "program" ? program : await sorts[sort](open);
+          const access = sort === "own" ? "write" : "admin";
+          await grant(
+            open.id,
+            sort === "program" ? { type: "user", userId: ben.id } : { type: "service_account", serviceAccountId: account.id },
+            access,
+          );
+          const seen = await answers(open, () => programOf(account, ben, { scopes: [...scopes] }));
+          const { list, search, managed, managedByName, base, records, create, query, remove, restore, purge, trashedRecords } = seen;
+          const person = asPerson.get(level)!;
+          expect({ sort, level, list, search, managed, managedByName, base, records, create, query, remove, trashedRecords }).toEqual({
+            sort,
+            level,
+            list: person.list,
+            search: person.search,
+            managed: [],
+            managedByName: [],
+            base: person.base,
+            records: person.records,
+            create: person.create,
+            query: person.query,
+            remove: person.remove,
+            trashedRecords: person.trashedRecords,
+          });
+          expect([restore, purge]).not.toContain(200);
+          if (level !== "write") expect([seen.createBase, seen.import]).toEqual([403, 403]);
+        }
+    },
+    240_000,
+  );
+
+  accountTest("an account of a person rests while the person does not manage the base, and wakes with a new grant", async () => {
+    const open = await fixture("Shared");
+    must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
+    const account = await newAccount(asCore(() => serviceAccounts.createOwnOfPerson({ name: "Ben's script", userId: ben.id })));
+    const principal = { type: "service_account" as const, serviceAccountId: account.id };
+    expect(await grantBaseAccess({ baseId: open.id, principal, permission: "read", caller: manager })).toMatchObject({ ok: true });
+    const entry = async () => (await listBaseAccess(open.id)).find((row) => row.principal.type === "service_account")!;
+    const bens = async () => (await listBaseAccess(open.id)).find(({ principal: p }) => p.type === "user" && p.userId === ben.id)!;
+    const reached = async () => status(await getBase(open.id, programOf(account, null)));
+    const first = await entry();
+    expect(first).toMatchObject({ permission: "read" });
+    expect(first).not.toHaveProperty("atRest");
+    expect(await reached()).toBe(200);
+
+    must(await updateBaseAccess({ baseId: open.id, accessId: (await bens()).id, permission: "read", caller: manager }));
+    expect(await entry()).toMatchObject({ id: first.id, atRest: true });
+    expect(await reached()).toBe(404);
+    must(await updateBaseAccess({ baseId: open.id, accessId: (await bens()).id, permission: "admin", caller: manager }));
+    expect(await reached()).toBe(200);
+
+    // The entry on which the access rests goes away for good, and Ben manages the base again by another one.
+    must(await revokeBaseAccess({ baseId: open.id, accessId: (await bens()).id, caller: manager }));
+    expect(await reached()).toBe(404);
+    must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
+    expect(await reached()).toBe(404);
+    const again = must(await grantBaseAccess({ baseId: open.id, principal, permission: "write", caller: browserOf(ben) }));
+    expect(again).toMatchObject({ permission: "write" });
+    expect(again).not.toHaveProperty("atRest");
+    expect((await listBaseAccess(open.id)).filter((row) => row.principal.type === "service_account")).toHaveLength(1);
+    expect(status(await createRecord(open.id, "entry", { body: "Awake" }, programOf(account, null)))).toBe(200);
+  });
+
+  accountTest("what one program of a person began, the person goes on with in the browser, and the other way round", async () => {
+    const open = await fixture("Shared work");
+    must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
+    const script = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Script", delegatedUserId: ben.id })));
+    const own = await newAccount(asCore(() => serviceAccounts.createOwnOfPerson({ name: "Alone", userId: ben.id })));
+    await grant(open.id, { type: "service_account", serviceAccountId: own.id }, "write");
+    const browser = () => browserOf(ben);
+    const program = () => programOf(script, ben);
+    const alone = () => programOf(own, null);
+    const body = () => new Response(new Uint8Array([1, 2, 3])).body!;
+
+    for (const [begins, goesOn] of [
+      [program, browser],
+      [browser, program],
+    ]) {
+      const key = testUuid();
+      const begun = must(await upload.run(scan, contextOf(begins!(), open.id, key)));
+      // The same request in the other place is the same upload.
+      expect(must(await upload.run(scan, contextOf(goesOn!(), open.id, key))).data.uploadId).toBe(begun.data.uploadId);
+      expect(must(await upload.run(scan, contextOf(alone(), open.id, key))).data.uploadId).not.toBe(begun.data.uploadId);
+      await expect(upload.stream.status(begun.stream, contextOf(alone(), open.id))).rejects.toMatchObject({ status: 404 });
+      await expect(
+        upload.stream.write(begun.stream, body(), contextOf(programOf(script, ben, { scopes: ["read"] }), open.id)),
+      ).rejects.toMatchObject({ status: 403 });
+      const written = await upload.stream.write(begun.stream, body(), contextOf(goesOn!(), open.id));
+      const [row] = await sql<{ actor_id: string }[]>`SELECT actor_id FROM grids.file_uploads WHERE id=${begun.data.uploadId}::uuid`;
+      expect(row!.actor_id).toBe(begins === program ? `service_account:${script.id}` : `account:${ben.id}`);
+      const file = { scan: written.data.file!.ref };
+      expect(await createRecord(open.id, "entry", file, alone())).toMatchObject({ ok: false, error: { code: "FILE_UNCLAIMED" } });
+      expect(status(await createRecord(open.id, "entry", file, begins!()))).toBe(200);
+    }
+
+    const query = must(await saveSql(open.id, { name: "Both", sql: "SELECT 1" }, program()));
+    must(await saveSql(open.id, { name: "Alone", sql: "SELECT 2" }, alone()));
+    const saved = async (caller: BaseCaller) => must(await listSaved(open.id, caller)).items.map(({ name }) => name);
+    expect([await saved(browser()), await saved(program()), await saved(alone())]).toEqual([["Both"], ["Both"], ["Alone"]]);
+    expect(status(await deleteSaved(open.id, query.id, alone()))).toBe(404);
+    expect(status(await deleteSaved(open.id, query.id, browser()))).toBe(200);
+    // The limit of saved queries holds for both places together, also at the same time.
+    await sql`INSERT INTO grids.sql_saved (base_id,owner,name,sql)
+      SELECT ${open.id}::uuid, ${`account:${ben.id}`}, 'Saved ' || n, 'SELECT 1' FROM generate_series(1,${SAVED_MAX - 1}) n`;
+    const last = await Promise.all([browser(), program()].map((by) => saveSql(open.id, { name: "Last", sql: "SELECT 1" }, by)));
+    expect(last.map(status).sort()).toEqual([200, 409]);
+
+    const imported = { kind: "import", key: testUuid(), name: "Import", fileName: "base.sqlite", bytes: 512 } as const;
+    const begun = must(await createTransfer(imported, program()));
+    expect(must(await createTransfer(imported, browser())).id).toBe(begun.id);
+    expect(status(await uploadTransferChunk(begun.id, 0, new Uint8Array(512), browser()))).toBe(200);
+    // A sign-in that may only read does not finish it.
+    expect(status(await finishTransferUpload(begun.id, programOf(script, ben, { scopes: ["read"] })))).toBe(403);
+    must(await cancelTransfer(begun.id, browser()));
+  });
+
+  accountTest("a deleted account keeps its name at the record it made, and one of the base ends with the base", async () => {
+    const open = await fixture("Named");
+    const account = await sorts.base(open);
+    await grant(open.id, { type: "service_account", serviceAccountId: account.id }, "write");
+    const made = must(await createRecord(open.id, "entry", { body: "Weighed" }, programOf(account, null)));
+    must(await serviceAccounts.delete({ id: account.id }));
+    const history = must(await recordHistory(open.id, "entry", String(made.record.id), {}, manager));
+    expect(history.entries[0]!.by).toMatchObject({ id: `service_account:${account.id}`, name: "Scale", kind: "service_account" });
+
+    const next = await sorts.base(open);
+    must(await deleteBase(open.id, manager));
+    expect(await serviceAccounts.get({ id: next.id })).not.toBeNull();
+    const { deletion } = must(await getTrashedBase(open.id, manager));
+    must(await purgeBase(open.id, { deletionId: deletion.deletionId }, manager));
+    expect(await serviceAccounts.get({ id: next.id })).toBeNull();
+  });
+});

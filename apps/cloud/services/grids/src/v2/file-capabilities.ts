@@ -9,7 +9,7 @@ import { gridsActionReview } from "../integrity-review";
 import { baseCaller, requireBase } from "./access";
 import { openEngine } from "./bases";
 import { cleanFileName, maxFileBytes, readUpload, storeUploadedFile, type V2File } from "./files";
-import { actorIdOf } from "./people";
+import { actorIdOf, ownActorIds, ownActorIdsSql } from "./people";
 
 const Input = z.strictObject({
   table: z
@@ -47,7 +47,11 @@ const changed = () => ({ code: "FILE_UPLOAD_CHANGED", message: "The base or its 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const receipt = (upload: Upload) => ({ data: { uploadId: upload.id, file: upload.file } });
 
-/** Base lock precedes upload lock. No connection or row lock is held while receiving bytes. */
+/**
+ * Base lock precedes upload lock. No connection or row lock is held while receiving bytes. An upload belongs to whose
+ * rights apply: a person goes on in the browser with what a program of theirs began, and the other way round. Whoever goes
+ * on needs Write here and now, and so does their sign-in.
+ */
 async function withBase<T>(
   context: CapabilityExecutionContext,
   run: (tx: SQL, base: Directory, upload?: Upload) => Promise<T>,
@@ -63,7 +67,7 @@ async function withBase<T>(
     const [upload] = uploadId
       ? await tx<Upload[]>`SELECT * FROM grids.file_uploads
       WHERE id=${uploadId}::uuid AND base_id=${base.id}::uuid
-        AND actor_id=${actorIdOf(context.actor)} AND subject=${JSON.stringify(context.accessSubject)}::text::jsonb FOR UPDATE`
+        AND actor_id=ANY(${ownActorIdsSql(context.actor)}) FOR UPDATE`
       : [];
     const grant = await requireBase(base.id, callerOf(context), "write", tx);
     if (!grant) throw err.notFound("Base");
@@ -116,20 +120,21 @@ async function prepare(input: Input, context: CapabilityExecutionContext) {
         const name = cleanFileName(input.file.name ?? "file");
         if (!name) throw err.badInput("A file needs a name.");
         const { base } = await engine(directory, input);
-        const operation = digest([
-          "file.upload",
-          { ...context.target, id: directory.id },
-          actorIdOf(context.actor),
-          context.accessSubject,
-          context.idempotencyKey,
-        ]);
+        const target = { ...context.target, id: directory.id };
+        // The first one stands for all: the person, or an account with rights of its own.
+        const [owner] = await ownActorIds(context.actor, tx);
+        const operation = digest(["file.upload", target, owner, context.idempotencyKey]);
+        // Rows from before name the acting account and its subject. They live for a day.
+        const earlier = digest(["file.upload", target, actorIdOf(context.actor), context.accessSubject, context.idempotencyKey]);
         const request = digest([input.table, input.field, input.file]);
         await tx`INSERT INTO grids.file_uploads
         (base_id,operation_key,request_hash,actor_id,subject,generation,schema_version,table_name,field_name,name,media_type,size_bytes,expires_at)
-        VALUES (${directory.id}::uuid,${operation},${request},${actorIdOf(context.actor)},${JSON.stringify(context.accessSubject)}::text::jsonb,
-          ${directory.generation},${base.schema.version},${input.table},${input.field},${name},${input.file.mediaType},${input.file.size},
-          now()+${KEEP_MS}*interval '1 millisecond') ON CONFLICT(operation_key) DO NOTHING`;
-        const [upload] = await tx<Upload[]>`SELECT * FROM grids.file_uploads WHERE operation_key=${operation} FOR UPDATE`;
+        SELECT ${directory.id}::uuid,${operation},${request},${actorIdOf(context.actor)},${JSON.stringify(context.accessSubject)}::text::jsonb,
+          ${directory.generation},${base.schema.version},${input.table},${input.field},${name},${input.file.mediaType},${input.file.size}::bigint,
+          now()+${KEEP_MS}*interval '1 millisecond'
+        WHERE NOT EXISTS (SELECT 1 FROM grids.file_uploads WHERE operation_key=${earlier}) ON CONFLICT(operation_key) DO NOTHING`;
+        const [upload] = await tx<Upload[]>`SELECT * FROM grids.file_uploads WHERE operation_key IN (${operation},${earlier})
+          ORDER BY operation_key=${operation} DESC LIMIT 1 FOR UPDATE`;
         if (!upload) throw err.unavailable("The file upload could not be prepared.");
         if (upload.request_hash !== request) throw err.conflict("This idempotency key belongs to a different file upload.");
         if (upload.expires_at.getTime() <= Date.now())
