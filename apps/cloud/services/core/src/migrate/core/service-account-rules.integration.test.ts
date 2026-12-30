@@ -424,8 +424,9 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
           for (const act of accountFirst ? [writeAccount, refer] : [refer, writeAccount]) await act();
           const results = await finishBoth(account, other);
           const note = `${write}, ${level}, account first: ${accountFirst}: ${results}`;
-          // The change into an account of a personal agent is refused, whatever the other one does.
-          if (kind !== AGENT || write !== "changes it") expect(results, note).toContain("done");
+          // Nothing here goes through: the account may not become one of a personal agent, and its old kind gets no such key.
+          const bothRefused = kind === AGENT && write === "changes it" && reference === "the key of an app";
+          if (!bothRefused) expect(results, note).toContain("done");
           for (const result of results) expect(["done", "23514", "40P01", ...OLDER_VIEW], note).toContain(result);
           await nothingBroken(note);
         }
