@@ -1,21 +1,17 @@
-// An event names the service account that caused it, and never a person: the example app in processes of its own, behind
+// Cloud keeps the service account that caused an event, and never a person: the example app in processes of its own, behind
 // the capability routes of Core, with the real outbox, the real broker and every way to sign in.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
-import { aiCapabilities } from "../../../apps/cloud/services/core/src/capabilities";
 import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
 import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
 import * as refreshTokens from "../../../apps/cloud/services/oauth/src/service/refresh-tokens";
-import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
-import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin-identity";
 import { createCapabilityRoutes } from "../../../packages/cloud/src/api/capabilities";
+import { listCapabilityExecutions } from "../../../packages/cloud/src/capabilities/executions";
 import { type AppEventEnvelope, AppEventEnvelopeSchema } from "../../../packages/cloud/src/contracts/app-events";
-import type { CapabilityExecutionContext } from "../../../packages/cloud/src/contracts/capabilities";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
-import { resolveDisplayNames } from "../../../packages/cloud/src/server/services/access-display";
 import { serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
 import { startAppEventBroker } from "../../../packages/cloud/src/services/app-events";
 import {
@@ -26,7 +22,6 @@ import {
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { useTestSettings } from "../../../packages/cloud/src/services/settings/settings.test-fixture";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
-import { insertCodeAccount } from "../../../scripts/fixtures/code-account";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 import { type RunningExampleApp, startExampleApp } from "../../fixtures/example-app";
 
@@ -36,7 +31,7 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
 }
 await import("../../../scripts/fixtures/authorization-preload");
 
-/** Who acts: the headers of the sign-in, and the service account that an event has to name. */
+/** Who acts: the headers of the sign-in, and the service account that Cloud has to keep beside the event. */
 type Caller = { headers: Record<string, string>; account: string | null };
 type StoredEvent = { envelope: AppEventEnvelope; account: string | null; state: string };
 
@@ -199,9 +194,11 @@ suiteFor(
         const [event, ...more] = await eventsOf(await ways[way](caller, requestId), requestId);
         expect(more).toEqual([]);
         expect(event).toMatchObject({ account: caller.account, state: "accepted" });
-        // The ID of a person's request stays as the person sent it. The stored event never contains the account itself.
-        if (caller.account === null) expect(event!.envelope.cause).toEqual({ requestId });
-        else expect(event!.envelope.cause).toEqual({ requestId: expect.stringMatching(new RegExp(`^${requestId}~sa-[\\w-]{11}$`)) });
+        // The event has the ID as it was sent. What Core stored never contains the account itself.
+        expect(event!.envelope.cause).toEqual({ requestId });
+        // Whoever looks for the call with the ID that the caller sent finds it. An ordinary route is no call through Core.
+        const { items } = await listCapabilityExecutions({ requestId });
+        expect(items.map((execution) => execution.requestId)).toEqual(way === "an ordinary route" ? [] : [requestId]);
       },
       20_000,
     );
@@ -259,10 +256,11 @@ suiteFor(
       const [first, second] = [newId(), newId()];
       const seen = await ask(greenhouse, robot, "/plants/plant-tomato/note", first);
       expect(await ask(greenhouse, anna, "/report", first)).toBe(first);
-      expect(accounts(await eventsOf(greenhouse, seen!))).toEqual([null]);
+      expect(seen).not.toBe(first);
+      expect(accounts(await eventsOf(greenhouse, first))).toEqual([null]);
       const robots = await ask(greenhouse, robot, "/plants/plant-tomato/note", second);
       expect(await ask(greenhouse, other, "/report", second)).not.toBe(robots);
-      expect(accounts(await eventsOf(greenhouse, robots!))).toEqual([null]);
+      expect(accounts(await eventsOf(greenhouse, second))).toEqual([null]);
     }, 20_000);
   });
 
@@ -295,7 +293,7 @@ suiteFor(
     ];
     // All of them have the same ID. The test holds the lock that every change of the greenhouse needs.
     const requestId = newId();
-    let running: Promise<unknown>[] = [];
+    let running: Promise<string | null>[] = [];
     await sql.begin(async (tx) => {
       await tx`SELECT 1 FROM greenhouse_beds WHERE app_id = ${greenhouse.id} FOR UPDATE`;
       running = callers.map((caller) => ask(greenhouse, caller, "/plants/plant-basil/water", requestId));
@@ -313,85 +311,12 @@ suiteFor(
       failed.catch(() => {});
       await Promise.race([allWait(), failed]);
     });
-    await Promise.all(running);
+    const seen = await Promise.all(running);
     const events = await eventsOf(greenhouse, requestId, callers.length);
     expect(accounts(events).sort()).toEqual(callers.map(({ account }) => account).sort());
-    // Each ID belongs to one account, and the one without a mark to the person.
-    expect(new Set(events.map(({ envelope }) => envelope.cause!.requestId)).size).toBe(callers.length);
-    expect(events.find(({ account }) => account === null)?.envelope.cause).toEqual({ requestId });
-  }, 20_000);
-
-  test("whoever reads an event cannot turn its account into the person behind it", async () => {
-    const annaId = await person("Anna Berger");
-    const [anna] = await sql<{ uid: string }[]>`SELECT uid FROM auth.users WHERE id = ${annaId}::uuid`;
-    const key = await serviceAccountCredentials.createUserApiToken({
-      user: (await loadCurrentUser({ userId: annaId }))!,
-      browserSignIn: await createTestBrowserSignIn(annaId),
-      name: "Laptop",
-    });
-    if (!key.ok) throw new Error(key.error.message);
-    const own = await serviceAccounts.createOwnOfPerson({ name: "Watering robot", userId: annaId });
-    if (!own.ok) throw new Error(own.error.message);
-    // An account with all rights of its person, and one of a person with rights of its own.
-    const ids = [key.data.credential.serviceAccountId, own.data.id];
-
-    const bertId = await person("Bert Muster");
-    const cookie = `session_token=${await createTestSession(bertId)}`;
-    const robot = await signIn["account with rights of its own"]();
-    const routes = new Hono()
-      .route("/api/accounts", createAccountsEntitiesRoutes())
-      .route("/api/admin/identity", createAdminIdentityRoutes());
-    const answers: string[] = [];
-    const look = async (headers: Record<string, string>, path: string) => {
-      const answer = await routes.request(`http://core.test/api${path}`, {
-        headers: { ...headers, "x-forwarded-for": uniqueCallerAddress() },
-      });
-      answers.push(await answer.text());
-      return answer.status;
-    };
-    for (const id of ids) {
-      for (const headers of [{ cookie, ...fromBrowser }, robot.headers]) {
-        for (const filter of ["", "&service_account_kinds=user_delegated", "&service_account_owner=organization"])
-          await look(headers, `/accounts/entities?kinds=service_account&service_account_ids=${id}${filter}`);
-        for (const path of [`/service-accounts/${id}`, `/service-accounts/${id}/avatar`, `/service-accounts/${id}/api-keys`])
-          expect([401, 403]).toContain(await look(headers, `/admin/identity${path}`));
-      }
-    }
-    // Code and every other program: only a person may search the directory, and nobody searches it by the ID of an account.
-    const codeAccount = await serviceAccounts.get({ id: (await insertCodeAccount("demo.item:event-reader")).id });
-    const search = async (caller: Pick<CapabilityExecutionContext, "actor" | "accessSubject" | "authority">, query: string) =>
-      aiCapabilities.queries["entities.search"].run(
-        { query, limit: 100 },
-        {
-          ...caller,
-          user: null,
-          origin: "http",
-          via: null,
-          requestId: "req-1",
-          locale: "en",
-          signal: new AbortController().signal,
-        },
-      );
-    const subject = { type: "service_account" as const, serviceAccountId: codeAccount!.id };
-    const code = {
-      actor: { kind: "service_account" as const, serviceAccount: codeAccount!, delegatedUser: null, scopes: [] },
-      accessSubject: subject,
-    };
-    const bertUser = (await loadCurrentUser({ userId: bertId }))!;
-    const bert = { actor: { kind: "user" as const, user: bertUser }, accessSubject: { type: "user" as const, userId: bertId } };
-    for (const id of ids) {
-      const byCode = await search({ ...code, authority: { ...code, credentialKind: "invocation", scopes: [] } }, id);
-      expect(byCode).toMatchObject({ ok: false, error: { status: 403 } });
-      const byBert = await search({ ...bert, authority: { ...bert, credentialKind: "session", scopes: [] } }, id);
-      expect(byBert).toMatchObject({ ok: true, data: { data: [] } });
-      answers.push(JSON.stringify([byCode, byBert]));
-    }
-    // What Cloud shows for the account wherever it is a member: its own name.
-    const shown = await resolveDisplayNames(
-      ids.map((serviceAccountId) => ({ principal: { type: "service_account" as const, serviceAccountId } })),
-    );
-    expect(shown.map(({ displayName }) => displayName)).toEqual(["Laptop", "Watering robot"]);
-    answers.push(JSON.stringify(shown));
-    for (const answer of answers) for (const trace of [annaId, anna!.uid, "Anna", "Berger"]) expect(answer).not.toContain(trace);
+    // The app saw another ID for each account, and the sent one for the person.
+    expect(new Set(seen).size).toBe(callers.length);
+    expect(seen[2]).toBe(requestId);
+    expect(events.map(({ envelope }) => envelope.cause)).toEqual(callers.map(() => ({ requestId })));
   }, 20_000);
 });

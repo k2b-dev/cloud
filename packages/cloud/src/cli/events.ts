@@ -32,9 +32,6 @@ const catalogSchema = z.object({
 const read = async <T>(ctx: CloudCliContext, path: string, init?: RequestInit) => ctx.readJson<T>(await ctx.fetch(`${API}${path}`, init));
 const catalog = async (ctx: CloudCliContext) => catalogSchema.parse(await read(ctx, "/catalog"));
 
-/** An event at its limit, plus what Cloud adds to its cause: `,"serviceAccountId":"<uuid>"`. */
-const MAX_LINE_BYTES = APP_EVENT_MAX_BYTES + 58;
-
 // Consume one bounded envelope at a time, including when the input has no newline.
 async function* jsonLines(stream: ReadableStream<Uint8Array>, locale?: string, maxBytes?: number) {
   const t = (en: string, de: string) => localizeCloudCliText(locale, { en, de });
@@ -69,7 +66,7 @@ async function* jsonLines(stream: ReadableStream<Uint8Array>, locale?: string, m
       for (let index = 0; index <= value.length; index++) {
         if (index < value.length && value[index] !== 10) continue;
         const part = value.subarray(start, index);
-        if (pending.length + part.length > MAX_LINE_BYTES) throw tooLarge(line + 1);
+        if (pending.length + part.length > APP_EVENT_MAX_BYTES) throw tooLarge(line + 1);
         const next = new Uint8Array(pending.length + part.length);
         next.set(pending);
         next.set(part, pending.length);
@@ -211,7 +208,7 @@ const build = (locale?: string) => {
           }
           if (!response.body) throw new Error(t("Cloud returned no fixture stream.", "Cloud hat keinen Fixture-Stream geliefert."));
           const fixtures = [];
-          for await (const envelope of jsonLines(response.body, locale, flags.limit! * (MAX_LINE_BYTES + 1))) {
+          for await (const envelope of jsonLines(response.body, locale, flags.limit! * (APP_EVENT_MAX_BYTES + 1))) {
             if (fixtures.length >= flags.limit!) {
               throw new Error(t("Cloud returned too many fixtures.", "Cloud hat zu viele Fixtures geliefert."));
             }

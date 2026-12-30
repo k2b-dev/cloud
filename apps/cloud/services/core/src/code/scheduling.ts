@@ -4,7 +4,7 @@ import { CODE_REQUEST_LIMITS, type CodeRouteResponse, CodeRouteResponseSchema } 
 import { type CodeRunTokenClaims, signCodeRunToken } from "@k2b/cloud/code/run-token";
 import type { RunnerLease, RunnerOutcome } from "@k2b/cloud/code/runner";
 import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
-import { AppEventEnvelopeSchema, withAppEventAccount } from "@k2b/cloud/contracts/app-events";
+import { AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
 import { ratelimit } from "@k2b/cloud/server";
 import { audit, coreSettings } from "@k2b/cloud/services";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
@@ -92,12 +92,11 @@ async function enqueue(
     if (!ready?.due) return null;
   }
   let historicalRerun = false;
-  let eventServiceAccountId: string | null = null;
   let scheduledAt = input.tick?.slot ?? null;
   if (input.rerunOf) {
     const [original] = await db<
-      { id: string; input: unknown; historical: boolean; scheduled_at: Date | null; event_service_account_id: string | null }[]
-    >`SELECT id,input,scheduled_at,event_service_account_id,EXISTS(SELECT FROM code.run_requests WHERE run_id=code.runs.id AND request_key LIKE 'historical:%') AS historical
+      { id: string; input: unknown; historical: boolean; scheduled_at: Date | null }[]
+    >`SELECT id,input,scheduled_at,EXISTS(SELECT FROM code.run_requests WHERE run_id=code.runs.id AND request_key LIKE 'historical:%') AS historical
       FROM code.runs WHERE id=${input.rerunOf}::uuid AND code_id=${code.id}
       AND entrypoint=${input.entrypoint} AND state='failed'`;
     if (!original) throw new CodeDataError("BAD_INPUT", "Only a failed run of this Code and entrypoint can run again.");
@@ -106,7 +105,6 @@ async function enqueue(
       throw new CodeDataError("BAD_INPUT", "Event reruns must preserve the original envelope.");
     if (entry.kind === "event") {
       historicalRerun = original.historical;
-      eventServiceAccountId = original.event_service_account_id;
       const event = AppEventEnvelopeSchema.parse(original.input);
       if (
         !entry.event ||
@@ -148,7 +146,6 @@ async function enqueue(
       trigger: input.tick ? "schedule" : entry.kind === "event" ? "event" : "manual",
       entrypoint: input.entrypoint,
       input: CodeStartRequestSchema.shape.input.parse(input.input),
-      eventServiceAccountId,
     },
     db,
   );
@@ -249,7 +246,6 @@ type ClaimedRun = {
   deadline_at: Date;
   lease_expires_at: Date;
   input: RunnerLease["input"];
-  event_service_account_id: string | null;
   trigger: string;
   scheduled_at: Date | null;
   bundle_hash: string;
@@ -442,11 +438,9 @@ export async function codeRunnerLease(
     heartbeatMs: CODE_RUN_HEARTBEAT_MS,
     outputBytes: run.payload_bytes,
     input:
-      run.trigger === "event" && run.event_service_account_id
-        ? withAppEventAccount(AppEventEnvelopeSchema.parse(run.input), run.event_service_account_id)
-        : run.trigger === "path" || run.trigger === "event"
-          ? run.input
-          : { runId: run.id, scheduledAt: run.scheduled_at?.toISOString() ?? null, input: run.input },
+      run.trigger === "path" || run.trigger === "event"
+        ? run.input
+        : { runId: run.id, scheduledAt: run.scheduled_at?.toISOString() ?? null, input: run.input },
   };
 }
 /** Heartbeats fence under the same row lock as the bridge and never refill a wall-clock budget. */

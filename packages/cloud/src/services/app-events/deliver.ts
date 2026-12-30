@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import type { getCapability } from "../../_internal/registry";
-import { type AppEventEnvelope, splitAppEventAccount, withAppEventAccount } from "../../contracts/app-events";
+import type { AppEventEnvelope } from "../../contracts/app-events";
 import { audit } from "../audit";
 import { signAppEventInvocation } from "../identity/invocation-token";
 import { logger } from "../logging";
@@ -23,6 +23,8 @@ type Delivery = {
   unreachable_count: number;
   claim_token: string;
   envelope: AppEventEnvelope;
+  /** Stays in Core: only the consumer of a resource event gets it, never the receiving application. */
+  service_account_id: string | null;
   app_id: string;
 };
 type Dependencies = {
@@ -101,14 +103,13 @@ export function createEventDelivery(
         FROM candidates WHERE delivery.id = candidates.id RETURNING delivery.*
       `;
       if (!rows.length) return [];
-      const claimed = await tx<(Delivery & { service_account_id: string | null })[]>`
+      return tx<Delivery[]>`
         SELECT delivery.*, subscription.app_id, event.envelope, event.service_account_id
         FROM events.app_deliveries delivery
         JOIN events.app_subscriptions subscription ON subscription.id = delivery.subscription_id
         JOIN events.app_events event ON event.id = delivery.event_id
         WHERE delivery.id = ANY(${toPgTextArray(rows.map((row) => row.id))}::uuid[]) ORDER BY delivery.seq
       `;
-      return claimed.map(({ service_account_id, ...row }) => ({ ...row, envelope: withAppEventAccount(row.envelope, service_account_id) }));
     });
 
   const finish = async (
@@ -184,6 +185,7 @@ export function createEventDelivery(
                 eventId: row.event_id,
                 attempt: row.attempts,
                 signal,
+                serviceAccountId: row.service_account_id,
               });
               cancelled = result?.cancelled === true;
             })(),
@@ -240,11 +242,9 @@ export function createEventDelivery(
         await finish(row, "done", null);
         return;
       }
-      // An app of an earlier release refuses an unknown field before its handler runs. It could not read the account or
-      // the group anyway, so it gets the event in the shape it knows. A real mismatch is refused again.
-      if (response.status === 422 && row.envelope.cause?.serviceAccountId !== undefined)
-        return await deliver({ ...row, envelope: splitAppEventAccount(row.envelope).event });
       if (response.status === 422 && row.envelope.group) {
+        // An app of an earlier release refuses the unknown field before its handler runs. It could not read the group
+        // anyway, so it gets the event in the shape it knows. A real mismatch is refused again.
         const { group: _group, ...envelope } = row.envelope;
         return await deliver({ ...row, envelope });
       }

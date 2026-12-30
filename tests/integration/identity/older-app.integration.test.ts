@@ -321,7 +321,7 @@ suiteFor(
           SELECT state, envelope, service_account_id AS account FROM events.app_events WHERE id = ${id}::uuid`;
         return row;
       };
-      // What it publishes in the request of an account names nobody, as before.
+      // It knows nothing of accounts, so Core of today keeps none for what it publishes.
       const answer = await fetch(`${base}/boxes/one/fill`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "x-request-id": "older-1" },
@@ -331,7 +331,7 @@ suiteFor(
       expect((await heard(published.id)).cause).toEqual({ requestId: "older-1" });
       expect(await stored(published.id)).toMatchObject({ state: "accepted", account: null });
 
-      // Core of today has an event with an account for it. It refuses the field that it does not know, and gets the event.
+      // Core of today keeps the account of an event, and gives this application the event as before, in the first attempt.
       const message = () => ({ ...published, id: crypto.randomUUID(), serviceAccountId: agent });
       const byCore = message();
       await appEventBroker.accept(byCore, 1_000);

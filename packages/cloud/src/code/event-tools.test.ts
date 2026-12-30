@@ -34,14 +34,15 @@ test("historical snapshots require unique messages and bound item count and enco
   ).toBe(false);
 });
 
-test("the account that Cloud adds does not count toward the size of an event", () => {
-  const cause = { requestId: "req-1", serviceAccountId: "00000000-0000-4000-8000-000000000005" };
+test("an event of the past has the size limit of publish(), and names no account", () => {
   const sized = (more = 0) => {
     const empty = { ...event("Msg123"), cause: { requestId: "req-1" }, data: { text: "" } };
-    return { ...empty, cause, data: { text: "x".repeat(4096 - appEventJsonbBytes(empty) + more) } };
+    return { ...empty, data: { text: "x".repeat(4096 - appEventJsonbBytes(empty) + more) } };
   };
   expect(CodeEventCatchupInputSchema.safeParse({ ...input, events: [sized()] }).success).toBe(true);
   expect(CodeEventCatchupInputSchema.safeParse({ ...input, events: [sized(1)] }).error?.issues.map(({ message }) => message)).toEqual([
     APP_EVENT_TOO_LARGE,
   ]);
+  const cause = { requestId: "req-1", serviceAccountId: "00000000-0000-4000-8000-000000000005" };
+  expect(CodeEventCatchupInputSchema.safeParse({ ...input, events: [{ ...event("Msg123"), cause }] }).success).toBe(false);
 });

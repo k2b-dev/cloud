@@ -271,12 +271,10 @@ test("record decodes UTF-8 across stream chunks and rejects jsonb-size overflow"
   await expect(events.run(invalid.ctx)).rejects.toThrow(APP_EVENT_TOO_LARGE);
 });
 
-test("the account that Cloud adds does not count toward the size of a fixture", async () => {
-  const cause = { requestId: "req-1", serviceAccountId: "22222222-2222-4222-8222-222222222222" };
+test("a fixture at the size limit is read, and one byte more is refused with the message of publish()", async () => {
   const sized = (more = 0) => {
     const empty = { ...fixture, cause: { requestId: "req-1" }, data: { userId: "fixture-user", provider: "" } };
-    const provider = "x".repeat(4096 - appEventJsonbBytes(empty) + more);
-    return { ...empty, cause, data: { ...empty.data, provider } };
+    return { ...empty, data: { ...empty.data, provider: "x".repeat(4096 - appEventJsonbBytes(empty) + more) } };
   };
   const record = (event: unknown, limit = "1") =>
     context(["record", fixture.type], { "shape-only": true, limit }, "json", () => new Response(`${JSON.stringify(event)}\n`));

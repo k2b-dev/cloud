@@ -294,10 +294,7 @@ if (isOwnMessage) return;
 
 The publisher forwards the request's ID as `cause.requestId` when present,
 including calls through `chat.message.post`, so effects can be correlated with
-the originating capability execution. When a service account sends the message,
-`cause.serviceAccountId` names it, see
-[the account that caused an event](#know-which-service-account-caused-an-event).
-Empty IDs or IDs over the envelope's
+the originating capability execution. Empty IDs or IDs over the envelope's
 256-character bound are omitted; optional correlation never prevents posting.
 Correlation does not suppress delivery:
 use the author check for self-posts, and durable event-ID receipts for retries.
@@ -384,8 +381,7 @@ through `.max(n)`. Finite enums and literals are supported; schema references,
 recursive schemas and open records are rejected. Schemas must preserve their
 JSON shape. The complete envelope
 must fit in **4096 bytes**, measured as PostgreSQL `jsonb::text`, including
-separator spaces. `cause.serviceAccountId` does not count, because Cloud adds it.
-Startup rejects unbounded declarations and required minimum
+separator spaces. Startup rejects unbounded declarations and required minimum
 data that cannot fit with a UUID-reference envelope. A schema may still allow
 individual values that exceed the remaining envelope budget; publishing checks
 the exact complete envelope inside the transaction and rejects those values.
@@ -533,33 +529,26 @@ Every delivery carries this shape:
   "source": "core",
   "time": "2026-01-01T00:00:00.000Z",
   "subject": { "type": "core.user", "id": "22222222-2222-4222-8222-222222222222" },
-  "cause": {
-    "requestId": "fixture-request",
-    "serviceAccountId": "33333333-3333-4333-8333-333333333333"
-  },
+  "cause": { "requestId": "fixture-request" },
   "data": { "userId": "22222222-2222-4222-8222-222222222222", "provider": "local" }
 }
 ```
 
 `id` is a UUID, `time` is an ISO timestamp, and `source` is the publishing app
 ID. `subject.type` and optional `place.type` are full Type IDs. `place` has
-`{ type, id }`. `group`, when the application declares one, has `{ type, id }`
-too. `cause` is there when the application named a request. It always has
-`requestId`, and `serviceAccountId` only when a service account acted in that
-request. Both are hints about the origin and give nobody a right.
+`{ type, id }`; `cause`, when present, has only `requestId`. A request ID is
+correlation metadata, not a user's authority. `group`, when the application
+declares one, has `{ type, id }` too.
 
-## Know which service account caused an event
+An event never says who made the change, unless the application writes it into
+`data`. See [Name the request of a change](#name-the-request-of-a-change).
 
-`cause.serviceAccountId` is the ID of the service account that acted in the
-request, also when it acts with all rights of its person. Cloud takes it from
-the sign-in it checked for this request. A handler can compare it with its own
-account and skip what it did itself.
+## Name the request of a change
 
-**Name the request when the change happens in it.** Pass `requestId` to
-`publish()` in a route or a capability that changes something itself: the
-`x-request-id` header of the request, or `context.requestId` of the capability.
-Leave it out in jobs, in work that goes on after the answer, and when you report
-a change that somebody made earlier.
+Pass `requestId` to `publish()` in a route or a capability that changes
+something itself: the `x-request-id` header of the request, or
+`context.requestId` of the capability. Leave it out in jobs, in work that goes
+on after the answer, and when you report a change that somebody made earlier.
 
 ```ts
 app.post("/items/:id/rename", async (c) => {
@@ -576,41 +565,46 @@ app.post("/items/:id/rename", async (c) => {
 });
 ```
 
-Cloud adds the account only if `requestId` is exactly the ID of the request that
-runs at this moment, in this process, and a service account acts in it. The
-event has no account in every other case:
+The event then has the ID as `cause.requestId`, exactly as the caller sent it.
+When a service account acts in this request, Cloud also keeps the ID of the
+account beside the event. Core needs it to recognize what an account caused
+itself. **Nobody who receives the event gets the account**: no handler of an
+application, no Code, and no command of `cld`. An event does not show that Cloud
+knows an account, and two events do not show that the same account caused them.
+
+Cloud keeps the account only if `requestId` is exactly the ID of the request
+that runs at this moment, in this process. It keeps nothing in every other case:
 
 - A person acts, whether they signed in with a browser, a phone or a program
-  that uses OAuth. The event never says that it was a person, or which one.
+  that uses OAuth.
 - `publish()` gets no `requestId`, or the ID of another request.
 - The request is not signed in yet, or its answer is already there.
-- A handler for Code gets the event later through catch-up.
 - Core is older than `@k2b/cloud` in the application. The event is not held
   back, and the application logs a warning.
 
-So an event without an account does not prove that a person acted.
-
 `publish()` has no field for the account. An application that passes `cause` or
-`serviceAccountId` gets a type error, and `publish()` throws. The account is
-still only a hint. An application that writes to `events.outbox` itself could
-put any account there, so never decide with it what somebody may read or do.
-Cloud drops an account inside the payload of such a row, and an ID that belongs
-to no service account.
-
-The ID leads to the account and not to a person: no Cloud route gives the owner
-of an account to somebody who only knows its ID. Administrators see the owner in
-the Accounts administration.
+`serviceAccountId` gets a type error, and `publish()` throws.
 
 ### The request ID of a service account
 
 Whoever calls Cloud can choose `x-request-id`. In a request of a service account
-the application therefore sees the sent ID with an ending for this account, for
-example `req-17~sa-Vq3x0ZkP1aE`. Cloud removes such an ending from every ID that
-comes in. Two requests of different accounts never have the same ID, even if
-both sent `req-17`. The same call sent again keeps its ID. Do not take the ID
-apart, and compare it only as a whole. An ID that is missing, has more than 185
-characters or contains something else than visible ASCII stays as it was sent, and
-such a request names no account.
+the application therefore sees the sent ID with an ending, for example
+`req-17~sa-Vq3x0ZkP1aE`. Two requests of different accounts never have the same
+ID, even if both sent `req-17`. The same call sent again keeps its ID. The
+ending does not show which account it is, and two different IDs of one account
+have different endings. Cloud removes such an ending from every ID that comes in.
+Do not take the ID apart, and compare it only as a whole.
+
+Only your application sees the ending. What Cloud keeps and sends on has the ID
+as the caller sent it: `cause.requestId` of an event, the audit log, and the
+history of capabilities. So an administrator finds a call with the ID that the
+caller knows. What your application stores itself, such as its log entries or
+its own tables, has the ID with the ending. There, search for the beginning of
+the ID.
+
+An ID that has more than 185 characters or contains something else than visible
+ASCII stays as it was sent, and Cloud keeps no account for such a request. A
+route that got no ID has none to name. For a capability, Cloud makes an ID.
 
 ## Publish in the domain transaction
 
@@ -624,16 +618,15 @@ event key, and `{ subject, data, requestId? }`, where `subject` is the subject
 ID. For an event with a place, also pass its ID as `place`, and for an event
 with a group its ID as `group`. Cloud derives the
 Type IDs, the event type and version, and the source app from the declaration;
-`requestId` becomes `cause.requestId` in the envelope, and Cloud adds
-[the service account that acts in this request](#know-which-service-account-caused-an-event).
+`requestId` becomes `cause.requestId` in the envelope, see
+[Name the request of a change](#name-the-request-of-a-change).
 
 An optional fourth argument `{ id }` names the event with an ID of your own,
 unique per app. Use it when the fact can be published again after a crash, for
 example by a worker that reads changes from another store and moves its cursor
 only after the commit. Derive the ID from the fact, so the retry names the same
 event: a named event still waiting in the outbox stays as it is, and Cloud
-drops one that was already sent when it arrives again. It also keeps the account
-of the first time, or none. Cloud scopes the ID to
+drops one that was already sent when it arrives again. Cloud scopes the ID to
 the publishing app: the envelope's `id` is a UUID derived from both, so another
 app that picks the same ID publishes an event of its own. Without `{ id }`,
 every call is a new event.

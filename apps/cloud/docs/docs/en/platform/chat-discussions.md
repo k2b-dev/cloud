@@ -199,4 +199,3 @@ including posts through `chat.message.post`. A background handler that posts
 results into its input chat must skip messages whose `data.author` matches its
 own account before performing effects. `cause.requestId` joins the event to its
 capability execution; it does not itself prevent a response loop.
-`cause.serviceAccountId` names the account when a service account posted.

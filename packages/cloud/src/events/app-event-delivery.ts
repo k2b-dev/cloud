@@ -1,8 +1,9 @@
 import type { Topic, TopicConfig } from "@k2b/sync";
+import type { SQL } from "bun";
 import { assertAppEventSize } from "../_internal/app-event-size";
 import { lazySync } from "../_internal/process-sync";
 import { notifyPgOutbox } from "../_internal/work-wake";
-import { type AppEventEnvelope, AppEventEnvelopeSchema, splitAppEventAccount } from "../contracts/app-events";
+import { type AppEventEnvelope, AppEventEnvelopeSchema } from "../contracts/app-events";
 import { sql } from "../runtime/clients";
 import { logger } from "../services/logging";
 import { createPgOutbox, PgOutboxDeferred } from "../services/outbox";
@@ -25,8 +26,8 @@ export const appEventTopicConfig = () =>
   }) satisfies TopicConfig;
 
 /**
- * The event with the account of `publish()` beside it. A Core of an earlier release drops a top-level field that it does
- * not know and accepts the event, but refuses one with an unknown field in its cause.
+ * The event with the account of `publish()` beside it, for Core alone: Core keeps the account and gives it to nobody who
+ * receives the event. A Core of an earlier release drops the field that it does not know and accepts the event.
  */
 export type AppEventMessage = AppEventEnvelope & { serviceAccountId?: string };
 
@@ -40,14 +41,11 @@ export type AppEventOutboxRow = {
   attempts: number;
   ordering_key: string;
   payload: AppEventEnvelope;
-  /** Absent while a Core of an earlier release owns the table. */
+  /** From `events.outbox_accounts`, beside the row. */
   service_account_id?: string | null;
 };
 
-/**
- * The committed row owns identity, source and timestamp, including for SQL writers. The account comes only from the
- * column that `publish()` fills: one inside the payload was written past it and is dropped.
- */
+/** The committed row owns identity, source and timestamp, including for SQL writers. */
 export const appEventFromOutbox = (row: AppEventOutboxRow): AppEventMessage => {
   const envelope = AppEventEnvelopeSchema.parse({
     ...row.payload,
@@ -56,8 +54,23 @@ export const appEventFromOutbox = (row: AppEventOutboxRow): AppEventMessage => {
     time: new Date(row.created_at).toISOString(),
   });
   assertAppEventSize(envelope);
-  const { event } = splitAppEventAccount(envelope);
-  return row.service_account_id ? { ...event, serviceAccountId: row.service_account_id } : event;
+  return row.service_account_id ? { ...envelope, serviceAccountId: row.service_account_id } : envelope;
+};
+
+let accountsReady = false;
+/** Core makes the table for the accounts when it is updated. Until then an event goes without its account. */
+export const canKeepAppEventAccounts = async (db: SQL): Promise<boolean> => {
+  if (accountsReady) return true;
+  const [core] = await db<{ ready: boolean }[]>`SELECT to_regclass('events.outbox_accounts') IS NOT NULL AS ready`;
+  accountsReady = core?.ready ?? false;
+  return accountsReady;
+};
+
+const withAccount = async (row: AppEventOutboxRow): Promise<AppEventOutboxRow> => {
+  if (!row.payload.cause || !(await canKeepAppEventAccounts(sql))) return row;
+  const [account] = await sql<{ service_account_id: string }[]>`
+    SELECT service_account_id FROM events.outbox_accounts WHERE event_id = ${row.id}::uuid`;
+  return { ...row, service_account_id: account?.service_account_id ?? null };
 };
 
 export const appEventOutbox = (appId: string, publish: (row: AppEventOutboxRow) => Promise<unknown>) => {
@@ -79,7 +92,7 @@ export const appEventOutbox = (appId: string, publish: (row: AppEventOutboxRow) 
     reconcileIntervalMs: 5_000,
     publish: async (row) => {
       if (row.payload.group) await awaitGroupSupport();
-      return publish(row);
+      return publish(await withAccount(row));
     },
   });
 };

@@ -1,6 +1,6 @@
 /** Platform-owned events schema. Core and the public test installer share this DDL. */
 import type { TransactionSQL } from "bun";
-import { addColumns, createIndexes } from "./migration-ddl";
+import { createIndexes, replaceTrigger } from "./migration-ddl";
 import { ensureSchema } from "./postgres";
 
 /** Run in the owning migration transaction; applications use events/testing instead. */
@@ -25,9 +25,24 @@ export const migrateEventsSchema = async (tx: TransactionSQL): Promise<void> => 
       created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `.simple();
-  // The account of an app event stays beside the payload: the size limit is for what the application published, and an
-  // application or a Core of an earlier release reads the same payload as before.
-  await addColumns(tx, "events.outbox", { service_account_id: "UUID" });
+  // The account of an app event has a table of its own. An application that keeps running during the update has prepared
+  // `RETURNING outbox.*` on each of its connections, and PostgreSQL refuses that statement once per connection as soon as
+  // the outbox gets another column: its events and live updates would wait. So never change the columns of events.outbox.
+  await tx`CREATE TABLE IF NOT EXISTS events.outbox_accounts (event_id UUID PRIMARY KEY, service_account_id UUID NOT NULL)`.simple();
+  // A trigger instead of a foreign key, so an application's tests can still empty the outbox with TRUNCATE.
+  await tx`
+    CREATE OR REPLACE FUNCTION events.forget_outbox_account() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      DELETE FROM events.outbox_accounts WHERE event_id = OLD.id;
+      RETURN NULL;
+    END $$
+  `.simple();
+  await replaceTrigger(
+    tx,
+    "events.outbox",
+    "forget_account",
+    "CREATE TRIGGER forget_account AFTER DELETE ON events.outbox FOR EACH ROW WHEN (((old.kind = 'event'::text) AND (old.payload ? 'cause'::text))) EXECUTE FUNCTION events.forget_outbox_account()",
+  );
   await tx`DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='events.outbox'::regclass
       AND conname='outbox_kind_check' AND pg_get_constraintdef(oid) LIKE '%code_owner_deleted%') THEN

@@ -3,9 +3,9 @@
 "@k2b/cloud-product": minor
 ---
 
-An app event can say which service account caused it, and never which person. When your application passes the ID of the running request to `publish()`, Cloud adds the account that acts in this request as `cause.serviceAccountId`. For a person, for another request and for work outside a request the field is missing. Naming the request stays voluntary, and an application cannot write the account itself. The field is a hint about the origin and gives nobody a right.
+Cloud knows which service account caused an app event. When your application passes the ID of the running request to `publish()`, Cloud keeps the account that acts in this request beside the event. Only Core reads it. No application, no Code and no command of `cld` gets it, and events look the same as before. For a person, for another request and for work outside a request Cloud keeps nothing. Naming the request stays voluntary, and an application cannot write the account itself.
 
-- What Cloud adds does not count toward the 4096 bytes of an event. Code and applications that listen to events run unchanged.
-- In a request of a service account your application now sees `x-request-id` and `context.requestId` with an ending for this account, for example `req-17~sa-Vq3x0ZkP1aE`. So two accounts never share an ID, although callers choose it. The same call sent again keeps its ID, and the IDs of people stay as they were sent.
-- You can update Core and your applications in any order. Until both are updated, some events have no account, and none waits or gets lost.
-- `appEventFixture()` from `@k2b/cloud/events/testing` takes `serviceAccountId` for your own tests.
+- In a request of a service account your application now sees `x-request-id` and `context.requestId` with an ending, for example `req-17~sa-Vq3x0ZkP1aE`. So two accounts never share an ID, although callers choose it. The ending does not show which account it is. The same call sent again keeps its ID, and the IDs of people stay as they were sent.
+- Events, the audit log and the history of capabilities have the ID without the ending, so you find a call with the ID that the caller sent. What your application stores itself has the ending.
+- An event at the limit of 4096 bytes is accepted, and one that is a byte larger is refused with the same message, in `publish()`, `cld events` and the catch-up of Code.
+- You can update Core and your applications in any order. No event waits or gets lost.

@@ -167,8 +167,6 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     // Expand only: old runs remain unclassified; never guess from historical error strings.
     await tx`ALTER TABLE code.runs ADD COLUMN IF NOT EXISTS first_refused_call_ordinal INTEGER
       CHECK (first_refused_call_ordinal > 0)`.simple();
-    // The service account of the event that started the run, beside its input.
-    await addColumns(tx, "code.runs", { event_service_account_id: "UUID" });
     // json preserves exact result text: no exponent expansion or separator whitespace beyond CAPABILITY_MAX_RESULT_BYTES.
     await tx`CREATE TABLE IF NOT EXISTS code.calls (
       run_id UUID NOT NULL REFERENCES code.runs(id) ON DELETE CASCADE, ordinal INTEGER NOT NULL CHECK (ordinal > 0),

@@ -446,52 +446,21 @@ test("the size limit counts the group", () => {
   expect(() => assertAppEventSize({ ...empty, data: { text: `${text}x` } })).toThrow("4096");
 });
 
-test("the account beside an event does not count, wherever the event is checked", async () => {
-  const serviceAccountId = "00000000-0000-4000-8000-000000000003";
-  const seen: unknown[] = [];
-  const receiver = defineCapabilities({
-    protocolVersion: 2,
-    subscribes: {
-      "core.user.created": {
-        version: 1,
-        schema: z.object({ text: z.string().max(5000) }),
-        run: async ({ cause }) => void seen.push(cause),
-      },
-    },
-  });
-  bindAppEvents("account-receiver", receiver);
-  const plain = AppEventEnvelopeSchema.parse({ ...envelope(), cause: { requestId: "req-1" }, data: { text: "" } });
-  const text = "x".repeat(4096 - appEventJsonbBytes(plain));
-  const cause = { requestId: "req-1", serviceAccountId };
-  await deliverTestAppEvent(receiver, "core.user.created", { ...plain, cause, data: { text } });
-  expect(seen).toEqual([cause]);
-  await expect(deliverTestAppEvent(receiver, "core.user.created", { ...plain, cause, data: { text: `${text}x` } })).rejects.toThrow(
-    APP_EVENT_TOO_LARGE,
-  );
-});
-
-test("only the column of publish() puts an account beside an event", () => {
-  const [account, forged] = ["00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000004"];
-  const payload = { ...envelope(), cause: { requestId: "req-1", serviceAccountId: forged } };
-  const row = { id: userId, app_id: "core", created_at: "2026-02-02T12:00:00Z", attempts: 0, ordering_key: "one", payload };
-  for (const [service_account_id, expected] of [
-    [undefined, undefined],
-    [null, undefined],
-    [account, account],
-  ] as const) {
-    const message = appEventFromOutbox({ ...row, service_account_id });
-    expect(message.serviceAccountId).toBe(expected);
-    expect(message.cause).toEqual({ requestId: "req-1" });
-    expect(JSON.stringify(message)).not.toContain(forged);
+test("the account stays beside the event, for Core alone, and nobody can write it into an event", async () => {
+  const account = "00000000-0000-4000-8000-000000000003";
+  const payload = AppEventEnvelopeSchema.parse({ ...envelope(), cause: { requestId: "req-1" }, data: { text: "" } });
+  const full = { ...payload, data: { text: "x".repeat(4096 - appEventJsonbBytes(payload)) } };
+  const row = { id: payload.id, app_id: "core", created_at: payload.time, attempts: 0, ordering_key: "one", payload: full };
+  // The account takes nothing of the size that an application has for its event.
+  expect(appEventFromOutbox(row)).toEqual(full);
+  expect(appEventFromOutbox({ ...row, service_account_id: null })).toEqual(full);
+  expect(appEventFromOutbox({ ...row, service_account_id: account })).toEqual({ ...full, serviceAccountId: account });
+  expect(() => appEventFromOutbox({ ...row, payload: { ...full, data: { text: `${full.data.text}x` } } })).toThrow(APP_EVENT_TOO_LARGE);
+  // The public form of an event has no place for it.
+  for (const extra of [{ serviceAccountId: account }, { cause: { requestId: "req-1", serviceAccountId: account } }]) {
+    expect(AppEventEnvelopeSchema.safeParse({ ...payload, ...extra }).success).toBe(false);
+    const input = { subject: userId, data: { userId, provider: "password" as const }, requestId: "req-1", ...extra };
+    // @ts-expect-error The input has no field for the account.
+    expect(() => appEventFixture(fixtureCapabilities, "user.created", input)).toThrow("cannot name an account");
   }
-});
-
-test("a fixture names an account only together with its request", () => {
-  const input = { subject: userId, data: { userId, provider: "password" as const } };
-  const serviceAccountId = "00000000-0000-4000-8000-000000000003";
-  expect(appEventFixture(fixtureCapabilities, "user.created", { ...input, requestId: "req-1" }, { serviceAccountId }).cause).toEqual({
-    requestId: "req-1",
-    serviceAccountId,
-  });
-  expect(() => appEventFixture(fixtureCapabilities, "user.created", input, { serviceAccountId })).toThrow("requestId");
 });

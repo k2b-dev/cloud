@@ -384,22 +384,22 @@ with roughly 4% of stream space left beyond that allowance. At the full
 4096-byte envelope limit plus the allowance, only 52,428 events fit: about
 two days at 0.3 events/s. Byte pressure can shorten history before seven days.
 
-The limit of 4096 bytes is for what the application publishes. When Cloud adds
-the service account that caused the event, it stands beside the event and takes
-at most **58 bytes** more in the stream: `,"serviceAccountId":"<UUID>"`. The
-largest message is therefore 4154 bytes. The measured notebook message has 692
-retained bytes, of which 428 bytes are transport. With the account these become
-486 bytes, less than half of the 1024-byte allowance. All numbers on this page
-that use the allowance stay valid: 52,428 events at the limit, 0.3 events/s, and
-524 due tasks in one tick. In PostgreSQL the account has a UUID column of 16
-bytes in `events.outbox`, `events.app_events` and, for a run that an event
-started, `code.runs`. The size checks of the tables measure the event without it.
+When a service account caused the event, Cloud keeps its ID beside the event. In
+the stream this takes at most **58 bytes** more: `,"serviceAccountId":"<UUID>"`.
+It does not count toward the 4096 bytes, so the largest message has 4154 bytes.
+The measured notebook message has 692 retained bytes, of which 428 bytes are
+transport. With the account these become 486 bytes, less than half of the
+1024-byte allowance. All numbers on this page that use the allowance stay valid:
+52,428 events at the limit, 0.3 events/s, and 524 due tasks in one tick. In
+PostgreSQL the account has a UUID column of 16 bytes in `events.app_events`.
+While the event waits in the outbox, the account has a row in
+`events.outbox_accounts`, which goes away together with the row of the event.
 
-During an update an event may go without its account. An application that runs
-before Core is updated finds no column for it, publishes the event as before and
-logs one warning. A new Core sends an event with an account to an application of
-an earlier release, gets `422`, and sends it again without the account in the
-same attempt. No event waits or gets lost for the account.
+You can update Core and the applications in any order. An application that keeps
+running while Core is updated sends its events without a pause. An application
+that is newer than Core publishes its events without the account and logs one
+warning.
+
 JetStream reserves the byte limit on every replica; replication multiplies
 physical storage. The stream buffers events until Core stores them, so this
 outage budget matters when Core cannot ingest.

@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { APP_EVENT_MAX_BYTES, type AppEventEnvelopeSchema, splitAppEventAccount } from "../contracts/app-events";
+import { APP_EVENT_MAX_BYTES, type AppEventEnvelopeSchema } from "../contracts/app-events";
 
 type JsonValue = z.infer<ReturnType<typeof z.json>>;
 
@@ -38,9 +38,8 @@ export const APP_EVENT_TOO_LARGE = `App event exceeds ${APP_EVENT_MAX_BYTES} Pos
 
 type ParsedAppEvent = z.infer<typeof AppEventEnvelopeSchema>;
 
-/** The one measure of an event: what the application published, without the account that Cloud added. */
-export const appEventFits = (event: ParsedAppEvent): boolean =>
-  appEventJsonbBytes(splitAppEventAccount(event).event) <= APP_EVENT_MAX_BYTES;
+/** The one measure of an event, wherever Cloud checks it. */
+export const appEventFits = (event: ParsedAppEvent): boolean => appEventJsonbBytes(event) <= APP_EVENT_MAX_BYTES;
 
 export const assertAppEventSize = (event: ParsedAppEvent): void => {
   if (!appEventFits(event)) throw new Error(APP_EVENT_TOO_LARGE);

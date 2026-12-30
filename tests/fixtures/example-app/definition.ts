@@ -14,7 +14,8 @@ import { bedServiceAccounts } from "./bed-access";
  * It is written once and comes in two versions. `bare` gives only what the contract of `@k2b/cloud` requires. `full` also
  * gives voluntary details: a type has a reader, an icon, a color, words for a number, a container and what service accounts
  * may do; an answer has a context, a status, links and a view; an action has a policy and a review, or says that only
- * people do it; an event has a place and a group and names the request it happens in; the app has German titles, an SDK name, an access rule and its look.
+ * people do it; an event has a place and a group and names the request it happens in; the app has German titles, an SDK
+ * name, an access rule and its look.
  *
  * Other voluntary details are missing on purpose, because no test here needs them: Universal Search, widgets, commands,
  * Skills, pages of a type, its lists of readable things and of managers, its Skills for the Assistant, titles for Code,

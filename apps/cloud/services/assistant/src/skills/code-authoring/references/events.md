@@ -51,10 +51,8 @@ export default app;
 
 The handler receives `id`, `type`, `version`, `source`, `time`, `subject`
 (`{ type, id }`), `place` (`{ type, id }`, the declared place), optional `cause`
-and `data`. `cause.serviceAccountId` is the service account that caused the
-event. It is missing for a person, and also when the app or Cloud cannot say it.
-It is only a hint: never decide with it what somebody may do. Data holds
-references, never content, and the event grants no access. Read the current state through the SDK. Cloud checks that the
+and `data`. Data holds references, never content, and the event grants no
+access. Read the current state through the SDK. Cloud checks that the
 executing account can still read the place before it admits a run and again before each attempt.
 
 ## Handle incoming mail

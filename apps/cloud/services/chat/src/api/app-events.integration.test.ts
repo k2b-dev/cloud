@@ -6,7 +6,7 @@ import { type AppEventEnvelope, AppEventEnvelopeSchema } from "@k2b/cloud/contra
 import { createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createAppEventBroker, subscribeResourceEvent } from "@k2b/cloud/services/app-events";
-import { type AppEventOutboxRow, appEventFromOutbox } from "../../../../../../scripts/fixtures/app-runtime";
+import { type AppEventOutboxRow, appEventFromOutbox, appEventOutbox } from "../../../../../../scripts/fixtures/app-runtime";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { chatEvents } from "../app-events";
 import { chatCapabilities } from "../capabilities";
@@ -127,7 +127,7 @@ suiteFor(
     if (result.ok) expect((await chatCapabilities.queries["message.read"].run({ id: result.data.data.id }, scoped)).ok).toBeFalse();
   });
 
-  test("a message of a service account carries the account to whoever listens, and a message of a person names nobody", async () => {
+  test("whoever listens never learns which account sent a message, also when the message names its author", async () => {
     const owner = await f.person();
     const chat = await f.fixture(owner);
     const [robot] = await sql<
@@ -144,6 +144,7 @@ suiteFor(
     const personal = await f.credential(owner, ["read", "write"]);
     const [laptop] = await sql<{ id: string }[]>`SELECT id FROM auth.service_accounts WHERE delegated_user_id = ${owner.id}::uuid`;
     const heard: AppEventEnvelope[] = [];
+    const compared: (string | null)[] = [];
     const broker = createAppEventBroker({
       registry: async () => [
         {
@@ -156,7 +157,10 @@ suiteFor(
         },
       ],
       authorizeResource: async () => true,
-      resourceConsumer: () => async (_binding, event) => void heard.push(event),
+      resourceConsumer: () => async (_binding, event, context) => {
+        heard.push(event);
+        compared.push(context.serviceAccountId);
+      },
     });
     await broker.reconcileSubscriptions();
     // Somebody listens at this conversation, as Code does.
@@ -175,9 +179,10 @@ suiteFor(
       },
     });
     await sql`UPDATE events.app_subscriptions SET first_seen_at = '2000-01-01T00:00:00Z' WHERE id = ${subscription}`;
-    const expected: [string, string | undefined][] = [];
+    const sent: string[] = [];
     let sequence = 0;
-    // All three send the same ID with their request.
+    const outbox = appEventOutbox("chat", async (row) => broker.accept(appEventFromOutbox(row), ++sequence));
+    // All three send the same ID with their request. Two of the messages have the same author, a person.
     for (const [headers, account] of [
       [{ authorization: `Bearer ${key.data.token}` }, robot!.id],
       [personal, laptop!.id],
@@ -190,14 +195,19 @@ suiteFor(
       });
       expect(response.status).toBe(201);
       const { id } = MessageViewSchema.parse(await response.json());
-      expected.push([id, account]);
-      const [row] = await sql<AppEventOutboxRow[]>`DELETE FROM events.outbox
-        WHERE app_id = 'chat' AND kind = 'event' AND payload->'subject'->>'id' = ${id} RETURNING *`;
-      await broker.accept(appEventFromOutbox(row!), ++sequence);
+      sent.push(id);
+      const [row] = await sql<AppEventOutboxRow[]>`SELECT * FROM events.outbox
+        WHERE app_id = 'chat' AND kind = 'event' AND payload->'subject'->>'id' = ${id}`;
+      await outbox.dispatch(row!);
       await broker.work();
     }
-    expect(heard.map(({ subject, cause }) => [subject.id, cause?.serviceAccountId])).toEqual(expected);
-    expect(heard.at(-1)?.cause).toEqual({ requestId: "one-id" });
+    expect(heard.map(({ subject, cause }) => [subject.id, cause])).toEqual(sent.map((id) => [id, { requestId: "one-id" }]));
+    // The two events of the person differ in nothing that says which one the account sent.
+    const [, byAccount, byPerson] = heard.map(({ id: _id, time: _time, subject: _subject, ...event }) => event);
+    expect(byAccount).toEqual(byPerson!);
+    expect(JSON.stringify(heard[1])).not.toContain(laptop!.id);
+    // Core alone can compare the account.
+    expect(compared).toEqual([robot!.id, laptop!.id, null]);
   });
 
   test("replies in general and named threads name the original root, not a reply's body", async () => {

@@ -1,7 +1,7 @@
-// The way of an event with a service account, from publish() to its readers: at the size limit, published twice, past the
-// framework, and between an application and a Core of different releases.
+// The way of an event with a service account, from publish() to Core, which keeps the account to itself: at the size limit,
+// published twice, past the framework, and between an application and a Core of different releases.
 
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,21 +11,17 @@ import { migrate as migrateEvents } from "../../../apps/cloud/services/core/src/
 import { APP_EVENT_TOO_LARGE, appEventJsonbBytes } from "../../../packages/cloud/src/_internal/app-event-size";
 import { compileCapabilities } from "../../../packages/cloud/src/_internal/capabilities";
 import { createAppEventDeliveryRoutes } from "../../../packages/cloud/src/api/app-event-delivery";
+import { createAppEventRoutes } from "../../../packages/cloud/src/api/app-events";
 import eventsCli from "../../../packages/cloud/src/cli/events";
 import type { CloudCliContext } from "../../../packages/cloud/src/cli/index";
-import {
-  type AppEventEnvelope,
-  AppEventEnvelopeSchema,
-  splitAppEventAccount,
-  withAppEventAccount,
-} from "../../../packages/cloud/src/contracts/app-events";
+import { type AppEventEnvelope, AppEventEnvelopeSchema } from "../../../packages/cloud/src/contracts/app-events";
 import { defineCapabilities } from "../../../packages/cloud/src/contracts/capabilities";
 import type { CapabilityRegistryEntry } from "../../../packages/cloud/src/contracts/registry";
-import { type AppEventMessage, type AppEventOutboxRow, appEventFromOutbox } from "../../../packages/cloud/src/events/app-event-delivery";
+import { type AppEventMessage, appEventFromOutbox, appEventOutbox } from "../../../packages/cloud/src/events/app-event-delivery";
 import { appEvents, bindAppEvents } from "../../../packages/cloud/src/events/app-events";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { setRequestAccount, withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
-import { serviceAccounts } from "../../../packages/cloud/src/services";
+import { audit, serviceAccounts } from "../../../packages/cloud/src/services";
 import { createAppEventBroker, subscribeResourceEvent } from "../../../packages/cloud/src/services/app-events";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
@@ -78,34 +74,31 @@ const entries = Object.entries(compiled).map(
 );
 bindAppEvents(PRODUCER, producer);
 
-/** What an application and a Core of the newest release before this change accept. */
-const EarlierEnvelope = AppEventEnvelopeSchema.extend({ cause: z.strictObject({ requestId: z.string().min(1).max(256) }).optional() });
-
 suiteFor(
   "database",
   "valkey",
   "nats",
 )("the way of an event with a service account", () => {
   const seenByCode: AppEventEnvelope[] = [];
-  const answers: number[] = [];
+  /** The account that a consumer inside Core can compare. */
+  const compared: (string | null)[] = [];
+  /** Every byte that Core sends to an application. */
+  const requests: string[] = [];
   let sequence = 0;
-  let earlierReceiver = false;
   const application = createAppEventDeliveryRoutes(compiled[RECEIVER]!);
   const makeBroker = () =>
     createAppEventBroker({
       registry: async () => entries,
       getApp: async (appId) => entries.find((entry) => entry.appId === appId) ?? null,
       authorizeResource: async () => true,
-      resourceConsumer: () => async (_binding, event) => void seenByCode.push(event),
+      resourceConsumer: () => async (_binding, event, context) => {
+        seenByCode.push(event);
+        compared.push(context.serviceAccountId);
+      },
       fetch: Object.assign(
         async (input: RequestInfo | URL, init?: RequestInit) => {
-          const { envelope } = z.object({ envelope: z.unknown() }).parse(JSON.parse(String(init?.body)));
-          const answer =
-            earlierReceiver && !EarlierEnvelope.safeParse(envelope).success
-              ? new Response(null, { status: 422 })
-              : await application.request("/deliver", init);
-          answers.push(answer.status);
-          return answer;
+          requests.push(JSON.stringify([String(input), [...new Headers(init?.headers)], init?.body]));
+          return application.request("/deliver", init);
         },
         { preconnect: fetch.preconnect },
       ),
@@ -119,8 +112,13 @@ suiteFor(
     return account.data.id;
   };
   /** A request in which this account or person acts. `work` gets the ID as an application sees it. */
-  const requestOf = async <T>(kind: "person" | "service_account", id: string, work: (requestId: string) => Promise<T>): Promise<T> => {
-    const request = new Request("http://producer.test/", { headers: { "x-request-id": "req-1" } });
+  const requestOf = async <T>(
+    kind: "person" | "service_account",
+    id: string,
+    work: (requestId: string) => Promise<T>,
+    sent = "req-1",
+  ): Promise<T> => {
+    const request = new Request("http://producer.test/", { headers: { "x-request-id": sent } });
     let result: { value: T } | undefined;
     await withRequestSql(request, async () => {
       setRequestAccount({ kind, id, personId: null, signInName: null, names: [] });
@@ -142,9 +140,14 @@ suiteFor(
   };
   /** Takes the waiting events out of the outbox as their delivery reads them, and gives Core what arrives over NATS. */
   const messages = async (): Promise<(JsonEvent & Pick<AppEventMessage, "serviceAccountId">)[]> => {
-    const rows = await sql<AppEventOutboxRow[]>`WITH taken AS (DELETE FROM events.outbox WHERE app_id = ${PRODUCER} RETURNING *)
-      SELECT * FROM taken ORDER BY seq`;
-    return rows.map((row) => JSON.parse(JSON.stringify(appEventFromOutbox(row))));
+    const sent: (JsonEvent & Pick<AppEventMessage, "serviceAccountId">)[] = [];
+    await appEventOutbox(PRODUCER, async (row) => sent.push(JSON.parse(JSON.stringify(appEventFromOutbox(row))))).reconcile();
+    return sent;
+  };
+  /** The outbox as the newest release before this change made it. */
+  const dropAccounts = async () => {
+    await sql`DROP TRIGGER forget_account ON events.outbox`.simple();
+    await sql`DROP TABLE events.outbox_accounts`.simple();
   };
   const accept = async (...arrived: unknown[]) => {
     for (const message of arrived) await broker.accept(message, ++sequence);
@@ -159,8 +162,7 @@ suiteFor(
     await sql`UPDATE events.app_broker_status SET last_sequence = 0, state = 'ready', gap_from = NULL, gap_to = NULL, unseen_sequences = '{}'::int8multirange`;
     await sql`TRUNCATE events.app_manifests, events.app_declarations CASCADE`.simple();
     sequence = 0;
-    earlierReceiver = false;
-    for (const list of [heard, seenByCode, answers]) list.length = 0;
+    for (const list of [heard, seenByCode, compared, requests]) list.length = 0;
     broker = makeBroker();
     await broker.reconcileSubscriptions();
     const shelf = { type: `${PRODUCER}.shelf`, id: "shelf-1" };
@@ -181,16 +183,16 @@ suiteFor(
     await sql`UPDATE events.app_subscriptions SET first_seen_at = '2000-01-01T00:00:00Z' WHERE id = ${subscription}`;
   });
 
-  // First in this file: a process looks for the column of the account until it finds it.
-  test("a new application beside an earlier Core loses no event, and names the account as soon as Core is updated", async () => {
+  // First in this file: a process looks for the table of the accounts until it finds it.
+  test("a new application beside an earlier Core loses no event, and Cloud keeps the account as soon as Core is updated", async () => {
     const account = await robot();
     await publish({ text: "before the update" });
-    await sql`ALTER TABLE events.outbox DROP COLUMN service_account_id`.simple();
+    await dropAccounts();
     const early = await requestOf("service_account", account, (requestId) => publish({ requestId, text: "during the update" }));
-    expect(early.cause).toEqual({ requestId: expect.stringMatching(/^req-1~sa-/) });
+    expect(early.cause).toEqual({ requestId: "req-1" });
     await migrateEvents();
     const late = await requestOf("service_account", account, (requestId) => publish({ requestId, text: "after the update" }));
-    expect(late.cause).toEqual({ requestId: early.cause!.requestId, serviceAccountId: account });
+    expect(late.cause).toEqual({ requestId: "req-1" });
     const sent = await messages();
     expect(sent.map((message) => [message.data, message.serviceAccountId])).toEqual([
       [{ text: "before the update" }, undefined],
@@ -199,10 +201,62 @@ suiteFor(
     ]);
     // The earlier Core reads the newest event too. It does not know the field beside the event and leaves it out.
     const { serviceAccountId: _account, ...event } = sent[2]!;
-    expect(EarlierEnvelope.strip().parse(sent[2])).toEqual(event);
+    expect(AppEventEnvelopeSchema.strip().parse(sent[2])).toEqual(event);
   });
 
-  test("a start that finds the columns takes no lock from the writers", async () => {
+  test("an outbox that keeps running during the update of Core delivers at once on each of its connections", async () => {
+    // The outbox as version 0.91.0 of the framework made it and reads it, with `RETURNING outbox.*`.
+    const released =
+      "seq,id,app_id,kind,ordering_key,coalesce_key,payload,attempts,next_attempt_at,claimed_until,last_error,created_at".split(",");
+    await dropAccounts();
+    const columns = await sql<{ name: string }[]>`SELECT attname AS name FROM pg_attribute
+      WHERE attrelid = 'events.outbox'::regclass AND attnum > 0 AND NOT attisdropped`;
+    for (const { name } of columns.filter((column) => !released.includes(column.name)))
+      await sql`ALTER TABLE events.outbox DROP COLUMN ${sql.unsafe(name)}`.simple();
+    const sent: string[] = [];
+    const outbox = appEventOutbox(PRODUCER, async (row) => sent.push(row.id));
+    // Claims wait for each other inside their transactions, so as many at once use as many connections.
+    const claimEverywhere = async () => {
+      const claims = await Promise.allSettled(Array.from({ length: 10 }, () => outbox.claim()));
+      return claims.flatMap((claim) => (claim.status === "rejected" ? [String(claim.reason)] : []));
+    };
+    for (let round = 0; round < 3; round++) await claimEverywhere();
+    expect(await claimEverywhere()).toEqual([]);
+
+    await migrateEvents();
+    expect(await claimEverywhere()).toEqual([]);
+    const event = await requestOf("service_account", await robot(), (requestId) => publish({ requestId }));
+    expect(await outbox.reconcile()).toBe(1);
+    expect(sent).toEqual([event.id]);
+
+    // What this test guards against: with one more column, PostgreSQL refuses the statement on every one of them.
+    await sql`ALTER TABLE events.outbox ADD COLUMN one_more UUID`.simple();
+    const refused = await claimEverywhere();
+    await sql`ALTER TABLE events.outbox DROP COLUMN one_more`.simple();
+    for (let round = 0; round < 3; round++) await claimEverywhere();
+    expect(refused.length).toBeGreaterThan(5);
+    expect(refused[0]).toContain("cached plan must not change result type");
+  });
+
+  test("the account goes away together with the row of its event", async () => {
+    const account = () => sql`SELECT event_id FROM events.outbox_accounts`;
+    await requestOf("service_account", await robot(), (requestId) => publish({ requestId }));
+    expect(await account()).toHaveLength(1);
+    await messages();
+    expect(await account()).toHaveLength(0);
+  });
+
+  test("the audit log has the ID that the caller sent", async () => {
+    const account = await robot();
+    await requestOf("service_account", account, async (requestId) => {
+      expect(requestId).toStartWith("req-1~sa-");
+      await audit.record({ action: "fixture.sent_id", outcome: "allowed", requestId });
+    });
+    const rows = await sql<{ request_id: string }[]>`SELECT request_id FROM audit.events WHERE action = 'fixture.sent_id'`;
+    expect(rows.map((row) => row.request_id)).toEqual(["req-1"]);
+  });
+
+  test("a start that finds everything takes no lock from the writers", async () => {
     for (const [table, migrate] of [
       ["events.outbox", migrateEvents],
       ["events.app_events", migrateAppEvents],
@@ -216,25 +270,20 @@ suiteFor(
   });
 
   test.each(["changed", "moved"] as const)(
-    "an event at the size limit arrives with its account, and one byte more never (%s)",
+    "an event at the size limit arrives, Core keeps its account, and one byte more is refused everywhere (%s)",
     async (event) => {
       const account = await robot();
       const { atLimit, tooLarge, text } = await requestOf("service_account", account, async (requestId) => {
-        const { event: small } = splitAppEventAccount(await publish({ event, requestId }));
+        const small = await publish({ event, requestId });
         await sql`DELETE FROM events.outbox WHERE id = ${small.id}::uuid`;
         const room = 4096 - appEventJsonbBytes(small);
         const text = "x".repeat(room);
         await expect(publish({ event, requestId, text: `${text}x` })).rejects.toThrow(APP_EVENT_TOO_LARGE);
         return { atLimit: await publish({ event, requestId, text }), tooLarge: { ...small, data: { text: `${text}x` } }, text };
       });
-      expect(appEventJsonbBytes({ ...atLimit, cause: { requestId: atLimit.cause!.requestId } })).toBe(4096);
-      expect(atLimit.cause?.serviceAccountId).toBe(account);
+      expect(appEventJsonbBytes(atLimit)).toBe(4096);
       await accept(...(await messages()));
-      expect(await stored(atLimit.id)).toMatchObject({
-        state: "accepted",
-        account,
-        envelope: { cause: { requestId: atLimit.cause!.requestId } },
-      });
+      expect(await stored(atLimit.id)).toMatchObject({ state: "accepted", account, envelope: { cause: { requestId: "req-1" } } });
       await broker.work();
       const [arrived] = event === "changed" ? heard : seenByCode;
       // The outbox sets the time of its row.
@@ -263,7 +312,7 @@ suiteFor(
       ).rejects.toThrow("check constraint");
       await accept({ ...oversized, serviceAccountId: account });
       expect(await stored(oversized.id)).toMatchObject({ state: "rejected", code: "event_too_large", account: null });
-      expect(await replay(withAppEventAccount(oversized, account))).toContain(APP_EVENT_TOO_LARGE);
+      expect(await replay(oversized)).toContain(APP_EVENT_TOO_LARGE);
       expect(await replay(arrived!)).toEqual(arrived!);
     },
   );
@@ -309,7 +358,8 @@ suiteFor(
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
-    return Bun.file(received!).json();
+    // Awaited here: `using` deletes the folder as soon as this function returns.
+    return await Bun.file(received!).json();
   };
 
   test("an event published twice under its own ID keeps what the first one said", async () => {
@@ -334,7 +384,7 @@ suiteFor(
     expect((await stored(unnamed.id))!.envelope).not.toHaveProperty("cause");
   });
 
-  test("an account that did not come from publish() is dropped, and a person is never named", async () => {
+  test("Core keeps no account that is none, and never a person", async () => {
     const account = await robot();
     const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
       VALUES (${`event-person-${crypto.randomUUID()}`}, 'local', 'user', 'Anna Berger') RETURNING id`;
@@ -342,16 +392,15 @@ suiteFor(
     expect(plain.cause).toEqual({ requestId: "req-1" });
     const [asBefore] = await messages();
     expect(asBefore).toEqual({ ...plain, time: asBefore!.time });
-    // Written past publish(), straight into the outbox.
-    const forged = { ...plain, id: crypto.randomUUID(), cause: { requestId: "req-1", serviceAccountId: account } };
-    await sql`SELECT events.enqueue(${forged.id}::uuid, ${PRODUCER}, 'event', 'k', ${JSON.stringify(forged)}::text::jsonb)`;
-    const [sent] = await messages();
-    expect(sent).toMatchObject({ cause: { requestId: "req-1" } });
-    expect(JSON.stringify(sent)).not.toContain(account);
-    // Straight to Core: inside the cause, the ID of a person, an account that never existed, and no ID at all.
     const direct = (extra: object) => ({ ...plain, id: crypto.randomUUID(), ...extra });
+    // Inside the cause it is an unknown field, which Core refuses. So it reaches no recipient either.
+    const forged = direct({ cause: { requestId: "req-1", serviceAccountId: account } });
+    await accept(forged);
+    const [refused] = await sql<{ state: string; code: string; envelope: unknown }[]>`
+      SELECT state, code, envelope FROM events.app_events WHERE id = ${forged.id}::uuid`;
+    expect(refused).toMatchObject({ state: "rejected", code: "invalid_envelope" });
+    // Straight to Core: the ID of a person, an account that never existed, and no ID at all.
     const cases = [
-      direct({ cause: { requestId: "req-1", serviceAccountId: account } }),
       direct({ serviceAccountId: person!.id }),
       direct({ serviceAccountId: crypto.randomUUID() }),
       direct({ serviceAccountId: "Anna Berger" }),
@@ -366,11 +415,11 @@ suiteFor(
     for (const extra of [{ serviceAccountId: account }, { cause: { requestId: "req-1", serviceAccountId: account } }]) {
       const input = { subject: "item-1", group: "shelf-1", data: { text: "" }, ...extra };
       // @ts-expect-error The input has no field for the account.
-      await expect(sql.begin((tx) => appEvents(producer).publish(tx, "changed", input))).rejects.toThrow("cannot name its account");
+      await expect(sql.begin((tx) => appEvents(producer).publish(tx, "changed", input))).rejects.toThrow("cannot name an account");
     }
   });
 
-  test("an account that was deleted meanwhile stays named", async () => {
+  test("Core keeps an account that was deleted meanwhile", async () => {
     const account = await robot();
     const event = await requestOf("service_account", account, (requestId) => publish({ requestId }));
     const sent = await messages();
@@ -380,28 +429,64 @@ suiteFor(
     expect(await stored(event.id)).toMatchObject({ account });
   });
 
-  describe("a new Core beside an application of the newest release", () => {
-    test("gives it the event in the shape it knows, once", async () => {
-      earlierReceiver = true;
-      const event = await requestOf("service_account", await robot(), (requestId) => publish({ requestId }));
+  test("no recipient can tell that a service account caused an event, or that two events have the same one", async () => {
+    const account = await robot();
+    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+      VALUES (${`event-person-${crypto.randomUUID()}`}, 'local', 'user', 'Anna Berger') RETURNING id`;
+    const callers = [
+      ["service_account", account, "first"],
+      ["service_account", account, "second"],
+      ["person", person!.id, "third"],
+    ] as const;
+    const admin = createAppEventRoutes(async (c, next) => {
+      c.set("credentialKind", "session");
+      await next();
+    }, broker);
+    // What an application sees in its requests: two of one account have nothing in common.
+    const endings: string[] = [];
+    for (const event of ["changed", "moved"] as const) {
+      const published: JsonEvent[] = [];
+      for (const [kind, id, sent] of callers)
+        published.push(
+          await requestOf(
+            kind,
+            id,
+            (requestId) => {
+              endings.push(requestId.slice(sent.length));
+              return publish({ event, requestId });
+            },
+            sent,
+          ),
+        );
       await accept(...(await messages()));
       await broker.work();
-      expect(answers).toEqual([422, 200]);
-      expect(heard).toHaveLength(1);
-      expect(heard[0]).toMatchObject({ id: event.id, cause: { requestId: event.cause!.requestId }, group: { id: "shelf-1" } });
-      expect(heard[0]!.cause).not.toHaveProperty("serviceAccountId");
-      expect([...(await sql`SELECT state, attempts FROM events.app_deliveries`)]).toEqual([{ state: "done", attempts: 1 }]);
-    });
-
-    test("takes the events that it publishes", async () => {
-      const event = await publish({ requestId: "from-the-earlier-app" });
-      const [message] = await messages();
-      expect(EarlierEnvelope.parse(message)).toEqual(message!);
-      await accept(message);
-      await broker.work();
-      expect(heard).toHaveLength(1);
-      expect(heard[0]!.cause).toEqual({ requestId: "from-the-earlier-app" });
-      expect(await stored(event.id)).toMatchObject({ state: "accepted", account: null });
-    });
+      const arrived = event === "changed" ? heard : seenByCode;
+      expect(arrived.map(({ cause }) => cause)).toEqual([{ requestId: "first" }, { requestId: "second" }, { requestId: "third" }]);
+      // Apart from its own ID, its time and the ID that the caller chose, each event is the same: also the one of the person.
+      const alike = (events: AppEventEnvelope[]) =>
+        new Set(
+          events.map((received) =>
+            JSON.stringify({ ...AppEventEnvelopeSchema.parse(received), id: "", time: "", cause: { requestId: "" } }),
+          ),
+        );
+      expect(alike(arrived).size).toBe(1);
+      expect(alike(published)).toEqual(alike(arrived));
+      const shown = await Promise.all(
+        [`/record/${PRODUCER}.${event}?shapeOnly=true&limit=10`, "/deliveries", "/subscriptions", "/status", "/catalog"].map(
+          async (path) => {
+            const answer = await admin.request(path);
+            expect(answer.status).toBe(200);
+            return answer.text();
+          },
+        ),
+      );
+      for (const received of [published, arrived, requests, shown, await Promise.all(arrived.map(replay))])
+        for (const hidden of [account, person!.id, "~sa-"]) expect(JSON.stringify(received)).not.toContain(hidden);
+    }
+    expect(requests).toHaveLength(callers.length);
+    expect(endings.map((ending) => ending !== "")).toEqual([true, true, false, true, true, false]);
+    expect(endings[0]).not.toBe(endings[1]);
+    // Only the consumer inside Core can compare.
+    expect(compared).toEqual([account, account, null]);
   });
 });

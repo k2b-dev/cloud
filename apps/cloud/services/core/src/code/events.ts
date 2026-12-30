@@ -1,12 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { aiLive } from "@k2b/cloud/ai/live";
 import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
-import {
-  type AppEventDeliveryContext,
-  type AppEventEnvelope,
-  AppEventEnvelopeSchema,
-  splitAppEventAccount,
-} from "@k2b/cloud/contracts/app-events";
+import { type AppEventDeliveryContext, type AppEventEnvelope, AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
 import { audit } from "@k2b/cloud/services";
 import { type ResourceEventBinding, registerResourceEventConsumer, replayResourceEventDelivery } from "@k2b/cloud/services/app-events";
 import { CodeDataError, codePerson } from "./access";
@@ -86,7 +81,6 @@ export async function admitCodeEvent(
       WHERE code_id=${code.id} AND trigger='event' AND state IN ('queued','running')`;
     if ((waiting?.count ?? 0) >= backlog) throw new Error("code_event_backlog_full");
     context.signal.throwIfAborted();
-    const { event, serviceAccountId } = splitAppEventAccount(AppEventEnvelopeSchema.parse(envelope));
     const runId =
       recoverRun ??
       (await insertCodeRun(
@@ -95,8 +89,7 @@ export async function admitCodeEvent(
           versionId: code.activeVersionId,
           trigger: "event",
           entrypoint: entry.entrypoint,
-          input: event,
-          eventServiceAccountId: serviceAccountId,
+          input: AppEventEnvelopeSchema.parse(envelope),
         },
         db,
       ));

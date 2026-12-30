@@ -3,7 +3,7 @@ import { lazySync, sql } from "@k2b/cloud";
 import { getCapabilityCatalogApp, invokeCapabilityWithDataSchema, ResourceReaderRateLimited } from "@k2b/cloud/capabilities/server";
 import { type CodeEventCatchupInput, CodeEventCatchupInputSchema, CodeEventCatchupStatusSchema } from "@k2b/cloud/code";
 import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
-import { AppEventEnvelopeSchema, splitAppEventAccount } from "@k2b/cloud/contracts/app-events";
+import { AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
 import { toPgTextArray } from "@k2b/cloud/services";
 import type { ResourceEventBinding } from "@k2b/cloud/services/app-events";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
@@ -227,8 +227,7 @@ export async function startCodeEventCatchup(codeId: string, raw: CodeEventCatchu
             signal: context.signal,
           });
     if (!resolved.ok) throw new CodeDataError("FORBIDDEN", "Historical source cannot resolve this message with your current permission.");
-    // Nobody checked an account that a source or a caller put into an event of the past.
-    const canonical = splitAppEventAccount(resolved.data.data).event;
+    const canonical = resolved.data.data;
     if (
       canonical.source !== event.source ||
       canonical.type !== event.type ||

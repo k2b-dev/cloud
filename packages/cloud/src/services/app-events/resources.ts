@@ -37,10 +37,16 @@ export const ResourceEventBindingSchema = z
   })
   .strict();
 export type ResourceEventBinding = z.infer<typeof ResourceEventBindingSchema>;
+/**
+ * What only a consumer inside Core gets beside the event: the service account that Cloud verified for the request which
+ * published it. Null when a person acted and when Cloud does not know. Compare it, and never hand it on: an event can name
+ * its author in its data, so whoever reads both learns whose account this is.
+ */
+export type ResourceEventContext = AppEventDeliveryContext & { serviceAccountId: string | null };
 export type ResourceEventConsumer = (
   binding: ResourceEventBinding,
   envelope: AppEventEnvelope,
-  context: AppEventDeliveryContext,
+  context: ResourceEventContext,
 ) => Promise<void | { cancelled: true }>;
 
 // Runtime implementations are installed by Core; the subscription and all work remain in Postgres.

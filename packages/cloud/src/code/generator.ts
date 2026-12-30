@@ -334,7 +334,7 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
       `export type CodeEvent<Type extends string, Data> = {
   id: string; type: Type; version: number; source: string; time: string;
   subject: { type: string; id: string }; place: { type: string; id: string };
-  cause?: { requestId: string; serviceAccountId?: string }; data: Data;
+  cause?: { requestId: string }; data: Data;
 };`,
       `export type CodeEvents = { ${events.join("; ")} };`,
       `/** \`public\` admits visitors without sign-in; \`layout: "plain"\` renders pages alone; \`audience: "owner-data"\` skips the read check; \`scripts: true\` lets its pages run their own scripts, which needs approval like any other policy row. */

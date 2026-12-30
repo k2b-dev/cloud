@@ -1,14 +1,14 @@
 import type { SQL } from "bun";
 import { z } from "zod";
 import { assertAppEventSize } from "../../_internal/app-event-size";
-import { AppEventEnvelopeSchema, splitAppEventAccount } from "../../contracts/app-events";
+import { AppEventEnvelopeSchema } from "../../contracts/app-events";
 import { logger } from "../logging";
 import type { StoredDeclaration } from "./declarations";
 
 const log = logger("app-events:accept");
 // Additive envelope metadata from a newer publisher is compatible with older Core.
 const Envelope = AppEventEnvelopeSchema.strip().extend({ version: z.number().int().min(1).max(2_147_483_647) });
-/** The account that the publishing framework put beside the event. An unusable one never costs the event. */
+/** The account that the publishing framework put beside the event. It stays there. An unusable one never costs the event. */
 const Account = z.object({ serviceAccountId: z.uuid().nullable().catch(null) });
 const Metadata = z.object({
   id: z.uuid(),
@@ -51,8 +51,7 @@ export function createEventAcceptance(db: () => SQL, reconcile: () => Promise<vo
   const accept = async (input: unknown, sequence: number, attempt = 3) => {
     const parsed = Envelope.safeParse(input);
     if (!parsed.success) return reject(input, sequence, "invalid_envelope");
-    // An account inside the cause did not come from the publishing framework.
-    const envelope = splitAppEventAccount(parsed.data).event;
+    const envelope = parsed.data;
     try {
       assertAppEventSize(envelope);
     } catch {
