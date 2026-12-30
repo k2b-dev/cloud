@@ -5,7 +5,7 @@ section: Platform services
 order: 555
 description: Publish a small, versioned RPC surface for cross-app calls, agents, CLI, and MCP.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # App capabilities
@@ -239,6 +239,10 @@ export default await app.start({
 service still owns durable reads and writes, permission checks, and audit
 records. Retry safety is not an application concern: Cloud claims every
 `idempotency: "required"` Action for you.
+
+### Write titles and descriptions for people
+
+See [Write titles and descriptions for people](/en/docs/platform/capability-presentation#write-titles-and-descriptions-for-people).
 
 ### Localize catalog presentation
 
