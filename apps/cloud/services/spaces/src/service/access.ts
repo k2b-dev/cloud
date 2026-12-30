@@ -27,7 +27,7 @@ import {
 import { accounts, audit, serviceAccountCredentials, serviceAccounts, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
 import { type ResourceReader, resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import type { SQL, SQLQuery } from "bun";
 import type { AccessEntry } from "../contracts";
 import { isSpaceResourceId, SPACE_RESOURCE_TYPE, SPACES_APP_ID, spaceObject, spaceRule } from "../permissions";
 import { publishSpaceChange, spacesLive } from "./live";
@@ -103,7 +103,7 @@ const authorizeAccessMutation = async (spaceId: string, caller: SpaceAccessCalle
   return access.ok ? authorizedId(access.data, spaceRule, "admin") : null;
 };
 
-const accessRow = (): AccessPrincipalColumns & Required<Pick<AccessPrincipalColumns, "permission">> => ({
+const accessRow = (): AccessPrincipalColumns & { permission: SQLQuery } => ({
   userId: sql`a.user_id`,
   groupId: sql`a.group_id`,
   serviceAccountId: sql`a.service_account_id`,

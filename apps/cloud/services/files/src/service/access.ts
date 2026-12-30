@@ -66,6 +66,7 @@ export const callerEntries = ({ authority: { accessSubject: subject } }: Storage
       authenticatedOnly: sql`entry.authenticated_only`,
       basisId: sql`entry.basis_id`,
       basisInherited: sql`entry.basis_inherited`,
+      permission: null,
     },
   });
   return sql`(${subject.type === "user" ? tiers.user : tiers.serviceAccount}
