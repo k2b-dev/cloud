@@ -5162,7 +5162,13 @@ const specialistCommands = {
         ctx.print(`Subject: ${inspector.subject || "(no subject)"}`);
         ctx.print(`Message-ID: ${inspector.messageId ?? "unavailable"}`);
         ctx.print(
-          `Stored source: ${inspector.source.available ? `${text.pprintBytes(inspector.source.byteLength ?? 0)} exact` : "unavailable"}`,
+          `Stored source: ${
+            inspector.source.available
+              ? `${text.pprintBytes(inspector.source.byteLength ?? 0)} exact`
+              : inspector.source.unbuildable
+                ? "cannot be built, because an attachment or its stored data is missing or damaged"
+                : "unavailable"
+          }`,
         );
         ctx.print(`MIME parts: ${inspector.parts.length}; attachments: ${inspector.attachments.length}`);
         ctx.print(`Provider placements: ${inspector.placements.length}`);

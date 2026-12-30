@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { z } from "zod";
+import { dockerfilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const mirror = "ghcr.io/k2b-dev/mirror/";
@@ -253,7 +254,7 @@ export const rule: Rule = {
     const state: State = { entries: parseList(listFile, readFileSync(listFile, "utf8"), findings), used: new Set(), findings };
     const read = (path: string): Source => ({ file: join(workspaceRoot, path), text: readFileSync(join(workspaceRoot, path), "utf8") });
     for (const path of repositoryFiles(workspaceRoot)) {
-      if (/^Dockerfile/.test(basename(path))) checkDockerfile(state, read(path));
+      if (dockerfilePattern.test(basename(path))) checkDockerfile(state, read(path));
       else if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) checkWorkflow(state, read(path), workspaceRoot);
       // Scripts and fixtures may name the mirror directly; their digests must follow the list too.
       else if (/\.(tsx?|sh)$/.test(path) && !path.startsWith("scripts/checks/")) checkMirrorReferences(state, read(path));
