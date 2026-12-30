@@ -712,8 +712,9 @@ offer after `cld login`; `cld` verifies every file against the served manifest. 
 ## Offer the OpenAI-compatible API
 
 In AI settings, enable `ai.openai_api_enabled` (**OpenAI-compatible API**) to
-let people create models-only personal API keys and use their granted Assistant
-chat models from external clients. It is off by default. Every request checks
+let external clients use the granted Assistant chat models of a person with a
+models-only personal API key. Nobody can create such a key at the moment, see
+[Connect a client](/en/docs/ai/openai-compatible-api#connect-a-client). It is off by default. Every request checks
 the switch, so turning it off stops new requests with existing keys too;
 provider calls already running continue.
 

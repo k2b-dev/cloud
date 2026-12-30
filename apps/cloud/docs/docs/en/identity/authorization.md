@@ -123,7 +123,7 @@ and on the record of the person.
 An account that acts with all rights of a person, such as the account of a
 personal API key, carries a name that the person typed. The search leaves it out
 for active and ended keys, for every filter and in the total. People do not find
-their own keys here either; those stand under **My account → API keys**. Only
+their own keys here either; those stand under **My account → Service accounts**. Only
 administrators get these accounts, when they ask for them with
 `service_account_kinds=user_delegated`.
 

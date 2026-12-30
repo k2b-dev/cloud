@@ -31,8 +31,8 @@ const ExtendAccount = () => {
 render(
   () => (
     <LocaleProvider locale={document.documentElement.lang}>
-      {screen === "security" || screen === "keys" ? (
-        <SecurityScreen {...securityProps()} view={screen === "keys" ? "keys" : "security"} />
+      {screen === "security" ? (
+        <SecurityScreen {...securityProps()} />
       ) : screen === "phones" ? (
         <SecurityScreen {...securityProps()} phones={phones} />
       ) : screen === "quiet" || screen === "quiet-timer" ? (

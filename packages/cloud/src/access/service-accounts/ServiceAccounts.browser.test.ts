@@ -453,6 +453,28 @@ describe("the section", () => {
     });
   });
 
+  test.each(["en", "de"] as const)("%s: on a phone the line of an account wraps, and nothing of it is cut off", async (locale) => {
+    await withPage(new Server(usual()), { view: phone, locale }, async (tab) => {
+      await row(tab, "Website form").first().waitFor();
+      expect(await line(tab, "Website form")).toContain(
+        locale === "de"
+          ? "Darf bearbeiten · Schlüssel bis 30. Juni 2027 · zuletzt heute um 09:40"
+          : "Can edit · Key until Jun 30, 2027 · last used today at 09:40",
+      );
+      await settled(tab);
+      const cut = await section(tab)
+        .locator(".k2-row *")
+        .evaluateAll((parts) =>
+          parts
+            .filter(
+              (part) => part.clientWidth > 0 && (part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 4),
+            )
+            .map((part) => `${part.className}: ${part.textContent}`),
+        );
+      expect(cut).toEqual([]);
+    });
+  });
+
   test("a row says the level, the end of the key and the last use in the time zone of the person", async () => {
     await withPage(new Server(usual()), {}, async (tab) => {
       await row(tab, "Website form").waitFor();
@@ -1216,6 +1238,35 @@ describe("an account", () => {
       await shown.getByRole("button", { name: "Done" }).click();
       await opened.getByText("Never used").waitFor();
       expect(await tab.getByText("a1b2c3d4", { exact: false }).count()).toBe(0);
+    });
+  });
+
+  test("says when the new key was used, right after it was shown and when somebody comes back to the page", async () => {
+    const server = new Server(usual());
+    /** The program signs in with the key that the account has now. */
+    const used = (lastUsedAt: string) => {
+      server.accounts = server.accounts.map((entry) =>
+        entry.name === "Website form" && entry.key ? { ...entry, key: { ...entry.key, lastUsedAt } } : entry,
+      );
+    };
+    await withPage(server, {}, async (tab) => {
+      await row(tab, "Website form").click();
+      const opened = dialog(tab, "Service account");
+      await opened.getByRole("button", { name: "Replace" }).click();
+      await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace key" }).click();
+      const fresh = dialog(tab, "New API key");
+      await fresh.getByRole("button", { name: "Copy" }).click();
+      used("2027-03-10T09:58:00Z");
+      await fresh.getByRole("button", { name: "Done" }).click();
+      await opened.getByText("Last used today at 10:58").waitFor();
+      await settled(tab);
+      const asked = server.requests.length;
+      used("2027-03-10T09:59:00Z");
+      await settled(tab);
+      // No request while nobody does anything.
+      expect(server.requests).toHaveLength(asked);
+      await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await opened.getByText("Last used today at 10:59").waitFor();
     });
   });
 

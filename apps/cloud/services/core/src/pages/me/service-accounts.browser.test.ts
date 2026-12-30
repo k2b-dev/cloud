@@ -1,0 +1,923 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { User } from "@k2b/cloud/contracts";
+import { robotAvatarFromSeed } from "@k2b/cloud/contracts/avatar";
+import type { PersonServiceAccount } from "@k2b/cloud/contracts/person-service-accounts";
+import * as server from "@k2b/cloud/server";
+import { personServiceAccounts } from "@k2b/cloud/services/person-service-accounts";
+import { LocaleProvider } from "@k2b/ui";
+import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import tailwind from "bun-plugin-tailwind";
+import { Hono } from "hono";
+import type { Browser, Page, Request, Route } from "playwright";
+import { createComponent, type JSX } from "solid-js";
+import { renderAvatarSvg } from "../../../../../../../packages/cloud/src/shared/avatar-art";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { pinPageClock } from "./account-pages.test-fixture";
+
+// The page "Service accounts" of a person's own account: what the server sends first, and everything a person does there
+// afterwards, against a small server of this file. Invented names only.
+const root = mkdtempSync(join(tmpdir(), "core-service-accounts-browser-"));
+registerSsrTestPlugin({ dev: true, rootDir: root });
+process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+setDefaultTimeout(30_000);
+
+const cloudSsr = await import("@k2b/cloud/ssr");
+const page = (await import("./service-accounts.page")).default;
+const { buildFontAssets } = await import("../../../scripts/font-assets");
+const { buildTablerIconAssets } = await import("../../../scripts/tabler-assets");
+const publicDir = join(root, "public");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
+const origin = "https://cloud.example.test";
+const PATH = "/api/me/service-accounts";
+const PAGE = "/me/service-accounts";
+/** What the server says the time is. */
+const NOW = "2027-03-10T10:00:00.000Z";
+/** With a folder here every state is also saved as a picture. */
+const shots = process.env.CLOUD_ACCOUNT_SHOTS;
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8");
+
+const person = { id: "00000000-0000-4000-8000-000000000042", name: "Anna Berger" };
+const annas = {
+  id: person.id,
+  uid: "aberger",
+  roles: ["local", "user"],
+  provider: "local",
+  profile: "user",
+  givenname: "Anna",
+  sn: "Berger",
+  displayName: person.name,
+  mail: "anna.berger@example.test",
+  avatarHash: null,
+  ipa: null,
+  accountExpires: null,
+  lastLoginLocal: null,
+  memberofGroup: [],
+  memberofGroupIds: [],
+  manages: [],
+  managesGroupIds: [],
+} satisfies User;
+
+const uuid = (id: number) => `10000000-0000-4000-8000-${String(id).padStart(12, "0")}`;
+type Key = NonNullable<PersonServiceAccount["key"]>;
+const key = (id: number, expiresAt: string | null, lastUsedAt: string | null = null, state: Key["state"] = "active"): Key => ({
+  id: uuid(900 + id),
+  state,
+  createdAt: "2027-01-01T08:00:00.000Z",
+  expiresAt,
+  lastUsedAt,
+});
+const account = (id: number, name: string, more: Partial<PersonServiceAccount> = {}): PersonServiceAccount => ({
+  id: uuid(id),
+  name,
+  avatarHash: null,
+  access: "own",
+  status: "active",
+  key: key(id, "2027-06-30T10:00:00.000Z"),
+  createdAt: "2027-01-01T08:00:00.000Z",
+  ...more,
+});
+/** In the order of the server: first `own`, then `owner`. */
+const usual = (): PersonServiceAccount[] => [
+  account(1, "Website form", { key: key(1, "2027-06-30T10:00:00.000Z", "2027-03-10T08:40:00.000Z") }),
+  account(2, "Backup", { key: key(2, "2027-03-29T12:00:00.000Z", "2027-03-09T15:02:00.000Z") }),
+  account(3, "Label printer", { key: null }),
+  account(4, "Old import", { status: "disabled", key: key(4, null, null, "account_disabled") }),
+  account(5, "Home automation", { access: "owner", key: key(5, null, "2027-02-02T10:00:00.000Z") }),
+  account(6, "Test script", { access: "owner", key: key(6, "2027-02-01T10:00:00.000Z", null, "expired") }),
+];
+const tokenOf = (id: number) => `cld_${"a1b2c3d4".repeat(3)}_${"0O1lI8B5".repeat(7)}${String(id).padStart(8, "0")}`;
+
+type Refusal = { status: number; code?: string; message?: string; html?: true };
+/** The routes of Core for a person's own accounts, as far as the page can tell. */
+class Server {
+  requests: { method: string; path: string; body: unknown }[] = [];
+  refuse: ((method: string, path: string) => Refusal | undefined) | undefined;
+  hold: Promise<void> | undefined;
+  /** Does what is asked, and then the answer gets lost on its way. */
+  losesAnswer = false;
+  private keys = 0;
+  constructor(public accounts: PersonServiceAccount[]) {}
+
+  async answer(route: Route, request: Request) {
+    const url = new URL(request.url());
+    const method = request.method();
+    const body = request.postData() ? request.postDataJSON() : undefined;
+    this.requests.push({ method, path: url.pathname, body });
+    await this.hold;
+    const refusal = this.refuse?.(method, url.pathname);
+    if (refusal?.html) return route.fulfill({ status: refusal.status, contentType: "text/html", body: "<h1>Bad gateway</h1>" });
+    if (refusal) return route.fulfill({ status: refusal.status, json: { code: refusal.code, message: refusal.message ?? "Refused" } });
+    const [status, json] = this.handle(method, url, body);
+    if (this.losesAnswer && method !== "GET") return route.abort("connectionreset");
+    return route.fulfill({ status, json });
+  }
+  page(number: number, size: number) {
+    const total = this.accounts.length;
+    return {
+      items: this.accounts.slice((number - 1) * size, number * size),
+      pagination: { page: number, per_page: size, total, total_pages: Math.ceil(total / size), has_next: number * size < total },
+    };
+  }
+  /** Puts a key at the account and answers it with its secret, as only this one answer does. */
+  private made(id: string, expiresAt: string | null) {
+    const { state, createdAt, ...fresh } = key(100 + ++this.keys, expiresAt);
+    return {
+      account: this.change(id, { key: { state, createdAt, ...fresh } }),
+      key: { id: fresh.id, expiresAt, token: tokenOf(this.keys) },
+    };
+  }
+  change(id: string, now: Partial<PersonServiceAccount>): PersonServiceAccount {
+    const known = this.accounts.find((entry) => entry.id === id);
+    if (!known) throw new Error("No such account");
+    const changed = { ...known, ...now };
+    this.accounts = this.accounts.map((entry) => (entry.id === id ? changed : entry));
+    return changed;
+  }
+  private handle(method: string, url: URL, body: Record<string, unknown> = {}): [number, unknown] {
+    const [id, part, keyId, deed] = url.pathname.slice(PATH.length + 1).split("/");
+    if (!id && method === "GET") return [200, this.page(Number(url.searchParams.get("page")), Number(url.searchParams.get("per_page")))];
+    if (!id) {
+      const wanted = body as Pick<PersonServiceAccount, "name" | "access"> & { key: { expiresAt: string | null } | null };
+      const created = account(200 + this.accounts.length, wanted.name, { access: wanted.access, key: null });
+      this.accounts = [...this.accounts, created].sort((a, b) => Number(a.access === "owner") - Number(b.access === "owner"));
+      return [201, wanted.key ? this.made(created.id, wanted.key.expiresAt) : { account: created, key: null }];
+    }
+    const known = this.accounts.find((entry) => entry.id === id);
+    if (!known) return [404, { code: "NOT_FOUND", message: "Not found" }];
+    if (part === "avatar") {
+      const { avatarHash } = method === "GET" ? known : this.change(id, { avatarHash: "new" });
+      return [200, { kind: "built", built: body.built ?? robotAvatarFromSeed(id), hasPhoto: false, photo: null, avatarHash }];
+    }
+    if (part === "keys" && method === "POST") {
+      if (known.status !== "active") return [400, { code: "SERVICE_ACCOUNT_NOT_ACTIVE", message: "Disabled" }];
+      if ((known.key?.id ?? undefined) !== keyId) return [409, { code: "CONFLICT", message: "The key changed" }];
+      const keeps = deed === "replace" && !("expiresAt" in body);
+      return [201, this.made(id, keeps ? (known.key?.expiresAt ?? null) : (body.expiresAt as string | null))];
+    }
+    if (part === "keys") return known.key?.id === keyId ? [200, this.change(id, { key: null })] : [404, { code: "NOT_FOUND" }];
+    if (method === "PATCH") return [200, this.change(id, body)];
+    this.accounts = this.accounts.filter((entry) => entry.id !== id);
+    return [200, { deleted: true }];
+  }
+  changes() {
+    return this.requests.filter(({ method }) => method !== "GET");
+  }
+}
+
+const buildHarness = async (): Promise<string> => {
+  const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
+  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
+  const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
+  const build = await Bun.build({
+    entrypoints: [resolve(import.meta.dir, "ServiceAccounts.browser-harness.tsx")],
+    target: "browser",
+    format: "iife",
+    conditions: ["browser"],
+    plugins: [
+      {
+        name: "solid-service-accounts-page-test",
+        setup(builder) {
+          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
+            const result = await transformAsync(await Bun.file(path).text(), {
+              filename: path,
+              babelrc: false,
+              configFile: false,
+              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
+            });
+            return { contents: result.code, loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  if (!build.success) throw new AggregateError(build.logs, "The harness did not build");
+  return build.outputs[0]!.text();
+};
+
+let browser: Browser;
+let css: string;
+let harness: string;
+beforeAll(async () => {
+  const styles = [
+    resolve(import.meta.dir, "../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
+  ];
+  const [script, started, ...built] = await Promise.all([
+    buildHarness(),
+    launchBrowser(),
+    ...styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })),
+    buildFontAssets(publicDir),
+    buildTablerIconAssets(publicDir),
+  ]);
+  harness = script;
+  browser = started;
+  const sheets: string[] = [];
+  for (const build of built.slice(0, 2)) {
+    if (!build || !("success" in build) || !build.success) throw new Error("Could not compile the stylesheets.");
+    sheets.push(await build.outputs[0]!.text());
+  }
+  const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
+  css = ["@layer properties, theme, base, components, utilities;", ...sheets, v2Css].join("\n");
+  if (shots) mkdirSync(shots, { recursive: true });
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+beforeEach(() => {
+  spyOn(cloudSsr, "Layout").mockImplementation(((props: { c: Parameters<typeof server.getLocale>[0]; children: JSX.Element }) =>
+    createComponent(LocaleProvider, {
+      locale: server.getLocale(props.c),
+      get children() {
+        return props.children;
+      },
+    })) as never);
+});
+
+type Options = {
+  width?: 1440 | 390;
+  locale?: "en" | "de";
+  timeZone?: string;
+  /** How far the clock of the person's device is off, in days. */
+  daysOff?: number;
+  mayCreate?: boolean;
+  /** The page as the server sends it, without any script of the page. */
+  html?: string;
+};
+const documentOf = (locale: string, body: string, scripts = "") =>
+  `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><title>Service accounts</title>` +
+  `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/public/fonts.css">` +
+  `<link rel="stylesheet" href="/public/tabler-icons.css"><style>${css}</style>` +
+  `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
+  `<body class="k2b-ui"><main id="root" class="k2-ui" data-k2-host-navigation>${body}</main>${scripts}</body></html>`;
+
+const withPage = async (
+  api: Server,
+  { width = 1440, locale = "en", timeZone = "Europe/Berlin", daysOff = 0, mayCreate = true, html }: Options,
+  run: (tab: Page, left: string[]) => Promise<void>,
+) => {
+  const context = await browser.newContext({
+    viewport: { width, height: width === 390 ? 844 : 900 },
+    isMobile: width === 390,
+    hasTouch: width === 390,
+    reducedMotion: "reduce",
+    // The zone of the device is another one than the person's, which the server knows.
+    timezoneId: "America/New_York",
+    locale: locale === "de" ? "de-DE" : "en-GB",
+  });
+  const left: string[] = [];
+  try {
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(10_000);
+    await tab.addInitScript(pinPageClock, Date.parse(NOW) + daysOff * 86_400_000);
+    await tab.addInitScript(() => {
+      const copied: string[] = [];
+      Object.assign(window, { copied });
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: (text: string) => Promise.resolve(void copied.push(text)) },
+      });
+    });
+    const errors = pageErrors(tab);
+    await tab.route(`${origin}/**`, async (route, request) => {
+      const url = new URL(request.url());
+      if (request.isNavigationRequest() && url.pathname !== PAGE) {
+        left.push(url.pathname + url.search);
+        return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Sign in</title>" });
+      }
+      if (url.pathname === PAGE) {
+        const props = { person, timeZone, mayCreate, now: NOW, initial: api.page(1, 50) };
+        return route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body:
+            html === undefined
+              ? documentOf(
+                  locale,
+                  "",
+                  `<script type="application/json" id="props">${JSON.stringify(props)}</script><script src="/harness.js"></script>`,
+                )
+              : documentOf(locale, html),
+        });
+      }
+      if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
+      if (url.pathname.startsWith("/public/")) return route.fulfill({ path: join(root, url.pathname) });
+      if (url.pathname.startsWith("/api/accounts/"))
+        return route.fulfill({
+          contentType: "image/svg+xml",
+          body: renderAvatarSvg(robotAvatarFromSeed(url.pathname.split("/")[4] ?? "")),
+        });
+      return api.answer(route, request);
+    });
+    await tab.goto(`${origin}${PAGE}`);
+    await tab.evaluate(() => document.fonts.ready);
+    await settled(tab);
+    await run(tab, left);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+};
+
+const dialog = (tab: Page, name: string | RegExp) => tab.getByRole("dialog", { name });
+const question = (tab: Page) => tab.getByRole("alertdialog");
+const row = (tab: Page, name: string) => tab.locator("#root .k2-row").filter({ hasText: name });
+const openAccount = async (tab: Page, name: string) => {
+  await row(tab, name).getByRole("button", { name }).click();
+  const opened = dialog(tab, "Service account");
+  await opened.waitFor();
+  return opened;
+};
+const startNew = async (tab: Page) => {
+  await tab.getByRole("button", { name: "New service account" }).click();
+  const create = dialog(tab, "New service account");
+  await create.waitFor();
+  return create;
+};
+const allClosed = async (tab: Page) => {
+  for (const role of ["dialog", "alertdialog"] as const) await tab.getByRole(role).first().waitFor({ state: "detached" });
+};
+const words = async (tab: Page) => (await tab.locator("#root").innerText()).replace(/\s+/g, " ").trim();
+/** No fault of the design system, nothing wider than the page, and no violation of WCAG 2.2 AA. */
+const clean = async (tab: Page, name: string) => {
+  await settled(tab);
+  if (shots) await tab.screenshot({ path: join(shots, `service-accounts-${name}.png`) });
+  const outline = await describeV2Page(tab);
+  expect(outline.includes("Problems (") ? `${name}\n${outline}` : "").toBe("");
+  expect({ name, problems: (await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems }).toEqual({ name, problems: [] });
+  expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await tab.addScriptTag({ content: axeSource });
+  const violations = await tab.evaluate(async () => {
+    type Violation = { id: string; nodes: { target: string[] }[] };
+    type Axe = { run: (context: Document, options: unknown) => Promise<{ violations: Violation[] }> };
+    const result = await (Reflect.get(window, "axe") as Axe).run(document, {
+      resultTypes: ["violations"],
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+    });
+    return result.violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  });
+  expect({ name, violations }).toEqual({ name, violations: [] });
+};
+
+const UI = {
+  en: {
+    add: "New service account",
+    create: "Create",
+    copy: "Copy",
+    done: "Done",
+    one: "Service account",
+    replace: "Replace",
+    replaceTitle: "Replace the API key?",
+    cancel: "Cancel",
+    ready: "is ready",
+    all: "Everything I may do",
+    opens: "This key opens everything you may do. Give it only to a program you trust.",
+    addNow: "Now add it",
+    first: "Key until Jun 30, 2027 · last used today at 09:40",
+    disabled: "Only an administrator can enable it.",
+    // The groups in their order, each with its accounts.
+    groups: ["Only where you add them", "May do everything you may do"],
+  },
+  de: {
+    add: "Neues Dienstkonto",
+    create: "Erstellen",
+    copy: "Kopieren",
+    done: "Fertig",
+    one: "Dienstkonto",
+    replace: "Ersetzen",
+    replaceTitle: "Schlüssel ersetzen?",
+    cancel: "Abbrechen",
+    ready: "ist bereit",
+    all: "Alles, was ich darf",
+    opens: "Dieser Schlüssel öffnet alles, was du darfst. Gib ihn nur einem Programm, dem du vertraust.",
+    addNow: "Jetzt noch hinzufügen",
+    first: "Schlüssel bis 30. Juni 2027 · zuletzt heute um 09:40",
+    disabled: "Nur sie kann es wieder aktivieren.",
+    groups: ["Nur, wo du sie hinzufügst", "Dürfen alles, was du darfst"],
+  },
+};
+
+for (const locale of ["en", "de"] as const)
+  for (const width of [1440, 390] as const) {
+    const w = UI[locale];
+    const at = `${width}-${locale}`;
+
+    test(`${at}: the list, both kinds of a new account, and opened ones are clean`, async () => {
+      const api = new Server(usual());
+      await withPage(api, { width, locale }, async (tab) => {
+        const text = await words(tab);
+        const [own, owner] = w.groups.map((group) => text.indexOf(group));
+        for (const { name, access } of usual()) {
+          const place = text.indexOf(name);
+          expect([name, place > own! && (access === "owner" ? place > owner! : place < owner!)]).toEqual([name, true]);
+        }
+        expect(text).toContain(w.first);
+        // Every line shows all of its words, on the phone in as many lines as it takes.
+        const cut = await tab
+          .locator("#root .k2-row *")
+          .evaluateAll((parts) =>
+            parts.filter((part) => part.scrollWidth > part.clientWidth + 1 && part.clientWidth > 0).map((part) => part.textContent),
+          );
+        expect(cut).toEqual([]);
+        await clean(tab, `list-${at}`);
+
+        for (const access of ["own", "owner"] as const) {
+          await tab.getByRole("button", { name: w.add }).click();
+          const create = dialog(tab, w.add);
+          await create.getByRole("textbox", { name: "Name" }).fill(`Harbour ${access}`);
+          expect(await create.getByText(w.opens).count()).toBe(0);
+          if (access === "owner") {
+            await create.getByRole("radio", { name: w.all }).check();
+            await create.getByText(w.opens).waitFor();
+          }
+          await clean(tab, `new-${access}-${at}`);
+          await create.getByRole("button", { name: w.create, exact: true }).click();
+          const ready = dialog(tab, `Harbour ${access} ${w.ready}`);
+          await ready.waitFor();
+          expect(await ready.getByText(w.addNow).count()).toBe(access === "own" ? 1 : 0);
+          await clean(tab, `ready-${access}-${at}`);
+          await ready.getByRole("button", { name: w.copy }).click();
+          await ready.getByRole("button", { name: w.done }).click();
+          await allClosed(tab);
+        }
+
+        await row(tab, "Home automation").getByRole("button").first().click();
+        await dialog(tab, w.one).waitFor();
+        await clean(tab, `opened-owner-${at}`);
+        await dialog(tab, w.one).getByRole("button", { name: w.replace }).click();
+        const replace = dialog(tab, w.replaceTitle);
+        await replace.getByText(w.opens).waitFor();
+        await clean(tab, `replace-owner-${at}`);
+        await tab.keyboard.press("Escape");
+        await allClosed(tab);
+
+        await row(tab, "Old import").getByRole("button").first().click();
+        await dialog(tab, w.one).getByText(w.disabled, { exact: false }).waitFor();
+        await clean(tab, `opened-disabled-${at}`);
+      });
+    });
+
+    test(`${at}: the first visit explains what an account is for and offers one button`, async () => {
+      await withPage(new Server([]), { width, locale }, async (tab) => {
+        expect(await tab.getByRole("button", { name: w.add }).count()).toBe(1);
+        await clean(tab, `empty-${at}`);
+        await tab.getByRole("button", { name: w.add }).click();
+        await dialog(tab, w.add).waitFor();
+      });
+    });
+  }
+
+describe("the first picture", () => {
+  /** What the server sends, through the real page. */
+  const sent = async (api: Server, locale: "en" | "de") => {
+    const list = spyOn(personServiceAccounts, "list").mockImplementation(async ({ page: { perPage } }) => ({
+      items: api.page(1, perPage).items,
+      total: api.accounts.length,
+    }));
+    const time = spyOn(server, "getDateConfig").mockReturnValue({ timeZone: "Europe/Berlin", locale, firstDayOfWeek: 1 });
+    const { setSystemTime } = await import("bun:test");
+    setSystemTime(new Date(NOW));
+    try {
+      const response = await new Hono()
+        .use("*", async (c, next) => {
+          c.set("user" as never, annas as never);
+          await next();
+        })
+        .get(PAGE, ...page)
+        .request(`${origin}${PAGE}`, { headers: { Cookie: `cloud.locale=${locale}` } });
+      expect(response.status).toBe(200);
+      return /<body[^>]*>([\s\S]*)<\/body>/.exec(await response.text())![1]!;
+    } finally {
+      setSystemTime();
+      list.mockRestore();
+      time.mockRestore();
+    }
+  };
+
+  for (const locale of ["en", "de"] as const)
+    for (const [state, accounts] of [
+      ["accounts", usual()],
+      ["none", []],
+    ] as const)
+      test(`${locale}, ${state}: the browser shows what the server sent, whatever its clock and its time zone say`, async () => {
+        const api = new Server([...accounts]);
+        let first = "";
+        await withPage(api, { locale, html: await sent(api, locale) }, async (tab) => {
+          first = await words(tab);
+        });
+        expect(first).toContain(accounts.length ? UI[locale].first : UI[locale].add);
+        for (const daysOff of [-400, 0, 400])
+          await withPage(api, { locale, daysOff }, async (tab) => {
+            expect([daysOff, await words(tab)]).toEqual([daysOff, first]);
+          });
+        // The list came with the page, so the browser asks for nothing.
+        expect(api.requests).toEqual([]);
+      });
+});
+
+describe("a new account", () => {
+  test("starts with access only where it is added and a key for 90 days, and its key is seen once", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const create = await startNew(tab);
+      await tab.keyboard.type("Harbour scale");
+      expect(await create.getByRole("radio", { name: "Only where I add it" }).isChecked()).toBe(true);
+      expect((await create.innerText()).replace(/\s+/g, " ")).toContain("Anna Berger");
+      expect(await create.getByText("Harbour scale", { exact: false }).count()).toBeGreaterThan(0);
+      await tab.keyboard.press("Enter");
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.getByText("Until then the program sees nothing.", { exact: false }).waitFor();
+      expect(api.changes()).toEqual([
+        {
+          method: "POST",
+          path: PATH,
+          body: {
+            name: "Harbour scale",
+            access: "own",
+            key: { expiresAt: expect.stringMatching(/^2027-06-08T10:0/) },
+            picture: { built: expect.objectContaining({ kind: "robot" }) },
+          },
+        },
+      ]);
+      await ready.getByRole("button", { name: "Copy" }).click();
+      expect(await tab.evaluate(() => Reflect.get(window, "copied"))).toEqual([tokenOf(1)]);
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      await openAccount(tab, "Harbour scale");
+      await dialog(tab, "Service account").getByText("Never used").waitFor();
+      expect(await tab.getByText("a1b2c3d4", { exact: false }).count()).toBe(0);
+    });
+  });
+
+  test("says before the key what it opens, and says nothing where nothing is opened", async () => {
+    const api = new Server([]);
+    await withPage(api, {}, async (tab) => {
+      const create = await startNew(tab);
+      const opens = create.getByText(UI.en.opens);
+      await create.getByRole("radio", { name: "Everything I may do" }).check();
+      await opens.waitFor();
+      await create.getByRole("checkbox", { name: "Create an API key" }).uncheck();
+      await opens.waitFor({ state: "detached" });
+      await create.getByRole("textbox", { name: "Name" }).fill("Home automation");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog(tab, "Home automation is ready").getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      expect(api.changes()[0]?.body).toMatchObject({ access: "owner", key: null });
+
+      // The first key of this account comes later, and says it too.
+      const opened = await openAccount(tab, "Home automation");
+      await opened.getByRole("button", { name: "Create", exact: true }).click();
+      const first = tab.getByRole("dialog");
+      await first.getByText(UI.en.opens).waitFor();
+      expect(api.changes()).toHaveLength(1);
+    });
+  });
+
+  test("a slow server takes one press, and nothing closes the dialog meanwhile", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const create = await startNew(tab);
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      let release = () => {};
+      api.hold = new Promise((done) => {
+        release = done;
+      });
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await tab.keyboard.press("Escape");
+      await tab.keyboard.press("Enter");
+      await settled(tab);
+      expect(await create.count()).toBe(1);
+      expect(await question(tab).count()).toBe(0);
+      release();
+      await dialog(tab, "Harbour scale is ready").waitFor();
+      expect(api.changes()).toHaveLength(1);
+    });
+  });
+
+  test("a failure keeps what was entered and can be tried again; an answer that got lost says what may exist", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const create = await startNew(tab);
+      const name = create.getByRole("textbox", { name: "Name" });
+      await name.fill("Harbour scale");
+      await create.getByRole("radio", { name: "Everything I may do" }).check();
+      const press = () => create.getByRole("button", { name: "Create", exact: true }).click();
+      const status = create.getByRole("status");
+      api.refuse = (method) => (method === "POST" ? { status: 500, code: "INTERNAL" } : undefined);
+      await press();
+      await status.getByText("That did not work. Try again.").waitFor();
+      expect(await name.inputValue()).toBe("Harbour scale");
+      expect(await create.getByRole("radio", { name: "Everything I may do" }).isChecked()).toBe(true);
+      api.refuse = undefined;
+      api.losesAnswer = true;
+      await press();
+      await status.getByText(/may exist already/).waitFor();
+      await row(tab, "Harbour scale").waitFor();
+      api.losesAnswer = false;
+      await press();
+      await dialog(tab, "Harbour scale is ready").waitFor();
+    });
+  });
+
+  test("the emergency account is offered nothing that the server refuses", async () => {
+    for (const accounts of [usual(), []])
+      await withPage(new Server(accounts), { mayCreate: false }, async (tab) => {
+        expect(await tab.getByRole("button", { name: "New service account" }).count()).toBe(0);
+        if (!accounts.length)
+          return void (await tab.getByText("The emergency account cannot create service accounts.", { exact: false }).waitFor());
+        const opened = await openAccount(tab, "Website form");
+        expect(await opened.getByRole("button", { name: "Replace" }).count()).toBe(0);
+        expect(await opened.getByRole("button", { name: "Delete", exact: true }).count()).toBe(1);
+      });
+  });
+});
+
+describe("an opened account", () => {
+  test("changes its name, says its access without a choice, and keeps both groups", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await opened.getByText("Only where you add it").waitFor();
+      await opened.getByText("Access. It cannot be changed.").waitFor();
+      expect(await opened.getByRole("radio").count()).toBe(0);
+      await opened.getByRole("textbox", { name: "Name" }).fill("Order form");
+      await opened.getByRole("button", { name: "Save" }).click();
+      await allClosed(tab);
+      await row(tab, "Order form").waitFor();
+      expect(api.changes()).toEqual([{ method: "PATCH", path: `${PATH}/${uuid(1)}`, body: { name: "Order form" } }]);
+    });
+  });
+
+  test("changes its robot in the picture dialog", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await opened
+        .getByRole("button", { name: /robot|picture/i })
+        .first()
+        .click();
+      const picture = tab.getByRole("dialog").last();
+      await picture
+        .getByRole("button", { name: /random|shuffle/i })
+        .first()
+        .click();
+      await picture.getByRole("button", { name: "Save" }).click();
+      await opened.waitFor();
+      expect(api.changes().map(({ method, path }) => [method, path])).toEqual([["PUT", `${PATH}/${uuid(1)}/avatar`]]);
+    });
+  });
+
+  test("replaces its key after saying what stops, and then says when the new one was used, without asking again and again", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await opened.getByRole("button", { name: "Replace" }).click();
+      const replace = dialog(tab, "Replace the API key?");
+      await replace.getByText("is not sent and goes back to the drafts", { exact: false }).waitFor();
+      await replace.getByRole("button", { name: "Replace" }).click();
+      const fresh = dialog(tab, /New API key/);
+      await fresh.getByRole("button", { name: "Copy" }).click();
+      expect(api.changes()).toEqual([{ method: "POST", path: `${PATH}/${uuid(1)}/keys/${uuid(901)}/replace`, body: {} }]);
+      // The program starts with the new key while the key is still in sight.
+      const used = (at: string) => {
+        const now = api.accounts.find(({ id }) => id === uuid(1));
+        if (now?.key) api.change(now.id, { key: { ...now.key, lastUsedAt: at } });
+      };
+      used("2027-03-10T09:59:00.000Z");
+      await fresh.getByRole("button", { name: "Done" }).click();
+      await opened.getByText("Last used today at 10:59").waitFor();
+      // Nothing is asked while nobody does anything.
+      await settled(tab);
+      const asked = api.requests.length;
+      used("2027-03-10T10:00:00.000Z");
+      await settled(tab);
+      expect(api.requests).toHaveLength(asked);
+      await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await opened.getByText("Last used today at 11:00").waitFor();
+      expect(api.requests).toHaveLength(asked + 1);
+    });
+  });
+
+  test("deletes its key and itself only after a question that says what stops", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const opened = await openAccount(tab, "Home automation");
+      const asks = async (press: string, confirm: string) => {
+        await opened.getByRole("button", { name: press, exact: true }).click();
+        await question(tab).getByText("is not sent and goes back to the drafts", { exact: false }).waitFor();
+        await question(tab).getByRole("button", { name: "Cancel" }).click();
+        await question(tab).waitFor({ state: "detached" });
+        const before = api.changes().length;
+        await opened.getByRole("button", { name: press, exact: true }).click();
+        await question(tab).getByRole("button", { name: confirm, exact: true }).click();
+        await question(tab).waitFor({ state: "detached" });
+        expect(before).toBe(api.changes().length - 1);
+      };
+      await asks("Delete", "Delete key");
+      await opened.getByText("No API key").waitFor();
+      await asks("Delete service account", "Delete service account");
+      await allClosed(tab);
+      await row(tab, "Home automation").waitFor({ state: "detached" });
+      expect(api.changes().map(({ method, path }) => `${method} ${path}`)).toEqual([
+        `DELETE ${PATH}/${uuid(5)}/keys/${uuid(905)}`,
+        `DELETE ${PATH}/${uuid(5)}`,
+      ]);
+    });
+  });
+
+  test("that an administrator disabled can be deleted and offers no new key, also when it happens meanwhile", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      expect((await row(tab, "Old import").innerText()).replace(/\s+/g, " ")).toContain("Disabled");
+      const opened = await openAccount(tab, "Old import");
+      await opened.getByText("Only an administrator can enable it. You can delete it.", { exact: false }).waitFor();
+      expect(await opened.getByRole("button", { name: "Replace" }).count()).toBe(0);
+      expect(await opened.getByRole("button", { name: /enable/i }).count()).toBe(0);
+      expect(await opened.getByRole("button", { name: "Delete service account" }).isEnabled()).toBe(true);
+      await tab.keyboard.press("Escape");
+      await allClosed(tab);
+
+      await openAccount(tab, "Backup");
+      await opened.getByRole("button", { name: "Replace" }).click();
+      const replace = dialog(tab, "Replace the API key?");
+      const known = api.accounts.find(({ name }) => name === "Backup")!;
+      api.change(known.id, { status: "disabled", key: { ...known.key!, state: "account_disabled" } });
+      await replace.getByRole("button", { name: "Replace" }).click();
+      await opened.getByText("Only an administrator can enable it. You can delete it.", { exact: false }).waitFor();
+      expect(await opened.getByRole("button", { name: "Replace" }).count()).toBe(0);
+    });
+  });
+
+  test("follows what somebody else changed, and never replaces a key that nobody saw", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const opened = await openAccount(tab, "Backup");
+      await opened.getByRole("button", { name: "Replace" }).click();
+      const replace = dialog(tab, "Replace the API key?");
+      // Another tab replaces the key and renames the account.
+      api.change(uuid(2), { name: "Night backup", key: key(77, "2027-05-01T10:00:00.000Z") });
+      await replace.getByRole("button", { name: "Replace" }).click();
+      await replace.getByRole("status").getByText(/./).first().waitFor();
+      expect(api.accounts.find(({ id }) => id === uuid(2))?.key?.id).toBe(uuid(977));
+      await replace.getByRole("button", { name: "Back" }).click();
+      expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Night backup");
+      // And deletes it.
+      api.accounts = api.accounts.filter(({ id }) => id !== uuid(2));
+      await opened.getByRole("textbox", { name: "Name" }).fill("Mine");
+      await opened.getByRole("button", { name: "Save" }).click();
+      await opened.getByText("This service account or its key no longer exists.").waitFor();
+      await row(tab, "Night backup").waitFor({ state: "detached" });
+    });
+  });
+
+  test("works with the keyboard alone, and the focus comes back to its row", async () => {
+    await withPage(new Server(usual()), {}, async (tab) => {
+      const first = row(tab, "Website form").getByRole("button").first();
+      await first.focus();
+      await tab.keyboard.press("Enter");
+      await dialog(tab, "Service account").waitFor();
+      await tab.keyboard.press("Escape");
+      await allClosed(tab);
+      await settled(tab);
+      expect(await tab.evaluate(() => document.activeElement?.closest(".k2-row")?.textContent)).toContain("Website form");
+    });
+  });
+});
+
+test("120 accounts: the list goes on from one group to the next, each account once", async () => {
+  const api = new Server(
+    Array.from({ length: 120 }, (_, index) => account(index + 1, `Sensor ${index + 1}`, { access: index < 70 ? "own" : "owner" })),
+  );
+  await withPage(api, {}, async (tab) => {
+    expect(await tab.getByText(UI.en.groups[1]!, { exact: true }).count()).toBe(0);
+    const last = row(tab, "Sensor 120");
+    for (let turn = 0; turn < 60 && (await last.count()) === 0; turn++) {
+      await tab.mouse.move(900, 600);
+      await tab.mouse.wheel(0, 900);
+      await settled(tab);
+    }
+    expect(await last.count()).toBe(1);
+    expect(await tab.getByText(UI.en.groups[1]!, { exact: true }).count()).toBe(1);
+    expect(api.requests).toHaveLength(2);
+  });
+});
+
+test("a list that cannot be read again says so and can be tried again", async () => {
+  const api = new Server(usual());
+  await withPage(api, {}, async (tab) => {
+    const opened = await openAccount(tab, "Website form");
+    await settled(tab);
+    api.refuse = (method) => (method === "GET" ? { status: 502, html: true } : undefined);
+    await opened.getByRole("textbox", { name: "Name" }).fill("Order form");
+    await opened.getByRole("button", { name: "Save" }).click();
+    await tab.getByText("The list may be out of date").waitFor();
+    api.refuse = undefined;
+    await tab.getByRole("button", { name: "Try again" }).click();
+    await row(tab, "Order form").waitFor();
+    await tab.getByText("The list may be out of date").waitFor({ state: "detached" });
+  });
+});
+
+describe("a sign-in that is too old", () => {
+  const old = (method: string) => (method === "POST" ? { status: 403, code: "REAUTHENTICATE" } : undefined);
+  const fill = async (tab: Page) => {
+    const create = await startNew(tab);
+    await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+    await create.getByRole("radio", { name: "Everything I may do" }).check();
+    await create.locator('[data-k2-part="Select"]').click();
+    await tab.getByRole("option", { name: /365|year/i }).click();
+    return create;
+  };
+  const kept = async (tab: Page) => {
+    const create = dialog(tab, "New service account");
+    await create.waitFor();
+    expect(await create.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Harbour scale");
+    expect(await create.getByRole("radio", { name: "Everything I may do" }).isChecked()).toBe(true);
+    expect(await create.locator('[data-k2-part="Select"]').innerText()).toMatch(/365|year/i);
+    return create;
+  };
+
+  test("whoever says no is back in the dialog with everything still there", async () => {
+    const api = new Server(usual());
+    api.refuse = old;
+    await withPage(api, {}, async (tab, left) => {
+      const create = await fill(tab);
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await question(tab).getByText("Confirm that it is you").waitFor();
+      await clean(tab, "sign-in-1440-en");
+      await question(tab).getByRole("button", { name: "Cancel" }).click();
+      await question(tab).waitFor({ state: "detached" });
+      await kept(tab);
+      expect(left).toEqual([]);
+      api.refuse = undefined;
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog(tab, "Harbour scale is ready").waitFor();
+    });
+  });
+
+  test("after signing in the dialog is there again with what was entered, once", async () => {
+    const api = new Server(usual());
+    api.refuse = old;
+    await withPage(api, {}, async (tab, left) => {
+      const create = await fill(tab);
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await question(tab).getByRole("button", { name: "Sign in again" }).click();
+      await tab.waitForURL("**/auth/login?**");
+      const back = new URL(left[0]!, origin).searchParams.get("redirectTo")!;
+      expect(back).toBe(`${PAGE}?continue=service-account&reauthenticate=1`);
+      api.refuse = undefined;
+      await tab.goto(origin + back);
+      const again = await kept(tab);
+      expect(new URL(tab.url()).search).toBe("");
+      await again.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog(tab, "Harbour scale is ready").getByRole("button", { name: "Copy" }).click();
+      await tab.goto(origin + PAGE);
+      await settled(tab);
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+    });
+  });
+
+  test("whoever goes back in the browser instead finds the same dialog", async () => {
+    const api = new Server(usual());
+    api.refuse = old;
+    await withPage(api, {}, async (tab) => {
+      const create = await fill(tab);
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await question(tab).getByRole("button", { name: "Sign in again" }).click();
+      await tab.waitForURL("**/auth/login?**");
+      await tab.goBack();
+      await kept(tab);
+      expect(new URL(tab.url()).search).toBe("");
+    });
+  });
+
+  test("a new key for a known account goes on where it was, and nothing opens for another person", async () => {
+    const api = new Server(usual());
+    api.refuse = old;
+    await withPage(api, {}, async (tab, left) => {
+      const opened = await openAccount(tab, "Home automation");
+      const replace = dialog(tab, "Replace the API key?");
+      const leave = async () => {
+        await replace.getByRole("button", { name: "Replace" }).click();
+        await question(tab).getByRole("button", { name: "Sign in again" }).click();
+        await tab.waitForURL("**/auth/login?**");
+        return origin + new URL(left.at(-1)!, origin).searchParams.get("redirectTo")!;
+      };
+      await opened.getByRole("button", { name: "Replace" }).click();
+      await tab.goto(await leave());
+      await replace.getByText(UI.en.opens).waitFor();
+
+      const back = await leave();
+      await tab.evaluate(() => {
+        for (const [name, value] of Object.entries(sessionStorage))
+          sessionStorage.setItem(name, value.replace(/"personId":"[^"]*"/, '"personId":"somebody-else"'));
+      });
+      await tab.goto(back);
+      await settled(tab);
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+    });
+  });
+});

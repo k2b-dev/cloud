@@ -22,11 +22,12 @@ An administrator must enable **OpenAI-compatible API** in AI settings
 (`ai.openai_api_enabled`, off by default). You also need
 [access to a chat model](/en/docs/ai/models-and-providers#add-models-and-variants).
 
-Under **My account → API keys**, create a key with the access
-**AI models only**. Cloud asks you to confirm your sign-in first, so `cld` cannot create
-the key.
+This API accepts only a key with the access **AI models only**. Nobody can create such a
+key any more, neither on the page **Service accounts** nor with `cld`, and the
+[changeover to one account for each API key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+ended the older ones. Until the API accepts the keys of service accounts, no new client
+can connect.
 
-Store the token when it is shown; Cloud returns it only once.
 **Assistant settings → API access** shows the base URL and your model IDs.
 Configure the client with:
 
@@ -57,13 +58,9 @@ EOF
 
 ## Connect a machine account
 
-A new key only for AI models belongs to a person. The administration no longer creates such
-keys for a [service account of the organization](/en/docs/identity/service-accounts), and a
+The administration does not create keys only for AI models for a [service account of the organization](/en/docs/identity/service-accounts), and a
 usual key or an OAuth access token of such an account cannot call this API. The changeover to
 one account for each API key has ended the older ones; they stay in the list of keys as ended.
-
-A program without a person therefore needs the personal models-only key of someone who
-answers for its costs.
 
 ## Request fields
 

@@ -17,7 +17,7 @@ owner:
 
 | Owner | Example | Who creates it |
 | --- | --- | --- |
-| A person | The account of a personal API key, or one [with rights of its own](#an-account-of-a-person-with-rights-of-its-own) | The person, under **My account** or over a [route of Core](#service-accounts-of-a-person) |
+| A person | The account of a personal API key, or one [with rights of its own](#an-account-of-a-person-with-rights-of-its-own) | The person, under [**My account → Service accounts**](/en/docs/accounts#let-a-program-work-for-you) or over a [route of Core](#service-accounts-of-a-person) |
 | An object of an application | The account of an API key at a Space | A person who manages the object |
 | The organization | The account of a nightly export or a coding agent | An administrator |
 
@@ -105,11 +105,13 @@ access once, and it never changes:
 - **`owner`:** the account may do everything the person may do. See
   [An account with all rights of its person](#an-account-with-all-rights-of-its-person).
 
-These routes of Core are for both:
+The person looks after them on the page
+[**My account → Service accounts**](/en/docs/accounts#let-a-program-work-for-you)
+(`/me/service-accounts`). These routes of Core are for both:
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/me/service-accounts` | Lists the accounts, the oldest first, with `page` and `per_page` |
+| `GET /api/me/service-accounts` | Lists the accounts, first those with `own`, then those with `owner`, both oldest first, with `page` and `per_page` |
 | `POST /api/me/service-accounts` | Creates an account, with or without an API key |
 | `PATCH /api/me/service-accounts/<account>` | Changes the `name` |
 | `GET`, `PUT` and `DELETE /api/me/service-accounts/<account>/avatar` | Reads, changes and clears the picture |
@@ -173,8 +175,10 @@ An account has one key at most.
   account keeps its access everywhere. Without `expiresAt`, the new key ends when the old
   one would have ended. If the key was replaced or removed meanwhile, the answer is `409`.
 - **Remove** ends the key. The account keeps its access, and it can get a new key later.
-  A key only for AI models is followed by another key only for AI models.
 - **Create** answers `409` if the account has a valid key already. Replace that one.
+
+A new key opens everything that `access` allows, also when the last key of the
+account was only for AI models.
 
 The next request with an old key is refused, and its live connections close.
 
@@ -216,7 +220,7 @@ cld account service-accounts delete <account-id> --yes
 ```
 
 `list` also says when an administrator disabled an account, and prints the address of the
-page where the person creates an account with a key. `cld` creates neither an account nor a
+page where the person creates an account or a key. `cld` creates neither an account nor a
 key, because both need the confirmed browser sign-in.
 
 ### In your application
@@ -229,8 +233,8 @@ Core. In every other application, they throw an error:
 - `createApiToken()` and `replaceApiKey()` for an account that belongs to a person,
   also when its old key has expired
 
-The error says what your application does instead: send the person to **API
-keys** in their settings, or use
+The error says what your application does instead: send the person to **Service
+accounts** in their settings (`/me/service-accounts`), or use
 [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
 for the work of the application itself.
 
@@ -271,8 +275,6 @@ The person [creates it](#create-one) with `access: "own"`.
   statement adds the account together with them.
 - [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
   name it. This does not mean that it may not read the object.
-- **API keys** in the settings lists only the keys that act with all rights of the
-  person, so its key is not among them.
 - The audit log has the entry `service_account_credential.create` with
   `access: "own"`. The key of a person with all their rights has `access: "full"`.
 
@@ -879,9 +881,10 @@ first one from the top of this table:
 `status` still says only whether the key was revoked, and `expiresAt` only when it ends. Do
 not decide from them whether a key works.
 
-People see the state of their own keys too, under **My account → API keys**, in
+People see the state of their own keys too, under
+**My account → Service accounts**, in
 `GET /api/me/service-accounts` and in `cld account service-accounts list`. If an
-administrator disabled the account of a key, the person reads "Account disabled". They can
+administrator disabled the account of a key, the person reads "Disabled". They can
 remove the key or delete the account, but only an administrator can enable the account. They do not learn which administrator it was.
 
 `state` does not know the [account categories](/en/docs/operations/account-categories): if

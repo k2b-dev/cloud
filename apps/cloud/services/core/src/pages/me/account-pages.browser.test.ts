@@ -9,6 +9,7 @@ import { defaultRailPreferences } from "@k2b/cloud/contracts/rail-preferences";
 import { defaultScreenPreferences } from "@k2b/cloud/contracts/screen-preferences";
 import * as server from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
+import { personServiceAccounts } from "@k2b/cloud/services/person-service-accounts";
 import { railPreferences } from "@k2b/cloud/services/rail-preferences";
 import { screenPreferences } from "@k2b/cloud/services/screen-preferences";
 import * as sharedWorkstation from "@k2b/cloud/services/session/shared-workstation";
@@ -41,6 +42,7 @@ const CORE_CANVAS = appAppearanceStyle({
 const pages = {
   "/me": (await import("./page")).default,
   "/me/security": (await import("./security.page")).default,
+  "/me/service-accounts": (await import("./service-accounts.page")).default,
   "/me/notifications": (await import("./notifications.page")).default,
   "/me/activity": (await import("./activity.page")).default,
 } as const;
@@ -111,6 +113,7 @@ let requestsEnabled = false;
 let pending: { id: string; createdAt: Date } | null = null;
 /** The first page of the open approvals. */
 let approvalsPage = fixture.openApprovals;
+let serviceAccounts = fixture.serviceAccounts;
 
 const spies: Array<{ mockRestore(): void }> = [];
 beforeEach(() => {
@@ -120,6 +123,7 @@ beforeEach(() => {
   requestsEnabled = false;
   pending = null;
   approvalsPage = fixture.openApprovals;
+  serviceAccounts = fixture.serviceAccounts;
   spies.push(
     spyOn(cloudSsr, "Layout").mockImplementation(((props: { c: Parameters<typeof server.getLocale>[0]; children: JSX.Element }) => {
       return createComponent(LocaleProvider, {
@@ -149,7 +153,7 @@ beforeEach(() => {
       const items = recursive ? [...direct, "inherited-fixture-team"] : direct;
       return { items, total: items.length, page: 1, perPage: items.length, hasNext: false };
     }),
-    spyOn(services.serviceAccountCredentials, "listForDelegatedUser").mockResolvedValue(fixture.apiKeys),
+    spyOn(personServiceAccounts, "list").mockImplementation(async () => ({ items: serviceAccounts, total: serviceAccounts.length })),
     spyOn(services.webauthn, "listForUser").mockResolvedValue(fixture.passkeys(localUser.id)),
     spyOn(server, "resolveHistoryActors").mockImplementation(async (entries) =>
       entries.map(({ account, personId }) =>
@@ -255,17 +259,29 @@ test("an unread devices result does not render a failed read", async () => {
   expect(html).not.toContain('data-k2-part="Failed"');
 });
 
-test("a key says that its account is disabled, and only the keys that work are counted", async () => {
-  /** The words of a page, without its markup. */
-  const words = (html: string) => html.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, "\n");
-  for (const [locale, stopped, count] of [
-    ["en", "Account disabled", "4 active"],
-    ["de", "Konto deaktiviert", "4 aktiv"],
+/** The words of a page, without its markup. */
+const words = (html: string) =>
+  html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<style[\s\S]*?<\/style>/g, "")
+    .replace(/<[^>]+>/g, "\n");
+
+test("sign-in and devices counts the service accounts and says that a key ends soon, never for a disabled account", async () => {
+  for (const [locale, count, soon] of [
+    ["en", "5 service accounts", "A key expires soon"],
+    ["de", "5 Dienstkonten", "Ein Schlüssel läuft bald ab"],
   ] as const) {
-    const keys = words(await content("/me/security", locale, "?view=keys"));
-    expect(keys.split(stopped)).toHaveLength(2);
-    expect(keys.slice(keys.lastIndexOf("Inventur-Scanner"))).toContain(stopped);
-    expect(words(await content("/me/security", locale))).toContain(count);
+    serviceAccounts = fixture.serviceAccounts;
+    const all = words(await content("/me/security", locale));
+    expect(all).toContain(count);
+    expect(all).toContain(soon);
+    // without the one whose key ends in October
+    serviceAccounts = fixture.serviceAccounts.slice(1);
+    expect(words(await content("/me/security", locale))).not.toContain(soon);
+    // a key of a disabled account does not work anyway
+    const [first] = fixture.serviceAccounts;
+    serviceAccounts = [{ ...first!, status: "disabled", key: { ...first!.key!, state: "account_disabled" } }];
+    expect(words(await content("/me/security", locale))).not.toContain(soon);
   }
 });
 
@@ -304,7 +320,7 @@ const open = async (view: View, path: Path, locale: "en" | "de", query = "") => 
 const screens: { path: Path; query?: string; name: string }[] = [
   { path: "/me", name: "profile" },
   { path: "/me/security", name: "security" },
-  { path: "/me/security", query: "?view=keys", name: "keys" },
+  { path: "/me/service-accounts", name: "service-accounts" },
   { path: "/me", query: "?groups=all", name: "profile-all-groups" },
   { path: "/me/notifications", name: "notifications" },
   { path: "/me/activity", name: "activity-open" },
@@ -458,11 +474,14 @@ describe("account pages on v2", () => {
       return response.headers.get("Location");
     };
     expect(await target("/me/access?groups=all")).toBe("/me?groups=all#groups");
-    expect(await target("/me/developer?create=api-key&reauthenticate=1")).toBe("/me/security?create=api-key&reauthenticate=1&view=keys");
+    expect(await target("/me/developer?create=api-key&reauthenticate=1")).toBe("/me/service-accounts");
     expect(await target("/me/app?pair=1")).toBe("/me/security?pair=1");
     expect(await target("/me/approvals?app=mail")).toBe("/me/activity?app=mail");
     expect(await target("/me/notifications/history?status=failed&page=2")).toBe("/me/activity?status=failed&page=2&kind=deliveries");
     expect(await target("/me/security/activity?activityDays=7")).toBe("/me/activity?activityDays=7&kind=sign-ins");
+    // the personal API keys stood on the security page, and a return from confirming the identity named one of them
+    for (const query of ["?view=keys", "?view=keys&create=api-key&reauthenticate=1", "?create=api-key"])
+      expect((await request("/me/security", "en", query)).headers.get("Location")).toBe("/me/service-accounts");
     // the security page itself still takes the old range of its activity
     const response = await request("/me/security", "en", "?activityDays=90&from=mail");
     expect(response.status).toBe(302);
@@ -502,8 +521,8 @@ describe("account pages on v2", () => {
     const history = await content("/me/activity", "de", "?kind=deliveries");
     expect(history).toContain("Heute");
     expect(history).toContain("Gestern");
-    const keys = await content("/me/security", "en", "?view=keys");
-    expect(keys).toContain("Laptop-Skripte");
+    const accounts = await content("/me/service-accounts", "en");
+    expect(accounts).toContain("Laptop-Skripte");
     expect(services.webauthn.listForUser).not.toHaveBeenCalled();
     expect(services.audit.listSelfServiceActivity).not.toHaveBeenCalled();
   });
@@ -541,7 +560,7 @@ describe("account pages on v2", () => {
 
   test("the account's areas and its activity are entries of the sidebar, each with its own address", async () => {
     const html = await content("/me/security", "en");
-    for (const href of ["/me", "/me/notifications", "/me/activity", "/me/security?view=keys"]) expect(html).toContain(`href="${href}"`);
+    for (const href of ["/me", "/me/notifications", "/me/activity", "/me/service-accounts"]) expect(html).toContain(`href="${href}"`);
     // groups and the FreeIPA request are part of the profile
     expect(html).not.toContain(`href="/me/access"`);
     // the phones of the mobile app stand there only while the installation offers the app
@@ -618,6 +637,12 @@ const worstUser: User = {
 };
 const worstCase = () => {
   user = worstUser;
+  serviceAccounts = Array.from({ length: 12 }, (_, index) => ({
+    ...fixture.serviceAccounts[index % fixture.serviceAccounts.length]!,
+    id: `00000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,
+    access: index < 6 ? ("own" as const) : ("owner" as const),
+    name: index === 0 ? "Nightly export of the Fachschaft budget spreadsheet to the archive server (do not delete)" : `Skript ${index}`,
+  }));
   spies.push(
     spyOn(services.webauthn, "listForUser").mockResolvedValue(
       Array.from({ length: 6 }, (_, index) => ({
@@ -635,24 +660,6 @@ const worstCase = () => {
         createdAt: now,
         lastUsedAt: index === 1 ? null : now,
       })),
-    ),
-    spyOn(services.serviceAccountCredentials, "listForDelegatedUser").mockResolvedValue(
-      Array.from({ length: 12 }, (_, index) => ({
-        id: `00000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,
-        serviceAccountId: "00000000-0000-4000-8000-000000000102",
-        name: index === 0 ? "Nightly export of the Fachschaft budget spreadsheet to the archive server (do not delete)" : `Skript ${index}`,
-        kind: "api_token",
-        status: "active",
-        state: index % 3 ? "account_disabled" : "expired",
-        tokenPrefix: "cld_7f3a9c21",
-        scopes: index % 2 ? ["ai:inference"] : [],
-        expiresAt: index % 3 ? null : now,
-        lastUsedAt: now,
-        createdBy: null,
-        createdAt: now,
-        revokedAt: null,
-        revokedBy: null,
-      })) as never,
     ),
     spyOn(services.notifications.user.history, "list").mockResolvedValue({
       items: Array.from({ length: 25 }, (_, index) => ({
@@ -691,7 +698,7 @@ describe("account pages with the worst case of their data", () => {
     for (const screen of [
       { path: "/me" as const, name: "worst-profile" },
       { path: "/me/security" as const, name: "worst-security" },
-      { path: "/me/security" as const, query: "?view=keys", name: "worst-keys" },
+      { path: "/me/service-accounts" as const, name: "worst-service-accounts" },
       { path: "/me" as const, query: "?groups=all", name: "worst-profile-all-groups" },
       { path: "/me/activity" as const, query: "?kind=deliveries", name: "worst-deliveries" },
     ])

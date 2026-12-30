@@ -2,7 +2,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
-// "Confirm identity" before new access (a passkey, an API key, an SSH key): ask once, keep the draft in this tab, sign
+// "Confirm identity" before new access (a passkey, the key of a service account, an SSH key): ask once, keep the draft in this tab, sign
 // in again, and come back to the page that opens its dialog once with the draft. The question is v2's `confirm`.
 const asked: { title: string; description?: string; confirm: string }[] = [];
 let answer = true;
@@ -49,6 +49,23 @@ describe("confirm identity", () => {
     expect(target.pathname).toBe("/auth/login");
     expect(target.searchParams.get("redirectTo")).toBe("/me/security?add=passkey&reauthenticate=1");
     expect(dom.window.sessionStorage.getItem("k2b:confirm-identity:add=passkey")).toBe(JSON.stringify({ name: "Laptop" }));
+    // whoever goes back in the browser instead of signing in comes to an address that opens the dialog too
+    expect(dom.window.location.search).toBe("?add=passkey");
+  });
+
+  test("keeps the first draft that the browser has room for", async () => {
+    const { dom, assign } = mount("/me/service-accounts");
+    const { signInAgain } = await import("./confirm-identity");
+    const storage = Object.getPrototypeOf(dom.window.sessionStorage) as Storage;
+    const store = storage.setItem;
+    const full = spyOn(storage, "setItem").mockImplementation(function (this: Storage, name, value) {
+      if (value.includes("photo")) throw new Error("QuotaExceededError");
+      store.call(this, name, value);
+    });
+    signInAgain({ key: "continue", value: "service-account" }, [{ name: "Backup", picture: "photo" }, { name: "Backup" }]);
+    full.mockRestore();
+    expect(dom.window.sessionStorage.getItem("k2b:confirm-identity:continue=service-account")).toBe('{"name":"Backup"}');
+    expect(assign).toHaveBeenCalledTimes(1);
   });
 
   test("a no keeps the person on the page and stores nothing", async () => {

@@ -82,8 +82,9 @@ The account is not the person. It cannot open their drafts, chats, or settings,
 it is in no group, it gets nothing from "all signed-in people", and it cannot
 create an object at the top level, such as a Space.
 
-There is no dialog yet to create such an account or to add it to an object. For
-the route that creates one and the functions that add it to an object, see
+A person creates such an account under
+[**My account → Service accounts**](/en/docs/accounts#let-a-program-work-for-you).
+For the functions with which your application adds it to an object, see
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 
 ## Groups inside groups

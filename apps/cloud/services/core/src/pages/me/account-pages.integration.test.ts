@@ -24,6 +24,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const pages = {
   "/me": (await import("./page")).default,
   "/me/security": (await import("./security.page")).default,
+  "/me/service-accounts": (await import("./service-accounts.page")).default,
   "/me/notifications": (await import("./notifications.page")).default,
   "/me/activity": (await import("./activity.page")).default,
 } as const;
@@ -64,12 +65,13 @@ suiteFor(
     await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${groups[2]!}::uuid, ${groups[0]!}::uuid)`;
     for (const action of ["accounts.user.update", "accounts.user.change_own_password", "accounts.user.update"])
       await audit.record({ action, outcome: "allowed", actor: { userId, uid: "kbeispiel", provider: "local" } });
-    // three API keys of the person
-    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name, kind, status, delegated_user_id)
-      VALUES ('Kim Beispiel', 'user_delegated', 'active', ${userId}::uuid) RETURNING id`;
-    for (const index of [1, 2, 3])
+    // three service accounts of the person, each with its key
+    for (const index of [1, 2, 3]) {
+      const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name, status, owned_by_user_id, account_access)
+        VALUES (${`Konto ${index}`}, 'active', ${userId}::uuid, 'own') RETURNING id`;
       await sql`INSERT INTO auth.service_account_credentials(service_account_id, name, token_prefix, secret_hash)
-        VALUES (${account!.id}::uuid, ${`Schlüssel ${index}`}, ${`fixture-key-${index}`}, ${`hash-${index}`})`;
+        VALUES (${account!.id}::uuid, ${`Konto ${index}`}, ${`fixture-key-${index}`}, ${`hash-${index}`})`;
+    }
     // three actions that wait for the person's approval
     for (const index of [1, 2, 3])
       await sql`INSERT INTO approvals.requests(app_id, action, requester_kind, requester_ref, requester_app_id, subject_id,
@@ -148,7 +150,7 @@ suiteFor(
       ["/me", ""],
       ["/me", "?groups=all"],
       ["/me/security", ""],
-      ["/me/security", "?view=keys"],
+      ["/me/service-accounts", ""],
       ["/me/notifications", ""],
       ["/me/activity", ""],
       ["/me/activity", "?kind=deliveries"],
@@ -164,7 +166,7 @@ suiteFor(
       counts[`${path}${query}`] = statements.length;
       seen[`${path}${query}`] = statements;
     }
-    // Each count holds with three rows of every list (passkeys, groups, events, keys, approvals, deliveries, phones and
+    // Each count holds with three rows of every list (passkeys, groups, events, service accounts, approvals, deliveries, phones and
     // devices): no reads per row. The profile preview reads the approvals page and count in a transaction
     // (four statements) and no longer fetches the key list. Three of each are the shell's
     // (rail, its shortcuts, the screen preferences); the security page also checks the browser session (one). It reads the
@@ -172,8 +174,8 @@ suiteFor(
     const budget = {
       "/me": 13,
       "/me?groups=all": 14,
-      "/me/security": 12,
-      "/me/security?view=keys": 4,
+      "/me/security": 13,
+      "/me/service-accounts": 5,
       "/me/notifications": 5,
       "/me/activity": 7,
       "/me/activity?kind=deliveries": 7,
