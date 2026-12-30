@@ -21,13 +21,15 @@ const testFile = /\.(?:test|spec|acceptance)\.[^/]+$|\.[a-z-]*fixtures?\.[^/]+$|
 /** `ai.projects`, also quoted, over two lines, or with a part of the name filled in. */
 const projectTable = /(?<![\w.])"?ai"?\s*\.\s*"?project(?:s\b|_)|(?<!\w)project_(?:access|files|knowledge|skills|resource_refs)(?!\w)/i;
 const projectColumn = /(?<!\w)project_id(?!\w)/i;
-const namedTable = /\b(?:from|join|into|update|table|on)\s+(?:only\s+)?"?(\w+)"?\s*\.\s*"?\w+/gi;
+/** The schema of a table. After `distinct from` and in `extract(… from` stands a column, and after `on` a table only before `(`. */
+const namedTable =
+  /(?:(?<!\bdistinct\s+|\bextract\s*\([^)]*)\bfrom|\b(?:join|into|update|table))\s+(?:only\s+)?"?(\w+)"?\s*\.\s*"?\w+|\bon\s+"?(\w+)"?\s*\.\s*"?\w+"?\s*\(/gi;
 const removedDomain = /'project-(?:list|detail|context)'/;
 
 /** The link of a chat is a column of `ai`. In a text that names only tables of other schemas it is their own column. */
 const namesChatLink = (text: string): boolean => {
   if (!projectColumn.test(text)) return false;
-  const schemas = [...text.matchAll(namedTable)].map((match) => match[1]!.toLowerCase());
+  const schemas = [...text.matchAll(namedTable)].map((match) => (match[1] ?? match[2])?.toLowerCase());
   return schemas.length === 0 || schemas.includes("ai");
 };
 
