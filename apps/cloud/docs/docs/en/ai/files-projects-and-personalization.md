@@ -343,7 +343,8 @@ shares them with it.
 
 If the sole Skill administrator is removed outside the Skill service, a
 platform administrator can restore access under **Administration > AI Skills**. The
-same recovery surface can grant access to or permanently delete any Skill.
+same recovery surface can grant access to or permanently delete any Skill. The
+rules above for service accounts apply there too.
 
 `SKILL.md` is the portable source of truth. It starts with YAML frontmatter
 containing a lowercase, hyphenated `name` and a `description`, followed by the

@@ -206,9 +206,19 @@ An app Skill is offered to a person who may open the app, according to its acces
 - Without either declaration, everyone who is signed in can use them.
 
 Cloud installs each new app Skill with `read` access for all signed-in
-accounts, within this audience. An administrator can still give a specific
-person, group, or service account access; such a grant does not depend on the
-app's audience. Only the account with which an app itself signs in cannot get one.
+accounts, within this audience. The exception is an account of a person that has
+rights of its own. It reads an app Skill only after somebody shares that Skill with it.
+
+An administrator can still give a specific person, group, or service account
+access. Such a grant does not depend on the app's audience. Cloud refuses it
+with `403` for two sorts of accounts:
+
+- **An account of a person that has rights of its own**, unless its owner manages the
+  Skill through a grant. Being an administrator is not enough. See
+  [Share a Skill with a service account of a person](/en/docs/ai/files-projects-and-personalization#share-a-skill-with-a-service-account-of-a-person).
+- **The account with which an app itself signs in.** It reads app Skills only
+  through the audience.
+
 Like every Skill, an app Skill can be turned off personally.
 
 A Skill does not need a user. A service account without a user
