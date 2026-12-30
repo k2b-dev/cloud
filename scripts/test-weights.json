@@ -136,6 +136,7 @@
     "@k2b/cloud-app-chat src/frontend/ChatWorkspace.browser.test.ts": 415.3,
     "@k2b/cloud-app-chat src/frontend/ChatWorkspace.shell.browser.test.ts": 22,
     "@k2b/cloud-app-chat src/frontend/ForYouApi.browser.test.ts": 0.7,
+    "@k2b/cloud-app-chat src/frontend/chat-switch.browser.test.ts": 560,
     "@k2b/cloud-app-chat src/frontend/v2/ChatV2.browser.test.ts": 138.5,
     "@k2b/cloud-app-chat src/frontend/v2/ChatV2.dialogs.browser.test.ts": 91.9,
     "@k2b/cloud-app-chat src/frontend/v2/ChatV2.worst.browser.test.ts": 56.7,

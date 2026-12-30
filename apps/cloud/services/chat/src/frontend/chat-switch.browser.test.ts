@@ -812,28 +812,27 @@ for (const viewport of sizes)
       await page.waitForURL(`**/t/${thread}`);
       await shown(page, a);
     };
+    await attach(page, "plan.txt");
     const newest = await holdNewest(page, a);
-    await say(page, "for Harvest only");
+    await composer(page).press("Enter");
     await newest.asked();
     await away();
     await back();
-    expect(await composer(page).inputValue()).toBe("");
+    expect(await visibleCount(chip(page, "plan.txt"))).toBe(0);
     await newest.fail();
-    await page.waitForFunction(
-      () =>
-        document.querySelector<HTMLTextAreaElement>('.chat-conversation__composer textarea:not([aria-hidden="true"])')?.value ===
-        "for Harvest only",
-    );
+    await stands(page, { files: ["plan.txt"] });
     await settled(page);
     expect(await visibleCount(notices(page))).toBe(0);
     // Gone again before it fails: nothing on the screen shows the message, so the notice comes.
-    await composer(page).press("Enter");
+    await say(page, "for Harvest only");
     await newest.asked();
     await away();
     await back();
     await away();
     await newest.fail();
     expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “Harvest”."]);
+    await back();
+    await stands(page, { words: "for Harvest only", files: ["plan.txt"] });
     await close();
   }, 60_000);
 
@@ -869,13 +868,13 @@ const field = (page: Page, words: string) =>
     words,
   );
 /** What a message can consist of. Only a reply is not among them: Chat does not send one, see the last test of this table. */
-const contents: Record<string, { words?: string; files?: string[]; element?: string; reply?: true }> = {
+const contents: Record<string, { words?: string; mention?: true; files?: string[]; element?: string; reply?: true }> = {
   "only words": { words: "Here is the plan" },
   "only one file": { files: ["plan.txt"] },
   "two files": { files: ["plan.txt", "list.txt"] },
   "only a Cloud element": { element: "Inventory hall 3" },
   "a file and a reply": { files: ["plan.txt"], reply: true },
-  "words, a file and a reply": { words: "Here is the plan", files: ["plan.txt"], reply: true },
+  "words, a file and a reply": { words: `Hi @${nora.name} please look`, mention: true, files: ["plan.txt"], reply: true },
 };
 type Content = (typeof contents)[string];
 const answeredText = "Harvest: update 22";
@@ -897,7 +896,14 @@ const prepare = async (page: Page, content: Content) => {
   }
   for (const file of content.files ?? []) await attach(page, file);
   if (content.element) await share(page, content.element);
-  if (content.words) await composer(page).fill(content.words);
+  if (content.mention) {
+    await composer(page).click();
+    await page.keyboard.type("Hi @no");
+    await page.getByRole("listbox", { name: "People" }).getByRole("option", { name: /Nora/ }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("please look");
+    await field(page, content.words!);
+  } else if (content.words) await composer(page).fill(content.words);
   return replyTo;
 };
 /** The whole content stands in the field, and nothing of it was deleted. */
@@ -905,6 +911,11 @@ const stands = async (page: Page, content: Content) => {
   for (const name of chipsOf(content)) await chip(page, name).waitFor();
   await field(page, content.words ?? "");
   expect(harness.discarded).toEqual([]);
+};
+const removeFile = async (page: Page, name: string) => {
+  const remove = page.locator(".chat-conversation__composer").getByRole("button", { name: `Remove ${name}` });
+  await remove.click();
+  await remove.waitFor({ state: "detached" });
 };
 const thread = (page: Page, id: string) => page.locator(`a[href$="/t/${id}"]:visible`).first();
 const waits = (page: Page) => notices(page).getByText(/Your message waits/);
@@ -1030,6 +1041,9 @@ for (const moment of moments)
         expect(message).toMatchObject({ chat: chat.id, body: content.words ?? "" });
         expect(message.replyTo ?? null).toBe(replyTo);
         expect(message.attachments ?? []).toEqual(attachments);
+        expect(message.mentions ?? []).toEqual(
+          content.mention ? [{ start: 3, end: 4 + nora.name.length, principal: { type: "user", id: nora.id } }] : [],
+        );
         expect((message.refs ?? []).map((ref) => ref.id)).toEqual(content.element ? ["inventory"] : []);
         for (const chipName of chipsOf(content)) await chip(page, chipName).waitFor({ state: "detached" });
         await field(page, "");
@@ -1040,10 +1054,61 @@ for (const moment of moments)
       await close();
     }, 120_000);
 
+test("what is left in the field of a message that could not be sent waits, also when its words are gone", async () => {
+  harness.reset();
+  harness.addElement({ id: "inventory", title: "Inventory hall 3" });
+  const typeAndDelete = async (page: Page) => {
+    await composer(page).click();
+    await page.keyboard.type("no");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
+  };
+  const cases: [Content, (page: Page) => Promise<void>, Content][] = [
+    [contents["only one file"]!, typeAndDelete, contents["only one file"]!],
+    [contents["only a Cloud element"]!, typeAndDelete, contents["only a Cloud element"]!],
+    [contents["words, a file and a reply"]!, (page) => composer(page).fill(""), contents["a file and a reply"]!],
+    [contents["two files"]!, (page) => removeFile(page, "list.txt"), contents["only one file"]!],
+  ];
+  const chats = addChats(cases.length);
+  const threads = chats.map((chat) => harness.addThread(chat.id, { name: "Harvest", count: 120, unread: 100 }));
+  const { page, close } = await load("/app/chat");
+  for (const [index, [content, change, left]] of cases.entries()) {
+    const chat = chats[index]!;
+    await open(page, chat);
+    await chooseThread(page, "All threads", "Harvest");
+    await page.waitForURL(`**/t/${threads[index]}`);
+    await shown(page, chat);
+    await prepare(page, content);
+    const newest = await holdNewest(page, chat);
+    await composer(page).press("Enter");
+    await newest.asked();
+    await newest.fail();
+    await stands(page, content);
+    await newest.release();
+    await change(page);
+    await field(page, "");
+    await chooseThread(page, "Harvest", "General");
+    await page.waitForURL("**/t/general");
+    await chooseThread(page, "General", "Harvest");
+    await page.waitForURL(`**/t/${threads[index]}`);
+    for (const name of chipsOf(left)) await chip(page, name).waitFor();
+    // Only the file that the person took away is deleted.
+    const taken = (content.files?.length ?? 0) - (left.files?.length ?? 0);
+    await until(() => harness.discarded.length >= taken, "the file to be deleted");
+    expect(harness.discarded.length).toBe(taken);
+    await composer(page).press("Enter");
+    const message = (await sent(index + 1))[index]!;
+    expect(message.body).toBe("");
+    expect(message.attachments?.length ?? 0).toBe(left.files?.length ?? 0);
+    expect(message.refs?.length ?? 0).toBe(left.element ? 1 : 0);
+  }
+  await close();
+}, 120_000);
+
 test("a message that could not be sent counts as thrown away when the person says so, and its file is deleted once", async () => {
   harness.reset();
   const cases = [
-    ["empties the field and leaves", "words, a file and a reply"],
+    ["empties the field", "words, a file and a reply"],
     ["takes the file away", "only one file"],
     ["takes the file away", "words, a file and a reply"],
     ["sends without it", "words, a file and a reply"],
@@ -1067,13 +1132,9 @@ test("a message that could not be sent counts as thrown away when the person say
     await field(page, content.words ?? "");
     await newest.release();
     expect(harness.discarded.length).toBe(index);
-    if (way === "empties the field and leaves") await composer(page).fill("");
-    else {
-      const remove = page.locator(".chat-conversation__composer").getByRole("button", { name: /Remove plan\.txt/ });
-      await remove.click();
-      await remove.waitFor({ state: "detached" });
-      await until(() => harness.discarded.length > index, "the file to be deleted");
-    }
+    if (way === "empties the field") await composer(page).fill("");
+    await removeFile(page, "plan.txt");
+    await until(() => harness.discarded.length > index, "the file to be deleted");
     if (way === "sends without it") {
       await composer(page).press("Enter");
       const message = (await sent(1))[0]!;
@@ -1082,7 +1143,6 @@ test("a message that could not be sent counts as thrown away when the person say
     }
     await chooseThread(page, "Harvest", "General");
     await page.waitForURL("**/t/general");
-    await until(() => harness.discarded.length > index, "the file to be deleted");
     await chooseThread(page, "General", "Harvest");
     await page.waitForURL(`**/t/${threads[index]}`);
     await shown(page, chat);
@@ -1091,7 +1151,7 @@ test("a message that could not be sent counts as thrown away when the person say
   expect(harness.discarded.length).toBe(cases.length);
   expect(harness.posted.length).toBe(1);
   await close();
-}, 60_000);
+}, 120_000);
 
 test("only a reply is no message: Enter keeps it in the field and asks nothing", async () => {
   harness.reset();
