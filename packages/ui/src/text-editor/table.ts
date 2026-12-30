@@ -753,15 +753,17 @@ const write = (field: HTMLElement, edit: Edit, { anchor, head }: { anchor: numbe
   if (hasFocus(field)) placeSelection(field, ...edit.caret);
 };
 
+/** Where the caret of the field is in the note. Letters on their way can be missing there, or were just taken from another cell. */
+const caretOf = ({ base, caret, desc, from }: Edit) =>
+  caret.map((at) => desc.mapPos(Math.min(from! + (T.cellDisplayMap(base).offsets[at] ?? base.length), desc.length), 1));
+
 /** After somebody else's change in the cell, or one that a command made: the field follows, and so does the caret. */
 const refresh = (view: EditorView, wrap: HTMLElement, selection?: { anchor: number; head: number }) => {
   const { edit } = choices.get(view)!;
   if (!edit || edit.from === null) return;
   const { base, from, desc } = edit;
-  const { offsets } = T.cellDisplayMap(base);
-  const caret = (at: number) => desc.mapPos(from + (offsets[at] ?? base.length), 1);
-  const [anchor, head] = edit.caret;
-  const next = selection ?? { anchor: caret(anchor), head: caret(head) };
+  const [anchor, head] = caretOf(edit);
+  const next = selection ?? { anchor: anchor!, head: head! };
   sync(view, edit, desc.mapPos(from, -1), desc.mapPos(from + base.length, 1));
   write(fieldOf(wrap), edit, next);
 };
@@ -1374,21 +1376,17 @@ const pressCell = (view: EditorView, wrap: HTMLElement, cell: HTMLElement, event
   else choose(view, wrap, at);
   const { a } = choices.get(view) ?? { a: at };
   const page = wrap.ownerDocument.defaultView!;
-  const drag = new AbortController();
-  page.addEventListener(
-    "mousemove",
-    (move) => {
-      // The first move after the release ends it.
-      if (!move.buttons || !wrap.isConnected) return drag.abort();
-      if (Math.max(Math.abs(move.clientX - event.clientX), Math.abs(move.clientY - event.clientY)) < DRAGS) return;
-      const over = cellIn(wrap.ownerDocument.elementFromPoint(move.clientX, move.clientY));
-      const now = choices.get(view);
-      if (!over || !wrap.contains(over) || !now || now.edit) return;
-      const to = spotOf(over);
-      if (to.r !== now.b.r || to.c !== now.b.c) choose(view, wrap, event.shiftKey ? a : now.a, to);
-    },
-    { signal: drag.signal },
-  );
+  const drag = (move: MouseEvent) => {
+    // The first move after the release ends it.
+    if (!move.buttons || !wrap.isConnected) return page.removeEventListener("mousemove", drag);
+    if (Math.hypot(move.clientX - event.clientX, move.clientY - event.clientY) < DRAGS) return;
+    const over = cellIn(wrap.ownerDocument.elementFromPoint(move.clientX, move.clientY));
+    const now = choices.get(view);
+    if (!over || !wrap.contains(over) || !now || now.edit) return;
+    const to = spotOf(over);
+    if (to.r !== now.b.r || to.c !== now.b.c) choose(view, wrap, event.shiftKey ? a : now.a, to);
+  };
+  page.addEventListener("mousemove", drag);
 };
 
 /** Every event of a grid. The cells and the grips come and go, so the grid listens for them. */
@@ -1583,14 +1581,7 @@ const syncSelection = (view: EditorView) => {
   let anchor: number | undefined, head: number | undefined;
   if (edit) {
     edit.caret = selectionOffsets(field);
-    if (edit.from !== null) {
-      const { offsets } = T.cellDisplayMap(edit.base);
-      // Letters that are on their way can be missing in the note, or were just taken from another cell.
-      const { desc } = edit;
-      [anchor, head] = edit.caret.map((offset) =>
-        desc.mapPos(Math.min(edit.from! + (offsets[offset] ?? edit.base.length), desc.length), 1),
-      );
-    }
+    if (edit.from !== null) [anchor, head] = caretOf(edit);
   } else {
     anchor = head = cellOf(tableOf(view), choice.a)?.to;
   }

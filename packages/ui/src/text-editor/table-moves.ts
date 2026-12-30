@@ -256,12 +256,33 @@ const MOST = 32;
 /** Letters beside a cell that is not certain any more. The person gets them back, so they do not stay with another cell. */
 const strays = new WeakMap<EditorView, Range[]>();
 /** Letters that were taken away from where they were left. Until the server knows that, it can write them into another cell. */
-const ghosts = new WeakMap<EditorView, { text: string; until: number }[]>();
-const remember = (view: EditorView, ranges: Range[]) => {
-  const { doc } = view.state;
+const ghosts = new WeakMap<EditorView, { text: string; until: number; old: boolean }[]>();
+/** `old`: the person replaced it. Alone in a cell it can be what the server rightly has there. */
+const rememberTexts = (view: EditorView, texts: string[], old = false) => {
   const until = Date.now() + SENT_MS;
-  const texts = ranges.map(({ from, to }) => ({ text: bare(doc.sliceString(from, to)), until }));
-  ghosts.set(view, [...(ghosts.get(view) ?? []), ...texts.filter(({ text }) => text)]);
+  ghosts.set(view, [...(ghosts.get(view) ?? []), ...texts.filter(Boolean).map((text) => ({ text, until, old }))]);
+};
+const remember = (view: EditorView, ranges: Range[]) =>
+  rememberTexts(
+    view,
+    ranges.map(({ from, to }) => bare(view.state.doc.sliceString(from, to))),
+  );
+/**
+ * All that this person wrote in a cell, also what they replaced since. The server can know only that, and copy it into
+ * another cell before it hears of the rest.
+ */
+const typedIn = (edit: Edit) => {
+  const texts = [...new Set((heldIn.get(edit) ?? []).slice(1).map(bare))];
+  return texts.filter((text) => !texts.some((other) => other !== text && other.includes(text)));
+};
+/** The person got this text back, so nothing of it may stay with the text of somebody else. */
+const rememberEdit = (view: EditorView, edit: Edit, text: string) => {
+  rememberTexts(view, [bare(text)]);
+  rememberTexts(
+    view,
+    typedIn(edit).filter((typed) => typed !== bare(text)),
+    true,
+  );
 };
 /** Whether a text consists of parts of these letters, each of them used once at most. */
 const madeOf = (text: string, letters: readonly string[]) => {
@@ -576,6 +597,10 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     }
     const known = (ghosts.get(view) ?? []).map(({ text }) => text).slice(-MOST);
     const { others } = thenAll();
+    const replaced = new Set([
+      ...(ghosts.get(view) ?? []).flatMap(({ text, old }) => (old ? text : [])),
+      ...all.flatMap(({ edit }, index) => typedIn(edit).filter((typed) => typed !== whole[index])),
+    ]);
     const sweep = (ranges: Range[]) => {
       if (!ranges.length) return;
       swept = true;
@@ -592,7 +617,9 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
               letters === more || [text, ...others.map((other) => other.text)].some((cell) => bare(cell) && letters === bare(cell) + more),
           );
           // One letter alone could be from somebody else.
-          return exact || madeOf(more, known) || (more.length > 1 && madeOf(more, [...known, ...taken]));
+          if (exact) return true;
+          if (!text && replaced.has(more)) return false;
+          return madeOf(more, known) || (more.length > 1 && madeOf(more, [...known, ...taken]));
         }),
       );
     // Then their letters stand in the cells that were found, and nowhere else.
@@ -606,14 +633,8 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
       if (cell) keep.set(cell.from, heldIn.get(edit)!);
       // A part of what they typed can read like the text of another cell.
       const [old = "", ...since] = heldIn.get(edit)!;
-      if (!place) {
-        for (const text of since) if (!others.has(text)) typed.set(text, text.includes(old) ? old : "");
-        // Also what they wrote before and replaced: the server can bring it back in parts.
-        const longest = since
-          .map(bare)
-          .filter((text, index, all) => !all.some((other, at) => at !== index && other !== text && other.includes(text)));
-        letters.push(...new Set(longest));
-      }
+      if (!place) for (const text of since) if (!others.has(text)) typed.set(text, text.includes(old) ? old : "");
+      letters.push(...typedIn(edit));
       const rest = place ? taken[index]!.replace(bare(cell?.text ?? ""), "") : whole[index]!;
       if (rest) letters.push(rest);
     }
@@ -623,7 +644,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
           now,
           tools,
           new Set([...others, ...all.map(({ edit }) => heldIn.get(edit)![0]!)]),
-          (more) => madeOf(more, letters.slice(-MOST)),
+          (more, _others, text) => (!!text || !replaced.has(more)) && madeOf(more, letters.slice(-MOST)),
           keep,
           typed,
         ),
@@ -633,7 +654,11 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   if (open) {
     mapOwed(open, update);
     // The field gives back all of it.
-    if (!mine && !followCell(update, tools, choice.table, choice.a)) takeAway(view, tools, lost.get(open)!);
+    if (!mine && !followCell(update, tools, choice.table, choice.a)) {
+      const rest = lost.get(open)!;
+      takeAway(view, tools, rest);
+      if (rest.length || swept) rememberEdit(view, open, textIn(open));
+    }
   }
   leftCells.set(
     view,
@@ -652,8 +677,10 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
       if (!now || (moved && !moveText(update, tools, edit, at, now))) {
         // Without letters on their way the server had all of it, and somebody took it away or moved it.
         const rest = lost.get(edit)!;
-        if (rest.length || swept) recover(view, cellDisplayMap(text).text, "cellRemoved");
-        else if (text) checkLater(view, tools, edit, { text, ...thenAll(), gone: true });
+        if (rest.length || swept) {
+          recover(view, cellDisplayMap(text).text, "cellRemoved");
+          rememberEdit(view, edit, text);
+        } else if (text) checkLater(view, tools, edit, { text, ...thenAll(), gone: true });
         if (!now) takeAway(view, tools, rest);
         return false;
       }
@@ -715,6 +742,7 @@ const checkLater = (view: EditorView, tools: TableTools, edit: Edit, check: Chec
           leftCells.get(view)!.filter((cell) => cell !== left),
         );
       recover(view, cellDisplayMap(text).text, "cellRemoved");
+      rememberEdit(view, edit, text);
       strange.push(...parts);
     }
     takeAway(view, tools, strange);
