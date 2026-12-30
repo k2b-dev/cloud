@@ -420,7 +420,7 @@ function Directory(props: ProxyAuthScreenProps & { denied: () => void }) {
               // in the cell's own text flow, not an Inline: the cell cuts a long name with “…”, a flex row would clip it bare
               cell: (client) => (
                 <>
-                  <Text weight="strong">{client.groups.length === 0 ? clip(client.name, NAME_IN_LINE) : client.name}</Text>
+                  {client.groups.length === 0 ? clip(client.name, NAME_IN_LINE) : client.name}
                   <Show when={client.groups.length === 0}> {blocked()}</Show>
                 </>
               ),

@@ -450,21 +450,30 @@ const ACCESS_DIRECTORY_TABLES = [
   "settings.entries",
 ] as const;
 
+type AccessDirectoryTable = (typeof ACCESS_DIRECTORY_TABLES)[number];
+/**
+ * Deleting an account also writes to the table of its groups, because the foreign key does. Two deletions that both held
+ * SHARE there and then asked for more would wait for each other, whichever accounts they delete. So a deletion takes what
+ * it needs here, together with the rest. A person's own rights never depend on this table.
+ */
+const directoryLockMode = (table: AccessDirectoryTable, deletesAccount: boolean) =>
+  deletesAccount && table === "auth.service_account_groups" ? "ROW EXCLUSIVE" : "SHARE";
+
 /** Acquire the whole authority set without retaining partial locks while waiting on a writer. */
-const lockAccessDirectory = async (db: AccessDb): Promise<void> => {
+const lockAccessDirectory = async (db: AccessDb, deletesAccount: boolean): Promise<void> => {
   const [settings] = await db<{ timeout: number; isolation: string }[]>`SELECT setting::int AS timeout,
     current_setting('transaction_isolation') AS isolation FROM pg_settings WHERE name = 'statement_timeout'`;
   if (!settings || settings.isolation !== "read committed") throw new Error("Access mutations require a READ COMMITTED transaction");
   const deadline = performance.now() + Math.min(settings.timeout || ACCESS_DIRECTORY_LOCK_TIMEOUT_MS, ACCESS_DIRECTORY_LOCK_TIMEOUT_MS);
   for (;;) {
     if (performance.now() >= deadline) throw new AccessMutationBusyError();
-    let blockedTable: (typeof ACCESS_DIRECTORY_TABLES)[number] = ACCESS_DIRECTORY_TABLES[0];
+    let blockedTable: AccessDirectoryTable = ACCESS_DIRECTORY_TABLES[0];
     await db`SAVEPOINT access_mutation_directory`;
     try {
       for (const table of ACCESS_DIRECTORY_TABLES) {
         blockedTable = table;
         // Identifiers come exclusively from the platform's constant table list.
-        await db.unsafe(`LOCK TABLE ${table} IN SHARE MODE NOWAIT`);
+        await db.unsafe(`LOCK TABLE ${table} IN ${directoryLockMode(table, deletesAccount)} MODE NOWAIT`);
       }
       await db`RELEASE SAVEPOINT access_mutation_directory`;
       return;
@@ -482,7 +491,7 @@ const lockAccessDirectory = async (db: AccessDb): Promise<void> => {
       await db`SELECT set_config('statement_timeout', ${String(remaining)}, true)`;
       // SHARE conflicts with autovacuum/ANALYZE as well as directory writes.
       // Wait on this table alone, release it, then attempt the complete set.
-      await db.unsafe(`LOCK TABLE ${blockedTable} IN SHARE MODE`);
+      await db.unsafe(`LOCK TABLE ${blockedTable} IN ${directoryLockMode(blockedTable, deletesAccount)} MODE`);
     } catch (error) {
       if (error && typeof error === "object" && "errno" in error && error.errno === "57014") throw new AccessMutationBusyError();
       throw error;
@@ -518,12 +527,18 @@ export class AccessMutationBusyError extends HTTPException {
  * ordinary request budget (or the caller's shorter timeout). Identity row
  * contention still aborts immediately to avoid account-deletion cascade inversions.
  */
-export const lockAccessMutationAuthority = async (
-  params: { subject: AccessSubject | null; principal?: Principal; accessId?: string | SQLQuery },
+export const lockAccessMutationAuthority = (params: AccessMutation, db: AccessDb): Promise<boolean> => retainAuthority(params, db, false);
+
+/** The same for a person who deletes this service account in the transaction. */
+export const lockAccountDeletionAuthority = (
+  { subject, serviceAccountId }: { subject: Extract<AccessSubject, { type: "user" }>; serviceAccountId: string },
   db: AccessDb,
-): Promise<boolean> => {
+): Promise<boolean> => retainAuthority({ subject, principal: { type: "service_account", serviceAccountId } }, db, true);
+
+type AccessMutation = { subject: AccessSubject | null; principal?: Principal; accessId?: string | SQLQuery };
+const retainAuthority = async (params: AccessMutation, db: AccessDb, deletesAccount: boolean): Promise<boolean> => {
   try {
-    await lockAccessDirectory(db);
+    await lockAccessDirectory(db, deletesAccount);
 
     const { subject, principal, accessId } = params;
     const [entry] = accessId

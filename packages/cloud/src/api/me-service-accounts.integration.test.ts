@@ -794,6 +794,17 @@ suiteFor(
       }
   });
 
+  test("people who delete their accounts at the same moment do not get in each other's way", async () => {
+    const people = await Promise.all([person(), person({ name: "Jonas Beispiel" }), person({ name: "Mia Muster" })]);
+    for (let round = 0; round < 5; round++) {
+      const accounts: { token: string; path: string }[] = [];
+      for (const { token } of people)
+        for (const name of ["First", "Second"]) accounts.push({ token, path: `${PATH}/${(await created(token, { name })).account.id}` });
+      const answers = await Promise.all(accounts.map(async ({ token, path }) => send("DELETE", path, token)));
+      expect(answers.map(({ status }) => status)).toEqual(accounts.map(() => 200));
+    }
+  });
+
   test("cld lists the accounts, removes a key and deletes an account over these routes", async () => {
     const anna = await person();
     const { account, key } = await created(anna.token, { access: "owner", name: "Night backup" });

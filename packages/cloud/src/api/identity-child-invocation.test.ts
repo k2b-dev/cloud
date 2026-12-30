@@ -9,6 +9,7 @@ import * as executions from "../capabilities/executions";
 import { createNestedCapabilityQuery } from "../capabilities/nested";
 import { appAccess } from "../contracts/app-access";
 import { sql } from "../runtime/clients";
+import { stubConnections } from "../runtime/connections.test-fixture";
 import { auth } from "../server/middleware/auth";
 import { requireInvocation } from "../server/middleware/invocation";
 import type { InvocationPrincipalClaims, ResolvedInvocationAuthority } from "../services/identity/invocation-actor";
@@ -30,6 +31,7 @@ const schemaHash = "a".repeat(64);
 let pair: Awaited<ReturnType<typeof generateKeyPair>>;
 let keys: ReturnType<typeof createLocalJWKSet>;
 let records: executions.CapabilityExecutionInput[];
+let connections: ReturnType<typeof stubConnections>;
 let recording: ReturnType<typeof spyOn<typeof executions, "recordCapabilityExecution">>;
 beforeAll(async () => {
   pair = await generateKeyPair("RS256", { extractable: true });
@@ -37,6 +39,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   setSystemTime(now);
+  connections = stubConnections();
   records = [];
   recording = spyOn(executions, "recordCapabilityExecution").mockImplementation(async (input) => {
     records.push(input);
@@ -45,6 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   recording.mockRestore();
+  connections.mockRestore();
   setSystemTime();
 });
 const signer = () => ({ key: pair.privateKey, kid, issuer, signUntil: new Date(now.getTime() + 60_000) });
