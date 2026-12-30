@@ -75,7 +75,7 @@ export const changeTable = (
   /** `false` when the gesture already moved the caret out of the table: the result must not pull it back. */
   options: { follow?: boolean },
 ) => {
-  const { choices, choose, expectChange, findWrap, finish, restructure, tableHost, tablesIn } = tools;
+  const { choices, choose, dispatchChanges, expectChange, findTables, findWrap, finish, tableHost, tablesIn } = tools;
   // The formulas take over a changed title first, so the action moves formulas that name their columns.
   const wrote = finish(view);
   const tables = tablesIn(view.state);
@@ -165,7 +165,11 @@ export const changeTable = (
     deleteRow: [Math.max(1, r - 1), c],
     deleteCol: [r, Math.max(0, c - 1)],
   } as Record<string, [number, number]>;
-  if (!restructure(view, t, T.stepOf(t, action, r, c), ops[action]) || options.follow === false) return;
+  // One step, together with the formulas that name these rows or columns.
+  const step = T.stepOf(t, action, r, c);
+  const formulas = (step && host?.formulas?.move(t, step)) ?? [];
+  const { cells, structure } = T.planCells(findTables, view.state.doc.toString(), t, formulas, ops[action]);
+  if (!dispatchChanges(view, [...cells, ...structure], "whole") || options.follow === false) return;
   if (action === "deleteTable") {
     choices.delete(view);
     view.focus();

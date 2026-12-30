@@ -7,12 +7,12 @@ import { textEditorMessages } from "./messages";
 import type { SourceTools } from "./table";
 import { focusTableTarget } from "./table-changes";
 import { type Change, gridLine, rowCount } from "./table-lines";
-import { completeColumns } from "./table-ops";
+import { applyChanges, completeColumns } from "./table-ops";
 
 /** A local source draft for one table. Invalid drafts never replace shared text.
  * Collaborative structure changes require the host's confirmed anchored action. */
 export const openTableSource = (view: EditorView, wrap: HTMLElement, tools: SourceTools) => {
-  const { applyChanges, cellAtPos, cellChanges, choices, choose, Compartment, currentTable, dispatchChanges, displayCell } = tools;
+  const { cellAtPos, cellChanges, choices, choose, Compartment, currentTable, dispatchChanges, displayCell } = tools;
   const { EditorState, EditorView, findTables, finish, history, historyKeymap, keymap } = tools;
   const { scanTables, shapeOf, sources, tableHost, tableIssues } = tools;
   if (view.state.readOnly || sources.has(wrap)) return;

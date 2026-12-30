@@ -105,6 +105,7 @@ export type TableHost = {
 export type MenuAction = T.MenuAction;
 
 export const tableHost = Facet.define<TableHost, TableHost | null>({ combine: (v) => v[0] ?? null });
+export const hostOf = (view: EditorView) => view.state.facet(tableHost);
 
 export type Spot = { r: number; c: number };
 /** What a person writes in the chosen cell: from the first letter, or from opening it, until they leave it. */
@@ -209,7 +210,7 @@ export const renderInline = (raw: string) => {
 };
 
 const renderCell = (view: EditorView, element: HTMLElement, raw: string, table: T.Table, row: number, column: number) => {
-  const render = view.state.facet(tableHost)?.renderCell;
+  const render = hostOf(view)?.renderCell;
   if (render) render(element, raw, table, row, column);
   else element.innerHTML = renderInline(raw);
 };
@@ -391,7 +392,7 @@ const sources = new WeakMap<HTMLElement, SourceSession>();
 const later = (view: EditorView, still: () => boolean, run: (parts: Deferred) => void): void => {
   const parts = deferredParts();
   if (parts) return run(parts);
-  const failed = () => view.dom.isConnected && view.state.facet(tableHost)?.onError("structureFailed");
+  const failed = () => view.dom.isConnected && hostOf(view)?.onError("structureFailed");
   loadDeferredParts().then(() => (view.dom.isConnected && still() ? run(deferredParts()!) : failed()), failed);
 };
 
@@ -405,10 +406,10 @@ export const editTableSource = (view: EditorView, wrap: HTMLElement): void =>
 
 const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
   // While the document opens, the grid keeps the look and the room of one that can be edited.
-  const looksEditable = on || view.state.facet(tableHost)?.settling?.() === true;
+  const looksEditable = on || hostOf(view)?.settling?.() === true;
   sources.get(wrap)?.setEditable(on);
   wrap.querySelectorAll<HTMLButtonElement>(".k2b-ste-grip, .k2b-ste-table-add button").forEach((button) => {
-    const structure = view.state.facet(tableHost)?.structure;
+    const structure = hostOf(view)?.structure;
     // A row can already be asked for while the document opens: the host keeps the press until then.
     const usable = button.classList.contains("k2b-ste-addRow") ? looksEditable : on;
     button.disabled = !usable || (button.classList.contains("k2b-ste-addColumn") && !!structure && !structure.available());
@@ -496,7 +497,7 @@ export const gridHtml = (t: T.Table, text: GridText | null): string => {
 /** The parts of a grid; its cells are still empty. */
 const gridParts = (view: EditorView, t: T.Table, wrap: HTMLElement) => {
   const template = document.createElement("template");
-  template.innerHTML = gridHtml(t, view.state.facet(tableHost));
+  template.innerHTML = gridHtml(t, hostOf(view));
   wrap.dataset.header = String(hasHeader(t));
   return document.importNode(template.content, true);
 };
@@ -540,7 +541,7 @@ const reshape = (view: EditorView, t: T.Table, wrap: HTMLElement) => {
 /** Draws the cells whose text changed; `all` also asks for those that may depend on other cells. */
 const fillCells = (view: EditorView, t: T.Table, root: ParentNode, all: boolean) => {
   const grid = cells(t);
-  const host = view.state.facet(tableHost);
+  const host = hostOf(view);
   root.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((el) => {
     const { r, c } = spotOf(el);
     const raw = grid[r]?.[c] ?? "";
@@ -582,18 +583,28 @@ const tableOf = (view: EditorView) => {
 
 /** `join` keeps the change in the undo step of the one before it, however long ago that was; `first` begins one. */
 type Step = "join" | "first" | "whole";
-const dispatchChanges = (view: EditorView, changes: readonly T.Change[], step: Step, selection?: { anchor: number; head: number }) => {
-  if (!changes.length || view.state.readOnly) return false;
-  const host = view.state.facet(tableHost);
-  const length = view.state.doc.length + changes.reduce((n, c) => n + c.insert.length - (c.to - c.from), 0);
-  if (length > (host?.maxLength ?? Infinity)) {
+const dispatchChanges = (
+  view: EditorView,
+  edits: readonly T.Change[] | ChangeSet,
+  step: Step,
+  selection?: { anchor: number; head: number },
+) => {
+  const changes =
+    edits instanceof ChangeSet
+      ? edits
+      : view.state.changes(
+          [...edits].sort((a, b) => a.from - b.from).map((change) => ({ ...change, insert: Text.of(change.insert.split("\n")) })),
+        );
+  if (changes.empty || view.state.readOnly) return false;
+  const host = hostOf(view);
+  if (changes.newLength > (host?.maxLength ?? Infinity)) {
     host?.onError("textTooLarge");
     return false;
   }
   if (step !== "join") host?.boundary();
   own(view, () =>
     view.dispatch({
-      changes: [...changes].sort((a, b) => a.from - b.from).map((change) => ({ ...change, insert: Text.of(change.insert.split("\n")) })),
+      changes,
       selection,
       annotations: [inTable.of(true), ...(step === "join" ? [] : [isolateHistory.of(step === "whole" ? "full" : "before")])],
       // CodeMirror's own history joins this event to the step before it.
@@ -623,7 +634,7 @@ const titleOf = (table: T.Table | undefined, c: number) => T.displayCell(table?.
 /** Formulas name a column by its title, so they take over the new one once it is complete. */
 const renameTitle = (view: EditorView, c: number, edit: NonNullable<Edit["title"]>) => {
   const table = tableOf(view);
-  const rename = view.state.facet(tableHost)?.formulas?.rename;
+  const rename = hostOf(view)?.formulas?.rename;
   if (rename && table && titleOf(table, c) !== edit.title) dispatchChanges(view, rename(table, c, edit), "join");
 };
 
@@ -656,7 +667,7 @@ const textOf = (field: HTMLElement) => (field.textContent ?? "").replace(/\u00a0
 
 const recover = (view: EditorView, text: string, error?: "cellRemoved") =>
   queueMicrotask(() => {
-    const host = view.state.facet(tableHost);
+    const host = hostOf(view);
     if (text) host?.onRecovery(text);
     if (error) host?.onError(error);
   });
@@ -672,36 +683,33 @@ const commit = (view: EditorView) => {
   const { base, from, desc } = edit;
   const next = textOf(field);
   const [anchorAt, headAt] = selectionOffsets(field);
-  let changes: T.Change[];
+  let changes: ChangeSet;
   /** The source of the cell with only this change, and where a place in it stands afterwards. */
   let local: string;
   let place: (at: number) => number;
   if (from === null) {
     local = T.escapeCell(next);
-    changes = T.setCellText(table, choice.a.r, choice.a.c, local);
-    const change = changes[0];
+    const [change] = T.setCellText(table, choice.a.r, choice.a.c, local);
+    changes = view.state.changes(change);
     const start = change ? change.from + change.insert.length - 2 - local.length : 0;
     place = (at) => start + at;
   } else {
-    changes = T.mappedCellChanges(base, next, from, desc);
-    const localChanges = T.cellChanges(base, next, from);
-    local = T.applyChanges(
-      base,
-      localChanges.map((change) => ({ ...change, from: change.from - from, to: change.to - from })),
-    );
-    const localSet = ChangeSet.of(localChanges, desc.length);
-    const others = desc.mapDesc(localSet.desc);
+    const [change] = T.cellChanges(base, next, from);
+    local = change ? base.slice(0, change.from - from) + change.insert + base.slice(change.to - from) : base;
+    const localSet = ChangeSet.of(change ?? [], desc.length);
+    // What others wrote meanwhile stays, and comes first where both wrote in the same place.
+    changes = localSet.map(desc);
+    const others = desc.mapDesc(localSet.desc, true);
     place = (at) => others.mapPos(localSet.mapPos(from, -1) + at, 1);
   }
-  if (changes.length) {
-    const host = view.state.facet(tableHost);
+  if (!changes.empty) {
+    const host = hostOf(view);
     if (!edit.wrote) {
       if (choice.a.r === 0) edit.title = { title: titleOf(table, choice.a.c), start: table, shown: new Set() };
       edit.closeUndo = host?.groupUndo?.();
     }
     const map = T.cellDisplayMap(local);
     const position = (offset: number) => place(map.offsets[offset] ?? local.length);
-    const before = view.state;
     if (!dispatchChanges(view, changes, edit.wrote ? "join" : "first", { anchor: position(anchorAt), head: position(headAt) })) {
       recover(view, next);
       show(view, wrap);
@@ -710,9 +718,8 @@ const commit = (view: EditorView) => {
     }
     edit.wrote = true;
     // The field's full extent, including a just-typed trailing space: the Markdown parser trims padding and cannot tell it apart.
-    const set = before.changes(changes);
-    const start = from === null ? place(0) : set.mapPos(desc.mapPos(from, -1), -1);
-    const end = from === null ? start + local.length : set.mapPos(desc.mapPos(from + base.length, 1), 1);
+    const start = from === null ? place(0) : changes.mapPos(desc.mapPos(from, -1), -1);
+    const end = from === null ? start + local.length : changes.mapPos(desc.mapPos(from + base.length, 1), 1);
     sync(view, edit, start, end);
     const hit = cellAtPos(view.state, start);
     if (!hit) {
@@ -780,7 +787,7 @@ const finish = (view: EditorView): boolean => {
   if (!edit.wrote) return false;
   if (edit.title) renameTitle(view, choice.a.c, edit.title);
   if (edit.closeUndo) edit.closeUndo();
-  else view.state.facet(tableHost)?.boundary();
+  else hostOf(view)?.boundary();
   return true;
 };
 
@@ -963,7 +970,7 @@ const place = (view: EditorView, wrap: HTMLElement) => {
 };
 
 const labelOf = (view: EditorView, wrap: HTMLElement, { r, c }: Spot) =>
-  view.state.facet(tableHost)?.cellLabel(r, c, titleOf(currentTable(view, wrap) ?? undefined, c)) ?? `${r + 1}, ${c + 1}`;
+  hostOf(view)?.cellLabel(r, c, titleOf(currentTable(view, wrap) ?? undefined, c)) ?? `${r + 1}, ${c + 1}`;
 
 const hide = (wrap: HTMLElement) => {
   delete fieldOf(wrap).dataset.state;
@@ -1072,7 +1079,7 @@ export const tableActionEnabled = (view: EditorView, wrap: HTMLElement, action: 
   const t = currentTable(view, wrap),
     choice = choices.get(view);
   if (!t || !choice || view.state.readOnly || !actionAllowed(t, choice.a.r, choice.a.c, action)) return false;
-  const structure = view.state.facet(tableHost)?.structure;
+  const structure = hostOf(view)?.structure;
   return !structure || structure.available() || (action === "rowBelow" && choice.a.r >= lastRow(wrap, t));
 };
 
@@ -1100,13 +1107,6 @@ export const runMenuAction = (view: EditorView, wrap: HTMLElement, action: MenuA
   const t = currentTable(view, wrap);
   const choice = choices.get(view);
   if (t && choice) runTableAction(view, t.from, choice.a.r, choice.a.c, action);
-};
-
-/** Changes rows or columns in one step, together with the formulas that name them. */
-const restructure = (view: EditorView, t: T.Table, step: T.TableStep | null, plan: (source: string, t: T.Table) => T.Change[]) => {
-  const edits = (step && view.state.facet(tableHost)?.formulas?.move(t, step)) ?? [];
-  const { cells, structure } = T.planWithCells(view.state.doc.toString(), t, edits, plan);
-  return dispatchChanges(view, [...cells, ...structure], "whole");
 };
 
 /** Structural actions also work in source mode, without a mounted table widget. */
@@ -1140,7 +1140,10 @@ export const runTableAction = (
   // The formulas take over a changed title first.
   finish(view);
   const now = tablesIn(view.state)[at()];
-  if (!now || !restructure(view, now, { kind: "insert", axis: "row", at: r + 1 }, (_, t) => T.insertRow(t, r))) return;
+  if (!now) return;
+  // The new row lies between two others, so it never overlaps what changes in a formula.
+  const formulas = hostOf(view)?.formulas?.move(now, { kind: "insert", axis: "row", at: r + 1 }) ?? [];
+  if (!dispatchChanges(view, [...formulas, ...T.insertRow(now, r)], "whole")) return;
   const wrap = findWrap(view, at());
   if (wrap && options.follow !== false) choose(view, wrap, { r: r + 1, c });
 };
@@ -1189,7 +1192,7 @@ const writeCells = (view: EditorView, t: T.Table, changes: T.Change[]) => {
 const runHistory = (view: EditorView, wrap: HTMLElement, step: "undo" | "redo") => {
   finish(view);
   expectChange(view);
-  view.state.facet(tableHost)?.[step]();
+  hostOf(view)?.[step]();
   if (wrap.isConnected && choices.has(view)) show(view, wrap);
 };
 
@@ -1289,7 +1292,7 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
     return runTableAction(view, t.from, a.r, a.c, action);
   }
   if (key === "Tab") {
-    if (view.state.facet(tableHost)?.tabMovesFocus?.()) return;
+    if (hostOf(view)?.tabMovesFocus?.()) return;
     taken();
     const width = T.width(t);
     const at = a.r * width + a.c + (shiftKey ? -1 : 1);
@@ -1474,7 +1477,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
         hide(wrap);
         field.nextElementSibling!.textContent = "";
         wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-blur", { bubbles: true }));
-        if (!choices.get(view)?.held) view.state.facet(tableHost)?.onCellSelection?.(null);
+        if (!choices.get(view)?.held) hostOf(view)?.onCellSelection?.(null);
       };
       // A command that writes in the open cell can take the focus into the text and give it back at once.
       const caret = choice?.edit && view.hasFocus && cellAtPos(view.state, view.state.selection.main.head);
@@ -1574,7 +1577,7 @@ const syncSelection = (view: EditorView) => {
   if (anchor === undefined || head === undefined) return;
   const selection = { anchor, head };
   if (anchor !== view.state.selection.main.anchor || head !== view.state.selection.main.head) own(view, () => view.dispatch({ selection }));
-  view.state.facet(tableHost)?.onCellSelection?.(selection);
+  hostOf(view)?.onCellSelection?.(selection);
 };
 const pendingSelection = new WeakSet<EditorView>();
 const queueSelection = (view: EditorView) => {
@@ -1691,7 +1694,7 @@ const keepTextBeside = EditorState.transactionFilter.of((tr) => {
 });
 
 export const tableGrid = (): Extension => [
-  clipboardLoading((view) => view.state.facet(tableHost), syncSelection),
+  clipboardLoading(hostOf, syncSelection),
   Prec.highest(
     keymap.of([
       { key: "ArrowDown", run: (view) => enterTable(view, true) },
@@ -1719,7 +1722,7 @@ export const tableGrid = (): Extension => [
         pendingContextMenus.delete(view);
         view.dom.ownerDocument.removeEventListener("selectionchange", selection);
         choices.delete(view);
-        view.state.facet(tableHost)?.onCellSelection?.(null);
+        hostOf(view)?.onCellSelection?.(null);
       },
     };
   }),
@@ -1760,7 +1763,6 @@ const tableTools = {
   open,
   queueSelection,
   renderCell,
-  restructure,
   selectionOffsets,
   setCellText: T.setCellText,
   show,
@@ -1779,7 +1781,7 @@ export type TableTools = typeof tableTools;
 /** What `table-source.ts` uses. A function, so that an editor without that part does not carry it. */
 const sourceTools = () => ({
   ...tableTools,
-  ...{ applyChanges: T.applyChanges, cellChanges: T.cellChanges, displayCell: T.displayCell, scanTables, shapeOf, tableIssues },
+  ...{ cellChanges: T.cellChanges, displayCell: T.displayCell, scanTables, shapeOf, tableIssues },
   ...{ Compartment, EditorView, history, historyKeymap, keymap },
 });
 export type SourceTools = ReturnType<typeof sourceTools>;

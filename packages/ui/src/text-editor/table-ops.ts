@@ -225,3 +225,44 @@ export const actionAllowed = (t: Table, r: number, c: number, action: MenuAction
       return true;
   }
 };
+
+/** Apply sorted or unsorted, non-overlapping edits in old-document coordinates. */
+export const applyChanges = (doc: string, changes: Change[]): string => {
+  const sorted = [...changes].sort((a, b) => a.from - b.from || a.to - b.to);
+  let result = "",
+    pos = 0;
+  for (const change of sorted) {
+    if (!index(change.from) || !index(change.to) || change.from < pos || change.to < change.from || change.to > doc.length)
+      throw new RangeError("Invalid or overlapping table changes");
+    result += doc.slice(pos, change.from) + change.insert;
+    pos = change.to;
+  }
+  return result + doc.slice(pos);
+};
+
+/** `planWithCells` of the table model; `findTables` comes as an argument, so that this file needs no parser. */
+export const planCells = <Edit extends Change, CellEdit extends Change>(
+  findTables: (doc: string) => Table[],
+  source: string,
+  table: Table,
+  edits: readonly CellEdit[],
+  plan: (source: string, table: Table) => Edit[],
+): { cells: CellEdit[]; structure: Edit[] } => {
+  if (!edits.length) return { cells: [], structure: plan(source, table) };
+  const sorted = [...edits].sort((a, b) => a.from - b.from);
+  const edited = applyChanges(source, sorted);
+  const target = findTables(edited).find((candidate) => candidate.from === table.from);
+  if (!target) return { cells: [], structure: plan(source, table) };
+  // The ends of a structural edit are ends of cells, so they never lie inside an edited part.
+  const inSource = (at: number): number => {
+    let shift = 0;
+    for (const edit of sorted) {
+      if (edit.from + shift + edit.insert.length > at) break;
+      shift += edit.insert.length - (edit.to - edit.from);
+    }
+    return at - shift;
+  };
+  const structure = plan(edited, target).map((edit) => ({ ...edit, from: inSource(edit.from), to: inSource(edit.to) }));
+  const cells = structure.length ? sorted.filter((cell) => !structure.some((edit) => cell.from >= edit.from && cell.to <= edit.to)) : [];
+  return { cells, structure };
+};

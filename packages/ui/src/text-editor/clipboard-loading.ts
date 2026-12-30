@@ -29,11 +29,12 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
       const field = target instanceof Element && target.closest(".k2b-ste-field");
       const text = data.getData("text/plain");
       const html = data.getData("text/html");
+      const images = [...data.files].filter((file) => file.type.startsWith("image/"));
       // Plain text needs nothing that is still loading, unless it holds a table or goes into several cells.
       if (
         !html &&
         !data.getData(CELLS) &&
-        !data.files.length &&
+        !images.length &&
         !/[\t|]/.test(text) &&
         !(field && (/[\r\n]/.test(text) || field.closest("[data-range]")))
       )
@@ -42,11 +43,7 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
       event.stopImmediatePropagation();
       const host = getHost(view);
       // Pictures alone need nothing that is still loading.
-      if (data.files.length && !text && !html && host?.onDroppedImages) {
-        const images = [...data.files].filter((file) => file.type.startsWith("image/"));
-        if (images.length) host.onDroppedImages(images.length, images);
-        return;
-      }
+      if (images.length && !text && !html) return host?.onDroppedImages?.(images.length, images);
       const recover = () => host?.onRecovery(text || html);
       if (pending) return recover();
       syncSelection?.(view);
