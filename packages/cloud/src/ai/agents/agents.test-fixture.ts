@@ -16,6 +16,16 @@ type Shared = Prepared & {
   places?: { type: string; id: string; title: string; level: AgentPlaceLevel }[];
 };
 
+/** An account with all rights of its person acts only under a mandate that is active now. This writes one and returns its id. */
+export const addMandate = async (accountId: string, personId: string): Promise<string> => {
+  const [mandate] = await sql<{ id: string }[]>`
+    INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+    VALUES ('service_account', ${accountId}::uuid, 'core', 'example', ${crypto.randomUUID()}, '{"version": 1}'::jsonb, ${personId}::uuid)
+    RETURNING id`;
+  if (!mandate) throw new Error("The prepared mandate is missing");
+  return mandate.id;
+};
+
 /**
  * Agents with real accounts and people for integration tests, written with plain SQL. Needs a migrated database.
  *
