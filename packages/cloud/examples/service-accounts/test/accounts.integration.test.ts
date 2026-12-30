@@ -18,6 +18,7 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
 await import("../../../../../scripts/fixtures/authorization-preload");
 const { mountExample, ORIGIN, person, programOf, headersOf, share, useExampleApp } = await import("./cloud");
 const { api } = await import("../src/api");
+const { listBoards } = await import("../src/boards");
 type Person = Awaited<ReturnType<typeof person>>;
 
 const LEVELS = ["read", "write", "admin"] as const;
@@ -223,6 +224,15 @@ suiteFor(
     ).toHaveLength(0);
     // The section asks for the accounts with the ID of this answer.
     expect(shown.id).toBe(gone.id);
+  });
+
+  test("the list of boards names only those that a person has access to", async () => {
+    const { id } = await board("Rehearsal room");
+    const [stranger, refused] = [await person("Pia Probe"), await person("Tom Test")];
+    await share(id, refused, "none");
+    const listed = async (who: Person) => (await listBoards({ type: "user", userId: who.id })).map((entry) => entry.id);
+    for (const who of [manager, editor]) expect(await listed(who)).toContain(id);
+    for (const who of [stranger, refused]) expect(await listed(who)).toEqual([]);
   });
 
   test("a program does no more than its sign-in allows, also for the person who manages the board", async () => {

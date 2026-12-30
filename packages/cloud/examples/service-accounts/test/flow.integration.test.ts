@@ -262,7 +262,7 @@ suiteFor(
     await copyAndClose(shown, second);
     await opened.getByRole("button", { name: "Cancel" }).click();
     await tab.getByRole("dialog").first().waitFor({ state: "detached" });
-    // An address with the ID in capitals opens the same board, with its accounts, and deletes it with them below.
+    // An address with the ID in capitals opens the same board, with its accounts.
     await tab.goto(`${server.url.origin}/app/notice-boards/${boardId.toUpperCase()}`);
     await tab.getByRole("button", { name: "Website form" }).waitFor();
     expect(await tab.getByRole("textbox", { name: "Text" }).inputValue()).toBe("The harbour office opens at 8 now.");
@@ -278,7 +278,12 @@ suiteFor(
     await other.context.close();
     // The page offers no more than the sign-in allows, also to the person who manages the board.
     const { bearer } = await programOf(manager, "read write");
-    const limited = await browser.newContext({ extraHTTPHeaders: { authorization: `Bearer ${bearer}` } });
+    const limited = await browser.newContext({
+      timezoneId: "Europe/Berlin",
+      extraHTTPHeaders: { authorization: `Bearer ${bearer}` },
+    });
+    // A browser whose time zone is not in the cookie loads the page a second time. A look in between finds nothing.
+    await limited.addCookies([{ name: "cloud.timezone", value: "Europe%2FBerlin", url: server.url.origin }]);
     const page = await limited.newPage();
     await page.goto(`${server.url.origin}/app/notice-boards/${boardId}`);
     await page.getByRole("button", { name: "Save" }).waitFor();
