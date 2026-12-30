@@ -209,10 +209,11 @@ audit log keeps the name of the account. The activity lists of Spaces, Notebooks
 "Former service account", as for every deleted service account. The ID of a deleted agent is
 never used again.
 
-Core adds triggers on `auth.access`, the table of all grants in Cloud. The first start with this
-release takes the lock `SHARE ROW EXCLUSIVE` on that table twice, each time only for the moment
-that it needs to create one trigger. Reading goes on meanwhile, and writing waits for this moment.
-Later starts take no lock there. A grant that has nothing to do with an agent is written as before.
+Core adds triggers on `auth.access`, the table of all grants in Cloud, and on
+`auth.service_accounts`. The first start with this release takes the lock `SHARE ROW EXCLUSIVE`
+on the first table twice and on the second one once, each time only for the moment that it needs to
+create one trigger. Reading goes on meanwhile, and writing waits for this moment. Later starts
+take no lock there. A grant that has nothing to do with an agent is written as before.
 
 ### When a person gets their agent
 

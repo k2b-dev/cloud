@@ -28,6 +28,20 @@ const said = (result: Answer) => (result.ok ? "ok" : `${result.error.status} ${r
 
 const LAST_MANAGER = "23514 ai_agent_access_last_manager";
 const RECIPIENT = "23514 ai_agent_access_recipient";
+/** A transaction can let the rules that wait for the commit run at once instead. No rule may be easier there. */
+const MODES = {
+  "at the commit": "",
+  "at once": "SET CONSTRAINTS ALL IMMEDIATE",
+  "at once, named one by one": "SET CONSTRAINTS ai.agent_manager_kept, ai.agent_access_recipient, auth.agent_access_recipient IMMEDIATE",
+};
+/** What the database says when these steps are one transaction in this mode. */
+const inMode = (mode: string, steps: (tx: SQL) => Promise<unknown>) =>
+  answerOf(
+    sql.begin(async (tx) => {
+      if (mode) await tx.unsafe(mode);
+      await steps(tx);
+    }),
+  );
 const TEAM = "team";
 const PRIVATE = "private chats";
 
@@ -178,6 +192,113 @@ databaseSuite()("the access to a shared agent", () => {
         else expect(granted).toMatchObject({ ok: false, error: { status: 400, message: expect.stringContaining(says!) } });
       });
 
+    /** What `auth.access` holds for a recipient, as SQL. The recipients are ids that the test made itself. */
+    const columnsOf = (principal: Principal) => ({
+      user_id: principal.type === "user" ? `'${principal.userId}'::uuid` : "NULL::uuid",
+      group_id: principal.type === "group" ? `'${principal.groupId}'::uuid` : "NULL::uuid",
+      service_account_id: principal.type === "service_account" ? `'${principal.serviceAccountId}'::uuid` : "NULL::uuid",
+      authenticated_only: String(principal.type === "authenticated"),
+    });
+    /** Every way in which an entry that stands at an agent becomes one for this recipient with this level. */
+    const waysToChange = (id: string, principal: Principal, level: string): Record<string, string> => {
+      const columns = { ...columnsOf(principal), permission: `'${level}'::auth.permission_level` };
+      const [names, values] = [Object.keys(columns).join(", "), Object.values(columns).join(", ")];
+      const changes = Object.entries(columns)
+        .map(([name, value]) => `${name} = ${value}`)
+        .join(", ");
+      const entry = `id = '${id}'`;
+      return {
+        "change it": `UPDATE auth.access SET ${changes} WHERE ${entry}`,
+        "change every entry of the agent": `UPDATE auth.access SET ${changes} WHERE user_id IS NOT NULL AND id IN (SELECT access_id FROM ai.agent_access
+          WHERE agent_id = (SELECT agent_id FROM ai.agent_access WHERE access_id = '${id}')) AND permission = 'read'`,
+        "give it a new id and put another one under the old one": `WITH moved AS (UPDATE auth.access SET id = gen_random_uuid() WHERE ${entry} RETURNING 1)
+          INSERT INTO auth.access (id, ${names}) SELECT '${id}'::uuid, ${values} FROM moved`,
+        "delete it and insert another one under its id": `WITH gone AS (DELETE FROM auth.access WHERE ${entry} RETURNING 1)
+          INSERT INTO auth.access (id, ${names}) SELECT '${id}'::uuid, ${values} FROM gone`,
+        "insert it again and change it on the conflict": `INSERT INTO auth.access (id, ${names}) VALUES ('${id}'::uuid, ${values})
+          ON CONFLICT (id) DO UPDATE SET ${changes}`,
+        "merge it": `MERGE INTO auth.access USING (SELECT '${id}'::uuid AS wanted) source ON id = source.wanted
+          WHEN MATCHED THEN UPDATE SET ${changes} WHEN NOT MATCHED THEN DO NOTHING`,
+        "point the agent to another entry": `WITH other AS (INSERT INTO auth.access (${names}) VALUES (${values}) RETURNING id)
+          UPDATE ai.agent_access SET access_id = other.id FROM other WHERE access_id = '${id}'`,
+      };
+    };
+    test("no way to change an entry brings in a recipient that must not stand there, at the commit and at once", async () => {
+      const { ben, ways } = { ben: await agents.addPerson(), ways: new Set<string>() };
+      for (const at of [TEAM, PRIVATE]) {
+        const grants = [manage(person(await agents.addPerson()))];
+        const agent = at === TEAM ? await agents.addTeam({ grants }) : await agents.addPrivateChats({ grants });
+        for (const row of rows.filter((item) => item.at === at)) {
+          const recipient = await row.principal();
+          for (const way of Object.keys(waysToChange("", recipient, row.level)))
+            for (const [when, mode] of Object.entries(MODES)) {
+              const [entry] = await insertEntry(sql, person(ben), "read");
+              await sql`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${agent.id}::uuid, ${entry!.id}::uuid, 'ways')`;
+              const said = await inMode(mode, (tx) => tx.unsafe(waysToChange(entry!.id, recipient, row.level)[way]!));
+              const what = `${row.who} with ${row.level} at an agent with ${at}: ${way}, ${when}`;
+              if (row.allowed) expect(said, what).toBe("accepted");
+              // The deleted entry takes its place at the agent along, and the new one has none.
+              else if (way.startsWith("delete it"))
+                expect(await sql`SELECT 1 FROM ai.agent_access WHERE short_id = 'ways'`, what).toHaveLength(0);
+              // The rule about the levels of everybody runs before the one about the agent.
+              else expect(said, what).toStartWith("23514 ");
+              ways.add(way);
+              await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.agent_access WHERE short_id = 'ways')`;
+            }
+        }
+      }
+      expect(ways.size).toBe(7);
+    }, 60_000);
+
+    test("an account with Use does not turn into one with all rights of its person", async () => {
+      const [anna, program] = [await agents.addPerson(), await addAccount()];
+      const agent = await agents.addTeam({
+        grants: [manage(person(anna)), use({ type: "service_account", serviceAccountId: program })],
+      });
+      for (const [when, mode] of Object.entries(MODES))
+        expect(
+          await inMode(
+            mode,
+            (tx) => tx`UPDATE auth.service_accounts SET kind = 'user_delegated', account_access = 'owner', owned_by_user_id = ${anna}::uuid,
+              delegated_user_id = ${anna}::uuid WHERE id = ${program}::uuid`,
+          ),
+          when,
+        ).toBe(RECIPIENT);
+      expect(await entriesAt(agent)).toHaveLength(2);
+    });
+
+    test("an account gets Use and turns into one with all rights of its person at the same moment: never both", async () => {
+      for (const grantFirst of [true, false]) {
+        const [anna, program] = [await agents.addPerson(), await addAccount()];
+        const agent = await agents.addTeam({ grants: [manage(person(anna))] });
+        const steps = [
+          () =>
+            answerOf(
+              sql.begin(async (tx) => {
+                const [entry] = await insertEntry(tx, { type: "service_account", serviceAccountId: program }, "read");
+                await tx`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${agent.id}::uuid, ${entry!.id}::uuid, 'both')`;
+                await tx`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid FOR NO KEY UPDATE`;
+              }),
+            ),
+          () =>
+            answerOf(
+              sql.begin(async (tx) => {
+                await tx`UPDATE auth.service_accounts SET kind = 'user_delegated', account_access = 'owner', owned_by_user_id = ${anna}::uuid,
+                  delegated_user_id = ${anna}::uuid WHERE id = ${program}::uuid`;
+                await tx`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid FOR NO KEY UPDATE`;
+              }),
+            ),
+        ];
+        if (!grantFirst) steps.reverse();
+        // Both have written their row and wait. Then they commit one after the other.
+        const answers = await inLockOrder((holder) => holder`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid FOR UPDATE`, steps);
+        expect(
+          answers.filter((said) => said === "accepted"),
+          `the grant first: ${grantFirst}`,
+        ).toHaveLength(1);
+      }
+    });
+
     test("one statement that adds an account, an agent and an entry gets past none of the rules", async () => {
       const all = (level: string, privateChats: boolean) => sql`
         WITH ids AS (SELECT ${`one-${++count}`}::text AS short_id),
@@ -207,6 +328,27 @@ databaseSuite()("the access to a shared agent", () => {
         db`UPDATE auth.access SET user_id = NULL, group_id = NULL, service_account_id = ${program}::uuid, permission = 'read' WHERE id = ${id}::uuid`,
       "turn it into one of somebody else with Use": (id, db) =>
         db`UPDATE auth.access SET user_id = ${ben}::uuid, group_id = NULL, permission = 'read' WHERE id = ${id}::uuid`,
+      "give it a new id and put another one under the old one": (id, db) =>
+        db`WITH moved AS (UPDATE auth.access SET id = gen_random_uuid() WHERE id = ${id}::uuid RETURNING 1)
+          INSERT INTO auth.access (id, user_id, permission) SELECT ${id}::uuid, ${ben}::uuid, 'read' FROM moved`,
+      "delete it and insert another one under its id": (id, db) =>
+        db`WITH gone AS (DELETE FROM auth.access WHERE id = ${id}::uuid RETURNING 1)
+          INSERT INTO auth.access (id, user_id, permission) SELECT ${id}::uuid, ${ben}::uuid, 'read' FROM gone`,
+      "insert it again and lower it on the conflict": (id, db) =>
+        db`INSERT INTO auth.access (id, user_id, permission) VALUES (${id}::uuid, ${ben}::uuid, 'read')
+          ON CONFLICT (id) DO UPDATE SET permission = 'read'`,
+      "lower it with MERGE": (id, db) =>
+        db`MERGE INTO auth.access USING (SELECT ${id}::uuid AS wanted) source ON id = source.wanted
+          WHEN MATCHED THEN UPDATE SET permission = 'read' WHEN NOT MATCHED THEN DO NOTHING`,
+      "delete it with MERGE": (id, db) =>
+        db`MERGE INTO auth.access USING (SELECT ${id}::uuid AS wanted) source ON id = source.wanted
+          WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN DO NOTHING`,
+      "lower every entry of its agent": (id, db) =>
+        db`UPDATE auth.access SET permission = 'read' WHERE id IN (SELECT access_id FROM ai.agent_access
+          WHERE agent_id = (SELECT agent_id FROM ai.agent_access WHERE access_id = ${id}::uuid))`,
+      "delete every entry of its agent": (id, db) =>
+        db`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.agent_access
+          WHERE agent_id = (SELECT agent_id FROM ai.agent_access WHERE access_id = ${id}::uuid))`,
       "unlink it": (id, db) => db`DELETE FROM ai.agent_access WHERE access_id = ${id}::uuid`,
       "move it to another agent": (id, db) =>
         db`UPDATE ai.agent_access SET agent_id = ${other.id}::uuid, short_id = 'moved' WHERE access_id = ${id}::uuid`,
@@ -224,7 +366,11 @@ databaseSuite()("the access to a shared agent", () => {
         for (const agent of [await agents.addTeam({ grants }), await agents.addPrivateChats({ grants })]) {
           const id = await entryOf(agent, holder);
           for (const [what, lose] of Object.entries(waysToLose(other, ben, program))) {
-            expect(await answer(lose(id, sql)), what).toBe(LAST_MANAGER);
+            for (const [when, mode] of Object.entries(MODES))
+              expect(await inMode(mode, (tx) => lose(id, tx).execute()), `${what}, ${when}`).toBeOneOf(
+                // At once, the rule about the recipient can be the first one to refuse it.
+                what.includes("service account") && mode ? [LAST_MANAGER, RECIPIENT] : [LAST_MANAGER],
+              );
             // The same in a transaction that says at its start what every other rule wants to hear.
             const later = sql.begin(async (tx) => {
               await tx`SET TRANSACTION ISOLATION LEVEL SERIALIZABLE`;
@@ -242,6 +388,28 @@ databaseSuite()("the access to a shared agent", () => {
           ).not.toBe("accepted");
           expect(await managersOf(agent)).toBe(1);
         }
+      }
+    });
+
+    test("one statement that takes two managers is refused, and one that leaves a manager is not", async () => {
+      const [anna, ben, clara] = [await agents.addPerson(), await agents.addPerson(), await agents.addPerson()];
+      for (const [when, mode] of Object.entries(MODES)) {
+        const agent = await agents.addTeam({ grants: [manage(person(anna)), manage(person(ben)), use(person(clara))] });
+        const both = `{${await entryOf(agent, anna)},${await entryOf(agent, ben)}}`;
+        for (const take of [
+          (tx: SQL) => tx`UPDATE auth.access SET permission = 'read' WHERE id = ANY(${both}::uuid[])`,
+          (tx: SQL) => tx`DELETE FROM auth.access WHERE id = ANY(${both}::uuid[])`,
+          (tx: SQL) => tx`WITH lowered AS (UPDATE auth.access SET permission = 'read' WHERE id = ${both.slice(1, 37)}::uuid)
+            DELETE FROM auth.access WHERE id = ${both.slice(38, 74)}::uuid`,
+        ])
+          expect(await inMode(mode, take), when).toBe(LAST_MANAGER);
+        expect(await managersOf(agent)).toBe(2);
+        const swap = (
+          tx: SQL,
+        ) => tx`UPDATE auth.access SET permission = CASE WHEN user_id = ${clara}::uuid THEN 'admin' ELSE 'read' END::auth.permission_level
+          WHERE id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ${agent.id}::uuid)`;
+        expect(await inMode(mode, swap), when).toBe("accepted");
+        expect(await managersOf(agent)).toBe(1);
       }
     });
 

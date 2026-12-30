@@ -3,6 +3,7 @@ import type { SQL, SQLQuery } from "bun";
 import { withTransaction } from "../../_internal/sql-transaction";
 import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
+import { busyOnLockConflict } from "../../services/resource-end";
 import { requireCoreForPerson } from "../../services/service-accounts";
 import { agentName, agentSql, withNewShortIds } from "./agent-rows";
 import { AGENT_RESOURCE_TYPE, type Agent } from "./contracts";
@@ -110,16 +111,18 @@ export const makeDefaultAgent = (params: { userId: string; shortId: string }, op
  * disabled, so what the agent did for the person stays with the person.
  */
 export const deletePersonalAgent = async (params: { userId: string; shortId: string }): Promise<Result<void>> => {
-  const deleted = await withPersonLocked<void>(params.userId, undefined, async (tx) => {
+  const remove = async (tx: SQL): Promise<Result<void>> => {
     // Whoever writes a message has its chat and then needs the agent. So this takes the chats before the agent.
     await tx`SELECT auth.lock_chats_before_end(NULL, agent.id) FROM ai.agents agent
       WHERE agent.owner_user_id = ${params.userId}::uuid AND agent.short_id = ${params.shortId} AND NOT agent.is_default`;
     const agent = await lockedAgent(tx, params);
     if (!agent) return fail(err.notFound("Agent"));
     if (agent.is_default) return fail(err.conflict("This is the default agent. Make another agent the default first."));
+    await tx`SELECT ai.delete_chats_of_ending_agent(${agent.id}::uuid)`;
     await tx`DELETE FROM ai.agents WHERE id = ${agent.id}::uuid`;
     return ok();
-  });
+  };
+  const deleted = await busyOnLockConflict(() => withPersonLocked(params.userId, undefined, remove));
   if (deleted.ok) wakeIdentityAccessChanged();
   return deleted;
 };

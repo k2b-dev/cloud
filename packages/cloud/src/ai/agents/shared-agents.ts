@@ -1,7 +1,7 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { resourceEnded } from "../../services/resource-end";
-import { type AgentCaller, changeAgent, lockManagedAgent, orRefuse, refuse } from "./agent-changes";
+import { type AgentCaller, changeAgent, findManagedAgent, lockManagedAgent, orRefuse, refuse } from "./agent-changes";
 import { addAgentGrant } from "./agent-grants";
 import { agentName, agentSql, withNewShortIds } from "./agent-rows";
 import { AGENT_RESOURCE_TYPE, type Agent } from "./contracts";
@@ -63,17 +63,20 @@ export const renameAgent = (params: { shortId: string; name: string; revision: n
 /**
  * Deletes a shared agent with its chats, its jobs, its account and everything that this account had in any app. Its id counts
  * as ended for good. What the account wrote in the apps stays, and their histories keep its name.
+ *
+ * It takes the chats before the groups of Cloud, as the removal of a person does. So an agent with many chats does not stop
+ * changes of access elsewhere either.
  */
 export const deleteSharedAgent = async (params: { shortId: string }, caller: AgentCaller): Promise<Result<void>> => {
   const deleted = await changeAgent<void>(async (tx) => {
-    await tx`SELECT 1 FROM ai.agents WHERE short_id = ${params.shortId} FOR NO KEY UPDATE`;
-    // The end of the account takes it out of its groups. Two deletions that both keep the groups as they are, and then both
-    // change them, would block each other.
-    await tx`LOCK TABLE auth.service_account_groups IN SHARE ROW EXCLUSIVE MODE`;
-    const agent = await lockManagedAgent(tx, caller, params.shortId);
+    // Whoever does not manage the agent must not hold up its messages, not even for a moment.
+    const agent = await findManagedAgent(tx, caller, params.shortId);
     if (AGENT_KINDS[agentKindOf(agent)].owned) return refuse(err.badInput("This agent belongs to a person. It ends another way"));
     // Whoever writes a message has its chat and then needs the agent. So this takes the chats before the agent.
     await tx`SELECT auth.lock_chats_before_end(NULL, ${agent.id}::uuid)`;
+    await tx`SELECT ai.delete_chats_of_ending_agent(${agent.id}::uuid)`;
+    // Now under the locks that keep the answer true. A refusal brings the chats back.
+    await lockManagedAgent(tx, caller, params.shortId, { endsServiceAccount: true });
     await tx`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ${agent.id}::uuid)`;
     // The agent holds its account, so it goes first. The database deletes the account with it.
     await tx`DELETE FROM ai.agents WHERE id = ${agent.id}::uuid`;

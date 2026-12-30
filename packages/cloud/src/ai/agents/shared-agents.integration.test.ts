@@ -3,13 +3,18 @@ import type { SQL } from "bun";
 import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicationId } from "../../_internal/process-identity";
+import type { Principal } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import * as connectionState from "../../runtime/connections";
 import { createAccess } from "../../server/services/access";
 import { resolveHistoryActors } from "../../server/services/history-actors";
+import { deletePerson } from "../../services/account-lifecycle/delete-person";
+import { personServiceAccounts } from "../../services/person-service-accounts";
 import * as localUsers from "../../services/providers/local/users";
 import { serviceAccounts } from "../../services/service-accounts";
+import { loadCurrentUser } from "../../services/session/user";
 import { agentAccess } from "./agent-access";
+import { grantAgentAccess } from "./agent-grants";
 import { prepareAgents } from "./agents.test-fixture";
 import { asAccount, inBrowser } from "./chat-access.test-fixture";
 import type { Agent } from "./contracts";
@@ -68,6 +73,52 @@ databaseSuite()("a shared agent", () => {
     links: await countOf("ai.agent_access"),
     entries: await countOf("auth.access"),
   });
+  const until = async (condition: () => Promise<boolean>) => {
+    const deadline = performance.now() + 5_000;
+    while (!(await condition())) {
+      if (performance.now() >= deadline) throw new Error("It did not come this far");
+      await Bun.sleep(10);
+    }
+  };
+  /** Waits until another session waits for this one. */
+  const untilBlocked = async (holder: SQL) => {
+    const [self] = await holder<{ pid: number }[]>`SELECT pg_backend_pid()::int AS pid`;
+    await until(async () => (await sql`SELECT 1 FROM pg_stat_activity WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`).length > 0);
+  };
+  /**
+   * Starts each end while `lock` is held, one after the other: each comes to its turn among the ends, where only one waits
+   * for the lock and the others for this one. `inLockOrder` cannot do this, because the end of an agent asks again and again.
+   */
+  const inEndOrder = async (
+    lock: (holder: SQL) => Promise<unknown>,
+    ends: readonly (() => Promise<string>)[],
+    before = async () => {},
+  ): Promise<string[]> => {
+    const running: Promise<string>[] = [];
+    await sql.begin(async (holder) => {
+      await lock(holder);
+      for (const end of ends) {
+        running.push(end());
+        await until(async () => {
+          const asking = await sql`SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database() AND state = 'active' AND query LIKE ${"SELECT auth.lock_chats_before_end%"}`;
+          return asking.length === running.length;
+        });
+      }
+      await before();
+    });
+    return Promise.all(running);
+  };
+  /** What a person hears when another transaction got in the way. */
+  const BUSY = "409 Access permissions are being updated. Try again.";
+  const busyOr = (run: Promise<Answer>) =>
+    run.then(said, (error: { status?: number; message: string }) => `${error.status} ${error.message}`);
+  const grantTo = async (agent: Agent, principal: Principal, permission: "read" | "admin") => {
+    const access = await createAccess({ principal, permission }, sql);
+    if (!access.ok) throw new Error(access.error.message);
+    await sql`INSERT INTO ai.agent_access (agent_id, access_id, short_id)
+      VALUES (${agent.id}::uuid, ${access.data.id}::uuid, ${crypto.randomUUID().slice(0, 12)})`;
+  };
   /** Every table of the database with a row in which one of these values stands anywhere. */
   const tablesWith = async (values: readonly string[]) => {
     const tables = await sql<{ name: string }[]>`SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables
@@ -306,28 +357,186 @@ databaseSuite()("a shared agent", () => {
     const anna = await agents.addPerson();
     const agent = await create(anna);
     const caller = { authority: await inBrowser(anna) };
-    const remove = () => deleteSharedAgent({ shortId: agent.shortId }, caller);
-    const answers = await inLockOrder(
-      (holder) => holder`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid FOR UPDATE`,
-      [remove, remove],
-    );
-    expect(answers.map(said)).toEqual(["ok", "404 NOT_FOUND"]);
+    const remove = async () => said(await deleteSharedAgent({ shortId: agent.shortId }, caller));
+    const answers = await inEndOrder((holder) => holder`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid FOR UPDATE`, [remove, remove]);
+    expect(answers).toEqual(["ok", "404 NOT_FOUND"]);
   });
 
   test("two agents are deleted at the same moment", async () => {
     const anna = await agents.addPerson();
     const caller = { authority: await inBrowser(anna) };
     const both = [await create(anna), await create(anna)];
-    const accounts = `{${both.map((agent) => agent.accountId).join(",")}}`;
-    const answers = await inLockOrder(
-      (holder) => holder`SELECT 1 FROM auth.service_accounts WHERE id = ANY(${accounts}::uuid[]) FOR UPDATE`,
+    const ids = `{${both.map((agent) => agent.id).join(",")}}`;
+    const answers = await inEndOrder(
+      (holder) => holder`SELECT 1 FROM ai.agents WHERE id = ANY(${ids}::uuid[]) FOR UPDATE`,
       both.map(
         ({ shortId }) =>
-          () =>
-            deleteSharedAgent({ shortId }, caller),
+          async () =>
+            said(await deleteSharedAgent({ shortId }, caller)),
       ),
     );
-    expect(answers.map(said)).toEqual(["ok", "ok"]);
+    expect(answers).toEqual(["ok", "ok"]);
+  });
+
+  /** What a person can have to do with an agent that somebody else deletes at the same moment. */
+  const ties: Record<string, (agent: Agent, ben: string) => Promise<unknown>> = {
+    "started a chat": async (agent, ben) =>
+      sql`UPDATE ai.conversations SET created_by_user_id = ${ben}::uuid WHERE id = ${await jobs.addChat(agent.id)}::uuid`,
+    "has Use": async (agent, ben) => grantTo(agent, { type: "user", userId: ben }, "read"),
+    "is in a group with Manage": async (agent, ben) => {
+      const name = `example-${agent.shortId}`;
+      const [group] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.groups (cn, name, provider) VALUES (${name}, ${name}, 'local') RETURNING id`;
+      await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${ben}::uuid, ${group!.id}::uuid)`;
+      await grantTo(agent, { type: "group", groupId: group!.id }, "admin");
+    },
+    "took part in chats that others started": async (agent, ben) => {
+      for (let chats = 0; chats < 3; chats++)
+        await sql`INSERT INTO ai.tool_approval_preferences (actor_user_id, tool_name, approval_scope, conversation_id)
+          VALUES (${ben}::uuid, 'example.tool', 'example', ${await jobs.addChat(agent.id)}::uuid)`;
+      await sql`INSERT INTO ai.agent_rules (agent_id, capability, level, set_by) VALUES (${agent.id}::uuid, 'mail.send', 'ask', ${ben}::uuid)`;
+    },
+  };
+  for (const [tie, prepare] of Object.entries(ties))
+    for (const removedFirst of [true, false])
+      test(`a person who ${tie} is removed while the agent is deleted, ${removedFirst ? "the person" : "the agent"} first`, async () => {
+        const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+        const [agent, authority] = [await create(anna), await inBrowser(anna)];
+        await prepare(agent, ben);
+        const steps = [() => removePerson(ben), async () => said(await deleteSharedAgent({ shortId: agent.shortId }, { authority }))];
+        if (!removedFirst) steps.reverse();
+        // Any write that refers to a person or an agent holds them like this.
+        const answers = await inEndOrder(
+          (holder) => holder`SELECT 1 FROM auth.users, ai.agents agent WHERE users.id = ${ben}::uuid AND agent.id = ${agent.id}::uuid
+            FOR KEY SHARE`,
+          steps,
+          // fixed wait: PostgreSQL looks for transactions that block each other after one second.
+          () => Bun.sleep(1_300),
+        );
+        expect(answers).toEqual(["ok", "ok"]);
+        expect(await sql`SELECT 1 FROM auth.users WHERE id = ${ben}::uuid`).toHaveLength(0);
+        expect(await sql`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid`).toHaveLength(0);
+      });
+
+  test("a transaction that removes several people never fails because of agents that are changed meanwhile", async () => {
+    const [anna, ben, tom] = [await agents.addPerson(), await agents.addPerson(), await agents.addPerson()];
+    const [agent, own] = [await create(anna), await agents.addPersonal(tom)];
+    await ties["started a chat"]!(agent, ben);
+    const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
+      VALUES (${`example-${agent.shortId}`}, ${`example-${agent.shortId}`}, 'local') RETURNING id`;
+    const [asAnna, asTom] = [await inBrowser(anna), await inBrowser(tom)];
+    const changes: Promise<string>[] = [];
+    await sql.begin(async (tx) => {
+      // As the full sync does: it changes the groups first and removes people later.
+      await tx`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${anna}::uuid, ${group!.id}::uuid)`;
+      changes.push(
+        busyOr(deleteSharedAgent({ shortId: agent.shortId }, { authority: asAnna })),
+        busyOr(renameAgent({ shortId: own.shortId, name: "New name", revision: own.revision }, { authority: asTom })),
+      );
+      // Both hold their agent now and need the groups.
+      await until(async () => {
+        const free = await sql`SELECT id FROM ai.agents WHERE id IN (${agent.id}::uuid, ${own.id}::uuid) FOR NO KEY UPDATE SKIP LOCKED`;
+        return free.length === 0;
+      });
+      for (const id of [ben, tom]) {
+        await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+        await deletePerson(tx, id);
+      }
+    });
+    expect(await Promise.all(changes)).toEqual([BUSY, BUSY]);
+    expect(await sql`SELECT 1 FROM auth.users WHERE id IN (${ben}::uuid, ${tom}::uuid)`).toHaveLength(0);
+    // Nothing of the deletion stays, and it works a moment later.
+    expect(await sql`SELECT 1 FROM ai.conversations WHERE agent_id = ${agent.id}::uuid`).toHaveLength(1);
+    expect(said(await deleteSharedAgent({ shortId: agent.shortId }, { authority: asAnna }))).toBe("ok");
+    await sql`DELETE FROM auth.groups WHERE id = ${group!.id}::uuid`;
+  }, 30_000);
+
+  test("the end of an agent with many chats gives up when a person is being removed", async () => {
+    const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+    const agent = await create(anna);
+    await agents.addPersonal(anna);
+    const own = await agents.addPersonal(anna);
+    const authority = await inBrowser(anna);
+    for (const [id, end] of [
+      [agent.id, () => deleteSharedAgent({ shortId: agent.shortId }, { authority })],
+      [own.id, () => deletePersonalAgent({ userId: anna, shortId: own.shortId })],
+    ] as const) {
+      await sql`INSERT INTO ai.conversations (short_id, title, agent_id)
+        SELECT left(md5(${id}::text || n), 12), 'Example chat', ${id}::uuid FROM generate_series(1, 401) AS n`;
+      await sql`INSERT INTO ai.tool_approval_preferences (actor_user_id, tool_name, approval_scope, conversation_id)
+        SELECT ${ben}::uuid, 'example.tool', 'example', id FROM ai.conversations WHERE agent_id = ${id}::uuid`;
+      const running: Promise<string>[] = [];
+      const leaves = await agents.addPerson();
+      await sql.begin(async (tx) => {
+        // Something in every chat, so the end waits in its first step.
+        await tx`SELECT 1 FROM ai.tool_approval_preferences WHERE actor_user_id = ${ben}::uuid FOR UPDATE`;
+        running.push(busyOr(end() as Promise<Answer>));
+        await untilBlocked(tx);
+        running.push(removePerson(leaves));
+        await until(async () => (await sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).length > 0);
+      });
+      expect(await Promise.all(running)).toEqual([BUSY, "ok"]);
+      expect(await sql`SELECT 1 FROM ai.conversations WHERE agent_id = ${id}::uuid`).toHaveLength(401);
+      expect(said((await end()) as Answer)).toBe("ok");
+      expect(await sql`SELECT 1 FROM ai.conversations WHERE agent_id = ${id}::uuid`).toHaveLength(0);
+    }
+  }, 30_000);
+
+  test("access elsewhere can change while the chats of an agent are being deleted", async () => {
+    const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+    const [agent, other] = [await create(anna), await create(anna)];
+    const job = await jobs.add({ agentId: agent.id, state: "waiting" });
+    const message = await jobs.addMessage(job);
+    const authority = await inBrowser(anna);
+    const running: Promise<string>[] = [];
+    await sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM ai.queued_messages WHERE id = ${message}::uuid FOR UPDATE`;
+      running.push(deleteSharedAgent({ shortId: agent.shortId }, { authority }).then(said));
+      await untilBlocked(tx);
+      const granted = await grantAgentAccess(
+        { shortId: other.shortId, principal: { type: "user", userId: ben }, permission: "read" },
+        { authority },
+      );
+      expect(said(granted)).toBe("ok");
+    });
+    expect(await Promise.all(running)).toEqual(["ok"]);
+  });
+
+  test("somebody who loses Manage while the agent is being deleted does not delete it", async () => {
+    const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+    const agent = await create(anna);
+    await grantTo(agent, { type: "user", userId: ben }, "admin");
+    const chat = await jobs.addChat(agent.id);
+    const authority = await inBrowser(ben);
+    const running: Promise<string>[] = [];
+    await sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM ai.conversations WHERE id = ${chat}::uuid FOR UPDATE`;
+      running.push(deleteSharedAgent({ shortId: agent.shortId }, { authority }).then(said));
+      await untilBlocked(tx);
+      await tx`DELETE FROM auth.access WHERE user_id = ${ben}::uuid`;
+    });
+    expect(await Promise.all(running)).toEqual(["404 NOT_FOUND"]);
+    expect(await sql`SELECT 1 FROM ai.conversations WHERE id = ${chat}::uuid`).toHaveLength(1);
+  });
+
+  test("nobody finds or changes the account of a shared agent among the accounts of a person or an object", async () => {
+    const anna = await agents.addPerson();
+    const agent = await create(anna);
+    const user = await loadCurrentUser({ userId: anna });
+    if (!user) throw new Error("The person is missing");
+    const page = { page: 1, perPage: 20, offset: 0 };
+    expect(await personServiceAccounts.list({ userId: anna, page })).toEqual({ items: [], total: 0 });
+    for (const change of [
+      personServiceAccounts.rename({ user }, agent.accountId, "Taken over"),
+      personServiceAccounts.remove({ user }, agent.accountId),
+      personServiceAccounts.changePicture({ user }, agent.accountId, "clear"),
+      personServiceAccounts.pictureOf(anna, agent.accountId),
+      personServiceAccounts.removeKey({ user }, agent.accountId, crypto.randomUUID()),
+    ])
+      expect(said(await change)).toBe("404 NOT_FOUND");
+    expect(await serviceAccounts.getByResource({ appId: "core", resourceType: "agent", resourceId: agent.shortId })).toBeNull();
+    expect(await accountNameOf(agent)).toBe("Example team");
   });
 
   test("the agent, its account and its chats go on when the person who created it is removed", async () => {
@@ -361,15 +570,6 @@ databaseSuite()("a shared agent", () => {
       const agent = await agents.addPersonal(anna);
       return { agent, giver: anna, end: () => removePerson(anna) };
     },
-  };
-  /** Waits until another session waits for this one. */
-  const untilBlocked = async (holder: SQL) => {
-    const [self] = await holder<{ pid: number }[]>`SELECT pg_backend_pid()::int AS pid`;
-    const deadline = performance.now() + 5_000;
-    while ((await sql`SELECT 1 FROM pg_stat_activity WHERE ${self!.pid}::int = ANY(pg_blocking_pids(pid))`).length === 0) {
-      if (performance.now() >= deadline) throw new Error("Nobody waited");
-      await Bun.sleep(10);
-    }
   };
   for (const [what, prepare] of Object.entries(ends)) {
     /** Takes the chat as a message does, and then creates its job. */

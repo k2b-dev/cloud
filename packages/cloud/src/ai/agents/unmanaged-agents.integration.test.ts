@@ -164,6 +164,22 @@ databaseSuite()("an agent that nobody manages any more", () => {
     expect(await listed()).toEqual([agent.shortId]);
   });
 
+  test("while the groups of Cloud are being changed, the administrator hears it and nothing is written", async () => {
+    const [root, clara] = [await admin(), await agents.addPerson()];
+    const agent = await agents.addTeam();
+    const group = await addGroup();
+    await sql.begin(async (tx) => {
+      await tx`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${clara}::uuid, ${group}::uuid)`;
+      await expect(add(agent, clara, root)).rejects.toMatchObject({
+        status: 409,
+        message: "Access permissions are being updated. Try again.",
+      });
+    });
+    expect(await sql`SELECT 1 FROM ai.agent_access WHERE agent_id = ${agent.id}::uuid`).toHaveLength(0);
+    expect(await auditOf(agent)).toHaveLength(0);
+    expect(said(await add(agent, clara, root))).toBe("ok");
+  }, 20_000);
+
   test("two administrators at the same moment: the second one hears that somebody manages it now", async () => {
     const [root, other, clara] = [await admin(), await admin(), await agents.addPerson()];
     const agent = await agents.addTeam();

@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { replaceTrigger, withTableLock } from "../../services/migration-ddl";
+import { LOCK_WAIT_MS } from "../../services/resource-end";
 import { AGENT_LAST_MANAGER_CONSTRAINT, AGENT_RECIPIENT_CONSTRAINT } from "./contracts";
 
 /** Only a person or a group manages an agent. A service account never does, whatever its entry or its groups say. */
@@ -19,6 +20,11 @@ export const createDeferredTrigger = async (db: SQL, table: string, name: string
       await tx.unsafe(`CREATE CONSTRAINT TRIGGER ${name} ${event} ON ${table} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW ${run}`).simple();
   });
 };
+
+/** One key for every end of a person or an agent. */
+const ENDS = "hashtextextended('ai.agents.end', 0)";
+/** So many chats at once end in a fraction of a second. */
+const CHATS_PER_STEP = 200;
 
 /** Every function has a name that no release had before, and reads with the rights of its owner. See `./agents-migrate`. */
 const createFunctions = (db: SQL) => {
@@ -59,7 +65,11 @@ const createFunctions = (db: SQL) => {
             -- The person or the group is being removed from Cloud, and that never fails because of an agent.
             RETURN OLD;
           END IF;
-          UPDATE ai.agent_access SET short_id = short_id WHERE access_id = OLD.id;
+          IF EXISTS (SELECT 1 FROM ai.agent_access WHERE access_id = OLD.id) THEN
+            -- After SET CONSTRAINTS ... IMMEDIATE the rule would run before this entry changes, and never again.
+            SET CONSTRAINTS ai.agent_manager_kept DEFERRED;
+            UPDATE ai.agent_access SET short_id = short_id WHERE access_id = OLD.id;
+          END IF;
           IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
           RETURN NEW;`,
         ),
@@ -80,32 +90,55 @@ const createFunctions = (db: SQL) => {
         define(
           "ai.refuse_agent_access_recipient()",
           "trigger",
-          "DECLARE entry uuid;",
-          `IF TG_TABLE_SCHEMA = 'auth' THEN entry := NEW.id; ELSE entry := NEW.access_id; END IF;
-          IF EXISTS (SELECT 1 FROM ai.agent_access grants JOIN ai.agents agent ON agent.id = grants.agent_id
-            JOIN auth.access held ON held.id = grants.access_id
-            LEFT JOIN auth.service_accounts account ON account.id = held.service_account_id
-            WHERE held.id = entry AND held.user_id IS NULL AND held.group_id IS NULL AND NOT CASE
-              WHEN account.id IS NOT NULL THEN held.permission = 'read' AND NOT agent.private_chats AND account.account_access = 'own'
-              ELSE held.authenticated_only AND held.permission = 'read' END) THEN
-            RAISE EXCEPTION 'At an agent, only people and groups can get Manage. All signed-in people can get Use, and so can a service account with rights of its own at an agent without private chats. An agent is never public.'
-              USING ERRCODE = '23514', CONSTRAINT = '${AGENT_RECIPIENT_CONSTRAINT}';
+          "DECLARE entries uuid[]; entry uuid;",
+          `IF TG_TABLE_NAME = 'agent_access' THEN entries := ARRAY[NEW.access_id];
+          ELSIF TG_TABLE_NAME = 'access' THEN entries := ARRAY[NEW.id];
+          ELSE entries := ARRAY(SELECT id FROM auth.access WHERE service_account_id = NEW.id);
           END IF;
+          FOREACH entry IN ARRAY entries LOOP
+            -- Almost every grant in Cloud stands at no agent and ends here.
+            CONTINUE WHEN NOT EXISTS (SELECT 1 FROM ai.agent_access WHERE access_id = entry);
+            -- Of an entry and a change of its account at the same moment the second one then sees the first.
+            PERFORM 1 FROM auth.service_accounts WHERE id = (SELECT service_account_id FROM auth.access WHERE id = entry) FOR SHARE;
+            IF EXISTS (SELECT 1 FROM ai.agent_access grants JOIN ai.agents agent ON agent.id = grants.agent_id
+              JOIN auth.access held ON held.id = grants.access_id
+              LEFT JOIN auth.service_accounts account ON account.id = held.service_account_id
+              WHERE grants.access_id = entry AND held.user_id IS NULL AND held.group_id IS NULL AND NOT CASE
+                WHEN account.id IS NOT NULL THEN held.permission = 'read' AND NOT agent.private_chats AND account.account_access = 'own'
+                ELSE held.authenticated_only AND held.permission = 'read' END) THEN
+              RAISE EXCEPTION 'At an agent, only people and groups can get Manage. All signed-in people can get Use, and so can a service account with rights of its own at an agent without private chats. An agent is never public.'
+                USING ERRCODE = '23514', CONSTRAINT = '${AGENT_RECIPIENT_CONSTRAINT}';
+            END IF;
+          END LOOP;
           RETURN NULL;`,
         ),
         define(
           "auth.lock_chats_before_end(person uuid, agent uuid)",
           "void",
-          "DECLARE agents uuid[]; accounts uuid[]; person_first boolean := false; waits boolean;",
+          "DECLARE agents uuid[]; accounts uuid[]; person_first boolean := false; waits boolean; started timestamptz := clock_timestamp();",
           `IF current_setting('transaction_isolation') <> 'read committed' THEN
             RAISE EXCEPTION 'The end of a person or an agent needs a READ COMMITTED transaction' USING ERRCODE = '25000';
           END IF;
+          -- Two ends delete the same rows in different orders: a person takes part in a chat of the agent. So an agent never
+          -- ends at the same moment as a person or another agent. The removal of a person waits its turn. The end of an agent
+          -- gives up instead, because a removal may have come this far for one person and go on with another one.
+          IF agent IS NULL THEN
+            PERFORM pg_advisory_xact_lock_shared(${ENDS});
+          ELSE
+            WHILE NOT pg_try_advisory_xact_lock(${ENDS}) LOOP
+              IF clock_timestamp() > started + interval '${LOCK_WAIT_MS} milliseconds' THEN
+                RAISE EXCEPTION 'A person or another agent is being removed' USING ERRCODE = '55P03';
+              END IF;
+              PERFORM pg_sleep(0.02);
+            END LOOP;
+          END IF;
           LOOP
-            ${ending}
-            PERFORM 1 FROM ${chats};
+            -- What this block locked is free again when it fails, the chats too. So an end holds nothing between two rounds.
             BEGIN
-              -- A new chat holds the agent or the person and then needs the other. So this waits only for the first one.
               waits := true;
+              ${ending}
+              PERFORM 1 FROM ${chats};
+              -- A new chat holds the agent or the person and then needs the other. So this waits only for the first one.
               IF person_first THEN
                 PERFORM 1 FROM auth.users WHERE id = person FOR UPDATE;
                 waits := false;
@@ -123,12 +156,28 @@ const createFunctions = (db: SQL) => {
             EXCEPTION WHEN lock_not_available THEN
               -- Without NOWAIT it is the lock_timeout of the caller.
               IF waits THEN RAISE; END IF;
-              -- Gives the rows of this block back, and the next round waits for the one that was missing.
+              -- The next round waits for the one that was missing.
               person_first := NOT person_first;
             END;
           END LOOP;`,
           // An application that removes a person calls it with its own role, which may know only the schema `auth`.
           true,
+        ),
+        define(
+          "ai.delete_chats_of_ending_agent(agent uuid)",
+          "void",
+          `DECLARE key bigint := ${ENDS}; deleted integer;`,
+          // After `auth.lock_chats_before_end()`, which took the turn that a removal may be waiting for.
+          `LOOP
+            DELETE FROM ai.conversations WHERE id IN (SELECT id FROM ai.conversations WHERE agent_id = agent LIMIT ${CHATS_PER_STEP});
+            GET DIAGNOSTICS deleted = ROW_COUNT;
+            EXIT WHEN deleted < ${CHATS_PER_STEP};
+            IF EXISTS (SELECT 1 FROM pg_locks waiting WHERE waiting.locktype = 'advisory' AND NOT waiting.granted AND waiting.objsubid = 1
+              AND waiting.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+              AND waiting.classid::bigint = (key >> 32) & 4294967295 AND waiting.objid::bigint = key & 4294967295) THEN
+              RAISE EXCEPTION 'A person is being removed' USING ERRCODE = '55P03';
+            END IF;
+          END LOOP;`,
         ),
       ].join("\n"),
     )
@@ -144,15 +193,24 @@ const createFunctions = (db: SQL) => {
  * - No change takes an agent from at least one person or group with "Manage" to none. An agent can still lose its last
  *   manager, because a person or a group is removed from Cloud. Then every other change goes on working.
  *
+ * Both also hold in a transaction that lets such rules run at once (`SET CONSTRAINTS ... IMMEDIATE`), and in one statement
+ * that takes a row away and puts another one under its id. See `./agents-migrate`.
+ *
  * So the second rule looks at the change and not only at the state, and at the commit nobody can see any more what a row
  * was. `auth.access` does not know the agent either. Postgres decides at the change itself whether a deferred trigger will
  * run, and hands it the old row. The rule therefore stands at `ai.agent_access` and asks there whether the entry manages
  * the agent at that moment. Before an entry changes or goes, `agent_manager_leaves` writes its rows there, which brings
- * every way to lose a manager to this one place.
+ * every way to lose a manager to this one place. It lets the rule wait for the commit, because the entry is still the old
+ * one then.
  *
  * `auth.lock_chats_before_end()` is the one order in which a message, the deletion of an agent and the removal of a person
  * take their locks: first the chat, then the agent and the person. It waits for a chat, an agent or the person only while
- * it holds none of the others that a new chat or a message can hold, so they never block each other.
+ * it holds none of the others that a new chat or a message can hold, so they never block each other. Then come the tables of
+ * groups. A removal can hold them already for the person before, so whoever holds an agent or its chats never waits in the
+ * queue for these tables (`holdsRows` in `lockAccessMutationAuthority()`).
+ *
+ * An agent can have many chats. So its end deletes them with `ai.delete_chats_of_ending_agent()`, which gives up as soon as
+ * the removal of a person waits.
  */
 export const migrateAgentAccess = async (db: SQL): Promise<void> => {
   await createFunctions(db);
@@ -176,12 +234,19 @@ export const migrateAgentAccess = async (db: SQL): Promise<void> => {
     "AFTER INSERT OR UPDATE OF agent_id, access_id",
     "EXECUTE FUNCTION ai.refuse_agent_access_recipient()",
   );
-  // An entry gets its place at an agent only after it was created, and that is checked above.
+  // A new entry has no place at an agent yet, except when it takes the id of one that has.
   await createDeferredTrigger(
     db,
     "auth.access",
     "agent_access_recipient",
-    "AFTER UPDATE",
+    "AFTER INSERT OR UPDATE",
     "WHEN (NEW.user_id IS NULL AND NEW.group_id IS NULL) EXECUTE FUNCTION ai.refuse_agent_access_recipient()",
+  );
+  await createDeferredTrigger(
+    db,
+    "auth.service_accounts",
+    "agent_access_recipient",
+    "AFTER UPDATE",
+    "WHEN (NEW.account_access = 'owner' AND OLD.account_access IS DISTINCT FROM 'owner') EXECUTE FUNCTION ai.refuse_agent_access_recipient()",
   );
 };

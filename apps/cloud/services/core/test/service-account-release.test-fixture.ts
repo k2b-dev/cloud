@@ -23,6 +23,7 @@ export const withoutFacts = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts;
     DROP TRIGGER IF EXISTS agent_account_kept ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS agent_access_recipient ON auth.service_accounts;
     DROP TRIGGER IF EXISTS personal_agent_account_kept ON auth.service_accounts;
     DROP TRIGGER IF EXISTS personal_agent_account_refused ON auth.access;
     DROP TRIGGER IF EXISTS personal_agent_account_refused ON auth.service_account_groups;
@@ -105,7 +106,8 @@ export const toReleaseSchema = async () => {
       ai.refuse_person_without_default_agent(), ai.keep_personal_agent_account(), ai.refuse_personal_agent_account(),
       ai.refuse_agent_account_change(), ai.refuse_at_personal_agent(), ai.refuse_agent_access_level(),
       ai.refuse_level_of_agent_access(), ai.entry_manages_agent(uuid), ai.note_manager_leaving_agent(),
-      ai.refuse_agent_without_manager(), ai.refuse_agent_access_recipient(), auth.lock_chats_before_end(uuid, uuid)`.simple();
+      ai.refuse_agent_without_manager(), ai.refuse_agent_access_recipient(), auth.lock_chats_before_end(uuid, uuid),
+      ai.delete_chats_of_ending_agent(uuid)`.simple();
   // The rules for the accounts of objects and for the accounts that an app looks after.
   await sql`DROP TRIGGER service_account_credential_unmanaged ON auth.service_account_credentials;
     DROP FUNCTION auth.refuse_account_of_ended_object(), auth.refuse_key_of_managed_account(),

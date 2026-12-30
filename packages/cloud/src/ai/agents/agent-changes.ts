@@ -60,25 +60,42 @@ export const changeAgent = async <T>(run: (tx: TransactionSQL) => Promise<Result
   }
 };
 
+const readAgent = async (tx: SQL, shortId: string, lock: SQLQuery): Promise<Agent> => {
+  const [agent] = await tx<Agent[]>`SELECT ${agentSql()} FROM ai.agents agent WHERE agent.short_id = ${shortId} ${lock}`;
+  return agent ? { ...agent } : refuse(err.notFound("Agent"));
+};
+
+const requireManager = async (tx: SQL, { authority }: AgentCaller, agent: Agent): Promise<void> => {
+  const { level, reason } = await agentAccess(authority, agent.id, { db: tx });
+  if (level === "none") refuse(err.notFound("Agent"));
+  if (level !== "manage")
+    refuse(reason === "only_in_person" ? onlyInPerson() : err.forbidden("Only someone who manages this agent can do this"));
+};
+
+/** Ends the change unless the caller manages the agent now. It locks nothing, so `lockManagedAgent()` has to ask again. */
+export const findManagedAgent = async (tx: SQL, caller: AgentCaller, shortId: string): Promise<Agent> => {
+  const agent = await readAgent(tx, shortId, tx``);
+  await requireManager(tx, caller, agent);
+  return agent;
+};
+
 /**
  * Locks the agent and then what the change rests on, and ends the change unless the caller manages the agent. A message
  * goes on meanwhile. `touched` names whose entry the change is about.
  *
  * The agent comes first: a change that waits for it must not hold the groups of Cloud, which the end of the agent changes.
+ * And a change that holds it never waits in the queue for the groups: the removal of a person can hold those and need the
+ * agent.
  */
 export const lockManagedAgent = async (
   tx: SQL,
-  { authority }: AgentCaller,
+  caller: AgentCaller,
   shortId: string,
-  touched: { principal?: Principal; accessId?: SQLQuery } = {},
+  touched: { principal?: Principal; accessId?: SQLQuery; endsServiceAccount?: boolean } = {},
 ): Promise<Agent> => {
-  const missing = err.notFound("Agent");
-  const [agent] = await tx<Agent[]>`SELECT ${agentSql()} FROM ai.agents agent WHERE agent.short_id = ${shortId} FOR NO KEY UPDATE`;
-  if (!agent) return refuse(missing);
-  if (!(await lockAccessMutationAuthority({ subject: authority.accessSubject, ...touched }, tx))) return refuse(missing);
-  const { level, reason } = await agentAccess(authority, agent.id, { db: tx });
-  if (level === "none") return refuse(missing);
-  if (level !== "manage")
-    return refuse(reason === "only_in_person" ? onlyInPerson() : err.forbidden("Only someone who manages this agent can do this"));
-  return { ...agent };
+  const agent = await readAgent(tx, shortId, tx`FOR NO KEY UPDATE`);
+  if (!(await lockAccessMutationAuthority({ subject: caller.authority.accessSubject, holdsRows: true, ...touched }, tx)))
+    return refuse(err.notFound("Agent"));
+  await requireManager(tx, caller, agent);
+  return agent;
 };

@@ -80,7 +80,7 @@ export const addAgentManager = (
     const [found] = await tx<{ id: string; owned: boolean }[]>`SELECT id, owner_user_id IS NOT NULL AS owned FROM ai.agents
       WHERE short_id = ${params.shortId} FOR NO KEY UPDATE`;
     // Keeps the role of the administrator and the state of the recipient as they are until the commit.
-    if (!(await lockAccessMutationAuthority({ subject, principal: { type: "user", userId: params.userId } }, tx)))
+    if (!(await lockAccessMutationAuthority({ subject, principal: { type: "user", userId: params.userId }, holdsRows: true }, tx)))
       return refuse(notAllowed);
     const [current] = await tx`SELECT 1 FROM auth.users person WHERE person.id = ${subject.userId}::uuid AND ${adminSql("person")}
       AND person.status = 'active'`;
