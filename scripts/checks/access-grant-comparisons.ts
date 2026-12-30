@@ -57,6 +57,10 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: "admin rows of accounts of the organization, which have no basis",
   },
+  "packages/cloud/src/services/service-account-takeover.ts": {
+    count: 7,
+    why: "removes, lowers and copies the rows of an account at an object, also one that does not count",
+  },
 };
 
 const NOT_AN_ALIAS = /^(?:where|set|on|join|left|right|inner|cross|full|for|order|group|limit|as|values|using|union|and|or|returning)$/i;

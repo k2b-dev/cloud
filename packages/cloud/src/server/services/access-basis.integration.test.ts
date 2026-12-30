@@ -677,17 +677,17 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
             return write(tx);
           }),
         ).rejects.toMatchObject({ errno: "23514", constraint: "another_rule" });
-        // Somebody else holds the entry of the person for too long.
-        await expect(
-          raceWith(
-            (tx) => tx`UPDATE auth.access SET permission = permission WHERE id = ${own}::uuid`,
-            () =>
-              sql.begin(async (tx) => {
-                await tx`SET LOCAL lock_timeout = '1ms'`;
-                return write(tx);
-              }),
-          ),
-        ).rejects.toMatchObject({ errno: "55P03" });
+        // Somebody else holds the entry of the person until the write has given up. `raceWith()` would let go of it as soon as
+        // the write waits, and then the write can still succeed.
+        await sql.begin(async (holder) => {
+          await holder`UPDATE auth.access SET permission = permission WHERE id = ${own}::uuid`;
+          await expect(
+            sql.begin(async (tx) => {
+              await tx`SET LOCAL lock_timeout = '1ms'`;
+              return write(tx);
+            }),
+          ).rejects.toMatchObject({ errno: "55P03" });
+        });
         // A transaction with an older view cannot lock the entry that has changed since.
         await expect(
           sql.begin("ISOLATION LEVEL REPEATABLE READ", async (tx) => {

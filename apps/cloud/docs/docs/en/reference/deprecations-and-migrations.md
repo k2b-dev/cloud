@@ -118,7 +118,12 @@ says what an administrator does.
   `active` as refused. `serviceAccounts.setStatus()` returns the new status.
 - **You look up the account of an application or an object.**
   `serviceAccounts.getByResource()` returns only the managed account of an application,
-  and leaves out accounts of objects that wait or that the changeover disabled.
+  and leaves out accounts of objects that wait, that the changeover disabled or that
+  the application has taken over.
+- **You created keys for objects with `createResourceApiToken()`.** Their accounts wait
+  until your application calls `takeOverServiceAccounts()` from `@k2b/cloud` in its setup.
+  Without this call the keys never work again. See
+  [Take over the accounts from before](/en/docs/identity/resource-api-keys#take-over-the-accounts-from-before).
 
 ## Accounts and keys of a person are created in Core
 
