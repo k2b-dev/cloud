@@ -202,6 +202,9 @@
   --k2b-warning-text: #92400e;
   --k2b-danger-surface: #fef2f2;
   --k2b-danger-text: #b91c1c;
+  /* A callout for what a reader must know. Text 6.4:1 on its surface, 8.2:1 in the dark. */
+  --k2b-important-surface: #f5f3ff;
+  --k2b-important-text: #6d28d9;
   --k2b-radius-control: 0.5rem;
   /* One reading column for long text beside wide space: conversation history and its composer, the mail reader. */
   --k2b-reading-column: 47.5rem;
@@ -518,6 +521,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   --k2b-warning-text: #fcd34d;
   --k2b-danger-surface: #450a0a;
   --k2b-danger-text: #fca5a5;
+  --k2b-important-surface: #2e1065;
+  --k2b-important-text: #c4b5fd;
   /* Accent 10.1:1 on the surface and 9.0:1 on the AI surface, on-solid 9.0:1, border 7.9:1. */
   --k2b-ai-accent: #f0abdc;
   --k2b-ai-accent-hover: #f7cdea;
