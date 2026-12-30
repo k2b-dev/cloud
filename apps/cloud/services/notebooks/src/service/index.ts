@@ -272,10 +272,6 @@ export const notebooksService = {
       update: comments.update,
       remove: comments.remove,
     },
-    /** Pull every distinct `note://<shortId>` reference out of a markdown
-     *  body. Returns short-ids (the form embedded in the body); the
-     *  caller resolves to UUIDs / hrefs as needed. */
-    extractLinks: links.extractNoteLinks,
   },
   presence: {
     join: presence.join,

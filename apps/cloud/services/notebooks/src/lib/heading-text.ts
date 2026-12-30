@@ -1,14 +1,28 @@
 import { parseSizedMarkdownImage } from "@k2b/editor/markdown/lib/markdown-image";
 import { Marked, type Token, type TokenizerExtension } from "marked";
 
-/** `$x$` and `\(x\)`. */
+/** Where code that begins in the first `length` signs of `source` ends, as the last such place; 0 without one. */
+const codeEnd = (source: string, length: number): number => {
+  let end = 0;
+  for (let at = source.indexOf("`"); at >= 0 && at < length; ) {
+    const run = /^`+/.exec(source.slice(at))![0].length;
+    const close = new RegExp(`(?<!\`)\`{${run}}(?!\`)`).exec(source.slice(at + run).split(/\n[ \t]*\n/, 1)[0]!);
+    if (close) end = at + run + close.index + run;
+    at = source.indexOf("`", close ? end : at + run);
+  }
+  return end;
+};
+
+/** `$x$` and `\(x\)`. Code in it is code, and so are two "$" next to each other no beginning of a formula. */
 export const inlineMathSyntax: TokenizerExtension = {
   name: "bookInlineMath",
   level: "inline",
-  start: (src) => src.search(/\$(?!\$)|\\\(/),
+  start: (src) => src.search(/\$|\\\(/),
   tokenizer(src) {
     const match = /^(?:\$(?!\$)([^$\n]+)\$(?!\$)|\\\(([^\n]*?)\\\))/.exec(src);
-    return match ? { type: "bookInlineMath", raw: match[0], latex: match[1] ?? match[2] } : undefined;
+    if (match) return codeEnd(src, match[0].length) ? undefined : { type: "bookInlineMath", raw: match[0], latex: match[1] ?? match[2] };
+    const signs = /^\$\$+/.exec(src)?.[0];
+    return signs ? { type: "text", raw: signs, text: signs } : undefined;
   },
 };
 
@@ -19,7 +33,8 @@ export const inlineMarksSyntax: TokenizerExtension = {
   start: (src) => src.search(/==|(?<!~)~(?!~)|\^|(?:^|\s)#[A-Za-z]/),
   tokenizer(src) {
     const formatting = /^(?:==([^\n]+?)==|~([^~\s]+)~|\^([^\^\s]+)\^)/.exec(src);
-    if (formatting)
+    // A mark that ends in the middle of code is a sign of that code.
+    if (formatting && codeEnd(src, formatting[0].length) <= formatting[0].length)
       return {
         type: "bookInline",
         raw: formatting[0],

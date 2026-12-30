@@ -1,13 +1,16 @@
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import { query } from "@k2b/stdlib/solid";
-import { type Accessor, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { toast } from "@k2b/ui";
+import { type Accessor, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { apiClient } from "@/api/client";
-import { extractOutline } from "../../../../lib/note-insights";
+import { extractHeadingLines, LINKED_NOTES_MAX, type NoteTask, outlineSections } from "../../../../lib/note-insights";
+import type { Backlink } from "../../../../service/links";
 import type { NoteActivitySnapshot, NoteHeadData } from "../../../../service/note-head";
+import { attachmentPreviewKind } from "../../../lib/attachment-preview-kind";
 import { notebookWorkspaceMessages } from "../../messages";
 import { PRESENCE_EVENT, PRESENCE_LOCATIONS_EVENT, type PresenceLocationsEventDetail, TOC_SCROLL_EVENT } from "../detail/events";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { NOTE_HEAD_EVENT, type NoteHeadEventDetail } from "./head-events";
+import { NOTE_HEAD_EVENT, type NoteHeadEventDetail, SHOW_FILE_EVENT, TASK_TOGGLE_EVENT } from "./head-events";
 import { headHeadings, headState, type LastChange, type NoteHeadState, noteHeadHtml, type Writer } from "./note-head";
 import { steadyHeadings } from "./steady-headings";
 
@@ -17,6 +20,8 @@ type ActivityPage = NoteActivitySnapshot & { noteId: string };
 /** The actions that change a note's text, as the server's last-editor query counts them. */
 const EDIT_ACTIONS = new Set(["note.edited", "note.restored", "note.created"]);
 const ACTIVITY_PAGE_SIZE = 10;
+/** Backlinks per page: the server's first page (`NOTE_LINKS_PAGE`) and the API's `per_page` maximum. */
+const BACKLINKS_PAGE = 100;
 const VERSIONS_SHOWN = 3;
 /** "Changed since yesterday" compares with the newest version older than this. */
 const CHANGED_SINCE_MS = 24 * 60 * 60 * 1000;
@@ -33,9 +38,11 @@ type Options = {
   me: string;
   /** An editor or a view of the text follows the note here; Book reads the whole page anew instead. */
   live: boolean;
+  /** The person can write in this note, as soon as its editor is ready. */
+  writes: Accessor<boolean>;
 };
 
-/** What stands under the open note's title and in its panel: the server's reading, then what the page learns while it is open. */
+/** What stands under the open note's title and in its panels: the server's reading, then what the page learns while it is open. */
 export const createNoteHead = (options: Options) => {
   const t = () => notebookWorkspaceMessages.resolve([options.locale()]).t;
   const data = options.data;
@@ -137,6 +144,157 @@ export const createNoteHead = (options: Options) => {
     },
   });
 
+  // ── Links ──
+  const firstLinks = (from: NoteHeadData) => ({
+    noteId: from.noteId,
+    data: from.backlinks,
+    total: from.backlinksTotal,
+    next: from.backlinks.length < from.backlinksTotal ? 2 : null,
+  });
+  // The server sends page one with the note. Only later pages need another request.
+  const linkPages = query.createInfinite<NoteHeadData, ReturnType<typeof firstLinks>, number>({
+    source: data,
+    initial: { source: data(), pages: [firstLinks(data())] },
+    loadPage: async (from, { cursor, abortSignal }) => {
+      if (cursor === undefined) return firstLinks(from);
+      const response = await apiClient[":id"].notes[":noteId"].backlinks.$get(
+        { param: { id: options.notebookId, noteId: from.noteId }, query: { page: String(cursor), per_page: String(BACKLINKS_PAGE) } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(t().backlinksLoadShort);
+      const page = await response.json();
+      return {
+        noteId: from.noteId,
+        data: page.data,
+        total: page.pagination.total,
+        next: page.pagination.has_next ? cursor + 1 : null,
+      };
+    },
+    getNextCursor: (page) => page.next,
+  });
+  const linksHere = createMemo(() => {
+    const seen = new Map<string, Backlink>();
+    for (const page of linkPages.pages())
+      if (page.noteId === noteId()) for (const link of page.data) if (!seen.has(link.noteId)) seen.set(link.noteId, link);
+    return [...seen.values()];
+  });
+  const linksHereTotal = () =>
+    linkPages
+      .pages()
+      .filter((page) => page.noteId === noteId())
+      .at(-1)?.total ?? data().backlinksTotal;
+
+  /**
+   * The notes this text names. The server says which of them the reader may open; it did so for the page's own text,
+   * and is asked again once the text names others. Until then, and when that fails, the ones known before stay.
+   */
+  const linkedIds = createMemo(() => read()?.links ?? data().linkedIds, undefined, { equals: (a, b) => a.join() === b.join() });
+  const linksAsked = createMemo(() => ({ data: data(), ids: linkedIds() }));
+  /** Whole answers for the page's text. One of them also answers for fewer notes, such as after a code block took some in. */
+  let answered: { page: NoteHeadData; ids: readonly string[]; outgoing: Backlink[] }[] = [];
+  const outgoing = query.create<ReturnType<typeof linksAsked>, Pick<NoteHeadData, "noteId" | "outgoing">>({
+    source: linksAsked,
+    initial: { source: linksAsked(), data: data() },
+    load: async (from, { abortSignal }) => {
+      const { noteId: id, linkedIds: here } = from.data;
+      if (from.ids.join() === here.join()) return from.data;
+      if (from.ids.length === 0) return { noteId: id, outgoing: [] };
+      answered = answered.filter((answer) => answer.page === from.data);
+      const known = [{ ids: here, outgoing: from.data.outgoing }, ...answered].find(
+        ({ ids }) => ids.length <= LINKED_NOTES_MAX && from.ids.every((note) => ids.includes(note)),
+      );
+      if (known) return { noteId: id, outgoing: known.outgoing.filter((note) => from.ids.includes(note.noteId)) };
+      const response = await apiClient[":id"].notes[":noteId"].links.$get(
+        { param: { id: options.notebookId, noteId: id }, query: { ids: from.ids.slice(0, LINKED_NOTES_MAX).join() } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(t().backlinksLoadShort);
+      const found = await response.json();
+      answered.push({ page: from.data, ids: from.ids, outgoing: found });
+      return { noteId: id, outgoing: found };
+    },
+  });
+  const linksOut = () => {
+    const loaded = outgoing.data();
+    return loaded?.noteId === noteId() ? loaded.outgoing : data().outgoing;
+  };
+
+  // ── Files ──
+  /**
+   * The files this text names. A name says nothing about whether the file exists here: the server knows, as for the page's
+   * own text, and lists them again once the text names one it did not list yet. Until then the ones known before stay.
+   */
+  const fileIds = createMemo(() => read()?.files ?? data().fileIds, undefined, { equals: (a, b) => a.join() === b.join() });
+  const filesAsked = createMemo(() => ({ data: data(), ids: fileIds() }));
+  const known = new Map<string, NoteHeadData["attachments"][number]>();
+  const fileQuery = query.create<ReturnType<typeof filesAsked>, Pick<NoteHeadData, "noteId" | "attachments">>({
+    source: filesAsked,
+    initial: { source: filesAsked(), data: data() },
+    load: async (from, { abortSignal }) => {
+      const { noteId: id, fileIds: here, attachments } = from.data;
+      if (from.ids.join() === here.join()) return from.data;
+      for (const file of attachments) known.set(file.id, file);
+      if (from.ids.some((file) => !known.has(file) && !here.includes(file))) {
+        const response = await apiClient[":id"].attachments.$get({ param: { id: options.notebookId } }, { init: { signal: abortSignal } });
+        if (!response.ok) throw new Error(t().loadAttachmentsFailed({ status: response.status }));
+        for (const file of await response.json()) known.set(file.id, file);
+      }
+      return { noteId: id, attachments: from.ids.flatMap((file) => known.get(file) ?? []) };
+    },
+  });
+  // The list keeps one order: files first, then images. While new ones load, the ones known before stay.
+  const files = createMemo(() => {
+    const answer = fileQuery.data();
+    const loaded = answer?.noteId === noteId() ? answer.attachments : data().attachments;
+    const image = (file: (typeof loaded)[number]) => attachmentPreviewKind(file) === "image";
+    return [...loaded.filter((file) => !image(file)), ...loaded.filter(image)];
+  });
+
+  // ── Tasks ──
+  /** Presses the editor could not take yet: they show at once and are done as soon as it can write. */
+  const [waiting, setWaiting] = createSignal<ReadonlySet<number>>(new Set());
+  const textTasks = () => read()?.tasks ?? data().tasks;
+  const tasks = createMemo<NoteTask[]>(() =>
+    textTasks().map((task, index) => (waiting().has(index) ? { ...task, done: !task.done } : task)),
+  );
+  const sendToggle = (index: number) => !window.dispatchEvent(new CustomEvent(TASK_TOGGLE_EVENT, { detail: { index }, cancelable: true }));
+  const toggleTask = (index: number) => {
+    if (sendToggle(index)) return;
+    setWaiting((before) => {
+      const next = new Set(before);
+      if (!next.delete(index)) next.add(index);
+      return next;
+    });
+  };
+  /** A press that cannot be carried out any more says so, as one in the text does. */
+  const pressLost = () => toast(t().pressAgain, { title: t().pressAgainTitle });
+  /**
+   * Where the waiting presses belong in a newer reading: someone may have added a task above since the page was read.
+   * Tasks with the same words keep their order. One that somebody else checked meanwhile needs no press any more.
+   */
+  const waitingIn = (next: readonly NoteTask[]) => {
+    const before = textTasks();
+    const pressed: number[] = [];
+    let lost = false;
+    for (const index of waiting()) {
+      const task = before[index];
+      const alike = (tasks: readonly NoteTask[]) => tasks.flatMap(({ text }, at) => (text === task?.text ? [at] : []));
+      const [was, now] = [alike(before), alike(next)];
+      const at = was.length === now.length ? now[was.indexOf(index)] : undefined;
+      if (at === undefined) lost = true;
+      else if (next[at]?.done === task?.done) pressed.push(at);
+    }
+    return { pressed, lost };
+  };
+  /** A press waits while the editor loads and prepares; without one that will write, tasks are only shown. */
+  const writable = createMemo(() => options.live && options.writes() && (read()?.writable ?? true));
+  const dropWaiting = () => {
+    if (waiting().size === 0) return;
+    setWaiting(new Set<number>());
+    pressLost();
+  };
+  createEffect(on([noteId, writable], dropWaiting, { defer: true }));
+
   // ── Contents ──
   const [people, setPeople] = createSignal<NotebookPresenceParticipant[]>([]);
   /** Where they write, in the note whose editor said so. */
@@ -175,7 +333,12 @@ export const createNoteHead = (options: Options) => {
       if (id !== noteId()) return;
       setCompared({
         noteId: id,
-        yesterday: version && extractOutline(version.contentMd).map(({ id: heading, digest }) => ({ id: heading, digest })),
+        yesterday:
+          version &&
+          outlineSections(version.contentMd, extractHeadingLines(version.contentMd), []).map(({ id: heading, digest }) => ({
+            id: heading,
+            digest,
+          })),
       });
     } catch {
       // The place that says so stands with its button.
@@ -185,22 +348,26 @@ export const createNoteHead = (options: Options) => {
   };
   const headings = steadyHeadings(noteId, () => headHeadings(read()?.outline ?? data().tocItems, yesterday(), writers()));
 
-  // ── The way into the text ──
-  /** The last heading asked for while the editor was still on its way; it goes there once it can. */
-  let ahead: { noteId: string; id: string } | null = null;
-  const openHeading = (id: string) => {
-    const taken = !window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id }, cancelable: true }));
-    ahead = taken || !options.live ? null : { noteId: noteId(), id };
+  // ── Ways into the text ──
+  /** The last place asked for while the editor was still on its way; it goes there once it can. */
+  let ahead: { noteId: string; type: string; id: string } | null = null;
+  const lead = (type: string, id: string) => {
+    const taken = !window.dispatchEvent(new CustomEvent(type, { detail: { id }, cancelable: true }));
+    ahead = taken || !options.live ? null : { noteId: noteId(), type, id };
   };
   /** The editor speaks before it stands on the page, and takes its place there in the same turn. */
   const leadOn = () =>
     queueMicrotask(() => {
-      if (ahead?.noteId === noteId()) openHeading(ahead.id);
+      if (ahead?.noteId === noteId()) lead(ahead.type, ahead.id);
     });
 
   const state = createMemo<NoteHeadState>(() => ({
     ...headState(data()),
     change: change(),
+    links: linksHereTotal() + linksOut().length,
+    // A list that could not be loaded keeps its part, because the panel offers to try again.
+    files: files().length || (fileQuery.error() ? fileIds().length : 0),
+    tasks: { done: tasks().filter((task) => task.done).length, total: tasks().length },
     headings: headings(),
     ownContents: read()?.ownContents ?? data().ownContents,
     compare: comparing() ? "comparing" : yesterday() === "failed" ? "failed" : "ready",
@@ -214,7 +381,17 @@ export const createNoteHead = (options: Options) => {
     const onText = (event: Event) => {
       const detail = (event as CustomEvent<NoteHeadEventDetail>).detail;
       if (ahead) leadOn();
-      setText(detail);
+      if (detail.noteId !== noteId() || waiting().size === 0) {
+        setText(detail);
+        return;
+      }
+      const { pressed, lost } = waitingIn(detail.tasks);
+      batch(() => {
+        setWaiting(new Set(detail.writable === null ? pressed : []));
+        setText(detail);
+      });
+      if (lost || (detail.writable === false && pressed.length > 0)) pressLost();
+      if (detail.writable) for (const index of pressed) toggleTask(index);
     };
     const onPeople = (event: Event) => {
       const detail = (event as CustomEvent<NotebookPresenceParticipant[]>).detail;
@@ -266,6 +443,19 @@ export const createNoteHead = (options: Options) => {
       shown: () => (versions.data()?.noteId === noteId() ? (versions.data()?.versions ?? null) : null),
       refresh: () => void (data().versions && versions.refresh()),
     },
+    links: {
+      here: linksHere,
+      out: linksOut,
+      outError: outgoing.error,
+      retryOut: () => void outgoing.refresh(),
+      pages: linkPages,
+    },
+    files: { shown: files, error: fileQuery.error, retry: () => void fileQuery.refresh() },
+    showFile: (id: string) => lead(SHOW_FILE_EVENT, id),
+    tasks,
+    /** Tasks can be checked here: not in Book, in a note that is only read, or once its sync ended. */
+    writable,
+    toggleTask,
     /** The heading of the contents a place in the text belongs to: one too deep for them counts for the one above it. */
     headingOf: (id: string | null) => {
       const shown = new Set(headings().map((heading) => heading.id));
@@ -276,7 +466,7 @@ export const createNoteHead = (options: Options) => {
       }
       return null;
     },
-    openHeading,
+    openHeading: (id: string) => lead(TOC_SCROLL_EVENT, id),
     toggleContents: () => setClosed((before) => !before),
     toggleMore: () => setExpanded((before) => !before),
     compareAgain: () => void compareAgain(),

@@ -22,7 +22,8 @@ const decodeEntity = (entity: string): string => {
   return entity;
 };
 
-const toPlainText = (value: string): string => {
+/** One line of Markdown without its marks. */
+export const toPlainText = (value: string): string => {
   let text = value.trim();
   text = text.replace(/^\s{0,3}(?:>\s*|[-+*]\s+|\d+[.)]\s+)/, "");
   text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");

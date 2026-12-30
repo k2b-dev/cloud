@@ -2,7 +2,7 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import type { EditorView } from "@codemirror/view";
 import { editListItem } from "@k2b/editor/markdown";
 import type { SyntaxNode } from "@lezer/common";
-import { notebookExcludedRanges } from "./notebook-options";
+import { notebookExcludedRanges } from "../../../lib/drawn-parts";
 
 const level = (node: SyntaxNode) => Number(/^(?:ATX|Setext)Heading([1-6])$/.exec(node.name)?.[1] ?? 0);
 

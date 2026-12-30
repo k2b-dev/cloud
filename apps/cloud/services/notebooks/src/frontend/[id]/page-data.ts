@@ -285,10 +285,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     currentHref: `${requestUrl.pathname}${requestUrl.search}`,
     detailPanelOpen,
     showDetailPanel,
-    panelAttachments: selected.routeState?.panelAttachments ?? [],
-    backlinks: selected.routeState?.backlinks ?? [],
-    backlinksTotal: selected.routeState?.backlinksTotal ?? 0,
-    relations: selected.routeState?.relations ?? { outgoing: [], tags: [] },
     initialAnnotations,
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     bookOpenComments,
@@ -406,7 +402,7 @@ async function loadSelectedNote(params: {
         cover: book.note.cover,
       },
       routeState: null,
-      head: await loadNoteHead({ ...params, note: book.note, anchors: book.document.headings }),
+      head: await loadNoteHead({ ...params, note: book.note, book: book.document }),
       bookHtml: book.document.html,
     };
   }

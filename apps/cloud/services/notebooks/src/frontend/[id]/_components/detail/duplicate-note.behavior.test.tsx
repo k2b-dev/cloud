@@ -56,12 +56,8 @@ describe("duplicate a note", () => {
       return createComponent(Panel, {
         mode: "edit",
         initiallyOpen: true,
-        taskProgress: { done: 0, total: 0 },
         attachments: [],
-        backlinks: [],
-        backlinksTotal: 0,
-        relations: { outgoing: [], tags: [] },
-        currentNotebookId: "book01",
+        tags: [],
         namedBlocks: [],
         notebookId: "book01",
         noteId: "note01",
