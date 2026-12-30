@@ -852,7 +852,6 @@
     "@k2b/ui src/v2/island-css-match.browser.test.ts": 98.4,
     "@k2b/ui src/v2/islands.browser.test.ts": 580.8,
     "@k2b/ui src/v2/kbd.browser.test.ts": 8.8,
-    "@k2b/ui src/v2/lightbox-bars.browser.test.ts": 364,
     "@k2b/ui src/v2/lightbox-gestures.browser.test.ts": 100.1,
     "@k2b/ui src/v2/lightbox-panel.browser.test.ts": 203.9,
     "@k2b/ui src/v2/lightbox-states.browser.test.ts": 185.2,
