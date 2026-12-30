@@ -266,19 +266,37 @@ export default function SpacesCalendarRoute(props: Props) {
   /** What shows at a key or a press is what the person changes with it. A key that comes while something is held changes nothing. */
   const watchHands = (element: HTMLElement) => {
     let pressed = false;
+    /** The event of a series below the pointer. */
+    let inHand: string | undefined;
     const take = () => {
       if (!pressed) held.take();
     };
     const letGo = () => {
       pressed = false;
+      inHand = undefined;
     };
     element.addEventListener(
       "pointerdown",
-      () => {
+      ({ target }) => {
         held.take();
         pressed = true;
+        const id = target instanceof Element ? target.closest<HTMLElement>("[data-entry]")?.dataset.entry : undefined;
+        const item = id !== undefined && itemsById().get(id);
+        inHand = item && isOccurrence(item) ? id : undefined;
       },
       true,
+    );
+    // The calendar lets go of an event that is none any more. When someone else moved its series, this says why.
+    createEffect(
+      on(
+        itemsById,
+        (now) => {
+          if (inHand === undefined || now.has(inHand) || !element.querySelector("[data-carrying]")) return;
+          inHand = undefined;
+          toast(t.repetitionChangedNotMoved, { status: "bad" });
+        },
+        { defer: true },
+      ),
     );
     for (const type of ["keydown", "contextmenu"]) element.addEventListener(type, take, true);
     for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, letGo, true);
@@ -311,12 +329,15 @@ export default function SpacesCalendarRoute(props: Props) {
   };
   /** `startsAt`: where the calendar shows it, also while its move is being saved. */
   const removeItem = async (item: CalendarItem, startsAt: string) => {
-    const entry = held.find(held.idOf(item));
+    const event = held.idOf(item);
+    const entry = held.find(event);
     if (!entry) return void toast(t.entryNotFound, { status: "bad" });
     let scope: RecurringScope | null = null;
     if (isOccurrence(item)) {
       scope = await askRemovalScope(locale(), { title: item.title, startsAt, dateConfig: props.dateConfig });
       if (!scope) return;
+      if (scope !== "series" && (!itemsById().has(event) || held.isMoved(entry)))
+        return void toast(t.repetitionChangedNotMoved, { status: "bad" });
     }
     /** Which entries go. Their series can still move, so this asks again where the event is now. */
     const takes = (other: CalendarItem): boolean => {

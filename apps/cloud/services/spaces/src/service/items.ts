@@ -1817,6 +1817,8 @@ const expandedToCalendarItem = (event: ExpandedRecurringEvent & { calendarItem?:
 
   return {
     ...source,
+    // A client can leave the start out. Its reader needs it to see that someone moved the series.
+    recurrence: source.recurrence && { ...source.recurrence, dtstart: source.recurrence.dtstart ?? source.startsAt },
     id: event.id,
     startsAt: new Date(event.start).toISOString(),
     endsAt: event.end ? new Date(event.end).toISOString() : null,

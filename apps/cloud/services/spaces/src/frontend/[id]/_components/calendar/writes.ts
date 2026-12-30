@@ -17,6 +17,7 @@ import {
   type Current,
   type Held,
   type HeldEntries,
+  type MoveOfSeries,
   movedAlong,
   movedWith,
   type Repetition,
@@ -41,6 +42,9 @@ const dataOf = (item: SpaceItem) => ({
   assigneeIds: item.assignees?.map((assignee) => assignee.id),
   tagIds: item.tags?.map((tag) => tag.id),
 });
+
+/** What a change says about the repetition that the person saw. The server does not compare the excluded dates. */
+const expected = (repeats: Repetition | undefined) => repeats && { rrule: repeats.rrule, dtstart: repeats.dtstart };
 
 const spanOf = (next: TimeCalendarTimes) => ({
   startsAt: next.start.toISOString(),
@@ -169,7 +173,14 @@ export const createCalendarWrites = (params: {
   };
 
   /** This event and the following ones: the server cuts the series and goes on with a new one from here. */
-  const changeFollowing = async (id: string, now: Current, seriesId: string, next: TimeCalendarTimes, seen: Repetition | undefined) => {
+  const changeFollowing = async (
+    id: string,
+    now: Current,
+    seriesId: string,
+    next: TimeCalendarTimes,
+    seen: Repetition | undefined,
+    move: MoveOfSeries,
+  ) => {
     if (!now.recurrenceId || !now.startsAt || !now.endsAt) throw new Error(t.recurringDataMissing);
     const from = now.recurrenceId;
     const series = await seriesAsSeen(now, seriesId, seen);
@@ -183,6 +194,7 @@ export const createCalendarWrites = (params: {
         allDay: next.allDay,
       };
     }
+    move.sends(series, from, span.startsAt);
     const response = await apiClient[":id"].items[":itemId"].recurrence.split.$post({
       param: { id: spaceId, itemId: seriesId },
       json: { recurrenceId: from, ...span },
@@ -199,19 +211,35 @@ export const createCalendarWrites = (params: {
         () => {},
       );
     }
-    held.saved(repeats, (entry) =>
-      entry.seriesId === seriesId && entry.recurrenceId && (later.id === seriesId || Date.parse(entry.recurrenceId) >= Date.parse(from))
-        ? { ...movedWith(entry, from, new Date(span.startsAt), dateConfig), seriesId: later.id }
-        : entry,
+    // A read that began before the server had it brings the old times.
+    params.outdated();
+    move.saved(later);
+    const { rrule } = later.recurrence ?? series.recurrence ?? { rrule: "" };
+    held.saved(
+      repeats,
+      (entry) =>
+        entry.seriesId === seriesId && entry.recurrenceId && (later.id === seriesId || Date.parse(entry.recurrenceId) >= Date.parse(from))
+          ? { ...movedWith(entry, from, new Date(span.startsAt), rrule, dateConfig), seriesId: later.id }
+          : entry,
+      move,
     );
     if (now.follows) show(id, spanOf(next));
   };
 
   /** The whole series moves as far as the event did, counted on the clock. */
-  const changeWhole = async (id: string, now: Current, seriesId: string, next: TimeCalendarTimes, repeats: Repetition | undefined) => {
-    const { startsAt, endsAt } = await seriesAsSeen(now, seriesId, repeats);
+  const changeWhole = async (
+    id: string,
+    now: Current,
+    seriesId: string,
+    next: TimeCalendarTimes,
+    repeats: Repetition | undefined,
+    move: MoveOfSeries,
+  ) => {
+    const series = await seriesAsSeen(now, seriesId, repeats);
+    const { startsAt, endsAt } = series;
     if (!now.startsAt || !now.endsAt || !startsAt || !endsAt) throw new Error(t.recurringDataMissing);
     const start = movedAlong(startsAt, now.startsAt, next.start, dateConfig);
+    move.sends(series, startsAt, start);
     const saved = await patchItem(
       seriesId,
       {
@@ -222,12 +250,18 @@ export const createCalendarWrites = (params: {
           ? movedAlong(start, next.start.toISOString(), next.end, dateConfig)
           : movedAlong(endsAt, now.endsAt, next.end, dateConfig),
         allDay: next.allDay,
-        expectedRecurrence: repeats,
+        expectedRecurrence: expected(repeats),
       },
       t.eventUpdateFailed,
     );
-    held.saved(new Map([[seriesId, repetitionOf(saved)]]), (entry) =>
-      entry.seriesId === seriesId ? movedWith(entry, startsAt, new Date(saved.startsAt ?? startsAt), dateConfig) : entry,
+    params.outdated();
+    move.saved(saved);
+    const { rrule } = saved.recurrence ?? series.recurrence ?? { rrule: "" };
+    held.saved(
+      new Map([[seriesId, repetitionOf(saved)]]),
+      (entry) =>
+        entry.seriesId === seriesId ? movedWith(entry, startsAt, new Date(saved.startsAt ?? startsAt), rrule, dateConfig) : entry,
+      move,
     );
     if (now.follows) show(id, spanOf(next));
   };
@@ -244,14 +278,15 @@ export const createCalendarWrites = (params: {
     const scope = await params.askScope();
     if (!scope) return false;
     if (scope !== "occurrence") params.settleRemovals(shownId);
+    const move = held.move();
     return inTurn(shownId, async () => {
       const now = held.current(entry);
       const seriesId = now.seriesId ?? shownId;
       const repeats = held.repeats(entry, seriesId) ?? read;
       if (scope === "occurrence") await changeOccurrence(id, now, seriesId, next, repeats);
       else {
-        if (scope === "future") await changeFollowing(id, now, seriesId, next, repeats);
-        else await changeWhole(id, now, seriesId, next, repeats);
+        if (scope === "future") await changeFollowing(id, now, seriesId, next, repeats, move);
+        else await changeWhole(id, now, seriesId, next, repeats, move);
         // Its item moved along with the series. Its length is its own, so the item gets exactly the times of the drop.
         if (!now.follows) await changeOccurrence(id, now, seriesId, next);
       }
@@ -259,7 +294,9 @@ export const createCalendarWrites = (params: {
       // Where the other events of the series are now, only the server knows. This one stands at its new times already.
       void params.refresh();
       return true;
-    }).catch(refused);
+    })
+      .catch(refused)
+      .finally(move.ends);
   };
 
   /** Another time for an entry, or another length. */
@@ -272,7 +309,7 @@ export const createCalendarWrites = (params: {
     // A task planned into a time slot keeps its deadline.
     const times = task ? { deadline, startsAt: null, endsAt: null, allDay: false } : spanOf(next);
     await inTurn(item.id, async () => {
-      const expectedRecurrence = held.repeats(entry, item.id) ?? null;
+      const expectedRecurrence = expected(held.repeats(entry, item.id)) ?? null;
       const saved = await patchItem(item.id, { ...times, expectedRecurrence }, task ? t.deadlineUpdateFailed : t.eventTimeUpdateFailed);
       held.saved(new Map([[item.id, repetitionOf(saved)]]));
       show(id, task ? { deadline, deadlineAllDay: isDateOnlyDeadline(deadline) } : spanOf(next));
@@ -339,6 +376,7 @@ export const createCalendarWrites = (params: {
     inTurn(rootOf(entry.item), async () => {
       const now = held.current(entry);
       const seriesId = scope && now.seriesId;
+      if (scope !== "series" && held.isMoved(entry)) throw new Error(t.repetitionChangedNotMoved);
       const removed = await deleteEvents(
         spaceId,
         seriesId ? { seriesId, recurrenceId: now.recurrenceId, scope } : { itemId: now.itemId },

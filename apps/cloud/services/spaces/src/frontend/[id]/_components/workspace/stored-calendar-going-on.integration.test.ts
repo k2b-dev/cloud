@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { sql } from "@k2b/cloud";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { databaseSuite } from "../../../../../../../../../scripts/fixtures/test-infra";
@@ -231,9 +232,21 @@ suite("what a person is in the middle of, before the real server", () => {
     for (let at = 0; at < ways.length; at += 2) await Promise.all(ways.slice(at, at + 2).map(run));
   };
   /** What a person can be in the middle of, and how it goes on. */
-  const hands: { what: string; begin: (tab: Page, event: Shown) => Promise<() => Promise<void>>; asks?: string }[] = [
+  const hands: {
+    what: string;
+    begin: (tab: Page, event: Shown) => Promise<() => Promise<void>>;
+    asks?: string;
+    /** How it ends after someone else moved the series. */
+    gone: (tab: Page) => Promise<void>;
+  }[] = [
     {
       what: "is being carried",
+      // It goes back by itself, and the calendar says why.
+      gone: async (tab) => {
+        await refusal(tab);
+        expect(await tab.locator(".k2-tcal [data-carried]").count()).toBe(0);
+        await tab.mouse.up();
+      },
       asks: MOVE,
       begin: async (tab, event) => {
         const { x, y, hour } = await grip(tab, event);
@@ -249,6 +262,7 @@ suite("what a person is in the middle of, before the real server", () => {
     },
     {
       what: "is pressed",
+      gone: (tab) => tab.mouse.up(),
       begin: async (tab, event) => {
         const { x, y } = await grip(tab, event);
         await tab.mouse.move(x, y);
@@ -261,6 +275,7 @@ suite("what a person is in the middle of, before the real server", () => {
     },
     {
       what: "has its card open",
+      gone: (tab) => tab.locator('.k2-tcal-window[data-kind="card"]').waitFor({ state: "detached" }),
       begin: async (tab, event) => {
         const { x, y } = await grip(tab, event);
         await tab.mouse.click(x, y);
@@ -276,6 +291,11 @@ suite("what a person is in the middle of, before the real server", () => {
     },
     {
       what: "has its menu open",
+      gone: async (tab) => {
+        await tab.getByRole("menuitem", { name: "Delete" }).click();
+        await answer(tab, DELETE, ONE);
+        await refusal(tab);
+      },
       asks: DELETE,
       begin: async (tab, event) => {
         const { x, y } = await grip(tab, event);
@@ -286,6 +306,11 @@ suite("what a person is in the middle of, before the real server", () => {
     },
     {
       what: "is asked about",
+      // They answer for what they saw when it opened. That is another series now, so one sentence says why.
+      gone: async (tab) => {
+        await answer(tab, MOVE, ONE);
+        await refusal(tab);
+      },
       asks: MOVE,
       begin: async (tab, event) => {
         await focusEvent(tab, event);
@@ -296,6 +321,7 @@ suite("what a person is in the middle of, before the real server", () => {
     },
     {
       what: "has the focus",
+      gone: (tab) => tab.keyboard.press("Alt+ArrowDown"),
       asks: MOVE,
       begin: async (tab, event) => {
         await focusEvent(tab, event);
@@ -303,43 +329,22 @@ suite("what a person is in the middle of, before the real server", () => {
       },
     },
   ];
-  for (const { what, begin, asks } of hands)
-    test(`an event ${what} while its series moves, by this person or someone else, whole or from one event on: it goes on`, async () => {
-      await inPairs(["entire", "following", "someone else", "someone else cuts it"] as const, async (by) => {
+  for (const { what, begin, asks, gone: ends } of hands) {
+    test(`an event ${what} while this person's own move of its series is saved, whole or from one event on: it goes on`, async () => {
+      await inPairs(["entire", "following"] as const, async (by) => {
         const space = await spaces.createSpace();
-        const id = await space.publicId(await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=4"));
-        const kim = await space.person();
+        await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=4");
         const { tab, context, errors, control } = await (await space.person()).open();
         try {
           const standup: InSeries[] = [0, 1, 2, 3].map((day) => ({ title: "Standup", day, hour: 9, part: 0 }));
           await shows(tab, standup);
-          let goOn: () => Promise<void>;
-          if (by === "entire" || by === "following") {
-            const first = gate();
-            control.hold = first.held;
-            await drop(tab, standup[1]!, { day: 1, hour: 13 });
-            await answer(tab, MOVE, by === "entire" ? ALL : FOLLOWING);
-            goOn = await begin(tab, standup[3]!);
-            control.hold = undefined;
-            first.release();
-          } else {
-            goOn = await begin(tab, standup[3]!);
-            const moved = await (by === "someone else"
-              ? kim.ask(`/${space.shortId}/items/${id}`, {
-                  method: "PATCH",
-                  body: JSON.stringify({
-                    startsAt: at(1, 11),
-                    endsAt: at(1, 12),
-                    expectedRecurrence: { rrule: "FREQ=DAILY;COUNT=4", dtstart: at(0, 9) },
-                  }),
-                })
-              : kim.ask(`/${space.shortId}/items/${id}/recurrence/split`, {
-                  method: "POST",
-                  body: JSON.stringify({ recurrenceId: at(2, 9), startsAt: at(2, 11), endsAt: at(2, 12), allDay: false }),
-                }));
-            expect(moved.ok).toBe(true);
-            await changedElsewhere(tab);
-          }
+          const first = gate();
+          control.hold = first.held;
+          await drop(tab, standup[1]!, { day: 1, hour: 13 });
+          await answer(tab, MOVE, by === "entire" ? ALL : FOLLOWING);
+          const goOn = await begin(tab, standup[3]!);
+          control.hold = undefined;
+          first.release();
           await answered(tab, control);
           const before = await space.events();
           expect([by, before.length]).toEqual([by, 4]);
@@ -347,14 +352,6 @@ suite("what a person is in the middle of, before the real server", () => {
           if (asks) {
             await tab.getByRole("dialog", { name: asks }).waitFor();
             await answer(tab, asks, ONE);
-            if (what === "is asked about" && by.startsWith("someone else")) {
-              // They answer for what they saw when it opened. That is another series now, so one sentence says why.
-              await refusal(tab);
-              await saved(tab, control);
-              expect(await space.events()).toEqual(before);
-              await shows(tab, thisWeek(before));
-              return;
-            }
             if (asks === DELETE) await gone(tab, control);
             await saved(tab, control);
             const after = await space.events();
@@ -370,6 +367,77 @@ suite("what a person is in the middle of, before the real server", () => {
         }
       });
     });
+
+    test(`an event ${what} while someone else moves its series, by exactly a day or from one event on: no other event is changed`, async () => {
+      await inPairs(["by a day", "from one event on"] as const, async (way) => {
+        const space = await spaces.createSpace();
+        const path = `/${space.shortId}/items/${await space.publicId(await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=4"))}`;
+        const kim = await space.person();
+        const { tab, context, errors, control } = await (await space.person()).open();
+        try {
+          const standup = [0, 1, 2, 3].map((day) => ({ title: "Standup", day, hour: 9 }));
+          await shows(tab, standup);
+          await begin(tab, standup[2]!);
+          const moved = await (way === "by a day"
+            ? kim.ask(path, {
+                method: "PATCH",
+                body: JSON.stringify({
+                  startsAt: at(1, 9),
+                  endsAt: at(1, 10),
+                  expectedRecurrence: { rrule: "FREQ=DAILY;COUNT=4", dtstart: at(0, 9) },
+                }),
+              })
+            : kim.ask(`${path}/recurrence/split`, {
+                method: "POST",
+                body: JSON.stringify({ recurrenceId: at(1, 9), startsAt: at(2, 9), endsAt: at(2, 10), allDay: false }),
+              }));
+          expect(moved.ok).toBe(true);
+          await changedElsewhere(tab);
+          await answered(tab, control);
+          const before = await space.events();
+          await ends(tab);
+          await saved(tab, control);
+          expect([way, await space.events()]).toEqual([way, before]);
+          expect(control.writes).toEqual([]);
+          await shows(tab, thisWeek(before));
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      });
+    });
+  }
+
+  test("someone else moves a series by a day before a deletion with Undo is sent: no other event is deleted", async () => {
+    const space = await spaces.createSpace();
+    const id = await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=3");
+    // As a program saves it that leaves the start of the repetition out.
+    await sql`UPDATE spaces.items SET recurrence_dtstart = NULL WHERE id = ${id}::uuid`;
+    const path = `/${space.shortId}/items/${await space.publicId(id)}`;
+    const kim = await space.person();
+    const { tab, context, errors, control } = await (await space.person()).open();
+    try {
+      await shows(
+        tab,
+        [0, 1, 2].map((day) => ({ title: "Standup", day, hour: 9 })),
+      );
+      await keyMenu(tab, { title: "Standup", day: 1, hour: 9 });
+      await tab.getByRole("menuitem", { name: "Delete" }).click();
+      await answer(tab, DELETE, ONE);
+      const times = { startsAt: at(1, 9), endsAt: at(1, 10), expectedRecurrence: { rrule: "FREQ=DAILY;COUNT=3", dtstart: at(0, 9) } };
+      expect((await kim.ask(path, { method: "PATCH", body: JSON.stringify(times) })).status).toBe(200);
+      await changedElsewhere(tab);
+      await answered(tab, control);
+      const before = await space.events();
+      await gone(tab, control);
+      await refusal(tab);
+      expect(await space.events()).toEqual(before);
+      await shows(tab, thisWeek(before));
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 
   /** Waits until the focus is on this event at the place where the calendar shows it. A glide ends in its own time. */
   const focused = async (tab: Page, event: Shown) => {
@@ -417,6 +485,120 @@ suite("what a person is in the middle of, before the real server", () => {
       }
     });
   });
+
+  /** Moves with "This and future" that the start of a series alone does not tell, and how the keys make them. */
+  const cuts = [
+    {
+      what: "the first event left goes to the place of a deleted one",
+      series: { start: at(0, 9), rrule: "FREQ=DAILY;COUNT=5", isFirstDeleted: true },
+      ...{ day: 1, to: [0, 9], key: "Alt+ArrowLeft" },
+    },
+    {
+      what: "the first event left goes to a later day",
+      series: { start: at(0, 9), rrule: "FREQ=DAILY;COUNT=4", isFirstDeleted: true },
+      ...{ day: 1, to: [2, 9], key: "Alt+ArrowRight" },
+    },
+    {
+      what: "the only loaded event of every three months goes up",
+      series: { start: "2026-07-14T07:00:00.000Z", rrule: "FREQ=MONTHLY;INTERVAL=3;COUNT=4" },
+      ...{ day: 2, to: [2, 8.75], key: "Alt+ArrowUp" },
+    },
+    {
+      what: "the only loaded event of every three months goes down",
+      series: { start: "2026-07-14T07:00:00.000Z", rrule: "FREQ=MONTHLY;INTERVAL=3;COUNT=4" },
+      ...{ day: 2, to: [2, 9.25], key: "Alt+ArrowDown" },
+    },
+    {
+      what: "the only loaded event of every year goes up",
+      series: { start: "2025-10-14T07:00:00.000Z", rrule: "FREQ=YEARLY;COUNT=4" },
+      ...{ day: 2, to: [2, 8.75], key: "Alt+ArrowUp" },
+    },
+    {
+      what: "an event of a series on weekdays goes to the day before",
+      series: { start: at(0, 9), rrule: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR" },
+      ...{ day: 2, to: [1, 9], key: "Alt+ArrowLeft" },
+    },
+  ] satisfies { what: string; series: { start: string; rrule: string; isFirstDeleted?: true }; day: number; to: number[]; key: string }[];
+  for (const { what, series, day, to: place, key } of cuts)
+    test(`${what} with the following ones: focus, hand and card stay with their events, also when a read comes before the answer`, async () => {
+      const ways = (["keys", "hand", "card"] as const).flatMap((way) => [false, true].map((readsFirst) => ({ way, readsFirst })));
+      const [from, to] = [
+        { title: "Standup", day, hour: 9 },
+        { title: "Standup", day: place[0]!, hour: place[1]! },
+      ];
+      await inPairs(ways, async ({ way, readsFirst }) => {
+        const space = await spaces.createSpace();
+        const path = `/${space.shortId}/items/${await space.publicId(await space.add("Standup", series.start, 1, series.rrule))}`;
+        const kim = await space.person();
+        if ("isFirstDeleted" in series) {
+          const body = JSON.stringify({ recurrenceId: series.start, scope: "this" });
+          expect((await kim.ask(`${path}/recurrence/remove`, { method: "POST", body })).status).toBe(200);
+        }
+        const { tab, context, errors, control } = await (await space.person()).open();
+        try {
+          const says = `${way}, ${readsFirst ? "a read" : "the answer"} first`;
+          await shows(tab, thisWeek(await space.events()));
+          if (readsFirst)
+            control.meanwhile = async () => {
+              await changedElsewhere(tab);
+              // Only the change itself still waits then.
+              for (let still = 0; still < 6; still++) {
+                if (control.busy > 1) still = -1;
+                await Bun.sleep(50); // real clock: the page asks in its own time
+              }
+            };
+          const first = gate();
+          if (way !== "keys") control.hold = first.held;
+          await focusEvent(tab, from);
+          await tab.keyboard.press(key);
+          await answer(tab, MOVE, FOLLOWING);
+          if (way === "keys") {
+            await saved(tab, control);
+            const before = await space.events();
+            expect([says, before.includes(stored([to])[0]!)]).toEqual([says, true]);
+            await shows(tab, thisWeek(before));
+            await focused(tab, to);
+            await tab.keyboard.press("Alt+ArrowDown");
+            await answer(tab, MOVE, ONE);
+            await saved(tab, control);
+            // Another event can stand at the same time, from the part before.
+            const wanted = before.toSpliced(before.indexOf(stored([to])[0]!), 1, ...stored([{ ...to, hour: to.hour + 0.25 }])).sort();
+            expect([says, await space.events()]).toEqual([says, wanted]);
+          } else {
+            // The next event of the week that stands alone meanwhile, or the same one where no other is.
+            const days = to.day - from.day;
+            const next = thisWeek(await space.events()).find((event) => event.day > from.day && event.day !== to.day);
+            const [taken, goes] = next ? [next, { ...next, day: next.day + days }] : [to, to];
+            const hand = hands.find(({ what }) => what === (way === "hand" ? "is being carried" : "has its card open"))!;
+            const goOn = await hand.begin(tab, taken);
+            control.hold = undefined;
+            first.release();
+            await answered(tab, control);
+            const before = await space.events();
+            expect([says, before.includes(stored([goes])[0]!)]).toEqual([says, true]);
+            if (way === "card") {
+              const link = await tab.locator('.k2-tcal-window[data-kind="card"]').getByRole("link", { name: "Open" }).getAttribute("href");
+              const opens = new URL(link!, "http://spaces.local").searchParams.get("occurrence")!;
+              expect([says, new Date(opens).toISOString()]).toEqual([says, at(goes.day, goes.hour)]);
+            }
+            await goOn();
+            if (way === "hand") {
+              await answer(tab, MOVE, ONE);
+              await saved(tab, control);
+              const after = await space.events();
+              // Exactly the one in the hand has left its place, for the one where it was let go.
+              expect([says, before.filter((event) => !after.includes(event))]).toEqual([says, stored([goes])]);
+              expect([says, after.length]).toEqual([says, before.length]);
+              await shows(tab, thisWeek(after));
+            }
+          }
+          expect(control.refused).toEqual([]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      });
+    });
 
   /** The event of this day as the server has it. */
   const onDay = async (space: Awaited<ReturnType<typeof spaces.createSpace>>, day: number) =>
@@ -602,6 +784,11 @@ suite("what a person is in the middle of, before the real server", () => {
         await saved(tab, control);
         await shows(tab, standup);
       };
+      /** Someone else moved the series, so its events are others now, and the calendar has the focus. */
+      const back = (cause: string) =>
+        cause === "alone"
+          ? focused(tab, standup[1]!)
+          : tab.waitForFunction(() => document.activeElement?.closest(".k2-tcal-area [data-day], .k2-tcal-area [data-entry]"));
       for (const cause of ["alone", "moved"]) {
         await keyMenu(tab, standup[1]!);
         await tab.getByRole("menuitem", { name: "Delete" }).click();
@@ -610,14 +797,14 @@ suite("what a person is in the middle of, before the real server", () => {
         if (cause === "moved") await later();
         await tab.keyboard.press("Escape");
         await question.waitFor({ state: "hidden" });
-        await focused(tab, standup[1]!);
+        await back(cause);
 
         // The menu itself
         await keyMenu(tab, standup[1]!);
         if (cause === "moved") await later();
         await tab.keyboard.press("Escape");
         await tab.getByRole("menuitem", { name: "Delete" }).waitFor({ state: "hidden" });
-        await focused(tab, standup[1]!);
+        await back(cause);
 
         // The details name a date. A daily series that moved by a day still has an event there, so they stay open.
         await openDetails(tab, standup[1]!);
@@ -625,14 +812,14 @@ suite("what a person is in the middle of, before the real server", () => {
         if (cause === "moved") await later();
         await tab.keyboard.press("Enter");
         await tab.waitForURL((url) => !url.searchParams.has("item"));
-        await focused(tab, standup[1]!);
+        await back(cause);
       }
       // The date of the first event is none any more, so its details close by themselves.
       await openDetails(tab, standup[0]!);
       await tab.getByRole("link", { name: "Close item details" }).focus();
       await later();
       await tab.waitForURL((url) => !url.searchParams.has("item"));
-      await focused(tab, standup[0]!);
+      await back("moved");
       // The form of something new, given up: the chosen day has it.
       await (await newAt(tab, { day: 0, hour: 14 }, "Plan")).getByRole("button", { name: "More details" }).click();
       const form = tab.getByRole("dialog");
