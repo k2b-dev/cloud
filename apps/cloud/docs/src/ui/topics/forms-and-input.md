@@ -90,6 +90,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - Inside a `Field` the field's label is its question.
 - People to choose show their face: give an option a `person`; the option is still named by its words.
 - With `multiple` several options can be chosen, as boxes; the form sends one entry for each.
+- What people compare, such as an amount, stands at the option's `end`.
 - With `inline` a few short options stand as one row of chips to press: one of a few templates, or with `multiple` the days of a week. A chosen chip stands in the accent, with its tint and its edge. Give each option a `short` form ("Mon"), and its `label` ("Monday") still names it. The row wraps on a narrow column; with `wide` it stays one line that fills the width in equal parts.
 
 ### SegmentedControl
@@ -764,10 +765,32 @@ Use a choice when people should see and compare all options, usually two to four
 - **Several.** `value` and `onChange` use arrays, in the order of the options. A form gets one entry for each value. With `required` on the `Field`, at least one has to be chosen.
 - **Short words.** In a row of chips, `short` is what people see (“Mon”) and `label` what assistive technology reads (“Monday”).
 - **A full line.** `wide` keeps the chips on one line and makes them all as wide as each other. Use it for the seven days of a week, not for words of different length.
-- **Cards.** `cards` shows two tiles beside each other, three where they have the room, such as in a `wide` dialog, and one per row below 1024 px. Each can have a `mark` and a line in `meta`. If that line can change while the choice stands there, pass the other line as `reserve`, and the card keeps the height of the longer one. For a layout of your own, use one [TileButton](/en/ui/v2/actions-and-menus/tile-button) with `type="radio"` per option.
+- **Options that show more.** An option with an `end` or stronger words is a `ChoiceDetailedOption`. `options` takes it next to plain ones, as points, as boxes and with `cards`.
+- **An amount at the end.** `end` holds one short text that people compare, and a quiet line below it. Its figures have equal width, so the amounts line up. As soon as one option of the group has no room for it beside its words, it stands below the words in every option. The width of the column decides, not the window. Cards stand beside each other only where one card has room for every amount on one line. Otherwise there is one card in each row.
+- **A quiet line.** `meta` stands under the words, as text. If people should notice something in it, pass an object (a `ChoiceLine` is either): `strong` leads the line with stronger words and says what is different, `text` is the rest, and `icon` supports it. Screen readers do not hear the icon. Put what a label beside the words would say into this line, such as “Pickup” in the place of the address. If the line can change while the choice stands there, pass the other line as `reserve`, and the option keeps the height of the longer one.
+- **Not in chips.** `inline` has no room for `end` or a stronger line, so the types refuse them there. A card with a `picture` takes no `end` either: a picture explains what kinds of things there are, and an amount compares things of one kind.
+
+```tsx
+<Choice
+  name="invoice"
+  value={invoice()}
+  onChange={setInvoice}
+  options={[
+    { value: "118", label: "Invoice 118", end: { text: "€64.90 → €84.90", meta: "2 → 3 articles" }, meta: "14 Linden Road" },
+    {
+      value: "121",
+      label: "Invoice 121",
+      end: { text: "€12.00 → €32.00", meta: "1 → 2 articles" },
+      meta: { icon: "map-pin", strong: "Different address:", text: "3 Harbour Street" },
+    },
+  ]}
+/>
+```
+
+- **Cards.** `cards` shows two tiles beside each other, three where they have the room, such as in a `wide` dialog, and one per row below 1024 px. Each can have a `mark` and a line in `meta`. For a layout of your own, use one [TileButton](/en/ui/v2/actions-and-menus/tile-button) with `type="radio"` per option.
 - **Cards with a picture.** Give every option a `picture` when people have to understand the difference before they choose, such as who sees something or which way data goes. Draw it from the shapes of [Picture](/en/ui/v2/forms-and-input/picture). Screen readers do not hear it, so the words say the same. In a dialog with `wide`, two or three cards stand beside each other and four in two rows. On a phone they stand below each other.
 
-<Props of="Choice" />
+<Props of="Choice ChoiceDetailedOption ChoiceEnd" />
 
 ### Picture
 

@@ -38,7 +38,7 @@ Notebooks can be collaborative. Read current state before changing it and use ed
 
 ## Markdown knowledge conventions
 
-Keep durable knowledge visible in Markdown. Queries and formulas summarize readable source data rather than holding the only copy. Before writing content, read [Notebook Markdown](markdown.md): it lists every block Notebooks renders, such as callouts (`:::warning`), tasks, tables, data blocks, math, and diagrams, with one example each. Use nothing else.
+Keep durable knowledge visible in Markdown. Queries and formulas summarize readable source data rather than holding the only copy. Before writing content, read [Notebook Markdown](markdown.md): it lists every block Notebooks renders, such as callouts (`> [!warning]`), tasks, tables, data blocks, math, and diagrams, with one example each. Use nothing else.
 
 - Headings use normal Markdown (`#`, `##`, and deeper levels).
 - Tasks use `- [ ]` and `- [x]`.

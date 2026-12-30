@@ -140,11 +140,18 @@ const describeProps = (ts: TypeScript, type: ts.Type, checker: ts.TypeChecker, a
   const shared = [...base, ...sharedByVariants];
   const sharedNames = new Set(shared.map((prop) => prop.getName()));
   const rows = (props: readonly ts.Symbol[]) => byRequired(allowed(props).map((prop) => propRow(ts, prop, checker, at)));
-  const groups = variants
-    .map((variant) => {
-      const own = rows(variant.filter((prop) => !sharedNames.has(prop.getName())));
-      const selectors = own.filter((row) => row.required).map((row) => `\`${row.name}\``);
-      return { title: selectors.length ? `with ${selectors.join(" and ")}` : "with none of them", rows: own };
+  const own = variants.map((variant) => rows(variant.filter((prop) => !sharedNames.has(prop.getName()))));
+  const named = (found: PropRow[]) => found.map((row) => `\`${row.name}\``);
+  const required = own.map((group) => named(group.filter((row) => row.required)));
+  const groups = own
+    .map((group, index) => {
+      const selectors = required[index] ?? [];
+      if (selectors.length) return { title: `with ${selectors.join(" and ")}`, rows: group };
+      // It requires nothing itself: the one prop the others require tells it apart, or what only it has.
+      const others = [...new Set(required.flat())];
+      if (others.length === 1) return { title: `without ${others[0]}`, rows: group };
+      const only = named(group.filter((row) => !own.some((other) => other !== group && other.some(({ name }) => name === row.name))));
+      return { title: others.length || !only.length ? "with none of them" : `with ${only.join(" or ")}`, rows: group };
     })
     .filter((group) => group.rows.length > 0)
     // The variants are alternatives: one is given, never two. "With `markdown`", "Or with `children`".
@@ -173,7 +180,8 @@ export async function v2PropsTables(): Promise<Record<string, PropsDoc>> {
   };
   const tables: Record<string, PropsDoc> = {};
   const component = (name: string, type: ts.Type, symbol: ts.Symbol, depth: number) => {
-    const signature = type.getCallSignatures()[0];
+    // of several signatures the last one, which is also what `ComponentProps` reads
+    const signature = type.getCallSignatures().at(-1);
     const parameter = signature?.getParameters()[0];
     if (signature && parameter) {
       const generic = signature.getTypeParameters()?.length

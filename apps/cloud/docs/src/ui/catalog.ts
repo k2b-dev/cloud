@@ -641,6 +641,7 @@ export const documentedOnlyUiCatalogExports = {
   createInstallPrompt: "Documented browser-only InstallGuide state; the server-rendered catalog shows fixed states instead.",
   createPanesLayout: "Documented Panes initial-layout helper.",
   createTemplateEditorPanesLayout: "Documented TemplateEditor layout helper.",
+  findMarkdownInfoBlocks: "Documented MarkdownView info-block positions for renderers that scan Markdown themselves.",
   fitFloatingWindowRect: "Documented FloatingWindow geometry helper.",
   fileTypeOf: "Documented FileTypeIcon color-family resolver in the file browser guide.",
   formatFileViewSize: "Documented FileView metadata formatter.",
