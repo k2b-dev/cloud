@@ -279,7 +279,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
     INSERT INTO auth.access (service_account_id, permission, basis_id) SELECT '${account}', 'write', '${basis}' FROM named
       WHERE named.rows IS NOT NULL RETURNING id`;
 
-  test.each(LEVELS)("a new account and its grant with a basis in one transaction (%s)", async (level) => {
+  test.each([...LEVELS])("a new account and its grant with a basis in one transaction (%s)", async (level) => {
     const id = crypto.randomUUID();
     await sql.begin(`ISOLATION LEVEL ${level}`, async (db) => {
       await db.unsafe(added(OWN)(the(id)));
