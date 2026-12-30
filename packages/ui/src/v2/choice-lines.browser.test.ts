@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { paintedContrast } from "../../test/painted-contrast";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-choice-lines.client";
@@ -385,7 +385,7 @@ for (const scale of [1, 2]) {
         expect(await sides(page, card(page, "a"), scale)).toEqual(whole);
         for (const beside of ["b", "c"]) expect(await sides(page, card(page, beside), scale)).toEqual(none);
         for (const under of ["a", "b"]) {
-          await card(page, under).hover();
+          await hoverInPlace(card(page, under), { x: 40, y: 20 });
           expect(await sides(page, card(page, "a"), scale)).toEqual(whole);
         }
       },
