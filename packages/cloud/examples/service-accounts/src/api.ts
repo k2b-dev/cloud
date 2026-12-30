@@ -14,16 +14,16 @@ export const api = new Hono<AuthContext>()
     return respond(c, person ? createBoard(c.req.valid("json").title, person.id) : fail(err.forbidden("A person creates a board")), 201);
   })
   .get("/boards/:id", auth.requireRole("authenticated"), v("param", BoardParams), async (c) =>
-    respond(c, readBoard(c.req.valid("param").id, c.get("accessSubject"))),
+    respond(c, readBoard(c.req.valid("param").id, auth.getAuthority(c))),
   )
   .put(
     "/boards/:id/notice",
     auth.requireRole("authenticated"),
     v("param", BoardParams),
     v("json", z.object({ notice: z.string().trim().min(1).max(2000) })),
-    async (c) => respond(c, changeNotice(c.req.valid("param").id, c.get("accessSubject"), c.req.valid("json").notice, auth.getCaller(c))),
+    async (c) => respond(c, changeNotice(c.req.valid("param").id, auth.getAuthority(c), c.req.valid("json").notice, auth.getCaller(c))),
   )
   .delete("/boards/:id", auth.requireRole("authenticated"), v("param", BoardParams), async (c) =>
-    respond(c, deleteBoard(c.req.valid("param").id, c.get("accessSubject"))),
+    respond(c, deleteBoard(c.req.valid("param").id, auth.getAuthority(c))),
   );
 export type Api = typeof api;

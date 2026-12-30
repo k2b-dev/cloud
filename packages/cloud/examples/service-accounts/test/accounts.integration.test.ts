@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sql } from "@k2b/cloud";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { hc } from "hono/client";
@@ -15,7 +16,7 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
   afterAll(() => database.drop());
 }
 await import("../../../../../scripts/fixtures/authorization-preload");
-const { mountExample, ORIGIN, person, headersOf, share, useExampleApp } = await import("./cloud");
+const { mountExample, ORIGIN, person, programOf, headersOf, share, useExampleApp } = await import("./cloud");
 const { api } = await import("../src/api");
 type Person = Awaited<ReturnType<typeof person>>;
 
@@ -138,6 +139,41 @@ suiteFor(
     expect(await reach(ended.key.token, gone.id)).toEqual([401, 401]);
     expect(await reach(works.key.token, kept.id)).toEqual([200, 200]);
     expect((await send(manager.session, "GET", accountsAt(gone.id))).status).toBe(404);
+  });
+
+  test("a board that is deleted with its ID in capitals ends its accounts too, also at another board", async () => {
+    const [gone, kept] = [await board("Summer party"), await board("Winter party")];
+    const { account, key } = await create(gone.id, "Guest list", "write");
+    await share(kept.id, { serviceAccountId: account.id }, "write");
+    expect(await reach(key.token, kept.id)).toEqual([200, 200]);
+    // PostgreSQL finds the board under both spellings.
+    const capitals = `/api/notice-boards/boards/${gone.id.toUpperCase()}`;
+    const shown = await answered(Board, await send(manager.session, "GET", capitals));
+    expect((await send(manager.session, "DELETE", capitals)).status).toBe(200);
+    for (const { id } of [gone, kept]) expect(await reach(key.token, id)).toEqual([401, 401]);
+    expect(
+      await sql`SELECT name FROM auth.service_accounts WHERE owned_by_type = 'notice-boards.board' AND owned_by_id = ${gone.id}`,
+    ).toHaveLength(0);
+    // The section asks for the accounts with the ID of this answer.
+    expect(shown.id).toBe(gone.id);
+  });
+
+  test("a program does no more than its sign-in allows, also for the person who manages the board", async () => {
+    const { id } = await board("Harbour");
+    const { key } = await create(id, "Wall screen", "write");
+    const path = `/api/notice-boards/boards/${id}`;
+    const asked = async (scope: string) => {
+      const program = await programOf(manager, scope);
+      const read = await send(program, "GET", path);
+      const { level } = z.object({ level: z.enum(LEVELS) }).parse(await read.json());
+      const write = await send(program, "PUT", `${path}/notice`, { notice: "From a program" });
+      return { level, write: write.status, remove: (await send(program, "DELETE", path)).status };
+    };
+    expect(await asked("read write")).toEqual({ level: "write", write: 200, remove: 403 });
+    expect(await asked("read")).toEqual({ level: "read", write: 403, remove: 403 });
+    expect(await reach(key.token, id)).toEqual([200, 200]);
+    expect(await asked("read write admin")).toEqual({ level: "admin", write: 200, remove: 200 });
+    expect(await reach(key.token, id)).toEqual([401, 401]);
   });
 
   describe("cld service-accounts", () => {

@@ -8,14 +8,17 @@ import {
 } from "@k2b/cloud";
 import {
   type AccessSubject,
+  actorCredentialScopeCeiling,
   buildAccessPrincipalCondition,
   createAccess,
   deleteAccess,
   err,
   fail,
   getEffectivePermission,
+  hasPermission,
   ok,
   type PermissionLevel,
+  type RequestAuthority,
   type RequestCaller,
   type Result,
   resolveHistoryActors,
@@ -50,9 +53,13 @@ export const setupBoards = async () => {
 
 const boardRef = (id: string) => ({ type: `${APP_ID}.board`, id });
 
-const levelAt = async (id: string, subject: AccessSubject, db: typeof sql | TransactionSQL = sql): Promise<PermissionLevel> => {
+/** The access at the board, but never more than the sign-in allows: a person can let a program do only a part of what they may do. */
+const levelAt = async (id: string, authority: RequestAuthority, db: typeof sql | TransactionSQL = sql): Promise<PermissionLevel> => {
   const entries = await db<{ access_id: string }[]>`SELECT access_id FROM notice_boards.board_access WHERE board_id = ${id}::uuid`;
-  return getEffectivePermission({ accessIds: entries.map((entry) => entry.access_id), subject }, db);
+  const accessIds = entries.map((entry) => entry.access_id);
+  const access = await getEffectivePermission({ accessIds, subject: authority.accessSubject }, db);
+  const allowed = actorCredentialScopeCeiling(authority, APP_ID);
+  return hasPermission(allowed, access) ? access : allowed;
 };
 const accountEntry = async (tx: TransactionSQL, id: string, serviceAccountId: string) => {
   const [entry] = await tx<{ id: string }[]>`
@@ -67,7 +74,7 @@ const boardAccounts: ObjectServiceAccountsDeclaration = {
   authorize: async (tx, { id }, { authority }) => {
     // The id comes from a request and can be any text, so it is compared as text.
     const [board] = await tx<{ id: string }[]>`SELECT id FROM notice_boards.boards WHERE id::text = ${id} FOR UPDATE`;
-    return ok(board ? { id: board.id, level: await levelAt(board.id, authority.accessSubject, tx) } : null);
+    return ok(board ? { id: board.id, level: await levelAt(board.id, authority, tx) } : null);
   },
   grants: {
     read: (tx, { id }, serviceAccountIds) =>
@@ -170,44 +177,47 @@ export const listBoards = (subject: AccessSubject) => sql<{ id: string; title: s
 /** Somebody without access gets the same answer as for a board that does not exist. */
 const boardNotFound = () => fail(err.notFound("Board"));
 
-export const readBoard = async (id: string, subject: AccessSubject) => {
-  const level = await levelAt(id, subject);
-  if (level === "none") return boardNotFound();
+/**
+ * An id from a request can have another spelling than the stored one, because a `uuid` column also finds capitals. Cloud
+ * knows the accounts of a board only by the stored id, so everything after the lookup uses that one.
+ */
+export const readBoard = async (receivedId: string, authority: RequestAuthority) => {
   const [board] = await sql<Board[]>`
     SELECT id, title, notice, account_kind AS "accountKind", account_id AS "accountId", person_id AS "personId"
-    FROM notice_boards.boards WHERE id = ${id}::uuid`;
-  if (!board) return boardNotFound();
-  const { title, notice, accountKind, accountId, personId } = board;
+    FROM notice_boards.boards WHERE id = ${receivedId}::uuid`;
+  const level = board ? await levelAt(board.id, authority) : "none";
+  if (!board || level === "none") return boardNotFound();
+  const { id, title, notice, accountKind, accountId, personId } = board;
   const viewer = { managedObject: level === "admin" ? boardRef(id) : undefined };
   const [writer] = await resolveHistoryActors([{ account: { kind: accountKind, id: accountId }, personId }], viewer);
   return ok({ id, title, notice, writtenBy: writer ? historyActorLabel(writer, "en") : "", level });
 };
 
-/** Locks the board and runs `change` if the subject has one of these levels at it. */
+/** Locks the board and runs `change` with its stored id if the caller has one of these levels at it. */
 const changeBoard = <T>(
-  id: string,
-  subject: AccessSubject,
+  receivedId: string,
+  authority: RequestAuthority,
   levels: readonly PermissionLevel[],
-  change: (tx: TransactionSQL) => Promise<Result<T>>,
+  change: (tx: TransactionSQL, id: string) => Promise<Result<T>>,
 ): Promise<Result<T>> =>
   sql.begin(async (tx) => {
-    const [board] = await tx<{ id: string }[]>`SELECT id FROM notice_boards.boards WHERE id = ${id}::uuid FOR UPDATE`;
-    const level = board ? await levelAt(id, subject, tx) : "none";
-    if (level === "none") return boardNotFound();
-    return levels.includes(level) ? change(tx) : fail(err.forbidden("Your access to this board does not allow it"));
+    const [board] = await tx<{ id: string }[]>`SELECT id FROM notice_boards.boards WHERE id = ${receivedId}::uuid FOR UPDATE`;
+    const level = board ? await levelAt(board.id, authority, tx) : "none";
+    if (!board || level === "none") return boardNotFound();
+    return levels.includes(level) ? change(tx, board.id) : fail(err.forbidden("Your access to this board does not allow it"));
   });
 
-export const changeNotice = async (id: string, subject: AccessSubject, notice: string, writer: Writer) => {
-  const changed = await changeBoard(id, subject, ["write", "admin"], async (tx) => {
+export const changeNotice = async (receivedId: string, authority: RequestAuthority, notice: string, writer: Writer) => {
+  const changed = await changeBoard(receivedId, authority, ["write", "admin"], async (tx, id) => {
     await writeNotice(tx, id, notice, writer);
     return ok();
   });
-  return changed.ok ? readBoard(id, subject) : changed;
+  return changed.ok ? readBoard(receivedId, authority) : changed;
 };
 
 /** Every service account of the board ends in the same transaction, with its key and all its access. */
-export const deleteBoard = (id: string, subject: AccessSubject) =>
-  changeBoard(id, subject, ["admin"], async (tx) => {
+export const deleteBoard = (receivedId: string, authority: RequestAuthority) =>
+  changeBoard(receivedId, authority, ["admin"], async (tx, id) => {
     await resourceEnded(tx, boardRef(id));
     await tx`DELETE FROM notice_boards.boards WHERE id = ${id}::uuid`;
     return ok({ deleted: true });

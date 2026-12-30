@@ -4,6 +4,7 @@ import { afterAll, beforeAll, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
+import { SignJWT } from "jose";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import { compileCapabilities } from "../../../src/_internal/capabilities";
 import { createObjectServiceAccountRoutes, objectServiceAccountsPath } from "../../../src/api/object-service-accounts";
@@ -12,6 +13,8 @@ import type { AppRegistryEntry } from "../../../src/contracts/registry";
 import * as connectionState from "../../../src/runtime/connections";
 import { withRequestSql } from "../../../src/runtime/request-sql";
 import { requireAppAccess } from "../../../src/server/middleware/app-access";
+import { prepareIdentitySigner } from "../../../src/services/identity/key-ring";
+import { getIdentityRuntimeConfig } from "../../../src/services/identity/runtime-config";
 import { createTestSession } from "../../../src/services/session/session.test-fixture";
 import { useTestSettings } from "../../../src/services/settings/settings.test-fixture";
 import { capabilities, setupBoards } from "../src/boards";
@@ -86,10 +89,27 @@ export const person = async (name: string): Promise<Person> => {
   const token = await createTestSession(row.id);
   return { id: row.id, token, session: { cookie: `session_token=${token}` } };
 };
+/** What a program gets when this person signs in to it and allows only these scopes, such as `cld login` with `read write`. */
+export const programOf = async ({ id }: Person, scope: string): Promise<{ bearer: string }> => {
+  const [row] = await sql<{ auth_epoch: string }[]>`SELECT auth_epoch FROM auth.users WHERE id = ${id}::uuid`;
+  const signer = await prepareIdentitySigner("oauth");
+  const { issuer } = await getIdentityRuntimeConfig();
+  const bearer = await new SignJWT({ token_use: "access", client_id: "cloud-cli", id, auth_epoch: Number(row?.auth_epoch), scope })
+    .setProtectedHeader({ alg: "RS256", kid: signer.kid, typ: "JWT" })
+    .setIssuer(issuer)
+    .setAudience("cloud")
+    .setSubject(id)
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(signer.key);
+  return { bearer };
+};
 /** What the dialog "Access" of an app does. The example has none, so a test shares a board this way. */
-export const share = async (boardId: string, { id }: Person, permission: "read" | "write") => {
+export const share = async (boardId: string, to: Pick<Person, "id"> | { serviceAccountId: string }, permission: "read" | "write") => {
+  const [userId, serviceAccountId] = "id" in to ? [to.id, null] : [null, to.serviceAccountId];
   const [access] = await sql<{ id: string }[]>`
-    INSERT INTO auth.access (user_id, permission) VALUES (${id}::uuid, ${permission}) RETURNING id`;
+    INSERT INTO auth.access (user_id, service_account_id, permission)
+    VALUES (${userId}::uuid, ${serviceAccountId}::uuid, ${permission}) RETURNING id`;
   await sql`INSERT INTO notice_boards.board_access (board_id, access_id) VALUES (${boardId}::uuid, ${access?.id ?? null}::uuid)`;
 };
 

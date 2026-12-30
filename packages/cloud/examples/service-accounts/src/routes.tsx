@@ -18,7 +18,7 @@ const boardsPage = ssr<AuthContext>(async (c) => {
 });
 const boardPage = ssr<AuthContext>(async (c) => {
   const id = z.uuid().safeParse(c.req.param("id"));
-  const board = id.success ? await readBoard(id.data, c.get("accessSubject")) : null;
+  const board = id.success ? await readBoard(id.data, auth.getAuthority(c)) : null;
   if (!board?.ok) return ssr.error(c, 404);
   return () => (
     <Layout c={c} fullWidth ui="v2" title={board.data.title}>

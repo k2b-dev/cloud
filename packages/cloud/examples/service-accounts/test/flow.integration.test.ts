@@ -25,7 +25,7 @@ const example = resolve(import.meta.dir, "..");
 const cloud = resolve(example, "../..");
 registerSsrTestPlugin({ dev: true, rootDir: example, componentRoots: [] });
 const runtime = await import("../../../src/_internal/runtime-watcher");
-const { mountExample, person, share, useExampleApp } = await import("./cloud");
+const { mountExample, person, programOf, share, useExampleApp } = await import("./cloud");
 const { getAvatar } = await import("../../../src/services/accounts/avatar");
 const { app } = await import("../src/config");
 const { router } = await import("../src/routes");
@@ -262,8 +262,9 @@ suiteFor(
     await copyAndClose(shown, second);
     await opened.getByRole("button", { name: "Cancel" }).click();
     await tab.getByRole("dialog").first().waitFor({ state: "detached" });
-    await tab.reload();
-    await tab.getByRole("textbox", { name: "Text" }).waitFor();
+    // An address with the ID in capitals opens the same board, with its accounts, and deletes it with them below.
+    await tab.goto(`${server.url.origin}/app/notice-boards/${boardId.toUpperCase()}`);
+    await tab.getByRole("button", { name: "Website form" }).waitFor();
     expect(await tab.getByRole("textbox", { name: "Text" }).inputValue()).toBe("The harbour office opens at 8 now.");
 
     // Somebody who may only edit gets the page without the section, the routes refuse, and the page of the app takes no key.
@@ -275,6 +276,15 @@ suiteFor(
     expect(await other.tab.getByRole("button", { name: "Delete board" }).count()).toBe(0);
     await say(other.tab, "Ben may only edit, so the section is not there", "editor");
     await other.context.close();
+    // The page offers no more than the sign-in allows, also to the person who manages the board.
+    const { bearer } = await programOf(manager, "read write");
+    const limited = await browser.newContext({ extraHTTPHeaders: { authorization: `Bearer ${bearer}` } });
+    const page = await limited.newPage();
+    await page.goto(`${server.url.origin}/app/notice-boards/${boardId}`);
+    await page.getByRole("button", { name: "Save" }).waitFor();
+    expect(await page.getByRole("heading", { name: "Service accounts" }).count()).toBe(0);
+    expect(await page.getByRole("button", { name: "Delete board" }).count()).toBe(0);
+    await limited.close();
     const accounts = `/api/notice-boards/_cloud/service-accounts/board/${boardId}`;
     expect((await send(editor.session, "GET", accounts)).status).toBe(403);
     expect((await send(editor.session, "POST", accounts, { name: "Mine", level: "read", key: null })).status).toBe(403);
