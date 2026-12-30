@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 
 /**
  * Files on S3: Postgres holds the tree and every revision, S3 holds the bytes under keys that are never overwritten.
@@ -85,6 +85,8 @@ export async function migrateS3Store() {
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (root, idempotency_key)
   )`.simple();
+  // Requests with the upload link: when all that were used have come back, see `countedRead` in `service/s3-sessions.ts`.
+  await addColumns(sql, "filesv2.s3_upload_sessions", { requests_until: "timestamptz" });
   await createIndexes(sql, "filesv2.s3_upload_sessions", [
     { name: "filesv2_s3_sessions_open", definition: "(expires_at) WHERE state = 'open'" },
     { name: "filesv2_s3_sessions_terminal", definition: "(terminal_at) WHERE terminal_at IS NOT NULL" },

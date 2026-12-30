@@ -441,6 +441,19 @@ bound from [#1571](https://github.com/k2b-dev/cloud/pull/1571), each with the
 memory limit above. The number of replicas is your decision; see
 [Scaling and shutdown](/en/docs/operations/scaling-and-shutdown#what-scales-horizontally-what-must-stay-single-and-why).
 
+## Size Files for uploads and office documents
+
+Each Files process holds the parts of uploads to S3 storage and the documents
+that the office editor saves in memory, up to **1,312 MiB** together. It refuses
+or delays what does not fit, and the browser and the editor try again. See
+[Limits of uploads and office documents](object-store.md#limits-of-uploads-and-office-documents)
+for the parts of this number.
+
+The limit comes on top of the process's own memory. Give Files a container memory
+limit of at least **2 GiB** if people upload to S3 storage or use the office
+editor. More replicas allow more uploads at the same time, because each process
+has a limit of its own.
+
 ## Prepare for browser confirmation of new access
 
 Deploy updated Core and OAuth together: start Core first, then OAuth, as in

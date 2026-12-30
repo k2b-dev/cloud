@@ -98,6 +98,35 @@ bucket does not confirm the end of an upload, maintenance tries again until it
 does. Deleted files leave the bucket after the number of days in
 **Keep deleted objects (days)**.
 
+### Limits of uploads and office documents
+
+Files counts the requests of an upload for that upload, not for the address they
+come from. So people behind one address do not slow each other down. An upload may
+send 60 requests at once, and two more for each part of 8 MiB: 62 for a small file,
+316 for 1 GiB, and 2,620 for 10 GiB. A file that uploads without a break needs
+about half of that. An upload that keeps sending the same part gets the answer 429
+until requests come back, 20 in a minute. Its finished parts stay. The count is in
+Postgres, so all replicas share it and it does not depend on Valkey. Requests
+without a valid upload link stay limited to 20 in 60 seconds for each address.
+
+Each Files process also limits the memory for parts and documents that it holds:
+
+| Memory for | At most | When it is full |
+| --- | --- | --- |
+| Uploads of signed-in people, service accounts, and agents | 384 MiB, 24 parts at once | The part gets the answer 503, and the browser sends it again |
+| Uploads of visitors through a link | 256 MiB, 16 parts at once | The same |
+| Saves from the office editor | 672 MiB, one document of 256 MiB and smaller ones beside it | The save waits up to 20 seconds, then gets the answer 503, and the editor tries again |
+
+One upload holds at most three parts at once. When uploads run out of room,
+whoever holds the most parts gives one up, and a part that hardly moves goes first.
+Together these are up to 1,312 MiB for each Files process. Uploads through a
+capability add up to 64 MiB. The numbers are fixed and have no setting. See
+[Size Files for uploads and office documents](deployment-requirements.md#size-files-for-uploads-and-office-documents)
+for the memory of the container.
+
+When a document is closed while the memory for saves stays full, the editor gives up
+after five tries, which take almost two minutes. The text typed last is then lost.
+
 ### Decide how many versions stay
 
 When somebody replaces the content of a file in the bucket, Files keeps the

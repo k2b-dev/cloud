@@ -41,6 +41,11 @@ export class UploadTransferError extends Error {
   }
 }
 
+/** The two limits of an upload to S3 storage: its own number of requests, and the memory for all uploads. */
+export type UploadLimit = "upload_requests" | "upload_memory";
+export const uploadLimit = (error: unknown): UploadLimit | null =>
+  error instanceof UploadTransferError && (error.code === "upload_requests" || error.code === "upload_memory") ? error.code : null;
+
 /** Both transports use the same outcome table; retry timing belongs to their caller. */
 export function uploadFailureKind(status: number): UploadTransferKind {
   if ([408, 502, 503, 504].includes(status)) return "busy";

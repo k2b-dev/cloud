@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { UploadTransferError } from "../upload-transfer";
+import { type UploadLimit, UploadTransferError, uploadLimit } from "../upload-transfer";
 import type { UploadAnnouncement, UploadStatus, UploadWait } from "./upload-batch";
 
 const enFiles = (n: number) => (n === 1 ? "1 file" : `${n} files`);
@@ -69,6 +69,12 @@ const messages = i18n.define({
       serverStalled: "No response from the server",
       busy: "The file server is busy",
       rateLimited: "Too many uploads in a short time",
+      // Which limit, and that nothing is lost, in the one line of a row on a phone. Beside it stands Try again.
+      limitReached: (limit: UploadLimit) =>
+        ({
+          upload_requests: "Sent too often. Parts are kept",
+          upload_memory: "Too many uploads. Parts are kept",
+        })[limit],
       waitingForNetwork: "Waiting for network",
       wait: (wait: UploadWait) =>
         ({
@@ -76,6 +82,8 @@ const messages = i18n.define({
           stalled: "No response, trying again soon",
           busy: "File server busy, trying again soon",
           rate_limited: "Short pause after many uploads",
+          upload_requests: "Sent too often. Parts are kept, goes on in 1 min",
+          upload_memory: "Many uploads now. Parts are kept, goes on soon",
           retrying: "Trying again",
         })[wait],
       announce: (said: UploadAnnouncement | { kind: "failures"; count: number }): string => {
@@ -163,6 +171,11 @@ const messages = i18n.define({
       serverStalled: "Keine Antwort vom Server",
       busy: "Der Dateiserver ist ausgelastet",
       rateLimited: "Zu viele Uploads in kurzer Zeit",
+      limitReached: (limit: UploadLimit) =>
+        ({
+          upload_requests: "Zu oft gesendet. Teile bleiben erhalten",
+          upload_memory: "Zu viele Uploads. Teile bleiben erhalten",
+        })[limit],
       waitingForNetwork: "Wartet auf Netzwerk",
       wait: (wait: UploadWait) =>
         ({
@@ -170,6 +183,8 @@ const messages = i18n.define({
           stalled: "Keine Antwort, gleich neuer Versuch",
           busy: "Dateiserver ausgelastet, gleich neuer Versuch",
           rate_limited: "Kurze Pause nach vielen Uploads",
+          upload_requests: "Zu oft gesendet. Teile bleiben, weiter in 1 Min.",
+          upload_memory: "Viele Uploads. Teile bleiben, gleich geht es weiter",
           retrying: "Neuer Versuch",
         })[wait],
       announce: (said: UploadAnnouncement | { kind: "failures"; count: number }): string => {
@@ -207,6 +222,8 @@ export type UploadMessages = ReturnType<typeof messages.resolve>["t"];
 
 export function uploadFailureReason(error: unknown, t: UploadMessages): string {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return t.offline;
+  const limit = uploadLimit(error);
+  if (limit) return t.limitReached(limit);
   if (error instanceof UploadTransferError) {
     if (error.kind === "stalled") return error.origin === "cloud" ? t.serverStalled : t.stalled;
     if (error.kind === "rate_limited") return t.rateLimited;

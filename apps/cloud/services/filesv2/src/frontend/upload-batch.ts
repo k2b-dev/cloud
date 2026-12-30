@@ -4,13 +4,15 @@
  * batch in place, so a Solid store can apply them through `produce` and only touched rows re-render.
  */
 
+import type { UploadLimit } from "../upload-transfer";
+
 export type UploadStatus = "pending" | "working" | "success" | "failed" | "skipped" | "cancelled";
 export type UploadPhase = "running" | "done" | "errors" | "cancelled";
 /**
  * Why the file in flight is not moving forward: the network is gone, the queue waits before it tries again after no
  * response, a busy file server or too many uploads, or such a new try runs. Each wait keeps the same upload session.
  */
-export type UploadWait = "network" | "stalled" | "busy" | "rate_limited" | "retrying";
+export type UploadWait = "network" | "stalled" | "busy" | "rate_limited" | UploadLimit | "retrying";
 
 export type UploadRow = {
   id: number;

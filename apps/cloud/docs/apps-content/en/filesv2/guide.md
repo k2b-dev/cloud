@@ -195,6 +195,12 @@ budget of ten waits per file, each at most five minutes. After retries run out,
 the file shows its reason and the batch continues. **Try again** starts a new
 retry budget and resumes acknowledged segments of the same unchanged file.
 
+On S3 storage, two limits can pause a file. If the same upload sends its parts
+again and again, it pauses for a minute. If very many uploads run at the same
+moment, a part waits until there is room. The row names the limit, the finished
+parts stay, and the upload goes on by itself. Files that other people upload from
+the same network do not count.
+
 **Cancel** ends a wait immediately. Before publication, cancellation can abort
 the upload. Once commit has been sent, a lost response may already mean the
 file was published; Files keeps its upload identity to check the result.
@@ -207,6 +213,7 @@ receipts are retained for seven days.
 | --- | --- |
 | No connection or no response | Restore the connection, then retry the unchanged file |
 | Busy file server or too many uploads | Let the displayed wait finish, or retry later |
+| Sent too often | Let the wait of a minute finish, or select **Try again** after it. Check the connection if it happens again |
 | Name or write conflict | Check the destination and choose whether replacement is intended |
 | Not enough space | Ask the administrator to free space, then retry |
 | File larger than this Cloud allows | Ask the administrator to raise the limit, or split the file |

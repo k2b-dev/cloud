@@ -2,7 +2,7 @@ import { protectUnsavedInput, type UnsavedInputOptions } from "@k2b/ssr/nav";
 import { createSignal, onCleanup, batch as together } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { createUploadRetryBudget, nextUploadRetry, sleepUploadRetry } from "../upload-retry";
-import { UploadTransferError } from "../upload-transfer";
+import { UploadTransferError, uploadLimit } from "../upload-transfer";
 import { leavesForDownload } from "./downloads";
 import {
   appendFiles,
@@ -248,7 +248,7 @@ export function createUploadQueue<G>(adapter: UploadAdapter<G>): UploadQueue<G> 
                 }, turn);
                 break;
               }
-              const wait = retry.kind === "network" && !pause ? "stalled" : retry.kind;
+              const wait = uploadLimit(error) ?? (retry.kind === "network" && !pause ? "stalled" : retry.kind);
               apply((draft) => waitRow(draft, id!, wait), turn);
               await (wait === "network" ? waitForNetwork(retry.delay, request.signal) : sleepUploadRetry(retry.delay, request.signal));
               if (stale()) break;

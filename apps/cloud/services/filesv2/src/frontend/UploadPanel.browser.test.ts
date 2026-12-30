@@ -602,6 +602,62 @@ for (const lang of ["en", "de"] as const) {
   }
 }
 
+for (const lang of ["en", "de"] as const) {
+  for (const [name, options] of [
+    ["phone", phone],
+    ["desktop", desktop],
+  ] as const) {
+    test(`a row says which limit an upload meets, that its parts are kept, and what comes next (${lang}, ${name})`, async () => {
+      const tab = await open(options, "light", lang, true);
+      const expected = {
+        en: {
+          waiting: {
+            requests: "Sent too often. Parts are kept, goes on in 1 min",
+            memory: "Many uploads now. Parts are kept, goes on soon",
+          },
+          failed: ["Sent too often. Parts are kept", "Too many uploads. Parts are kept"],
+        },
+        de: {
+          waiting: {
+            requests: "Zu oft gesendet. Teile bleiben, weiter in 1 Min.",
+            memory: "Viele Uploads. Teile bleiben, gleich geht es weiter",
+          },
+          failed: ["Zu oft gesendet. Teile bleiben erhalten", "Zu viele Uploads. Teile bleiben erhalten"],
+        },
+      }[lang];
+      const lines = (status: string) =>
+        tab.$$eval(`.filesv2-upload-row[data-status="${status}"] .filesv2-upload-row__reason`, (reasons) =>
+          reasons.map((line) => ({ text: line.textContent, whole: line.scrollWidth <= line.clientWidth })),
+        );
+      const shot = async (state: string) => {
+        if (process.env.SHOTS) await tab.screenshot({ path: `${process.env.SHOTS}/limit-${name}-${lang}-${state}.png` });
+      };
+      try {
+        await run(tab, `window.uploads.add(${JSON.stringify(demo.slice(9))})`);
+        await expand(tab);
+        await run(tab, "window.uploads.progress(400_000)");
+        await run(tab, "window.uploads.limit('upload_requests')");
+        expect(await lines("working")).toEqual([{ text: expected.waiting.requests, whole: true }]);
+        await shot("requests");
+        await tab.clock.fastForward(60_000);
+        await settle(tab);
+        await run(tab, "window.uploads.limit('upload_memory')");
+        expect(await lines("working")).toEqual([{ text: expected.waiting.memory, whole: true }]);
+        await shot("memory");
+        await tab.clock.fastForward(60_000);
+        await settle(tab);
+        await run(tab, "window.uploads.limit('upload_requests', true)");
+        await run(tab, "window.uploads.limit('upload_memory', true)");
+        await settled(tab);
+        expect(await lines("failed")).toEqual(expected.failed.map((text) => ({ text, whole: true })));
+        await shot("failed");
+      } finally {
+        await tab.context().close();
+      }
+    });
+  }
+}
+
 for (const [name, options] of [
   ["phone", phone],
   ["desktop", desktop],

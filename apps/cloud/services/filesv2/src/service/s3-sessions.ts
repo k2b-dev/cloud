@@ -15,7 +15,9 @@ import {
   type WriteOptions,
 } from "@k2b/filegate";
 import { z } from "zod";
+import { MIN_UPLOAD_BYTES_PER_SECOND } from "../upload-transfer";
 import { postponeObjectDeletion, type S3Objects, scheduleObjectDeletions } from "./s3-objects";
+import { PlaceLostError, receiveInto, transferRoom } from "./transfer-room";
 
 /**
  * Browser uploads into S3 storage speak Filegate's session protocol, so the browser code stays one: the session's lease
@@ -26,8 +28,35 @@ import { postponeObjectDeletion, type S3Objects, scheduleObjectDeletions } from 
 const MiB = 1024 ** 2;
 /** Every segment but the last has this size; 10 GiB files need 1,280 of them, far below S3's 10,000 parts. */
 export const S3_SEGMENT_BYTES = 8 * MiB;
-/** Segments held in memory at once across this process; a segment beyond it waits for the browser's retry. */
-const SEGMENT_BUFFER_BYTES = 32 * S3_SEGMENT_BYTES;
+/** A segment is in memory twice while it goes to the object store: here, and as the body of that request. */
+const SEGMENT_COPIES = 2;
+/**
+ * Memory for segments in this process. Visitors have a room of their own, so whatever they do, signed-in people, service
+ * accounts and agents keep theirs. A segment that finds no room is refused, and the browser sends it again.
+ */
+export const UPLOAD_ROOM_BYTES = {
+  signedIn: 24 * SEGMENT_COPIES * S3_SEGMENT_BYTES,
+  visitors: 16 * SEGMENT_COPIES * S3_SEGMENT_BYTES,
+};
+const rooms = { signedIn: transferRoom(UPLOAD_ROOM_BYTES.signedIn), visitors: transferRoom(UPLOAD_ROOM_BYTES.visitors) };
+/** The browser sends one segment after the other. Two more places are for tries whose lost connection still hangs here. */
+export const SEGMENTS_AT_ONCE = 3;
+/** The browser gives up a segment after the same time, see `requestDeadline` in `upload-transfer.ts`. */
+const segmentDeadline = (bytes: number) => 60_000 + (bytes / MIN_UPLOAD_BYTES_PER_SECOND) * 1000;
+/**
+ * How many requests an upload may make at once: 60, and two for each segment. One run takes a request for the state, one
+ * for each 1,000 received segments, and one for each segment. A lost connection costs at most five: three tries of a
+ * segment, then the state and the received segments again; so 60 are enough for ten of them. That is 62 for 1 byte and
+ * for 8 MiB (3 are needed), 316 for 1 GiB (130), and 2,620 for 10 GiB (1,282).
+ */
+const REQUESTS = { always: 60, perSegment: 2 };
+/**
+ * Used requests come back one by one after this time. An upload that used up its requests goes on with 20 in a minute, as
+ * many as a whole address had before. So a person can always finish, and somebody who repeats without end gets no further.
+ */
+const REQUEST_RETURNS_SECONDS = 3;
+/** How long a client is asked to pause: enough requests come back for a new run to send most of them as segments. */
+const PAUSE_SECONDS = 60;
 /** An open session lives this long after its last segment, so a slow line can finish a large file. */
 const SESSION_IDLE_SECONDS = 24 * 60 * 60;
 /** Finished sessions answer status and commit retries this long, like Filegate's creation keys. */
@@ -59,6 +88,7 @@ type SessionRow = {
   received: string | number;
   uploaded: number;
 };
+type Sender = { visitor: boolean; group: string };
 
 const fail = (status: number, code: string, message: string) => new FilegateError(status, code, message);
 const sessionNotFound = () => fail(404, "not_found", "Upload session does not exist.");
@@ -204,7 +234,57 @@ const openLease = (token: string): LeaseClaims | undefined => {
   }
 };
 
-let bufferedBytes = 0;
+/** Whether a request brings a lease that Cloud sealed and that has not run out. It needs no database. */
+export const isValidS3Lease = (token: string): boolean => (openLease(token)?.until ?? 0) > Date.now();
+
+/** Uploads without requests left, until the next one comes back. Refusing them again needs no database. */
+const paused = new Map<string, number>();
+const pausedError = () => fail(429, "upload_requests", "This upload sent too many requests. The finished parts are kept.");
+
+/**
+ * Count one request against its upload and read the upload. `requests_until` is the time at which every used request has
+ * come back; the row holds it, so all processes share it, a new lease does not change it, and it cannot get lost.
+ */
+async function countedRead(root: string, id: string, address: string): Promise<{ row: SessionRow; sender: Sender }> {
+  if (!ID.test(id)) throw sessionNotFound();
+  const now = Date.now();
+  const again = paused.get(id);
+  if (again !== undefined) {
+    if (again > now) throw pausedError();
+    paused.delete(id);
+  }
+  const at = new Date(now);
+  const [row] = await sql<(SessionRow & { share_id: string | null; user_id: string | null })[]>`
+    WITH counted AS (
+      UPDATE filesv2.s3_upload_sessions
+      SET requests_until = greatest(requests_until, ${at}::timestamptz) + make_interval(secs => ${REQUEST_RETURNS_SECONDS})
+      WHERE id = ${id} AND root = ${root} AND (requests_until IS NULL OR requests_until <= ${at}::timestamptz + make_interval(
+        secs => ${REQUEST_RETURNS_SECONDS} * (${REQUESTS.always - 1} + ${REQUESTS.perSegment} * ceil(size::float8 / chunk_size))))
+      RETURNING *
+    )
+    SELECT s.*, coalesce(t.received, 0)::text AS received, coalesce(t.uploaded, 0)::int AS uploaded, u.share_id, u.user_id
+    FROM counted s
+    LEFT JOIN filesv2.uploads u ON u.id = s.idempotency_key
+    LEFT JOIN LATERAL (
+      SELECT sum(size) AS received, count(*) AS uploaded FROM filesv2.s3_upload_segments WHERE session_id = s.id
+    ) t ON true`;
+  if (!row) {
+    // Either there is no such upload, or it has no requests left.
+    await read(root, id);
+    for (const [other, until] of paused) if (until <= now) paused.delete(other);
+    paused.set(id, now + REQUEST_RETURNS_SECONDS * 1000);
+    throw pausedError();
+  }
+  // The stored reservation says who started the upload. Without one that names a person, it counts as a visitor's.
+  return {
+    row,
+    sender:
+      row.user_id && !row.share_id
+        ? { visitor: false, group: row.user_id }
+        : { visitor: true, group: `${row.share_id ?? row.id} ${address}` },
+  };
+}
+
 const errorResponse = (error: FilegateError, headers?: HeadersInit) =>
   Response.json({ error: error.code, message: error.message }, { status: error.status, headers });
 
@@ -285,34 +365,38 @@ export async function writeS3Segment(
   }
 }
 
+const segmentsNow = new Map<string, number>();
+const noRoom = () => fail(503, "upload_memory", "Too many uploads at the same time. The finished parts are kept.");
+
 /** One segment from the upload link, read whole before it goes to S3. */
-async function receiveSegment(row: SessionRow, index: number, request: Request, objects: S3Objects): Promise<SessionStatus> {
+async function receiveSegment(
+  row: SessionRow,
+  sender: Sender,
+  index: number,
+  request: Request,
+  objects: S3Objects,
+): Promise<SessionStatus> {
   const expected = expectedSegment(row, index);
   const declared = request.headers.get("content-length");
   if (declared === null || !/^\d+$/.test(declared) || Number(declared) !== expected)
     throw fail(400, "invalid_argument", `Segment ${index} must hold ${expected} bytes.`);
-  if (bufferedBytes + expected > SEGMENT_BUFFER_BYTES) throw fail(503, "busy", "Upload capacity is busy.");
-  bufferedBytes += expected;
+  const others = segmentsNow.get(row.id) ?? 0;
+  if (others >= SEGMENTS_AT_ONCE) throw noRoom();
+  const place = (sender.visitor ? rooms.visitors : rooms.signedIn).enter(expected * SEGMENT_COPIES, sender.group);
+  if (!place) throw noRoom();
+  segmentsNow.set(row.id, others + 1);
   try {
-    const bytes = new Uint8Array(expected);
-    let offset = 0;
-    const reader = request.body?.getReader();
-    if (!reader) throw fail(400, "invalid_argument", "Segment body is missing.");
-    try {
-      for (;;) {
-        const next = await reader.read();
-        if (next.done) break;
-        if (offset + next.value.byteLength > expected) throw fail(400, "invalid_argument", "Segment is larger than declared.");
-        bytes.set(next.value, offset);
-        offset += next.value.byteLength;
-      }
-    } finally {
-      await reader.cancel().catch(() => {});
-    }
-    if (offset !== expected) throw fail(400, "invalid_argument", "Segment is shorter than declared.");
+    const bytes = await receiveInto(place, request.body, expected, segmentDeadline(expected));
+    if (!bytes) throw fail(400, "invalid_argument", `Segment ${index} must hold ${expected} bytes.`);
     return await storeSegment(row, index, bytes, objects, request.signal);
+  } catch (error) {
+    if (error instanceof PlaceLostError) throw noRoom();
+    throw error;
   } finally {
-    bufferedBytes -= expected;
+    place.leave();
+    const left = (segmentsNow.get(row.id) ?? 1) - 1;
+    if (left) segmentsNow.set(row.id, left);
+    else segmentsNow.delete(row.id);
   }
 }
 
@@ -320,13 +404,19 @@ async function receiveSegment(row: SessionRow, index: number, request: Request, 
  * The session URL a browser holds. Its sealed lease is the only credential: no Cloud session, no cookie. GET answers the
  * status or a page of received segments, PUT stores one segment, DELETE ends the session when the lease allows it.
  */
-export async function handleS3SessionRequest(token: string, request: Request, objects: S3Objects = storage): Promise<Response> {
+export async function handleS3SessionRequest(
+  token: string,
+  request: Request,
+  objects: S3Objects = storage,
+  /** The network the request came from, as the gateway saw it; it only separates visitors of the same link. */
+  address = "",
+): Promise<Response> {
   const claims = openLease(token);
   if (!claims) return errorResponse(fail(401, "invalid_capability", "Upload link is invalid."));
   if (claims.until <= Date.now()) return errorResponse(fail(401, "expired_capability", "Upload link has expired."));
   try {
     const url = new URL(request.url);
-    const row = await read(claims.root, claims.session);
+    const { row, sender } = await countedRead(claims.root, claims.session, address);
     if (request.method === "GET") {
       if (url.searchParams.get("segments") === "1")
         return Response.json(
@@ -342,7 +432,7 @@ export async function handleS3SessionRequest(token: string, request: Request, ob
     if (request.method === "PUT") {
       const index = url.searchParams.get("segment");
       if (index === null || !/^\d{1,5}$/.test(index)) throw fail(400, "invalid_argument", "Invalid segment.");
-      return Response.json(await receiveSegment(row, Number(index), request, objects));
+      return Response.json(await receiveSegment(row, sender, Number(index), request, objects));
     }
     if (request.method === "DELETE") {
       if (!claims.abort) throw fail(403, "forbidden", "This upload link cannot end the upload.");
@@ -351,7 +441,11 @@ export async function handleS3SessionRequest(token: string, request: Request, ob
     }
     return errorResponse(fail(405, "method_not_allowed", "Method not allowed."), { allow: "GET, PUT, DELETE" });
   } catch (error) {
-    if (error instanceof FilegateError) return errorResponse(error, error.status === 503 ? { "retry-after": "1" } : undefined);
+    if (error instanceof FilegateError)
+      return errorResponse(
+        error,
+        error.status === 503 ? { "retry-after": "1" } : error.status === 429 ? { "retry-after": String(PAUSE_SECONDS) } : undefined,
+      );
     if (error instanceof ObjectWriteError)
       return errorResponse(fail(503, "busy", "The object store did not take the segment."), { "retry-after": "1" });
     throw error;

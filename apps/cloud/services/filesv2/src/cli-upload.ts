@@ -10,8 +10,15 @@ import {
   UPLOAD_COMMIT_DEADLINE_MS,
   UploadTransferError,
   uploadFailureAction,
+  uploadLimit,
   uploadRequestFailure,
 } from "./upload-transfer";
+
+/** What a person reads when a limit of uploads to S3 storage stops the file. Received parts stay with Cloud. */
+const LIMITS = {
+  upload_requests: { en: "This upload sent too many requests", de: "Dieser Upload hat zu viele Anfragen gesendet" },
+  upload_memory: { en: "Too many uploads at the same time", de: "Zu viele Uploads zur selben Zeit" },
+};
 
 /** Cloud opens and commits the session; disk-backed file slices go straight to Filegate. */
 export async function uploadFile(
@@ -138,8 +145,9 @@ export async function uploadFile(
             busy: { en: "The file server is busy", de: "Der Dateiserver ist ausgelastet" },
             rate_limited: { en: "Too many uploads in a short time", de: "Zu viele Uploads in kurzer Zeit" },
           };
+          const limit = uploadLimit(failure);
           ctx.error(
-            `${cliText(ctx, reasons[retry.kind])}${cliText(ctx, {
+            `${cliText(ctx, limit ? LIMITS[limit] : reasons[retry.kind])}${cliText(ctx, {
               en: `, retrying in ${seconds} s`,
               de: `, neuer Versuch in ${seconds} s`,
             })}${retry.kind === "rate_limited" ? "" : counter}`,
@@ -189,6 +197,15 @@ export async function uploadFile(
         server: { en: "Filegate upload failed.", de: "Der Filegate-Upload ist fehlgeschlagen." },
         final: { en: "Filegate upload failed.", de: "Der Filegate-Upload ist fehlgeschlagen." },
       };
+      const limit = uploadLimit(error);
+      if (limit)
+        throw new Error(
+          `${cliText(ctx, LIMITS[limit])}${cliText(ctx, {
+            en: ". The finished parts are kept. Run the command again in a minute to continue.",
+            de: ". Die fertigen Teile bleiben erhalten. Führe den Befehl in einer Minute erneut aus, um fortzufahren.",
+          })}`,
+          { cause: error },
+        );
       const message =
         error.origin === "cloud" && (error.kind === "final" || error.kind === "server") ? error.message : cliText(ctx, reasons[error.kind]);
       const recovery =
