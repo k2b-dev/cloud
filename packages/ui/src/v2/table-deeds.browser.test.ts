@@ -111,7 +111,9 @@ test("1440: a row's '…' shows on hover in its own column, its menu keeps the r
     if (!button || !line) throw new Error("no row");
     expect(Math.round(line.x + line.width - (button.x + button.width))).toBeGreaterThanOrEqual(6);
     expect(Math.abs(button.y + button.height / 2 - (line.y + line.height / 2))).toBeLessThanOrEqual(1);
-    expect(await tint(row(page, "Angebot"))).toBe(clear);
+    // the row under the pointer is tinted, its neighbour is not
+    expect(await tint(row(page, "Angebot"))).not.toBe(clear);
+    expect(await tint(row(page, "Aufmaß"))).toBe(clear);
     await dots(page, "Angebot").click();
     await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
     // lines stand between the groups, not between entries
