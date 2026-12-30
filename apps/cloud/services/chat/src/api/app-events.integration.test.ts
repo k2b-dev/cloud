@@ -206,7 +206,7 @@ suiteFor(
     const [, byAccount, byPerson] = heard.map(({ id: _id, time: _time, subject: _subject, ...event }) => event);
     expect(byAccount).toEqual(byPerson!);
     expect(JSON.stringify(heard[1])).not.toContain(laptop!.id);
-    // Core alone can compare the account.
+    // A consumer inside Core can compare the account.
     expect(compared).toEqual([robot!.id, laptop!.id, null]);
   });
 

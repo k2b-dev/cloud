@@ -591,6 +591,23 @@ itself. **Nobody who receives the event gets the account**: no handler of an
 application, no Code, and no command of `cld`. An event does not show that Cloud
 knows an account, and two events do not show that the same account caused them.
 
+The account can be seen in two other places:
+
+- **In the database**, while the event waits to be sent. An application with the
+  [right on this table](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles)
+  can read and write the accounts of the waiting events of all applications.
+  Applications that share one database role all have this right.
+- **In the administration**, in the raw data of a message that could not be
+  delivered to Core. Only administrators see it.
+
+Two rules follow for everything that uses the account:
+
+- **It says nothing about access or authorship.** It never decides who may do
+  something, and no history, message or page names it as the author. It only
+  serves to skip events that an agent or a script caused itself.
+- **It can be missing or wrong.** What starts because of events needs its own
+  limit against endless repetition, and does not rely on the account alone.
+
 Cloud keeps the account only if `requestId` is exactly the ID of the request
 that runs at this moment, in this process. It keeps nothing in every other case:
 
@@ -617,11 +634,11 @@ have different endings. Cloud removes such an ending from every ID that comes in
 Do not take the ID apart, and compare it only as a whole.
 
 Only your application sees the ending. What Cloud keeps and sends on has the ID
-as the caller sent it: `cause.requestId` of an event, the audit log, and the
-history of capabilities. So an administrator finds a call with the ID that the
-caller knows. What your application stores itself, such as its log entries or
-its own tables, has the ID with the ending. There, search for the beginning of
-the ID.
+as the caller sent it: `cause.requestId` of an event, the history of
+capabilities, and the audit log, there also as `requestId` in the `metadata` of
+an entry. So an administrator finds a call with the ID that the caller knows.
+What your application stores itself, such as its log entries or its own tables,
+has the ID with the ending. There, search for the beginning of the ID.
 
 An ID that has more than 185 characters or contains something else than visible
 ASCII stays as it was sent, and Cloud keeps no account for such a request. A

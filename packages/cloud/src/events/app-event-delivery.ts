@@ -26,8 +26,8 @@ export const appEventTopicConfig = () =>
   }) satisfies TopicConfig;
 
 /**
- * The event with the account of `publish()` beside it, for Core alone: Core keeps the account and gives it to nobody who
- * receives the event. A Core of an earlier release drops the field that it does not know and accepts the event.
+ * The event with the account of `publish()` beside it, on its way to Core. Core keeps the account and gives it to nobody
+ * who receives the event. A Core of an earlier release drops the field that it does not know and accepts the event.
  */
 export type AppEventMessage = AppEventEnvelope & { serviceAccountId?: string };
 

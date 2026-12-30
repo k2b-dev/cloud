@@ -591,7 +591,10 @@ The status endpoint also lists up to 100 ingestion dead letters, with message
 and event IDs, consumer, attempts, failure time, and reason. Inspect and recover
 these through Core's existing Sync administration for `cloud:app-events` and
 the durable consumer `core-app-events-v1`. Recovery uses the same idempotent
-broker handler. No event payload is included in the status response.
+broker handler. No event payload is included in the status response. The raw
+data of such a message in the Sync administration can contain the
+[service account](/en/docs/platform/app-events#name-the-request-of-a-change)
+that caused the event. Only administrators see it.
 
 At four matching subscribers and handlers averaging at most 500 ms, four
 worker slots provide about eight attempts/s against 1.2 new deliveries/s at

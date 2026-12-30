@@ -446,7 +446,7 @@ test("the size limit counts the group", () => {
   expect(() => assertAppEventSize({ ...empty, data: { text: `${text}x` } })).toThrow("4096");
 });
 
-test("the account stays beside the event, for Core alone, and nobody can write it into an event", async () => {
+test("the account stays beside the event, and nobody can write it into an event", async () => {
   const account = "00000000-0000-4000-8000-000000000003";
   const payload = AppEventEnvelopeSchema.parse({ ...envelope(), cause: { requestId: "req-1" }, data: { text: "" } });
   const full = { ...payload, data: { text: "x".repeat(4096 - appEventJsonbBytes(payload)) } };

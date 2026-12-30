@@ -1,4 +1,4 @@
-// The way of an event with a service account, from publish() to Core, which keeps the account to itself: at the size limit,
+// The way of an event with a service account, from publish() to Core, which gives the account to no recipient: at the size limit,
 // published twice, past the framework, and between an application and a Core of different releases.
 
 import { afterAll, beforeEach, expect, test } from "bun:test";
@@ -266,10 +266,10 @@ suiteFor(
     const account = await robot();
     await requestOf("service_account", account, async (requestId) => {
       expect(requestId).toStartWith("req-1~sa-");
-      await audit.record({ action: "fixture.sent_id", outcome: "allowed", requestId });
+      await audit.record({ action: "fixture.sent_id", outcome: "allowed", requestId, metadata: { requestId, other: 1 } });
     });
-    const rows = await sql<{ request_id: string }[]>`SELECT request_id FROM audit.events WHERE action = 'fixture.sent_id'`;
-    expect(rows.map((row) => row.request_id)).toEqual(["req-1"]);
+    const rows = await sql`SELECT request_id, metadata FROM audit.events WHERE action = 'fixture.sent_id'`.values();
+    expect([...rows]).toEqual([["req-1", { requestId: "req-1", other: 1 }]]);
   });
 
   test("a start that finds everything takes no lock from the writers", async () => {

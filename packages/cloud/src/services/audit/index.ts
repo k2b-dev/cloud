@@ -252,6 +252,10 @@ const actorUid = (entry: AuditRecordParams, account: ReturnType<typeof actingAcc
   return account.signInName ?? (uid !== null && account.names.includes(uid) ? account.id : uid);
 };
 
+/** Some writers put the ID of the request into the metadata, where the search of the log finds it. It is the sent one, too. */
+const withSentRequestId = (metadata: Record<string, unknown>) =>
+  typeof metadata.requestId === "string" ? { ...metadata, requestId: sentRequestId(metadata.requestId) } : metadata;
+
 /** Write a caller-bounded set of events atomically, with the same sanitization as a single event. */
 const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sql): Promise<void> => {
   if (!params.length) return;
@@ -274,7 +278,7 @@ const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sq
       error_code: asString(entry.error?.code ?? null),
       error_message: sanitizeAuditText(entry.error?.message ?? null),
       request_id: entry.requestId ? asString(sentRequestId(entry.requestId)) : null,
-      metadata: sanitizeAuditMetadata(entry.metadata ?? {}) ?? {},
+      metadata: sanitizeAuditMetadata(withSentRequestId(entry.metadata ?? {})) ?? {},
     }));
   // Nobody who asks who calls learns the owner of an account with rights of its own, so the application cannot pass them.
   const hasAccount = rows.some((row) => row.actor_account_kind === "service_account");

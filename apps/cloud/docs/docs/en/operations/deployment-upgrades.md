@@ -351,6 +351,9 @@ Each table is needed for something else:
   account of an event, and the log of the application says so once. The grant counts at
   once, without a restart. An application needs no right to delete here: the database
   removes the account together with the event.
+  With the grant, an application can read and write the accounts of the waiting events of
+  all applications, because the database does not know which role belongs to which
+  application. So give it only to applications that you run yourself.
 
 The role of the Assistant needs one more right (replace `assistant_role`):
 

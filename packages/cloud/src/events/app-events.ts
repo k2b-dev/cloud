@@ -107,8 +107,8 @@ export const scopedAppEventId = (appId: string, id: string) => {
  * Writes in the domain transaction; wake only after commit. Delivery is at least once. `options.id` names the event,
  * unique per app: publishing the same fact again with the same ID (a retry after a crash) adds no second event.
  *
- * With the ID of the running request, Cloud keeps the service account that acts in it beside the event. Only Core reads
- * it. Nobody who receives the event learns it, and Cloud keeps nothing for a person, for another ID, and outside a request.
+ * With the ID of the running request, Cloud keeps the service account that acts in it beside the event. Nobody who
+ * receives the event gets it, and Cloud keeps nothing for a person, for another ID, and outside a request.
  */
 export const appEvents = <const T extends CapabilityDefinitions>(definitions: T | string) => ({
   publish: async <Key extends Extract<keyof EventDeclarations<T>, string>>(
