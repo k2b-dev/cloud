@@ -13,6 +13,7 @@ export * from "./code-font";
 export * from "./completion-icon";
 export * from "./data-block-template";
 export * from "./data-blocks";
+export * from "./drawn-parts";
 export * from "./editor-scope";
 export * from "./fade-scroll-margins";
 export * from "./image-syntax";

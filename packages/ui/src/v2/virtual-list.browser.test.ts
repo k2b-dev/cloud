@@ -2059,6 +2059,32 @@ for (const layout of ["section", "dialog", "document"] as const)
     });
   });
 
+for (const width of [1440, 390])
+  test(`${width}: the panel of a popover has every row of a list that fits, and of a longer one those in view`, async () => {
+    for (const foot of [false, true])
+      for (const count of [5, 6, 8, 12, 60])
+        await withPage(
+          { mode: "list", initial: count, total: count, layout: "popover", foot, noKey: true },
+          async (page) => {
+            await page.getByRole("button", { name: "Open" }).click();
+            const rows = page.locator(".k2-pop .k2-virtual-item");
+            await rows.first().waitFor();
+            await settled(page);
+            const drawn = await rows.count();
+            if (count <= 12) expect([foot, count, drawn]).toEqual([foot, count, count]);
+            else expect([foot, count, drawn < count]).toEqual([foot, count, true]);
+            // the last one can be reached
+            await page.locator(foot ? ".k2-pop-body" : ".k2-pop").evaluate((box) => {
+              box.scrollTop = box.scrollHeight;
+            });
+            await page.getByText(`Entry ${count - 1}`, { exact: true }).waitFor({ state: "visible" });
+          },
+          width,
+          false,
+          width === 390,
+        );
+  }, 60_000);
+
 test("review: a query source replaces old pages and resets the row window", async () => {
   await withPage({ mode: "table", initial: 50, total: 1000, paging: true }, async (page) => {
     await scroll(page, 1600, true);
