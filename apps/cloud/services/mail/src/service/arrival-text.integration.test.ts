@@ -137,7 +137,6 @@ suiteFor(
       body?: string;
       from?: string;
       answers?: string;
-      automatic?: boolean;
       size?: number;
     } = {},
   ): Mail => {
@@ -152,7 +151,6 @@ suiteFor(
         `Subject: ${subject}`,
         "Date: Sun, 01 Nov 2026 12:00:00 +0000",
         ...(options.answers ? [`In-Reply-To: ${options.answers}`] : []),
-        ...(options.automatic ? ["Auto-Submitted: auto-generated"] : []),
         "",
         options.body ?? `Text of ${label}`,
       ].join("\r\n"),
@@ -220,7 +218,13 @@ suiteFor(
     folder.mails.push(...mails);
     return syncFolderBatch(folder.id, noHeartbeat);
   };
-  const loadLater = (id: string, source: Buffer) => hydrateMessageFromSource({ messageId: id, source: Readable.from([source]) });
+  /** What the hydration job does with a message that appeared without its text. */
+  const loadLater = (fixture: Fixture, id: string, source: Buffer) =>
+    hydrateMessageFromSource({
+      messageId: id,
+      source: Readable.from([source]),
+      transportFence: { remoteResourceId: fixture.resourceId, generation: 1 },
+    });
 
   beforeAll(async () => {
     const uid = `mail-arrival-${suffix}`;
@@ -494,7 +498,7 @@ suiteFor(
         expect(copy).toMatchObject({ placements: 1 });
         // The message is visible, and its event waits for the text.
         expect(await received(fixture)).toEqual(before);
-        expect(await loadLater(copy!.id, later.source)).toMatchObject({ status: "deduplicated" });
+        expect(await loadLater(fixture, copy!.id, later.source)).toMatchObject({ status: "deduplicated" });
         answer = null;
       }
       expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete", placements: 2 }]);
@@ -515,7 +519,7 @@ suiteFor(
         for (let attempt = 0; attempt < 5; attempt += 1) {
           await recordMissingMessageSources([waiting.id], { remoteResourceId: fixture.resourceId, generation: 1 });
         }
-      } else expect(await loadLater(waiting.id, other.source)).toMatchObject({ status: "hydrated" });
+      } else expect(await loadLater(fixture, waiting.id, other.source)).toMatchObject({ status: "hydrated" });
       expect((await received(fixture)).at(-1)).toBe(waiting.short_id);
       expect(await received(fixture)).toHaveLength(2);
     }
@@ -531,22 +535,17 @@ suiteFor(
     expect(await received(fixture)).toHaveLength(1);
   });
 
-  test("an automatic answer that arrives with its text leaves the finished conversation finished", async () => {
-    const fixture = await createFixture("automatic");
+  test("an answer reopens the finished conversation in the step that shows it with its text", async () => {
+    const fixture = await createFixture("answer");
     await arrive(fixture.folders.INBOX, mail("question"));
     await sql`UPDATE mail.conversations SET work_status = 'done' WHERE mailbox_id = ${fixture.mailboxId}::uuid`;
-    const answers = `<question-${suffix}@example.test>`;
-    const later = (reply: Mail): Mail => ({ ...reply, envelope: { ...reply.envelope, internalDate: new Date(DATE.getTime() + 60_000) } });
-    await arrive(fixture.folders.INBOX, later(mail("automatic", { subject: "Re: Subject question", answers, automatic: true })));
-    expect(new Set((await stored(fixture)).map((row) => row.work_status))).toEqual(new Set(["done"]));
-    await arrive(fixture.folders.INBOX, {
-      ...mail("reply", { subject: "Re: Subject question", answers }),
-      envelope: {
-        ...mail("reply", { subject: "Re: Subject question", answers }).envelope,
-        internalDate: new Date(DATE.getTime() + 120_000),
-      },
-    });
-    expect(new Set((await stored(fixture)).map((row) => row.work_status))).toEqual(new Set(["needs_action"]));
+    const answer = mail("answer", { subject: "Re: Subject question", answers: `<question-${suffix}@example.test>` });
+    answer.envelope.internalDate = new Date(DATE.getTime() + 60_000);
+    expect(await arrive(fixture.folders.INBOX, answer)).toMatchObject({ imported: 1, withoutText: 0 });
+    expect((await stored(fixture)).map((row) => row.work_status)).toEqual(["needs_action", "needs_action"]);
+    expect(
+      await sql`SELECT 1 FROM mail.activity_events WHERE mailbox_id = ${fixture.mailboxId}::uuid AND action = 'conversation.work_state_changed'`,
+    ).toHaveLength(1);
   });
 
   test("arriving, sending, moving, marking as read, late texts and merges never lock one another out", async () => {
@@ -606,7 +605,7 @@ suiteFor(
             destinationFolderId: Archive.id,
           }),
         ),
-        wait().then(() => loadLater(known.get(idOf("late"))!.id, late.source)),
+        wait().then(() => loadLater(fixture, known.get(idOf("late"))!.id, late.source)),
         wait().then(() =>
           sql.begin(async (tx) => {
             await tx`SELECT id FROM mail.mailboxes WHERE id = ${fixture.mailboxId}::uuid FOR UPDATE`;
@@ -700,7 +699,9 @@ suiteFor(
       }
       expect(output.includes("REACHED"), output.includes("REACHED") ? "" : `${output}\n${await errors}`).toBe(true);
       const lease = /^LEASE (.+)$/m.exec(output)?.[1];
-      await releaseProviderLease(JSON.parse(lease!));
+      await releaseProviderLease(
+        JSON.parse(lease!, (_key, value) => (typeof value === "string" && /^\d+n$/.test(value) ? BigInt(value.slice(0, -1)) : value)),
+      );
 
       const committed = stopAt === "committed";
       expect((await stored(fixture)).map((row) => row.hydration_status)).toEqual(committed ? ["complete", "complete"] : []);

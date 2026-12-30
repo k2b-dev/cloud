@@ -53,7 +53,7 @@ test("one folder turn that stops where it is told to", async () => {
   spyOn(providerLock, "acquireProviderLease").mockImplementation(async (params) => {
     const lease = await acquireProviderLease(params);
     // The parent gives the lease back, as its time limit does for a real killed process.
-    console.log(`LEASE ${JSON.stringify(lease.lock)}`);
+    console.log(`LEASE ${JSON.stringify(lease.lock, (_key, value) => (typeof value === "bigint" ? `${value}n` : value))}`);
     return lease;
   });
   const { loadArrivalTexts, storeArrivalTexts } = arrivalText;

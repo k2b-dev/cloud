@@ -1301,6 +1301,7 @@ export const hydrateMessageFromSource = async (params: {
       });
       const { failed, events } = await sql
         .begin(async (tx) => {
+          await tx`SELECT id FROM mail.mailboxes WHERE id = ${claimed.mailbox_id}::uuid FOR KEY SHARE`;
           const [failed] = await tx<{ mailbox_id: string; hydration_attempt: number }[]>`
             UPDATE mail.message_contents
             SET
