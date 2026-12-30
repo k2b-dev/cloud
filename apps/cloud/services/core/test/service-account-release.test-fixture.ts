@@ -22,7 +22,11 @@ const refuseNewerTables = async () => {
 export const withoutFacts = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts;
-    DROP TRIGGER IF EXISTS agent_account_kept ON auth.service_accounts`.simple();
+    DROP TRIGGER IF EXISTS agent_account_kept ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS personal_agent_account_kept ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS personal_agent_account_refused ON auth.access;
+    DROP TRIGGER IF EXISTS personal_agent_account_refused ON auth.service_account_groups;
+    DROP TRIGGER IF EXISTS personal_agent_account_refused ON auth.group_manager_service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS service_account_object_ended ON auth.service_accounts;
     DROP TRIGGER IF EXISTS managed_account_transition ON auth.service_accounts;
     DROP TRIGGER IF EXISTS own_account_transition ON auth.service_accounts;
@@ -84,7 +88,8 @@ export const toReleaseSchema = async () => {
   await sql`ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to;
     DROP TRIGGER agent_access_level ON auth.access;
     DROP TABLE ai.agent_changeover, ai.agent_places, ai.agent_rules, ai.agent_access, ai.agents;
-    DROP FUNCTION ai.refuse_agent_identity_change(), ai.refuse_foreign_agent_account(), ai.delete_agent_account(),
+    DROP FUNCTION ai.refuse_agent_identity_change(), ai.refuse_foreign_agent_account(), ai.end_agent_account(),
+      ai.refuse_person_without_default_agent(), ai.keep_personal_agent_account(), ai.refuse_personal_agent_account(),
       ai.refuse_agent_account_change(), ai.refuse_at_personal_agent(), ai.refuse_agent_access_level(),
       ai.refuse_level_of_agent_access()`.simple();
   // The rules for the accounts of objects and for the accounts that an app looks after.

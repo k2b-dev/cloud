@@ -7,6 +7,8 @@ import { contactsCapabilities } from "../../../apps/cloud/services/contacts/src/
 import { currentCredential, filesSubject, readableStoragePaths } from "../../../apps/cloud/services/filesv2/src/service/machine-access";
 import { gridsCapabilities } from "../../../apps/cloud/services/grids/src/capabilities";
 import { mailCapabilities } from "../../../apps/cloud/services/mail/src/capabilities";
+import { stopDraftDocumentPruning } from "../../../apps/cloud/services/mail/src/service/draft-document-log";
+import { migrateDraftDocumentLogPolicy } from "../../../apps/cloud/services/mail/src/service/draft-document-log-policy";
 import { notebooksCapabilities } from "../../../apps/cloud/services/notebooks/src/capabilities";
 import { pulseCapabilities } from "../../../apps/cloud/services/pulse/src/capabilities";
 import { seedActiveBaseStore } from "../../../apps/cloud/services/pulse/src/service/base-store.test-fixture";
@@ -277,6 +279,7 @@ suiteFor(
   });
   afterAll(async () => {
     pulseSettings.restore();
+    await stopDraftDocumentPruning();
     for (const id of ["core", ...Object.keys(EXAMPLES)]) await appRegistry().delete({ key: `apps/${id}` });
     await agents.cleanUp();
   });
@@ -341,6 +344,8 @@ suiteFor(
       return body.data;
     };
 
+    // Mail does this once after its start. Until then nobody opens a shared draft.
+    expect(await migrateDraftDocumentLogPolicy()).toBe(true);
     // The agent comments, writes a draft, takes a task over, gives one to its person and reacts.
     const senderIdentityId = newShortId();
     await sql`INSERT INTO mail.sender_identities (short_id, mailbox_id, label, display_name, from_address, automation_policy, is_default, status)

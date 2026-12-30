@@ -11,6 +11,7 @@ import { createIdentityInvocationRoutes } from "../../../apps/cloud/services/cor
 import { spacesCapabilities } from "../../../apps/cloud/services/spaces/src/capabilities";
 import { newShortId } from "../../../apps/cloud/services/spaces/src/lib/short-id";
 import { appRegistry } from "../../../packages/cloud/src/_internal/registry";
+import { createPersonalAgent, deletePersonalAgent, makeDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { approvalRoutes } from "../../../packages/cloud/src/api/approvals";
 import { type CapabilityDispatchParams, dispatchCapability } from "../../../packages/cloud/src/api/capabilities";
 import { dispatchCapabilityStream } from "../../../packages/cloud/src/api/capability-streams";
@@ -601,7 +602,16 @@ suiteFor(
         ],
         [
           "agent ended",
-          ({ account }) => sql`DELETE FROM ai.agents WHERE account_id = ${account}::uuid`,
+          async ({ person, account }) => {
+            // The default agent ends only after another one took its place.
+            const next = await createPersonalAgent({ userId: person, name: "Helper" });
+            if (!next.ok) throw new Error(next.error.message);
+            expect((await makeDefaultAgent({ userId: person, shortId: next.data.shortId })).ok).toBe(true);
+            const [ended] = await sql<
+              { shortId: string }[]
+            >`SELECT short_id AS "shortId" FROM ai.agents WHERE account_id = ${account}::uuid`;
+            expect((await deletePersonalAgent({ userId: person, shortId: ended!.shortId })).ok).toBe(true);
+          },
           { first: 401, accounts: [accountOf] },
         ],
         // The database lets nobody delete the account of an agent alone, or give it to somebody else.
