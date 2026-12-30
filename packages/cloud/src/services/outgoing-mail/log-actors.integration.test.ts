@@ -131,7 +131,7 @@ databaseSuite()("the log of outgoing mails names who sent a mail", () => {
     test(`a database role without the right on ${missing} reads the log without names`, async () => {
       const app = `mail-role-${++count}`;
       const dora = await addPerson("Dora Example");
-      const account = await addAccount("name, kind", "'Export', 'standalone'");
+      const account = await addAccount("name, kind", `'Export ${count}', 'standalone'`);
       const mails = {
         account: await send(byAccount(account), app),
         person: await send({ kind: "user", user: dora }, app),

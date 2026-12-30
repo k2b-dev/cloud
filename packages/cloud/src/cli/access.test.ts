@@ -257,7 +257,8 @@ describe("access CLI helper", () => {
     });
 
     test("an entry that counts is updated as before, in both forms", async () => {
-      for (const flags of [{ "service-account": accountId }, { "access-id": accessId }]) {
+      const forms: CloudCliFlags[] = [{ "service-account": accountId }, { "access-id": accessId }];
+      for (const flags of forms) {
         const { state, lines } = await set(account(false), flags);
         expect(state.updates).toEqual([`${accessId}:write`]);
         expect(state.grants).toEqual([]);
