@@ -2021,7 +2021,16 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `Choice`: a few visible options, one chosen: `name`, `options`, `value`,
   `label`, `onChange`, `disabled` (every option dimmed). With a `label` and no `Field` around it, it shows
   that label as a field of its own; inside a `Field` the field's label is
-  its question. `multiple` chooses several (boxes); `inline` shows
+  its question. An option takes `meta` (a quiet line under its words, a
+  string, or `{ icon?, strong, text? }` where people should notice what is
+  different), `end` (`{ text, meta? }`: an amount people compare, at the
+  option's end, below the words in every option as soon as one has no
+  room; not with a `picture`) and `unavailable` (why this one option cannot
+  be chosen: dimmed, the reason under its words). These hold text only, and
+  a row of `inline` chips shows none of them. A chosen option that
+  becomes `unavailable` stays chosen: `onChange` is not called, with
+  `multiple` its arrays keep the value, and a form does not send it, so
+  read a missing entry as unchanged. `multiple` chooses several (boxes); `inline` shows
   a few short options as one row of 36 px chips to press, one or with
   `multiple` several, such as the days
   of a week, a chosen one in the accent (tint and edge): each option can give a `short` form

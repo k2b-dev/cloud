@@ -62,7 +62,14 @@ type TileSelection<T extends string> = {
 /** One tile. The surrounding screen owns the layout and any confirmation step. */
 export type TileButtonProps<T extends string = string> = TileContent & (TileAction | TileSelection<T>);
 
-const TileWords = (props: { content: TileContent; descriptionId?: string }) => (
+/** The same for the parts that draw a tile, whose content may change from one form to another. */
+type TileFace = Pick<TileContent, "label" | "description" | "reserve" | "disabled"> & {
+  icon?: string;
+  visual?: JSX.Element;
+  picture?: JSX.Element;
+};
+
+const TileWords = (props: { content: TileFace; descriptionId?: string; lines?: JSX.Element }) => (
   <>
     <Show when={props.content.picture}>
       {(picture) => (
@@ -87,6 +94,7 @@ const TileWords = (props: { content: TileContent; descriptionId?: string }) => (
     </Show>
     <span class="k2-tile-button-copy">
       <span class="k2-tile-button-title">{props.content.label}</span>
+      {props.lines}
       <Show when={props.content.description}>
         {(text) => (
           <span class="k2-tile-button-description" id={props.descriptionId} data-other={props.content.reserve}>
@@ -116,10 +124,14 @@ export const ChoiceMark = (props: { checkbox?: boolean; checked: boolean; childr
 
 /** Choice supplies its own form input so group validation and reset stay in one place. */
 export const TileOption = (props: {
-  content: TileContent;
+  content: TileFace;
   labelHidden?: boolean;
   checkbox?: boolean;
   checked: boolean;
+  /** An option that cannot be chosen, with its reason among the `lines`: its parts are dimmed one by one, not the tile. */
+  unavailable?: boolean;
+  /** What a `Choice` shows under and beside the title in place of the `description`. */
+  lines?: (descriptionId: string) => JSX.Element;
   input: (descriptionId: string) => JSX.Element;
 }) => {
   const descriptionId = createUniqueId();
@@ -137,8 +149,9 @@ export const TileOption = (props: {
       data-k2-tip={props.labelHidden ? tipText(props.content.label) : undefined}
       data-checked={props.checked ? "" : undefined}
       data-disabled={props.content.disabled ? "" : undefined}
+      data-unavailable={props.unavailable ? "" : undefined}
     >
-      <TileWords content={props.content} descriptionId={descriptionId} />
+      <TileWords content={props.content} descriptionId={descriptionId} lines={props.lines?.(descriptionId)} />
       <ChoiceMark checked={props.checked} checkbox={props.checkbox}>
         {props.input(descriptionId)}
       </ChoiceMark>

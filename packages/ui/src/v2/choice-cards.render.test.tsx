@@ -93,3 +93,24 @@ test("a card whose line can change holds the room of the other line without sayi
   expect([...html.matchAll(/data-other="([^"]*)"/g)].map((match) => match[1])).toEqual(["Die andere"]);
   expect(html.replace(/<[^>]*>/g, " ")).not.toContain("Die andere");
 });
+
+test("options of words alone, and cards with a plain line, carry nothing of an end or a lock", () => {
+  const plain = ["Abholung", "Lieferung"];
+  for (const html of [
+    renderToString(() => createComponent(Choice, { name: "way", options: plain })),
+    renderToString(() => createComponent(Choice, { name: "way", multiple: true, options: plain })),
+    renderToString(() => createComponent(Choice, { name: "way", inline: true, options: [{ value: "a", label: "A", meta: "Erste" }] })),
+    renderToString(() => createComponent(Choice, { name: "template", cards: true, options })),
+  ])
+    expect(html).not.toMatch(/data-(lines|ends|unavailable)|k2-choice-(copy|end|room|need|meta|reason)|aria-(posinset|setsize)/);
+});
+
+test("a column of points shows the quiet line too, which describes the option and is no part of its name", () => {
+  const html = renderToString(() =>
+    createComponent(Choice, { name: "way", options: [{ value: "a", label: "Abholung", meta: "Bis 18 Uhr" }] }),
+  );
+  const id = html.match(/<span class="k2-choice-line" id="([^"]+)"/)?.[1];
+  expect(html).toContain('aria-label="Abholung"');
+  expect(html).toContain(`aria-describedby="${id}"`);
+  expect(html).toContain("Bis 18 Uhr");
+});

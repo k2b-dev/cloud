@@ -9542,6 +9542,150 @@
   flex-direction: column;
   min-width: 0;
 }
+/* The lines an option holds with its words: its end, its quiet line and why it cannot be chosen */
+.k2-ui .k2-choice > .k2-choice-copy {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-choice-copy > .k2-choice-text {
+  display: block;
+}
+.k2-ui .k2-choice-end {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-choice-end > span {
+  display: block;
+}
+.k2-ui :is(.k2-choice-meta, .k2-choice-reason, .k2-choice-end-meta) {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-choice-end > .k2-choice-end-meta {
+  font-variant-numeric: inherit;
+}
+/* the other line (`reserve`) lies unseen in the same place, so the longer one gives the height */
+.k2-ui .k2-choice-meta {
+  display: grid;
+}
+.k2-ui .k2-choice-line {
+  grid-area: 1 / 1;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.k2-ui .k2-choice-line > span {
+  min-width: 0;
+}
+.k2-ui .k2-choice-line[data-other] {
+  visibility: hidden;
+}
+.k2-ui .k2-choice-line > .k2-icon {
+  flex: none;
+  font-size: 14px;
+  line-height: 16px;
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-choice-strong {
+  font-weight: 600;
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-choice-reason {
+  display: block;
+  color: var(--k2-text-2);
+}
+.k2-ui :is(.k2-choice-line[data-other], .k2-choice-need) [data-text]::before {
+  content: attr(data-text);
+}
+/* options with lines of their own stand apart, so each line reads as part of its option */
+.k2-ui .k2-choices[data-lines] .k2-choice {
+  padding-block: 6px;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-choices[data-lines] .k2-choice {
+    min-height: max(44px, var(--k2-h-control-small));
+    padding-block: 12px;
+  }
+}
+/* A choice whose options have an end (ChoiceEnds, choice-lines.tsx). `k2-choice-ends` is as wide as the words and the
+   end of one option may be, `k2-choice-need` as wide as they have to be, and `k2-choice-room` gets the rest: while it
+   has any, the ends stand beside the words. */
+@property --k2-choice-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+.k2-ui .k2-choices[data-ends] {
+  display: block;
+  container: k2-choice-group / inline-size;
+  /* a parent as wide as its content gets a width, although a container has none of its own */
+  contain-intrinsic-inline-size: 320px;
+}
+.k2-ui .k2-choice-ends {
+  /* the options take the group's own width, from inside the narrower room */
+  --k2-choice-width: 100cqw;
+  --k2-choice-cols: 1;
+  /* a point and its gap, and a face and its gap */
+  --k2-choice-side: 24px;
+  display: flex;
+  align-items: flex-start;
+  box-sizing: border-box;
+  width: calc((100% - (var(--k2-choice-cols) - 1) * 8px) / var(--k2-choice-cols) - var(--k2-choice-side));
+}
+.k2-ui .k2-choices[data-ends="lead"] > .k2-choice-ends {
+  --k2-choice-side: 52px;
+}
+.k2-ui .k2-choice-room {
+  container: k2-choice-room / inline-size;
+  flex: 1 0 0;
+  min-width: 0;
+}
+.k2-ui .k2-choice-list {
+  display: flex;
+  flex-direction: column;
+  width: var(--k2-choice-width);
+}
+/* The words need their longest word, and one line up to 200 px. */
+.k2-ui .k2-choice-need {
+  display: grid;
+  grid-template-columns: fit-content(200px) max-content;
+  column-gap: 16px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.k2-ui .k2-choice-need > span {
+  grid-column: 1;
+}
+.k2-ui .k2-choice-need > .k2-choice-need-meta {
+  font: var(--k2-t-meta);
+}
+.k2-ui .k2-choice-need > .k2-choice-need-meta[data-icon] {
+  padding-inline-start: 18px;
+}
+.k2-ui .k2-choice-need > .k2-choice-need-end {
+  grid-column: 2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@container k2-choice-room (width > 0px) {
+  .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy):has(> .k2-choice-end) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: 16px;
+  }
+  .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > .k2-choice-end {
+    grid-area: 1 / 2 / span 3;
+    text-align: end;
+    white-space: nowrap;
+  }
+  .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > :is(.k2-choice-text, .k2-tile-button-title, .k2-choice-meta, .k2-choice-reason) {
+    grid-column: 1;
+  }
+}
 /* An inline choice: its options as one row of chips to press, 36 px high like a field, the row wraps on a narrow
    column. A chosen chip stands in the accent, its tint and its edge, as a chosen value does. */
 .k2-ui .k2-choices[data-inline] {
@@ -9668,6 +9812,44 @@
   .k2-ui .k2-choices:is([data-cards], [data-cards="3"]) {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+/* the same cards while they have an end: the group is a container then, and its list lays them out */
+.k2-ui .k2-choices[data-ends][data-cards] {
+  display: block;
+}
+.k2-ui .k2-choices[data-cards] > .k2-choice-ends {
+  --k2-choice-cols: 2;
+  /* the card's edges, and its point with the gap */
+  --k2-choice-side: 48px;
+}
+.k2-ui .k2-choices[data-cards][data-ends="lead"] > .k2-choice-ends {
+  --k2-choice-side: 86px;
+}
+@container k2-choice-group (width < 408px) {
+  .k2-ui .k2-choices[data-cards="3"] > .k2-choice-ends {
+    --k2-choice-cols: 1;
+  }
+}
+@container k2-choice-group (width >= 616px) {
+  .k2-ui .k2-choices[data-cards="3"] > .k2-choice-ends {
+    --k2-choice-cols: 3;
+  }
+}
+@media not all and (min-width: 64rem) {
+  .k2-ui .k2-choices[data-cards][data-ends] > .k2-choice-ends {
+    --k2-choice-cols: 1;
+  }
+}
+.k2-ui .k2-choices[data-cards] .k2-choice-list {
+  display: grid;
+  grid-template-columns: repeat(var(--k2-choice-cols), minmax(0, 1fr));
+  gap: 8px;
+}
+.k2-ui .k2-choices[data-cards] .k2-choice-need {
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-choices[data-cards] .k2-choice-need > .k2-choice-need-words {
+  font-weight: 500;
 }
 .k2-ui .k2-tile-button {
   display: flex;
@@ -9796,6 +9978,50 @@
 .k2-ui .k2-tile-button:is(:disabled, [aria-disabled="true"], [data-disabled], :has(input:disabled)) {
   opacity: 0.5;
   cursor: default;
+}
+/* One option that cannot be chosen, with its reason: its mark and its sign are dimmed, and its words only as far as
+   they stay readable, so it is never dimmed as a whole. */
+.k2-ui .k2-tile-button[data-unavailable][data-disabled] {
+  opacity: 1;
+}
+.k2-ui :is(.k2-choice, .k2-tile-button)[data-unavailable] :is(.k2-choice-text, .k2-tile-button-title, .k2-choice-end) {
+  color: var(--k2-subtle);
+}
+.k2-ui :is(.k2-choice, .k2-tile-button)[data-unavailable] > :is(.k2-mark, .k2-av, .k2-tile-button-visual, .k2-tile-button-picture) {
+  opacity: 0.5;
+}
+/* on the tint of a chosen card the quiet text of the dark theme moves towards the muted text, as in a chosen row */
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-choices[data-lines] .k2-tile-button[data-checked],
+  .k2-ui.dark .k2-choices[data-lines] .k2-tile-button[data-checked],
+  .k2-ui[data-theme="dark"] .k2-choices[data-lines] .k2-tile-button[data-checked] {
+    --k2-subtle: color-mix(in srgb, var(--k2-n500) 40%, var(--k2-n600));
+  }
+}
+/* the group holds the focus while its last open option is locked */
+.k2-ui .k2-choices:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-control);
+}
+@media (forced-colors: active) {
+  .k2-ui :is(.k2-choice, .k2-tile-button)[data-unavailable] :is(.k2-choice-text, .k2-tile-button-title, .k2-choice-end, .k2-choice-end-meta, .k2-choice-meta) {
+    color: GrayText;
+  }
+  .k2-ui :is(.k2-choice, .k2-tile-button)[data-unavailable] > .k2-mark {
+    opacity: 1;
+  }
+  .k2-ui :is(.k2-choice, .k2-tile-button)[data-unavailable] > .k2-mark > :is(.k2-radio, .k2-check) {
+    border-color: GrayText;
+  }
+  /* the colours of the point and of the chosen card are gone, so both are drawn in the system's */
+  .k2-ui .k2-choices[data-lines] .k2-radio[data-checked]::after {
+    background: CanvasText;
+  }
+  .k2-ui .k2-choices:where([data-lines]) .k2-tile-button:where([data-checked]) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }
 /* A card with a picture above its words (`picture` of a Choice's option or of a TileButton), drawn from the shapes of
    `Picture` below. The room of its group decides, not the window: cards stand below each other with their picture beside
@@ -10491,6 +10717,10 @@
 /* a box, a switch or the options of a choice that cannot be changed now: dimmed like a disabled button */
 .k2-ui :is(.k2-choice[data-disabled], :disabled .k2-choice) {
   opacity: 0.5;
+}
+/* an option that says why it cannot be chosen keeps its words readable */
+.k2-ui .k2-choice[data-unavailable] {
+  opacity: 1;
 }
 /* A few values side by side, one chosen (SegmentedControl): a quiet grey track without an edge, as high as the button
    and the field beside it, the values in it quiet, the chosen one raised in white. Its colours, corners and gaps are

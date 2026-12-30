@@ -1,5 +1,6 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import {
+  createComputed,
   createContext,
   createEffect,
   createMemo,
@@ -19,6 +20,7 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { dateInputWeekday, formatDateInput, parseDateInput } from "../inputs/date-input";
 import { dateKey, isCalendarDay, isDateKey } from "../inputs/date-picker";
+import { KeyedFor } from "../internal/keyed-for";
 import { noteTouch } from "../internal/last-touch";
 import { createHandover, reportValidity } from "../internal/typed-validity";
 import { useLocale } from "../intl/locale";
@@ -34,6 +36,7 @@ import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
 import { useTip } from "./behavior/tip";
 import { ActionButton, Button } from "./button";
+import { type ChoiceEnd, ChoiceEnds, type ChoiceLine, ChoiceLines, detailed, lineIds } from "./choice-lines";
 import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
 import { DatePicker } from "./date-picker";
@@ -2897,39 +2900,71 @@ export const MarkCheck = (
   );
 };
 
+type ChoiceWords = {
+  value: string;
+  label: string;
+  person?: Person;
+  /** The short form an `inline` choice shows, such as "Mon"; `label` still names the option ("Monday"). */
+  short?: string;
+  /** The sign of the option in a `cards` choice, before its words, such as a template's symbol in its colour. */
+  mark?: Pick<MarkProps, "icon" | "color">;
+};
+
+/** An option as a chip of an `inline` choice, which has room for its words alone. */
+type ChoiceChip = ChoiceWords & {
+  meta?: string;
+  reserve?: string;
+  picture?: JSX.Element;
+  end?: never;
+  unavailable?: never;
+};
+
 /** An option of a `Choice`: words, or a value with its words and, for a person, their face before the words. */
 export type ChoiceOption =
   | string
-  | {
-      value: string;
-      label: string;
-      person?: Person;
-      /** The short form an `inline` choice shows, such as "Mon"; `label` still names the option ("Monday"). */
-      short?: string;
-      /** The sign of the option in a `cards` choice, before its words, such as a template's symbol in its colour. */
-      mark?: Pick<MarkProps, "icon" | "color">;
-      /** One quiet line under the words in a `cards` choice: what the option holds, such as a template's tables. */
-      meta?: string;
+  | (ChoiceWords & {
       /**
-       * The other line `meta` can show, such as when an option below changes what the choice does: the card keeps the
+       * One quiet line under the words: what the option holds, such as a template's tables. Where people should notice
+       * something in it, such as another address, `{ icon, strong, text }` leads the line with stronger words that say
+       * what is different.
+       */
+      meta?: ChoiceLine;
+      /**
+       * The other line `meta` can show, such as when an option below changes what the choice does: the option keeps the
        * height of the longer one, so nothing below it moves. Only the line shown is heard.
        */
-      reserve?: string;
+      reserve?: ChoiceLine;
       /**
-       * A picture above the words in a `cards` choice, drawn from `Picture`: for a difference that people have to
-       * understand before they choose, such as who sees something. Screen readers do not hear it, so the words say the
-       * same. Every option has one, or none has; it takes the place of `mark`.
+       * It cannot be chosen, and this says why, such as "Created outside this app": it stays in the list, dimmed, with
+       * the reason under its words. No form sends it, also while it is the chosen one, which it stays until a person
+       * chooses another one or the page changes `value`.
        */
-      picture?: JSX.Element;
-    };
+      unavailable?: string;
+    } & (
+        | {
+            /**
+             * What people compare before they choose, at the end of the option, such as an amount, with a quiet line
+             * below it. Where one option has no room for it beside its words, it stands below them in every option.
+             */
+            end?: ChoiceEnd;
+            picture?: never;
+          }
+        | {
+            /**
+             * A picture above the words in a `cards` choice, drawn from `Picture`: for a difference that people have to
+             * understand before they choose, such as who sees something. Screen readers do not hear it, so the words say
+             * the same. Every option has one, or none has; it takes the place of `mark` and of an `end`.
+             */
+            picture?: JSX.Element;
+            end?: never;
+          }
+      ));
 
 export type ChoiceProps = {
   /** The id of the visible choice group; individual options keep their native radio or checkbox controls. */
   id?: string;
   /** The name the choice is sent under in a form. */
   name: string;
-  /** The few options, all visible: words, or a value with its words (and a `person` whose face leads them). */
-  options: readonly ChoiceOption[];
   /**
    * The question of the choice when it stands without a Field: shown as the label line of a field of its own. In a
    * `Field` without a label it is only heard, such as in a dialog whose title already asks it.
@@ -2938,40 +2973,51 @@ export type ChoiceProps = {
   /** The choice cannot be changed now: every option dimmed, the chosen one still shown. */
   disabled?: boolean;
   /**
-   * A few short options as one row of chips to press instead of a column of points or boxes, such as the days of a week:
-   * 36 px high like a field, a chosen one in the accent (tint and edge). The row wraps on a narrow column. Give each
-   * option its `short` form where its words are long. Not together with `cards`.
-   */
-  inline?: boolean;
-  /**
    * The chips of an `inline` choice stand on one line that fills the width, each as wide as the others, such as the seven
    * days of a week. Only for few `short` words, which have to fit into their part on a phone.
    */
   wide?: boolean;
 } & (
   | {
-      multiple?: false;
-      /**
-       * Presents the options as radio tiles in a two-column group, three in one line where they have the room, one per
-       * row on a phone. With a `picture` each, two
-       * stand side by side, three and four as soon as their column has the room.
-       * Use individual TileButtons for other arrangements.
-       */
-      cards?: boolean;
-      /** The chosen value. */
-      value?: string;
-      /** Called with the value a person chose. */
-      onChange?: (value: string) => void;
+      /** The few options, all visible: words, or a value with its words (and a `person` whose face leads them). */
+      options: readonly ChoiceOption[];
+      inline?: false;
     }
   | {
-      /** Several options may be chosen: boxes instead of points; the form sends one entry per chosen value. */
-      multiple: true;
-      /** The chosen values. */
-      value?: readonly string[];
-      /** Called with all chosen values after each change. */
-      onChange?: (values: string[]) => void;
+      /** Chips have no room for an `end`, stronger words in `meta` or a reason in `unavailable`. */
+      options: readonly (string | ChoiceChip)[];
+      /**
+       * A few short options as one row of chips to press instead of a column of points or boxes, such as the days of a
+       * week: 36 px high like a field, a chosen one in the accent (tint and edge). The row wraps on a narrow column.
+       * Give each option its `short` form where its words are long. Not together with `cards`.
+       */
+      inline?: boolean;
     }
-);
+) &
+  (
+    | {
+        multiple?: false;
+        /**
+         * Presents the options as radio tiles in a two-column group, three in one line where they have the room, one per
+         * row on a phone. With a `picture` each, two
+         * stand side by side, three and four as soon as their column has the room.
+         * Use individual TileButtons for other arrangements.
+         */
+        cards?: boolean;
+        /** The chosen value. */
+        value?: string;
+        /** Called with the value a person chose. */
+        onChange?: (value: string) => void;
+      }
+    | {
+        /** Several options may be chosen: boxes instead of points; the form sends one entry per chosen value. */
+        multiple: true;
+        /** The chosen values. */
+        value?: readonly string[];
+        /** Called with all chosen values after each change. */
+        onChange?: (values: string[]) => void;
+      }
+  );
 
 /**
  * A few visible options, one of which is chosen: round points, each on one 20 px text line; with `multiple` boxes,
@@ -2991,6 +3037,12 @@ export const Choice = (incoming: ChoiceProps) => {
   return <ChoiceGroup {...props} />;
 };
 
+/** What has the focus in the tree of an element: its page, or the shadow tree it stands in. */
+const focusedNear = (element: Element) => {
+  const root = element.getRootNode();
+  return root instanceof Document || root instanceof ShadowRoot ? root.activeElement : null;
+};
+
 const ChoiceGroup = (props: ChoiceProps) => {
   const field = useField();
   field?.group();
@@ -2999,9 +3051,28 @@ const ChoiceGroup = (props: ChoiceProps) => {
   const cards = () => props.multiple !== true && props.cards === true;
   /** A row of chips instead of a column of points or boxes. */
   const inline = () => props.inline === true && !cards();
+  let group: HTMLDivElement | undefined;
+  const inputs = () => [...(group?.querySelectorAll<HTMLInputElement>("input.k2-mark-input") ?? [])];
+  /** The option with the focus before the options change. */
+  let held: { input: HTMLInputElement; at: number } | undefined;
+  const hold = () => {
+    const all = inputs();
+    const at = all.findIndex((input) => input === focusedNear(input));
+    if (at >= 0) held = { input: all[at]!, at };
+  };
   // read once: an option may bring JSX, its picture
-  const options = createMemo(() => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option)));
-  const pictures = () => cards() && options().some((option) => "picture" in option && option.picture !== undefined);
+  const options = createMemo(() =>
+    props.options.map((option): Exclude<ChoiceOption, string> => (typeof option === "string" ? { value: option, label: option } : option)),
+  );
+  const pictures = () => cards() && options().some((option) => option.picture !== undefined);
+  const ends = createMemo(() => {
+    // the first end moves the rows as soon as this changes
+    hold();
+    return !inline() && options().some((option) => option.end !== undefined);
+  });
+  /** The options hold more than their words, so each needs its own room. */
+  const lines = () => !inline() && options().some((option) => detailed(option) || (!cards() && !!option.meta));
+  const locked = (option: { unavailable?: string }) => option.unavailable !== undefined;
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
   const initial = untrack(given);
@@ -3020,7 +3091,14 @@ const ChoiceGroup = (props: ChoiceProps) => {
       props.onChange?.(value);
     }
   };
-  let group: HTMLDivElement | undefined;
+  /**
+   * The chosen option is locked. A browser lets the Tab key into a group of points only at the chosen one, and that one
+   * takes no focus, so nobody would reach the others: a locked chosen point leaves the native group (it has no `name`,
+   * which no form sends anyway). The group then has no chosen point, so it asks for none by itself.
+   */
+  const lockedChosen = createMemo(() => !props.multiple && options().some((option) => locked(option) && chosen().includes(option.value)));
+  /** The box that says "choose at least one": the first one a person can choose, or none. */
+  const asks = createMemo(() => options().find((option) => !locked(option))?.value);
   const onReset = (event: Event) => {
     if (!(event.target instanceof HTMLFormElement) || !group || !event.target.contains(group)) return;
     setOwn(initial);
@@ -3038,7 +3116,154 @@ const ChoiceGroup = (props: ChoiceProps) => {
   onMount(() => {
     document.addEventListener("reset", onReset);
     onCleanup(() => document.removeEventListener("reset", onReset));
+    // An option that is locked, moves or leaves while it has the focus would drop it to the page.
+    const change = () => options().map((option) => [option.end, locked(option)]);
+    // before the page changes: a computation runs ahead of every effect
+    createComputed(() => {
+      change();
+      hold();
+    });
+    createEffect(() => {
+      change();
+      if (!held || !group) return;
+      const { input, at } = held;
+      held = undefined;
+      const now = focusedNear(group);
+      if (now && now !== input && now !== document.body) return;
+      const all = inputs();
+      if (input.isConnected && !input.disabled) {
+        if (now !== input) input.focus({ preventScroll: true });
+        return;
+      }
+      const from = input.isConnected ? all.indexOf(input) : at;
+      const next = all.slice(from).find((each) => !each.disabled) ?? all.slice(0, from).findLast((each) => !each.disabled);
+      if (next) return next.focus({ preventScroll: true });
+      // nothing left to choose: the group itself keeps the place, until the person moves on
+      group.tabIndex = -1;
+      group.addEventListener("blur", () => group?.removeAttribute("tabindex"), { once: true });
+      group.focus({ preventScroll: true });
+    });
   });
+  // one set of rows for both places below, so an option that gets its `end` later keeps its input
+  const rows = resolveChildren(() => (
+    <KeyedFor each={options()} by={(option) => option.value}>
+      {(option, index) => {
+        const on = () => chosen().includes(option().value);
+        const off = () => props.disabled || locked(option());
+        const lineId = createUniqueId();
+        /** Its name is its words alone: what stands with them describes it. */
+        const described = () => cards() || detailed(option()) || (!inline() && !!option().meta);
+        const box = (id: string) => (
+          // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the place and the number go to radio points only
+          <input
+            class="k2-mark-input"
+            type={props.multiple ? "checkbox" : "radio"}
+            value={option().value}
+            // before `name`: a point that is no longer the chosen one lets go before it joins the native group again
+            checked={on()}
+            name={lockedChosen() && on() ? undefined : props.name}
+            aria-invalid={field?.invalid ? "true" : undefined}
+            aria-label={described() ? option().label : undefined}
+            aria-describedby={[...(described() ? lineIds(option(), id) : []), field?.described].filter(Boolean).join(" ") || undefined}
+            // the browser counts the points of a native group, and the locked chosen one stands outside it
+            aria-posinset={lockedChosen() ? index() + 1 : undefined}
+            aria-setsize={lockedChosen() ? options().length : undefined}
+            // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
+            // so the form asks for one, and no box sounds mandatory on its own
+            required={(field?.required && !props.multiple && !lockedChosen()) || undefined}
+            ref={(input: HTMLInputElement) => {
+              input.defaultChecked = initial.includes(untrack(option).value);
+              // the box that is first now: options that change their order hand the sentence on
+              if (props.multiple)
+                createRenderEffect(() =>
+                  input.setCustomValidity(option().value === asks() && field?.required && chosen().length === 0 ? t().chooseOne : ""),
+                );
+            }}
+            disabled={off()}
+            onChange={(event) => choose(option().value, event.currentTarget.checked)}
+          />
+        );
+        if (cards()) {
+          // a card without a sign brings no empty place for one, so its words keep the distance to the edge
+          const sign = createMemo(() => {
+            const mark = option().picture === undefined ? option().mark : undefined;
+            return mark && <Mark {...mark} />;
+          });
+          const content = {
+            get picture() {
+              return option().picture;
+            },
+            get visual() {
+              return sign();
+            },
+            get label() {
+              return option().label;
+            },
+            get description() {
+              const meta = option().meta;
+              return !detailed(option()) && typeof meta === "string" ? meta : undefined;
+            },
+            get reserve() {
+              const reserve = option().reserve;
+              return typeof reserve === "string" ? reserve : undefined;
+            },
+            get disabled() {
+              return off();
+            },
+          };
+          return (
+            <TileOption
+              checked={on()}
+              content={content}
+              unavailable={locked(option())}
+              lines={(id) => (
+                <Show when={detailed(option())}>
+                  <ChoiceLines option={option()} id={id} />
+                </Show>
+              )}
+              input={box}
+            />
+          );
+        }
+        return (
+          <Show
+            when={inline()}
+            fallback={
+              // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
+              <label class="k2-choice" data-disabled={off() ? "" : undefined} data-unavailable={locked(option()) ? "" : undefined}>
+                <ChoiceMark checked={on()} checkbox={props.multiple}>
+                  {box(lineId)}
+                </ChoiceMark>
+                <Show when={option().person}>{(person) => <Avatar {...person()} decorative />}</Show>
+                <Show when={described()} fallback={<span class="k2-choice-text">{option().label}</span>}>
+                  <span class="k2-choice-copy">
+                    <span class="k2-choice-text">{option().label}</span>
+                    <ChoiceLines option={option()} id={lineId} />
+                  </span>
+                </Show>
+              </label>
+            }
+          >
+            {/* a chip to press: the box lies over it unseen, so keys, the form and assistive technology keep the box */}
+            {/* biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label */}
+            <label class="k2-choice-chip" data-disabled={off() ? "" : undefined}>
+              {box(lineId)}
+              <span class="k2-chip" data-kind="control" data-pressed={on() ? "" : undefined}>
+                <Show when={option().short} fallback={option().label}>
+                  {(short) => (
+                    <>
+                      <span aria-hidden="true">{short()}</span>
+                      <span class="k2-hidden-text">{option().label}</span>
+                    </>
+                  )}
+                </Show>
+              </span>
+            </label>
+          </Show>
+        );
+      }}
+    </KeyedFor>
+  ));
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is group or radiogroup, and both are named
     <div
@@ -3055,85 +3280,12 @@ const ChoiceGroup = (props: ChoiceProps) => {
       data-wide={inline() && props.wide ? "" : undefined}
       data-cards={cards() ? String(options().length) : undefined}
       data-pictures={pictures() ? String(options().length) : undefined}
+      data-lines={lines() ? "" : undefined}
+      data-ends={ends() ? (options().some((option) => (cards() ? option.mark : option.person)) ? "lead" : "") : undefined}
     >
-      <For each={options()}>
-        {(option, index) => {
-          const on = () => chosen().includes(option.value);
-          const box = (description?: string) => (
-            <input
-              class="k2-mark-input"
-              type={props.multiple ? "checkbox" : "radio"}
-              name={props.name}
-              value={option.value}
-              checked={on()}
-              aria-invalid={field?.invalid ? "true" : undefined}
-              aria-label={cards() ? option.label : undefined}
-              aria-describedby={
-                ["meta" in option && option.meta ? description : undefined, field?.described].filter(Boolean).join(" ") || undefined
-              }
-              // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
-              // so the form asks for one, and no box sounds mandatory on its own
-              required={(field?.required && !props.multiple) || undefined}
-              ref={(input: HTMLInputElement) => {
-                input.defaultChecked = initial.includes(option.value);
-                // the box that is first now: options that change their order hand the sentence on
-                if (props.multiple)
-                  createRenderEffect(() =>
-                    input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
-                  );
-              }}
-              disabled={props.disabled}
-              onChange={(event) => choose(option.value, event.currentTarget.checked)}
-            />
-          );
-          if (cards()) {
-            const mark = "mark" in option ? option.mark : undefined;
-            const picture = "picture" in option ? option.picture : undefined;
-            const content = {
-              // a card without a sign brings no empty place for one, so its words keep the distance to the edge
-              ...(picture !== undefined ? { picture } : mark ? { visual: <Mark {...mark} /> } : {}),
-              label: option.label,
-              description: "meta" in option ? option.meta : undefined,
-              reserve: "reserve" in option ? option.reserve : undefined,
-              get disabled() {
-                return props.disabled;
-              },
-            };
-            return <TileOption checked={on()} content={content} input={box} />;
-          }
-          return (
-            <Show
-              when={inline()}
-              fallback={
-                // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
-                <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
-                  <ChoiceMark checked={on()} checkbox={props.multiple}>
-                    {box()}
-                  </ChoiceMark>
-                  <Show when={"person" in option && option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
-                  <span class="k2-choice-text">{option.label}</span>
-                </label>
-              }
-            >
-              {/* a chip to press: the box lies over it unseen, so keys, the form and assistive technology keep the box */}
-              {/* biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label */}
-              <label class="k2-choice-chip" data-disabled={props.disabled ? "" : undefined}>
-                {box()}
-                <span class="k2-chip" data-kind="control" data-pressed={on() ? "" : undefined}>
-                  <Show when={"short" in option && option.short} fallback={option.label}>
-                    {(short) => (
-                      <>
-                        <span aria-hidden="true">{short()}</span>
-                        <span class="k2-hidden-text">{option.label}</span>
-                      </>
-                    )}
-                  </Show>
-                </span>
-              </label>
-            </Show>
-          );
-        }}
-      </For>
+      <Show when={ends()} fallback={rows()}>
+        <ChoiceEnds options={options()}>{rows()}</ChoiceEnds>
+      </Show>
     </div>
   );
 };
