@@ -1393,7 +1393,7 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
             preview = null;
             // Signed out: nothing of this session shows again, also not the chat that is still open.
             if (error instanceof ChatRequestError && error.status === 401) forgetAll();
-            if (shown) notify();
+            if (shown || sessionOver) notify();
           },
           { status: "failed" },
         );
@@ -1481,6 +1481,10 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
     },
     get liveStatus() {
       return liveStatus;
+    },
+    /** Nothing held back outlives the session, neither here nor in the page. */
+    get sessionOver() {
+      return sessionOver;
     },
     subscribe: (listener: (change: Change) => void) => {
       listeners.add(listener);

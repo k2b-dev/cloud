@@ -399,9 +399,8 @@ export function ChatWorkspaceView(
       return "";
     }
   };
-  const changeDraft = (text: string) => {
-    const id = draftId(route());
-    setDraft(text);
+  const changeDraft = (text: string, id = draftId(route())) => {
+    if (id === draftId(route())) setDraft(text);
     if (!id) return;
     drafts.set(id, text);
     unsavedDrafts.add(id);
@@ -1148,12 +1147,15 @@ export function ChatWorkspaceView(
    */
   const awaited = () => held() && openingKey() === openKey();
   const opening = () => (busy() || held()) && !awaited();
+  /** The chat and view that an `openKey` names. */
+  const targetOf = (key: string) => ({ chatId: key.slice(0, key.lastIndexOf(":")), view: key.slice(key.lastIndexOf(":") + 1) });
   // A held chat whose request failed, while it leaves the screen: what was attached there waits for it.
   let refused: string | null = null;
   const nextMessages = createKeptMessages({
     behind: () => (store?.behind ? `${store.behind.id}:${store.behind.view}` : null),
     refused: () => refused,
-    discard: (message, attachment) => discardFile(message.key.slice(0, message.key.lastIndexOf(":")), attachment),
+    over: () => store?.sessionOver ?? false,
+    discard: (message, attachment) => discardFile(targetOf(message.key).chatId, attachment),
   });
   onCleanup(nextMessages.dispose);
   let readKey: string | null = null;
@@ -2379,7 +2381,7 @@ export function ChatWorkspaceView(
       });
       // The message shows as pending at once; only its post waits for quotes still on their way (#3999).
       const waiting = quotesOnTheWay;
-      const sent = outbox.send(current.id, body, { ...target(reply(), quotes()), refs, attachments, mentions, hold: !!waiting });
+      const sent = outbox.send(current.id, body, { ...target(replyIn(id), quotesIn(id)), refs, attachments, mentions, hold: !!waiting });
       if (waiting) {
         // This send takes over the quotes of its draft that did not load; those of other drafts are dropped with it.
         const missing = (await waiting).filter((request) => request.draft === id);
@@ -2404,6 +2406,15 @@ export function ChatWorkspaceView(
     } finally {
       pendingSends--;
     }
+  };
+
+  /** The words of a message that could not be sent go back to the draft they were written in, before what it holds by now. */
+  const giveBackText = (key: string, text: string) => {
+    const id = draftId(targetOf(key));
+    if (!id) return;
+    const typed = readDraft(id);
+    changeDraft(typed ? `${text}\n${typed}` : text, id);
+    toast.error(t().messageNotSent);
   };
 
   onMount(() => {
@@ -2470,6 +2481,7 @@ export function ChatWorkspaceView(
         setChat(live.openConversation);
         if (live.openConversation?.status === "no-access") setPanel(null);
         setLiveStopped(live.liveStatus === "stopped");
+        if (live.sessionOver) nextMessages.end();
       });
       // Moving a keyed pin with insertBefore can blur its handle or menu trigger in the browser.
       if (
@@ -2879,8 +2891,10 @@ export function ChatWorkspaceView(
     if ((await open(chatRoute(found.conversation.id, view))) !== "applied") return false;
     navigate(viewHref(threadHref(found.conversation.id, view)), { replace: true, scroll: "preserve" });
     if (resourceChat() === target) setResourceChat({ ...target, id: found.conversation.id, thread: found.thread });
-    changeDraft(text);
-    if (await send(text)) changeDraft("");
+    // The reader can choose another thread while the message is being prepared.
+    const draft = draftId(route());
+    changeDraft(text, draft);
+    if (await send(text)) changeDraft("", draft);
     return true;
   };
   /** In the panel: back to the discussion about the host page's resource, wherever the reader went from there. */
@@ -3073,7 +3087,8 @@ export function ChatWorkspaceView(
                 </Show>
               }
               draft={draft()}
-              onDraftChange={changeDraft}
+              onDraftChange={(text) => changeDraft(text)}
+              onGiveBack={giveBackText}
               onSend={send}
               onDiscard={(attachment) => discardFile(current().id, attachment)}
               onUpload={(file, signal) =>

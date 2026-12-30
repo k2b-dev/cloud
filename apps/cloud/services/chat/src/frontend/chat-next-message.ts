@@ -13,6 +13,8 @@ export const createNextMessage = (key: string) => {
   const [shared, setShared] = createSignal<readonly ChatAttachment[]>([]);
   // Counts for "Jump to latest" what arrived while the reader was further up; `newest` is the last message it knows.
   const [arrived, setArrived] = createSignal(0);
+  // People mentioned in the draft; their identity travels as "type:id" in the composer's mention.
+  const [mentions, setMentions] = createSignal<readonly ChatMention[]>([]);
   return {
     key,
     shared,
@@ -20,7 +22,12 @@ export const createNextMessage = (key: string) => {
     uploads: new Map<string, { file: File; abort: AbortController; preview?: string }>(),
     /** Uploads a failed file again; the conversation on screen sets it. */
     retry: (_id: string) => {},
-    mentions: [] as readonly ChatMention[],
+    mentions,
+    setMentions,
+    /** It is being handed over; if that fails, its files are needed again. */
+    sending: false,
+    /** It could not be sent while its reader was elsewhere, so it waits for them. */
+    returned: false,
     arrived,
     setArrived,
     newest: undefined as string | undefined,
@@ -50,42 +57,64 @@ export const releaseFiles = (message: NextMessage, discard?: (attachmentId: stri
 
 /**
  * The next messages of chats that do not show now, but whose reader did not leave them either: the live chat behind a
- * held one, and held ones that were refused. Everything else goes with its chat.
+ * held one, held ones that were refused, and one that is still being sent or came back unsent. Everything else goes
+ * with its chat, and nothing waits longer than the session.
  */
 export const createKeptMessages = (options: {
   behind(): string | null;
   refused(): string | null;
+  /** The session is over: whoever comes back next is maybe somebody else. */
+  over(): boolean;
   discard(message: NextMessage, attachmentId: string): void;
 }) => {
   let behind: NextMessage | undefined;
-  const refused = new Map<string, NextMessage>();
+  const waiting = new Map<string, NextMessage>();
+  const unsent = (message: NextMessage) => message.sending || message.returned;
+  /** Its chat opens anew then, so where the reader stood and what they had seen does not count any more. */
+  const wait = (message: NextMessage) => {
+    message.place = undefined;
+    message.newest = undefined;
+    message.focused = null;
+    message.setArrived(0);
+    waiting.set(message.key, message);
+  };
+  const end = () => {
+    for (const message of waiting.values()) releaseFiles(message);
+    waiting.clear();
+  };
   return {
     take(key: string) {
-      const message = behind?.key === key ? behind : refused.get(key);
+      const message = behind?.key === key ? behind : waiting.get(key);
       if (message === behind) behind = undefined;
-      refused.delete(key);
+      waiting.delete(key);
+      if (message) message.returned = false;
       return message;
     },
     /** Says for whom the message stays; undefined if it goes. */
-    keep(message: NextMessage): "behind" | "refused" | undefined {
+    keep(message: NextMessage): "behind" | "waiting" | undefined {
       if (message.key === options.behind()) {
         behind = message;
         return "behind";
       }
-      if (message.key !== options.refused()) return undefined;
-      refused.set(message.key, message);
-      return "refused";
+      if (options.over() || (message.key !== options.refused() && !unsent(message))) return undefined;
+      wait(message);
+      return "waiting";
     },
+    /** Its reader is elsewhere, and it stays for them. */
+    has: (message: NextMessage) => behind === message || waiting.get(message.key) === message,
     /** Another chat was answered, or the chat closed: the one behind is left. `shown` is the chat that is open now. */
     left(shown: string | undefined) {
       const message = behind;
       behind = undefined;
-      if (message)
-        releaseFiles(message, message.key.startsWith(`${shown}:`) ? (attachment) => options.discard(message, attachment) : undefined);
+      if (!message) return;
+      if (unsent(message) && !options.over()) return wait(message);
+      releaseFiles(message, message.key.startsWith(`${shown}:`) ? (attachment) => options.discard(message, attachment) : undefined);
     },
+    /** The session is over. The chat behind a held one goes back on the screen, so its message is not among these. */
+    end,
     dispose() {
-      for (const message of [...refused.values(), ...(behind ? [behind] : [])]) releaseFiles(message);
-      refused.clear();
+      end();
+      if (behind) releaseFiles(behind);
       behind = undefined;
     },
   };

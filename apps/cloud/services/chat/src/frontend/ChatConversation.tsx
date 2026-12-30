@@ -185,6 +185,8 @@ export type ChatConversationProps = {
   notice?: JSX.Element;
   draft: string;
   onDraftChange: (value: string) => void;
+  /** A message that could not be sent after its reader had gone to another draft: its text belongs to the draft `key`. */
+  onGiveBack?: (key: string, text: string) => void;
   onSend: (
     text: string,
     refs: readonly CloudResourceRef[],
@@ -253,8 +255,6 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   const resourceStatus = () => props.resource?.status ?? (props.resource?.done ? t().threadsDone : null);
   const messageDates = createMemo(() => createMessageDates({ ...props.dateConfig, locale: locale() }));
   const [emojiTarget, setEmojiTarget] = createSignal<{ anchor: HTMLElement; insert: (text: string) => void }>();
-  // People mentioned in the draft; their identity travels as "type:id" in the composer's mention.
-  const [mentions, setMentions] = createSignal<readonly ChatMention[]>([]);
   // Each draft keeps its mentions while the reader looks at another thread; coming back restores the ones whose name
   // still stands where it was in the restored text.
   const draftMentions = new Map<string, readonly ChatMention[]>();
@@ -262,8 +262,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   const draftKey = createMemo(() => props.draftKey ?? props.chatId);
   /** Puts the message aside for the way back, or lets go of its files. */
   const leave = (message: NextMessage, discard?: (attachmentId: string) => void) => {
-    message.mentions = mentions();
-    draftMentions.set(message.key, message.mentions);
+    draftMentions.set(message.key, message.mentions());
     const kept = props.kept?.keep(message);
     if (!kept) releaseFiles(message, discard);
     // A refused chat opens anew, a live one goes on where the reader stood.
@@ -271,26 +270,31 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   };
   // Elements and files belong to the draft they were picked for. The next one has the message that was kept for it, or
   // an empty one; files picked for another thread's draft are not sent there: they are discarded with their chips.
+  let shown: NextMessage | undefined;
   const next = createMemo<NextMessage>((previous) => {
     const key = draftKey();
     return untrack(() => {
       if (previous) leave(previous, (attachment) => props.onDiscard?.(attachment));
       const message = props.kept?.take(key) ?? createNextMessage(key);
-      if (!message.mentions.length) message.mentions = draftMentions.get(key) ?? [];
+      if (!message.mentions().length) message.setMentions(draftMentions.get(key) ?? []);
       draftMentions.delete(key);
       message.retry = (id) => runUpload(message, id);
+      shown = message;
       return message;
     });
   });
-  onCleanup(() => leave(untrack(next)));
+  onCleanup(() => {
+    shown = undefined;
+    leave(untrack(next));
+  });
   const shared = () => next().shared();
   createEffect(
     on(next, (message) => {
-      setMentions([]);
-      const saved = message.mentions;
+      const saved = untrack(message.mentions);
+      message.setMentions([]);
       if (saved.length)
         queueMicrotask(() =>
-          setMentions(saved.filter((mention) => props.draft.slice(mention.start, mention.end) === mention.attachment.name)),
+          message.setMentions(saved.filter((mention) => props.draft.slice(mention.start, mention.end) === mention.attachment.name)),
         );
     }),
   );
@@ -318,8 +322,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   const hasUpload = (state: Upload["state"]) => shared().some((chip) => uploadOf(chip)?.state === state);
   // The composer empties its chips before it hands a message over and puts them back if the message is not sent, also
   // when the send is refused at once. A chip that went away is therefore released after the current task, and only
-  // when no message is being handed over.
-  let submitting = false;
+  // when its message is not being handed over.
   const setChips = (list: readonly ChatAttachment[]) => {
     const message = next();
     const kept = new Set(list.map((attachment) => attachment.id));
@@ -327,7 +330,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
     message.setShared(list);
     if (!removed.length) return;
     setTimeout(() => {
-      if (submitting) return;
+      if (message.sending) return;
       // A sent message took its uploads over (they are no longer ours); only a chip removed by hand gives one up.
       for (const attachment of removed) {
         if (!message.uploads.has(attachment.id) || message.shared().some((current) => current.id === attachment.id)) continue;
@@ -336,6 +339,23 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
         if (view) props.onDiscard?.(view.id);
       }
     }, 0);
+  };
+  /** Puts what could not be sent back into its message, before what was added since, as the composer does in the field. */
+  const giveBack = (
+    message: NextMessage,
+    input: { text: string; attachments: readonly ChatAttachment[]; mentions: readonly ChatMention[] },
+    giveBackText: ChatConversationProps["onGiveBack"],
+  ) => {
+    message.returned = props.kept?.has(message) ?? false;
+    const shift = input.text.length + 1;
+    const mentions = [
+      ...input.mentions,
+      ...message.mentions().map((mention) => ({ ...mention, start: mention.start + shift, end: mention.end + shift })),
+    ];
+    giveBackText?.(message.key, input.text);
+    message.setMentions(mentions);
+    draftMentions.set(message.key, mentions);
+    message.setShared((current) => [...input.attachments, ...current]);
   };
   const updateChip = (message: NextMessage, id: string, change: Partial<ChatAttachment>) =>
     message.setShared((current) => current.map((attachment) => (attachment.id === id ? { ...attachment, ...change } : attachment)));
@@ -971,22 +991,25 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
             onValueChange={props.onDraftChange}
             onSubmit={async ({ text, attachments, mentions: typed }) => {
               const message = next();
-              submitting = true;
+              const { onGiveBack } = props;
+              message.sending = true;
+              let sent = false;
               try {
-                const sent = await props.onSend(text, refsOf(attachments), filesOf(attachments), mentionsOf(typed ?? []));
-                if (sent) {
-                  // The message holds the files now: their chips and previews go, the stored files stay.
-                  for (const attachment of attachments) forgetUpload(message, attachment.id);
-                  message.setShared([]);
-                  if (message === next()) setMentions([]);
-                }
-                return sent;
+                sent = await props.onSend(text, refsOf(attachments), filesOf(attachments), mentionsOf(typed ?? []));
+              } catch (error) {
+                if (shown === message) throw error;
               } finally {
-                submitting = false;
+                message.sending = false;
               }
+              // The message holds the files now: their chips and previews go, the stored files stay.
+              if (sent) for (const attachment of attachments) forgetUpload(message, attachment.id);
+              if (sent || shown === message) return sent;
+              // The field shows another draft by now. It must not take this one back, so its own draft does.
+              giveBack(message, { text, attachments, mentions: typed ?? [] }, onGiveBack);
+              return true;
             }}
-            mentions={mentions()}
-            onMentionsChange={setMentions}
+            mentions={next().mentions()}
+            onMentionsChange={(mentions) => next().setMentions(mentions)}
             people={props.people}
             attachments={shared()}
             onAttachmentsChange={setChips}

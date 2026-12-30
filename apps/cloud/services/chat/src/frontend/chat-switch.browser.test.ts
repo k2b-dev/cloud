@@ -81,7 +81,7 @@ const holdAnswers = async (page: Page) => {
   };
   return {
     answer: async (chat: string) => (await take(chat)).continue(),
-    fail: async (chat: string) => (await take(chat)).fulfill({ status: 503, json: { message: "down" } }),
+    fail: async (chat: string, status = 503) => (await take(chat)).fulfill({ status, json: { message: "down" } }),
     release: () => page.unrouteAll({ behavior: "ignoreErrors" }),
   };
 };
@@ -624,6 +624,185 @@ test("back in a chat with many unread, Jump to latest shows no number until some
   await answers.release();
   await close();
 }, 60_000);
+
+/** Holds the requests for a chat's newest messages, which a send further up in the history waits for. */
+const holdNewest = async (page: Page, chat: Chat) => {
+  const waiting: Route[] = [];
+  const newest = (url: URL) =>
+    url.pathname === `/api/chat/conversations/${chat.id}/messages` && !url.searchParams.has("before") && !url.searchParams.has("after");
+  await page.route(newest, (route) => (route.request().method() === "GET" ? void waiting.push(route) : route.fallback()));
+  const take = async () => {
+    while (!waiting.length) await Bun.sleep(5);
+    return waiting.shift()!;
+  };
+  return {
+    asked: async () => {
+      while (!waiting.length) await Bun.sleep(5);
+    },
+    answer: async () => (await take()).continue(),
+    fail: async () => (await take()).fulfill({ status: 503, json: { message: "down" } }),
+    release: () => page.unroute(newest),
+  };
+};
+const notSent = (page: Page) => page.getByText("Your message was not sent.", { exact: true }).first();
+
+for (const way of [
+  "it goes out",
+  "it fails",
+  "it fails after the thread was answered",
+  "it fails, and the person is back before the thread was answered",
+] as const)
+  test(`a message on its way stays with its thread while its reader chooses another one: ${way}`, async () => {
+    harness.reset();
+    const [a, b] = addChats(2, { messages: 30 }) as [Chat, Chat];
+    const thread = harness.addThread(a.id, { name: "Harvest", count: 3 });
+    const { page, errors, close } = await load("/app/chat");
+    await open(page, a);
+    await chooseThread(page, "All threads", "Harvest");
+    await page.waitForURL(`**/t/${thread}`);
+    await open(page, b);
+    for (let index = 0; index < 120; index++) harness.receive(a.id, tobias, `News ${index + 1}`);
+    await page
+      .locator('[data-k2-part="Row"]')
+      .filter({ has: row(page, a) })
+      .getByText("News 120")
+      .waitFor();
+    await open(page, a);
+    // The chat opens at the first of the news, so the newest messages are not there yet when the answer to it goes out.
+    const answered = feed(page)
+      .locator(".k2b-virtual-feed__item")
+      .filter({ has: page.getByText("News 2", { exact: true }) });
+    await answered.waitFor();
+    const replyTo = (await answered.getAttribute("data-key"))!;
+    await answered.press("r");
+    await attach(page, "notes.txt");
+    await composer(page).click();
+    await page.keyboard.type("Hi @no");
+    await page.getByRole("listbox", { name: "People" }).getByRole("option", { name: /Nora/ }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("yes, on Thursday");
+    const answers = await holdAnswers(page);
+    const newest = await holdNewest(page, a);
+    await page.keyboard.press("Enter");
+    await newest.asked();
+    await chooseThread(page, "All threads", "Harvest");
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll(".chat-conversation .k2b-virtual-feed__item")].filter((item) => item.checkVisibility()).length === 3,
+    );
+    await composer(page).fill("for Harvest");
+    const message = {
+      chat: a.id,
+      body: `Hi @${nora.name} yes, on Thursday`,
+      replyTo,
+      attachments: ["A00001"],
+      mentions: [{ start: 3, end: 4 + nora.name.length, principal: { type: "user", id: nora.id } }],
+    };
+    if (way === "it goes out") {
+      await newest.answer();
+      expect((await sent(1))[0]).toMatchObject(message);
+      await answers.answer(a.id);
+      await page.waitForURL(`**/t/${thread}`);
+      expect(await composer(page).inputValue()).toBe("for Harvest");
+    } else {
+      if (way === "it fails after the thread was answered") {
+        await answers.answer(a.id);
+        await page.waitForURL(`**/t/${thread}`);
+      }
+      await newest.fail();
+      await notSent(page).waitFor();
+      expect(await composer(page).inputValue()).toBe("for Harvest");
+      expect(await visibleCount(chip(page, "notes.txt"))).toBe(0);
+      expect(await visibleCount(chip(page, "News 2"))).toBe(0);
+      if (way === "it fails") {
+        await answers.answer(a.id);
+        await page.waitForURL(`**/t/${thread}`);
+      }
+      await chooseThread(page, "Harvest", "All threads");
+      if (way !== "it fails, and the person is back before the thread was answered") await answers.answer(a.id);
+      await chip(page, "notes.txt").waitFor();
+      await chip(page, "News 2").waitFor();
+      expect(await composer(page).inputValue()).toBe(message.body);
+      expect(harness.discarded).toEqual([]);
+      expect(harness.posted).toEqual([]);
+      await newest.release();
+      await composer(page).press("Enter");
+      expect((await sent(1))[0]).toMatchObject(message);
+      expect(await composer(page).inputValue()).toBe("");
+    }
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    expect(harness.posted.length).toBe(1);
+    expect(harness.discarded).toEqual([]);
+    expect(errors).toEqual([]);
+    await close();
+  }, 60_000);
+
+test("on a phone, a message that fails after its reader went back to the threads waits in its own thread", async () => {
+  harness.reset();
+  const [a] = addChats(1) as [Chat];
+  const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+  const { page, close } = await load(`/app/chat/c/${a.id}/t/${thread}`, { viewport: { width: 390, height: 844 } });
+  await shown(page, a);
+  await attach(page, "notes.txt");
+  const newest = await holdNewest(page, a);
+  await say(page, "for Harvest only");
+  await newest.asked();
+  await page.getByRole("link", { name: "Back to the threads" }).click();
+  await page.waitForURL(`**/c/${a.id}/threads`);
+  await newest.fail();
+  await notSent(page).waitFor();
+  await newest.release();
+  await page.locator(`a[href$="/chat/c/${a.id}"]:visible`).first().click();
+  await page.waitForURL((url) => url.pathname === `/app/chat/c/${a.id}`);
+  expect(await composer(page).inputValue()).toBe("");
+  await page.getByRole("link", { name: "Back to the threads" }).click();
+  await page.locator(`a[href$="/t/${thread}"]:visible`).first().click();
+  await page.waitForURL(`**/t/${thread}`);
+  await chip(page, "notes.txt").waitFor();
+  expect(await composer(page).inputValue()).toBe("for Harvest only");
+  expect(harness.discarded).toEqual([]);
+  await close();
+}, 60_000);
+
+for (const way of ["a chat the page knows", "a chat it does not know"] as const)
+  test(`a file that waits for its chat does not outlive the session, which ends with the click on ${way}`, async () => {
+    harness.reset();
+    const known = way === "a chat the page knows";
+    const [a, b, c] = addChats(3) as [Chat, Chat, Chat];
+    const { page, close } = await load("/app/chat");
+    for (const chat of known ? [a, c, b] : [c, b]) await open(page, chat);
+    await attach(page, "still-open.txt");
+    const answers = await holdAnswers(page);
+    // One file waits since an ordinary failure, another one is attached when the server says that nobody is signed in.
+    await row(page, c).click();
+    await shown(page, c);
+    await attach(page, "for-c.txt");
+    await answers.fail(c.id);
+    await shown(page, b);
+    await row(page, a).click();
+    if (known) {
+      await shown(page, a);
+      await attach(page, "for-a.txt");
+    }
+    await answers.fail(a.id, 401);
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLTextAreaElement>('.chat-conversation__composer textarea:not([aria-hidden="true"])')?.disabled,
+    );
+    // The chat that was open all the time is as it was; nothing else of the session is left.
+    await shown(page, b);
+    await chip(page, "still-open.txt").waitFor();
+    await answers.release();
+    for (const [chat, name] of [
+      [a, "for-a.txt"],
+      [c, "for-c.txt"],
+      [b, "still-open.txt"],
+    ] as const) {
+      await open(page, chat);
+      await settled(page);
+      expect(await visibleCount(chip(page, name))).toBe(0);
+    }
+    await close();
+  }, 60_000);
 
 test("a lost chat disappears with the answer and does not come back with Back; a failed one leads back", async () => {
   harness.reset();
