@@ -6,6 +6,11 @@ export type ComposerSession = {
   /** undefined before input, null when the user types without a target or removes it. */
   view?: ReturnType<typeof viewForDraft>;
   baseRevision: number;
+  /**
+   * What this page had saved in the chat before this text moved into it, as after a new chat whose creation was repeated.
+   * The person has not seen that text beside this one.
+   */
+  unseenOwnRevision?: number;
   editGeneration: number;
   dirty: boolean;
   saving: boolean;

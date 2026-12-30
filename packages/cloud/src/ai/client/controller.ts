@@ -797,6 +797,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     } = {},
     options: {
       activate?: boolean;
+      /** The same request went out before, so the chat may already exist with a text that another page saved in it. */
+      repeated?: boolean;
       /** Runs in the same update that makes the new chat active, so views keyed by it never see it without their local state. */
       beforeOpen?: (conversation: AiConversation) => void;
     } = {},
@@ -810,7 +812,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         { method: "POST", body: JSON.stringify(input) },
         "Failed to create conversation",
       );
-      if (input.place || input.draft?.content.length) await loadDraft(conversation.id);
+      if (options.repeated || input.place || input.draft?.content.length) await loadDraft(conversation.id);
       else knowDraft(conversation.id, { content: [], revision: 0, updatedAt: null });
       const projection = emptyProjection(conversation);
       cache.set(conversation.id, projection);

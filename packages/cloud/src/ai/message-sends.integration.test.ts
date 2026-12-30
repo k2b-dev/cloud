@@ -114,7 +114,8 @@ suiteFor(
       const answer = await send(body);
       expect(answer.status).toBe(200);
       expect(answer.body.turn.id).toBe(first.body.turn.id);
-      expect(answer.body.message).toEqual(first.body.message);
+      // The message says by now whether it left the model's text; everything else stays the same.
+      expect({ ...answer.body.message, compactedAt: null }).toEqual(first.body.message);
       const asked = await anna("GET", `/sends/${body.key}`);
       expect(asked.body.sent.turn?.id).toBe(first.body.turn.id);
     };

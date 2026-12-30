@@ -264,7 +264,9 @@ beforeAll(async () => {
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
   // The live stream never connects in a picture of the page.
-  const live = "export const liveConnection = () => ({ subscribe: () => ({ close() {} }) });\n";
+  const live =
+    "export const liveConnection = () => ({ subscribe: () => ({ close() {} }) });\n" +
+    "export const live = { create: () => ({ close() {} }) };\n";
   const build = await Bun.build({
     entrypoints: [assistant],
     files: { [fakeLive]: live },

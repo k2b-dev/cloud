@@ -799,8 +799,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const draft = chat.draftOf(key);
     if (!draft) return;
     const local = sessions.get(key);
-    // The field continues from what this page saved or sent itself.
-    if (local && !local.saving) local.baseRevision = Math.max(local.baseRevision, chat.ownDraftRevision(key));
+    // The field continues from what this page saved or sent itself, but not from another text that it saved here before.
+    const own = chat.ownDraftRevision(key);
+    if (local && !local.saving && own > (local.unseenOwnRevision ?? 0)) local.baseRevision = Math.max(local.baseRevision, own);
     const compared = () => (fieldHasContent(key) ? showsDraft(key, draft) && "same" : "replace");
     if (!local || observeComposerRevision(local, draft.revision, compared) === "hydrate") hydrateComposer(key, draft);
     else touchSession();
@@ -946,6 +947,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     if (draftCreation() && !pendingCommandSaves() && !composerSubmitting())
       setComposerIdentities((all) => ({ ...all, [conversation.id]: all[from] ?? from, [from]: `${from}:${++newComposerIdentities}` }));
     // The replay may contain another tab's newer draft. Keep the revision this local text was based on.
+    local.unseenOwnRevision = chat.ownDraftRevision(conversation.id);
     sessions.set(conversation.id, local);
     setComposerDraft(conversation.id, composerDraft(from), true);
     setComposerAttachmentsFor(conversation.id, composerAttachmentsFor(from));
@@ -968,6 +970,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       const composerKey = "__new__";
       const key = place ? `place:${JSON.stringify([place.type, place.id])}` : composerKey;
       let request = creationRequests.get(key);
+      const repeated = Boolean(request);
       if (!request) {
         request = { requestId: crypto.randomUUID(), ...(place ? { place: { ...place } } : {}) };
         creationRequests.set(key, request);
@@ -983,6 +986,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       let moved = false;
       const conversation = await chat.createConversation(request, {
         activate: !background,
+        repeated,
         beforeOpen:
           background || place
             ? undefined

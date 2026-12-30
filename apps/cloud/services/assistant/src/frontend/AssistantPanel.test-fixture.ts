@@ -361,6 +361,7 @@ export function assistantPanelFixture() {
     respond,
     reset,
     conversations,
+    draftOf,
     submitted: () => submitted,
     loseCreate: () => {
       lostCreate = true;
