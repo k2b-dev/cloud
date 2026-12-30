@@ -268,6 +268,7 @@ test("a row keeps the ground of the pointer while its menu is open, and every ce
       const rest = await fills(name);
       expect(new Set(rest).size).toBe(1);
       await hoverInPlace(row);
+      await settled(page);
       const hovered = await fills(name);
       expect(new Set(hovered).size).toBe(1);
       expect(hovered).not.toEqual(rest);
@@ -336,6 +337,7 @@ test("the name is underlined exactly where a press opens the row, and one row sh
     const cells = rowOf(page, "Oak shelf").locator(":scope > td");
     for (const column of [0, 1, 2]) {
       await hoverInPlace(cells.nth(column));
+      await settled(page);
       const found = await cells.evaluateAll((cells) =>
         cells.map((cell) => {
           const style = getComputedStyle(cell.querySelector(".k2-cell-line")!);

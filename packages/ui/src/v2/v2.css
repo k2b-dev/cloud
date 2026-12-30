@@ -4879,18 +4879,22 @@
 .k2-ui .k2-group .k2-table {
   --k2-head-ground: var(--k2-surface);
 }
-.k2-ui .k2-table > thead > tr > :is(th, td) {
+.k2-ui .k2-table > thead > tr > th,
+.k2-ui .k2-table > thead > tr > td {
   background: var(--k2-head-ground);
 }
 /* The line between two columns, in the head and in every row; none beside the boxes and the row's symbols. It lies inside
    the cell and ends above the line under the row, so no crossing is darker than a line. A row that holds the focus
    itself draws its ring over it (`--k2-cell-line`, below). */
-.k2-ui .k2-table > :where(thead, tbody) > tr > :is(th, td):not(:where(:first-child, [data-row-action])) {
+.k2-ui .k2-table > :where(thead, tbody) > tr > th:not(:where(:first-child, [data-row-action])),
+.k2-ui .k2-table > :where(thead, tbody) > tr > td:not(:where(:first-child, [data-row-action])) {
   --k2-cell-line: inset 1px 0 0 var(--k2-table-line);
   box-shadow: var(--k2-cell-line);
 }
-.k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + :is(th, td),
-.k2-ui .k2-table > :where(thead, tbody) > tr > [data-row-action] + :is(th, td) {
+.k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + th,
+.k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + td,
+.k2-ui .k2-table > :where(thead, tbody) > tr > [data-row-action] + th,
+.k2-ui .k2-table > :where(thead, tbody) > tr > [data-row-action] + td {
   --k2-cell-line: 0 0 transparent;
 }
 .k2-ui .k2-group .k2-table {
@@ -4898,11 +4902,14 @@
 }
 /* forced colours drop every shadow, so there the line is a border */
 @media (forced-colors: active) {
-  .k2-ui .k2-table:not(:where(.k2-group .k2-table)) > :where(thead, tbody) > tr > :is(th, td):not(:where(:first-child, [data-row-action])) {
+  .k2-ui .k2-table:not(:where(.k2-group .k2-table)) > :where(thead, tbody) > tr > th:not(:where(:first-child, [data-row-action])),
+  .k2-ui .k2-table:not(:where(.k2-group .k2-table)) > :where(thead, tbody) > tr > td:not(:where(:first-child, [data-row-action])) {
     border-inline-start: 1px solid;
   }
-  .k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + :is(th, td),
-  .k2-ui .k2-table > :where(thead, tbody) > tr > [data-row-action] + :is(th, td) {
+  .k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + th,
+  .k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + td,
+  .k2-ui .k2-table > :where(thead, tbody) > tr > [data-row-action] + th,
+  .k2-ui .k2-table > :where(thead, tbody) > tr > [data-row-action] + td {
     border-inline-start: 0;
   }
 }
@@ -6020,7 +6027,8 @@
 .k2-ui .k2-table-phone .k2-row[data-menu-open]:not([data-loading]) {
   background: var(--k2-row-hover, var(--k2-n100));
 }
-.k2-ui :is(.k2-table > tbody > tr, .k2-table-phone .k2-row)[data-menu-open] :is(.k2-btn, .k2-chip):not([popover] .k2-btn, [popover] .k2-chip) {
+.k2-ui .k2-table > tbody > tr[data-menu-open] :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip),
+.k2-ui .k2-table-phone .k2-row[data-menu-open] :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip) {
   --k2-n100: var(--k2-n200);
   --k2-secondary: var(--k2-secondary-step);
   --k2-secondary-hover: var(--k2-secondary-hover-step);
@@ -6032,7 +6040,8 @@
   .k2-ui .k2-table-phone .k2-row:not([data-loading]):hover {
     background: var(--k2-row-hover, var(--k2-n100));
   }
-  .k2-ui :is(.k2-table > tbody > tr, .k2-table-phone .k2-row):hover :is(.k2-btn, .k2-chip):not([popover] .k2-btn, [popover] .k2-chip) {
+  .k2-ui .k2-table > tbody > tr:hover :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip),
+  .k2-ui .k2-table-phone .k2-row:hover :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip) {
     --k2-n100: var(--k2-n200);
     --k2-secondary: var(--k2-secondary-step);
     --k2-secondary-hover: var(--k2-secondary-hover-step);
