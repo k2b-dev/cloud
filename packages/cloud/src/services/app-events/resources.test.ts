@@ -34,6 +34,7 @@ const event: AppEventEnvelope = {
 const mandate: Mandate = {
   id,
   subject: { type: "user", id },
+  personId: id,
   ownerAppId: "consumer",
   workloadType: "fixture",
   workloadId: "one",
@@ -143,6 +144,22 @@ test("only the subscribed place is read under current mandate identity", async (
   });
   expect(await authorizeResourceEvent("consumer", binding, { ...event, place: { ...place, id: "other" } })).toBe(false);
   expect(invoke).toHaveBeenCalledTimes(1);
+});
+test("an account that acts with all rights of its person reads with the access of this person", async () => {
+  const account = "22222222-2222-4222-8222-222222222222";
+  load.mockResolvedValue({ ...mandate, subject: { type: "service_account", id: account } });
+  expect(await authorizeResourceEvent("consumer", binding, event)).toBe(true);
+  const expected = {
+    sub: account,
+    principal_type: "service_account",
+    access_subject_type: "user",
+    access_subject_id: id,
+    delegated_user_id: id,
+    credential_kind: "mandate",
+    scopes: [],
+  };
+  expect(resolve.mock.calls[0]?.[0]).toMatchObject(expected);
+  expect(access.mock.calls[0]?.[0].authority).toMatchObject(expected);
 });
 test.each(["paused", "revoked"] as const)("%s mandate prevents delivery", async (state) => {
   load.mockResolvedValue({ ...mandate, state });

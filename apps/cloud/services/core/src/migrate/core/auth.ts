@@ -14,6 +14,7 @@ import { enrollDevelopmentAppKeys } from "./development-app-keys";
 import { migrateGroupLabels } from "./group-labels";
 import { repairEncodedMetadata } from "./jsonb-metadata";
 import { migrate as migrateOwnAccountRules } from "./own-account-rules";
+import { migrate as migrateOwnerMandateRules } from "./owner-mandate-rules";
 import { migratePosix } from "./posix";
 import { migrateSchema as migrateServiceAccountChangeoverSchema } from "./service-account-changeover";
 import { migrate as migrateServiceAccountFacts } from "./service-account-facts";
@@ -143,6 +144,51 @@ const migrateIpaEntryId = async (): Promise<void> => {
     }
   });
 };
+
+/** A Code account has no key, and only the account with which an application signs in has an app key. */
+const KEY_FITS_ACCOUNT = `
+    DECLARE account auth.service_accounts%ROWTYPE;
+    BEGIN
+      SELECT * INTO account FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
+      IF NOT FOUND THEN
+        -- Before the write, the account can still come in the same statement. After it, the foreign key has found the account,
+        -- so somebody has deleted it meanwhile.
+        IF TG_WHEN = 'BEFORE' THEN
+          RETURN NEW;
+        END IF;
+        RAISE EXCEPTION 'The service account no longer exists' USING ERRCODE = '23503';
+      END IF;
+      IF account.kind = 'code' THEN
+        RAISE EXCEPTION 'Code accounts cannot hold credentials' USING ERRCODE = '23514';
+      END IF;
+      IF NEW.kind = 'app_key' AND (account.resource_type = 'cloud.app' AND account.resource_id = account.app_id) IS NOT TRUE THEN
+        RAISE EXCEPTION 'App keys require a cloud.app account' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END;
+    `;
+
+/** The same rule when the account changes. */
+const ACCOUNT_FITS_KEYS = `
+    DECLARE
+      becomes_code boolean := NEW.kind = 'code' AND OLD.kind IS DISTINCT FROM NEW.kind;
+      was_of_app boolean := (OLD.resource_type = 'cloud.app' AND OLD.resource_id = OLD.app_id) IS TRUE;
+      is_of_app boolean := (NEW.resource_type = 'cloud.app' AND NEW.resource_id = NEW.app_id) IS TRUE;
+    BEGIN
+      IF becomes_code IS NOT TRUE AND (is_of_app OR NOT was_of_app) THEN
+        RETURN NEW;
+      END IF;
+      -- An older view of the data does not show a key that came after it.
+      IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'Making an account one of Code, or taking it from its app, needs a READ COMMITTED transaction' USING ERRCODE = '25000';
+      END IF;
+      IF EXISTS (SELECT 1 FROM auth.service_account_credentials c WHERE c.service_account_id = NEW.id
+        AND (becomes_code OR c.kind = 'app_key')) THEN
+        RAISE EXCEPTION 'Account credentials do not match its kind or binding' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END;
+    `;
 
 export const migrate = async (): Promise<void> => {
   await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
@@ -923,44 +969,29 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   await migrateAppKeys();
   await migrateApiKeys();
-  await sql`
-    CREATE OR REPLACE FUNCTION auth.check_service_account_credential_owner() RETURNS trigger AS $$
-    DECLARE account auth.service_accounts%ROWTYPE;
-    BEGIN
-      SELECT * INTO account FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
-      IF account.kind = 'code' THEN
-        RAISE EXCEPTION 'Code accounts cannot hold credentials' USING ERRCODE = '23514';
-      END IF;
-      IF NEW.kind = 'app_key' AND NOT (
-        account.kind = 'resource_bound' AND account.resource_type = 'cloud.app'
-        AND account.resource_id = account.app_id
-      ) THEN
-        RAISE EXCEPTION 'App keys require a cloud.app account' USING ERRCODE = '23514';
-      END IF;
-      RETURN NEW;
-    END;
-    $$ LANGUAGE plpgsql;
+  await sql
+    .unsafe(`
+    CREATE OR REPLACE FUNCTION auth.check_service_account_credential_owner() RETURNS trigger AS $$${KEY_FITS_ACCOUNT}$$ LANGUAGE plpgsql;
     CREATE OR REPLACE TRIGGER service_account_credential_owner
       BEFORE INSERT OR UPDATE OF service_account_id, kind ON auth.service_account_credentials
       FOR EACH ROW EXECUTE FUNCTION auth.check_service_account_credential_owner();
-    CREATE OR REPLACE FUNCTION auth.check_service_account_credential_transition() RETURNS trigger AS $$
-    BEGIN
-      IF EXISTS (SELECT 1 FROM auth.service_account_credentials c WHERE c.service_account_id = NEW.id AND (
-        NEW.kind = 'code' OR (c.kind = 'app_key' AND NOT (
-          NEW.kind = 'resource_bound' AND NEW.resource_type = 'cloud.app' AND NEW.resource_id = NEW.app_id
-        ))
-      )) THEN
-        RAISE EXCEPTION 'Account credentials do not match its kind or binding' USING ERRCODE = '23514';
-      END IF;
-      RETURN NEW;
-    END;
-    $$ LANGUAGE plpgsql;
+    CREATE OR REPLACE FUNCTION auth.check_service_account_credential_transition() RETURNS trigger AS $$${ACCOUNT_FITS_KEYS}$$ LANGUAGE plpgsql;
     CREATE OR REPLACE TRIGGER service_account_credential_transition
       BEFORE UPDATE OF kind, app_id, resource_type, resource_id ON auth.service_accounts
       FOR EACH ROW EXECUTE FUNCTION auth.check_service_account_credential_transition();
-  `.simple();
-  // An account of a person with rights of its own has no kind, so the two checks above cannot say that it is not the account
-  // of an app. An older Core writes its text of them again at every start, so this stands in functions of its own.
+    -- Asked again after the write, so the rule also holds when one statement adds the account and its key, and when both
+    -- change at the same time. An older Core writes its text of the two functions above again at every start, so these have
+    -- names of their own.
+    CREATE OR REPLACE FUNCTION auth.refuse_key_that_does_not_fit_account() RETURNS trigger AS $$${KEY_FITS_ACCOUNT}$$
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
+    REVOKE EXECUTE ON FUNCTION auth.refuse_key_that_does_not_fit_account() FROM PUBLIC;
+    CREATE OR REPLACE FUNCTION auth.refuse_account_that_does_not_fit_keys() RETURNS trigger AS $$${ACCOUNT_FITS_KEYS}$$
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
+    REVOKE EXECUTE ON FUNCTION auth.refuse_account_that_does_not_fit_keys() FROM PUBLIC;
+  `)
+    .simple();
+  // Refuses an app key for an account without a kind, as an account of a person with rights of its own is. An older Core writes
+  // the text of its functions again at every start, so these have names of their own.
   await sql`
     CREATE OR REPLACE FUNCTION auth.refuse_app_key_without_kind() RETURNS trigger AS $$
     BEGIN
@@ -991,6 +1022,19 @@ export const migrate = async (): Promise<void> => {
     "auth.service_accounts",
     "service_account_without_kind_transition",
     "CREATE TRIGGER service_account_without_kind_transition BEFORE UPDATE OF kind ON auth.service_accounts FOR EACH ROW WHEN ((new.kind IS NULL)) EXECUTE FUNCTION auth.refuse_no_kind_with_app_key()",
+  );
+  // Postgres runs triggers in the order of their names, and those of a foreign key start with "RI_". So the account is found.
+  await replaceTrigger(
+    sql,
+    "auth.service_account_credentials",
+    "service_account_credential_fits_account",
+    "CREATE TRIGGER service_account_credential_fits_account AFTER INSERT OR UPDATE OF service_account_id, kind ON auth.service_account_credentials FOR EACH ROW EXECUTE FUNCTION auth.refuse_key_that_does_not_fit_account()",
+  );
+  await replaceTrigger(
+    sql,
+    "auth.service_accounts",
+    "service_account_fits_credentials",
+    "CREATE TRIGGER service_account_fits_credentials AFTER UPDATE OF kind, app_id, resource_type, resource_id ON auth.service_accounts FOR EACH ROW EXECUTE FUNCTION auth.refuse_account_that_does_not_fit_keys()",
   );
   await migrateAppMigration();
   await migrateAppBootstrap();
@@ -1340,6 +1384,7 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   console.log("  ✓ auth upgrade-safe ALTERs applied");
   await migrateAccountSources();
+  await migrateOwnerMandateRules();
   await migrateAccountAdminSchema();
 };
 

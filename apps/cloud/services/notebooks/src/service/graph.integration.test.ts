@@ -40,16 +40,20 @@ postgresTest("graph nodes retain hierarchy, integer positions, and ISO timestamp
     const notebookA = await notebook();
     const notebookB = await notebook();
     const area = await newNote(notebookA, "# Area");
-    const outside = await newNote(notebookB, `# Outside\n\nnote://${area.shortId}`);
-    const childOne = await newNote(notebookA, `# Child one\n\nnote://${area.shortId}\n\nnote://${outside.shortId}`, area.id);
-    const childTwo = await newNote(notebookA, `# Child two\n\nnote://${area.shortId}`, area.id);
+    const outside = await newNote(notebookB, `# Outside\n\n[Link](note://${area.shortId})`);
+    const childOne = await newNote(
+      notebookA,
+      `# Child one\n\n[Link](note://${area.shortId})\n\n[Link](note://${outside.shortId})`,
+      area.id,
+    );
+    const childTwo = await newNote(notebookA, `# Child two\n\n[Link](note://${area.shortId})`, area.id);
     const first = await newNote(notebookA, "# First");
     const second = await newNote(notebookA, "# Second");
     const third = await newNote(notebookA, "# Third", undefined, 0);
     const notes = [area, childOne, childTwo, first, second, third];
 
     for (const note of [outside, childOne, childTwo]) await reindexLinks(note.id, note.contentMd);
-    await reindexLinks(first.id, `# First\n\nnote://${first.shortId}`);
+    await reindexLinks(first.id, `# First\n\n[Link](note://${first.shortId})`);
     // Prove the cross-notebook links exist in the index before checking graph scoping.
     const crossLinks = await sql<{ source_note_id: string; target_note_id: string }[]>`
       SELECT source_note_id, target_note_id FROM notebooks.note_links

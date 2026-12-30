@@ -891,6 +891,85 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       await expect(insert(wrong), JSON.stringify(wrong)).rejects.toMatchObject({ errno: "23514" });
   });
 
+  describe("a grant without a basis", () => {
+    const addAccountOf = async (fields: Record<string, unknown>) =>
+      idOf(await sql`INSERT INTO auth.service_accounts ${sql({ name: `Account ${++count}`, ...fields })} RETURNING id`);
+    const kinds: Record<string, () => Promise<string>> = {
+      "an account of an object": () =>
+        addAccountOf({ kind: "resource_bound", app_id: "demo", resource_type: "item", resource_id: `item-${++count}` }),
+      "an account of the organization": () => addAccountOf({ kind: "standalone" }),
+      "the account of an application": () => {
+        const app = `demo-${++count}`;
+        return addAccountOf({ kind: "resource_bound", app_id: app, resource_type: "cloud.app", resource_id: app });
+      },
+      "the account of a Code": async () => (await insertCodeAccount(`demo.item:${crypto.randomUUID()}`)).id,
+    };
+
+    test("gives an account of a person with rights of its own nothing", async () => {
+      const person = await addUser();
+      const account = await addAccount(person);
+      const thing: Thing = { ids: [] };
+      await share(thing, { userId: person }, "admin");
+      // The database refuses such a row, so the test writes it past the rules.
+      const id = await sql.begin(async (tx) => {
+        await tx`ALTER TABLE auth.access DISABLE TRIGGER USER`.simple();
+        const [row] = await tx<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
+          VALUES (${account}::uuid, 'write') RETURNING id`;
+        await tx`ALTER TABLE auth.access ENABLE TRIGGER USER`.simple();
+        return idOf(row ? [row] : []);
+      });
+      thing.ids.push(id);
+      expect(await levelOf(thing, account)).toBe("none");
+      expect(await levelOf({ ids: [id], folder: { ids: thing.ids } }, account)).toBe("none");
+      expect(await getAccess({ id })).toMatchObject({ permission: "write", atRest: true });
+      expect(await getAccess({ id, resourceAccessIds: thing.ids })).toMatchObject({ atRest: true });
+      // It gets one the usual way.
+      expect(await renewAccess({ id, permission: "read", resourceAccess: resourceOf(thing) })).toMatchObject({ ok: true });
+      expect(await levelOf(thing, account)).toBe("read");
+      expect((await getAccess({ id }))?.atRest).toBeUndefined();
+      // A query that says that no entry has a basis gets no more out of the same rows.
+      const forgotten = { ...columns(), basisId: sql`NULL::uuid` };
+      expect(
+        await sql`SELECT 1 FROM auth.access a WHERE a.id = ${id}::uuid
+          AND (${buildAccessPrincipalCondition({ subject: subjectOf(account), columns: forgotten })}
+            OR ${buildAccessServiceAccountCondition({ serviceAccountId: account, columns: forgotten })})`,
+      ).toHaveLength(0);
+    });
+
+    test.each(Object.keys(kinds))("counts for %s", async (kind) => {
+      const account = await kinds[kind]?.();
+      if (!account) throw new Error("fixture");
+      for (const level of ["read", "write"] as const) {
+        const thing: Thing = { ids: [] };
+        const id = await share(thing, { serviceAccountId: account }, level);
+        expect(await levelOf(thing, account)).toBe(level);
+        expect((await getAccess({ id }))?.atRest).toBeUndefined();
+      }
+    });
+
+    test("counts for an account with all rights of its person", async () => {
+      const account = await addAccountOf({ kind: "user_delegated", delegated_user_id: await addUser() });
+      const thing: Thing = { ids: [] };
+      const id = await share(thing, { serviceAccountId: account }, "write");
+      const subject = subjectOf(account);
+      expect(await getEffectivePermission({ accessIds: thing.ids, subject })).toBe("write");
+      expect(await getEffectivePermissions({ accessIds: thing.ids, subjects: [subject] })).toEqual(["write"]);
+      expect((await getAccess({ id }))?.atRest).toBeUndefined();
+    });
+
+    test("counts for a person, a group and everybody", async () => {
+      const person = await addUser();
+      const group = await addGroup();
+      await join(person, group);
+      for (const target of [{ userId: person }, { groupId: group }, { authenticated: true }, {}] satisfies Target[]) {
+        const thing: Thing = { ids: [] };
+        const id = await share(thing, target, "write");
+        expect(await getEffectivePermission({ accessIds: thing.ids, subject: { type: "user", userId: person } })).toBe("write");
+        expect((await getAccess({ id }))?.atRest).toBeUndefined();
+      }
+    });
+  });
+
   describe("cost", () => {
     beforeAll(async () => {
       await sql`ANALYZE auth.access`;
@@ -939,6 +1018,107 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
         return row?.calls;
       });
       expect(calls).toBe(accounts.length);
+    });
+    test("a check loads the account of a grant without a basis by its key, and no account for anybody else", async () => {
+      const organization = async () =>
+        idOf(await sql`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Reader ${++count}`}, 'standalone') RETURNING id`);
+      const accounts: string[] = [];
+      const people: string[] = [];
+      for (let index = 0; index < 5; index++) {
+        accounts.push(await organization());
+        people.push(await addUser());
+      }
+      const [account] = accounts;
+      if (!account) throw new Error("fixture");
+      // Enough accounts that PostgreSQL would notice if it had to read all of them.
+      await sql.begin(async (tx) => {
+        await tx`ALTER TABLE auth.service_accounts DISABLE TRIGGER USER`.simple();
+        await tx`INSERT INTO auth.service_accounts (name, kind, account_access)
+          SELECT 'Many ' || n, 'standalone', 'own' FROM generate_series(1, 10000) n`;
+        await tx`ALTER TABLE auth.service_accounts ENABLE TRIGGER USER`.simple();
+      });
+      await sql`ANALYZE auth.service_accounts`.simple();
+      const thing: Thing = { ids: [] };
+      const three: Thing = { ids: [] };
+      const ofPeople: Thing = { ids: [] };
+      for (const serviceAccountId of accounts) await share(thing, { serviceAccountId }, "write");
+      for (const level of ["read", "write", "read"] as const) await share(three, { serviceAccountId: account }, level);
+      for (const userId of people) await share(ofPeople, { userId }, "write");
+
+      type Plan = {
+        Alias?: string;
+        "Relation Name"?: string;
+        "Index Name"?: string;
+        "Actual Rows": number;
+        "Actual Loops": number;
+        Plans?: Plan[];
+      };
+      const nodes = (plan: Plan): Plan[] => [plan, ...(plan.Plans ?? []).flatMap(nodes)];
+      /**
+       * The accounts that the statement of `run` loads, and how. From its plan, by name: the question for the groups of an
+       * account may load it too, and whether it does depends on the statistics that PostgreSQL has at that moment.
+       */
+      const accountsLoaded = async (run: (db: SQL) => Promise<unknown>, by?: "basis_free") => {
+        let plan: Plan | undefined;
+        const explained = new Proxy(sql, {
+          apply: async (target, _receiver, statement) => {
+            const [row] = await target<
+              { "QUERY PLAN": { Plan: Plan }[] }[]
+            >`EXPLAIN (ANALYZE, FORMAT JSON) ${Reflect.apply(target, undefined, statement)}`;
+            plan = row?.["QUERY PLAN"][0]?.Plan;
+            return [];
+          },
+        });
+        await run(explained);
+        if (!plan) throw new Error("no plan");
+        const loads = nodes(plan).filter(
+          (node) => node["Relation Name"] === "service_accounts" && node["Actual Loops"] > 0 && (!by || node.Alias === by),
+        );
+        return loads.map((node) => ({ by: node["Index Name"], loaded: node["Actual Rows"] * node["Actual Loops"] }));
+      };
+      const list = (entry: Thing) => (db: SQL) =>
+        db`SELECT a.id, ${accessAtRest()} AS at_rest FROM auth.access a WHERE a.id = ANY(${toPgUuidArray(entry.ids)}::uuid[])`;
+      const persons = people.map((userId): AccessSubject => ({ type: "user", userId }));
+      const [person] = persons;
+      if (!person) throw new Error("fixture");
+      expect({
+        // Three grants to one account.
+        single: await accountsLoaded(
+          (db) => getEffectivePermission({ accessIds: three.ids, subject: subjectOf(account) }, db),
+          "basis_free",
+        ),
+        batch: await accountsLoaded(
+          (db) => getEffectivePermissions({ accessIds: thing.ids, subjects: accounts.map(subjectOf) }, db),
+          "basis_free",
+        ),
+        list: await accountsLoaded(list(thing), "basis_free"),
+        singlePerson: await accountsLoaded((db) => getEffectivePermission({ accessIds: ofPeople.ids, subject: person }, db)),
+        batchOfPeople: await accountsLoaded((db) => getEffectivePermissions({ accessIds: ofPeople.ids, subjects: persons }, db)),
+        listOfPeople: await accountsLoaded(list(ofPeople)),
+      }).toEqual({
+        single: [{ by: "service_accounts_pkey", loaded: 1 }],
+        batch: [{ by: "service_accounts_pkey", loaded: accounts.length }],
+        list: [{ by: "service_accounts_pkey", loaded: accounts.length }],
+        singlePerson: [],
+        batchOfPeople: [],
+        listOfPeople: [],
+      });
+
+      const meter = await meterSql();
+      try {
+        const statements = async (run: () => Promise<unknown>) => (await meter.during(run)).length;
+        for (const [ids, subjects] of [
+          [thing.ids, accounts.map(subjectOf)],
+          [ofPeople.ids, persons],
+        ] as const)
+          expect([
+            await statements(() => getEffectivePermission({ accessIds: ids, subject: subjects[0] ?? null })),
+            await statements(() => getEffectivePermissions({ accessIds: ids, subjects })),
+            await statements(() => getAccess({ id: ids[0] ?? "" })),
+          ]).toEqual([1, 1, 1]);
+      } finally {
+        await meter.close();
+      }
     });
   });
 });

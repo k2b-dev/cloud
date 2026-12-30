@@ -241,9 +241,15 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
       };
     };
     const keyed = { ...input, name: "By key", idempotencyKey: "by-key", requestId: "req-by-key" };
-    const byKey = await alertRules.save({ ...keyed, ...(await keyOf()) });
+    const [oldest, second] = [await keyOf(), await keyOf()];
+    const byKey = await alertRules.save({ ...keyed, ...oldest });
     if (!byKey.ok) throw new Error(byKey.error.message);
+    expect(await alertRules.save({ ...keyed, ...second })).toEqual(byKey);
+    // Also after the person has deleted the account that stood for all of them.
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${oldest.actor.serviceAccount.id}::uuid`;
+    expect(await alertRules.save({ ...keyed, ...second })).toEqual(byKey);
     expect(await alertRules.save({ ...keyed, ...(await keyOf()) })).toEqual(byKey);
+    expect(await alertRules.save({ ...keyed, ...second, warn: 81 })).toMatchObject({ ok: false, error: { status: 409 } });
     // The browser keeps receipts of its own, because a stored key holds one id.
     const inBrowser = await alertRules.save({ ...keyed, name: "In the browser" });
     if (!inBrowser.ok) throw new Error(inBrowser.error.message);

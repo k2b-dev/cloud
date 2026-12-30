@@ -13,6 +13,7 @@ import {
   capabilityResultSchema,
 } from "../../contracts/capabilities";
 import { AppAccessDeniedError } from "../../server/middleware/app-access";
+import { invocationAuthorityFromMandate } from "../identity/invocation-mandate";
 import { issueInvocationToken, requireRegisteredAppAccess, resolveIssuanceAuthority } from "../identity/issue-invocation";
 import { NESTED_INVOCATION_SETUP_BUDGET_MS, nestedInvocationLeases } from "../identity/nested-invocation";
 import { logger } from "../logging";
@@ -157,19 +158,10 @@ export async function authorizeResourceEvent(
   )
     return false;
   const principal = {
-    sub: mandate.subject.id,
-    principal_type: mandate.subject.type,
-    access_subject_type: mandate.subject.type,
-    access_subject_id: mandate.subject.id,
-    credential_kind: "mandate",
-    scopes: [],
-    mandate_id: mandate.id,
-    mandate_revision: mandate.revision,
-    workload_type: mandate.workloadType,
-    workload_id: mandate.workloadId,
+    ...invocationAuthorityFromMandate({ ...mandate, mandateId: mandate.id, mandateRevision: mandate.revision }),
     workload_event: envelope.id,
-  } as const;
-  const authority = await resolveIssuanceAuthority({ ...principal, scopes: [] }, appId);
+  };
+  const authority = await resolveIssuanceAuthority(principal, appId);
   if (!authority) return false;
   try {
     await requireRegisteredAppAccess(authority, appId, { signal });
@@ -195,7 +187,7 @@ export async function authorizeResourceEvent(
         callingAppId: appId,
         operation: `capability.query:${reader}`,
         schemaHash: operation.schemaHash,
-        authority: { ...principal, scopes: [] },
+        authority: principal,
       },
       { signal },
     );

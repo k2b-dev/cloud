@@ -5,7 +5,7 @@ section: Identity and access
 order: 310
 description: Resolve Cloud credentials into the actor and access subject used by an application.
 tags: [identity, authentication, sessions, middleware]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Request identity
@@ -462,15 +462,18 @@ they must not persist or replay a browser cookie.
 
 ## Confirm new access in a browser
 
-New passkeys and personal API keys require a browser sign-in from the last ten
-minutes. Cloud checks the session again in the transaction that stores the key
-or passkey, so starting registration before the window ends is not enough.
+New passkeys, personal API keys, and
+[service accounts of a person](/en/docs/identity/service-accounts#service-accounts-of-a-person)
+require a browser sign-in from the last ten minutes. Cloud checks the session again in
+the transaction that stores the key or passkey, so starting registration before the
+window ends is not enough. Replacing the key of such an account needs the confirmation
+too. Removing a key and deleting an account do not.
 
-OAuth access tokens, personal API keys, background mandates, and Cloud app
-sessions cannot create these credentials. The account API answers `403` with
-`BROWSER_SIGN_IN_REQUIRED`. Use a browser to create personal keys in **My account → API keys**
-(`/me/security?view=keys`) and passkeys in **My account → Sign-in and devices**
-(`/me/security`).
+OAuth access tokens, API keys, and Cloud app sessions cannot create these credentials.
+The account API answers `403` with `BROWSER_SIGN_IN_REQUIRED`. A background mandate
+cannot call the account API at all and gets `401`. Use a browser to create personal keys
+in **My account → API keys** (`/me/security?view=keys`) and passkeys in
+**My account → Sign-in and devices** (`/me/security`).
 
 An older or no longer valid browser sign-in returns `403` with
 `REAUTHENTICATE`. Sign in again with the same account, then repeat the action.
@@ -520,7 +523,7 @@ treat the request actor's roles as the upper bound and never add `admin` back.
 The Cloud app cannot create access that would keep working after the device
 is removed:
 
-- passkeys and personal API keys follow the
+- passkeys, personal API keys, and service accounts of a person follow the
   [browser confirmation rule](#confirm-new-access-in-a-browser) above and return
   `403` with `BROWSER_SIGN_IN_REQUIRED`;
 - Core's account API answers `403` with

@@ -1,4 +1,5 @@
 import {
+  busyOnLockConflict,
   defineCapabilities,
   ensureManagedServiceAccount,
   type ObjectServiceAccountLevel,
@@ -7,6 +8,7 @@ import {
   resourceEnded,
   resourceRestored,
   sql,
+  takeOverServiceAccounts,
 } from "@k2b/cloud";
 import { createAccess, deleteAccess, getEffectivePermission, ok, updateAccess } from "@k2b/cloud/server";
 import type { TransactionSQL } from "bun";
@@ -63,16 +65,22 @@ export const inventoryAccountCapabilities = defineCapabilities({
 const itemRef = (id: string) => ({ type: "inventory.item", id });
 
 export const deleteItem = (id: string) =>
-  sql.begin(async (tx) => {
-    await tx`UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid`;
-    await resourceEnded(tx, itemRef(id));
-  });
+  busyOnLockConflict(() =>
+    sql.begin(async (tx) => {
+      const [item] = await tx<{ id: string }[]>`
+        UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid RETURNING id`;
+      if (item) await resourceEnded(tx, itemRef(item.id));
+    }),
+  );
 
 export const restoreItem = (id: string) =>
-  sql.begin(async (tx) => {
-    await tx`UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid`;
-    await resourceRestored(tx, itemRef(id));
-  });
+  busyOnLockConflict(() =>
+    sql.begin(async (tx) => {
+      const [item] = await tx<{ id: string }[]>`
+        UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid RETURNING id`;
+      if (item) await resourceRestored(tx, itemRef(item.id));
+    }),
+  );
 
 const reminder = (itemId: string, reminderId: string) => ({
   owner: itemRef(itemId),
@@ -83,3 +91,17 @@ export const startReminder = (itemId: string, reminderId: string) =>
   ensureManagedServiceAccount({ ...reminder(itemId, reminderId), name: "Inventory reminder" });
 
 export const stopReminder = (itemId: string, reminderId: string) => removeManagedServiceAccount(reminder(itemId, reminderId));
+
+export const takeOverItemAccounts = () =>
+  takeOverServiceAccounts(inventoryAccountCapabilities, "item", {
+    // The `resourceType` that your application used for these accounts until now.
+    type: "inventory_item",
+    objects: async (tx, ids) => {
+      const items = await tx<{ id: string; old_id: string }[]>`
+        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
+      const today = new Map(items.map((item) => [item.old_id, item.id]));
+      return ids.map((before) => ({ before, id: today.get(before) ?? null }));
+    },
+    // Only for scopes that Cloud does not know.
+    scopes: { "inventory:import": "write" },
+  });

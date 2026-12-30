@@ -130,6 +130,36 @@ suite("managed rail persistence and transactional invalidation", () => {
     await personal.save(target, { ...defaultRailPreferences(), visibility: { mail: true } });
     expect((await current()).visibility).toEqual({ mail: true });
   });
+  test("a removed access without a shortcut neither changes nor locks the app bar, also after an update", async () => {
+    // The trigger of the releases before.
+    await db`CREATE OR REPLACE TRIGGER rail_cache AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON auth.rail_shortcut_access
+      FOR EACH STATEMENT EXECUTE FUNCTION auth.bump_rail_cache()`.simple();
+    const version = async (query: SQL = db) => {
+      const [row] = await query<{ version: string }[]>`SELECT cache_version::text AS version FROM auth.rail_state WHERE singleton`;
+      return row!.version;
+    };
+    const removeAccess = async () => {
+      const [row] = await db<{ id: string }[]>`INSERT INTO auth.access(user_id, permission) VALUES (${other}::uuid, 'read') RETURNING id`;
+      return db.begin(async (tx) => {
+        const before = await version(tx);
+        await tx`DELETE FROM auth.access WHERE id = ${row!.id}::uuid`;
+        const free = await db`SELECT 1 FROM auth.rail_state WHERE singleton FOR UPDATE SKIP LOCKED`;
+        return { changed: (await version(tx)) !== before, locked: free.length === 0 };
+      });
+    };
+    expect(await removeAccess()).toEqual({ changed: true, locked: true });
+    const { migrate } = await import("../../../../apps/cloud/services/core/src/migrate/core/rail-shortcuts");
+    await migrate(db);
+    expect(await removeAccess()).toEqual({ changed: false, locked: false });
+
+    await service.save(admin, { ...(await service.list(admin)), entries: [entry("removed", { type: "user", userId: other })] });
+    let before = await version();
+    await db`DELETE FROM auth.rail_shortcut_access WHERE shortcut_id = 'removed'`;
+    expect(await version()).not.toBe(before);
+    before = await version();
+    await db`TRUNCATE auth.rail_shortcut_access`.simple();
+    expect(await version()).not.toBe(before);
+  });
   test("concurrent admins cannot overwrite each other", async () => {
     const state = await service.list(admin);
     const result = await Promise.allSettled([service.save(admin, state), service.save(admin, state)]);

@@ -341,8 +341,9 @@ databaseSuite()("the facts about a service account", () => {
           return passedOn({
             sub: issued.data.subject.id,
             principal_type: "service_account",
-            access_subject_type: "service_account",
-            access_subject_id: issued.data.subject.id,
+            ...(issued.data.personId === null
+              ? { access_subject_type: "service_account", access_subject_id: issued.data.subject.id }
+              : { access_subject_type: "user", access_subject_id: issued.data.personId, delegated_user_id: issued.data.personId }),
             credential_kind: "mandate",
             scopes: [],
             mandate_id: issued.data.mandateId,
@@ -365,14 +366,14 @@ databaseSuite()("the facts about a service account", () => {
       setSystemTime();
     }
     // Who acts, with which scopes, what that person or account may do, and the statements of this sign-in. The release
-    // cloud-v0.100.0 gives the same values.
+    // cloud-v0.100.0 gives the same values, except that it refuses the mandate of an account with all rights of its person.
     const own = { key: "itself [mail:read] read, 6", oauth: "itself [mail:read] read, 1", passedOn: "itself [mail:read] read, 1" };
     expect(signIns).toEqual({
       delegated: {
         key: "person [mail:read] write, 8",
         oauth: "person [mail:read] write, 2",
         passedOn: "person [mail:read] write, 2",
-        mandate: "refused, 1",
+        mandate: "person [] write, 7",
       },
       object: { ...own, mandate: "itself [] read, 3" },
       appFirst: { ...own, mandate: "itself [] read, 3" },

@@ -63,7 +63,8 @@ export type AccessPrincipalColumns = {
   authenticatedOnly: SQLQuery;
   /**
    * `basis_id` of the entry. An entry for an account of a person with rights of its own counts only while that person
-   * manages the object through this other entry. Pass `NULL` only for entries that are not rows of `auth.access`.
+   * manages the object through this other entry. Without one it does not count. Pass `NULL` only for entries that are not
+   * rows of `auth.access`; such an account matches none of them.
    */
   basisId: SQLQuery;
   /** `basis_inherited` of the entry: the other entry applies to the object only from above, such as that of its folder. */
