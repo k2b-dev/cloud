@@ -17,6 +17,7 @@ import { accountSorts, type Caller, type Person, SORTS } from "./account-sorts.t
 import * as collaboration from "./collaboration";
 import { getConversationKeep, keepConversation } from "./conversation-keeps";
 import { listFocusConversations } from "./focus";
+import { exportKeptConversations, getKeptConversation, listKeptConversations } from "./kept-conversations";
 import { mailLiveChannels } from "./live-channels";
 import { getMailboxViewPreference, listMailboxPreferences, setMailboxPreference, setMailboxViewPreference } from "./mailbox-preferences";
 import { createMailbox, deleteMailbox } from "./mailboxes";
@@ -313,6 +314,49 @@ suiteFor(
     expect(await names(reader.signIn())).toEqual(before);
     // Nobody sees the technical name of Code.
     expect((await names(anna.context))[2]).not.toContain(mailbox.shortId);
+  });
+
+  test("the administration of kept conversations names an account the same everywhere, also after it was deleted", async () => {
+    const mailbox = await addMailbox("Kept", ["own", "organization", "code"]);
+    const own = await addCaller("own", mailbox);
+    const anna = own.person;
+    await manages(anna, mailbox);
+    const keepers = [own, await addCaller("organization", mailbox), await addCaller("code", mailbox)];
+    for (const [index, keeper] of keepers.entries()) {
+      unwrap(await add(anna, mailbox, keeper, "write"));
+      const context = keeper.signIn(["read", "write"]);
+      unwrap(await keepConversation({ context, mailboxId: mailbox.id, conversationId: mailbox.conversations[index]!.id }));
+    }
+    const admin = await addPerson({ admin: true });
+    // Somebody who administers Cloud reads and exports with a program.
+    const program = await addCaller("owner", mailbox, { admin: true });
+    const programName = `Anna Example via ${program.account!.name}`;
+    const refs = mailbox.conversations.map(({ id }) => ({ mailboxId: mailbox.id, conversationId: id }));
+    const exported = await new Response(unwrap(await exportKeptConversations(program.signIn(), refs))).json();
+    expect(exported.exportedBy).toEqual({ label: programName });
+    expect(unwrap(await getKeptConversation(program.signIn(), refs[0]!)).document.exportedBy).toEqual({ label: programName });
+
+    const expected = [`Anna Example via ${own.account!.name}`, keepers[1]!.account!.name, "Code of a resource"];
+    const check = async () => {
+      const listed = unwrap(await listKeptConversations(admin.context, { limit: 50 })).items;
+      for (const [index, ref] of refs.entries()) {
+        const { document, history } = unwrap(await getKeptConversation(admin.context, ref));
+        const did = (action: string) => history.filter((entry) => entry.action === action).map((entry) => entry.actor.label);
+        expect(listed.find((item) => item.conversationId === ref.conversationId)?.keptBy.displayName).toBe(expected[index]!);
+        expect(document.conversations[0]?.keep.keptBy.displayName).toBe(expected[index]!);
+        expect(did("mail.conversation.keep")).toEqual([expected[index]!]);
+        expect(did("mail.conversation.keep.export")).toEqual([programName]);
+        expect(did("mail.conversation.keep.view")).toContain("Anna Example");
+      }
+    };
+    await check();
+    for (const { account } of [...keepers, program]) await sql`DELETE FROM auth.service_accounts WHERE id = ${account!.id}::uuid`;
+    await check();
+    // The accounts of a person go with the person. The sign-in name in the entry still says who it was.
+    await sql`DELETE FROM auth.users WHERE id = ${program.person.id}::uuid`;
+    const { history } = unwrap(await getKeptConversation(admin.context, refs[0]!));
+    const { user } = program.person.context.actor as { user: { uid: string } };
+    expect(history.find((entry) => entry.action === "mail.conversation.keep.export")?.actor.label).toBe(user.uid);
   });
 
   test("an own account with assigned conversations keeps its view when somebody else loses access", async () => {
