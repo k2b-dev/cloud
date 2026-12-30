@@ -821,8 +821,6 @@ for (const viewport of sizes)
     expect(await visibleCount(chip(page, "plan.txt"))).toBe(0);
     await newest.fail();
     await stands(page, { files: ["plan.txt"] });
-    // Off the messages: the file moves the rows up, and the menu of a row that comes under the pointer changes its colour.
-    await page.mouse.move(0, 0);
     await settled(page);
     expect(await visibleCount(notices(page))).toBe(0);
     // Gone again before it fails: nothing on the screen shows the message, so the notice comes.
