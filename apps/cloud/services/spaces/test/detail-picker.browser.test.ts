@@ -101,7 +101,12 @@ for (const view of [wide, phone])
           .waitFor();
         await shot("search");
         await input.fill("");
-        await rows.nth(2).waitFor();
+        // The whole list is back, not only three rows: "Mi" finds three people as well, and the row of one of them keeps its
+        // element and moves, so a click aimed at the first match would follow that person.
+        await rows
+          .filter({ hasNotText: new RegExp(query, "i") })
+          .first()
+          .waitFor();
         for (const index of [0, 1, 2]) await rows.nth(index).click();
         expect(writes.length).toBe(1);
         gate.resolve();

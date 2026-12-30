@@ -7,6 +7,7 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { batch, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
+import { watchRows } from "./behavior/press-rows";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { useControlMessages } from "./control-messages";
 import type { SelectOption } from "./controls";
@@ -58,7 +59,9 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   // a list the page has is there to look through; a search shows its best matches
   const limit = () => Math.min(Math.max(select.limit ?? (remote ? 8 : 50), 1), 50);
   const least = () => (!listed && select.load ? Math.max(select.minChars ?? 1, 1) : 0);
+  const rows = watchRows();
   const found = useLookupSearch({
+    held: rows.held,
     load: () => select.load ?? nothing,
     // one more than the list shows, so it knows whether more match
     limit: () => Math.min(limit() + 1, 50),
@@ -79,8 +82,11 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   // The last answer stays while the next search waits and loads, until its placeholders show. A list that opens starts
   // with nothing: what an earlier search found is no answer to this one.
   let fresh = true;
+  // After a choice the list starts over with its first page. Its rows stay until that is there, so a person who chooses
+  // several from one search presses what they see, and the list neither gets shorter nor moves under a second press.
+  let chose = false;
   const view = createMemo<View | undefined>((before) => {
-    if (!open()) return before;
+    if (!open() || rows.held()) return before;
     if (!remote) return settled(matches(), matches().length > limit());
     if (text().length < least()) {
       // the line that asks for more letters stays until the first answer
@@ -90,11 +96,12 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     const phase = found.phase();
     if (phase === "error" || phase === "done") {
       fresh = false;
+      chose = false;
       if (phase === "error") return { kind: "failed" };
       const items = found.items();
       return settled(items.map(choiceOf), items.length > limit() || items.length >= 50);
     }
-    if (found.slow() || (listed && fresh)) return { kind: "loading" };
+    if ((found.slow() && !chose) || (listed && fresh)) return { kind: "loading" };
     return fresh ? undefined : before;
   });
   const shown = () => {
@@ -112,6 +119,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     // a field that searches opens with the first letter: focus, a press and the arrows open nothing
     if (open() || select.disabled || (!listed && remote && !text())) return;
     fresh = true;
+    chose = false;
     if (listed && remote && !text()) found.run("");
     if (!picker) setSide(sideOf(frame, height()));
     setOpen(true);
@@ -152,10 +160,12 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     if (reason === "item-press" || reason === "remove-press") model.choose(next);
     // A list that stays open returns to the first page. Other remote searches close with their answer.
     if ((picker || (paged && many)) && reason === "item-press") {
+      opens = false;
       if (text() && remote) {
+        chose = true;
         found.run("");
         // the list starts over with nothing marked: a second Enter changes nothing
-        if (!picker) combo.highlight(null);
+        combo.highlight(null);
       }
       setDraft(undefined);
       model.input()?.focus({ preventScroll: true });
@@ -169,10 +179,12 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     if (now?.kind === "list" && now.more) return t().firstOnly({ count: now.options.length });
     return undefined;
   };
+  /** A Picker marks the first of its first page, but not after a choice. */
+  let opens = true;
   /** The keys Home and End move the mark themselves. */
   let walking = false;
   // Core marks the first match, so Enter takes it. For a chosen one that Enter would take it out again, unasked: the next
-  // one is marked instead, or none. The arrows and the pointer still reach it.
+  // one is marked instead, or none. The arrows still reach it.
   const marked = (value: string | null) =>
     untrack(() => {
       if (picker || !many || !remote || walking || value === null || !values().includes(value)) return;
@@ -193,6 +205,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       },
       onQueryChange: (next: string, { reason }: { reason: string }) => {
         if (reason === "input-change") {
+          chose = false;
+          opens = true;
           setDraft(next);
           if (!remote) return;
           if (listed && !next.trim()) {
@@ -231,7 +245,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
           value: values()[0] ?? null,
           onValueChange: (next: string | null, details?: { reason: string }) => taken(next === null ? [] : [next], details?.reason),
         };
-  });
+  }, rows);
 
   const retry = () => {
     model.input()?.focus();
@@ -248,12 +262,15 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       box.scrollTop = box.scrollHeight;
     };
     let next = 0;
+    // A list above the field would go up with it, under the hand of a person who presses one row after the other. So the
+    // field grows downwards then, and comes into view with the next letter. WebKit scrolls to it by itself all the same.
+    const above = () => open() && !!list && list.getBoundingClientRect().top < box.getBoundingClientRect().top;
     const grown = new ResizeObserver(() => {
       if (picker) {
         // the room of the text can move it to a line of its own; inside this delivery that would resize the box again
         cancelAnimationFrame(next);
         next = requestAnimationFrame(fit);
-      } else if (box.contains(document.activeElement)) box.scrollIntoView({ block: "nearest" });
+      } else if (box.contains(document.activeElement) && !(rows.pressing() && above())) box.scrollIntoView({ block: "nearest" });
     });
     grown.observe(box);
     if (picker) {
@@ -290,6 +307,11 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         event.preventDefault();
         event.stopPropagation();
         if (found.phase() !== "loading") found.run(text());
+      } else if (event.key === "Enter" && (event.repeat || combo.marked() === null)) {
+        // Core would take the row whose name is the typed text, also a chosen one that nothing marks. A key held down took
+        // its row already.
+        event.preventDefault();
+        event.stopPropagation();
       } else if (event.key === "Escape" && kind === undefined) {
         // nothing shows yet, and Escape still ends only this
         event.preventDefault();
@@ -355,8 +377,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   // A Picker also opens without a keystroke. Mark the first result of that initial page.
   if (picker)
     createEffect(
-      on(options, (rows) => {
-        if (rows.length && !text()) combo.highlight("first");
+      on(options, (first) => {
+        if (first.length && opens && !text()) combo.highlight("first");
       }),
     );
 
@@ -373,20 +395,20 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   );
 
   const Row = (choice: ChoiceItem) => {
-    const option = options().find(({ value }) => value === choice.value) ?? choice;
+    const option = createMemo((): SelectOption => options().find(({ value }) => value === choice.value) ?? choice);
     const ids = { description: createUniqueId(), meta: createUniqueId() };
     return (
       <combo.Item
         class="k2-mi"
-        value={option.value}
-        label={option.label}
-        disabled={option.disabled}
-        aria-label={option.label}
-        aria-describedby={describedBy(option, ids)}
+        value={choice.value}
+        label={choice.label}
+        disabled={choice.disabled}
+        aria-label={choice.label}
+        aria-describedby={describedBy(option(), ids)}
       >
-        <OptionBody option={option} room={room()} ids={ids} />
+        <OptionBody option={option()} room={room()} ids={ids} />
         <span class="k2-mi-tick" aria-hidden="true">
-          <Show when={values().includes(option.value)}>
+          <Show when={values().includes(choice.value)}>
             <Icon name="check" />
           </Show>
         </span>

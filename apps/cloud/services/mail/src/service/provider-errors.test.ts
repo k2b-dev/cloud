@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isProviderAuthenticationFailure, isProviderTimeout, isTransientProviderFailure } from "./provider-errors";
+import { isLoginRefusedForNow, isProviderAuthenticationFailure, isProviderTimeout, isTransientProviderFailure } from "./provider-errors";
 
 const failure = (code: string) => Object.assign(new Error(code), { code });
 
@@ -129,6 +129,28 @@ describe("provider connection failures", () => {
     expect(isProviderAuthenticationFailure(verification(smtpRejected))).toBe(true);
     expect(isTransientProviderFailure(verification(failure("ETLS")))).toBe(false);
     expect(isTransientProviderFailure(verification())).toBe(false);
+  });
+
+  test("only a server that answered and allows no login for now is asked again at once", () => {
+    const login = (values: Record<string, unknown>) =>
+      Object.assign(new Error("Command failed"), { authenticationFailed: true, ...values });
+    for (const serverResponseCode of ["UNAVAILABLE", "INUSE", "LIMIT"])
+      expect(isLoginRefusedForNow(login({ serverResponseCode }))).toBe(true);
+    expect(isLoginRefusedForNow(login({ serverResponseCode: "ALERT", responseText: "Too many simultaneous connections. (Failure)" }))).toBe(
+      true,
+    );
+    expect(isLoginRefusedForNow(Object.assign(failure("ClosedAfterConnectTLS"), { reason: "Too many connections" }))).toBe(true);
+    for (const other of [
+      // Another try with a wrong password could lock the account.
+      login({}),
+      login({ serverResponseCode: "AUTHENTICATIONFAILED" }),
+      // A server that stays silent or a connection that breaks costs time with every try.
+      login({ code: "ETIMEOUT" }),
+      failure("CONNECT_TIMEOUT"),
+      failure("ClosedAfterConnectTLS"),
+      failure("ECONNREFUSED"),
+    ])
+      expect(isLoginRefusedForNow(other)).toBe(false);
   });
 
   test("count only a mailbox server that did not answer before a timeout as timed out", () => {

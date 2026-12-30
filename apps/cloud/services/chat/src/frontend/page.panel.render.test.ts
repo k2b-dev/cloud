@@ -178,6 +178,10 @@ describe("Chat in the panel beside a resource", () => {
     // The list's head holds what the full page's sidebar holds: the view, "For you", the search and "New chat".
     expect(document.querySelector('a[aria-label="For you"]')?.getAttribute("href")).toBe("/app/chat/panel/for-you");
     expect(document.querySelector('button[aria-label="New chat"]')).not.toBeNull();
+    // A view transition would hold the click on a chat until the server answers (#7286).
+    expect(
+      document.querySelector('a[href^="/app/chat/panel/c/"]')?.closest("[data-nav-transition]")?.getAttribute("data-nav-transition"),
+    ).toBe("none");
   });
 
   test("a resource the reader cannot read, or no shared place, leaves the panel at the chat list", async () => {

@@ -5,7 +5,7 @@ section: Operations
 order: 1150
 description: Run multiple application instances and shut them down without losing work.
 tags: [scaling, lifecycle, shutdown]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Scaling and shutdown
@@ -298,7 +298,7 @@ grow with the replica count.
 | Gateway operations (`gateway-ops`) | Yes | NATS scheduler and slot-keyed jobs; one durable NATS consumer for telemetry | Metrics collected by every replica |
 | Grids (`grids`) | Yes | Per-base change cursors and transfer claims in Postgres, a NATS job queue for transfers and a NATS scheduler for the file sweep | SQL console queries admitted per process (`grids.query_concurrency`, at most `grids.query_pool_size`, default 12) |
 | Hosts (`ipa-hosts`) | Yes | NATS scheduler and slot-keyed sync job | None |
-| Mail (`mail`) | Yes | NATS lease for IMAP IDLE, NATS draft leases, NATS jobs and Postgres claims | 4 provider jobs per kind, 2 workflow slots |
+| Mail (`mail`) | Yes | NATS lease for IMAP IDLE, NATS draft leases, NATS jobs and Postgres claims | 4 provider jobs per kind, looks into the folders of 50 mailboxes, 2 workflow slots |
 | Notebooks (`notebooks`) | Yes | Shared NATS document log; snapshot job partitioned by note | 2 PDF conversions |
 | OAuth (`oauth`) | Yes | Valkey consent state; Postgres consumes codes and refresh tokens atomically | None |
 | Proxy Auth (`proxy-auth`) | Yes | Postgres reads per verification; Valkey return state | None |
@@ -342,6 +342,9 @@ The other limits in the table deliberately remain per process:
 - Files' four upload places reject overload before reading request bodies and
   bound process memory and query-pool use. They are not a Filegate capacity
   setting; size Filegate for concurrent transfers across all replicas.
+- The Mail process that runs the minute's schedule looks into the folders of up to
+  50 mailboxes at once, for 0.8 seconds in all. A look mostly waits for its mail
+  server, takes no mailbox lease and imports nothing.
 - Mail's four provider jobs per kind bound local worker occupancy. Distributed
   mailbox leases serialize work on each remote mailbox, while separate
   mailboxes can progress on different replicas.

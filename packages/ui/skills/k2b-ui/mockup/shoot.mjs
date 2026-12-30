@@ -502,6 +502,20 @@ try {
           const findings = [];
           // A row's dotted parts (Row.Title, Row.Amount) belong to it: they are no rows of their own.
           const rowMark = '[data-v2="Row"], [data-v2^="Row "]';
+          const typeOf = (style) => [style.fontFamily, style.fontSize, style.fontWeight].join("|");
+          // Table draws a row in three looks: the name in 500, a quiet second line, every other cell.
+          const drawnByTable = (runs, nameCell) => {
+            const probe = document.createElement("span");
+            nameCell.append(probe);
+            const look = (role, weight) => {
+              probe.style.font = `var(--k2-t-${role})`;
+              probe.style.fontWeight = weight;
+              return typeOf(getComputedStyle(probe));
+            };
+            const [name, line, cell] = [look("row", 500), look("meta", 400), look("row", 400)];
+            probe.remove();
+            return runs.every((run) => run.style === cell || run.style === line || (run.style === name && run.cell === nameCell));
+          };
           for (const row of document.querySelectorAll(`${rowMark}, table tr`)) {
             if (!row.checkVisibility({ visibilityProperty: true }) || row.closest("thead, tfoot")) continue;
             const runs = [];
@@ -561,7 +575,8 @@ try {
                   bottom: part.bottom,
                   baseline: probe.getBoundingClientRect().top,
                   // A type style is family, size and weight; colour varies inside it.
-                  style: [style.fontFamily, style.fontSize, style.fontWeight].join("|"),
+                  style: typeOf(style),
+                  cell: parent.closest('td, th, [data-v2^="Row.Title"]') ?? parent,
                 });
                 probe.remove();
               }
@@ -571,6 +586,7 @@ try {
             if (runs.length < 2) continue;
             const name = row.id || row.textContent.trim().replace(/\s+/g, " ").slice(0, 70);
             const lines = [];
+            const nameCell = runs[0].cell;
             for (const run of runs.sort((a, b) => a.top - b.top)) {
               // Compare the intersection, not a transitive chain: the bottom of a large font on line one must not
               // join the small font on line two. Font-size differences on the same line still overlap.
@@ -590,9 +606,10 @@ try {
                 `in "${name}" text baselines differ by ${spread.toFixed(2)} px; share one baseline per line and centre icons on its text`,
               );
             const styles = new Set(runs.map((run) => run.style));
-            if (styles.size > 2)
+            const inTable = !!row.closest('table, [data-v2^="Table"]');
+            if (styles.size > 2 && !(inTable && drawnByTable(runs, nameCell)))
               findings.push(
-                `in "${name}" ${styles.size} type styles (family, size, weight); keep two: codes in the row font, units in its size, an accent by colour OR weight`,
+                `in "${name}" ${styles.size} type styles (family, size, weight); keep ${inTable ? "the three of a table: the name in the row font at 500, a quiet second line in meta, every other cell in the row font at 400" : "two"}: codes in the row font, units in its size, an accent by colour OR weight`,
               );
           }
           return findings;

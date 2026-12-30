@@ -233,6 +233,18 @@ export interface MailConnector {
   discoverLimits(config: ProviderConnectionInput): Promise<ProviderLimitSnapshot>;
   discoverFolders(config: ProviderConnectionInput, signal?: AbortSignal): Promise<RemoteFolder[]>;
   getFolderStatus(config: ProviderConnectionInput, folderPath: string, signal?: AbortSignal): Promise<FolderStatusSnapshot>;
+  /**
+   * The STATUS of many folders with one command and without selecting any of them, for a look into
+   * quiet folders. A folder whose status the server refuses or leaves out comes as `null`. Without
+   * LIST-STATUS, the server is asked nothing and the answer is empty. A server may answer for a folder
+   * that is open on the connection with its old state, so that folder is refreshed first. The
+   * connection is closed when this settles.
+   */
+  getFolderStatuses(
+    config: ProviderConnectionInput,
+    folderPaths: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<ReadonlyMap<string, FolderStatusSnapshot | null>>;
   fetchEnvelopeBatch(config: ProviderConnectionInput, request: EnvelopeBatchRequest, signal?: AbortSignal): Promise<EnvelopeBatch>;
   fetchFlagChanges(
     config: ProviderConnectionInput,
@@ -323,11 +335,12 @@ export interface MailConnector {
    * Runs `fn` with one shared IMAP connection. With `reuseKey`, the connection may come from, and be
    * kept for, the previous and next session with the same key; the key must name the same account
    * and credential revision. `keep`, asked once after `fn` succeeded, can decline keeping it.
+   * A `look` runs beside other work of the account, so it keeps none and logs in only once.
    */
   withSession<C extends ProviderConnectionInput, T>(
     config: C,
     fn: (session: C) => Promise<T>,
-    options?: { reuseKey?: string; keep?: () => Promise<boolean> },
+    options?: { reuseKey?: string; keep?: () => Promise<boolean>; look?: boolean },
   ): Promise<T>;
   listenForChanges?(config: ProviderConnectionInput, request: ConnectorChangeListenerRequest): Promise<ConnectorChangeListener>;
 }
