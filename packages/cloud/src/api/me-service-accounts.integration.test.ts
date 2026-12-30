@@ -11,6 +11,7 @@ import {
   PersonServiceAccountSchema,
 } from "../contracts/shared";
 import { sql } from "../runtime/clients";
+import { createAccess } from "../server/services/access";
 import { accounts } from "../services/accounts";
 import { signInvocationToken } from "../services/identity/invocation-token";
 import { prepareIdentitySigner } from "../services/identity/key-ring";
@@ -87,7 +88,17 @@ const stored = async (id: string) => {
     FROM auth.service_accounts sa WHERE sa.id = ${id}::uuid`;
   return row ?? null;
 };
-const grant = (id: string) => sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${id}::uuid, 'read')`;
+/** The person manages an object, and adds the account there. */
+const grant = async (serviceAccountId: string, userId: string) => {
+  const manages = await createAccess({ principal: { type: "user", userId }, permission: "admin" });
+  if (!manages.ok) throw new Error(manages.error.message);
+  const added = await createAccess({
+    principal: { type: "service_account", serviceAccountId },
+    permission: "read",
+    resourceAccess: { own: [manages.data.id], inherited: null },
+  });
+  if (!added.ok) throw new Error(added.error.message);
+};
 const PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const page = async (token: string, query = "") => {
   const answer = await send("GET", `${PATH}${query}`, token);
@@ -457,7 +468,7 @@ suiteFor(
     const anna = await person();
     for (const access of ["own", "owner"]) {
       const { account, key } = await created(anna.token, { access });
-      await grant(account.id);
+      await grant(account.id, anna.user.id);
       const path = `${PATH}/${account.id}`;
       const renamed = await send("PATCH", path, anna.token, { name: "  Night backup " });
       expect(renamed.status).toBe(200);
@@ -491,7 +502,7 @@ suiteFor(
     for (const access of ["own", "owner"]) {
       const first = await created(anna.token, { access, key: { expiresAt: "2999-01-01T00:00:00.000Z" } });
       const path = `${PATH}/${first.account.id}/keys`;
-      await grant(first.account.id);
+      await grant(first.account.id, anna.user.id);
       const busy = await send("POST", path, anna.token, {});
       expect([busy.status, await busy.json()]).toEqual([
         409,
@@ -571,7 +582,7 @@ suiteFor(
     for (const access of ["own", "owner"])
       for (const withKey of [true, false]) {
         const { account, key } = await made(anna.token, { access, name: `${access} ${withKey}`, key: withKey ? {} : null });
-        await grant(account.id);
+        await grant(account.id, anna.user.id);
         const answer = await send("DELETE", `${PATH}/${account.id}`, anna.token);
         expect([answer.status, await answer.json()]).toEqual([200, { deleted: true }]);
         if (key) expect(await signsIn(key.token)).toBe(false);
@@ -667,26 +678,25 @@ suiteFor(
   test("the list leaves out what nobody made by hand and what the changeover disabled", async () => {
     const anna = await person();
     const { account } = await created(anna.token, { access: "owner", name: "By hand" });
-    const add = async (name: string, more: { app?: string; status?: string } = {}) => {
+    const add = async (name: string, app: string | null, status: string) => {
       const [row] = await sql<{ id: string }[]>`
         INSERT INTO auth.service_accounts (name, kind, delegated_user_id, owned_by_user_id, account_access, managed_by_app, status)
-        VALUES (${name}, 'user_delegated', ${anna.user.id}::uuid, ${anna.user.id}::uuid, 'owner', ${more.app ?? null}, ${more.status ?? "active"})
+        VALUES (${name}, 'user_delegated', ${anna.user.id}::uuid, ${anna.user.id}::uuid, 'owner', ${app}, ${status})
         RETURNING id`;
       return row!.id;
     };
-    const managed = await add("Kept by an app", { app: "assistant" });
-    const old = await add("Old key", { status: "disabled" });
+    // The database has no account of a person that an app looks after, so none can appear.
+    await expect(add("Kept by an app", "assistant", "active")).rejects.toThrow("service_accounts_facts_check");
+    const old = await add("Old key", null, "disabled");
     await sql`INSERT INTO auth.changeover_disabled_accounts (service_account_id) VALUES (${old}::uuid)`;
     expect(await page(anna.token)).toMatchObject({ items: [{ id: account.id }], pagination: { total: 1 } });
-    // They are not there for any other step either.
-    for (const id of [managed, old])
-      for (const [method, path, body] of [
-        ["PATCH", "", { name: "Mine" }],
-        ["POST", "/keys", {}],
-        ["DELETE", "", undefined],
-      ] as const)
-        expect((await send(method, `${PATH}/${id}${path}`, anna.token, body)).status, `${method} ${path}`).toBe(404);
-    expect(await stored(managed)).toMatchObject({ name: "Kept by an app" });
+    // It is not there for any other step either.
+    for (const [method, path, body] of [
+      ["PATCH", "", { name: "Mine" }],
+      ["POST", "/keys", {}],
+      ["DELETE", "", undefined],
+    ] as const)
+      expect((await send(method, `${PATH}/${old}${path}`, anna.token, body)).status, `${method} ${path}`).toBe(404);
     expect(await stored(old)).toMatchObject({ name: "Old key" });
     // An administrator brought it back. If one disables it again later, the person sees that as well.
     for (const status of ["active", "disabled"] as const) {
@@ -732,8 +742,8 @@ suiteFor(
         INSERT INTO auth.service_accounts (name, kind, owned_by_user_id, account_access)
         SELECT 'Account ' || n, NULL, ${anna.user.id}::uuid, 'own' FROM generate_series(1, ${count}::int) n RETURNING id, name
       )
-      INSERT INTO auth.service_account_credentials (service_account_id, name, token_prefix, secret_hash)
-      SELECT id, name, substr(md5(id::text), 1, 12), 'unscoped:sha256:' || repeat('0', 64) FROM added`;
+      INSERT INTO auth.service_account_credentials (service_account_id, name, token_prefix, secret_hash, scopes)
+      SELECT id, name, substr(md5(id::text), 1, 12), 'unscoped:sha256:' || repeat('0', 64), NULL FROM added`;
     await fill(1);
     // The first request also loads what the process keeps.
     await page(anna.token, "?per_page=100");
