@@ -75,13 +75,6 @@ describe("document-level notebook blocks", () => {
     expect([...literalMarkdownLines(source.replaceAll("\n", "\r\n"))]).toEqual([...literalMarkdownLines(source)]);
   });
 
-  test("a notice loses only the signs of its quote, and every other character keeps its place", () => {
-    const source = "> plain\n\n> [!recipe] Pancakes\n>- [ ] Mix\n > > quoted\nlazy\n\n> plain";
-    const text = context.withoutNoticeQuotes(source);
-    expect(text).toBe("> plain\n\n  [!recipe] Pancakes\n - [ ] Mix\n   > quoted\nlazy\n\n> plain");
-    expect(text).toHaveLength(source.length);
-  });
-
   test("a notice quote cannot absorb following blocks via lazy continuation", () => {
     const source = ":::info\n> Quote\n:::\n:::toc\n:::";
     const rendered = renderNotebookBook({ markdown: source, locale: "en", notebookId: "ABC123" });

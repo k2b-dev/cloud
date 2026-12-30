@@ -65,7 +65,7 @@ function MailMessageInspectorDialog(props: {
     return value?.id === selectedMessageId() ? value : undefined;
   };
 
-  const sourcePreview = query.create<string, MessageSourcePreview>({
+  const sourcePreview = query.create<string, MessageSourcePreview | { messageId: string; unbuildable: true }>({
     source: selectedMessageId,
     enabled: () => tab() === "source" && Boolean(currentInspector()?.source.available),
     load: async (messageId, { abortSignal }) => {
@@ -73,13 +73,19 @@ function MailMessageInspectorDialog(props: {
         { param: { mailboxId: props.mailboxId, messageId } },
         { init: { signal: abortSignal } },
       );
+      // A damaged file shows only when it is read. Another attempt does not help, so this is no error with a retry.
+      if (response.status === 409) return { messageId, unbuildable: true };
       if (!response.ok) throw new Error(await readApiError(response, messages().couldNotLoadMessageSource));
       return messageSourcePreviewSchema.parse(await response.json());
     },
   });
   const currentSourcePreview = () => {
     const value = sourcePreview.data();
-    return value?.messageId === selectedMessageId() ? value : undefined;
+    return value?.messageId === selectedMessageId() && !("unbuildable" in value) ? value : undefined;
+  };
+  const sourceUnbuildable = () => {
+    const value = sourcePreview.data();
+    return currentInspector()?.source.unbuildable || (value?.messageId === selectedMessageId() && "unbuildable" in value);
   };
 
   const selectedMessage = () => props.messages.find((message) => message.id === selectedMessageId()) ?? props.messages.at(-1);
@@ -92,7 +98,7 @@ function MailMessageInspectorDialog(props: {
         subtitle={messages().messageInspectorDescription}
         icon="ti ti-file-search"
         actions={
-          <Show when={currentInspector()?.source.available}>
+          <Show when={currentInspector()?.source.available && !sourceUnbuildable()}>
             <Tooltip.Anchor content={messages().downloadOriginalMessage}>
               <IconButtonLink
                 href={sourceHref(props.mailboxId, selectedMessageId())}
@@ -179,7 +185,13 @@ function MailMessageInspectorDialog(props: {
                       <PanelDialog.Section title={messages().storedSource}>
                         <dl class="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
                           <dt class="text-dimmed">{messages().available}</dt>
-                          <dd class="text-primary">{current().source.available ? messages().exactOriginal : messages().no}</dd>
+                          <dd class="text-primary">
+                            {sourceUnbuildable()
+                              ? messages().sourceNotBuildable
+                              : current().source.available
+                                ? messages().exactOriginal
+                                : messages().no}
+                          </dd>
                           <dt class="text-dimmed">{messages().size}</dt>
                           <dd class="text-primary">
                             {current().source.byteLength === null
@@ -193,7 +205,7 @@ function MailMessageInspectorDialog(props: {
                           <dt class="text-dimmed">{messages().placements}</dt>
                           <dd class="text-primary">{current().placements.length}</dd>
                         </dl>
-                        <Show when={current().source.available}>
+                        <Show when={current().source.available && !sourceUnbuildable()}>
                           <ButtonLink
                             variant="secondary"
                             size="sm"
@@ -338,12 +350,12 @@ function MailMessageInspectorDialog(props: {
 
                 <Show when={tab() === "source"}>
                   <Show
-                    when={current().source.available}
+                    when={current().source.available && !sourceUnbuildable()}
                     fallback={
                       <Placeholder
                         illustration={<Illustration name="missing" />}
                         variant="panel"
-                        description={messages().originalSourceUnavailable}
+                        description={sourceUnbuildable() ? messages().originalSourceUnbuildable : messages().originalSourceUnavailable}
                       />
                     }
                   >

@@ -1,15 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { renderNotebookBook } from "./book-renderer";
+import { drawnInEditor, partsOf } from "./drawn-parts";
 import { linkExcerpt } from "./link-excerpt";
-import {
-  countWords,
-  extractHeadingLines,
-  extractOutline,
-  extractTaskProgress,
-  extractTocFromMarkdown,
-  hasOwnContents,
-  headingAtLine,
-} from "./note-insights";
+import { countWords, extractHeadingLines, extractTocFromMarkdown, hasOwnContents, headingAtLine, outlineSections } from "./note-insights";
+
+const outlineOf = (md: string | null) => outlineSections(md, extractHeadingLines(md), partsOf(drawnInEditor(md)).tasks);
 
 describe("note insights", () => {
   test("code info strings cannot close fences or hide following headings", () => {
@@ -47,7 +42,7 @@ test("each outline entry counts the tasks directly under its heading and fingerp
 Text
 ## Rückfragen
 * [ ] Einkauf fragen`;
-  const outline = extractOutline(today);
+  const outline = outlineOf(today);
   expect(outline.map(({ id, level, text, tasks }) => ({ id, level, text, tasks }))).toEqual([
     { id: "wareneingang", level: 1, text: "Wareneingang", tasks: { done: 1, total: 1 } },
     // a sub-heading's tasks belong to the sub-heading, not to the one above it
@@ -56,22 +51,24 @@ Text
     { id: "rckfragen", level: 2, text: "Rückfragen", tasks: { done: 0, total: 1 } },
   ]);
   // a changed section changes its digest only; blank lines around a section's text change nothing
-  const yesterday = extractOutline(today.replace("Text", "Alter Text").replace("## Rückfragen", "\n## Rückfragen\n"));
+  const yesterday = outlineOf(today.replace("Text", "Alter Text").replace("## Rückfragen", "\n## Rückfragen\n"));
   expect(outline.map((item) => item.digest === yesterday.find((old) => old.id === item.id)?.digest)).toEqual([true, true, false, true]);
-  expect(extractOutline(null)).toEqual([]);
+  expect(outlineOf(null)).toEqual([]);
 });
 
-test("tasks in a notice count alike in both forms; those in an ordinary quote do not", () => {
-  const tasks = ["- [x] Mix", "- [ ] Bake", "", "```", "- [ ] code", "```"];
-  const quoted = (head: string) => `${head}\n${tasks.map((line) => `> ${line}`).join("\n")}`;
-  const old = `## Cook\n- [ ] Shop\n\n:::note Recipe\n${tasks.join("\n")}\n:::\n`;
-  const asQuote = `## Cook\n- [ ] Shop\n\n${quoted("> [!recipe] Pancakes")}\n`;
-  expect(extractTaskProgress(asQuote)).toEqual(extractTaskProgress(old));
-  expect(extractOutline(asQuote)[0]?.tasks).toEqual(extractOutline(old)[0]!.tasks);
-  expect(extractTaskProgress(quoted("> Pancakes"))).toEqual({ done: 0, total: 0 });
-  expect(extractOutline("> [!recipe]\n> ## Inside\n\n## Outside").map(({ text }) => text)).toEqual(
-    extractOutline(":::note\n## Inside\n:::\n\n## Outside").map(({ text }) => text),
-  );
+test("headings and tasks in a notice count alike in both forms", () => {
+  const body = "## Inside\n- [x] Mix\n- [ ] Bake";
+  const text = (notice: string) => `## Cook\n- [ ] Shop\n\n${notice}\n\n## Outside`;
+  const [old, quote] = [text(`:::note\n${body}\n:::`), text(`> [!recipe]\n${body.replace(/^/gm, "> ")}`)];
+  for (const partsIn of [
+    (md: string) => partsOf(drawnInEditor(md)),
+    (md: string) => renderNotebookBook({ markdown: md, notebookId: "ABC123", locale: "en" }).parts,
+  ]) {
+    const outline = (md: string) =>
+      outlineSections(md, extractHeadingLines(md), partsIn(md).tasks).map(({ text, tasks }) => ({ text, tasks }));
+    expect(outline(quote)).toEqual(outline(old));
+    expect(outline(quote).map(({ text }) => text)).toEqual(["Cook", "Outside"]);
+  }
 });
 
 /** Headings as people write them, with what the drawn one says. */

@@ -97,25 +97,3 @@ export const literalMarkdownLines = (source: string): ReadonlySet<number> => {
 
 /** A notice in the form of a quote with a space for each sign of the quote, so every offset of its text stays. */
 export const withoutQuoteSigns = (quote: string): string => quote.replace(/^ {0,3}>[ \t]?/gm, (signs) => " ".repeat(signs.length));
-
-/**
- * The text with each notice in the form of a quote as `withoutQuoteSigns` writes it: what reads single lines, such as
- * tasks, finds the same in it as between `:::`.
- */
-export const withoutNoticeQuotes = (source: string): string => {
-  const quotes = noticeQuotes(source);
-  if (!quotes.size) return source;
-  const literal = literalMarkdownLines(source);
-  let text = "";
-  let at = 0;
-  let line = 0;
-  for (const [from, { length }] of quotes) {
-    const before = source.slice(at, from);
-    line += before.split("\n").length - 1;
-    const quote = source.slice(from, from + length);
-    text += before + (literal.has(line) ? quote : withoutQuoteSigns(quote));
-    line += quote.split("\n").length - 1;
-    at = from + length;
-  }
-  return text + source.slice(at);
-};
