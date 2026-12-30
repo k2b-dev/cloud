@@ -364,13 +364,7 @@ class GridWidget extends WidgetType {
     patchGrid(view, this.table, dom, reshaped || renderedDocuments.get(dom) !== view.state.doc);
     renderedDocuments.set(dom, view.state.doc);
     setEditable(dom, !this.readOnly, view);
-    if (reshaped)
-      dom.dispatchEvent(
-        new CustomEvent("k2b-ste-table-structure", {
-          bubbles: true,
-          detail: { rows: T.rowCount(this.table), columns: this.table.columns },
-        }),
-      );
+    if (reshaped) tell(dom, "k2b-ste-table-structure", { rows: T.rowCount(this.table), columns: this.table.columns });
     return true;
   }
   override destroy(dom: HTMLElement) {
@@ -772,6 +766,9 @@ const refresh = (view: EditorView, wrap: HTMLElement, selection?: { anchor: numb
   write(fieldOf(wrap), edit, next);
 };
 
+/** Cells that the person left before the part arrived that can follow their letters. */
+const left = new WeakMap<EditorView, (Place & { text: string })[]>();
+
 /** Ends the writing in a cell; everything written there is one undo step. Says whether there was anything. */
 const finish = (view: EditorView): boolean => {
   const choice = choices.get(view);
@@ -786,7 +783,10 @@ const finish = (view: EditorView): boolean => {
   const wrap = chosenWrap(view);
   if (wrap) fieldOf(wrap).textContent = "";
   if (!edit.wrote) return false;
-  deferredParts()?.leaveCell(view, edit, { ...choice.a, table: choice.table });
+  const at = { ...choice.a, table: choice.table };
+  const parts = deferredParts();
+  if (parts) parts.leaveCell(view, edit, at);
+  else left.set(view, [...(left.get(view) ?? []), { ...at, text: T.displayCell(edit.base) }]);
   if (edit.title) renameTitle(view, choice.a.c, edit.title);
   if (edit.closeUndo) edit.closeUndo();
   else hostOf(view)?.boundary();
@@ -825,10 +825,20 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   const { view } = update;
   const parts = deferredParts();
   parts?.followLetters(update, tableTools);
+  const mine = writing.has(view);
+  if (!mine && update.docChanged)
+    left.set(
+      view,
+      // Once the server has all letters, it moves them with their cell.
+      ((hostOf(view)?.structure?.available() === false && left.get(view)) || []).filter((cell) => {
+        const at = follow(update, cell.table, cell);
+        if (at) return Object.assign(cell, at);
+        recover(view, cell.text, "cellRemoved");
+      }),
+    );
   const choice = choices.get(view);
   if (!choice) return;
   const { edit } = choice;
-  const mine = writing.has(view);
   const selected = !mine && update.transactions.some((tr) => tr.selection !== undefined);
   let at = !mine && update.docChanged ? follow(update, choice.table, choice.a) : null;
   if (at?.moved) {
@@ -1016,9 +1026,10 @@ const show = (view: EditorView, wrap: HTMLElement) => {
   place(view, wrap);
 };
 
+/** What the menus and the bar of the editor listen to. */
+const tell = (wrap: HTMLElement, name: string, detail?: object) => wrap.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
 /** The menus and the bar of the editor act on this cell, and a formula shows its result once it is open. */
-const tellCell = (wrap: HTMLElement, { a }: Choice) =>
-  wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-focus", { bubbles: true, detail: { cell: cellAt(wrap, a.r, a.c) } }));
+const tellCell = (wrap: HTMLElement, { a }: Choice) => tell(wrap, "k2b-ste-cell-focus", { cell: cellAt(wrap, a.r, a.c) });
 /** Chooses a cell, or the cells from `a` to `b`. Every key goes to it from here on. */
 const choose = (view: EditorView, wrap: HTMLElement, a: Spot, b = a) => {
   finish(view);
@@ -1243,7 +1254,7 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
   if (key === "ContextMenu" || (key === "F10" && shiftKey)) {
     event.preventDefault();
     const cell = choice && cellAt(wrap, choice.a.r, choice.a.c);
-    if (cell) wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-menu", { bubbles: true, detail: { cell } }));
+    if (cell) tell(wrap, "k2b-ste-cell-menu", { cell });
     return;
   }
   // Preserve native selection, copy and navigation for a reader, and the keys of the grid's buttons.
@@ -1402,7 +1413,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
       const at = spotOf(cell);
       const scope = button.matches(".k2b-ste-rowMenu") ? "row" : "column";
       choose(view, wrap, at, scope === "row" ? { r: at.r, c: Infinity } : { r: Infinity, c: at.c });
-      wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-menu", { bubbles: true, detail: { cell, anchor: button, scope } }));
+      tell(wrap, "k2b-ste-cell-menu", { cell, anchor: button, scope });
     }
   });
   wrap.addEventListener("contextmenu", (event) => {
@@ -1414,8 +1425,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     if (view.state.readOnly) cell.focus({ preventScroll: true });
     else if (cell.parentElement!.ariaSelected !== "true") choose(view, wrap, spotOf(cell));
     const menu = () => {
-      if (cell.isConnected)
-        wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-menu", { bubbles: true, detail: { cell, x: event.clientX, y: event.clientY } }));
+      if (cell.isConnected) tell(wrap, "k2b-ste-cell-menu", { cell, x: event.clientX, y: event.clientY });
     };
     // WebKit fires contextmenu on right-button down. Opening a native popover
     // then lets that same press dismiss it on release. Chrome fires after up.
@@ -1437,16 +1447,13 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
       document.defaultView?.addEventListener("blur", () => pending.abort(), { signal });
     } else menu();
   });
-  wrap.addEventListener("pointerover", (event) => {
-    const cell = cellIn(event.target);
-    if (cell)
+  for (const name of ["pointerover", "pointerleave"] as const)
+    wrap.addEventListener(name, ({ target }) => {
+      const column = cellIn(target)?.dataset.c;
       wrap
         .querySelectorAll<HTMLElement>(".k2b-ste-columnMenu")
-        .forEach((grip) => grip.toggleAttribute("data-hovered", grip.dataset.c === cell.dataset.c));
-  });
-  wrap.addEventListener("pointerleave", () => {
-    wrap.querySelectorAll<HTMLElement>(".k2b-ste-columnMenu").forEach((grip) => delete grip.dataset.hovered);
-  });
+        .forEach((grip) => grip.toggleAttribute("data-hovered", grip.dataset.c === column));
+    });
   wrap.addEventListener("scroll", () => {
     showEdges(wrap, wrap.scrollLeft, wrap.clientWidth, wrap.scrollWidth);
     place(view, wrap);
@@ -1454,11 +1461,12 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
   wrap.addEventListener("keydown", (event) => pressKey(view, wrap, event));
   wrap.addEventListener("focusin", ({ target }) => {
     if (target instanceof HTMLElement && target.matches(".k2b-ste-cell")) {
-      choices.set(view, { table: tableIndex(view, wrap), a: spotOf(target), b: spotOf(target) });
+      const a = spotOf(target);
+      const choice = { table: tableIndex(view, wrap), a, b: a };
+      choices.set(view, choice);
       wrap.dataset.activeR = target.dataset.r;
       wrap.dataset.activeC = target.dataset.c;
-      wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-focus", { bubbles: true, detail: { cell: target } }));
-      return;
+      return void tellCell(wrap, choice);
     }
     const choice = choices.get(view);
     if (target !== field || writing.has(view) || view.state.readOnly) return;
@@ -1500,7 +1508,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
         }
         hide(wrap);
         field.nextElementSibling!.textContent = "";
-        wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-blur", { bubbles: true }));
+        tell(wrap, "k2b-ste-cell-blur");
         if (!choices.get(view)?.held) hostOf(view)?.onCellSelection?.(null);
       };
       // A command that writes in the open cell can take the focus into the text and give it back at once.

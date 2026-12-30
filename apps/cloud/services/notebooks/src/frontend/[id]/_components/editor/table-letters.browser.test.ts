@@ -218,6 +218,35 @@ test("the cell is gone and then the whole table, and the person types on: all of
   await ends(page, { rows: [], back: "abcd\n\nefgh" });
 }, 60_000);
 
+test("another person moves the column of a cell that was just left, and the later part of the editor is late or missing: all of it comes back", async () => {
+  for (const later of ["late", "never"] as const) {
+    await using note = await open(start, later);
+    const { page } = note;
+    await cell(page, 1, 1).click();
+    await page.keyboard.type("ab");
+    await page.evaluate(async () => {
+      window.noteHarness.hold(true, { text: true });
+      await window.noteHarness.peerTable("moveColLeft", 1, 0);
+    });
+    await page.keyboard.type("cd");
+    await page.keyboard.press("Tab");
+    await page.evaluate(() => window.noteHarness.hold(false));
+    await page.locator("textarea.k2b-ste-recovery").waitFor();
+    expect(await recovered(page)).toBe("abcd");
+    note.bring();
+    // Once the server has everything, a move takes the whole cell along, and there is nothing to give back.
+    await page.waitForFunction(() => window.noteHarness.sent());
+    await cell(page, 3, 2).click();
+    await page.keyboard.type("ef");
+    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => window.noteHarness.sent());
+    await page.evaluate(() => window.noteHarness.peerTable("moveColRight", 2, 0));
+    await page.waitForFunction(() => window.noteHarness.text() === window.noteHarness.peerText());
+    expect(read(await text(page))[3]![3]).toBe("ef");
+    expect(await recovered(page)).toBe("abcd");
+  }
+}, 60_000);
+
 /** Seeded, so a red run can be repeated with its number. */
 const random = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -336,7 +365,7 @@ const wrongs = ([rest, follows]: readonly [rest: string, follows: boolean]) => {
 
 /**
  * `LETTERS_ROUNDS` makes the run longer, for a change of what follows a cell, and `LETTERS_FIRST` begins with another seed.
- * Seed 34 still fails: after several overlapping moves, the last two letters of a word stand in the empty cell beside it.
+ * In seed 34, a word that the person replaced comes back in two parts after several moves that overlap.
  */
 const ROUNDS = Number(process.env.LETTERS_ROUNDS ?? 4);
 const STEPS = 25;
@@ -345,8 +374,8 @@ test(
   "every letter stays, whatever others do and however long it takes",
   async () => {
     const lanes = [0, 1, 2, 3].map(async (lane) => {
-      for (let round = 0; round < ROUNDS; round++) {
-        const seed = first + round * 4 + lane;
+      const seeds = Array.from({ length: ROUNDS }, (_, round) => first + round * 4 + lane);
+      for (const seed of lane === 2 ? [34, ...seeds] : seeds) {
         const next = random(seed);
         const pick = <T>(from: readonly T[]) => from[Math.floor(next() * from.length)]!;
         const upTo = (count: number) => Math.floor(next() * count);

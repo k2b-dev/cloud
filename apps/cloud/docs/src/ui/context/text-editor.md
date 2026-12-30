@@ -80,7 +80,11 @@ other cell changes. This happens when:
 - rows and columns move in one single change, so nothing around the cell stays;
 - somebody writes in the same row or column in the change that moves it, or in
   the cell itself while the person's last letters are on their way;
-- the cells around it are empty, so nothing tells its new place from another one.
+- the cells around it are empty, so nothing tells its new place from another one;
+- several moves meet while the last letters are on their way, and some of them do
+  not reach the cell;
+- the part of the editor that loads later is not there yet. Then the last letters
+  can also stay beside the text of a neighboring cell.
 
 A person who had only selected the cell and types nothing gets no message.
 Letters that wait for the person's own move of a row or a column go into the

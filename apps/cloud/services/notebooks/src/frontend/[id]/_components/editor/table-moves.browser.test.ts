@@ -80,7 +80,12 @@ const holds = async (page: Page, rows: Rows, name = "") => {
     await page.waitForTimeout(25);
     now = read(await text(page));
   }
-  expect({ name, rows: now }).toEqual({ name, rows });
+  // Letters in the wrong cell are one thing with a notice that gives them back, and another one without it.
+  const back = await page
+    .locator("textarea.k2b-ste-recovery")
+    .evaluateAll((areas) => areas.map((area) => (area as HTMLTextAreaElement).value));
+  const told = Bun.deepEquals(now, rows) ? name : `${name}, came back: ${JSON.stringify(back)}`;
+  expect({ name: told, rows: now }).toEqual({ name, rows });
 };
 const peer = (page: Page, action: MenuAction, column: number, row = 0) =>
   page.evaluate(([action, column, row]) => window.noteHarness.peerTable(action, column, row), [action, column, row] as const);
