@@ -77,6 +77,7 @@ function fixture() {
   let mandate: Mandate | null = {
     id: "44444444-4444-4444-8444-444444444444",
     subject: { type: "user", id: userId },
+    personId: userId,
     ownerAppId: "core",
     workloadType: "ai.chat-task",
     workloadId: "55555555-5555-4555-8555-555555555555",

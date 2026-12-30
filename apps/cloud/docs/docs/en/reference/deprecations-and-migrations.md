@@ -5,7 +5,7 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Deprecations and migrations
@@ -129,6 +129,8 @@ says what an administrator does.
 
 Only Core gives a person an account or an API key, because it asks the person to
 [confirm this in a browser](/en/docs/identity/authentication#confirm-new-access-in-a-browser).
+A person creates an account with rights of its own over
+[`POST /api/me/service-accounts`](/en/docs/identity/service-accounts#create-one).
 
 - **Your application creates a key or an account for a person.**
   `serviceAccountCredentials.createUserApiToken()`,
