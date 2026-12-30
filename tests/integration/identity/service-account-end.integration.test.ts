@@ -584,7 +584,9 @@ suiteFor(
       const account = await addAccount("drawer-4");
       await start(takeOver.shelf);
       expect(left.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[account.id]]);
-      await as(LIBRARY, () => expect(takeOver.drawer({ ...drawersBefore, scopes: undefined })).rejects.toThrow());
+      await as(LIBRARY, async () => {
+        await expect(takeOver.drawer({ ...drawersBefore, scopes: undefined })).rejects.toThrow("Without grants name the scopes");
+      });
       expect(await logged(pass)).toEqual([
         [
           expect.stringMatching(/could be ended: the takeover of library\.drawer failed: .*tries again in 10 minutes$/),
