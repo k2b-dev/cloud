@@ -231,6 +231,66 @@ Keep content that the page renders on mount in static imports; a dynamic
 import there only delays it. Import types with `import type`; they never reach
 the browser.
 
+A large view that only some addresses open, such as a settings page beside the
+main view, is the exception. `onDemandView` from `@k2b/cloud/browser/on-demand`
+loads its code by itself while the server's drawing of the view stays in place:
+
+```tsx
+// settings-lazy.tsx, for the browser
+import { onDemandView } from "@k2b/cloud/browser/on-demand";
+import { takeOverDrawing } from "@k2b/cloud/browser/view-handover";
+import { Failed, Loading } from "@k2b/ui/v2";
+import { Show } from "solid-js";
+
+const settings = onDemandView(() => import("./Settings"), takeOverDrawing);
+export const preloadSettings = settings.preload;
+
+export const SettingsView = (props: { inventoryId: string }) => (
+  <settings.View
+    name="inventory-settings"
+    pending={(failed, retry) => (
+      <Show when={failed()} fallback={<Loading rows={4} />}>
+        <Failed text="The settings could not be loaded." onRetry={retry} />
+      </Show>
+    )}
+  >
+    {(loaded) => <loaded.default {...props} />}
+  </settings.View>
+);
+```
+
+```tsx
+// settings-eager.tsx, for the server
+import { ServerDrawing } from "@k2b/cloud/browser/on-demand";
+import { drawingScript } from "@k2b/cloud/browser/view-handover";
+import Settings from "./Settings";
+
+export const SettingsView = (props: { inventoryId: string }) => (
+  <ServerDrawing name="inventory-settings" script={drawingScript()}>
+    <Settings {...props} />
+  </ServerDrawing>
+);
+```
+
+Let the `imports` field of your `package.json` choose between the two files:
+
+```json
+"imports": {
+  "#settings-view": {
+    "browser": "./src/frontend/settings-lazy.tsx",
+    "default": "./src/frontend/settings-eager.tsx"
+  }
+}
+```
+
+The drawing stays usable. When the code arrives, the view takes over what the
+person typed, focused, opened, or scrolled in it, and repeats each button they
+pressed once. If the code cannot load, a toast offers a reload, and the next
+press tries again. Call `preload` after the page works, so a later opening
+waits for nothing. What registers with its surroundings, such as a `Pane`,
+stays outside the view. The view stands on the page at most once, and both
+files use the same `name`.
+
 Never load a whole package entry such as `@k2b/ui` or `@k2b/stdlib/browser` on
 demand when other browser code imports it statically. For a static import, the
 bundler reads only the names you import from the package's re-exports. An

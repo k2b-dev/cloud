@@ -1,6 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import { confirmDiscardIfDirty, FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
-import { Canvas, Empty, Failed, Illustration, Loading, Menu, Pane, SettingsBar, VirtualList } from "@k2b/ui/v2";
+import { Canvas, Empty, Failed, Illustration, Loading, Menu, SettingsBar, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { openAssistantContextFiles } from "../AssistantContextContent";
 import { type AssistantProjectSettingsSeed, createProjectSettings } from "../AssistantProjectSettingsDialog";
@@ -92,279 +92,267 @@ export default function AssistantProjectV2(
 
   return (
     <>
-      <Pane label={settings() ? p.text("Project settings") : project().name}>
-        <Canvas label={project().name} height="fill">
-          <div class="gp">
-            <header class="gp-ohead">
-              <div class="gp-orow">
-                <span class="gp-mark gp-m40" aria-hidden="true">
-                  <i class={`ti ti-${iconName(project().icon, "folder")}`} />
-                </span>
-                <div class="gp-oname">
-                  <h1>{project().name}</h1>
-                  <Show when={project().description}>{(description) => <p class="gp-ometa">{description()}</p>}</Show>
-                </div>
-                <dl class="gp-facts">
-                  <Show when={p.chatItems()[0]}>
-                    {(newest) => (
-                      <div>
-                        <dt>{t().projectLast}</dt>
-                        <dd>
-                          <Format.RelativeTime value={newest().lastUsedAt} />
-                        </dd>
-                      </div>
-                    )}
-                  </Show>
-                </dl>
+      <Canvas label={project().name} height="fill">
+        <div class="gp">
+          <header class="gp-ohead">
+            <div class="gp-orow">
+              <span class="gp-mark gp-m40" aria-hidden="true">
+                <i class={`ti ti-${iconName(project().icon, "folder")}`} />
+              </span>
+              <div class="gp-oname">
+                <h1>{project().name}</h1>
+                <Show when={project().description}>{(description) => <p class="gp-ometa">{description()}</p>}</Show>
               </div>
-              <nav class="gp-tabs" aria-label={t().projectViews}>
-                <button type="button" aria-current={!settings() && view() === "chats" ? "page" : undefined} onClick={() => show("chats")}>
-                  <i class="ti ti-messages" aria-hidden="true" />
-                  {t().projectChats} <em>{p.chatTotal().toLocaleString(locale())}</em>
-                </button>
-                <button
-                  type="button"
-                  aria-current={!settings() && view() === "context" ? "page" : undefined}
-                  onClick={() => show("context")}
-                >
-                  <i class="ti ti-files" aria-hidden="true" />
-                  {t().projectContext}
-                  <Show when={contextCount() !== undefined}>
-                    {" "}
-                    <em>{contextCount()}</em>
-                  </Show>
-                </button>
-                <Show when={project().permission === "admin"}>
-                  <button type="button" aria-current={settings() ? "page" : undefined} onClick={() => settings() || p.settings()}>
-                    <i class="ti ti-settings" aria-hidden="true" />
-                    {t().projectSettingsTab}
-                  </button>
-                </Show>
-                <span class="gp-tabs__end">
-                  <button type="button" class="gp-btn gp-primary" onClick={() => void show("chats", true)}>
-                    <i class="ti ti-plus" aria-hidden="true" />
-                    {t().newChatPage}
-                  </button>
-                </span>
-              </nav>
-            </header>
-
-            <Show when={settings()}>
-              {(open) => (
-                <div
-                  class="gp-body gp-body--settings"
-                  onFocusIn={(event) => {
-                    if (event.target instanceof HTMLElement) lastField = event.target;
-                  }}
-                >
-                  <ProjectSettingsBody project={project()} draft={open().draft} settings={open().state} />
-                </div>
-              )}
-            </Show>
-            <Show
-              when={!settings() && view() === "chats"}
-              fallback={
-                <Show when={!settings()}>
-                  <div ref={p.setContextPanel} class="gp-context">
-                    <Show when={canWrite()}>
-                      <FileDropTarget
-                        for={p.contextPanel()}
-                        label={p.text("Drop to add to the Project")}
-                        onDrop={(files) => void p.uploadFiles(files)}
-                      />
-                    </Show>
-                    {p.contextSections()}
-                  </div>
-                </Show>
-              }
-            >
-              <div class="gp-split">
-                <div class="gp-body">
-                  <div class="gp-composer" ref={composer}>
-                    {p.props.composer}
-                  </div>
-                  <section class="gp-sec" aria-label={t().projectChats}>
-                    {/* A failed read with no chats to show; with chats, the list says so at its end with its retry. */}
-                    <Show when={p.chatItems().length === 0 && p.chats.error()}>
-                      <Failed fill text={t().projectChatsFailed} onRetry={() => void p.chats.refresh()} />
-                    </Show>
-                    <Show
-                      when={p.chatItems().length > 0}
-                      fallback={
-                        <Show when={!p.chats.error() && !p.chats.loading()}>
-                          <Empty fill illustration={<Illustration name="welcome" />} text={t().projectNoChats} />
-                        </Show>
-                      }
-                    >
-                      {/* A Project keeps every chat, so the list draws only the rows in view and loads the next page
-                          before its end (#5064). */}
-                      <div class="gp-chats">
-                        <VirtualList
-                          items={p.chatItems()}
-                          rowKey={(chat) => chat.id}
-                          label={t().projectChats}
-                          restoreKey={`assistant-project-chats:${project().id}`}
-                          rowHeight={CHAT_ROW}
-                          paging={p.chats}
-                          loadingRow={() => (
-                            <div class="gp-r">
-                              <span class="gp-r__main">
-                                <span class="gp-r__sign">
-                                  <Loading.Text width={17} />
-                                </span>
-                                <span class="gp-main">
-                                  <span class="gp-nm">
-                                    <Loading.Text width={160} />
-                                  </span>
-                                </span>
-                              </span>
-                            </div>
-                          )}
-                          row={(chat, index) => (
-                            <div class="gp-r" data-first={index() === 0 ? "" : undefined}>
-                              <Link
-                                class="gp-r__main"
-                                href={assistantConversationHref("/app/assistant", chat().id)}
-                                scroll="manual"
-                                onNavigate={(nav) => p.openConversation(chat().id, nav)}
-                              >
-                                <i class="ti ti-message gp-r__sign" aria-hidden="true" />
-                                <span class="gp-main">
-                                  <span class="gp-nm">{chat().title}</span>
-                                  <Show when={chat().description}>
-                                    <span class="gp-meta">{chat().description}</span>
-                                  </Show>
-                                </span>
-                              </Link>
-                              <span class="gp-end">
-                                <ProjectChatState chat={chat()} />
-                                <Format.RelativeTime class="gp-meta gp-tab" value={chat().lastUsedAt} />
-                                <Menu
-                                  label={t().chatMenu({ title: chat().title })}
-                                  items={[
-                                    {
-                                      label: p.copy().editNamed({ name: chat().title }),
-                                      icon: "pencil",
-                                      onClick: () => p.editChat(chat()),
-                                    },
-                                  ]}
-                                />
-                              </span>
-                            </div>
-                          )}
-                        />
-                      </div>
-                    </Show>
-                  </section>
-                </div>
-
-                <aside class="gp-side" aria-label={p.text("Project context")}>
-                  <section class="gp-sec" aria-label={t().projectInstructions}>
-                    <div class="gp-shead">
-                      <h2>{t().projectInstructions}</h2>
-                      <Show when={project().permission === "admin"}>
-                        <button type="button" class="gp-btn gp-sm gp-act" onClick={p.settings}>
-                          <i class="ti ti-pencil" aria-hidden="true" />
-                          {t().projectChange}
-                        </button>
-                      </Show>
+              <dl class="gp-facts">
+                <Show when={p.chatItems()[0]}>
+                  {(newest) => (
+                    <div>
+                      <dt>{t().projectLast}</dt>
+                      <dd>
+                        <Format.RelativeTime value={newest().lastUsedAt} />
+                      </dd>
                     </div>
+                  )}
+                </Show>
+              </dl>
+            </div>
+            <nav class="gp-tabs" aria-label={t().projectViews}>
+              <button type="button" aria-current={!settings() && view() === "chats" ? "page" : undefined} onClick={() => show("chats")}>
+                <i class="ti ti-messages" aria-hidden="true" />
+                {t().projectChats} <em>{p.chatTotal().toLocaleString(locale())}</em>
+              </button>
+              <button type="button" aria-current={!settings() && view() === "context" ? "page" : undefined} onClick={() => show("context")}>
+                <i class="ti ti-files" aria-hidden="true" />
+                {t().projectContext}
+                <Show when={contextCount() !== undefined}>
+                  {" "}
+                  <em>{contextCount()}</em>
+                </Show>
+              </button>
+              <Show when={project().permission === "admin"}>
+                <button type="button" aria-current={settings() ? "page" : undefined} onClick={() => settings() || p.settings()}>
+                  <i class="ti ti-settings" aria-hidden="true" />
+                  {t().projectSettingsTab}
+                </button>
+              </Show>
+              <span class="gp-tabs__end">
+                <button type="button" class="gp-btn gp-primary" onClick={() => void show("chats", true)}>
+                  <i class="ti ti-plus" aria-hidden="true" />
+                  {t().newChatPage}
+                </button>
+              </span>
+            </nav>
+          </header>
+
+          <Show when={settings()}>
+            {(open) => (
+              <div
+                class="gp-body gp-body--settings"
+                onFocusIn={(event) => {
+                  if (event.target instanceof HTMLElement) lastField = event.target;
+                }}
+              >
+                <ProjectSettingsBody project={project()} draft={open().draft} settings={open().state} />
+              </div>
+            )}
+          </Show>
+          <Show
+            when={!settings() && view() === "chats"}
+            fallback={
+              <Show when={!settings()}>
+                <div ref={p.setContextPanel} class="gp-context">
+                  <Show when={canWrite()}>
+                    <FileDropTarget
+                      for={p.contextPanel()}
+                      label={p.text("Drop to add to the Project")}
+                      onDrop={(files) => void p.uploadFiles(files)}
+                    />
+                  </Show>
+                  {p.contextSections()}
+                </div>
+              </Show>
+            }
+          >
+            <div class="gp-split">
+              <div class="gp-body">
+                <div class="gp-composer" ref={composer}>
+                  {p.props.composer}
+                </div>
+                <section class="gp-sec" aria-label={t().projectChats}>
+                  {/* A failed read with no chats to show; with chats, the list says so at its end with its retry. */}
+                  <Show when={p.chatItems().length === 0 && p.chats.error()}>
+                    <Failed fill text={t().projectChatsFailed} onRetry={() => void p.chats.refresh()} />
+                  </Show>
+                  <Show
+                    when={p.chatItems().length > 0}
+                    fallback={
+                      <Show when={!p.chats.error() && !p.chats.loading()}>
+                        <Empty fill illustration={<Illustration name="welcome" />} text={t().projectNoChats} />
+                      </Show>
+                    }
+                  >
+                    {/* A Project keeps every chat, so the list draws only the rows in view and loads the next page
+                          before its end (#5064). */}
+                    <div class="gp-chats">
+                      <VirtualList
+                        items={p.chatItems()}
+                        rowKey={(chat) => chat.id}
+                        label={t().projectChats}
+                        restoreKey={`assistant-project-chats:${project().id}`}
+                        rowHeight={CHAT_ROW}
+                        paging={p.chats}
+                        loadingRow={() => (
+                          <div class="gp-r">
+                            <span class="gp-r__main">
+                              <span class="gp-r__sign">
+                                <Loading.Text width={17} />
+                              </span>
+                              <span class="gp-main">
+                                <span class="gp-nm">
+                                  <Loading.Text width={160} />
+                                </span>
+                              </span>
+                            </span>
+                          </div>
+                        )}
+                        row={(chat, index) => (
+                          <div class="gp-r" data-first={index() === 0 ? "" : undefined}>
+                            <Link
+                              class="gp-r__main"
+                              href={assistantConversationHref("/app/assistant", chat().id)}
+                              scroll="manual"
+                              onNavigate={(nav) => p.openConversation(chat().id, nav)}
+                            >
+                              <i class="ti ti-message gp-r__sign" aria-hidden="true" />
+                              <span class="gp-main">
+                                <span class="gp-nm">{chat().title}</span>
+                                <Show when={chat().description}>
+                                  <span class="gp-meta">{chat().description}</span>
+                                </Show>
+                              </span>
+                            </Link>
+                            <span class="gp-end">
+                              <ProjectChatState chat={chat()} />
+                              <Format.RelativeTime class="gp-meta gp-tab" value={chat().lastUsedAt} />
+                              <Menu
+                                label={t().chatMenu({ title: chat().title })}
+                                items={[
+                                  {
+                                    label: p.copy().editNamed({ name: chat().title }),
+                                    icon: "pencil",
+                                    onClick: () => p.editChat(chat()),
+                                  },
+                                ]}
+                              />
+                            </span>
+                          </div>
+                        )}
+                      />
+                    </div>
+                  </Show>
+                </section>
+              </div>
+
+              <aside class="gp-side" aria-label={p.text("Project context")}>
+                <section class="gp-sec" aria-label={t().projectInstructions}>
+                  <div class="gp-shead">
+                    <h2>{t().projectInstructions}</h2>
+                    <Show when={project().permission === "admin"}>
+                      <button type="button" class="gp-btn gp-sm gp-act" onClick={p.settings}>
+                        <i class="ti ti-pencil" aria-hidden="true" />
+                        {t().projectChange}
+                      </button>
+                    </Show>
+                  </div>
+                  <Show
+                    when={project().instructions.trim()}
+                    fallback={
+                      <Empty
+                        illustration={<Illustration name="welcome" />}
+                        text={project().permission === "admin" ? t().projectNoInstructions : t().projectNoInstructionsRead}
+                        inlineAction={
+                          project().permission === "admin" ? { label: t().projectNoInstructionsAdd, onClick: p.settings } : undefined
+                        }
+                      />
+                    }
+                  >
+                    {(instructions) => <p class="gp-instr">{instructions()}</p>}
+                  </Show>
+                </section>
+                <section class="gp-sec" aria-label={t().projectFiles}>
+                  <div class="gp-shead">
+                    <h2>
+                      {t().projectFiles}
+                      <Show when={p.contextFiles().length}>
+                        <em>{p.contextFiles().length}</em>
+                      </Show>
+                    </h2>
+                    <Show when={canWrite()}>
+                      <button type="button" class="gp-btn gp-sm gp-act" aria-label={t().projectAddFiles} onClick={() => void p.addFiles()}>
+                        <i class="ti ti-upload" aria-hidden="true" />
+                        {t().contextAdd}
+                      </button>
+                    </Show>
+                  </div>
+                  <Show
+                    when={p.context.data()}
+                    fallback={
+                      <Show when={p.context.error()} fallback={<Loading rows={3} lines={2} lead="mark" />}>
+                        <Failed text={t().projectFilesFailed} onRetry={() => void p.context.refresh()} />
+                      </Show>
+                    }
+                  >
                     <Show
-                      when={project().instructions.trim()}
+                      when={p.contextFiles().length > 0}
                       fallback={
                         <Empty
-                          illustration={<Illustration name="welcome" />}
-                          text={project().permission === "admin" ? t().projectNoInstructions : t().projectNoInstructionsRead}
-                          inlineAction={
-                            project().permission === "admin" ? { label: t().projectNoInstructionsAdd, onClick: p.settings } : undefined
-                          }
+                          illustration={<Illustration name="folder" />}
+                          text={canWrite() ? t().projectNoFiles : t().projectNoFilesRead}
+                          inlineAction={canWrite() ? { label: t().projectNoFilesAdd, onClick: () => void p.addFiles() } : undefined}
                         />
                       }
                     >
-                      {(instructions) => <p class="gp-instr">{instructions()}</p>}
-                    </Show>
-                  </section>
-                  <section class="gp-sec" aria-label={t().projectFiles}>
-                    <div class="gp-shead">
-                      <h2>
-                        {t().projectFiles}
-                        <Show when={p.contextFiles().length}>
-                          <em>{p.contextFiles().length}</em>
-                        </Show>
-                      </h2>
-                      <Show when={canWrite()}>
-                        <button
-                          type="button"
-                          class="gp-btn gp-sm gp-act"
-                          aria-label={t().projectAddFiles}
-                          onClick={() => void p.addFiles()}
-                        >
-                          <i class="ti ti-upload" aria-hidden="true" />
-                          {t().contextAdd}
+                      <ul class="gp-rows">
+                        <For each={p.contextFiles().slice(0, SIDE_FILES)}>
+                          {(file) => {
+                            const sign = fileSign[fileKind(file.mediaType, file.path)];
+                            return (
+                              <li class="gp-r">
+                                <button
+                                  type="button"
+                                  class="gp-r__main"
+                                  onClick={() => void openAssistantContextFiles(p.contextFiles(), file)}
+                                >
+                                  <span class="gp-mark gp-m28" style={{ "--gp-c": sign.colour }} aria-hidden="true">
+                                    <i class={`ti ti-${sign.icon}`} />
+                                  </span>
+                                  <span class="gp-main gp-main--stack">
+                                    <span class="gp-nm">{fileName(file.path)}</span>
+                                    <span class="gp-meta">{formatFileViewSize(file.size, locale())}</span>
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          }}
+                        </For>
+                      </ul>
+                      <Show when={p.contextFiles().length > SIDE_FILES}>
+                        <button type="button" class="gp-more" onClick={() => setView("context")}>
+                          {t().projectAllFiles}
                         </button>
                       </Show>
-                    </div>
-                    <Show
-                      when={p.context.data()}
-                      fallback={
-                        <Show when={p.context.error()} fallback={<Loading rows={3} lines={2} lead="mark" />}>
-                          <Failed text={t().projectFilesFailed} onRetry={() => void p.context.refresh()} />
-                        </Show>
-                      }
-                    >
-                      <Show
-                        when={p.contextFiles().length > 0}
-                        fallback={
-                          <Empty
-                            illustration={<Illustration name="folder" />}
-                            text={canWrite() ? t().projectNoFiles : t().projectNoFilesRead}
-                            inlineAction={canWrite() ? { label: t().projectNoFilesAdd, onClick: () => void p.addFiles() } : undefined}
-                          />
-                        }
-                      >
-                        <ul class="gp-rows">
-                          <For each={p.contextFiles().slice(0, SIDE_FILES)}>
-                            {(file) => {
-                              const sign = fileSign[fileKind(file.mediaType, file.path)];
-                              return (
-                                <li class="gp-r">
-                                  <button
-                                    type="button"
-                                    class="gp-r__main"
-                                    onClick={() => void openAssistantContextFiles(p.contextFiles(), file)}
-                                  >
-                                    <span class="gp-mark gp-m28" style={{ "--gp-c": sign.colour }} aria-hidden="true">
-                                      <i class={`ti ti-${sign.icon}`} />
-                                    </span>
-                                    <span class="gp-main gp-main--stack">
-                                      <span class="gp-nm">{fileName(file.path)}</span>
-                                      <span class="gp-meta">{formatFileViewSize(file.size, locale())}</span>
-                                    </span>
-                                  </button>
-                                </li>
-                              );
-                            }}
-                          </For>
-                        </ul>
-                        <Show when={p.contextFiles().length > SIDE_FILES}>
-                          <button type="button" class="gp-more" onClick={() => setView("context")}>
-                            {t().projectAllFiles}
-                          </button>
-                        </Show>
-                      </Show>
                     </Show>
-                  </section>
-                </aside>
-              </div>
-            </Show>
-          </div>
-        </Canvas>
-        {/* The settings' changes: Cloud's bar at the pane's end saves them and returns to the Project. */}
-        <Show when={project().permission !== "read" ? settings() : null}>
-          {(open) => <SettingsBar settings={open().form} onSaved={() => settingsOf()?.onDone()} />}
-        </Show>
-      </Pane>
-      {p.lightboxView()}
+                  </Show>
+                </section>
+              </aside>
+            </div>
+          </Show>
+        </div>
+      </Canvas>
+      {/* The settings' changes: Cloud's bar at the pane's end saves them and returns to the Project. */}
+      <Show when={project().permission !== "read" ? settings() : null}>
+        {(open) => <SettingsBar settings={open().form} onSaved={() => settingsOf()?.onDone()} />}
+      </Show>
     </>
   );
 }

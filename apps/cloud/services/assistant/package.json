@@ -8,6 +8,12 @@
     ".": "./src/index.ts",
     "./cli": "./src/cli.ts"
   },
+  "imports": {
+    "#assistant-views": {
+      "browser": "./src/frontend/v2/views-lazy.tsx",
+      "default": "./src/frontend/v2/views-eager.tsx"
+    }
+  },
   "scripts": {
     "test": "bun run scripts/test.ts",
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false"

@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { type Action, Button, Canvas, Empty, Failed, Illustration, Loading, Mark, Pane, VirtualTableBody } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Failed, Illustration, Loading, Mark, VirtualTableBody } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import {
   type CodeListDay,
@@ -36,10 +36,6 @@ export default function AssistantAppsV2(
     managed?: ManagedCodePage | null;
     /** Runs and failures of the first page's own Code, from the server; missing ones load in the browser. */
     stats?: CodeListStatsMap;
-    /** The way back to the chat where no sidebar leads there (the side panel). */
-    back?: Action;
-    /** Stands in front of the panel's tabs, which stay mounted behind it. */
-    detail?: boolean;
     /** The side panel's row of "New chat" and "All chats" under the view, as under the chat. */
     end?: JSX.Element;
   },
@@ -196,7 +192,7 @@ export default function AssistantAppsV2(
     </Button>
   );
   return (
-    <Pane label={t().myCode} detail={props.detail} back={props.back} wideBack={Boolean(props.back)}>
+    <>
       <Canvas label={t().myCode} height="fill">
         <div class="cp">
           <Show
@@ -406,7 +402,7 @@ export default function AssistantAppsV2(
           </Canvas>
         )}
       </Show>
-    </Pane>
+    </>
   );
 }
 
