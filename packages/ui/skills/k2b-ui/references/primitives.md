@@ -912,7 +912,15 @@ to hold the space. Keep the old items during a refresh.
 Pass `select.mode: "row"` to make the row choose its checkbox. A stable `rowKey`
 and a named `rowAction` keep the round detail target separate. In this mode
 `open` is inactive, even in the phone list. Use `virtual` for long results.
-Both forms reserve 68 px per entry.
+Both forms reserve 68 px per entry, and the column head is 50 px high.
+
+Every table looks the same, with groups, with boxes, as a long list and with
+personal columns. The column head and the group heads are 36 px high, and the
+head of the current group stays under the column head. One line parts the rows
+and the columns. The whole row goes one step stronger under the pointer: white
+turns grey, a chosen row and the open row keep their tint. The first column has
+weight 500, because it names the row. An app sets none of this. Inside a `Group`
+a table has a small head and no lines.
 
 When a table scrolls within a column, give its own viewport a unique history key, for example
 `scrollKey="orders-rows"` on `Table`. Keep the surrounding `Pane` and the phone stack
@@ -1193,7 +1201,7 @@ takes a `mark` as well.
 "Move to bin"), in groups with air between them: a "…" at the
 row's end in a column of its own that keeps its room, shown only under the
 pointer, with the focus in the row or while its menu is open (the row then
-keeps the pointer's tint), no Tab stop; a right-click or a long press on the
+keeps the ground it has under the pointer), no Tab stop; a right-click or a long press on the
 row and Shift+F10 on its focus open the same menu. The row's focus is its
 link, or the row itself where it opens nothing. An entry's `key` ("F2",
 "Delete") runs it there, once at a time, and a failure shows a toast; name
@@ -1211,7 +1219,7 @@ identity-dependent features. `sticky` works independently.
 Options include `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
-=> { key, head: () => JSX, meta?, count?, action? }` (36 px group rows on the surface;
+=> { key, head: () => JSX, meta?, count?, action? }` (group heads of 36 px on the surface, as wide as the columns that show;
 `action` is one quiet text action after the head and figures, also on the phone; `groupsFold={false}` for groups that are
 only headings, such as days: no arrow, the name on the text edge, always open), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
@@ -1306,7 +1314,8 @@ one.
 ### Text
 
 In a row, keep one shared baseline per line and at most two type styles
-(font, size, weight); an accent is colour OR weight, never both. Codes such as `B-05-1` use the row
+(font, size, weight). Only a table row may have three, which `Table` sets: the name
+in 500, a quiet second line in `meta`, every other cell at 400. An accent is colour OR weight, never both. Codes such as `B-05-1` use the row
 font with proportional figures, also in a table (only its end column is tabular). Units keep the row's size and are only quiet.
 `mono` belongs in a `Facts` value for sign-by-sign reading or copying. Names and codes are never
 cut mid-word: give their column room, wrap or drop a lesser column.

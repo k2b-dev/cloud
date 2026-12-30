@@ -183,7 +183,7 @@ export default function RequestsScreen(props: RequestsScreenProps) {
               cell: (request) => (
                 <Inline>
                   <Avatar name={request.name} decorative />
-                  <Text weight="strong">{request.name}</Text>
+                  <Text>{request.name}</Text>
                 </Inline>
               ),
             },
