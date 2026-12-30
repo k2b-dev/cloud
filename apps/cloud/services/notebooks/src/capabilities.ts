@@ -147,9 +147,9 @@ const capabilityNotFound = (message: string): Result<never> => fail({ code: "NOT
 const capabilityMessages = (context: CapabilityExecutionContext) =>
   notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []).t;
 
-// Only a user-delegated credential acts as its user; every other service account is capped by its scopes.
+// An account that uses the rights of its person acts as this person; every other one is capped by its scopes.
 const effectivePermission = (permission: Exclude<PermissionLevel, "none">, context: CapabilityExecutionContext) => {
-  if (context.actor.kind !== "service_account" || context.actor.serviceAccount.kind === "user_delegated") return permission;
+  if (context.actor.kind !== "service_account" || context.accessSubject.type === "user") return permission;
   const ceiling = actorCredentialScopeCeiling(context.actor, null);
   return hasPermission(ceiling, permission) ? permission : ceiling;
 };
@@ -160,9 +160,7 @@ const scopedNotebookId = (context: CapabilityExecutionContext, required: Permiss
     return context.accessSubject.type === "user" ? ok(null) : fail(err.forbidden(t.accessDenied));
   }
   const account = context.actor.serviceAccount;
-  if (account.kind === "user_delegated") {
-    return context.accessSubject.type === "user" && context.user ? ok(null) : fail(err.forbidden(t.accessDenied));
-  }
+  if (context.accessSubject.type === "user") return context.user ? ok(null) : fail(err.forbidden(t.accessDenied));
   // A standalone or agent account acts under its own grants, capped by its credential scopes.
   if (serviceAccountUsesOwnGrants(account.kind)) {
     return context.accessSubject.type === "service_account" &&

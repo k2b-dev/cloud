@@ -230,7 +230,7 @@ export async function s3ArchiveTransfer(
     if (claims.delegated) {
       const { id, ...credential } = claims.delegated;
       const serviceAccount = await serviceAccounts.get({ id });
-      if (serviceAccount?.kind !== "user_delegated") throw new FilesError("forbidden", 403);
+      if (!serviceAccount) throw new FilesError("forbidden", 403);
       actor = await currentLinkActor({ kind: "service_account", serviceAccount, delegatedUser: user, ...credential });
     }
     request.signal.throwIfAborted();

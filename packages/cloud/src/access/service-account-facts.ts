@@ -23,6 +23,14 @@ export const isCodeAccount = (account: AccountFacts): boolean =>
 export const usesOwnerRights = (account: AccountFacts): boolean =>
   account.access === undefined ? account.kind === "user_delegated" : account.access === "owner";
 
+/**
+ * The person whose current rights this account uses, such as the account of a personal key or of a personal agent, or
+ * null for an account with rights of its own. The facts alone say it: the database fills them for every account, while
+ * the older `kind` and `delegatedUserId` stay empty for an account that Cloud keeps for a person.
+ */
+export const actsForPersonId = (account: Pick<AccountFacts, "owner" | "access">): string | null =>
+  account.access === "owner" && account.owner?.kind === "person" ? account.owner.userId : null;
+
 /** A person gave this account rights of its own: it reaches only what this person shared with it, and what is public. */
 export const isOwnAccountOfPerson = (account: Pick<AccountFacts, "owner" | "access">): boolean =>
   account.owner?.kind === "person" && account.access === "own";

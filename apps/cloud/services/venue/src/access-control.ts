@@ -29,7 +29,7 @@ export type VenueAccessScope = {
 };
 
 /**
- * Resolves who a request acts as. A user-delegated key acts as its user; a
+ * Resolves who a request acts as. An account that uses the rights of its person acts as this person; a
  * standalone or agent account reads through its own grants and a
  * resource-bound key only through its bound venue. Every credential is capped
  * by its scopes.
@@ -39,7 +39,7 @@ export const venueAccessScopeFor = (authority: RequestAuthority, signal?: AbortS
   const permissions = venuePermissions(authority, signal);
   const credentialCeiling = actorCredentialScopeCeiling(authority, null);
   const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
-  if (actor.kind !== "service_account" || actor.serviceAccount.kind === "user_delegated") {
+  if (actor.kind !== "service_account" || user) {
     return ok({ permissions, user, subject, serviceAccountResourceId: null, credentialCeiling });
   }
 
