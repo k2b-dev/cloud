@@ -26,9 +26,11 @@ import {
 /** Whoever changes access waits while a package deletes its accounts, so each one is short. */
 const ACCOUNTS_PER_PACKAGE = 10;
 /**
- * The shortest limit of PostgreSQL: whatever is locked, the package starts again later. A deletion removes rows of many tables,
- * and cannot ask for all of them without waiting. Whoever has waited for this package for a second is ended by PostgreSQL if
- * the package waits for them at that moment, so no wait here may last. A limit of half a second was too long.
+ * The shortest limit that PostgreSQL has. If anything is locked, the package gives up and starts again later. A deletion
+ * also removes and changes rows of many other tables, and there is no NOWAIT for those.
+ *
+ * PostgreSQL ends whoever has waited for this package for a second, if the package waits for them at exactly that moment. So
+ * no wait here may last. This makes it very unlikely that another person is the one who fails, but not impossible.
  */
 const LOCK_WAIT_MS = 1;
 /** As in the takeover, for the functions of the application. They hold nothing that somebody else needs. */

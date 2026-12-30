@@ -466,6 +466,9 @@ that is back by then keeps its accounts, and the next start takes them over. If 
 throws or says nothing to the database for five seconds, nothing is deleted. Your application
 goes on, its log says why, and Cloud tries again after 10 minutes.
 
+If two of your types had the same `type` before, the number for the first one can be too high. It
+then also counts accounts that the second one takes over right after it, and these stay.
+
 If your application gives the ID of a deleted object to a new one, answer `null` for the
 accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
 to use an ID again.

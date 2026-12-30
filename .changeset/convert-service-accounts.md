@@ -3,7 +3,7 @@
 "@k2b/cloud-product": minor
 ---
 
-**Breaking:** At its first start, the new Core converts the service accounts and API keys that are there, once. Stop all applications, back up the database, start Core, and then start the others. If your applications have separate database roles, give them the grants from the update notes before you start them. The way back is the backup.
+**Breaking:** At its first start, the new Core converts the service accounts and API keys that are there, once. Stop all applications, back up the database, start Core alone, wait until it is ready, and then start the others. With a large audit log this first start can take several minutes and must not be interrupted: the update notes say how to estimate the time and the disk space. If your applications have separate database roles, give them the grants from the update notes before you start them. The way back is the backup.
 
 - **These keys end:** keys of people with any scope, keys of agents without `admin`, and all keys that only open AI models. Run `count-service-accounts.ts` before the update: it lists them with their owners. Keys of objects that are gone or in the trash end too, once the application of the object takes over its accounts. The command does not list them, but the update notes have a query for them.
 - **These keys go on with the same rights:** personal keys with full access, keys of agents with `admin`, and keys of applications. Every personal key gets an account of its own that carries its name.
