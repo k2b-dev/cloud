@@ -114,7 +114,8 @@ may create a resource at the top level of an application. See
 [Keep at least one manager](/en/docs/identity/authorization#keep-at-least-one-manager).
 
 `renewAccess`, `accessAtRest`, and `buildAccessServiceAccountCondition` from
-`@k2b/cloud/server`, and `serviceAccounts.createOwnOfPerson` and
-`serviceAccounts.isActive` from `@k2b/cloud/services`, serve an account that a person owns and that has rights of
-its own. See
+`@k2b/cloud/server`, and `serviceAccounts.isActive` from `@k2b/cloud/services`,
+serve an account that a person owns and that has rights of its own. On a public entry,
+`buildAccessPrincipalPermission` caps this account at `read` too. The functions that
+create such an account or add a key to it work only in Core. See
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).

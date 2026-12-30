@@ -13,6 +13,7 @@ import { migrate as migrateDeletedServiceAccounts } from "./deleted-service-acco
 import { enrollDevelopmentAppKeys } from "./development-app-keys";
 import { migrateGroupLabels } from "./group-labels";
 import { repairEncodedMetadata } from "./jsonb-metadata";
+import { migrate as migrateOwnAccountRules } from "./own-account-rules";
 import { migratePosix } from "./posix";
 import { migrateSchema as migrateServiceAccountChangeoverSchema } from "./service-account-changeover";
 import { migrate as migrateServiceAccountFacts } from "./service-account-facts";
@@ -1100,6 +1101,7 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   await migrateServiceAccountObjects();
   await migrateAccessBasis();
+  await migrateOwnAccountRules();
   console.log("  ✓ auth.access table");
 
   await sql`

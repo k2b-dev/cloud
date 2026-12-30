@@ -73,6 +73,8 @@ import {
   capabilityActionPolicy,
   capabilityResultJsonSchema,
   NormalizedCapabilityCallSchema,
+  type ResourcePrincipal,
+  ResourceReadableInputSchema,
 } from "../contracts/capabilities";
 import { CapabilityStreamSchema } from "../contracts/capability-streams";
 import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLevel } from "../contracts/capability-view-level";
@@ -112,6 +114,7 @@ import {
   nestedLeaseTurnMatches,
   nestedSourceDeadline,
 } from "../services/identity/nested-invocation";
+import { withoutOwnAccountsOfPeople } from "../services/identity/resource-readers";
 import type { AuthenticatedWorkload } from "../services/identity/workload-auth";
 import { logger } from "../services/logging";
 import { withMandateIssueAuthority } from "../services/mandates";
@@ -557,6 +560,20 @@ const runCapabilityDispatch = async (
       issues: input.error.issues.slice(0, 20).map((issue) => ({ path: issue.path.join("."), message: issue.message })),
     });
     return invalid;
+  }
+  if (params.workload && params.capabilityId.endsWith(".readable")) {
+    const question = ResourceReadableInputSchema.safeParse(input.data);
+    if (!question.success) return errorResponse("VALIDATION_FAILED", messages.inputSchemaMismatch, 400);
+    const { principals } = question.data;
+    let asked: ResourcePrincipal[];
+    try {
+      asked = await deadline.wait(() => withoutOwnAccountsOfPeople(principals));
+    } catch {
+      deadline.check();
+      return errorResponse("APP_UNAVAILABLE", "Accounts of the reader check unavailable", 503);
+    }
+    if (!asked.length && principals.length) return { status: 200, body: { data: { readable: [] } } };
+    input.data = { ...question.data, principals: asked };
   }
 
   let call: ReturnType<typeof normalizeCapabilityCall>;

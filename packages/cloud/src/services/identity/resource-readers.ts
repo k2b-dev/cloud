@@ -4,6 +4,7 @@ import type { AccessSubject, ServiceAccountAccess } from "../../contracts/shared
 import { sql } from "../../runtime/clients";
 import { decodeAccountCategoryEnabled } from "../account-category-policy";
 import { accountLockedSql } from "../account-lock";
+import { ownAccountOfPersonSql } from "../accounts/group-sql";
 import { toPgUuidArray } from "../postgres";
 import type { ServiceAccount } from "../service-accounts";
 
@@ -79,4 +80,19 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
       },
     ];
   });
+};
+
+/**
+ * Leaves out the accounts of people with rights of their own. Core asks no application whether such an account may read
+ * something: its grants can be at rest, and an application with an older Cloud does not know that. Everybody else, also an
+ * account that nobody knows, stays in the question.
+ */
+export const withoutOwnAccountsOfPeople = async (principals: readonly ResourcePrincipal[]): Promise<ResourcePrincipal[]> => {
+  const accountIds = principals.flatMap((principal) => (principal.type === "service_account" ? [principal.serviceAccountId] : []));
+  if (!accountIds.length) return [...principals];
+  const rows = await sql<{ id: string }[]>`
+    SELECT sa.id FROM auth.service_accounts sa WHERE sa.id = ANY(${toPgUuidArray(accountIds)}::uuid[]) AND ${ownAccountOfPersonSql()}
+  `;
+  const own = new Set(rows.map((row) => row.id));
+  return principals.filter((principal) => principal.type !== "service_account" || !own.has(principal.serviceAccountId.toLowerCase()));
 };

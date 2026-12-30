@@ -1,5 +1,6 @@
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { getProcessApplicationId } from "../_internal/process-identity";
 import { withTransaction } from "../_internal/sql-transaction";
 import { isCodeAccount } from "../access/service-account-facts";
 import type { AdminServiceAccount, AdminServiceAccountOwner } from "../contracts/admin-service-accounts";
@@ -301,6 +302,19 @@ export const isActive = async (params: { id: string }, db: SQL = sql): Promise<b
   return row !== undefined && (!row.of_person || (await currentOwnerPerson(row)) !== null);
 };
 
+/**
+ * The functions give a person an account or a key for one only in Core, whose routes ask the person to confirm it in the
+ * browser. A call in another application is a mistake in its code. This stops the mistake, not somebody who writes to the
+ * tables.
+ */
+export const requireCoreForPerson = (): void => {
+  const appId = getProcessApplicationId();
+  if (appId !== undefined && appId !== "core")
+    throw new Error(
+      "The functions that create an account of a person or an API key for one work only in Core: the person does this in the browser. For work of the application, use ensureManagedServiceAccount().",
+    );
+};
+
 /** An account that acts with all rights of its person. A person can have any number of them, one for each API key. */
 export const createUserDelegated = async (
   params: {
@@ -310,6 +324,7 @@ export const createUserDelegated = async (
   },
   db: SQL = sql,
 ): Promise<Result<ServiceAccount>> => {
+  requireCoreForPerson();
   const name = trimRequired(params.name);
   if (!name) return fail(err.badInput("Service account name is required"));
 
@@ -335,6 +350,7 @@ export const createOwnOfPerson = async (
   params: { name: string; userId: string; createdBy?: string | null },
   options: { db?: SQL } = {},
 ): Promise<Result<ServiceAccount>> => {
+  requireCoreForPerson();
   const name = trimRequired(params.name);
   if (!name) return fail(err.badInput("Service account name is required"));
   if (name.length > MAX_NAME_LENGTH) return fail(err.badInput(`Service account name must be ${MAX_NAME_LENGTH} characters or fewer`));

@@ -62,7 +62,10 @@ strings at runtime.
 Handle all three outcomes:
 
 - `{ state: "checked", readable }`: only the returned principals passed.
-  An empty array means not readable; omit their push.
+  An empty array means not readable; omit their push. Core never asks about an
+  [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own),
+  so it is never among them. For such an account, this does not mean that it may
+  not read the object.
 - `{ state: "not_configured", reason }`: no readable function, credential,
   internal origin, process identity, or Core admission. Show the reason and
   omit push until configured. Core uses `APP_QUERY_NOT_ADMITTED` when the

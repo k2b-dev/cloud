@@ -70,7 +70,7 @@ it is in no group, it gets nothing from "all signed-in people", and it cannot
 create an object at the top level, such as a Space.
 
 There is no dialog yet to create such an account or to add it to an object. For
-the functions behind it, see
+the rules of such an account and the functions that add it to an object, see
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 
 ## Groups inside groups

@@ -95,7 +95,7 @@ suiteFor(
   const rightsOfItsOwn = async (personId: string, name: string) => {
     const account = await serviceAccounts.createOwnOfPerson({ name, userId: personId, createdBy: personId });
     if (!account.ok) throw new Error(account.error.message);
-    const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name, scopes: ["read", "write"] });
+    const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name, scopes: null });
     if (!key.ok) throw new Error(key.error.message);
     return { accountId: account.data.id, headers: { authorization: `Bearer ${key.data.token}` } };
   };

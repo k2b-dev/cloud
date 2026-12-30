@@ -19,6 +19,7 @@ import {
   adminServiceAccountOwner,
   currentOwnerPerson,
   managedWithoutApiKeysSql,
+  requireCoreForPerson,
   type ServiceAccount,
   type ServiceAccountFacts,
   type ServiceAccountFactsRow,
@@ -286,6 +287,8 @@ const insertApiToken = async (
     WHERE sa.id = ${params.serviceAccountId}::uuid FOR SHARE OF sa
   `;
   if (!account || !mayHoldApiKey({ kind: account.kind, ...serviceAccountFacts(account) })) return fail(err.notFound("Service account"));
+  // Every function that adds an API key comes here, also for an account that exists already.
+  if (account.owned_by_user_id !== null) requireCoreForPerson();
   if (account.managed) return fail(err.forbidden("An app manages this account, so it cannot have an API key"));
   if (account.reserved_account) return fail(signInMethodUnavailable);
   const name = normalizeName(params.name);
@@ -299,9 +302,15 @@ const insertApiToken = async (
     if (expiresAt.getTime() <= Date.now()) return fail(endInPast);
   }
 
+  if (params.scopes !== null && isOwnAccountOfPerson(serviceAccountFacts(account)))
+    return fail(err.badInput("The key of a person's account with rights of its own has no scopes"));
   const ofApp = account.owned_by_type === "cloud.app";
   if (ofApp && params.scopes === null) return fail(err.badInput("The key of an app needs scopes"));
   if (!ofApp && (account.owned_by_user_id !== null || account.owned_by_type !== null)) {
+    // An older view of the data does not show a key that came after it.
+    const [transaction] = await db<{ isolation: string }[]>`SELECT current_setting('transaction_isolation') AS isolation`;
+    if (transaction?.isolation !== "read committed")
+      throw new Error("Adding an API key to the account of a person or an object needs a READ COMMITTED transaction");
     // The row lock above is shared, so this one decides between two new keys at the same time.
     await lockAccountKeys(db, params.serviceAccountId);
     const [other] = await db`
@@ -496,7 +505,10 @@ const createdKey = ({ credential }: NewApiKey) => ({
 
 const createAccount = async (db: SQL, owner: NewServiceAccountOwner, name: string): Promise<Result<ServiceAccount>> => {
   const createdBy = keyActor(owner).id;
-  if (owner.type === "person") return serviceAccounts.createUserDelegated({ name, delegatedUserId: owner.user.id, createdBy }, db);
+  if (owner.type === "person")
+    return owner.access === "own"
+      ? serviceAccounts.createOwnOfPerson({ name, userId: owner.user.id, createdBy }, { db })
+      : serviceAccounts.createUserDelegated({ name, delegatedUserId: owner.user.id, createdBy }, db);
   if (owner.type === "organization") return serviceAccounts.createStandalone({ name, createdBy }, db);
   const { appId, resourceType, resourceId } = owner;
   return serviceAccounts.createResourceBound({ name, appId, resourceType, resourceId, createdBy }, db);
@@ -504,12 +516,8 @@ const createAccount = async (db: SQL, owner: NewServiceAccountOwner, name: strin
 
 type NewServiceAccountWithKey = { owner: NewServiceAccountOwner; name: string; expiresAt?: string | null; requestId?: string | null };
 
-const refusedNewOwner = (owner: NewServiceAccountOwner) => {
-  if (owner.type === "person" && owner.access !== "owner")
-    return err.badInput("An account of a person with rights of its own cannot be created yet");
-  if (owner.type === "resource" && isAppAccountBinding(owner)) return err.badInput("An app signs in with keys of its own");
-  return null;
-};
+const refusedNewOwner = (owner: NewServiceAccountOwner) =>
+  owner.type === "resource" && isAppAccountBinding(owner) ? err.badInput("An app signs in with keys of its own") : null;
 
 const createAccountAndKey = async (
   { owner, name, expiresAt = null, requestId }: NewServiceAccountWithKey,
@@ -524,7 +532,8 @@ const createAccountAndKey = async (
       target: { type: "service_account_credential", id: null, label: name },
       metadata: {
         kind: "api_token",
-        access: modelsOnly ? "models" : "full",
+        // The key of a person's account with rights of its own opens nothing yet; every other one opens all its owner gave it.
+        access: modelsOnly ? "models" : owner.type === "person" && owner.access === "own" ? "own" : "full",
         ...(owner.type === "resource" ? { appId: owner.appId, resourceType: owner.resourceType, resourceId: owner.resourceId } : {}),
       },
       requestId,
