@@ -11,6 +11,11 @@ import type {} from "../../test/v2-picker-panel.client";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "body { margin: 0; height: 100vh; } .ti { display: inline-block; width: 1em; height: 1em; }";
+/** The letters of the page itself, for a test that asks whether words fit. */
+const font = () => {
+  const file = readFileSync(resolve(import.meta.dir, "../../node_modules/@fontsource/onest/files/onest-latin-400-normal.woff2"));
+  return `@font-face { font-family: "Onest"; font-weight: 400; src: url(data:font/woff2;base64,${file.toString("base64")}) format("woff2"); }`;
+};
 let browser: Browser;
 let bundle: string;
 beforeAll(async () => {
@@ -20,8 +25,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Setup = { width?: number; height?: number; still?: boolean; userAgent?: string; before?: () => void };
-const withPage = async ({ width = 1440, height = 800, still, userAgent, before }: Setup, run: (page: Page) => Promise<void>) => {
+type Setup = { width?: number; height?: number; still?: boolean; userAgent?: string; before?: () => void; styles?: string };
+const withPage = async (
+  { width = 1440, height = 800, still, userAgent, before, styles = "" }: Setup,
+  run: (page: Page) => Promise<void>,
+) => {
   const phone = width < 1024;
   const context = await browser.newContext({
     viewport: { width, height },
@@ -35,7 +43,7 @@ const withPage = async ({ width = 1440, height = 800, still, userAgent, before }
     page.setDefaultTimeout(5000);
     const errors = pageErrors(page);
     await page.setContent(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}${styles}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     if (before) await page.evaluate(before);
     await page.addScriptTag({ content: bundle });
@@ -175,13 +183,26 @@ for (const width of [1440, 390])
 const watched = async (page: Page, run: () => Promise<void>) => {
   await page.evaluate(() => {
     const frames: { top: number; bottom: number }[] = [];
+    // a press or a key between a frame and its reading has changed what is not drawn yet
+    let drawn = true;
+    for (const name of ["click", "keydown"])
+      addEventListener(
+        name,
+        () => {
+          drawn = false;
+        },
+        true,
+      );
     const read = () => {
       const panel = [...document.querySelectorAll<HTMLElement>(".k2-pop")].find((element) => element.checkVisibility());
-      if (panel) {
+      if (panel && drawn) {
         const { top, bottom } = panel.getBoundingClientRect();
         frames.push({ top, bottom });
       }
-      watching = requestAnimationFrame(() => setTimeout(read));
+      watching = requestAnimationFrame(() => {
+        drawn = true;
+        setTimeout(read);
+      });
     };
     let watching = 0;
     read();
@@ -243,6 +264,188 @@ for (const width of [1440, 390])
       });
       expect(half).toBeGreaterThan(low + 8);
       expect(half).toBeLessThan(high - 8);
+    });
+  }, 60_000);
+
+for (const still of [false, true])
+  test(`a panel keeps its edge on every frame, above its button and under it${still ? ", also without motion" : ""}`, async () => {
+    for (const height of [900, 800, 700, 480])
+      await withPage({ height, still }, async (page) => {
+        const panel = windows(page);
+        for (const name of ["Corner", "Middle"]) {
+          await button(page, name).click();
+          await panel.waitFor();
+          await settled(page);
+          const stood = await box(panel);
+          const above = stood.y < (await box(button(page, name))).y;
+          if (name === "Corner") expect(above).toBe(true);
+          for (const target of [colour(page, "Fill"), icon(page, "Icon")]) {
+            const frames = await watched(page, async () => {
+              await target.click();
+              await stepOf(page).waitFor();
+              await settled(page);
+              // the list keeps its height: the panel moves for it and is not squeezed into the room beside its button
+              const list = stepOf(page).locator(".k2-icons-grid");
+              if (await list.count()) near((await box(list)).height, Math.min(320, height * 0.44));
+              await page.keyboard.press("Escape");
+              await stepOf(page).waitFor({ state: "detached" });
+              await settled(page);
+            });
+            expect(frames.length).toBeGreaterThan(4);
+            const off = frames.filter(({ top, bottom }) => {
+              const tall = bottom - top;
+              return above
+                ? Math.abs(bottom - Math.max(8 + tall, stood.y + stood.height)) > 1
+                : Math.abs(top - Math.max(8, Math.min(stood.y, height - 8 - tall))) > 1;
+            });
+            expect({ height, name, off }).toEqual({ height, name, off: [] });
+            expect(await panel.boundingBox()).toEqual(stood);
+          }
+          await page.keyboard.press("Escape");
+          await panel.waitFor({ state: "hidden" });
+        }
+      });
+  }, 120_000);
+
+/** Two lines in the foot of a dialog. */
+const words = "Two other rules already have this name. Choose another name, or change the rules that have it first.";
+/** Opens the dialog "New rule", works in it, and gives its place and that of the fields under the change. */
+const rule = async (page: Page, change: (dialog: Locator) => Promise<void>) => {
+  await press(page, button(page, "New rule"));
+  const dialog = page.locator(".k2-dialog:visible");
+  await dialog.waitFor();
+  await settled(page);
+  await press(page, field(page, "Name").getByRole("textbox"));
+  await change(dialog);
+  await settled(page);
+  const places = async () => ({
+    dialog: await box(dialog),
+    icon: await box(icon(page, "Rule icon")),
+    colour: await box(colour(page, "Rule colour")),
+    foot: await box(button(page, "Save")),
+  });
+  return { dialog, places };
+};
+const say = async (page: Page, text: string | undefined) => {
+  await page.evaluate((said) => window.__k2Say?.(said), text);
+  await settled(page);
+};
+const more = (page: Page) => press(page, page.getByRole("checkbox", { name: "More choices" }));
+
+for (const width of [1440, 390])
+  test(`${width}: a picker takes its room in a dialog that has kept its place, and gives all of it back`, async () => {
+    const changes: Record<string, (page: Page) => Promise<void>> = {
+      "more fields": more,
+      "a status": (page) => say(page, words),
+      "a status, then more fields": async (page) => {
+        await say(page, words);
+        await more(page);
+      },
+    };
+    for (const still of [false, true])
+      for (const [name, change] of Object.entries(changes))
+        await withPage({ width, height: 900, still }, async (page) => {
+          const { dialog, places } = await rule(page, () => change(page));
+          const before = await places();
+          for (const picks of ["colour", "icon"]) {
+            const target = picks === "icon" ? icon(page, "Rule icon") : colour(page, "Rule colour");
+            await target.scrollIntoViewIfNeeded();
+            const stood = await places();
+            await press(page, target);
+            await below(page).waitFor();
+            await settled(page);
+            const picker = await box(below(page));
+            const during = await places();
+            // whole in sight: under the head and above the foot
+            const body = await box(dialog.locator(".k2-dialog-body"));
+            expect(picker.y).toBeGreaterThanOrEqual(body.y);
+            expect(picker.y + picker.height).toBeLessThanOrEqual(body.y + body.height + 1);
+            // Words in the foot do not hold the dialog at the height it had. With more fields it is as high as it can get,
+            // and the phone's sheet has room for the colours without growing.
+            const grown = during.dialog.height - stood.dialog.height;
+            expect(grown).toBeGreaterThan(name === "a status" && (width === 1440 || picks === "icon") ? 40 : -1);
+            await page.keyboard.press("Escape");
+            await below(page).waitFor({ state: "detached" });
+            await settled(page);
+            expect({ name, places: await places() }).toEqual({ name, places: stood });
+          }
+          expect((await places()).dialog).toEqual(before.dialog);
+        });
+  }, 120_000);
+
+for (const width of [1440, 390])
+  test(`${width}: a status that comes or goes over an open picker leaves the dialog as it would without one`, async () => {
+    await withPage({ width, height: 900 }, async (page) => {
+      const { places } = await rule(page, async () => undefined);
+      const none = await places();
+      await icon(page, "Rule icon").focus();
+      await say(page, words);
+      const said = await places();
+      await say(page, undefined);
+      expect(await places()).toEqual(none);
+      const over = async (text: string | undefined) => {
+        await press(page, icon(page, "Rule icon"));
+        await below(page).waitFor();
+        await settled(page);
+        await say(page, text);
+        await page.keyboard.press("Escape");
+        await below(page).waitFor({ state: "detached" });
+        await settled(page);
+        return places();
+      };
+      expect(await over(words)).toEqual(said);
+      expect(await over(undefined)).toEqual(none);
+    });
+  }, 60_000);
+
+for (const width of [1440, 390])
+  test(`${width}: the icons stand in as many columns as the picker has room for, and no name breaks`, async () => {
+    await withPage({ width, height: 900, styles: font() }, async (page) => {
+      await page.evaluate(() => document.fonts.load("12px Onest"));
+      const open = async (target: Locator, picker: Locator) => {
+        await press(page, target);
+        await picker.waitFor();
+        await settled(page);
+        const found = await picker.evaluate((element) => {
+          const rows = [...element.querySelectorAll('[role="row"]')];
+          const names = [...element.querySelectorAll<HTMLElement>(".k2-icons-cell > span")].filter(
+            (name) => !name.textContent?.includes(" "),
+          );
+          return {
+            columns: rows[0]?.children.length ?? 0,
+            room: element.querySelector(".k2-icons-head")?.getBoundingClientRect().width ?? 0,
+            broken: names.filter((name) => name.offsetHeight > 24).map((name) => name.textContent),
+          };
+        });
+        expect(found.broken).toEqual([]);
+        expect(found.columns).toBe(Math.max(1, Math.floor(found.room / 76)));
+        // a key goes to the same place in the next row
+        const cells = picker.getByRole("gridcell");
+        await cells.first().focus();
+        await page.keyboard.press("ArrowDown");
+        expect(await focused(cells.nth(found.columns))).toBe(true);
+        await page.keyboard.press("End");
+        expect(await focused(cells.nth(2 * found.columns - 1))).toBe(true);
+        await page.keyboard.press("Escape");
+        await picker.waitFor({ state: "hidden" });
+        await settled(page);
+        return found.columns;
+      };
+      const columns: Record<string, number> = {};
+      columns.page = await open(icon(page, "Page icon"), windows(page));
+      for (const name of ["Look", "Narrow"]) {
+        await press(page, button(page, name));
+        await windows(page).waitFor();
+        columns[name] = await open(icon(page, "Icon"), stepOf(page));
+        await page.keyboard.press("Escape");
+        await windows(page).waitFor({ state: "hidden" });
+      }
+      await rule(page, () => more(page));
+      columns.half = await open(icon(page, "Half icon"), below(page));
+      columns.dialog = await open(icon(page, "Rule icon"), below(page));
+      expect(columns).toEqual(
+        width === 390 ? { page: 4, Look: 4, Narrow: 4, half: 2, dialog: 4 } : { page: 5, Look: 3, Narrow: 2, half: 2, dialog: 5 },
+      );
     });
   }, 60_000);
 

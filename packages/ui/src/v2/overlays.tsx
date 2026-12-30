@@ -2,6 +2,7 @@ import { createEffect, createSignal, type JSX, onCleanup, onMount, children as r
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
+import { dialogRooms } from "./behavior/dialog-room";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
 import { OverPage } from "./columns-context";
 import { Icon, Mark, type MarkProps } from "./marks";
@@ -203,6 +204,8 @@ const DialogRoot = (incoming: DialogProps) => {
     // (`offsetHeight`): an opening dialog's scale does not change them
     let rest: { dialog: number; foot: number; body: number; words: string | null } | undefined;
     let kept = false;
+    // a picker is unfolded in the content (see `pick`)
+    let picking = false;
     const release = () => {
       kept = false;
       if (body) body.style.height = "";
@@ -217,12 +220,12 @@ const DialogRoot = (incoming: DialogProps) => {
     // bottom and a stage has one size: neither keeps a top.
     const hold = () => {
       const box = dialogOf();
-      if (anchor === undefined || kept || !box) return;
+      if (anchor === undefined || (kept && !picking) || !box) return;
       box.style.marginTop = `${Math.max(32, Math.min(anchor, window.innerHeight - 32 - box.offsetHeight))}px`;
       box.style.marginBottom = "auto";
     };
     const held = new ResizeObserver(hold);
-    const engage = (event: Event) => {
+    const engage = (event: { target: EventTarget | null }) => {
       const box = dialogOf();
       if (anchor !== undefined || !box || props.stage || box.getAttribute("data-presentation") === "sheet") return;
       if (!(event.target instanceof Node) || !box.contains(event.target)) return;
@@ -280,12 +283,12 @@ const DialogRoot = (incoming: DialogProps) => {
     };
     const sizes = new ResizeObserver(() => {
       const box = dialogOf();
-      if (kept || !body || !box || props.stage) return;
+      if (kept || picking || !body || !box || props.stage) return;
       read(body, box);
     });
-    const said = new MutationObserver(() => {
+    const say = () => {
       const box = dialogOf();
-      if (!rest || !body || !box || props.stage) return;
+      if (!rest || picking || !body || !box || props.stage) return;
       const grown = bar.offsetHeight - rest.foot;
       // the status takes its first room again: the dialog and its content get their own height back
       if (Math.abs(grown) < 0.5) {
@@ -295,7 +298,22 @@ const DialogRoot = (incoming: DialogProps) => {
       if (!kept && words() === rest.words) return;
       kept = true;
       fit(body, box, rest, grown);
-    });
+    };
+    const said = new MutationObserver(say);
+    // A picker unfolds, or has folded (`behavior/dialog-room.ts`). Meanwhile the dialog keeps its top as with any other
+    // content, and nothing it learns of its size or its status counts: the content is measured again after it.
+    const pick = (unfolds: boolean, anew?: boolean) => {
+      const box = dialogOf();
+      if (!body || !box) return;
+      engage({ target: box });
+      hold();
+      picking = unfolds;
+      if (anew) {
+        release();
+        read(body, box);
+      } else if (anew === false) say();
+      note();
+    };
     // Content that is loaded: something came (the content's elements or words changed, a script filled in a text, a picture
     // got its size) and changed the height, apart from the lines under a field, and it came by itself, not while a key, a
     // press or an input of the person was handled. A height that changes where nothing came is no load: a window that is
@@ -332,7 +350,7 @@ const DialogRoot = (incoming: DialogProps) => {
       if (!body || !box || props.stage) return;
       const before = known;
       known = tall(body);
-      if (turning || !rest || !before || !(came || (!acting && known.filled !== before.filled))) return;
+      if (turning || picking || !rest || !before || !(came || (!acting && known.filled !== before.filled))) return;
       const grown = known.parts - before.parts;
       // a line under a field makes its field higher by itself at most (2 px for rounding)
       const line = known.lines - before.lines;
@@ -414,6 +432,7 @@ const DialogRoot = (incoming: DialogProps) => {
       });
     };
     if (body) {
+      dialogRooms.set(body, pick);
       sizes.observe(body);
       came.observe(body, { childList: true, subtree: true, characterData: true });
       body.addEventListener("scroll", look, { signal: deeds.signal });

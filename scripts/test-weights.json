@@ -931,6 +931,7 @@
     "@k2b/ui src/v2/persist-widths.browser.test.ts": 16.7,
     "@k2b/ui src/v2/phone-head-actions.browser.test.ts": 19.5,
     "@k2b/ui src/v2/phone-nav.browser.test.ts": 43.2,
+    "@k2b/ui src/v2/picker-panel.browser.test.ts": 149.1,
     "@k2b/ui src/v2/placeholders.browser.test.ts": 21.5,
     "@k2b/ui src/v2/pointer.browser.test.ts": 14.2,
     "@k2b/ui src/v2/popover-trigger.browser.test.ts": 4,

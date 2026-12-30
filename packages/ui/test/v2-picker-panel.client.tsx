@@ -13,6 +13,7 @@ declare global {
     __k2Busy?: (busy: boolean) => void;
     __k2Close?: () => void;
     __k2Built?: number;
+    __k2Say?: (words: string | undefined) => void;
   }
 }
 
@@ -76,8 +77,11 @@ const Look = (props: { fill?: boolean }) => {
 };
 
 const App = () => {
-  const [dialog, setDialog] = createSignal<"label" | "stage" | "settings">();
+  const [dialog, setDialog] = createSignal<"label" | "stage" | "settings" | "rule">();
   const [corner, setCorner] = createSignal(false);
+  const [more, setMore] = createSignal(false);
+  const [status, setStatus] = createSignal<string>();
+  window.__k2Say = setStatus;
   window.__k2Close = () => {
     setCorner(false);
     setDialog(undefined);
@@ -95,12 +99,20 @@ const App = () => {
         <Button onClick={() => setDialog("label")}>New label</Button>
         <Button onClick={() => setDialog("stage")}>Large</Button>
         <Button onClick={() => setDialog("settings")}>Settings</Button>
+        <Button onClick={() => setDialog("rule")}>New rule</Button>
       </div>
       <div style={at({ top: "260px", left: "16px" })}>
         <Popover label="Look" title="Look" content={<Look />} />
       </div>
       <div style={at({ bottom: "16px", right: "16px" })}>
         <Popover label="Corner" title="Corner" open={corner()} onOpenChange={setCorner} content={<Look />} />
+      </div>
+      {/* the room under it and above it is less than a list of icons needs */}
+      <div style={at({ top: "50%", left: "50%" })}>
+        <Popover label="Middle" title="Middle" content={<Look />} />
+      </div>
+      <div style={at({ top: "8px", left: "45%" })}>
+        <Popover label="Narrow" title="Narrow" width={200} content={<Look />} />
       </div>
       <div style={at({ top: "8px", right: "16px" })}>
         <Popover label="Long" title="Long" foot={<Button>Done</Button>} content={<Look fill />} />
@@ -131,6 +143,41 @@ const App = () => {
         </Field>
         <Field label="Stage icon">
           <IconInput value="ti ti-book" options={icons} onChange={pick} />
+        </Field>
+      </Dialog>
+      <Dialog
+        title="New rule"
+        open={dialog() === "rule"}
+        onOpenChange={(open) => setDialog(open ? "rule" : undefined)}
+        status={status()}
+        foot={<Button onClick={() => setDialog(undefined)}>Save</Button>}
+      >
+        <Field label="Name">
+          <Input value="Weekly" />
+        </Field>
+        <Check label="More choices" checked={more()} onChange={setMore} />
+        <Show when={more()}>
+          <For each={["First", "Second", "Third"]}>
+            {(name) => (
+              <Field label={name}>
+                <Input value="" />
+              </Field>
+            )}
+          </For>
+          <Field.Row>
+            <Field label="Short name">
+              <Input value="" />
+            </Field>
+            <Field label="Half icon">
+              <IconInput value="" onChange={pick} />
+            </Field>
+          </Field.Row>
+        </Show>
+        <Field label="Rule icon">
+          <IconInput value="" onChange={pick} />
+        </Field>
+        <Field label="Rule colour">
+          <ColorInput swatches={swatches} value="#2563eb" onChange={pick} />
         </Field>
       </Dialog>
       <Dialog title="Settings" open={dialog() === "settings"} onOpenChange={(open) => setDialog(open ? "settings" : undefined)} foot={null}>

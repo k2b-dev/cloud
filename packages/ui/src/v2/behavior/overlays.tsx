@@ -76,8 +76,17 @@ const moves = (element: Element) => element.getAnimations().filter((animation) =
 
 /** Names the moves of a step in a popover (`steps.ts`), so `holdSheetBottom` tells them from core's spring. */
 export const STEP_MOVE = "k2-step";
-/** Where a popover stands while a step in it holds it (`steps.ts`): a place of its own, read on every frame. */
-export type Stand = { getBoundingClientRect: () => DOMRect };
+/**
+ * Where a popover stands while a step in it holds it (`steps.ts`), in place of what its caller asked for: at the line of its
+ * fixed edge, read on every frame, and on its own side of that line. The line keeps to the window by itself: with no room
+ * left to keep, core has no reason to change the side.
+ */
+export type Stand = {
+  anchor: { getBoundingClientRect: () => DOMRect };
+  side: "top" | "bottom";
+  sideOffset: 0;
+  collisionPadding: 0;
+};
 /** The popovers on the page: `hold` lets one stand at a place instead of its trigger; `anchor` is the one its caller gave. */
 export const standing: WeakMap<Element, { hold: (at: Stand | undefined) => void; anchor: () => unknown }> = /* @__PURE__ */ new WeakMap();
 
@@ -339,16 +348,15 @@ export function usePopover(
     // as a sheet on the phone it holds its bottom when its content changes height, as a dialog's sheet does
     Popup: (props) => {
       const [at, hold] = createSignal<Stand>();
-      // functions of their own: a condition in the markup would make a memo each time core reads it in a handler
-      const anchor = () => at() ?? props.anchor;
-      const side = () => (at() ? "bottom" : props.side);
-      const sideOffset = () => (at() ? 0 : props.sideOffset);
+      // a function: a condition in the markup would make a memo each time core reads it in a handler
+      const placed = () => at() ?? props;
       return (
         <Content
           {...props}
-          anchor={anchor()}
-          side={side()}
-          sideOffset={sideOffset()}
+          anchor={placed().anchor}
+          side={placed().side}
+          sideOffset={placed().sideOffset}
+          collisionPadding={placed().collisionPadding}
           ref={(element: HTMLElement) => {
             surface = element;
             standing.set(element, { hold, anchor: () => props.anchor });
