@@ -539,9 +539,8 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   }
   unsent.set(startState.doc, new Map(all.map(({ edit, at }) => [keyOf(at), edit])));
   const lost = new Map<Edit, Range[]>();
-  const size = sizeOf(tablesIn(before.start));
-  let othersKnown: Set<string> | undefined;
-  const othersThen = () => (othersKnown ??= textsBefore(tablesIn(before.start), all));
+  let then: Pick<Check, "others" | "before"> | undefined;
+  const thenAll = () => (then ??= { others: textsBefore(tablesIn(before.start), all), before: textsBefore(tablesIn(before.start), []) });
   const textIn = (edit: Edit) => {
     const [own] = lettersOf(edit, update);
     return (edit.owed?.source ?? (own ? startState.sliceDoc(own.from, own.to) : "")).trim();
@@ -551,7 +550,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     const line = table && gridLine(table, at.r);
     const anew = !mine && line && edges(line, at.c).some((pos) => alive(before, tools, pos) === null);
     lost.set(edit, survivors(changes, anew ? lettersOf(edit, update) : (edit.owed?.left ?? [])));
-    if (anew || (edit.owed && !mine)) checkLater(view, tools, edit, { text: textIn(edit), others: othersThen(), size });
+    if (anew || (edit.owed && !mine)) checkLater(view, tools, edit, { text: textIn(edit), ...thenAll() });
   }
   if (sent && !strays.get(view)?.length) ghosts.set(view, ghosts.get(view)?.filter(({ until }) => Date.now() < until) ?? []);
   const clear = () => {
@@ -576,7 +575,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
       whole.push(bare(edit.owed?.source ?? (ranges[0] ? startState.sliceDoc(ranges[0].from, ranges[0].to) : "")));
     }
     const known = (ghosts.get(view) ?? []).map(({ text }) => text).slice(-MOST);
-    const others = othersThen();
+    const { others } = thenAll();
     const sweep = (ranges: Range[]) => {
       if (!ranges.length) return;
       swept = true;
@@ -654,7 +653,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
         // Without letters on their way the server had all of it, and somebody took it away or moved it.
         const rest = lost.get(edit)!;
         if (rest.length || swept) recover(view, cellDisplayMap(text).text, "cellRemoved");
-        else if (text) checkLater(view, tools, edit, { text, others: othersThen(), size, gone: true });
+        else if (text) checkLater(view, tools, edit, { text, ...thenAll(), gone: true });
         if (!now) takeAway(view, tools, rest);
         return false;
       }
@@ -669,10 +668,9 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   waits.get(view)?.follow(update);
 };
 
-/** What this person typed in a cell that somebody else wrote anew, and what the others held then. `gone`: it is not found again. */
-type Check = { text: string; others: Set<string>; size: number; gone?: boolean };
+/** What this person typed in a cell that somebody else wrote anew, what the others held then, and what all cells held. `gone`: it is not found again. */
+type Check = { text: string; others: Set<string>; before: Set<string>; gone?: boolean };
 const checks = new WeakMap<EditorView, Map<Edit, Check>>();
-const sizeOf = (tables: readonly Table[]) => tables.reduce((size, table) => size + rowCount(table) * width(table), 0);
 /**
  * The last word on letters that were on their way: when all is written, the cell holds the whole text, or the person gets
  * it back. Several moves can meet in ways that nobody can tell apart, and then no letter may stay elsewhere without a word.
@@ -691,32 +689,33 @@ const checkLater = (view: EditorView, tools: TableTools, edit: Edit, check: Chec
     const textAt = (at: Place) => cellOf(tables[at.table], at)?.text ?? "";
     const cells = tables.flatMap(({ lines }) => lines.flatMap(({ cells }) => cells));
     const strange: Range[] = [];
-    for (const [edit, { text, others, gone, size }] of all) {
+    for (const [edit, { text, others, before, gone }] of all) {
       if (choice?.edit === edit) {
         if (edit.from !== null && !edit.owed && textAt({ ...choice.a, table: choice.table }) !== edit.base.trim()) lose(view, choice);
         continue;
       }
       const left = leftCells.get(view)?.find((cell) => cell.edit === edit);
-      if (left ? edit.owed || bare(textAt(left.at)).includes(bare(text)) : !gone) continue;
-      if (gone) {
-        // Somebody moved all of it, and no other cell reads the same.
-        if (!others.has(text) && cells.some((cell) => cell.text === text)) continue;
-        // Somebody took the cell away, with all that it held.
-        const part = cells.some((cell) => !others.has(cell.text) && [...bare(text)].some((sign) => cell.text.includes(sign)));
-        if (sizeOf(tables) < size && !part) continue;
-      }
-      leftCells.set(view, leftCells.get(view)?.filter((cell) => cell !== left) ?? []);
-      recover(view, cellDisplayMap(text).text, "cellRemoved");
-      // The person has all of it, so nothing of it stays with the text of somebody else.
-      const own = [
-        ...(leftCells.get(view) ?? []).map(({ at }) => at),
-        ...(left ? [left.at] : []),
-        ...(choice ? [{ ...choice.a, table: choice.table }] : []),
-      ];
+      const now = left && textAt(left.at);
+      // Somebody moved all of it, and no other cell reads the same.
+      const whole = now === undefined ? !others.has(text) && cells.some((cell) => cell.text === text) : bare(now).includes(bare(text));
+      if (edit.owed || whole || !(left || gone)) continue;
+      // A part of it with the text of somebody else. Cells of this person have their own check.
+      const own = (leftCells.get(view) ?? []).map(({ at }) => at);
+      if (choice) own.push({ ...choice.a, table: choice.table });
       const mine = own.map((at) => cellOf(tables[at.table], at)?.from);
       const known = longestFirst(others);
-      for (const cell of cells)
-        if (!mine.includes(cell.from) && !others.has(cell.text)) strange.push(...beside(cell, known, (more) => madeOf(more, [bare(text)])));
+      const parts = cells
+        .filter((cell) => !mine.includes(cell.from) && !before.has(cell.text))
+        .flatMap((cell) => beside(cell, known, (more) => madeOf(more, [bare(text)])));
+      // Without one, somebody took the cell away or wrote in it, or this person undid it, and all of it was there then.
+      if (!parts.length && !(now !== undefined && now !== text && heldIn.get(edit)?.includes(now))) continue;
+      if (left)
+        leftCells.set(
+          view,
+          leftCells.get(view)!.filter((cell) => cell !== left),
+        );
+      recover(view, cellDisplayMap(text).text, "cellRemoved");
+      strange.push(...parts);
     }
     takeAway(view, tools, strange);
   });

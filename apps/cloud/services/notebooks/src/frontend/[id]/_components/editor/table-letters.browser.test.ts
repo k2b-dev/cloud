@@ -153,6 +153,29 @@ test("a paste and letters on their way while the column moves: both keep their c
   }
 }, 60_000);
 
+test("many letters on their way in a table at the end of the note, while others move the column: the caret stays in the note", async () => {
+  for (const times of [1, 2, 3]) {
+    await using note = await open();
+    const { page } = note;
+    await cell(page, 3, 3).click();
+    await page.keyboard.type("ab");
+    await page.evaluate(async (times) => {
+      window.noteHarness.hold(true, { text: true });
+      for (const [action, column] of [
+        ["moveColLeft", 3],
+        ["moveColRight", 2],
+        ["moveColLeft", 3],
+      ].slice(0, times) as ["moveColLeft", number][])
+        await window.noteHarness.peerTable(action, column, 0);
+    }, times);
+    await page.keyboard.type("cdefghijklmnopqrstuvwxyz");
+    await page.evaluate(() => window.noteHarness.hold(false));
+    await page.keyboard.type("0123");
+    const rows = changed(start, (rows) => (rows[3]![3] = "abcdefghijklmnopqrstuvwxyz0123"));
+    await ends(page, { rows: times % 2 ? left(rows, 3) : rows, back: "" });
+  }
+}, 60_000);
+
 test("a paste over cells that the person just wrote in, while others move columns and a row: no part of it stays with another cell", async () => {
   const lanes = [0, 1, 2, 3].map(async (lane) => {
     for (let round = lane; round < 20; round += 4) {
