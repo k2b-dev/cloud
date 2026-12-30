@@ -3,6 +3,9 @@ import { createSignal, createUniqueId, onCleanup, onMount } from "solid-js";
 import { useFilesMessages } from "./messages";
 import type { Answer, Problem } from "./requests";
 
+/** Files that were not uploaded, or a sentence about something else. */
+export type Undone = { files: readonly string[] } | { deed: string };
+
 export type NameTask = {
   title: string;
   /** Where the name is used, such as "in Projects". */
@@ -15,8 +18,8 @@ export type NameTask = {
   place: string;
   /** Its ID: who loses the right for this folder loses the dialog. */
   folder: string;
-  /** What did not happen then: a file that was not uploaded, or a sentence. Null while the request is on its way. */
-  undone: () => { file: string } | { deed: string } | null;
+  /** What did not happen then. Null while the request is on its way. */
+  undone: () => Undone | null;
   /** Stores it. A refusal keeps the dialog open with what was typed. */
   run: (name: string) => Promise<Answer<unknown>>;
 };

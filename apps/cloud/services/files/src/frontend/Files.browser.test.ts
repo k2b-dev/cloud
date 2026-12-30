@@ -483,6 +483,21 @@ describe("New, upload, download and rename", () => {
       files.before = () => {};
       await press(tab.getByRole("button", { name: "Erneut versuchen" }));
       await tab.getByRole("link", { name: "Später.txt" }).waitFor();
+      // Several that fail for one reason are told together and go again together.
+      const more = ["Später 2.txt", "Später 3.txt", "Später 4.txt", "Später 5.txt"];
+      files.before = ({ path }) => (path.endsWith("/files") ? "offline" : undefined);
+      await choose(
+        tab,
+        more.map((name) => file(name)),
+      );
+      await tab
+        .getByText("4 Dateien wurden nicht hochgeladen: „Später 2.txt“, „Später 3.txt“, „Später 4.txt“ und 1 weitere.")
+        .first()
+        .waitFor();
+      expect(await tab.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+      files.before = () => {};
+      await press(tab.getByRole("button", { name: "Erneut versuchen" }));
+      for (const name of more) await tab.getByRole("link", { name }).waitFor();
     });
   });
 
@@ -579,10 +594,10 @@ describe("New, upload, download and rename", () => {
 
 /** What the messages of the page say, each as one text. */
 const toasts = (tab: Page) => tab.locator(".k2-toast .k2-toast-text").allInnerTexts();
-/** The one message on the page. The first one of a page comes once the page has loaded what draws it. */
-const expectMessage = async (tab: Page, message: string) => {
-  await until("the message", async () => (await toasts(tab)).length > 0);
-  expect(await toasts(tab)).toEqual([message]);
+/** The messages on the page, in any order. The first one of a page comes once the page has loaded what draws it. */
+const expectMessage = async (tab: Page, ...messages: string[]) => {
+  await until("the message", async () => (await toasts(tab)).length >= messages.length);
+  expect((await toasts(tab)).sort()).toEqual(messages.sort());
 };
 const ARCHIVE = idOf(6);
 const NO_LONGER = "Der Ordner existiert nicht mehr, oder du hast keinen Zugriff mehr darauf.";
@@ -684,9 +699,9 @@ describe("Rights", () => {
         await press(inNav(tab, ARCHIVE));
         await tab.waitForURL(`**/${ARCHIVE}`);
         change(others, ARCHIVE, to);
-        await tab.getByText("„Eins.txt“ wird hochgeladen").waitFor();
-        await tab.getByText("„Vier.txt“ wurde nicht hochgeladen.").first().waitFor();
+        await tab.getByText(signs[to]).first().waitFor();
         arrive();
+        await tab.getByText("„Vier.txt“ wurde nicht hochgeladen.").first().waitFor();
         await tab.getByText("„Eins.txt“ hochgeladen").first().waitFor();
         expect(inFolder(others, GARDEN, ["Eins.txt"])).toEqual(["Eins.txt"]);
       });
@@ -818,24 +833,34 @@ describe("Rights", () => {
       for (const to of ["read", "nothing"] as const) {
         let files = usual();
         const why = to === "read" ? "„Stadtgarten“ kannst du nur noch ansehen." : NO_LONGER;
-        const lose = async (tab: Page, said: string) => {
+        const lose = async (tab: Page, said: string, answer = () => {}) => {
           change(files, GARDEN, to);
           await tab.getByText(signs[to]).first().waitFor();
+          answer();
           await expectMessage(tab, `${said} ${why}`);
           expect(await tab.getByRole("dialog").count()).toBe(0);
           expect(await tab.getByText("wird hochgeladen").count()).toBe(0);
         };
         // More files than the message names, and a name that is typed meanwhile.
         await inFiles(browser, files, { path: garden, width }, async ({ tab }) => {
-          holdUploads(files);
-          for (const name of ["Eins.txt", "Zwei.txt", "Drei.txt", "Vier.txt"]) await drop(tab, name);
+          const answer = holdUploads(files);
+          await drop(tab, "Eins.txt", "Zwei.txt", "Drei.txt", "Vier.txt");
           await tab.getByText("„Eins.txt“ wird hochgeladen").waitFor();
           await openNew(tab, "Neuer Ordner");
           await field(tab).fill("Halb getippt");
           await lose(
             tab,
-            "4 Dateien wurden nicht hochgeladen: „Eins.txt“, „Zwei.txt“, „Drei.txt“ und 1 weitere. Es wurde nichts angelegt.",
+            "4 Dateien wurden nicht hochgeladen: „Eins.txt“, „Zwei.txt“, „Drei.txt“ und 1 weitere. Der neue Eintrag wurde nicht angelegt.",
+            answer,
           );
+          expect(files.writes.length).toBe(1);
+          if (width === 1440 || to === "nothing") return;
+          // Only this message names the files, so it stays until somebody closes it.
+          // fixed wait: a message that goes by itself is gone after five seconds
+          await Bun.sleep(6_000);
+          expect((await toasts(tab)).length).toBe(1);
+          await press(tab.locator(".k2-toast").getByRole("button", { name: "Schließen" }), "tap");
+          await until("no message", async () => (await toasts(tab)).length === 0);
         });
         files = usual();
         await inFiles(browser, files, { path: garden, width }, async ({ tab }) => {
@@ -844,6 +869,128 @@ describe("Rights", () => {
           await lose(tab, "„Pachtvertrag.pdf“ wurde nicht hochgeladen.");
         });
       }
+  });
+
+  test("a file on its way when the right is lost: only the answer says whether it arrived", async () => {
+    for (const to of ["read", "nothing"] as const) {
+      const why = to === "read" ? "„Stadtgarten“ kannst du nur noch ansehen." : NO_LONGER;
+      // Cloud has stored it, and its answer is late.
+      let files = usual();
+      await inFiles(browser, files, { path: garden }, async ({ tab }) => {
+        const wait = Promise.withResolvers<void>();
+        files.after = ({ path }) => (path.endsWith("/files") ? wait.promise : undefined);
+        await drop(tab, "Fertig.txt", "Danach.txt");
+        await until("the file in Cloud", () => inFolder(files, GARDEN, ["Fertig.txt"]).length === 1);
+        change(files, GARDEN, to);
+        await tab.getByText(signs[to]).first().waitFor();
+        await expectMessage(tab, `„Danach.txt“ wurde nicht hochgeladen. ${why}`);
+        expect(await tab.getByText("„Fertig.txt“ wird hochgeladen").count()).toBe(1);
+        wait.resolve();
+        await expectMessage(tab, `„Danach.txt“ wurde nicht hochgeladen. ${why}`, "„Fertig.txt“ hochgeladen");
+        expect(files.writes.length).toBe(1);
+      });
+      // Cloud refuses it, and says so late.
+      files = usual();
+      await inFiles(browser, files, { path: garden }, async ({ tab }) => {
+        const answer = holdUploads(files);
+        await drop(tab, "Eins.txt", "Zwei.txt");
+        await until("the request", () => files.writes.length === 1);
+        change(files, GARDEN, to);
+        await expectMessage(tab, `„Zwei.txt“ wurde nicht hochgeladen. ${why}`);
+        answer();
+        await expectMessage(tab, `„Zwei.txt“ wurde nicht hochgeladen. ${why}`, `„Eins.txt“ wurde nicht hochgeladen. ${why}`);
+        expect(await tab.getByText("wird hochgeladen").count()).toBe(0);
+      });
+    }
+  });
+
+  test("files for a folder that is not on the screen: the first refusal ends all of them, in one message", async () => {
+    for (const to of ["read", "nothing"] as const) {
+      const files = usual();
+      await inFiles(browser, files, { path: plans }, async ({ tab }) => {
+        const answer = holdUploads(files);
+        await drop(tab, ...Array.from({ length: 200 }, (_, index) => `Datei ${index + 1}.txt`));
+        await until("the request", () => files.writes.length === 1);
+        await press(inNav(tab, GARDEN));
+        await tab.waitForURL(`**${garden}`);
+        change(files, GARDEN, to);
+        await tab.getByText(signs[to]).first().waitFor();
+        answer();
+        const why = to === "read" ? "FORBIDDEN" : "Diese Datei oder dieser Ordner existiert nicht, oder du hast keinen Zugriff darauf.";
+        await expectMessage(
+          tab,
+          `200 Dateien wurden nicht hochgeladen: „Datei 1.txt“, „Datei 2.txt“, „Datei 3.txt“ und 197 weitere. ${why}`,
+        );
+        await tab.getByText("wird hochgeladen").waitFor({ state: "detached" });
+        await Bun.sleep(300);
+        expect({ requests: files.writes.length, messages: (await toasts(tab)).length }).toEqual({ requests: 1, messages: 1 });
+      });
+    }
+  });
+
+  test("a choice of files that closes says nothing about the files that were dropped before", async () => {
+    const files = usual();
+    await inFiles(browser, files, { path: garden }, async ({ tab }) => {
+      const wait = Promise.withResolvers<void>();
+      files.before = ({ path }) => (path.endsWith("/files") && files.writes.length > 1 ? wait.promise : undefined);
+      await drop(tab, "Eins.txt", "Zwei.txt", "Drei.txt");
+      await until("the second file on its way", () => files.writes.length === 2);
+      await openNew(tab, "Hochladen");
+      await tab.locator("dialog[open] .k2b-dropzone").waitFor();
+      change(files, GARDEN, "read");
+      await tab.getByText(signs.read).waitFor();
+      wait.resolve();
+      await expectMessage(
+        tab,
+        "„Eins.txt“ hochgeladen",
+        "2 Dateien wurden nicht hochgeladen: „Zwei.txt“, „Drei.txt“. Die Dateiauswahl wurde geschlossen. „Stadtgarten“ kannst du nur noch ansehen.",
+      );
+    });
+  });
+
+  test("a late answer never leads out of what the person has opened meanwhile", async () => {
+    const files = usual();
+    // A new folder, whose dialog closed with the right.
+    await inFiles(browser, files, { path: garden }, async ({ tab }) => {
+      const wait = Promise.withResolvers<void>();
+      files.after = ({ path }) => (path.endsWith("/folders") ? wait.promise : undefined);
+      await openNew(tab, "Neuer Ordner");
+      await field(tab).fill("Kompost");
+      await tab.keyboard.press("Enter");
+      await until("the folder in Cloud", () => inFolder(files, GARDEN, ["Kompost"]).length === 1);
+      change(files, GARDEN, "read");
+      await tab.getByText(signs.read).waitFor();
+      await press(inNav(tab, ARCHIVE));
+      await tab.waitForURL(`**/${ARCHIVE}`);
+      wait.resolve();
+      await expectMessage(tab, "„Kompost“ angelegt");
+      await Bun.sleep(300);
+      expect({ at: at(tab), title: await tab.title() }).toEqual({ at: `/app/files/${ARCHIVE}`, title: "Archiv" });
+    });
+    // "Show" in the notice of an upload.
+    const others = usual();
+    await inFiles(browser, others, { path: garden }, async ({ tab }) => {
+      const arrive = holdUploads(others);
+      await drop(tab, "Notizen.txt");
+      await tab.getByText("„Notizen.txt“ wird hochgeladen").waitFor();
+      await press(inNav(tab, PRICES));
+      await tab.waitForURL(`**/${PRICES}`);
+      arrive();
+      const wait = Promise.withResolvers<void>();
+      let asked = false;
+      others.after = ({ path }) => {
+        if (path !== `/entries/${idNamed(others, "Notizen.txt")}`) return;
+        asked = true;
+        return wait.promise;
+      };
+      await press(tab.getByRole("button", { name: "Anzeigen" }));
+      await until("the question where the file is", () => asked);
+      await press(inNav(tab, ARCHIVE));
+      await tab.waitForURL(`**/${ARCHIVE}`);
+      wait.resolve();
+      await Bun.sleep(400);
+      expect({ at: at(tab), title: await tab.title() }).toEqual({ at: `/app/files/${ARCHIVE}`, title: "Archiv" });
+    });
   });
 
   test("a name that is on its way when the right is lost: a refusal is told, and what was stored is not called lost", async () => {
@@ -870,29 +1017,39 @@ describe("Rights", () => {
   });
 
   test("a right that is lost while the page asks for a free name is told too", async () => {
-    for (const [what, act, said] of [
-      ["a new folder", (tab: Page) => openNew(tab, "Neuer Ordner"), "Es wurde nichts angelegt."],
-      ["a file whose name is taken", (tab: Page) => drop(tab, "Pachtvertrag.pdf"), "„Pachtvertrag.pdf“ wurde nicht hochgeladen."],
-    ] as const) {
-      const files = usual();
-      await inFiles(browser, files, { path: garden }, async ({ tab }) => {
-        const wait = Promise.withResolvers<void>();
-        let asked = false;
-        files.before = ({ path }) => {
-          if (!path.endsWith("/free-name")) return;
-          asked = true;
-          return wait.promise;
-        };
-        const acted = act(tab);
-        await until(`the question for ${what}`, () => asked);
-        await acted;
-        change(files, GARDEN, "read");
-        await tab.getByText(signs.read).waitFor();
-        wait.resolve();
-        await expectMessage(tab, `${said} „Stadtgarten“ kannst du nur noch ansehen.`);
-        expect(await tab.getByRole("dialog").count()).toBe(0);
-      });
-    }
+    for (const to of ["read", "nothing"] as const)
+      for (const [what, act, said] of [
+        ["a new folder", (tab: Page) => openNew(tab, "Neuer Ordner"), "Der neue Eintrag wurde nicht angelegt."],
+        ["a file whose name is taken", (tab: Page) => drop(tab, "Pachtvertrag.pdf"), "„Pachtvertrag.pdf“ wurde nicht hochgeladen."],
+        [
+          "two files whose names are taken",
+          (tab: Page) => drop(tab, "Pachtvertrag.pdf", "Gießplan.md"),
+          "2 Dateien wurden nicht hochgeladen: „Pachtvertrag.pdf“, „Gießplan.md“.",
+        ],
+      ] as const) {
+        const files = usual();
+        await inFiles(browser, files, { path: garden }, async ({ tab }) => {
+          const wait = Promise.withResolvers<void>();
+          let asked = false;
+          // The name is free, and that answer comes only after the right is lost.
+          files.after = ({ path }) => {
+            if (!path.endsWith("/free-name")) return;
+            asked = true;
+            return wait.promise;
+          };
+          const acted = act(tab);
+          await until(`the question for ${what}`, () => asked);
+          await acted;
+          change(files, GARDEN, to);
+          await tab.getByText(signs[to]).first().waitFor();
+          const message = `${said} ${to === "read" ? "„Stadtgarten“ kannst du nur noch ansehen." : NO_LONGER}`;
+          await expectMessage(tab, message);
+          wait.resolve();
+          await Bun.sleep(300);
+          await expectMessage(tab, message);
+          expect(await tab.getByRole("dialog").count()).toBe(0);
+        });
+      }
   });
 
   test("a storage that is shared again, or for the first time, opens with the first click and when the person comes back", async () => {
@@ -1033,7 +1190,7 @@ describe("Rights", () => {
           expect({ what, ...ways }).toEqual({ what, new: 0, menu: 0, dialog: 0, focus: true, drop: true });
           expect(await entry(tab, inside).count()).toBe(1);
           if (what === "files are being chosen")
-            await expectMessage(tab, "Es wurde nichts hochgeladen. „Beetpläne“ kannst du nur noch ansehen.");
+            await expectMessage(tab, "Die Dateiauswahl wurde geschlossen. „Beetpläne“ kannst du nur noch ansehen.");
           else expect({ what, said: await toasts(tab) }).toEqual({ what, said: [] });
           files.before = () => {};
           wait.resolve();
@@ -1114,28 +1271,33 @@ describe("Rights", () => {
         await entry(tab, PLANS).focus();
         await tab.keyboard.press("F2");
         await field(tab).fill("Halb getippt");
+        return () => {};
       },
     ],
     [
       "during an upload",
       "„Unterwegs.txt“ wurde nicht hochgeladen.",
       async (tab: Page, files: FakeFiles) => {
-        files.before = ({ path }) => (path.endsWith("/files") ? Promise.withResolvers<void>().promise : undefined);
+        const wait = Promise.withResolvers<void>();
+        files.before = ({ path }) => (path.endsWith("/files") ? wait.promise : undefined);
         await drop(tab, "Unterwegs.txt");
         await tab.getByText("„Unterwegs.txt“ wird hochgeladen").waitFor();
+        return wait.resolve;
       },
     ],
   ] as const)
     test(`losing access ${what} takes everything away at once`, async () => {
       const files = usual();
       await inFiles(browser, files, { path: garden }, async ({ tab }) => {
-        await prepare(tab, files);
+        const answer = await prepare(tab, files);
         files.lose(GARDEN);
         files.revoke(GARDEN);
         await tab.getByText("oder du hast keinen Zugriff").first().waitFor();
         const text = await tab.locator("body").innerText();
-        for (const gone of ["Pachtvertrag", "Beetpläne", "Halb getippt", "wird hochgeladen"]) expect(text).not.toContain(gone);
+        for (const gone of ["Pachtvertrag", "Beetpläne", "Halb getippt"]) expect(text).not.toContain(gone);
+        answer();
         await expectMessage(tab, `${said} ${NO_LONGER}`);
+        expect(await tab.getByText("wird hochgeladen").count()).toBe(0);
         expect(await tab.getByRole("dialog").count()).toBe(0);
         // What the browser keeps for Back is gone as well.
         expect(await tab.evaluate(() => JSON.stringify({ ...sessionStorage, state: history.state }))).not.toContain("Pachtvertrag");

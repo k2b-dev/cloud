@@ -66,17 +66,17 @@ export const pick = async (tab: Page, press: () => Promise<unknown>, chosen: { n
 };
 export const field = (tab: Page) => tab.getByRole("dialog").getByRole("textbox", { name: "Name" });
 
-/** Drops a file on the page and says whether the page kept the browser from opening it in its place. */
-export const drop = (tab: Page, name: string) =>
-  tab.evaluate((fileName) => {
+/** Drops files on the page and says whether the page kept the browser from opening it in its place. */
+export const drop = (tab: Page, ...names: string[]) =>
+  tab.evaluate((fileNames) => {
     const data = new DataTransfer();
-    data.items.add(new File(["text"], fileName));
+    for (const name of fileNames) data.items.add(new File(["text"], name));
     const at = document.querySelector("[data-k2-workspace]")!;
     return ["dragenter", "dragover", "drop"]
       .map((type) => new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
       .map((event) => !at.dispatchEvent(event))
       .at(-1);
-  }, name);
+  }, names);
 
 /** The first entry that stands whole in the list's window, and how far below the window's edge. */
 export const topEntry = (tab: Page) =>

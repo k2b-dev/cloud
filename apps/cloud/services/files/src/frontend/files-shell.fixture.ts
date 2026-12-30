@@ -265,6 +265,7 @@ export const openFiles = async (
     if (/^\/api\/files\/entries\/[^/]+\/content$/.test(url.pathname)) return route.continue();
     if (url.pathname.startsWith("/api/files/")) {
       const reply = await files.answer(request.method(), url, request.postDataBuffer());
+      await files.after({ method: request.method(), path: url.pathname.slice("/api/files".length) });
       if (reply === "offline") return route.abort("connectionrefused").catch(() => {});
       return route.fulfill({ status: reply.status, contentType: "application/json", body: JSON.stringify(reply.body) }).catch(() => {});
     }

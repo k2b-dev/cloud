@@ -36,6 +36,8 @@ export class FakeFiles {
   reads: string[] = [];
   /** Runs before an answer: a test waits in it, returns `"offline"` so that nothing answers, or a status to refuse with. */
   before: (request: { method: string; path: string }) => Promise<"offline" | void> | "offline" | number | void = () => {};
+  /** Runs once the deed is done, and before the page gets the answer: a test holds the answer back in it. */
+  after: (request: { method: string; path: string }) => Promise<void> | void = () => {};
   send: (event: FilesLiveEvent) => void = () => {};
   revoke: (storage: string) => void = () => {};
 

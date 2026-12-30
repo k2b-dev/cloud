@@ -61,8 +61,8 @@ export const filesMessages = i18n.define({
       uploadFailed: ({ name, reason }: { name: string; reason: string }) => `“${name}” was not uploaded. ${reason}`,
       notUploaded: ({ names, count }: { names: readonly string[]; count: number }) =>
         `${count} files were not uploaded: ${names.map((name) => `“${name}”`).join(", ")}${count > names.length ? ` and ${count - names.length} more` : ""}.`,
-      noneUploaded: "Nothing was uploaded.",
-      notCreated: "Nothing was created.",
+      choiceClosed: "The file selection was closed.",
+      notCreated: "The new entry was not created.",
       notRenamed: "The new name was not saved.",
       nowViewOnly: ({ name }: { name: string }) => `You can only view “${name}” now.`,
       nowGone: "The folder no longer exists, or you no longer have access to it.",
@@ -150,8 +150,8 @@ export const filesMessages = i18n.define({
       uploadFailed: ({ name, reason }) => `„${name}“ wurde nicht hochgeladen. ${reason}`,
       notUploaded: ({ names, count }) =>
         `${count} Dateien wurden nicht hochgeladen: ${names.map((name) => `„${name}“`).join(", ")}${count > names.length ? ` und ${count - names.length} weitere` : ""}.`,
-      noneUploaded: "Es wurde nichts hochgeladen.",
-      notCreated: "Es wurde nichts angelegt.",
+      choiceClosed: "Die Dateiauswahl wurde geschlossen.",
+      notCreated: "Der neue Eintrag wurde nicht angelegt.",
       notRenamed: "Der neue Name wurde nicht gespeichert.",
       nowViewOnly: ({ name }) => `„${name}“ kannst du nur noch ansehen.`,
       nowGone: "Der Ordner existiert nicht mehr, oder du hast keinen Zugriff mehr darauf.",

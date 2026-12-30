@@ -33,7 +33,7 @@ import { FilesNav } from "./FilesNav";
 import { createFolderList, type Visit } from "./folder-list";
 import { focusNowhere, LIST, letGo, listColumn } from "./list-place";
 import { useFilesMessages } from "./messages";
-import { NameDialog, type NameTask } from "./NameDialog";
+import { NameDialog, type NameTask, type Undone } from "./NameDialog";
 import { blankFiles, newMenu } from "./new-menu";
 import { chooseSort, contentHref, NOWHERE, type Place, placeHref } from "./place";
 import { placeMemory } from "./place-memory";
@@ -66,6 +66,9 @@ export type FilesScreenProps = {
   now: string;
   timeZone: string;
 };
+
+/** So long the message about a lost right waits for the answer to the file that is on its way. */
+const LAST_ANSWER_MS = 1_000;
 
 /** Storages, folders and files: the navigation, one folder with its path, and what can be done with what it holds. */
 export const FilesScreen = (props: FilesScreenProps) => {
@@ -265,28 +268,36 @@ export const FilesScreen = (props: FilesScreenProps) => {
   // ── What can be done ──
   const reasonOf = (problem: Problem) => problem.message ?? t().noConnection;
   const failedToast = (message: string, retry?: () => unknown) =>
-    toast(message, { status: "bad", keep: true, ...(retry ? { retry } : {}) });
+    toast(message, { status: "bad", ...(retry ? { retry, keep: true } : {}) });
+  /** Something of the person's own did not get into Cloud. Only this message names it, so it stays until it is closed. */
+  const lostToast = (message: string, retry?: () => unknown) => toast(message, { status: "bad", keep: true, ...(retry ? { retry } : {}) });
+  const notUploaded = (files: readonly string[], reason: string) =>
+    files.length === 1
+      ? t().uploadFailed({ name: files[0]!, reason })
+      : `${t().notUploaded({ names: files.slice(0, 3), count: files.length })} ${reason}`;
   /** What Cloud refuses, such as a name that is taken, has its reason in what others have changed. */
   const refreshed = (problem: Problem) => {
     if (problem.status) void list.refresh();
   };
-  /** Says what a lost right has stopped, all of it in one message. */
-  const sayStopped = (files: readonly string[], deeds: readonly string[]) => {
-    if (!files.length && !deeds.length) return;
-    const level = here();
-    const reason = level ? t().nowViewOnly({ name: nameOf(level) }) : t().nowGone;
-    const [name] = files;
-    const said = [...deeds, reason].join(" ");
-    if (name === undefined) return void failedToast(said);
-    failedToast(
-      files.length === 1
-        ? t().uploadFailed({ name, reason: said })
-        : `${t().notUploaded({ names: files.slice(0, 3), count: files.length })} ${said}`,
-    );
+  /** Says what did not happen and why, all of it in one message. */
+  const sayUndone = (undone: readonly Undone[], reason: string) => {
+    const files = undone.flatMap((each) => ("files" in each ? each.files : []));
+    const said = [...undone.flatMap((each) => ("deed" in each ? each.deed : [])), reason].join(" ");
+    if (files.length) lostToast(notUploaded(files, said));
+    else if (undone.length) lostToast(said);
+  };
+  /** Questions for a free name that are on their way. Whoever loses the right for the folder meanwhile hears it with the rest. */
+  const asking = new Set<{ folder: string; undone: Undone }>();
+  /** The answer, or null when the right is lost by then and the person has been told. */
+  const whileAllowed = async <T,>(folder: string, undone: Undone, answer: Promise<T>): Promise<T | null> => {
+    const own = { folder, undone };
+    asking.add(own);
+    const found = await answer;
+    return asking.delete(own) ? found : null;
   };
   const [task, setTask] = createSignal<NameTask | null>(null);
   /** A dialog for a name in one folder. If that closes while the request is on its way, a refusal is still told. */
-  const nameTask = (undone: { file: string } | { deed: string }, asked: Omit<NameTask, "undone">): NameTask => {
+  const nameTask = (undone: Undone, asked: Omit<NameTask, "undone">): NameTask => {
     let sent = false;
     const own: NameTask = {
       ...asked,
@@ -297,7 +308,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
         sent = false;
         if (!result.ok && task1() !== own) {
           const reason = result.problem.code === "NAME_TAKEN" ? t().nameTaken({ name: asked.place }) : reasonOf(result.problem);
-          failedToast("file" in undone ? t().uploadFailed({ name: undone.file, reason }) : `${undone.deed} ${reason}`);
+          sayUndone([undone], reason);
         }
         return result;
       },
@@ -317,8 +328,11 @@ export const FilesScreen = (props: FilesScreenProps) => {
   /** Leads to a file from wherever the person is now: to its row here, or to the folder it is in. */
   const leadTo = async (id: string) => {
     const untouched = calm.since();
+    const { visit } = list.place();
     const found = await readEntry(id);
     if (!found.ok) return void failedToast(reasonOf(found.problem), isGone(found.problem.status) ? undefined : () => void leadTo(id));
+    // The person has opened something else meanwhile.
+    if (list.place().visit !== visit) return;
     const folderId = found.data.folderId ?? found.data.storageId;
     if (here()?.id === folderId) void showEntry(folderId, id, untouched);
     else go(id);
@@ -380,21 +394,31 @@ export const FilesScreen = (props: FilesScreenProps) => {
       toast(said, { status: "ok", ...(waited ? {} : { action: show }) });
       void showEntry(target.id, last.id, () => waited && after(), true);
     }
+    const named: { file: File; name: string }[] = [];
+    // Files that failed for the same reason are told in one message, however many they are.
+    const reasons = new Map<string, { files: { file: File; name: string }[]; again: boolean }>();
     for (const { job, problem } of failed) {
       if (problem !== "too large" && problem.code === "NAME_TAKEN") {
-        refreshed(problem);
-        void askForName(job.target, job.file, job.name);
+        named.push(job);
         continue;
       }
       const tooLarge = problem === "too large";
       const reason = tooLarge ? t().tooLarge({ size: fileSize(MAX_REQUEST_BYTES, locale()) }) : reasonOf(problem);
-      const again = !tooLarge && !isGone(problem.status) && problem.status !== 413;
-      if (!tooLarge) refreshed(problem);
-      failedToast(
-        t().uploadFailed({ name: job.name, reason }),
-        again ? () => uploads.add(job.target, [{ file: job.file, name: job.name }]) : undefined,
-      );
+      const same = reasons.get(reason) ?? { files: [], again: !tooLarge && !isGone(problem.status) && problem.status !== 413 };
+      same.files.push(job);
+      reasons.set(reason, same);
     }
+    const refused = failed.flatMap(({ problem }) => (problem !== "too large" && problem.status ? problem : []))[0];
+    if (refused) refreshed(refused);
+    for (const [reason, { files, again }] of reasons)
+      lostToast(
+        notUploaded(
+          files.map(({ name }) => name),
+          reason,
+        ),
+        again ? () => uploads.add(target, files) : undefined,
+      );
+    if (named.length) void askForNames(target, named);
   });
   // Leaving would break the upload off. Going to another folder does not: this page stays and goes on with it.
   protectUnsavedInput({
@@ -417,31 +441,36 @@ export const FilesScreen = (props: FilesScreenProps) => {
   });
   /** Files whose name is taken wait here until the person has answered for the one before. */
   const [taken, setTaken] = createSignal<readonly NameTask[]>([]);
-  const askForName = async (target: { id: string; name: string }, file: File, name: string) => {
-    const free = await freeName(target.id, name);
-    if (here()?.id === target.id && !writable()) return sayStopped([name], []);
-    if (!free.ok && isGone(free.problem.status)) return void failedToast(t().uploadFailed({ name, reason: reasonOf(free.problem) }));
-    const asked = nameTask(
-      { file: name },
-      {
-        title: t().uploadTaken,
-        meta: t().nameTaken({ name: target.name }),
-        name: free.ok ? free.data : name,
-        action: t().upload,
-        place: target.name,
-        folder: target.id,
-        async run(chosen) {
-          // Asked first, so a name that is taken shows at the field; the upload itself decides again.
-          const check = await freeName(target.id, chosen);
-          if (!check.ok) return check;
-          if (check.data !== chosen.trim().normalize("NFC"))
-            return { ok: false, problem: { status: 409, code: "NAME_TAKEN", message: null } };
-          uploads.add(target, [{ file, name: chosen }]);
-          return { ok: true, data: null };
+  const askForNames = async (target: { id: string; name: string }, files: readonly { file: File; name: string }[]) => {
+    const undone = { files: files.map(({ name }) => name) };
+    const found = await whileAllowed(target.id, undone, Promise.all(files.map(({ name }) => freeName(target.id, name))));
+    if (!found) return;
+    const refused = found.flatMap((free) => (!free.ok && isGone(free.problem.status) ? free.problem : []))[0];
+    if (refused) return sayUndone([undone], reasonOf(refused));
+    const tasks = files.map(({ file, name }, index) => {
+      const free = found[index];
+      return nameTask(
+        { files: [name] },
+        {
+          title: t().uploadTaken,
+          meta: t().nameTaken({ name: target.name }),
+          name: free?.ok ? free.data : name,
+          action: t().upload,
+          place: target.name,
+          folder: target.id,
+          async run(chosen) {
+            // Asked first, so a name that is taken shows at the field; the upload itself decides again.
+            const check = await freeName(target.id, chosen);
+            if (!check.ok) return check;
+            if (check.data !== chosen.trim().normalize("NFC"))
+              return { ok: false, problem: { status: 409, code: "NAME_TAKEN", message: null } };
+            uploads.add(target, [{ file, name: chosen }]);
+            return { ok: true, data: null };
+          },
         },
-      },
-    );
-    setTaken((tasks) => [...tasks, asked]);
+      );
+    });
+    setTaken((before) => [...before, ...tasks]);
   };
   const target = () => {
     const level = here();
@@ -467,44 +496,51 @@ export const FilesScreen = (props: FilesScreenProps) => {
     if (!into) return;
     const blank = kind === "folder" ? null : blankFiles[kind];
     const usual = blank ? `${t()[blank.name]}.${blank.extension}` : t().newFolder;
-    const free = await freeName(into.id, usual);
+    const undone = { deed: t().notCreated };
+    const free = await whileAllowed(into.id, undone, freeName(into.id, usual));
+    if (!free) return;
     if (!free.ok && isGone(free.problem.status)) {
       refreshed(free.problem);
-      return void failedToast(reasonOf(free.problem));
+      return sayUndone([undone], reasonOf(free.problem));
     }
     if (here()?.id !== into.id) return;
-    if (!writable()) return sayStopped([], [t().notCreated]);
     setTask(
-      nameTask(
-        { deed: t().notCreated },
-        {
-          title: kind === "folder" ? t().newFolder : t().newTitle({ kind: t()[kind] }),
-          meta: t().inPlace({ name: into.name }),
-          name: free.ok ? free.data : usual,
-          action: t().create,
-          place: into.name,
-          folder: into.id,
-          async run(name) {
-            const untouched = calm.since();
-            const result = kind === "folder" ? await createFolder(into.id, name) : await createBlankFile(into.id, { name, type: kind });
-            if (!result.ok) {
-              refreshed(result.problem);
-              return result;
-            }
-            toast(t().created({ name: result.data.name ?? name }), { status: "ok" });
-            if (kind === "folder") go(result.data.id);
-            else void showEntry(into.id, result.data.id, untouched);
+      nameTask(undone, {
+        title: kind === "folder" ? t().newFolder : t().newTitle({ kind: t()[kind] }),
+        meta: t().inPlace({ name: into.name }),
+        name: free.ok ? free.data : usual,
+        action: t().create,
+        place: into.name,
+        folder: into.id,
+        async run(name) {
+          const untouched = calm.since();
+          const result = kind === "folder" ? await createFolder(into.id, name) : await createBlankFile(into.id, { name, type: kind });
+          if (!result.ok) {
+            refreshed(result.problem);
             return result;
-          },
+          }
+          toast(t().created({ name: result.data.name ?? name }), { status: "ok" });
+          if (kind !== "folder") void showEntry(into.id, result.data.id, untouched);
+          // The dialog may have closed long before this answer. Whoever has opened something else meanwhile stays there.
+          else if (here()?.id === into.id && !list.opening()) go(result.data.id);
+          return result;
         },
-      ),
+      }),
     );
   };
   const newItems = () =>
     newMenu(t(), { upload: () => void upload(), folder: () => void create("folder"), blank: (type) => void create(type) });
 
+  /** The file on its way mostly has its answer at once, and then stands in the same message. A long one gets its own. */
+  const sayWithLast = async (last: Promise<string | null>, say: (missing: readonly string[]) => void, reason: string) => {
+    const soon = await Promise.race([last, new Promise<undefined>((resolve) => setTimeout(resolve, LAST_ANSWER_MS))]);
+    say(soon ? [soon] : []);
+    if (soon !== undefined) return;
+    const late = await last;
+    if (late) sayUndone([{ files: [late] }], reason);
+  };
   // Whoever loses the open folder, or the right to change it, loses what belongs to it too: a name that is being typed,
-  // files that are being chosen, and files on their way there. One message says what did not happen.
+  // files that are being chosen, and files that wait for their way there. One message says what did not happen.
   // What belongs to another folder goes on, and that folder answers for it.
   createEffect(
     on([shown, writable], ([now, writes], before) => {
@@ -515,15 +551,25 @@ export const FilesScreen = (props: FilesScreenProps) => {
       const [open, asked] = [task(), taken()];
       const ended = [...(open ? [open] : []), ...asked].filter(({ folder }) => folder === left);
       const undone = ended.flatMap((each) => each.undone() ?? []);
-      const files = [...uploads.stop(left), ...undone.flatMap((each) => ("file" in each ? each.file : []))];
-      const deeds = undone.flatMap((each) => ("deed" in each ? each.deed : []));
+      for (const each of asking)
+        if (each.folder === left) {
+          asking.delete(each);
+          undone.push(each.undone);
+        }
       if (choosing?.folder === left) {
         choosing.ends.abort();
-        deeds.push(t().noneUploaded);
+        undone.push({ deed: t().choiceClosed });
       }
       if (open?.folder === left) setTask(null);
       setTaken(asked.filter(({ folder }) => folder !== left));
-      sayStopped(files, deeds);
+      const reason = now.folder ? t().nowViewOnly({ name: nameOf(here()) }) : t().nowGone;
+      const { names, last } = uploads.leave(left);
+      const say = (missing: readonly string[]) => {
+        const files = [...missing, ...names];
+        sayUndone([...(files.length ? [{ files }] : []), ...undone], reason);
+      };
+      if (last) void sayWithLast(last, say, reason);
+      else say([]);
       // New goes, and with it the focus in its open menu. The menu beside it stays.
       queueMicrotask(() => {
         const head = listColumn()?.closest('[data-k2-part="Pane"]');
