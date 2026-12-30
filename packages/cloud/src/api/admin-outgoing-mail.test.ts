@@ -430,6 +430,7 @@ test("send-log routes validate filters, return metadata and forward audited cont
     expect(list).toHaveBeenCalledWith(
       { app: "inventory", profile: "alerts", status: ["queued", "failed"], ref: { scope: "order", id: "42" }, recipient: "@example.org" },
       { perPage: 20, cursor: "abc" },
+      "en",
     );
     expect(await (await app.request(`/messages/${id}`)).json()).toEqual(metadata);
     expect(await (await app.request(`/messages/${id}/content`)).json()).toMatchObject({ text: "Hello" });
