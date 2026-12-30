@@ -5,10 +5,10 @@ import { Failed, Loading } from "@k2b/ui/v2";
 import { type ComponentProps, Show } from "solid-js";
 import { assistantMessages } from "../messages";
 
-const apps = onDemandView(() => import("./AssistantAppsV2"), takeOverDrawing);
-const codeProject = onDemandView(() => import("./AssistantCodeProjectV2"), takeOverDrawing);
-const prefs = onDemandView(() => import("./AssistantPrefsV2"), takeOverDrawing);
-const project = onDemandView(() => import("./AssistantProjectV2"), takeOverDrawing);
+const apps = onDemandView(() => import("./AssistantAppsV2.port"), takeOverDrawing);
+const codeProject = onDemandView(() => import("./AssistantCodeProjectV2.port"), takeOverDrawing);
+const prefs = onDemandView(() => import("./AssistantPrefsV2.port"), takeOverDrawing);
+const project = onDemandView(() => import("./AssistantProjectV2.port"), takeOverDrawing);
 
 /** What the page and the panel load ahead once the chat works, in this order (`loadViewsAhead`). */
 export const pageViewLoads: readonly (() => Promise<void>)[] = [codeProject.preload, prefs.preload, apps.preload, project.preload];
@@ -24,22 +24,22 @@ const pending = (failed: () => boolean, retry: () => void) => {
   );
 };
 
-export const AppsContent = (props: ComponentProps<typeof import("./AssistantAppsV2")["default"]>) => (
+export const AppsContent = (props: ComponentProps<typeof import("./AssistantAppsV2.port")["default"]>) => (
   <apps.View name="assistant-apps" pending={pending}>
     {(loaded) => <loaded.default {...props} />}
   </apps.View>
 );
-export const CodeProjectContent = (props: ComponentProps<typeof import("./AssistantCodeProjectV2")["default"]>) => (
+export const CodeProjectContent = (props: ComponentProps<typeof import("./AssistantCodeProjectV2.port")["default"]>) => (
   <codeProject.View name="assistant-code-project" pending={pending}>
     {(loaded) => <loaded.default {...props} />}
   </codeProject.View>
 );
-export const PrefsContent = (props: ComponentProps<typeof import("./AssistantPrefsV2")["default"]>) => (
+export const PrefsContent = (props: ComponentProps<typeof import("./AssistantPrefsV2.port")["default"]>) => (
   <prefs.View name="assistant-prefs" pending={pending}>
     {(loaded) => <loaded.default {...props} />}
   </prefs.View>
 );
-export const ProjectContent = (props: ComponentProps<typeof import("./AssistantProjectV2")["default"]>) => (
+export const ProjectContent = (props: ComponentProps<typeof import("./AssistantProjectV2.port")["default"]>) => (
   <project.View name="assistant-project" pending={pending}>
     {(loaded) => <loaded.default {...props} />}
   </project.View>

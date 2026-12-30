@@ -21,10 +21,10 @@ const onDemand = [
   "src/frontend/assistant-skill-files.ts",
   "packages/cloud/src/ai/skill-markdown.ts",
   "node_modules/yaml/",
-  "src/frontend/v2/AssistantAppsV2.tsx",
-  "src/frontend/v2/AssistantCodeProjectV2.tsx",
-  "src/frontend/v2/AssistantPrefsV2.tsx",
-  "src/frontend/v2/AssistantProjectV2.tsx",
+  "src/frontend/v2/AssistantAppsV2.port.tsx",
+  "src/frontend/v2/AssistantCodeProjectV2.port.tsx",
+  "src/frontend/v2/AssistantPrefsV2.port.tsx",
+  "src/frontend/v2/AssistantProjectV2.port.tsx",
   "packages/cloud/src/ssr/code-page/v2/CodeProject.tsx",
 ];
 

@@ -2,19 +2,18 @@ import { useLocale } from "@k2b/ui";
 import { Button, Empty, Failed, Illustration, Loading, Mark, VirtualTableBody } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import {
-  type CodeListDay,
   type CodeListStats,
   type CodeListStatsMap,
   fetchCodeStats,
   fetchManagedCode,
   type ManagedCodePage,
   type ManagedCodeRow,
-  runTotals,
 } from "../code-list-v4";
 import { type CodeCardStatus, type CodeOverviewItem, cardStatus } from "../code-overview";
 import { type CodeOverviewProps, cardDescription, codeHref, createCodeOverview, dayOrTime, STATE, viewText } from "../code-overview-view";
 import { codeStateLabel } from "../code-status";
 import { assistantV2Messages } from "./assistant-v2-messages";
+import { CodeRunSpark } from "./CodeRunSpark";
 
 /** The error of a further page that did not load, for the continuation the list hands to `VirtualTableBody`. */
 const MORE_FAILED = new Error("More Code could not be loaded.");
@@ -190,7 +189,7 @@ export default function AssistantAppsV2(
     </Button>
   );
   return (
-    <div class="cp">
+    <div class="cp" data-port="">
       <Show
         when={o.page() !== null}
         fallback={<Failed fill illustration={<Illustration name="error" />} text={t().codeLoadFailed} onRetry={() => void o.load()} />}
@@ -498,7 +497,7 @@ function CodeRow(props: {
       <td class={props.last.words ? "cp-hp cp-last" : "cp-hp"}>{props.last.text}</td>
       <td class="cp-hp">
         <Show when={props.stats?.days} fallback={<span class="cp-muted">–</span>}>
-          {(days) => <Spark days={days()} label={v2().codeRunsLabel} runs={v2().codeRuns} failures={v2().codeRunFailures} />}
+          {(days) => <CodeRunSpark days={days()} label={v2().codeRunsLabel} runs={v2().codeRuns} failures={v2().codeRunFailures} />}
         </Show>
       </td>
       <td class={props.linkedPages ? "cp-hp cp-pages" : "cp-hp cp-ell"}>
@@ -507,40 +506,5 @@ function CodeRow(props: {
         </Show>
       </td>
     </tr>
-  );
-}
-
-/** Runs of 30 days as bars (failed red, none a hairline) and their numbers below, as v4's `.spark` draws them. */
-function Spark(props: {
-  days: CodeListDay[];
-  label: (counts: { runs: number; failed: number }) => string;
-  runs: (counts: { count: number }) => string;
-  failures: (counts: { count: number }) => string;
-}) {
-  const totals = () => runTotals(props.days);
-  const top = () => Math.max(1, ...props.days.map((day) => day.succeeded + day.failed));
-  return (
-    <>
-      <span class="cp-spark" role="img" aria-label={props.label({ runs: totals().runs, failed: totals().failed })}>
-        <For each={props.days}>
-          {(day) => {
-            const all = day.succeeded + day.failed;
-            return (
-              <i
-                data-tone={day.failed ? "bad" : all ? undefined : "none"}
-                style={{ height: `${all ? Math.max(Math.round((all / top()) * 14), 3) : 1}px` }}
-              />
-            );
-          }}
-        </For>
-      </span>
-      <div class="cp-l2">
-        {props.runs({ count: totals().runs })}
-        <Show when={totals().failed}>
-          {" · "}
-          <span class="cp-why">{props.failures({ count: totals().failed })}</span>
-        </Show>
-      </div>
-    </>
   );
 }

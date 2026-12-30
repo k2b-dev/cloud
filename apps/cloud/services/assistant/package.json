@@ -11,7 +11,7 @@
   "imports": {
     "#assistant-views": {
       "browser": "./src/frontend/v2/views-lazy.tsx",
-      "default": "./src/frontend/v2/views-eager.tsx"
+      "default": "./src/frontend/v2/views-eager.port.tsx"
     }
   },
   "scripts": {

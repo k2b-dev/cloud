@@ -1,11 +1,15 @@
-/** Server and tests draw the views beside the chat at once; the browser loads their code through `views-lazy.tsx`. */
+/**
+ * Server and tests draw the views beside the chat at once; the browser loads their code through `views-lazy.tsx`. The
+ * views draw their mockups' markup, so they are ports, and this file, which only places them, is one too:
+ * `AssistantViewsV2.tsx` holds the pane each of them stands in.
+ */
 import { ServerDrawing } from "@k2b/cloud/browser/on-demand";
 import { drawingScript } from "@k2b/cloud/browser/view-handover";
 import type { ComponentProps } from "solid-js";
-import Apps from "./AssistantAppsV2";
-import CodeProject from "./AssistantCodeProjectV2";
-import Prefs from "./AssistantPrefsV2";
-import Project from "./AssistantProjectV2";
+import Apps from "./AssistantAppsV2.port";
+import CodeProject from "./AssistantCodeProjectV2.port";
+import Prefs from "./AssistantPrefsV2.port";
+import Project from "./AssistantProjectV2.port";
 
 const script = drawingScript();
 
