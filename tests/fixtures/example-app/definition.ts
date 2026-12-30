@@ -1,6 +1,6 @@
 import { type AppOptions, appAccess, defineCapabilities } from "@k2b/cloud";
 import type { BlockView } from "@k2b/cloud/blocks";
-import { actionReview } from "@k2b/cloud/capabilities";
+import { actionReview, type CapabilityReviewForms } from "@k2b/cloud/capabilities";
 import type { CapabilityDefinitions, CloudResourceReference } from "@k2b/cloud/contracts";
 import { appEvents } from "@k2b/cloud/events";
 import { err, fail, ok } from "@k2b/stdlib";
@@ -12,8 +12,8 @@ import { z } from "zod";
  *
  * It is written once and comes in two versions. `bare` gives only what the contract of `@k2b/cloud` requires. `full` also
  * gives voluntary details: a type has a reader, an icon, a color, words for a number, a container and what service accounts
- * may do; an answer has a context, a status, links and a view; an action has a policy and a review; an event has a place;
- * the app has German titles, an SDK name, an access rule and its look.
+ * may do; an answer has a context, a status, links and a view; an action has a policy and a review, or says that only
+ * people do it; an event has a place; the app has German titles, an SDK name, an access rule and its look.
  *
  * Other voluntary details are missing on purpose, because no test here needs them: Universal Search, widgets, commands,
  * Skills, pages of a type, its lists of readable things and of managers, its Skills for the Assistant, titles for Code,
@@ -70,7 +70,16 @@ export type ExampleApp = {
  */
 export const exampleApp = (
   version: ExampleAppVersion,
-  { id = exampleAppId(), transaction }: { id?: string; transaction?: (write: (tx: SQL) => Promise<void>) => Promise<void> } = {},
+  {
+    id = exampleAppId(),
+    meaning = 1,
+    transaction,
+  }: {
+    id?: string;
+    /** From 2 on, `helper.write` means something new: the app has raised its `revision`. */
+    meaning?: number;
+    transaction?: (write: (tx: SQL) => Promise<void>) => Promise<void>;
+  } = {},
 ): ExampleApp => {
   const full = version === "full";
   const voluntary = <Details extends object>(details: Details): Partial<Details> => (full ? details : {});
@@ -101,8 +110,41 @@ export const exampleApp = (
     if (transaction) appEvents(id).wake();
   };
 
+  /** The review of an action that names one plant or bed. */
+  const thingReview = (
+    words: { action: string; running: string; done: string; confirm: string },
+    thing: Plant | Bed,
+    extra?: Parameters<typeof actionReview>[2],
+  ) => {
+    const type = "bed" in thing ? "plant" : "bed";
+    return actionReview(
+      {
+        locale: "en",
+        sentence: {
+          action: `${words.action} {thing}`,
+          running: `${words.running} {thing}`,
+          done: `${words.done} {thing}`,
+          confirm: words.confirm,
+          decline: "Leave it",
+        },
+      } satisfies CapabilityReviewForms,
+      { thing: { kind: "object", title: thing.name, ref: { type: `${id}.${type}`, id: thing.id } } },
+      extra,
+    );
+  };
+
   const plantInput = z.strictObject({ id: z.string().describe("Id of the plant.") });
   const plantData = z.strictObject({ id: z.string(), name: z.string(), bed: z.string(), waterings: z.number() });
+  const moveInput = plantInput.extend({ bed: z.string().describe("Id of the new bed.") });
+  const renameInput = plantInput.extend({ name: z.string().min(1).max(100).describe("The new name.") });
+  const shareInput = z.strictObject({
+    id: z.string().describe("Id of the bed."),
+    helper: z.string().min(1).max(100).describe("Name of the helper."),
+  });
+  const messageInput = z.strictObject({
+    name: z.string().min(1).max(100).describe("Name of the helper."),
+    text: z.string().min(1).max(1000).describe("The message."),
+  });
   const plantTable = {
     version: 1,
     blocks: [
@@ -243,7 +285,8 @@ export const exampleApp = (
                   },
                 },
                 { plant: { kind: "object", title: plant.data.name, ref: { type: `${id}.plant`, id: plant.data.id } } },
-                { scope: `bed:${plant.data.bed}` },
+                // The fern rests in winter, so somebody looks at it first.
+                plant.data.id === "plant-fern" ? { ask: "app_asks" } : { scope: `bed:${plant.data.bed}` },
               ),
             );
           },
@@ -327,6 +370,114 @@ export const exampleApp = (
           return ok({ data: { id: plant.data.id } });
         },
       },
+      // Shared, but not in a chat alone. Helpers look after the north bed, so whoever moves a plant there shows it to them.
+      "plant.move": {
+        title: "Move a plant",
+        description: "Move one plant to another bed of the greenhouse.",
+        input: moveInput,
+        data: plantData,
+        destructive: false,
+        openWorld: false,
+        idempotency: "required",
+        ...voluntary({
+          policy: { silent: "shared" as const, routines: false as const },
+          review: async (input: z.output<typeof moveInput>) => {
+            const plant = findPlant(input.id);
+            if (!plant.ok) return plant;
+            const words = { action: "Move", running: "Moving", done: "Moved", confirm: "Move" };
+            return ok(thingReview(words, plant.data, input.bed === "bed-north" ? { ask: "changes_access" } : {}));
+          },
+        }),
+        run: async (input: z.output<typeof moveInput>) => {
+          const plant = findPlant(input.id);
+          if (!plant.ok) return plant;
+          if (!garden.beds.some((bed) => bed.id === input.bed)) return fail(err.notFound("Bed"));
+          plant.data.bed = input.bed;
+          return ok({ data: { ...plant.data }, refs: [plantRef(plant.data)] });
+        },
+      },
+      // Harmless as well, but the full version says so in the old way.
+      "plant.rename": {
+        title: "Rename a plant",
+        description: "Give one plant of the greenhouse another name.",
+        input: renameInput,
+        data: plantData,
+        destructive: false,
+        openWorld: false,
+        idempotency: "required",
+        ...voluntary({ approval: "none" as const }),
+        run: async (input: z.output<typeof renameInput>) => {
+          const plant = findPlant(input.id);
+          if (!plant.ok) return plant;
+          plant.data.name = input.name;
+          return ok({ data: { ...plant.data }, refs: [plantRef(plant.data)] });
+        },
+      },
+      // Changes who has access, whatever the call says.
+      "bed.share": {
+        title: "Share a bed",
+        description: "Let a helper look after one bed of the greenhouse.",
+        input: shareInput,
+        data: shareInput,
+        destructive: false,
+        openWorld: false,
+        idempotency: "required",
+        ...voluntary({
+          policy: { ask: "changes_access" as const },
+          review: async (input: z.output<typeof shareInput>) => {
+            const bed = garden.beds.find((candidate) => candidate.id === input.id);
+            if (!bed) return fail(err.notFound("Bed"));
+            return ok(thingReview({ action: "Share", running: "Sharing", done: "Shared", confirm: "Share" }, bed));
+          },
+        }),
+        run: async (input: z.output<typeof shareInput>) => {
+          garden.helpers.push(input.helper);
+          return ok({ data: input });
+        },
+      },
+      // Leaves Cloud: the contract requires a review here too.
+      "helper.write": {
+        title: "Write to a helper",
+        description: "Send a message to a helper of the greenhouse.",
+        input: messageInput,
+        data: messageInput,
+        destructive: true,
+        openWorld: true,
+        idempotency: "required",
+        ...(meaning > 1 ? { revision: meaning } : {}),
+        ...voluntary({ policy: { ask: "sends" as const } }),
+        review: async (input: z.output<typeof messageInput>) => {
+          if (!full) return ok({ message: `Write to ${input.name}: ${input.text}` });
+          return ok(
+            actionReview(
+              {
+                locale: "en",
+                sentence: {
+                  action: "Write to {helper}",
+                  running: "Writing to {helper}",
+                  done: "Wrote to {helper}",
+                  confirm: "Send",
+                  decline: "Do not send",
+                },
+              },
+              { helper: { kind: "person", people: [{ name: input.name }] } },
+            ),
+          );
+        },
+        run: async (input: z.output<typeof messageInput>) => ok({ data: input }),
+      },
+      // Somebody has to stand in front of the door: the full version keeps it for people.
+      "door.open": {
+        title: "Open the door",
+        description: "Open the door of the greenhouse.",
+        input: z.strictObject({}),
+        data: z.strictObject({ open: z.boolean() }),
+        destructive: false,
+        openWorld: false,
+        idempotency: "required",
+        ...voluntary({ unattended: false as const }),
+        run: async () => ok({ data: { open: true } }),
+      },
     },
     events: {
       // `subject` is required, `place` is not.
@@ -371,6 +522,11 @@ export const exampleApp = (
               "plant.water": { title: "Pflanze gießen", description: "Gießt eine Pflanze." },
               "helper.invite": { title: "Hilfe einladen", description: "Bittet eine Person um Hilfe." },
               "plant.remove": { title: "Pflanze entfernen", description: "Entfernt eine Pflanze endgültig." },
+              "plant.move": { title: "Pflanze umsetzen", description: "Setzt eine Pflanze in ein anderes Beet." },
+              "plant.rename": { title: "Pflanze umbenennen", description: "Gibt einer Pflanze einen anderen Namen." },
+              "bed.share": { title: "Beet teilen", description: "Lässt eine Hilfe ein Beet betreuen." },
+              "helper.write": { title: "Hilfe anschreiben", description: "Schickt einer Hilfe eine Nachricht." },
+              "door.open": { title: "Tür öffnen", description: "Öffnet die Tür des Gewächshauses." },
             },
             events: {
               "plant.watered": { title: "Pflanze gegossen", description: "Jemand hat eine Pflanze gegossen." },

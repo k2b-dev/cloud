@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Testing
@@ -226,8 +226,9 @@ or shows what applications offer. Test both versions:
 - `bare` declares only what the contract of `@k2b/cloud` requires. Its actions
   always ask, its things have the title that came with the reference, and its
   results are text.
-- `full` also gives voluntary details: readers, icons, a policy, a review, a
-  place for events, links, a view, and German titles. Others are missing, because
+- `full` also gives voluntary details: readers, icons, policies, reviews, an
+  action that only people do, a place for events, links, a view, and German
+  titles. Others are missing, because
   no test needs them yet, for example search, commands, widgets, Skills, and
   pages.
 
@@ -272,7 +273,9 @@ suiteFor("database", "valkey", "nats")("an unknown app", () => {
 
 The app stops at the end of the block and leaves the directory. In `beforeAll`,
 keep the app and call `app.stop()` in `afterAll`. Every app has an id and things
-of its own, so tests can run at the same time. In
+of its own, so tests can run at the same time. To test an app that changes the
+meaning of an action, stop it and start it again with the same `id` and
+`meaning: 2`. In
 `tests/example-app.integration.test.ts` a model calls the app in a turn of a
 chat.
 

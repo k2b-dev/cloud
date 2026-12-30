@@ -186,7 +186,16 @@ suiteFor(
     test("stands in the directory with its capabilities, and Code gets an SDK for it", async () => {
       expect(await getApp(app().id)).toMatchObject({ id: app().id, name: "Greenhouse", baseUrl: app().baseUrl });
       const entry = (await listCapabilities()).find(({ appId }) => appId === app().id);
-      expect(entry?.manifest.actions.map(({ localId }) => localId)).toEqual(["helper.invite", "plant.remove", "plant.water"]);
+      expect(entry?.manifest.actions.map(({ localId }) => localId)).toEqual([
+        "bed.share",
+        "door.open",
+        "helper.invite",
+        "helper.write",
+        "plant.move",
+        "plant.remove",
+        "plant.rename",
+        "plant.water",
+      ]);
       expect(entry?.manifest.events?.map(({ localId, place }) => [localId, place])).toEqual([
         ["plant.removed", full ? "bed" : undefined],
         ["plant.watered", full ? "bed" : undefined],

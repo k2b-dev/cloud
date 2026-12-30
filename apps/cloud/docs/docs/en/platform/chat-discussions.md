@@ -5,7 +5,7 @@ section: Platform services
 order: 75
 tags: [chat, capabilities, permissions]
 description: Read Chat messages and conversation permissions, post results, and work with provider-owned item discussions.
-updated: 2026-11-15
+updated: 2026-12-30
 ---
 
 # Item discussion capabilities
@@ -120,7 +120,8 @@ retries then return
 current messages.
 
 Posting supports remembered approval for one current container. Approval does
-not replace current access checks. Edit and delete ask for approval every time.
+not replace current access checks. In a chat with Gustav, editing and deleting ask
+for approval every time.
 The approval view retains the complete proposed or deleted text, including
 messages at the 20,000-code-point limit. Writes share Chat's send rate limits; a
 `429` includes `details.retryAfter` in seconds, and the HTTP capability route

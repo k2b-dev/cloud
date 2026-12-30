@@ -367,7 +367,8 @@ export type CapabilityQueryDefinition<
   /**
    * Meaning revision of this local ID, starting at 2. Raise it only when the ID is reused with a new meaning, never
    * for compatible changes. Before the app serves a raised revision, Cloud pauses every active mandate that names
-   * this operation, and a person resumes it to approve the new meaning. A revision never goes down.
+   * this operation, and a person resumes it to approve the new meaning. An agent that a person allowed to do it alone
+   * follows the suggestion of the app again. A revision never goes down.
    */
   revision?: number;
   appOnly?: never;
@@ -396,12 +397,16 @@ export type CapabilityActionDefinition<
 > = CapabilityTargetDefinition & {
   /** Excludes this Action from resource-owned Code; personal Code retains person authority. */
   code?: false;
-  /** This Action cannot execute under any background mandate. */
+  /**
+   * Only people do this. An agent never does it, and nobody can set that differently; no background mandate runs it either.
+   * Use it for an Action that nobody may leave to an agent: a person may allow an agent to send or delete without a question.
+   */
   unattended?: false;
   /**
    * Meaning revision of this local ID, starting at 2. Raise it only when the ID is reused with a new meaning, never
    * for compatible changes. Before the app serves a raised revision, Cloud pauses every active mandate that names
-   * this operation, and a person resumes it to approve the new meaning. A revision never goes down.
+   * this operation, and a person resumes it to approve the new meaning. An agent that a person allowed to do it alone
+   * follows the suggestion of the app again. A revision never goes down.
    */
   revision?: number;
   appOnly?: never;
@@ -772,7 +777,7 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     return value;
   const readableActions = actions.filter((action) => {
     if (!targetsReadable(action)) return false;
-    // Irreversible and external effects ask every time, whatever a remote manifest claims.
+    // No app suggests an irreversible or external effect without a question, whatever a remote manifest claims.
     if (action.approval && (action.destructive || action.openWorld)) return false;
     if (!sentPolicies || typeof sentPolicies !== "object" || !Object.hasOwn(sentPolicies, action.localId)) return true;
     const parsed = CapabilityActionPolicySchema.safeParse(Object.getOwnPropertyDescriptor(sentPolicies, action.localId)?.value);

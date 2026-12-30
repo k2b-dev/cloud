@@ -5,7 +5,7 @@ section: Platform services
 order: 555
 description: Publish a small, versioned RPC surface for cross-app calls, agents, CLI, and MCP.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # App capabilities
@@ -1136,11 +1136,15 @@ In a signed-in personal Assistant turn, a live review with a `scope` and
 no `ask` then runs without a prompt. A submitted form with fixed `input`
 still asks, because the form did not show that value. The app still checks
 access on every call. Return `ask: "involves_people"` when the same operation would notify
-an assignee. A review with `ask` always requires a decision, even for a
-remembered scope. Use asking policies for sending and deleting. Each of
-these calls needs its own approval: no remembered choice, automatic chat
+an assignee. In a chat, a review with `ask` always requires a decision, even for a
+remembered scope. Use asking policies for sending and deleting. There, each
+of these calls needs its own approval: no remembered choice, automatic chat
 Action, [submitted form](/en/docs/platform/capability-views#forms) or
-unattended run replaces it.
+unattended run replaces it. A person who manages an agent may still
+[allow that agent to do it alone](#what-an-agent-may-do-alone).
+
+If several reasons apply to one call, `review()` returns `changes_access`. It is
+the only reason that always makes an agent ask.
 
 Only silent policies on Actions with `idempotency: "required"` accept
 `chat: "automatic"`. The key protects each call if the worker restarts.
@@ -1387,7 +1391,7 @@ Version approval never overrides `ask` or `unattended: false`. See
 1. Upgrade Core and the applications that call Actions (at least Assistant and
    Capabilities) first, then rebuild the app with this release of `@k2b/cloud`.
 2. Replace `approval` with `policy`, choosing the widest reach or the reason
-   the Action always asks. Keep the existing effect flags and retry safety.
+   why the Action asks. Keep the existing effect flags and retry safety.
 3. Move catalog sentences into the review forms for every supported locale.
    Return typed slots and, where useful, a `view`; delete the migrated
    `presentation.sentences` entries.
@@ -1425,6 +1429,56 @@ For a multilingual app, resolve `forms` once from the app's catalog using
 `context.locale`. The German action form would be
 `"{amount} {item} an {to} übergeben"`, with matching running, done, confirm,
 and decline forms.
+
+### What an agent may do alone
+
+For each Action and Query of your app, an agent gets one of three answers:
+
+| Answer | What the agent does |
+| --- | --- |
+| `auto` | It does it alone |
+| `ask` | It asks a person first |
+| `never` | It never does it |
+
+Your app suggests the answer through what it already declares, and you need no
+new field. A person who manages the agent can set another answer for an
+operation. The setting holds for the whole agent, not for single places,
+recipients, or amounts.
+
+| Your app declares | Suggestion | A person can set |
+| --- | --- | --- |
+| A Query | `auto` | Every answer |
+| An Action with a silent policy | `auto`, but `ask` if `review()` returns `ask` for this call | Every answer |
+| An Action with `{ ask: reason }` | `ask` | Every answer |
+| An Action without a policy, also with the old `approval` | `ask` | Every answer |
+| An Action with `{ ask: "changes_access" }` | `ask` | `ask` or `never` |
+| An Action with `unattended: false` | `never` | Nothing |
+
+**A person may let an agent send or delete without a question.** The answer
+`auto` replaces every reason for asking except `changes_access`, also a reason
+that `review()` returns for one call. If your app must prevent this, declare
+`unattended: false`. Then no agent ever does the Action, and no Code version or
+background mandate runs it.
+
+**A call that changes access always asks.** Declare
+`policy: { ask: "changes_access" }`, or return this reason from `review()` if
+only some calls change who has access. Return it first when several reasons
+apply:
+
+```ts
+const ask = change.access ? "changes_access" : change.notified ? "involves_people" : undefined;
+return ok(actionReview(forms, slots, ask ? { ask } : { scope }));
+```
+
+**A call without a review asks.** If the Action has a `review()` and it fails,
+the agent asks even if a person has set `auto`. A review in the old form, with
+only a `message`, counts as a review without an objection. It cannot say that a
+call changes access, so give such an Action a policy.
+
+**A new meaning ends `auto`.** When you
+[raise the `revision`](/en/docs/platform/capability-contracts#reuse-a-local-id-with-a-new-meaning), `auto` no longer
+counts and your suggestion applies again. The settings `ask` and `never` stay.
+A new Action has no setting and follows your suggestion.
 
 ## Write to a Gustav chat
 
