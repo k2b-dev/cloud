@@ -36,6 +36,9 @@ import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
 import { useTip } from "./behavior/tip";
 import { ActionButton, Button } from "./button";
+
+export type { ChoiceEnd, ChoiceLine } from "./choice-lines";
+
 import { type ChoiceEnd, ChoiceEnds, type ChoiceLine, ChoiceLines, detailed, lineIds } from "./choice-lines";
 import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
@@ -2900,71 +2903,45 @@ export const MarkCheck = (
   );
 };
 
-type ChoiceWords = {
-  value: string;
-  label: string;
-  person?: Person;
-  /** The short form an `inline` choice shows, such as "Mon"; `label` still names the option ("Monday"). */
-  short?: string;
-  /** The sign of the option in a `cards` choice, before its words, such as a template's symbol in its colour. */
-  mark?: Pick<MarkProps, "icon" | "color">;
-};
-
-/** An option as a chip of an `inline` choice, which has room for its words alone. */
-type ChoiceChip = ChoiceWords & {
-  meta?: string;
-  reserve?: string;
-  picture?: JSX.Element;
-  end?: never;
-  unavailable?: never;
-};
-
 /** An option of a `Choice`: words, or a value with its words and, for a person, their face before the words. */
 export type ChoiceOption =
   | string
-  | (ChoiceWords & {
-      /**
-       * One quiet line under the words: what the option holds, such as a template's tables. Where people should notice
-       * something in it, such as another address, `{ icon, strong, text }` leads the line with stronger words that say
-       * what is different.
-       */
-      meta?: ChoiceLine;
+  | {
+      value: string;
+      label: string;
+      person?: Person;
+      /** The short form an `inline` choice shows, such as "Mon"; `label` still names the option ("Monday"). */
+      short?: string;
+      /** The sign of the option in a `cards` choice, before its words, such as a template's symbol in its colour. */
+      mark?: Pick<MarkProps, "icon" | "color">;
+      /** One quiet line under the words, not in a row of chips: what the option holds, such as a template's tables. */
+      meta?: string;
       /**
        * The other line `meta` can show, such as when an option below changes what the choice does: the option keeps the
        * height of the longer one, so nothing below it moves. Only the line shown is heard.
        */
-      reserve?: ChoiceLine;
+      reserve?: string;
       /**
-       * It cannot be chosen, and this says why, such as "Created outside this app": it stays in the list, dimmed, with
-       * the reason under its words. No form sends it, also while it is the chosen one, which it stays until a person
-       * chooses another one or the page changes `value`.
+       * A picture above the words in a `cards` choice, drawn from `Picture`: for a difference that people have to
+       * understand before they choose, such as who sees something. Screen readers do not hear it, so the words say the
+       * same. Every option has one, or none has; it takes the place of `mark`.
        */
-      unavailable?: string;
-    } & (
-        | {
-            /**
-             * What people compare before they choose, at the end of the option, such as an amount, with a quiet line
-             * below it. Where one option has no room for it beside its words, it stands below them in every option.
-             */
-            end?: ChoiceEnd;
-            picture?: never;
-          }
-        | {
-            /**
-             * A picture above the words in a `cards` choice, drawn from `Picture`: for a difference that people have to
-             * understand before they choose, such as who sees something. Screen readers do not hear it, so the words say
-             * the same. Every option has one, or none has; it takes the place of `mark` and of an `end`.
-             */
-            picture?: JSX.Element;
-            end?: never;
-          }
-      ));
+      picture?: JSX.Element;
+      // an option that holds more is a ChoiceDetailedOption
+      end?: never;
+      unavailable?: never;
+    };
 
 export type ChoiceProps = {
   /** The id of the visible choice group; individual options keep their native radio or checkbox controls. */
   id?: string;
   /** The name the choice is sent under in a form. */
   name: string;
+  /**
+   * The few options, all visible: words, a value with its words (and a `person` whose face leads them), or, without
+   * `inline`, a `ChoiceDetailedOption` with an amount, a reason or stronger words.
+   */
+  options: readonly ChoiceOption[];
   /**
    * The question of the choice when it stands without a Field: shown as the label line of a field of its own. In a
    * `Field` without a label it is only heard, such as in a dialog whose title already asks it.
@@ -2973,51 +2950,88 @@ export type ChoiceProps = {
   /** The choice cannot be changed now: every option dimmed, the chosen one still shown. */
   disabled?: boolean;
   /**
+   * A few short options as one row of chips to press instead of a column of points or boxes, such as the days of a week:
+   * 36 px high like a field, a chosen one in the accent (tint and edge). The row wraps on a narrow column. Give each
+   * option its `short` form where its words are long. Not together with `cards`.
+   */
+  inline?: boolean;
+  /**
    * The chips of an `inline` choice stand on one line that fills the width, each as wide as the others, such as the seven
    * days of a week. Only for few `short` words, which have to fit into their part on a phone.
    */
   wide?: boolean;
 } & (
   | {
-      /** The few options, all visible: words, or a value with its words (and a `person` whose face leads them). */
-      options: readonly ChoiceOption[];
-      inline?: false;
+      multiple?: false;
+      /**
+       * Presents the options as radio tiles in a two-column group, three in one line where they have the room, one per
+       * row on a phone. With a `picture` each, two
+       * stand side by side, three and four as soon as their column has the room.
+       * Use individual TileButtons for other arrangements.
+       */
+      cards?: boolean;
+      /** The chosen value. */
+      value?: string;
+      /** Called with the value a person chose. */
+      onChange?: (value: string) => void;
     }
   | {
-      /** Chips have no room for an `end`, stronger words in `meta` or a reason in `unavailable`. */
-      options: readonly (string | ChoiceChip)[];
-      /**
-       * A few short options as one row of chips to press instead of a column of points or boxes, such as the days of a
-       * week: 36 px high like a field, a chosen one in the accent (tint and edge). The row wraps on a narrow column.
-       * Give each option its `short` form where its words are long. Not together with `cards`.
-       */
-      inline?: boolean;
+      /** Several options may be chosen: boxes instead of points; the form sends one entry per chosen value. */
+      multiple: true;
+      /** The chosen values. */
+      value?: readonly string[];
+      /** Called with all chosen values after each change. */
+      onChange?: (values: string[]) => void;
     }
-) &
-  (
-    | {
-        multiple?: false;
-        /**
-         * Presents the options as radio tiles in a two-column group, three in one line where they have the room, one per
-         * row on a phone. With a `picture` each, two
-         * stand side by side, three and four as soon as their column has the room.
-         * Use individual TileButtons for other arrangements.
-         */
-        cards?: boolean;
-        /** The chosen value. */
-        value?: string;
-        /** Called with the value a person chose. */
-        onChange?: (value: string) => void;
-      }
-    | {
-        /** Several options may be chosen: boxes instead of points; the form sends one entry per chosen value. */
-        multiple: true;
-        /** The chosen values. */
-        value?: readonly string[];
-        /** Called with all chosen values after each change. */
-        onChange?: (values: string[]) => void;
-      }
-  );
+);
+
+/**
+ * An option that shows more than its words and one quiet line: what people compare, what they should notice, or why they
+ * cannot choose it. As points, as boxes and as `cards`; a row of `inline` chips has no room for it.
+ */
+export type ChoiceDetailedOption = {
+  /** What the form sends and `onChange` gets. */
+  value: string;
+  /** The words of the option, which also name it. */
+  label: string;
+  /** A person whose face leads the words, not on `cards`. */
+  person?: Person;
+  /** The sign of the option in a `cards` choice, before its words. */
+  mark?: Pick<MarkProps, "icon" | "color">;
+  /**
+   * One quiet line under the words. Where people should notice something in it, such as another address,
+   * `{ icon, strong, text }` leads the line with stronger words that say what is different.
+   */
+  meta?: ChoiceLine;
+  /** The other line `meta` can show: the option keeps the height of the longer one. Only the line shown is heard. */
+  reserve?: ChoiceLine;
+  /**
+   * It cannot be chosen, and this says why, such as "Created outside this app": it stays in the list, dimmed, with the
+   * reason under its words. No form sends it, also while it is the chosen one, which it stays until a person chooses
+   * another one or the page changes `value`.
+   */
+  unavailable?: string;
+} & (
+  | {
+      /**
+       * What people compare before they choose, at the end of the option, such as an amount, with a quiet line below it.
+       * Where one option has no room for it beside its words, it stands below them in every option.
+       */
+      end?: ChoiceEnd;
+      picture?: never;
+    }
+  | {
+      /** A picture above the words in a `cards` choice, as in a `ChoiceOption`; it takes the place of an `end`. */
+      picture?: JSX.Element;
+      end?: never;
+    }
+);
+
+type WithDetails<Props> = Props extends unknown
+  ? Omit<Props, "options" | "inline"> & { options: readonly (ChoiceOption | ChoiceDetailedOption)[]; inline?: false }
+  : never;
+/** The props of a `Choice` with a `ChoiceDetailedOption` among its options: those of every choice, but no `inline`. */
+export type ChoiceDetailedProps = WithDetails<ChoiceProps>;
 
 /**
  * A few visible options, one of which is chosen: round points, each on one 20 px text line; with `multiple` boxes,
@@ -3025,7 +3039,11 @@ export type ChoiceProps = {
  * With a `label` and no Field around it, it stands in a field of its own, so its question is visible and names the
  * group.
  */
-export const Choice = (incoming: ChoiceProps) => {
+export const Choice: {
+  // the last one is what a wrapper reads (`ComponentProps`) and what the documentation lists
+  (props: ChoiceDetailedProps): JSX.Element;
+  (props: ChoiceProps): JSX.Element;
+} = (incoming: ChoiceProps | ChoiceDetailedProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   if (!useField() && props.label !== undefined)
@@ -3037,7 +3055,7 @@ export const Choice = (incoming: ChoiceProps) => {
   return <ChoiceGroup {...props} />;
 };
 
-const ChoiceGroup = (props: ChoiceProps) => {
+const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
   const field = useField();
   field?.group();
   const t = useControlMessages();
@@ -3056,7 +3074,9 @@ const ChoiceGroup = (props: ChoiceProps) => {
   };
   // read once: an option may bring JSX, its picture
   const options = createMemo(() =>
-    props.options.map((option): Exclude<ChoiceOption, string> => (typeof option === "string" ? { value: option, label: option } : option)),
+    props.options.map((option): ChoiceDetailedOption & { short?: string } =>
+      typeof option === "string" ? { value: option, label: option } : option,
+    ),
   );
   const pictures = () => cards() && options().some((option) => option.picture !== undefined);
   const ends = createMemo(() => {
@@ -3278,7 +3298,9 @@ const ChoiceGroup = (props: ChoiceProps) => {
       data-ends={ends() ? (options().some((option) => (cards() ? option.mark : option.person)) ? "lead" : "") : undefined}
     >
       <Show when={ends()} fallback={rows()}>
-        <ChoiceEnds options={options()}>{rows()}</ChoiceEnds>
+        <ChoiceEnds options={options()} cards={cards()}>
+          {rows()}
+        </ChoiceEnds>
       </Show>
     </div>
   );

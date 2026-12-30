@@ -82,7 +82,9 @@ export const ChoiceLines = (props: { option: Details; id: string }): JSX.Element
                 <>
                   <Show when={line().icon}>{(icon) => <Icon name={icon()} />}</Show>
                   <span>
-                    <span class="k2-choice-strong">{line().strong}</span> {line().text}
+                    <span class="k2-choice-strong">{line().strong}</span>
+                    {/* the space belongs to the text: Chromium leaves a space of its own out of what it hands to a screen reader */}
+                    {line().text && ` ${line().text}`}
                   </span>
                 </>
               )}
@@ -106,6 +108,18 @@ export const ChoiceLines = (props: { option: Details; id: string }): JSX.Element
   </>
 );
 
+/** The end of an option, unseen and as wide as it has to be. */
+const NeededEnd = (props: { end?: ChoiceEnd }) => (
+  <Show when={props.end}>
+    {(end) => (
+      <>
+        <span class="k2-choice-need-end" data-text={end().text} />
+        <span class="k2-choice-need-end k2-choice-need-meta" data-text={end().meta} />
+      </>
+    )}
+  </Show>
+);
+
 /**
  * The options of a choice in which one has an `end`. The ends stand beside the words of every option, or below them in
  * every option, as soon as one has no room. The styles alone decide it, so the server's first picture is the final one:
@@ -113,37 +127,44 @@ export const ChoiceLines = (props: { option: Details; id: string }): JSX.Element
  * option need, and `k2-choice-room` gets what that line leaves of the room of an option. A container query on it lays
  * out the options, which stand in it at their full width. Whether something fits does not depend on how the options
  * stand, so nothing goes back and forth.
+ * Cards ask the same once more before that (`k2-choice-fit`): they stand beside each other only where one card has room
+ * for every end on one line.
  */
-export const ChoiceEnds = (props: { options: readonly (Details & { label: string })[]; children: JSX.Element }) => (
-  <div class="k2-choice-ends">
-    <div class="k2-choice-room">
-      <div class="k2-choice-list">{props.children}</div>
+export const ChoiceEnds = (props: { options: readonly (Details & { label: string })[]; cards: boolean; children: JSX.Element }) => {
+  const list = (
+    <div class="k2-choice-ends">
+      <div class="k2-choice-room">
+        <div class="k2-choice-list">{props.children}</div>
+      </div>
+      <div class="k2-choice-need" aria-hidden="true">
+        <For each={props.options}>
+          {(option) => (
+            <>
+              <span class="k2-choice-need-words" data-text={option.label} />
+              <Show when={option.meta}>
+                {(meta) => (
+                  <span
+                    class="k2-choice-need-meta"
+                    data-icon={typeof option.meta === "object" && option.meta.icon ? "" : undefined}
+                    data-text={wordsOf(meta())}
+                  />
+                )}
+              </Show>
+              <NeededEnd end={option.end} />
+            </>
+          )}
+        </For>
+      </div>
     </div>
-    <div class="k2-choice-need" aria-hidden="true">
-      <For each={props.options}>
-        {(option) => (
-          <>
-            <span class="k2-choice-need-words" data-text={option.label} />
-            <Show when={option.meta}>
-              {(meta) => (
-                <span
-                  class="k2-choice-need-meta"
-                  data-icon={typeof option.meta === "object" && option.meta.icon ? "" : undefined}
-                  data-text={wordsOf(meta())}
-                />
-              )}
-            </Show>
-            <Show when={option.end}>
-              {(end) => (
-                <>
-                  <span class="k2-choice-need-end" data-text={end().text} />
-                  <span class="k2-choice-need-end k2-choice-need-meta" data-text={end().meta} />
-                </>
-              )}
-            </Show>
-          </>
-        )}
-      </For>
-    </div>
-  </div>
-);
+  );
+  return (
+    <Show when={props.cards} fallback={list}>
+      <div class="k2-choice-fit">
+        <div class="k2-choice-fit-room">{list}</div>
+        <div class="k2-choice-need" aria-hidden="true">
+          <For each={props.options}>{(option) => <NeededEnd end={option.end} />}</For>
+        </div>
+      </div>
+    </Show>
+  );
+};

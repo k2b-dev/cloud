@@ -1,11 +1,14 @@
 import { createSignal } from "solid-js";
-import { Button, Choice, type ChoiceOption, Dialog, Field, Workspace } from "../src/v2";
+import { Button, Choice, type ChoiceDetailedOption, Dialog, Field, Workspace } from "../src/v2";
 
 export type Scene = {
   kind: "points" | "boxes" | "cards";
   lang: "de" | "en";
-  /** `invoices`: the example of the issue. `plain`: words alone. `short`: short words with short amounts. */
-  options?: "invoices" | "plain" | "short";
+  /**
+   * `invoices`: the example of the issue. `plain`: words alone. `short`: short words with short amounts. `amounts`:
+   * amounts of five digits, one of them on an option with a mark. `amounts3`: three of them.
+   */
+  options?: "invoices" | "plain" | "short" | "amounts" | "amounts3";
   /** The chosen ones at the start. */
   value?: string[];
   /** The ones that cannot be chosen at the start. */
@@ -13,11 +16,13 @@ export type Scene = {
   /** The page holds no value: the choice keeps its own. */
   own?: boolean;
   required?: boolean;
-  dialog?: boolean;
+  dialog?: "usual" | "wide";
   error?: string;
+  /** The whole choice is disabled, by itself or by the form around it. */
+  disabled?: "choice" | "form";
 };
 
-type Item = Exclude<ChoiceOption, string>;
+type Item = ChoiceDetailedOption;
 declare global {
   interface Window {
     __choice: {
@@ -84,6 +89,14 @@ const optionsOf = (scene: Scene): Item[] => {
       { value: "c", label: "None", ...reason("c") },
       { value: "d", label: "Other", meta: "On request", mark: { icon: "phone" }, ...reason("d") },
     ];
+  if (scene.options === "amounts" || scene.options === "amounts3")
+    return ["a", "b", "c", "d"].slice(0, scene.options === "amounts3" ? 3 : 4).map((value, index) => ({
+      value,
+      label: `${t.question} ${118 + index}`,
+      end: { text: scene.lang === "de" ? "10.064,90 € → 10.084,90 €" : "€10,064.90 → €10,084.90", meta: t.invoices[0][3] },
+      ...(value === "b" ? { mark: { icon: "file-invoice" } } : {}),
+      ...reason(value),
+    }));
   return t.invoices.map(([value, label, text, meta, line]) => ({ value, label, end: { text, meta }, meta: line, ...reason(value) }));
 };
 
@@ -109,11 +122,19 @@ export const Fixture = (props: { scene: Scene }) => {
   const choice = () => (
     <Field label={t.question} hint={t.hint} required={scene.required} error={scene.error}>
       {scene.kind === "boxes" ? (
-        <Choice name="invoice" multiple options={options()} value={value()} onChange={scene.own ? undefined : change} />
+        <Choice
+          name="invoice"
+          multiple
+          disabled={scene.disabled === "choice"}
+          options={options()}
+          value={value()}
+          onChange={scene.own ? undefined : change}
+        />
       ) : (
         <Choice
           name="invoice"
           cards={scene.kind === "cards"}
+          disabled={scene.disabled === "choice"}
           options={options()}
           value={value()[0]}
           onChange={scene.own ? undefined : change}
@@ -127,7 +148,7 @@ export const Fixture = (props: { scene: Scene }) => {
         <Dialog
           title={t.title}
           open
-          wide
+          wide={scene.dialog === "wide"}
           onOpenChange={() => undefined}
           foot={
             <>
@@ -143,7 +164,9 @@ export const Fixture = (props: { scene: Scene }) => {
   return (
     <form onSubmit={(event) => event.preventDefault()}>
       <button type="button">before</button>
-      {choice()}
+      <fieldset disabled={scene.disabled === "form"} style={{ border: "0", margin: "0", padding: "0", "min-width": "0" }}>
+        {choice()}
+      </fieldset>
       <button type="submit">after</button>
       <button type="reset">reset</button>
     </form>

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
-import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { paintedContrast } from "../../test/painted-contrast";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-choice-lines.client";
@@ -33,7 +33,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Options = { width?: number; dark?: boolean; touch?: boolean; scale?: number };
+/** `drawn`: the server sent nothing, so the browser draws the scene. */
+type Options = { width?: number; dark?: boolean; touch?: boolean; scale?: number; drawn?: boolean };
 const boxesOf = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('[data-k2-part="Choice"] label, [data-k2-part="Choice"] label *')].map((part) =>
@@ -41,14 +42,14 @@ const boxesOf = (page: Page) =>
     ),
   );
 const withScene = async (scene: Scene, run: (page: Page) => Promise<void>, options: Options = {}) => {
-  const { width = 640, dark = false, touch = false, scale = 1 } = options;
+  const { width = 640, dark = false, touch = false, scale = 1, drawn = false } = options;
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch, deviceScaleFactor: scale });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
     const { html, script } = server(scene);
     await page.setContent(
-      `<!doctype html><html lang="${scene.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"${dark ? ' data-theme="dark"' : ""}><div id="root">${html}</div></body></html>`,
+      `<!doctype html><html lang="${scene.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"${dark ? ' data-theme="dark"' : ""}><div id="root">${drawn ? "" : html}</div></body></html>`,
     );
     await settled(page);
     const first = await boxesOf(page);
@@ -59,7 +60,7 @@ const withScene = async (scene: Scene, run: (page: Page) => Promise<void>, optio
     await page.waitForFunction(() => window.__k2Live === true);
     await settled(page);
     // nothing jumps when the page becomes live
-    expect(await boxesOf(page)).toEqual(first);
+    if (!drawn) expect(await boxesOf(page)).toEqual(first);
     await run(page);
     expect(errors).toEqual([]);
   } finally {
@@ -299,13 +300,105 @@ for (const kind of kinds) {
       });
       // what measures the room is no text of the page
       expect(await page.getByText("€1,234.50", { exact: false }).count()).toBe(1);
-      expect(await page.locator(".k2-choice-need").evaluate((need) => [need.textContent, need.ariaHidden, need.clientHeight])).toEqual([
-        "",
-        "true",
-        0,
-      ]);
+      for (const need of await page.locator(".k2-choice-need").all())
+        expect(await need.evaluate((one) => [one.textContent, one.ariaHidden, one.clientHeight])).toEqual(["", "true", 0]);
     }));
+
+  for (const drawn of [false, true])
+    test.skipIf(browserName !== "chromium")(
+      `${kind}: Chromium hands each line to a screen reader as its words, ${drawn ? "drawn in the browser" : "from the server"}`,
+      () =>
+        withScene(
+          { kind, lang: "en" },
+          async (page) => {
+            const cdp = await page.context().newCDPSession(page);
+            const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+            const heard = nodes
+              .filter((node) => node.role?.value === (kind === "boxes" ? "checkbox" : "radio"))
+              .map((node) => String(node.description?.value));
+            const hint = "The article leaves this invoice.";
+            expect(heard).toEqual([
+              `€64.90 → €84.90 2 → 3 articles 14 Linden Road, 12345 Sampletown ${hint}`,
+              `€1,234.50 → €1,254.50 12 → 13 articles Different address: 3 Harbour Street, 54321 Exampleton ${hint}`,
+              `€12 → €32 1 → 2 articles Pickup ${hint}`,
+              `−€44.00 1 article 14 Linden Road, 12345 Sampletown Created outside the application. Nothing can be added to it, not even by an administrator. ${hint}`,
+            ]);
+          },
+          { drawn },
+        ),
+    );
+
+  for (const disabled of ["choice", "form"] as const)
+    test(`${kind}: a locked option is dimmed as the others while the whole ${disabled} is disabled`, () =>
+      withScene({ kind, lang: "en", value: ["b"], locked: ["d"], disabled }, async (page) => {
+        const strengths = await page
+          .locator("label")
+          .evaluateAll((all) =>
+            all.map((label) => [label, label.querySelector(".k2-mark")!].map((part) => getComputedStyle(part).opacity)),
+          );
+        expect(strengths).toEqual(Array.from({ length: 4 }, () => ["0.5", "1"]));
+      }));
 }
+
+for (const lang of ["de", "en"] as const)
+  for (const [options, columns] of [
+    ["amounts", 2],
+    ["amounts3", 3],
+  ] as const)
+    test(`cards keep an amount of five digits on one line at every width of a wide window, ${options} ${lang}`, () =>
+      withScene(
+        { kind: "cards", lang, options, locked: ["c"] },
+        async (page) => {
+          const found = await page.evaluate(() => {
+            const root = document.getElementById("root")!;
+            root.style.boxSizing = "content-box";
+            const labels = [...document.querySelectorAll("label")];
+            const at = (width: number) => {
+              root.style.width = `${width}px`;
+              const boxes = labels.map((label) => label.getBoundingClientRect());
+              const beside = boxes.filter((box) => box.top === boxes[0]!.top).length;
+              const forms = labels.map((label, index) => {
+                const end = label.querySelector(".k2-choice-end")!;
+                const words = label.querySelector(".k2-tile-button-title")!.getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(end.firstElementChild!);
+                const rects = [...range.getClientRects()];
+                const lines = new Set(rects.map((rect) => Math.round(rect.top))).size;
+                const cut = rects.some((rect) => rect.left < boxes[index]!.left + 12 || rect.right > boxes[index]!.right - 12);
+                return `${end.getBoundingClientRect().top >= words.bottom ? "below" : "beside"}${lines === 1 ? "" : " wrapped"}${cut ? " cut" : ""}`;
+              });
+              return `${beside} ${[...new Set(forms)].join("|")}`;
+            };
+            const widths = Array.from({ length: 180 }, (_, index) => 280 + index * 5);
+            return { up: widths.map(at), down: [...widths].reverse().map(at).reverse() };
+          });
+          expect(found.down).toEqual(found.up);
+          expect(found.up.filter((form, index) => form !== found.up[index - 1])).toEqual([
+            "1 below",
+            "1 beside",
+            `${columns} below`,
+            `${columns} beside`,
+          ]);
+        },
+        { width: 1440 },
+      ));
+
+test("cards in a dialog of the usual width on a wide screen keep amounts whole, and nothing moves when a person chooses", () =>
+  withScene(
+    { kind: "cards", lang: "de", options: "amounts", locked: ["c"], dialog: "usual" },
+    async (page) => {
+      const before = await boxesOf(page);
+      const tall = await page
+        .locator(".k2-choice-end > span:first-child")
+        .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+      expect(tall).toEqual([20, 20, 20, 20]);
+      await card(page, "b").click();
+      await settled(page);
+      expect(await page.locator("input:checked").getAttribute("value")).toBe("b");
+      expect(await boxesOf(page)).toEqual(before);
+    },
+    { width: 1440, drawn: true },
+  ));
 
 for (const dark of [false, true])
   test(`words, ends and reasons keep 4.5 : 1 in ${dark ? "dark" : "light"} mode, on a chosen and locked card too`, () =>

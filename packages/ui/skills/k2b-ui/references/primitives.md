@@ -2027,7 +2027,10 @@ For mutation outcomes follow [Changes](data.md#changes).
   option's end, below the words in every option as soon as one has no
   room; not with a `picture`) and `unavailable` (why this one option cannot
   be chosen: dimmed, the reason under its words). These hold text only, and
-  a row of `inline` chips shows none of them. A chosen option that
+  a row of `inline` chips shows none of them. An option with an `end`,
+  an `unavailable` or a stronger `meta` has the type
+  `ChoiceDetailedOption`, which `inline` refuses. Cards stand one per row
+  where two have no room for their amounts. A chosen option that
   becomes `unavailable` stays chosen: `onChange` is not called, with
   `multiple` its arrays keep the value, and a form does not send it, so
   read a missing entry as unchanged. `multiple` chooses several (boxes); `inline` shows
