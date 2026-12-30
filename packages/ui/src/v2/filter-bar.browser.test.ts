@@ -271,6 +271,14 @@ test("lookup: a failed load says so, keeps the choice, and â€œErneut versuchenâ€
     await page.getByRole("option", { name: /Antik Weber KG/ }).click();
     expect(new URL(page.url()).searchParams.get("consignor")).toBe("c-1005,c-1004");
     expect(await statements(page)).toEqual(["Einlieferer ist Nachlass Kessler oder Antik Weber KG"]);
+    // the value chosen just now stays in sight as well while the next search is slow, and after it failed
+    const both = [expect.stringContaining("Nachlass Kessler"), expect.stringContaining("Antik Weber KG")];
+    await page.getByRole("searchbox", { name: "Einlieferer suchen" }).fill("berg");
+    await page.locator(".k2-lookup-skel[data-shown]").waitFor();
+    expect(await page.locator(".k2-lookup [role=option]").allTextContents()).toEqual(both);
+    await page.evaluate(() => window.__lookup?.fail());
+    await page.getByText("Laden fehlgeschlagen. Die Auswahl bleibt erhalten.").waitFor();
+    expect(await page.locator(".k2-lookup [role=option]").allTextContents()).toEqual(both);
   });
 });
 

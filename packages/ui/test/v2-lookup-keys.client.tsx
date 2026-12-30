@@ -121,6 +121,7 @@ const turn = async (mode: Mode, { list, pressed }: Start, keys: string) => {
   const before = value();
   for (const step of keys.split(" ")) {
     if (step === "search") root.querySelector("input")!.focus();
+    else if (step.startsWith("press:")) await press(step.at(-1)!);
     else {
       key(step.replace("*", ""), false);
       // `*` is a key that is held down

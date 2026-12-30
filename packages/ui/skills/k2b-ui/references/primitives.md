@@ -2516,9 +2516,9 @@ Give the visible search field a useful placeholder.
   it; the line about `limit` shows only when a search filled the limit.
   A choice moves no row: it gets its tick where it stands, and the chosen
   ones stand first after the next search. The keys pass over a row that is
-  `unavailable`. After the last row that can be chosen the arrow down starts
-  over with the first free one, unless the last one is free itself, so Enter
-  never takes out the person just chosen. In a touch workspace, use
+  `unavailable`. From a chosen last row the arrow down starts over with the
+  first free one, or goes back to the search when nobody is free. So the arrow
+  down and Enter never take out the person just chosen. In a touch workspace, use
   “Selected” to review or remove the chosen values, even during a search.
   For one new destination use `single` with a draft in a `Dialog`.
   Show confirmation in its foot only after the destination changes.

@@ -79,7 +79,7 @@ const SEVERAL = `
   ox[x]   a       a       b       a       c       c-c     c       c       c       b       a+a     c       c
   [x]xx   b       c       ^       a       c       a-a     a       b       c       ^       a       c       a
   x[x]x   c       c       a       a       c       b-b     b       c       c       a       a       c       b
-  xx[x]   c       c       b       a       c       c-c     c       c       c       b       a       c       c
+  xx[x]   ^       ^       b       a       c       c-c     c       c       c       b       a       c       c
   [x]oo   b       c       ^       a       c       a-a     a       b+b     c+bc    ^       a       c+bc    a
   x[o]o   c       c       a       a       c       b+b     b       c+bc    c+bc    a+b     a+b     c+bc    b+b
   xo[o]   c       c       b       a       c       c+c     c       c+c     c+c     b+bc    a+bc    c+c     c+c
@@ -90,14 +90,14 @@ const SEVERAL = `
   o[x]-   a       a       a       a       b       b-b     b       b       b       a+a     a+a     b       b
   ox[-]   a       a       b       a       b       c       a       c       c       b       a+a     b       c
   [x]x-   b       b       ^       a       b       a-a     a       b       b       ^       a       b       a
-  x[x]-   b       b       a       a       b       b-b     b       b       b       a       a       b       b
-  xx[-]   c       c       b       a       b       c       a       c       c       b       a       b       c
+  x[x]-   ^       ^       a       a       b       b-b     b       b       b       a       a       b       b
+  xx[-]   ^       ^       b       a       b       c       a       c       c       b       a       b       c
   [o]--   a       a       ^       a       a       a+a     a       a+a     a+a     a+a     a+a     a+a     a+a
   o[-]-   a       a       a       a       a       b       a       b       b       a+a     a+a     a+a     b
   o-[-]   a       a       a       a       a       c       a       c       c       a+a     a+a     a+a     c
-  [x]--   a       a       ^       a       a       a-a     a       a       a       ^       a       a       a
-  x[-]-   b       b       a       a       a       b       a       b       b       a       a       a       b
-  x-[-]   c       c       a       a       a       c       a       c       c       a       a       a       c
+  [x]--   ^       ^       ^       a       a       a-a     a       a       a       ^       a       a       a
+  x[-]-   ^       ^       a       a       a       b       a       b       b       a       a       a       b
+  x-[-]   ^       ^       a       a       a       c       a       c       c       a       a       a       c
   [-]oo   b       c       ^       b       c       a       b       b+b     c+bc    ^       b+b     c+bc    a
   -[o]o   c       c       ^       b       c       b+b     b       c+bc    c+bc    b+b     b+b     c+bc    b+b
   -o[o]   c       c       b       b       c       c+c     c       c+c     c+c     b+bc    b+bc    c+c     c+c
@@ -109,13 +109,13 @@ const SEVERAL = `
   o-[o]   c       c       a       a       c       c+c     c       c+c     c+c     a+ac    a+ac    c+c     c+c
   [x]-x   c       c       ^       a       c       a-a     a       c       c       ^       a       c       a
   x[-]x   c       c       a       a       c       b       a       c       c       a       a       c       b
-  x-[x]   c       c       a       a       c       c-c     c       c       c       a       a       c       c
+  x-[x]   ^       ^       a       a       c       c-c     c       c       c       a       a       c       c
   [o]-x   c       c       ^       a       c       a+a     a       c+a     c+a     a+a     a+a     c+a     a+a
   o[-]x   c       c       a       a       c       b       a       c       c       a+a     a+a     c       b
   o-[x]   a       a       a       a       c       c-c     c       c       c       a+a     a+a     c       c
-  [-]--   a       a       ^       a       a       a       ^       a       a       ^       a       a       a
-  -[-]-   b       b       ^       b       b       b       ^       b       b       ^       b       b       b
-  --[-]   c       c       ^       c       c       c       ^       c       c       ^       c       c       c
+  [-]--   ^       ^       ^       a       a       a       ^       a       a       ^       a       a       a
+  -[-]-   ^       ^       ^       b       b       b       ^       b       b       ^       b       b       b
+  --[-]   ^       ^       ^       c       c       c       ^       c       c       ^       c       c       c
   [o]o!   b       c       ^       a       c       a+a     a       b+ab    c+ab    a+a     a+a     c+ab    a+a
   o[o]!   c       c       a       a       c       b+b     b       c+b     c+b     a+ab    a+ab    c+b     b+b
   oo[!]   c       c       b       a       c       c       c       c       c       b+b     a+ab    c       c
@@ -125,6 +125,9 @@ const SEVERAL = `
   [x]x!   b       c       ^       a       c       a-a     a       b       c       ^       a       c       a
   x[x]!   c       c       a       a       c       b-b     b       c       c       a       a       c       b
   xx[!]   c       c       b       a       c       c       c       c       c       b       a       c       c
+  [x]     ^       ^       ^       a       a       a-a     a       a       a       ^       a       a       a
+  [x]-    ^       ^       ^       a       a       a-a     a       a       a       ^       a       a       a
+  -[x]-   ^       ^       ^       b       b       b-b     b       b       b       ^       b       b       b
 `;
 
 // One value at most: a choice takes the place of the one before, and Enter never takes anybody out.
@@ -143,6 +146,7 @@ const ONE = `
   [-]xo   b       c       ^       b       c       a       b
   o[x]!   c       c       a       a       c       b       b
   ox[!]   c       c       b       a       c       c       c
+  [x]-    ^       ^       ^       a       a       a       a
 `;
 
 const linesOf = (table: string) => table.split("\n").filter((line) => line.trim());
@@ -172,7 +176,7 @@ const focusOn = (list: string) => [...list].map((kind, at) => `${list.slice(0, a
 const rowOf = (list: string) => "abcdefghijklmnop"[list.indexOf("[")]!;
 
 // The rules behind the table, on every list of three rows.
-test("no key ever goes to a row that nobody can choose, chooses it, or takes out the person just pressed while anybody else is left", async () => {
+test("no key ever goes to a row that nobody can choose, chooses it, or takes out the person just pressed", async () => {
   const starts = every(3, "ox-!")
     .flatMap(focusOn)
     .map((list) => ({ list, pressed: true }));
@@ -186,13 +190,12 @@ test("no key ever goes to a row that nobody can choose, chooses it, or takes out
     const from = rowOf(list);
     const kinds = list.replace(/[[\]]/g, "");
     const away = [..."abc"].filter((_, at) => kinds[at] === "-");
-    const others = /[o!]/.test(kinds);
     for (const [at, turn] of turns.entries()) {
       const cell = cells[index]![at]!;
       const [, place, came, went] = /^(.)(?:\+(\w+))?(?:-(\w+))?$/.exec(cell) ?? [];
       const unreachable = away.includes(place!) && place !== from;
       const chosen = away.some((name) => came?.includes(name));
-      const lost = went !== undefined && (!goOn.includes(turn) || (went.includes(from) && others));
+      const lost = went !== undefined && (!goOn.includes(turn) || went.includes(from));
       const moved = moves.includes(turn) && cell !== place;
       if (!"abc^".includes(place ?? "?") || unreachable || chosen || lost || moved) wrong.push(`${list} ${turn}: ${cell}`);
     }
@@ -257,4 +260,15 @@ test("a range after other keys holds the rows between its ends and nobody else",
     ["b+ab", "a+a", "a+ab", "b+b", "b+b"],
     ["c+bc", "b+b", "^", "c+c", "c+c"],
   ]);
+}, 60_000);
+
+// Nobody is chosen: the row pressed last was taken out again, and the next press meets a row that nobody can choose.
+test("a range starts where the arrow down started over, also while nobody is chosen", async () => {
+  const turns = ["press:f ArrowDown Shift+ArrowDown", "press:f ArrowDown Shift+End", "press:f Control+ArrowDown Shift+Enter"];
+  const starts = ["ooo[o]o-", "xoo[o]o-"].map((list) => ({ list, pressed: true }));
+  expect(await turnsOn("several", starts, turns)).toEqual([
+    ["b+ab", "e+abcde", "a+a"],
+    ["c+bc", "e+bcde", "b+b"],
+  ]);
+  expect(await turnsOn("several", [{ list: "ooo[-]", pressed: true }], ["ArrowDown Shift+ArrowDown"])).toEqual([["b+ab"]]);
 }, 60_000);

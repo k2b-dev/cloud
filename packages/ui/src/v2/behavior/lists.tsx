@@ -52,10 +52,12 @@ export function useListbox(options: () => ListboxOptions = () => ({})): ListboxP
     GroupLabel: slotComponent(handle, "group-label", "div"),
     Separator: slotComponent(handle, "separator", "div"),
     forgetRange: () => {
-      // core forgets it only with a value from outside, and an equal one is none; nobody hears of these two
-      const { adoptValue, selection } = handle.api.internal;
+      const { adoptValue } = handle.api.internal;
       const value = handle.api.getValue();
-      adoptValue(selection.empty());
+      if (!Array.isArray(value)) return;
+      // core forgets it only with another value from outside, so an empty list needs one that is not empty; nobody hears of
+      // these two
+      adoptValue(value.length ? [] : [""]);
       adoptValue(value);
     },
   };

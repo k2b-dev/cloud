@@ -87,23 +87,25 @@ export const Lookup = (incoming: LookupProps) => {
   // A separate view makes the whole selection available even during a search.
   const multiple = () => touch() && !props.single;
   const reviewing = () => multiple() && review() && props.value.length > 0;
-  // Which values stand first: those chosen when the search was answered, and any chosen elsewhere since then.
+  // the last matches stay while the next search waits and loads, until its placeholders show (150 ms into the load)
+  const showList = () => phase() === "done" || ((phase() === "loading" || phase() === "waiting") && !slow() && answered());
+  // Which values stand first: those chosen when the matches last changed or left (a slow search, a failed one), and any
+  // chosen since then that have no row among the matches. So whoever is chosen has a row in every state.
   let answer: readonly LookupItem[] | undefined;
+  let matches = false;
   const first = createMemo<readonly string[]>((before) => {
     if (rows.held()) return before;
     if (multiple()) return props.value;
-    if (answer !== items()) {
-      answer = items();
-      return props.value;
-    }
-    const more = props.value.filter((value) => !before.includes(value) && !items().some((item) => item.value === value));
+    const others = answer !== items() || (matches && !showList());
+    answer = items();
+    matches = showList();
+    if (others) return props.value;
+    const more = props.value.filter((value) => !before.includes(value) && !(matches && items().some((item) => item.value === value)));
     return more.length ? [...before, ...more] : before;
   }, []);
   // By their values: a row that stays keeps its element, also when an answer brings it again.
   const offered = createMemo(() => items().flatMap(({ value }) => (multiple() || !first().includes(value) ? [value] : [])));
   createComputed(on([first, offered], () => rows.changing(), { defer: true }));
-  // the last matches stay while the next search waits and loads, until its placeholders show (150 ms into the load)
-  const showList = () => phase() === "done" || ((phase() === "loading" || phase() === "waiting") && !slow() && answered());
 
   const list = useListbox(() => ({
     multiple: !props.single,
@@ -146,8 +148,9 @@ export const Lookup = (incoming: LookupProps) => {
    * What an arrow does where the list ends, before the listbox hears of the key; everywhere else the listbox moves by one row.
    * - Up goes back to the search, where typing goes on. With Shift it first chooses a free row and stays there.
    * - Down stays on a free row, because the next Enter chooses it. A chosen row keeps its place, so the next Enter would
-   *   take that one out again: from there the arrow starts over with the first free one. With Shift it stays, because the
-   *   range ends with the list. A key held down stays too, and it does not run past the last free row onto chosen ones.
+   *   take that one out again: from there the arrow starts over with the first free one, or with the search when nobody is
+   *   free. With Shift it stays, because the range ends with the list. A key held down stays too, and it does not run past
+   *   the last free row onto chosen ones.
    */
   const arrow = (event: KeyboardEvent) => {
     const down = event.key === "ArrowDown";
@@ -170,11 +173,10 @@ export const Lookup = (incoming: LookupProps) => {
     // the listbox passes over a key that is taken
     event.preventDefault();
     if (!down) return field?.focus();
-    const next = free || extend || event.repeat ? undefined : rows.find(isFree);
-    if (!next) return;
+    if (free || extend || event.repeat) return;
     // a range from the last row up to here would hold the whole list
     list.forgetRange();
-    next.focus();
+    (rows.find(isFree) ?? field)?.focus();
   };
   // the limit is reached, so more may match than the list shows
   const full = () => phase() !== "error" && items().length >= limit();
@@ -270,7 +272,8 @@ export const Lookup = (incoming: LookupProps) => {
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {
               event.preventDefault();
-              focusList();
+              // a key held down that left a list with nobody free does not go back into it
+              if (!event.repeat || reachable().some(isFree)) focusList();
             }
           }}
         />
