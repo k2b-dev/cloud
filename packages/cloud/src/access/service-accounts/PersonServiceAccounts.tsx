@@ -162,9 +162,8 @@ export const usePersonServiceAccounts = (props: {
                   })}
                 />
               }
-              title={t().emptyTitle}
               text={props.mayCreate ? t().emptyText : t().emergency}
-              action={props.mayCreate ? { label: t().add, icon: "plus", onClick: create } : undefined}
+              inlineAction={props.mayCreate ? { label: t().add, onClick: create } : undefined}
             />
           }
         >

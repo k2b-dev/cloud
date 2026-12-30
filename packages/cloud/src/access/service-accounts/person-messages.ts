@@ -22,9 +22,7 @@ const personMessages = i18n.define({
       ownGroup: "Only where you add them",
       ownerGroup: "May do everything you may do",
       emergency: "The emergency account cannot create service accounts. Sign in with your own account.",
-      emptyTitle: "Let programs work for you",
-      emptyText:
-        "A service account is an account of its own for a program, such as a form or a backup. You decide what it may do and later see what it did.",
+      emptyText: "With a service account a program works for you, such as a form or a backup, and you decide what it may do.",
       onlyWhereIAdd: "Only where I add it",
       onlyWhereIAddMeta: "Starts empty. You add it like a person, for example to a notebook.",
       allThatIMay: "Everything I may do",
@@ -57,9 +55,8 @@ const personMessages = i18n.define({
       ownGroup: "Nur, wo du sie hinzufügst",
       ownerGroup: "Dürfen alles, was du darfst",
       emergency: "Das Notfallkonto kann keine Dienstkonten anlegen. Melde dich mit deinem eigenen Konto an.",
-      emptyTitle: "Lass Programme für dich arbeiten",
       emptyText:
-        "Ein Dienstkonto ist ein eigenes Konto für ein Programm, etwa ein Formular oder ein Backup. Du entscheidest, was es darf, und siehst später, was es getan hat.",
+        "Mit einem Dienstkonto arbeitet ein Programm für dich, etwa ein Formular oder ein Backup, und du entscheidest, was es darf.",
       onlyWhereIAdd: "Nur, wo ich es hinzufüge",
       onlyWhereIAddMeta: "Startet leer. Du fügst es hinzu wie eine Person, etwa in einem Notizbuch.",
       allThatIMay: "Alles, was ich darf",

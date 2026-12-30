@@ -16,6 +16,7 @@ import { Hono } from "hono";
 import type { Browser, Page, Request, Route } from "playwright";
 import { createComponent, type JSX } from "solid-js";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { plexPreloads } from "../../../../../../../packages/ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { pinPageClock } from "./account-pages.test-fixture";
 
@@ -248,9 +249,9 @@ type Options = {
   /** The page as the server sends it, without any script of the page. */
   html?: string;
 };
-const documentOf = (locale: string, body: string, scripts = "") =>
+const documentOf = (locale: string, fonts: string, body: string, scripts = "") =>
   `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><title>Service accounts</title>` +
-  `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/public/fonts.css">` +
+  `<meta name="viewport" content="width=device-width, initial-scale=1">${fonts}<link rel="stylesheet" href="/public/fonts.css">` +
   `<link rel="stylesheet" href="/public/tabler-icons.css"><style>${css}</style>` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
   `<body class="k2b-ui"><main id="root" class="k2-ui" data-k2-host-navigation>${body}</main>${scripts}</body></html>`;
@@ -283,6 +284,7 @@ const withPage = async (
       });
     });
     const errors = pageErrors(tab);
+    const plex = plexPreloads(`${origin}/public/fonts/`);
     await tab.route(`${origin}/**`, async (route, request) => {
       const url = new URL(request.url());
       if (request.isNavigationRequest() && url.pathname !== PAGE) {
@@ -297,14 +299,15 @@ const withPage = async (
             html === undefined
               ? documentOf(
                   locale,
+                  plex.links,
                   "",
                   `<script type="application/json" id="props">${JSON.stringify(props)}</script><script src="/harness.js"></script>`,
                 )
-              : documentOf(locale, html),
+              : documentOf(locale, plex.links, html),
         });
       }
       if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-      if (url.pathname.startsWith("/public/")) return route.fulfill({ path: join(root, url.pathname) });
+      if (url.pathname.startsWith("/public/")) return plex.fulfill(route, join(root, url.pathname));
       if (url.pathname.startsWith("/api/accounts/"))
         return route.fulfill({
           contentType: "image/svg+xml",
