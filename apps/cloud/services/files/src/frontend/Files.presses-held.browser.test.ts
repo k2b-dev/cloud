@@ -40,9 +40,12 @@ const BUSY_MS = 1_500;
 const keepBusy = (tab: Page) =>
   tab.evaluate((long) => {
     const { place } = window.__since;
+    let begun = false;
     const rows = new MutationObserver(() =>
       requestAnimationFrame(() => {
-        if (window.__since.place === place) return;
+        // Several changes in one frame ask several times.
+        if (begun || window.__since.place === place) return;
+        begun = true;
         rows.disconnect();
         window.__busy = performance.now();
         window.__tell("busy");
@@ -289,6 +292,7 @@ for (const [form, look, width] of FORMS)
             const busy = await tab.evaluate(() => window.__press.at - window.__busy);
             console.info(`${form} ${width} busy | ${what} | pressed after ${Math.round(busy)} ms of it`);
             // Later than that the picture may be there, and the press would test nothing.
+            expect(busy).toBeGreaterThan(0);
             expect(busy).toBeLessThan(BUSY_MS);
             await Bun.sleep(700);
             await settled(tab);

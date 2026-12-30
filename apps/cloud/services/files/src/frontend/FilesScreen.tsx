@@ -30,7 +30,7 @@ import { FilesLiveEventSchema } from "../live-events";
 import { createCalm } from "./calm";
 import { EntryList, type EntryListHandle } from "./EntryList";
 import { FilesNav } from "./FilesNav";
-import { createFolderList, type Shown, type Visit } from "./folder-list";
+import { createFolderList, type Visit } from "./folder-list";
 import { focusNowhere, LIST, letGo } from "./list-place";
 import { useFilesMessages } from "./messages";
 import { NameDialog, type NameTask } from "./NameDialog";
@@ -154,7 +154,12 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const folder = () => shown()?.folder ?? null;
   const here = () => folder()?.path.at(-1);
   const above = () => folder()?.path.at(-2);
-  const writable = () => (folder()?.storage.permission ?? "read") !== "read";
+  /** The list may be older than the storages, which are read as soon as somebody changes a right. */
+  const writable = createMemo(() => {
+    const storage = folder()?.storage;
+    const now = storages.data()?.find(({ id }) => id === storage?.id);
+    return storage !== undefined && storage.permission !== "read" && now?.permission !== "read";
+  });
   const nameOf = (level: { id: string; name: string | null } | undefined) =>
     level === undefined ? t().app : (level.name ?? (folder()?.storage.personal ? t().myFiles : (folder()?.storage.name ?? t().app)));
   const title = () => (folder() ? nameOf(here()) : shown() ? t().gone : t().app);
@@ -430,14 +435,12 @@ export const FilesScreen = (props: FilesScreenProps) => {
   // Whoever loses the storage loses what stands over it too: a name that is being typed, and files on their way there.
   // Going to another place takes nothing away: an upload goes on, and its own folder answers for it.
   createEffect(
-    on(shown, (now, before: Shown | null | undefined) => {
-      if (!now || !before?.folder || before.key !== now.key) return now;
-      const wrote = before.folder.storage.permission !== "read";
-      if (now.folder && (!wrote || now.folder.storage.permission !== "read")) return now;
+    on([shown, writable], ([now, writes], before) => {
+      const [was, wrote] = before ?? [];
+      if (!now || !was?.folder || was.key !== now.key || (now.folder && (writes || !wrote))) return;
       setTask(null);
       setTaken([]);
       uploads.stop();
-      return now;
     }),
   );
 

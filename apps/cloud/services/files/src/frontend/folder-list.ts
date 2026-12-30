@@ -8,7 +8,7 @@ import { type FilesLiveEvent, FilesLiveEventSchema } from "../live-events";
 import type { Calm } from "./calm";
 import { FILES_PATH, listKey, NOWHERE, type Place, placeHref, readPlace } from "./place";
 import { newVisit, visitOf, visitState } from "./place-memory";
-import { loadFolder } from "./requests";
+import { isGone, loadFolder, readEntry } from "./requests";
 
 /** A place together with the entry of the history that shows it. */
 export type Visit = Place & { visit: string };
@@ -192,6 +192,24 @@ export const createFolderList = (options: FolderListOptions) => {
     const folders = [path.at(-1)?.id, untrack(place).id];
     return event.folders.some((id) => folders.includes(id)) || path.some(({ id }) => event.entries.includes(id));
   };
+  const lose = () => {
+    const before = untrack(shown);
+    lost = untrack(pages.pages)[0];
+    options.calm.changed("list");
+    if (before) setShown({ ...before, folder: null, items: [], complete: true });
+    // The pages the browser still holds go too: the server's answer replaces them.
+    void refresh();
+  };
+  /** Somebody may have moved the folder on the screen to where the person has other rights or none. */
+  const check = async () => {
+    const at = () => untrack(shown)?.folder;
+    const [id, storage] = [at()?.path.at(-1)?.id, at()?.storage.id];
+    if (!id || id === storage) return;
+    const found = await readEntry(id);
+    if (at()?.path.at(-1)?.id !== id) return;
+    if (!found.ok) return isGone(found.problem.status) ? lose() : undefined;
+    if (found.data.storageId !== storage) void refresh();
+  };
   live.create<FilesLiveEvent>({
     url: "/api/files/live",
     channel: "storage",
@@ -201,18 +219,14 @@ export const createFolderList = (options: FolderListOptions) => {
     parse: (data) => FilesLiveEventSchema.parse(data),
     async apply(events) {
       if (events.some(({ data }) => concerns(data))) old = true;
+      const path = untrack(shown)?.folder?.path ?? [];
+      if (events.some(({ data }) => data.type === "entries.changed" && path.some(({ id }) => data.entries.includes(id)))) await check();
     },
     async resync() {
       old = true;
+      await check();
     },
-    revoked() {
-      const before = untrack(shown);
-      lost = untrack(pages.pages)[0];
-      options.calm.changed("list");
-      if (before) setShown({ ...before, folder: null, items: [], complete: true });
-      // The pages the browser still holds go too: the server's answer replaces them.
-      void refresh();
-    },
+    revoked: lose,
   });
 
   /** The place somebody waits for; `null` while the screen shows what they asked for. */

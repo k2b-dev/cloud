@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
-import { browserName, launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { first, GARDEN, MINE, many, PLANS, PRICES, SPRING, thousands, usual } from "./files-scenes.fixture";
 import { type FakeFiles, idOf } from "./files-server.fixture";
 import { comeBack, type OpenFiles, openFiles, prepareShell, press, stand } from "./files-shell.fixture";
@@ -645,6 +645,46 @@ describe("Rights", () => {
     });
   });
 
+  test("a writer who may only read from now on loses every way to change at once, also a name that is typed", async () => {
+    const files = usual();
+    await inFiles(files, { path: garden }, async ({ tab }) => {
+      await entry(tab, PLANS).focus();
+      await tab.keyboard.press("F2");
+      await field(tab).fill("Halb getippt");
+      files.add(GARDEN, "AAA zuerst.txt", 5);
+      files.storages.find(({ id }) => id === GARDEN)!.permission = "read";
+      files.send({ type: "storage.changed", storageId: GARDEN });
+      await tab.getByText("Nur ansehen").waitFor();
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+      expect(await tab.getByRole("button", { name: "Neu", exact: true }).count()).toBe(0);
+      await press(entry(tab, PLANS), "click", { button: "right" });
+      await tab.getByRole("menuitem", { name: "Öffnen" }).waitFor();
+      expect(await tab.getByRole("menuitem").allInnerTexts()).toEqual(["Öffnen"]);
+      expect(await names(tab)).not.toContain("AAA zuerst.txt");
+      expect(files.writes).toEqual([]);
+    });
+  });
+
+  test("an open folder that somebody moves goes at once where the person sees nothing, and takes the rights of its new storage", async () => {
+    for (const [storage, sign] of [
+      [idOf(0x900), "oder du hast keinen Zugriff"],
+      [PRICES, "Nur ansehen"],
+    ] as const) {
+      const files = usual();
+      const inside = files.add(PLANS, "Nur hier drin.txt", 5);
+      await inFiles(files, { path: plans }, async ({ tab }) => {
+        await entry(tab, inside).waitFor();
+        await tab.getByRole("button", { name: "Neu", exact: true }).waitFor();
+        files.entries.get(PLANS)!.parent = storage;
+        for (const moved of files.entries.values()) if (moved.id === PLANS || moved.parent === PLANS) moved.storage = storage;
+        files.send({ type: "entries.changed", storageId: GARDEN, folders: [GARDEN], entries: [PLANS] });
+        await tab.getByText(sign).first().waitFor();
+        expect(await entry(tab, inside).count()).toBe(storage === PRICES ? 1 : 0);
+        expect(await tab.getByRole("button", { name: "Neu", exact: true }).count()).toBe(0);
+      });
+    }
+  });
+
   test("a writer drops a file into the window", async () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab }) => {
@@ -819,7 +859,7 @@ for (const [form, look, width] of [
         return press(row.getByRole("button", { name: /^Aktionen für/ }), "tap");
       }
       const tile = main(tab).locator(".k2-tile", { has: tab.locator(`a[href*="${id}"]`) });
-      await tile.hover();
+      await hoverInPlace(tile);
       await press(tile.getByRole("button", { name: /^Weitere Aktionen/ }));
     };
 
