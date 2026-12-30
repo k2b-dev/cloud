@@ -54,7 +54,8 @@ export type LookupProps = {
  * gets its tick where it stands, so a person can go on with the next row at once. In a touch workspace, use Selected to
  * review them separately.
  * The list uses the UI SDK listbox (arrows, Home, End,
- * Space, typeahead); Arrow down in the field moves into it, Arrow up from its first entry back.
+ * Space, typeahead); Arrow down in the field moves into it, to the row that had the focus last, Arrow up from its first
+ * entry back.
  */
 export const Lookup = (incoming: LookupProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)

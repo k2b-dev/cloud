@@ -1818,18 +1818,19 @@ For mutation outcomes follow [Changes](data.md#changes).
   `limit` as a searching Select. Opening calls `load` with an empty query.
 - How a press chooses in `Select` with a search, `Picker`, `Lookup`,
   `Combobox` and `TagsInput`; a page adds nothing to it. The mouse shows
-  which row it is on. Typing and the arrow keys mark a row with a ring, and
-  Enter takes only that one. A press takes the row it began on: the list
+  which row it is on. A press takes the row it began on: the list
   keeps its rows while the button or a finger is down. For half a second a
   press in the same place belongs to the row just taken, or to the chip just
   removed, so a double click counts once; a press on another row counts at
   once, however near it is. Only a row that came to its place less than
   200 ms ago takes no press, because nobody can have seen it there.
-  After a press no row has the ring, so Enter changes nothing, and the arrow
-  keys go on from the pressed row. In `Lookup` that row has the focus. Where
-  the list starts over (after a search, and in `TagsInput` after every
-  choice), the arrow keys start at its top. Only a long `Select` without
-  `search` marks the row that a search found, and goes on from it.
+  The keys, except in `Lookup`, whose own section describes them: typing and
+  the arrow keys mark a row with a ring, and Enter takes only that one. After
+  a press no row has the ring, so Enter changes nothing, and the arrow
+  keys go on from the pressed row. Where the list starts over (after a
+  search, and in `TagsInput` after every choice), the arrow keys start at its
+  top. Only a long `Select` without `search` marks the row that a search
+  found, and goes on from it.
   After a choice the old rows stay until the next answer is there.
   So `onChange` can bring a value of an earlier answer: a `load` that keeps
   more than the value, such as a whole person, adds to what it kept and
@@ -2515,13 +2516,22 @@ Give the visible search field a useful placeholder.
   open its height never shrinks, so a narrower search moves nothing around
   it; the line about `limit` shows only when a search filled the limit.
   A choice moves no row: it gets its tick where it stands, and the chosen
-  ones stand first after the next search. The keys pass over a row that is
-  `unavailable`. From a chosen last row the arrow down starts over with the
-  first free one, or goes back to the search when nobody is free. So the arrow
-  down and Enter never take out the person just chosen. In a touch workspace, use
-  “Selected” to review or remove the chosen values, even during a search.
+  ones stand first after the next search. In a touch workspace the list holds
+  only the matches: use “Selected” to review or remove the chosen values, even
+  during a search.
   For one new destination use `single` with a draft in a `Dialog`.
   Show confirmation in its foot only after the destination changes.
+- The keys of a `Lookup` move the focus itself, and the row with the focus
+  has the ring. Typing in the search field marks no row, and Enter there
+  chooses nothing. After a press the pressed row has the focus: Enter takes it
+  out again (with `single` it stays chosen), and the arrow keys go on from
+  it. They pass over a row that is `unavailable`, but not over a chosen one.
+  From a chosen last row the arrow down goes to the first free row, or back to
+  the search field when no row is free. The arrow down in the search field goes
+  to the row that had the focus last, also after a new search. If that row is
+  gone, it goes to the first chosen row, or to the first row when none is
+  chosen. So after a choice and a new search it goes to the row just chosen, if
+  that is in the list, not to the new match, and Enter takes that row out again.
 
 ### RecordHead
 

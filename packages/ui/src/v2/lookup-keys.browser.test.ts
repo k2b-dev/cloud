@@ -176,7 +176,7 @@ const focusOn = (list: string) => [...list].map((kind, at) => `${list.slice(0, a
 const rowOf = (list: string) => "abcdefghijklmnop"[list.indexOf("[")]!;
 
 // The rules behind the table, on every list of three rows.
-test("no key ever goes to a row that nobody can choose, chooses it, or takes out the person just pressed", async () => {
+test("no key goes to a row that nobody can choose or chooses it, and the arrow down with Enter does not take out the row just pressed", async () => {
   const starts = every(3, "ox-!")
     .flatMap(focusOn)
     .map((list) => ({ list, pressed: true }));

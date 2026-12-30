@@ -600,7 +600,7 @@ const initials = (name: string) => name.replace(/(\w)\w* (\w)\w*/, "$1$2");
 
 for (const hand of browserName === "chromium" ? (["mouse", "finger", "pen"] as const) : (["mouse", "finger"] as const))
   for (const [part, scenes] of Object.entries(KEYS) as [keyof typeof KEYS, (typeof KEYS)[keyof typeof KEYS]][])
-    test(`${part}, ${hand}: after a press nothing is marked, and the keys go on from the pressed row`, async () => {
+    test(`${part}, ${hand}: after a press the keys go on from the pressed row`, async () => {
       await Promise.all(
         (["first", "search", "out", "last"] as const).map((scene) =>
           withPage({ part, touch: hand === "finger", pen: hand === "pen" }, async (page) => {
@@ -621,7 +621,7 @@ for (const hand of browserName === "chromium" ? (["mouse", "finger", "pen"] as c
             // the first page is there again
             await wait(page, 60);
             await settled(page);
-            // in Lookup the focus itself is on the pressed row
+            // nothing is marked, so Enter alone takes nobody; in Lookup the focus itself is on the pressed row
             if (part !== "lookup" && !(part === "eight" && scene === "search")) {
               await page.keyboard.press("Enter");
               expect({ scene, enter: await chosen(page) }).toEqual({ scene, enter: before });
