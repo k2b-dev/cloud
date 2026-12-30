@@ -339,8 +339,8 @@ Skill. This has these effects:
 - When the person manages the Skill through the same entry again, the grant works again.
 - When the person manages the Skill in another way, for example through a group,
   add the account again. The existing grant then rests on the new entry.
-- When the entry of the person or of the group is deleted, the grant of the account is
-  deleted with it. Add the account again when the person manages the Skill again.
+- When the entry on which the grant rests is deleted, the grant is deleted with it.
+  Add the account again when the person manages the Skill again.
 
 Being an administrator of Cloud, or managing a Project that contains the Skill,
 is not enough. Cloud then refuses the grant with `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
@@ -385,7 +385,8 @@ Use `--user`, `--group`, `--service-account`, or `--authenticated` to choose
 one recipient. Names require directory access; use the recipient's UUID when
 that access is unavailable. `access search-principals <query>` uses the same
 directory policy. `set` creates or updates a direct grant. Revoking needs `--yes`.
-For a grant at rest, use `grant` again. `set` changes only its level.
+For a grant at rest, use `grant` or `set` with the account again. `set --access-id`
+changes only its level.
 
 Skill HTTP management, including these CLI writes, requires a user-backed actor
 and Core app access. The list and read routes broker access through the Skill's
