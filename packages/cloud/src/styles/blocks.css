@@ -721,9 +721,9 @@
   padding: 0;
 }
 
-/* The approval, the only other thing that ends a form. Not `.cloud-blocks__form-fields + :not(…)`: with `+` before a
-   part that only leaves a class out, every element that goes makes the browser style those after it again. */
-.k2b-ui .cloud-blocks__form > :where(:last-child):not(.cloud-blocks__form-fields, .cloud-blocks__choice-foot) {
+/* The approval in the foot's place, further from the fields than the foot. A grid of its own keeps the card's width. */
+.k2b-ui .cloud-blocks__form-approval {
+  display: grid;
   margin-top: 0.5rem;
 }
 

@@ -100,16 +100,24 @@ test("a dialog section alone in the body draws no group, and notices beside it d
   }
 }, 30_000);
 
-test("an approval at the end of a form stands further from the fields than the foot", async () => {
-  const form = (end: string) =>
-    `<form class="cloud-blocks__form"><p>Question</p><div class="cloud-blocks__form-fields">Fields</div>${end}</form>`;
-  const page = await open(form("") + form('<div class="cloud-blocks__choice-foot">Foot</div>') + form("<section>Approval</section>"));
+test("only the approval of a form stands further from what is above it, also while the form loads or cannot load", async () => {
+  const fields = '<div class="cloud-blocks__form-fields">Fields</div>';
+  const title = '<p class="cloud-blocks__question">Question</p>';
+  const hint = '<p class="cloud-blocks__hint">Hint</p>';
+  const forms: [state: string, content: string, margin: number][] = [
+    ["fields alone", title + hint + fields, 4],
+    ["foot", `${title}${fields}<div class="cloud-blocks__choice-foot">Foot</div>`, 4],
+    ["approval", `${title}${fields}<div class="cloud-blocks__form-approval">Approval</div>`, 8],
+    ["its code loads", title, 0],
+    ["its code did not load", title + hint, 0],
+  ];
+  const page = await open(forms.map(([, content]) => `<div class="cloud-blocks__form">${content}</div>`).join(""));
   try {
     await settled(page);
     const margins = await page
-      .locator("form > :last-child")
+      .locator(".cloud-blocks__form > :last-child")
       .evaluateAll((all) => all.map((child) => Number.parseFloat(getComputedStyle(child).marginTop)));
-    expect(margins).toEqual([4, 4, 8]);
+    expect(margins).toEqual(forms.map(([, , margin]) => margin));
   } finally {
     await page.close();
   }
@@ -142,24 +150,40 @@ const styledBy = async (page: Page, change: () => void) => {
     .reduce((sum, event) => sum + (event.args?.elementCount ?? 0), 0);
 };
 
+/** A list of 40 rows with 61 elements each. */
+const listOf = ({ row, cell, word }: { row: string; cell: string; word: string }) => {
+  const cells = `<${cell}><${word}>word</${word}><${word}>word</${word}></${cell}>`.repeat(20);
+  return `<div id="page"><div>${`<${row} class="probe-row">${cells}</${row}>`.repeat(40)}</div></div>`;
+};
+
+// Two lists, because each shows rules that the other hides. A rule that names nothing before `+` or `~` costs something
+// only in a list whose own rows have a `+` rule, as those of Code and the notices of a dialog do. Its rows hold tags
+// that no rule names: the typography rules name each tag that can follow a heading, and those still count in such a
+// list. A rule such as `.a + :not(.b)`, which the browser tries on every element, shows in plain rows of common tags.
+const lists: [name: string, body: string][] = [
+  [
+    "rows with a + rule",
+    `<style>.probe-row + .probe-row { outline: 0 }</style>${listOf({ row: "probe-row", cell: "probe-cell", word: "probe-word" })}`,
+  ],
+  ["plain rows", listOf({ row: "div", cell: "div", word: "span" })],
+];
+
 // Only Chromium tells how many elements it styled.
-test.skipIf(browserName !== "chromium")(
-  "a change in one place does not style the rest of the page",
-  async () => {
-    const row = `<div class="row">${"<div><span>word</span><span>word</span></div>".repeat(20)}</div>`;
-    const page = await open(`<div id="page"><div id="rows">${row.repeat(40)}</div></div>`);
+test.skipIf(browserName !== "chromium").each(lists)(
+  "a change in one place does not style the rest of the page: %s",
+  async (_name, body) => {
+    const page = await open(body);
     try {
       await settled(page);
-      const all = await page.locator("*").count();
-      expect(all).toBeGreaterThan(2400);
-      expect(await styledBy(page, () => document.querySelectorAll(".row")[10]!.remove()), "a row goes").toBeLessThan(100);
+      expect(await page.locator("*").count()).toBeGreaterThan(2400);
+      expect(await styledBy(page, () => document.querySelectorAll(".probe-row")[10]!.remove()), "a row goes").toBeLessThan(100);
       expect(await styledBy(page, () => document.querySelector("#page")!.classList.add("other")), "a class changes").toBeLessThan(100);
       const added = await styledBy(page, () => {
-        const rows = document.querySelectorAll(".row");
+        const rows = document.querySelectorAll(".probe-row");
         rows[10]!.before(rows[10]!.cloneNode(true));
       });
-      // The new row itself has 61 elements.
-      expect(added, "a row comes").toBeLessThan(160);
+      // The new row itself has 61 elements, the other 39 rows ask once whether they follow one.
+      expect(added, "a row comes").toBeLessThan(300);
     } finally {
       await page.close();
     }
