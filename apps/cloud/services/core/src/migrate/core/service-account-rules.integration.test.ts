@@ -576,6 +576,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
   const TELLS = "tells live connections of a change";
   const NO_RULE: Record<string, string> = {
     "auth.access.agent_access_level": "says which levels a grant to use an agent can have, whoever has it",
+    "auth.access.agent_manager_comes": "lets two changes at the managers of an agent meet, and refuses none",
     "auth.access.agent_manager_leaves": "asks the rule about the last manager of an agent, whoever the entry names",
     "auth.access.rail_access_cache": "empties the cache of the rail",
     "auth.access.room_access_changed": TELLS,

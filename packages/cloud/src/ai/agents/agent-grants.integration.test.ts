@@ -299,6 +299,23 @@ databaseSuite()("the access to a shared agent", () => {
       }
     });
 
+    test("an account does not turn into one with all rights of its person in a transaction that cannot see its new Use", async () => {
+      const [anna, program] = [await agents.addPerson(), await addAccount()];
+      const agent = await agents.addTeam({ grants: [manage(person(anna))] });
+      const turn = sql.begin(async (tx) => {
+        await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`;
+        await tx`SELECT 1 FROM auth.service_accounts LIMIT 1`;
+        await sql.begin(async (other) => {
+          const [entry] = await insertEntry(other, { type: "service_account", serviceAccountId: program }, "read");
+          await other`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${agent.id}::uuid, ${entry!.id}::uuid, 'unseen')`;
+        });
+        await tx`UPDATE auth.service_accounts SET kind = 'user_delegated', account_access = 'owner', owned_by_user_id = ${anna}::uuid,
+          delegated_user_id = ${anna}::uuid WHERE id = ${program}::uuid`;
+      });
+      // A rule of Core about the mandates of such an account refuses it for every older view.
+      expect(await answerOf(turn)).toStartWith("25000 ");
+    });
+
     test("one statement that adds an account, an agent and an entry gets past none of the rules", async () => {
       const all = (level: string, privateChats: boolean) => sql`
         WITH ids AS (SELECT ${`one-${++count}`}::text AS short_id),

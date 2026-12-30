@@ -74,6 +74,23 @@ const createFunctions = (db: SQL) => {
           RETURN NEW;`,
         ),
         define(
+          "ai.note_manager_coming_to_agent()",
+          "trigger",
+          "",
+          // The entry is still the old one here, so this write alone asks for no rule.
+          `UPDATE ai.agent_access SET short_id = short_id WHERE access_id = OLD.id;
+          RETURN NEW;`,
+        ),
+        define(
+          "ai.lock_entry_of_moving_place()",
+          "trigger",
+          "",
+          `PERFORM 1 FROM auth.access WHERE id = NEW.access_id FOR NO KEY UPDATE NOWAIT;
+          RETURN NEW;
+        EXCEPTION WHEN lock_not_available THEN
+          RAISE EXCEPTION 'Somebody else changes this entry of the agent. Try again' USING ERRCODE = '40001';`,
+        ),
+        define(
           "ai.refuse_agent_without_manager()",
           "trigger",
           "",
@@ -203,6 +220,14 @@ const createFunctions = (db: SQL) => {
  * every way to lose a manager to this one place. It lets the rule wait for the commit, because the entry is still the old
  * one then.
  *
+ * Somebody else can take a place away while its entry becomes a manager. So `agent_manager_comes` writes the places of such
+ * an entry too. The two transactions then meet at the place: the second one waits and sees the first, or fails because its
+ * view is older. An entry that gets another id counts as well, because one statement can put a manager under the old id.
+ *
+ * Everybody takes the entry first and then its place, also the removal of a person or a group. Only whoever moves a place, or
+ * points it to another entry, holds the place already and then needs the entry. So `agent_place_moves` does not wait for the
+ * entry. Otherwise the two could block each other, and Postgres could end the removal.
+ *
  * `auth.lock_chats_before_end()` is the one order in which a message, the deletion of an agent and the removal of a person
  * take their locks: first the chat, then the agent and the person. It waits for a chat, an agent or the person only while
  * it holds none of the others that a new chat or a message can hold, so they never block each other. Then come the tables of
@@ -226,6 +251,18 @@ export const migrateAgentAccess = async (db: SQL): Promise<void> => {
     "auth.access",
     "agent_manager_leaves",
     "CREATE TRIGGER agent_manager_leaves BEFORE DELETE OR UPDATE ON auth.access FOR EACH ROW WHEN (((old.permission = 'admin'::auth.permission_level) AND ((old.user_id IS NOT NULL) OR (old.group_id IS NOT NULL)))) EXECUTE FUNCTION ai.note_manager_leaving_agent()",
+  );
+  await replaceTrigger(
+    db,
+    "auth.access",
+    "agent_manager_comes",
+    "CREATE TRIGGER agent_manager_comes BEFORE UPDATE ON auth.access FOR EACH ROW WHEN (((NOT ((old.permission = 'admin'::auth.permission_level) AND ((old.user_id IS NOT NULL) OR (old.group_id IS NOT NULL)))) AND (((new.permission = 'admin'::auth.permission_level) AND ((new.user_id IS NOT NULL) OR (new.group_id IS NOT NULL))) OR (old.id IS DISTINCT FROM new.id)))) EXECUTE FUNCTION ai.note_manager_coming_to_agent()",
+  );
+  await replaceTrigger(
+    db,
+    "ai.agent_access",
+    "agent_place_moves",
+    "CREATE TRIGGER agent_place_moves BEFORE UPDATE OF agent_id, access_id ON ai.agent_access FOR EACH ROW EXECUTE FUNCTION ai.lock_entry_of_moving_place()",
   );
   await createDeferredTrigger(
     db,

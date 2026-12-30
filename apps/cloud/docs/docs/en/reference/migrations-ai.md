@@ -211,10 +211,11 @@ program, a background mandate or the personal agent of this person gets "Use" wh
 private chats, a service account gets nothing through a group.
 
 At least one person or group keeps "Manage". The database refuses every change that takes the
-last one away, whoever writes. It checks this when the transaction ends, so one transaction can
-replace all managers. An agent can still lose its last manager, because Cloud never refuses to
-remove a person or a group for the sake of an agent. An administrator then
-[gives somebody "Manage"](/en/docs/operations/cli-administration#give-an-agent-a-manager-again).
+last one away, whoever writes, also when two transactions change the access at the same moment.
+It checks this when the transaction ends, so one transaction can replace all managers. An agent
+can still lose its last manager, because Cloud never refuses to remove a person or a group for
+the sake of an agent. An administrator then [gives somebody
+"Manage"](/en/docs/operations/cli-administration#give-an-agent-a-manager-again).
 
 When the agent gets another name, its account gets it too. After the agent is deleted, the
 audit log keeps the name of the account. The activity lists of Spaces, Notebooks and Mail show
@@ -223,9 +224,9 @@ never used again.
 
 Core adds triggers on `auth.access`, the table of all grants in Cloud, and on
 `auth.service_accounts`. The first start with this release takes the lock `SHARE ROW EXCLUSIVE`
-on the first table twice and on the second one once, each time only for the moment that it needs to
-create one trigger. Reading goes on meanwhile, and writing waits for this moment. Later starts
-take no lock there. A grant that has nothing to do with an agent is written as before.
+on the first table three times and on the second one once, each time only for the moment that it
+needs to create one trigger. Reading goes on meanwhile, and writing waits for this moment. Later
+starts take no lock there. A grant that has nothing to do with an agent is written as before.
 
 ### When a person gets their agent
 
