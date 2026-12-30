@@ -20,7 +20,7 @@ import { type AuditActor, audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
 import { contactsEvents } from "./app-events";
-import { contactAutomationReview } from "./capability-action-reviews";
+import { contactAutomationReview, contactMoveReview } from "./capability-action-reviews";
 import {
   CONTACT_COLLECTION_LIMIT,
   CONTACT_TAG_LIMIT,
@@ -1510,22 +1510,27 @@ export const contactsCapabilities = defineCapabilities({
       destructive: true,
       openWorld: false,
       idempotency: "required",
+      // The answer names `changes_access` as soon as the books have other readers.
+      policy: { ask: "cannot_undo" },
       review: async (input, context) => {
-        const { t } = contactCapabilityMessages.resolve([context.locale]);
         const resolved = await resolveContactMove(input.contactId, context);
         if (!resolved.ok) return resolved;
-        const [contact] = await projectContacts([resolved.data.contact]);
-        if (!contact) return fail(err.notFound("Contact"));
-        const target = resolved.data.targetBook;
-        return ok({
-          message: t.moveReview({ contact: resolveContactName(contact), book: target.name }),
-          details: [
-            { label: t.contact, value: resolveContactName(contact) },
-            { label: t.destination, value: target.name },
-            { label: t.consequence, value: t.moveConsequence },
-          ],
-          links: [{ rel: "open" as const, href: contactHref(contact) }],
-        });
+        const [contacts, [book], readers] = await Promise.all([
+          projectContacts([resolved.data.contact]),
+          projectBooks([resolved.data.targetBook]),
+          contactsService.contact.moveReaders({ ...context, ...resolved.data }),
+        ]);
+        const contact = contacts[0];
+        if (!contact || !book) return fail(err.notFound("Contact"));
+        if (!readers.ok) return withBookAccessMessage(readers, "write");
+        return ok(
+          contactMoveReview(context.locale, {
+            contact: { title: resolveContactName(contact), id: contact.id },
+            book: { title: book.name, id: book.id },
+            readers: readers.data,
+            links: [{ rel: "open" as const, href: contactHref(contact) }],
+          }),
+        );
       },
       run: runContactMove,
     },

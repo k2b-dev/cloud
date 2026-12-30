@@ -1,0 +1,116 @@
+import { createHash } from "node:crypto";
+import { sql } from "@k2b/cloud";
+import type { AccessMember } from "@k2b/cloud/contracts";
+import { type AccessSubject, getEffectivePermissions, type PermissionLevel, type Principal } from "@k2b/cloud/server";
+import { toPgUuidArray } from "@k2b/cloud/services";
+import { listBookAccessMembers } from "./access";
+
+const keyOf = (principal: Principal): string => Object.entries(principal).sort().join();
+
+/** What an entry gives for one contact. Whoever manages a book does no more with a contact than whoever edits it. */
+const reach = (level: PermissionLevel): 0 | 1 | 2 => (level === "none" ? 0 : level === "read" ? 1 : 2);
+
+const strongest = (levels: readonly PermissionLevel[]): PermissionLevel =>
+  levels.reduce<PermissionLevel>((best, level) => (reach(level) > reach(best) ? level : best), "none");
+
+/** The order in a question, which names three: whoever stands for the most people comes first. */
+const TYPE_ORDER: Record<AccessMember["principal"]["type"], number> = {
+  public: 0,
+  authenticated: 1,
+  group: 2,
+  user: 3,
+  service_account: 4,
+};
+
+/**
+ * Who reaches a contact in one book and not, or with other rights, in another one.
+ *
+ * `differs` compares the entries of the books and is careful: it is also true if in the end everybody keeps the same
+ * rights in another way. The lists hold only those whose rights really change, by the names that members of a book see.
+ */
+export type BookReaderChange = {
+  differs: boolean;
+  gained: AccessMember[];
+  lost: AccessMember[];
+  /** Keep access, with more or fewer rights. */
+  changed: AccessMember[];
+  /** Another value as soon as anything about the comparison changes. */
+  revision: string;
+};
+
+/** The level that a book gives each of these groups, by itself, through a group above it, or because all may read it. */
+const groupLevels = async (bookId: string, groupIds: readonly string[]): Promise<Map<string, PermissionLevel>> => {
+  if (groupIds.length === 0) return new Map();
+  const rows = await sql<{ group_id: string; level: PermissionLevel }[]>`
+    WITH RECURSIVE above(group_id, above_id) AS (
+      SELECT id, id FROM unnest(${toPgUuidArray([...groupIds])}::uuid[]) AS groups(id)
+      UNION
+      SELECT above.group_id, gg.parent_group_id
+      FROM above JOIN auth.group_groups_v2 gg ON gg.child_group_id = above.above_id
+    )
+    SELECT above.group_id, max(a.permission) AS level
+    FROM contacts.book_access ba
+    JOIN auth.access a ON a.id = ba.access_id
+    JOIN above ON a.group_id = above.above_id
+      OR (a.group_id IS NULL AND a.user_id IS NULL AND a.service_account_id IS NULL)
+    WHERE ba.book_id = ${bookId}::uuid
+    GROUP BY above.group_id`;
+  return new Map(rows.map((row) => [row.group_id, row.level]));
+};
+
+/** The level of everyone with an entry in one of the books, for one book, by principal. */
+const levelsIn = async (bookId: string, entries: readonly AccessMember[], members: readonly AccessMember[]) => {
+  const subjects = members.flatMap(({ principal }): AccessSubject[] =>
+    principal.type === "user"
+      ? [{ type: "user", userId: principal.userId }]
+      : principal.type === "service_account"
+        ? [{ type: "service_account", serviceAccountId: principal.serviceAccountId }]
+        : [],
+  );
+  const [direct, groups] = await Promise.all([
+    getEffectivePermissions({ accessIds: sql`SELECT access_id FROM contacts.book_access WHERE book_id = ${bookId}::uuid`, subjects }),
+    groupLevels(
+      bookId,
+      members.flatMap(({ principal }) => (principal.type === "group" ? [principal.groupId] : [])),
+    ),
+  ]);
+  const of = (...types: AccessMember["principal"]["type"][]) =>
+    strongest(entries.filter(({ principal }) => types.includes(principal.type)).map(({ permission }) => permission));
+  const levels = new Map(subjects.map((subject, position) => [keyOf(subject), direct[position] ?? "none"]));
+  for (const { principal } of members) {
+    if (principal.type === "group") levels.set(keyOf(principal), groups.get(principal.groupId) ?? "none");
+    if (principal.type === "authenticated") levels.set(keyOf(principal), of("public", "authenticated"));
+    if (principal.type === "public") levels.set(keyOf(principal), of("public"));
+  }
+  return levels;
+};
+
+export const compareBookReaders = async (sourceBookId: string, targetBookId: string): Promise<BookReaderChange> => {
+  const [source, target] = await Promise.all([listBookAccessMembers(sourceBookId), listBookAccessMembers(targetBookId)]);
+  const members = [...new Map([...source, ...target].map((member) => [keyOf(member.principal), member])).values()].sort(
+    (left, right) =>
+      TYPE_ORDER[left.principal.type] - TYPE_ORDER[right.principal.type] ||
+      keyOf(left.principal).localeCompare(keyOf(right.principal), "en"),
+  );
+  const [before, after] = await Promise.all([levelsIn(sourceBookId, source, members), levelsIn(targetBookId, target, members)]);
+  const change = (member: AccessMember) => {
+    const key = keyOf(member.principal);
+    return { key, from: reach(before.get(key) ?? "none"), to: reach(after.get(key) ?? "none") };
+  };
+  const entries = (list: readonly AccessMember[]) =>
+    list
+      .filter(({ permission }) => permission !== "none")
+      .map(({ principal, permission }) => `${keyOf(principal)}=${reach(permission)}`)
+      .sort();
+  const state = { source: entries(source), target: entries(target), changes: members.map(change) };
+  return {
+    differs: state.source.join() !== state.target.join() || state.changes.some(({ from, to }) => from !== to),
+    gained: members.filter((_, position) => state.changes[position]!.from === 0 && state.changes[position]!.to > 0),
+    lost: members.filter((_, position) => state.changes[position]!.from > 0 && state.changes[position]!.to === 0),
+    changed: members.filter((_, position) => {
+      const { from, to } = state.changes[position]!;
+      return from > 0 && to > 0 && from !== to;
+    }),
+    revision: createHash("sha256").update(JSON.stringify(state)).digest("hex"),
+  };
+};

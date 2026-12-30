@@ -89,6 +89,9 @@ For `contact.move`, target the source and add
 `refs: { targetBookId: { type: "contacts.book", id: destinationBookId } }`.
 Review and execution check write access to both books. Chat and MCP use flat
 arguments for a move, `{ book, targetBookId, contactId, expectedUpdatedAt }`.
+If the two books are shared with different people, the question says who gains
+and who loses access to the contact. An agent then always asks, whatever is set
+for it.
 See [Action targets](/en/docs/platform/capabilities#name-the-resource-an-operation-acts-on).
 
 ## Connect automations to an address book

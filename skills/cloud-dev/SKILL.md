@@ -115,7 +115,7 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 - Destructive or open-world Actions require `review()` and `idempotency: "required"`. Set `code: false` for effects in another application.
 - An Action that deletes or sends asks for every call. No `approval`, silent policy, remembered approval or submitted form replaces that. Only a person who manages an agent MAY allow that agent to do it alone.
 - Declare `unattended: false` for an Action that an agent MUST NOT do. No setting changes that.
-- Use the reason `changes_access` for every effect on who has access, in `policy` or for the one call in `review()`. When several reasons apply, return this one. An agent then always asks.
+- Declare `changes_access` when somebody can see or change something afterwards and could not before, or the other way round: a grant, an assignment, a move to a place with other readers, a public link that starts or ends. New content where others already read, deleting, and restoring to the old place do not count. Cloud cannot see it. Use `policy` if every call does it. Otherwise compare the readers in `review()`, and return it before every other reason. Ask when unsure. An agent then always asks. In this repository, add each Action to `scripts/checks/capability-access-changes/actions.ts`.
 - Return `data` for Queries and Actions. Optional views use declarative blocks. See `/en/docs/platform/capabilities`, `/en/docs/platform/capability-invocation`, `/en/docs/platform/capability-views` and `/en/docs/platform/app-events`.
 
 ## 8. Identity and access

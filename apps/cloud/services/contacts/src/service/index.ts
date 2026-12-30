@@ -431,6 +431,18 @@ export const contactsService = {
       const book = await authorizedDomain.booksGet(target, {});
       return book ? ok({ contact, targetBook: book }) : fail(err.notFound("Book"));
     },
+    /**
+     * Whose access to a contact changes when it moves from one book to the other. `who` is there only for somebody who may
+     * see the members of both books. Everybody else learns that access changes, but not for whom.
+     */
+    moveReaders: async (config: BookCaller & { permissions: PermissionContext; bookId: string; targetBookId: string }) => {
+      const ids = [config.bookId, config.targetBookId] as const;
+      const pair = await config.permissions.requireMany(contactBook, ids, "write", err.forbidden("Access denied"));
+      if (!pair.ok) return pair;
+      const { differs, ...who } = await authorizedDomain.compareReaders(...pair.data);
+      const member = await config.permissions.requireMany(bookMembership, ids, "read");
+      return ok({ differs, who: member.ok ? who : null });
+    },
     exportPages: async (config: BookAccess & { bookId: string }) => {
       const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
       if (!access.ok) return access;

@@ -1144,8 +1144,9 @@ Action, [submitted form](/en/docs/platform/capability-views#forms) or
 unattended run replaces it. A person who manages an agent may still
 [allow that agent to do it alone](#what-an-agent-may-do-alone).
 
-If several reasons apply to one call, `review()` returns `changes_access`. It is
-the only reason that always makes an agent ask.
+If several reasons apply to one call, `review()` returns
+[`changes_access`](#say-when-an-action-changes-access). It is the only reason
+that always makes an agent ask.
 
 Only silent policies on Actions with `idempotency: "required"` accept
 `chat: "automatic"`. The key protects each call if the worker restarts.
@@ -1431,6 +1432,48 @@ For a multilingual app, resolve `forms` once from the app's catalog using
 `"{amount} {item} an {to} übergeben"`, with matching running, done, confirm,
 and decline forms.
 
+### Say when an Action changes access
+
+Ask for each Action: is there a person, a group, a service account, or a visitor
+without an account who can see or change something afterwards and could not
+before, or the other way round? Only your app knows. Cloud cannot see it, and
+without your answer an agent may do it alone.
+
+| Changes access | Does not change access |
+| --- | --- |
+| Somebody gets or loses access through a grant or an assignment | New content at a place that others can already read, such as a comment, an upload, or a copy |
+| Something that exists moves to a place with other readers | A move within a place where everything has the same readers |
+| Something can be read without signing in, or a public link stops working because of a move or a new name | Deleting, which has a reason of its own, and restoring to the old place |
+
+For example, moving a contact to a book that other people can read changes
+access. Adding a note to that contact does not: whoever reads the contact can
+already read its notes.
+
+Declare the answer in one of two ways:
+
+- **Every call changes access:** `policy: { ask: "changes_access" }`.
+- **Some calls do:** give the Action the policy that fits the other calls, and
+  let `review()` compare who has access before and after. Return
+  `changes_access` before every other reason:
+
+```ts
+const ask = change.access ? "changes_access" : change.notified ? "involves_people" : undefined;
+return ok(actionReview(forms, slots, ask ? { ask } : { scope }));
+```
+
+Only a review with a `sentence` can name a reason, and it needs a `policy`. If
+your app cannot tell whether the readers differ, return `changes_access`.
+
+Say in `consequences` who gains and who loses access. A `person` slot shows up to
+three names and counts the others. Name people only to somebody who may already
+see who has access. Otherwise say only that access changes. Cloud runs `review()`
+again before the call. When its answer differs from the one the person approved,
+Cloud asks again.
+
+In this repository, `scripts/checks/capability-access-changes/actions.ts` holds
+the answer for every Action of the built-in applications. The rule
+`capability-access-changes` compares it with what the application declares.
+
 ### What an agent may do alone
 
 For each Action and Query of your app, an agent gets one of three answers:
@@ -1461,15 +1504,8 @@ that `review()` returns for one call. If your app must prevent this, declare
 `unattended: false`. Then no agent ever does the Action, and no Code version or
 background mandate runs it.
 
-**A call that changes access always asks.** Declare
-`policy: { ask: "changes_access" }`, or return this reason from `review()` if
-only some calls change who has access. Return it first when several reasons
-apply:
-
-```ts
-const ask = change.access ? "changes_access" : change.notified ? "involves_people" : undefined;
-return ok(actionReview(forms, slots, ask ? { ask } : { scope }));
-```
+**A call that changes access always asks.** Your app has to
+[say so](#say-when-an-action-changes-access).
 
 **A call without a review asks.** If the Action has a `review()` and it fails,
 the agent asks even if a person has set `auto`. A review in the old form, with
