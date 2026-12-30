@@ -56,8 +56,8 @@ export const NOTE_BLOCKS = {
     // The shared engine adds the grid itself.
     editor: ({ tables }) => tables.extension,
     page: ({ editable, locale, notebookId, tables }) => [
-      tables.theme,
-      staticTables({ editable, locale, cellHtml: taggedCells(notebookId, () => locale, tables).cellHtml }),
+      tables.cells,
+      staticTables({ editable, locale, drawn: tables.drawn, cellHtml: taggedCells(notebookId, () => locale, tables).cellHtml }),
     ],
   },
   image: {
@@ -65,7 +65,7 @@ export const NOTE_BLOCKS = {
     page: (context) => imageExtension(urls(context)),
   },
   list: same(() => listsExtension(notebookListOptions)),
-  notice: same(({ notebookId, locale }) => infoBlocksExtension(locale, noticeTags(notebookId, locale))),
+  notice: same((context) => infoBlocksExtension(context.locale, noticeTags(context.notebookId, context.locale), urls(context))),
   data: same(({ locale }) => dataBlocksExtension(locale)),
   preview: {
     editor: ({ previews }) => previews,

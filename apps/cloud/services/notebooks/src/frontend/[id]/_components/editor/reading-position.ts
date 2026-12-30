@@ -154,20 +154,25 @@ export const drawnAt = <T>(view: EditorView, scroller: HTMLElement, pos: number,
     const place = () => back((from) => (from > pos ? from + longer : from));
     place();
     drawFirstScreen(view);
-    if (doc !== before) keepWhileSettling(view, place);
+    if (doc !== before) keepWhileSettling(view, scroller, place);
   }
 };
 
 /** How long the rows above may still settle after the editor came, such as a heading that gets its fold arrow. */
 const SETTLING_MS = 3000;
 
-/** A change draws blocks such as the contents anew a little later. `place` runs with each, until the person does something. */
-const keepWhileSettling = (view: EditorView, place: () => void) => {
+/**
+ * A change draws blocks such as the contents anew a little later. `place` runs with each, until the person does something.
+ * A scroll bar sends no press in every browser, so a page that stands elsewhere has been scrolled, too.
+ */
+const keepWhileSettling = (view: EditorView, scroller: HTMLElement, place: () => void) => {
   const { doc } = view.state;
   const over = new AbortController();
+  let placed = scroller.scrollTop;
   const settling = new ResizeObserver(() => {
-    if (!view.dom.isConnected || view.state.doc !== doc) over.abort();
-    else place();
+    if (!view.dom.isConnected || view.state.doc !== doc || scroller.scrollTop !== placed) return over.abort();
+    place();
+    placed = scroller.scrollTop;
   });
   over.signal.addEventListener("abort", () => settling.disconnect());
   for (const type of ["wheel", "touchstart", "pointerdown", "keydown"])
