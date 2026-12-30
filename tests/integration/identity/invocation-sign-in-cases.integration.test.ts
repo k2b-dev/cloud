@@ -249,8 +249,8 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
     ];
   };
   const expected = { targetAppId: TARGET, operation, schemaHash: null };
-  const admitted = async (token: string): Promise<Answer> => {
-    const claims = await verifyInvocationToken(token, expected, { issuer, key });
+  const admitted = async (token: string): Promise<Answer> => resolved(await verifyInvocationToken(token, expected, { issuer, key }));
+  const resolved = async (claims: CloudInvocationClaims | null): Promise<Answer> => {
     const authority = claims && (await resolveInvocationAuthority(claims));
     if (!authority) return "refused";
     return authority.accessSubject.type === "user" ? "rights of the person" : "rights of the account";
@@ -263,9 +263,9 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
       ({ token }) => admitted(token),
       () => "refused" as const,
     );
-  const byHand = async (authority: InvocationAuthority): Promise<Answer> => {
+  const claimsOf = (authority: InvocationAuthority): CloudInvocationClaims => {
     const now = Math.floor(Date.now() / 1_000);
-    const claims: CloudInvocationClaims = {
+    return {
       ...authority,
       iss: issuer,
       aud: `app:${TARGET}`,
@@ -279,12 +279,14 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
       nbf: now,
       exp: now + 30,
     };
-    return admitted(
-      await new SignJWT(claims)
+  };
+  const byHand = async (authority: InvocationAuthority): Promise<Answer> =>
+    admitted(
+      await new SignJWT(claimsOf(authority))
         .setProtectedHeader({ alg: CLOUD_IDENTITY_ALGORITHM, typ: CLOUD_INVOCATION_TOKEN_TYPE, kid })
         .sign(signer.key),
     );
-  };
+  const fromDatabase = (authority: InvocationAuthority): Promise<Answer> => resolved(claimsOf(authority));
   const table = async (accept: (authority: InvocationAuthority) => Promise<Answer>) => {
     const answers = {} as Record<SignIn, Record<Principal, Answer>>;
     for (const signIn of Object.keys(SIGN_INS) as SignIn[]) {
@@ -327,7 +329,10 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
     }
   });
 
-  test.each([undefined, "app"] as const)("when Core puts the account beside the session (%s)", async (sessionKind) => {
+  test.each([
+    ["browser", undefined],
+    ["mobile app", "app"],
+  ] as const)("when Core puts the account beside the session (%s)", async (_name, sessionKind) => {
     const answers: Partial<Record<Principal, Answer>> = {};
     const refusedAtOnce: AccountPrincipal[] = [];
     for (const [principal, account] of Object.entries(loaded) as [AccountPrincipal, ServiceAccount][]) {
@@ -354,6 +359,11 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
 
   test("when the application admits a call that somebody signed by hand", async () => {
     const answers = await table(byHand);
+    expect(answers).toEqual(EXPECTED);
+  });
+
+  test("when only the database decides, without the check of the form before it", async () => {
+    const answers = await table(fromDatabase);
     expect(answers).toEqual(EXPECTED);
   });
 

@@ -10,6 +10,7 @@ import { mailCapabilities } from "../../../apps/cloud/services/mail/src/capabili
 import { notebooksCapabilities } from "../../../apps/cloud/services/notebooks/src/capabilities";
 import { pulseCapabilities } from "../../../apps/cloud/services/pulse/src/capabilities";
 import { seedActiveBaseStore } from "../../../apps/cloud/services/pulse/src/service/base-store.test-fixture";
+import { settingsFixture } from "../../../apps/cloud/services/pulse/src/store/settings.test-fixture";
 import { spacesCapabilities } from "../../../apps/cloud/services/spaces/src/capabilities";
 import { newShortId } from "../../../apps/cloud/services/spaces/src/lib/short-id";
 import { venueCapabilities } from "../../../apps/cloud/services/venue/src/capabilities";
@@ -246,7 +247,15 @@ suiteFor(
     his: await create(await accessFor({ user: bert })),
   });
 
+  /** Pulse answers only when it has a data store. None of these calls reaches it. */
+  let pulseSettings: ReturnType<typeof settingsFixture>;
   beforeAll(async () => {
+    pulseSettings = settingsFixture();
+    pulseSettings.values["pulse.clickhouse_connection"] = JSON.stringify({
+      url: "http://127.0.0.1:1",
+      user: "fixture",
+      password: "fixture",
+    });
     anna = await agents.addPerson("Anna Berger");
     bert = await agents.addPerson("Bert Muster");
     accountId = (await agents.addPersonal(anna, { name: "Gustav", isDefault: true })).accountId;
@@ -265,6 +274,7 @@ suiteFor(
       });
   });
   afterAll(async () => {
+    pulseSettings.restore();
     for (const id of ["core", ...Object.keys(EXAMPLES)]) await appRegistry().delete({ key: `apps/${id}` });
     await agents.cleanUp();
   });
