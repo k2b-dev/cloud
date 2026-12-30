@@ -46,10 +46,42 @@ export const formatMailAddress = (address: MailAddress): string =>
 export const replySubject = (subject: string): string => (/^re:/i.test(subject) ? subject : `Re: ${subject}`);
 export const forwardSubject = (subject: string): string => (/^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`);
 
+/** Whether a line is the one that `quoteReplyBody` writes above a quote: "… Ada wrote:" or "Am … schrieb Ada:". */
+export const isReplyAttribution = (line: string): boolean => line.endsWith(":") && /\b(?:wrote|schrieb)\b/iu.test(line);
+
+const belowAttribution = (text: string, from: number): boolean =>
+  from > 1 && isReplyAttribution(text.slice(text.lastIndexOf("\n", from - 2) + 1, from).trimEnd());
+
+/** `text` with what `write` returns in place of each info block in the form of a quote (`> [!note]`). */
+const replaceQuoteBlocks = (text: string, write: (source: string, inside: string, from: number) => string): string => {
+  let result = "";
+  let at = 0;
+  for (const { from, length, word, body } of findMarkdownInfoBlocks(text)) {
+    if (word === undefined) continue;
+    result += text.slice(at, from) + write(text.slice(from, from + length), body, from);
+    at = from + length;
+  }
+  return result + text.slice(at);
+};
+
+/**
+ * Text of somebody else that starts with `[!word]` would turn its quote into an info block, which goes out without any
+ * sign of a quotation. An empty quote line above it keeps the quote, and the sent message does not show that line.
+ */
+const keepQuotes = (text: string, isQuotation: (from: number) => boolean = () => true): string =>
+  replaceQuoteBlocks(text, (source, _inside, from) => (isQuotation(from) ? `>\n${source}` : source));
+
+/**
+ * Keeps the quotations of a draft that has no such line, as those that Mail wrote before `[!word]` made an info block:
+ * a quote right below its "… wrote:" line, and every quote from `history` on, where a forwarded message starts.
+ */
+export const keepDraftQuotes = (body: string, history: number): string =>
+  keepQuotes(body, (from) => from >= history || belowAttribution(body, from));
+
 export const forwardMessageBody = (message: QuoteMessage, dateConfig: DateContext, locale = dateConfig.locale ?? "en"): string => {
   const { t } = mailComposeDerivationMessages.resolve([locale]);
   const localizedDateConfig = { ...dateConfig, locale };
-  return `
+  return keepQuotes(`
 
 ---------- ${t.forwardedMessage} ----------
 ${t.from}: ${message.from.map(formatMailAddress).join(", ") || t.unknownSender}
@@ -57,19 +89,19 @@ ${t.date}: ${dates.formatDateTime(message.internalDate, localizedDateConfig)}
 ${t.subject}: ${message.subject || t.noSubject}
 ${t.to}: ${message.to.map(formatMailAddress).join(", ") || t.undisclosedRecipients}
 
-${messageForwardTextOf(message)}`;
+${messageForwardTextOf(message)}`);
 };
 
 /**
  * Whether a body quotes on its own, as "Quote selection" does: a Markdown quote line or an HTML blockquote outside code
  * blocks. Then the whole original stays out, so nothing goes along twice. An info block (`> [!note]`) is no quote, only
- * what it holds can be one.
+ * what it holds can be one, unless it stands right below a "… wrote:" line.
  */
 export const bodyQuotes = (body: string): boolean => {
-  let text = body;
-  for (const { from, length, word, body: inside } of findMarkdownInfoBlocks(body).reverse())
-    if (word !== undefined) text = `${text.slice(0, from)}${inside}\n${text.slice(from + length)}`;
-  const prose = text.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm, "");
+  const prose = replaceQuoteBlocks(body, (source, inside, from) => (belowAttribution(body, from) ? source : `${inside}\n`)).replace(
+    /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm,
+    "",
+  );
   return /^ {0,3}>/m.test(prose) || /<blockquote\b/i.test(prose);
 };
 
@@ -98,8 +130,9 @@ export const quoteReplyBody = (
   const { t } = mailComposeDerivationMessages.resolve([locale]);
   const sender = message.from[0]?.name || message.from[0]?.address || t.unknownSender;
   const date = dates.formatDateTime(message.internalDate, { ...dateConfig, locale });
-  return `${t.quoteAttribution({ date, sender })}\n${selectedText
+  const quote = selectedText
     .split("\n")
     .map((line) => `> ${line}`)
-    .join("\n")}\n\n`;
+    .join("\n");
+  return keepQuotes(`${t.quoteAttribution({ date, sender })}\n${quote}\n\n`);
 };

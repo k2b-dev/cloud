@@ -717,6 +717,16 @@ describe("readable HTML", () => {
     expect(await convert("<ul><li><ul><li></li></ul>outer</li></ul>")).toBe("- outer\n");
   });
 
+  test("a quotation that starts with [!word] stays a quotation", async () => {
+    expect(await convert("<blockquote><p>[!note] Title<br>Text</p></blockquote><p>[!note] Text</p>")).toBe(
+      "> \\[!note] Title\n> Text\n\n[!note] Text\n",
+    );
+    expect(await convert("<blockquote>[1] Text</blockquote>")).toBe("> [1] Text\n");
+    expect(await convert('<blockquote><a href="https://example.test/a">!a</a> Text</blockquote>')).toBe(
+      "> [!a](https://example.test/a) Text\n",
+    );
+  });
+
   test("uses sufficiently long code fences, preserves nested data tables and caps blockquote prefixes", async () => {
     const result = await convert(
       '<p><code>a``b</code></p><pre class="lang-js">a```b\n  c</pre><blockquote><p>quote<br>next</p></blockquote><table><tr><td>A<table><tr><td>B</td></tr></table>C</td></tr></table>',

@@ -803,7 +803,9 @@ const render = async (
     const trimmed = normalized.trim();
     if (trimmed) {
       if (normalized.startsWith(" ") && !lineStart && !pendingBreak) pendingSpace = true;
-      write(trimmed);
+      // A quoted passage that starts with "[!word]" would be an info block instead of a quote.
+      const opensBlock = quoteDepth === 1 && !items.length && (lineStart || pendingBreak) && /^\[(?:!|$)/.test(trimmed);
+      write(opensBlock ? `\\${trimmed}` : trimmed);
       readable = true;
     }
     if (normalized.endsWith(" ")) pendingSpace = true;
