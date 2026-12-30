@@ -510,7 +510,7 @@ export default function UsersScreen(props: UsersScreenProps) {
                 cell: (row) => (
                   <Inline>
                     {face(row.entry)}
-                    <Text weight="strong">{nameOf(row.entry)}</Text>
+                    <Text>{nameOf(row.entry)}</Text>
                   </Inline>
                 ),
               },

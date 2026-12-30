@@ -6,7 +6,7 @@
 import { combobox as comboboxPrimitive } from "@ui-sdk/core/combobox";
 import { comboboxChips } from "@ui-sdk/core/renderer";
 import { select as selectPrimitive } from "@ui-sdk/core/select";
-import { For, type JSX, mergeProps, onMount, Show, splitProps } from "solid-js";
+import { createMemo, For, type JSX, mergeProps, onMount, Show, splitProps, untrack } from "solid-js";
 import {
   type Handle,
   keyed,
@@ -20,6 +20,7 @@ import {
 } from "./adapter";
 import { type CoreBehaviorMessages, useCoreBehaviorMessages } from "./core-messages";
 import { type BehaviorMessages, useBehaviorMessages } from "./messages";
+import { type Rows, watchRows } from "./press-rows";
 
 /** What core announces about a list: results after a search, or a value taken out (a chip). */
 type ListChange = { type: "results"; count: number; loading: boolean } | { type: "removed"; label: string };
@@ -112,6 +113,75 @@ const listPopup =
     );
   };
 
+/**
+ * The items a list shows: they stay while a press is on a row, and one that stays keeps its object, and with it its row on
+ * the page. A row that is drawn anew under a press loses it: the press then counts as one beside the list.
+ */
+const steadyItems = (rows: Rows, given: () => ChoiceItem[]) =>
+  createMemo<ChoiceItem[]>((before) => {
+    if (rows.held()) return before;
+    const next = given().map(
+      (item) => before.find((old) => old.value === item.value && old.label === item.label && old.disabled === item.disabled) ?? item,
+    );
+    if (next.length === before.length && next.every((item, index) => item === before[index])) return before;
+    untrack(rows.changing);
+    return next;
+  }, []);
+
+/** The element with the options hears their presses, and tells the stylesheet that only typing and the keys mark a row. */
+const pressed =
+  (Part: SlotComponent, rows: Rows, field: () => HTMLElement | undefined = () => undefined): SlotComponent =>
+  (props) =>
+    Part(
+      mergeProps(props, {
+        "data-keys-mark": "",
+        ref: (element: HTMLElement) => {
+          rows.watch(element, field());
+          props.ref?.(element);
+        },
+      }),
+    );
+
+/**
+ * Beside a search the pointer marks nothing: it only shows its row, so nobody gets a row because a mouse rests on the
+ * page, and Enter takes what typing or the keys marked. A press marks nothing either, so an Enter after it changes
+ * nothing. But the keys go on from the row that was pressed, until something else is marked or the list closes.
+ */
+const keysMark = (
+  { internal }: Handle<typeof selectPrimitive>["api"] | Handle<typeof comboboxPrimitive>["api"],
+  /** Whether the focus is in a search now. Without one the mark is the focus, and the pointer moves it. */
+  searching: () => boolean,
+) => {
+  const { store, listbox, hover, choose } = internal;
+  const { highlight, move } = listbox;
+  let pressed: string | null = null;
+  const goOnFrom = (key: string) => {
+    if (!searching() || store.get().focusInList || listbox.isItemDisabled(key)) return;
+    listbox.highlight(null);
+    pressed = key;
+  };
+  internal.hover = (key, event) => {
+    if (!searching()) hover(key, event);
+  };
+  internal.choose = (key, event) => {
+    goOnFrom(key);
+    choose(key, event);
+  };
+  listbox.highlight = (key, details) => {
+    pressed = null;
+    highlight(key, details);
+  };
+  listbox.move = (step, event) => {
+    if (pressed !== null && listbox.entries().some(({ key }) => key === pressed)) store.set({ highlighted: pressed });
+    pressed = null;
+    move(step, event);
+  };
+  store.subscribe(() => {
+    if (!store.get().open) pressed = null;
+  });
+  return goOnFrom;
+};
+
 type EmptyProps = { [key: string]: unknown; children?: JSX.Element };
 
 const emptyComponent =
@@ -166,12 +236,27 @@ export function useSelect(
     /** `sheet` brings the list from the bottom of the screen instead of beside its trigger. */
     presentation?: "popover" | "sheet";
   },
+  rows: Rows = watchRows(),
 ): SelectParts & ListSearchParts {
   const announcement = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());
   // the same function every time: core keeps what it filtered as long as its filter stays
   const filter = (item: { value: unknown }, query: string) => options().matches?.(String(item.value), query) ?? true;
   const handle = usePrimitive(selectPrimitive, () => ({ ...options(), matches: undefined, filter, announcement }));
   prepareLabels(handle);
+  const { internal } = handle.api;
+  const goOnFrom = keysMark(handle.api, () => internal.searchElement() !== undefined);
+  // One press can open the list at its field and end on a row, which takes that row without `choose`.
+  const { hover, pointerPress } = internal;
+  let dragged = false;
+  internal.pointerPress = (trigger, event) => {
+    dragged = true;
+    window.addEventListener("pointerup", () => (dragged = false), { capture: true, once: true });
+    pointerPress(trigger, event);
+  };
+  internal.hover = (key, event) => {
+    if (dragged && event.buttons) goOnFrom(key);
+    hover(key, event);
+  };
   return {
     Input: slotComponent(handle, "input", "input"),
     show: (by) => handle.api.internal.show({ by, reason: "trigger-press" }),
@@ -182,7 +267,7 @@ export function useSelect(
       listbox.highlight(keyOf(value), { focus: false });
     },
     Surface: popupComponent(handle, "content"),
-    List: listPopup(slotComponent(handle, "list", "div"), () => options().items),
+    List: listPopup(pressed(slotComponent(handle, "list", "div"), rows), () => options().items),
     Label: slotComponent(handle, "label", "div"),
     Trigger: slotComponent(handle, "trigger", "button"),
     Value: valueComponent(slotComponent(handle, "value", "span")),
@@ -204,9 +289,14 @@ export type ComboboxParts = SelectParts & {
   ChipRemove: SlotComponent;
   /** Marks the first or last option of the open list, or none. */
   highlight: (to: "first" | "last" | { value: string } | null) => void;
+  /** The value of the marked option, the one Enter takes. */
+  marked: () => string | null;
 };
 
-/** A combobox: a search field that filters its list. Several values show as chips. */
+/**
+ * A combobox: a search field that filters its list. Several values show as chips. Only typing and the keys mark a row
+ * (`keysMark`). `rows` are the presses on the list, for an owner that keeps more than the options during one.
+ */
 export function useCombobox(
   options: () => (SelectOptions | MultiSelectOptions) & {
     /** The typed text wants to change; `reason` says why: typing (`input-change`), a choice, or a closing list. */
@@ -228,13 +318,17 @@ export function useCombobox(
     /** What is said while no option shows, in place of "No results"; `""` says nothing. */
     empty?: string;
   },
+  rows: Rows = watchRows(),
 ): ComboboxParts {
   const say = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());
   const announcement = (change: ListChange) => {
     const empty = change.type === "results" && !change.loading && !change.count ? options().empty : undefined;
     return empty ?? say(change);
   };
-  const handle = usePrimitive(comboboxPrimitive, () => ({ ...options(), announcement }));
+  const items = steadyItems(rows, () => options().items);
+  const handle = usePrimitive(comboboxPrimitive, () => ({ ...options(), items: items(), announcement }));
+  keysMark(handle.api, () => true);
+  const list = (Part: SlotComponent) => listPopup(pressed(Part, rows, handle.api.internal.anchorElement), items);
   // names given by the owner need no items in the page
   if (!options().itemToLabel) prepareLabels(handle);
   // Chips are a feature core adds to an instance on demand, as `@ui-sdk/solid` does when it renders them.
@@ -244,7 +338,7 @@ export function useCombobox(
     Input: slotComponent(handle, "input", "input"),
     Trigger: slotComponent(handle, "trigger", "button"),
     Value: valueComponent(slotComponent(handle, "value", "span")),
-    Popup: listPopup(popupComponent(handle, "content"), () => options().items),
+    Popup: list(popupComponent(handle, "content")),
     Item: slotComponent(handle, "item", "div"),
     ItemIndicator: slotComponent(handle, "item-indicator", "span"),
     Empty: emptyComponent(slotComponent(handle, "empty", "div")),
@@ -254,12 +348,16 @@ export function useCombobox(
     Chip: chipComponent(handle, "chip", "div"),
     ChipRemove: chipComponent(handle, "chip-remove", "button"),
     Surface: popupComponent(handle, "content"),
-    List: listPopup(slotComponent(handle, "list", "div"), () => options().items),
+    List: list(slotComponent(handle, "list", "div")),
     highlight: (to) => {
       const { listbox } = handle.api.internal;
       if (to === null) listbox.highlight(null);
       else if (typeof to === "object") handle.api.highlight(to.value);
       else listbox.move(to);
+    },
+    marked: () => {
+      const value = handle.api.getHighlighted();
+      return typeof value === "string" ? value : null;
     },
   };
 }

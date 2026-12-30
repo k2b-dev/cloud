@@ -22,6 +22,27 @@ const isConnectionLimitAlert = (value: { serverResponseCode?: unknown; responseT
   /too many simultaneous connections/i.test(value.responseText);
 
 /**
+ * The server answered and allows no login for now, such as at its limit of connections: with a code
+ * that says so, or by ending the connection with a BYE before the login.
+ */
+export const isLoginRefusedForNow = (error: unknown): boolean => {
+  const value = error as {
+    code?: unknown;
+    reason?: unknown;
+    authenticationFailed?: unknown;
+    serverResponseCode?: unknown;
+    responseText?: unknown;
+  } | null;
+  if (value?.authenticationFailed !== true)
+    // ImapFlow puts the text of the BYE into `reason`; a connection that just broke has none.
+    return typeof value?.code === "string" && value.code.startsWith("ClosedAfterConnect") && typeof value.reason === "string";
+  return (
+    (typeof value.serverResponseCode === "string" && TEMPORARY_LOGIN_REFUSAL_CODES.has(value.serverResponseCode.toUpperCase())) ||
+    isConnectionLimitAlert(value)
+  );
+};
+
+/**
  * A login that failed for now, not because of the credentials. ImapFlow marks every failed LOGIN
  * or AUTHENTICATE as an authentication failure, also one whose connection broke before the reply
  * and one the server refused with a temporary RFC 5530 code or at Gmail's connection limit. An
@@ -31,16 +52,10 @@ export const isTemporaryLoginFailure = (error: unknown): boolean => {
   const value = error as {
     code?: unknown;
     authenticationFailed?: unknown;
-    serverResponseCode?: unknown;
-    responseText?: unknown;
     responseCode?: unknown;
   } | null;
   if (value?.authenticationFailed === true) {
-    return (
-      (typeof value.serverResponseCode === "string" && TEMPORARY_LOGIN_REFUSAL_CODES.has(value.serverResponseCode.toUpperCase())) ||
-      isConnectionLimitAlert(value) ||
-      (typeof value.code === "string" && TRANSIENT_PROVIDER_CODES.has(value.code))
-    );
+    return isLoginRefusedForNow(error) || (typeof value.code === "string" && TRANSIENT_PROVIDER_CODES.has(value.code));
   }
   const responseCode = Number(value?.responseCode);
   return value?.code === "EAUTH" && responseCode >= 400 && responseCode < 500;

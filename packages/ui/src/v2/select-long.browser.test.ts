@@ -214,6 +214,9 @@ test("several values: the list stays open, a choice empties the search and stays
     expect(await chosen(page)).toEqual(["areas|p5-24", "areas|"]);
     await page.getByText("Messe Ulm entfernt").waitFor({ state: "attached" });
     await options(page).filter({ hasText: "Messe Rostock" }).click();
+    // The test scrolls without a wheel or a finger, so the next row can stand in the place of this one, where a second
+    // press belongs to it for half a second.
+    await page.waitForFunction((from) => performance.now() - from > 500, await page.evaluate(() => performance.now()));
     await options(page).filter({ hasText: "Messe Nürnberg" }).click();
     expect(await focused(search(page))).toBe(true);
     expect(await list(page).locator("[aria-selected='true']").count()).toBe(2);

@@ -69,3 +69,7 @@ export const notificationMarks = (
   if (level === "mentions") return mentions > 0 ? { unread: mentions, mention: true } : unread === undefined ? {} : { unread: true };
   return unread === undefined ? {} : { unread };
 };
+
+/** Whether a new array holds the same entries in the same order, so what shows them has nothing to measure again. */
+export const sameEntries = <T>(before: readonly T[], next: readonly T[]) =>
+  before.length === next.length && before.every((entry, index) => entry === next[index]);

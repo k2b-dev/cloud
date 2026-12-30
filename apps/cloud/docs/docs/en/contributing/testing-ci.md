@@ -257,10 +257,11 @@ still control the other optional jobs; failed or cancelled jobs fail the gate.
 The `ci-gate` rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
-The full test set uses at least fifteen unit shards and thirty WebKit shards,
-and seven integration shards. Unit and WebKit counts follow the total measured
+The full test set uses at least fifteen unit shards, thirty WebKit shards,
+and seven integration shards. All three counts follow the total measured
 weight, reserving 15% of aggregate capacity for growth. The actual plan must
-still fit the existing 15-minute unit or 11-minute WebKit target on every shard.
+still fit the target on every shard: 15 minutes for unit and integration, 11
+minutes for WebKit.
 CI discovers the actual suites, so new files also contribute
 their table's estimate for an unmeasured suite. The minimum counts preserve existing headroom;
 the 20-minute execution budgets stay unchanged. A suite that exceeds the
@@ -371,8 +372,8 @@ An integration suite that
 a package runs through its own script splits with `test:integration:list`,
 which turns each listed file into a suite of its own; the runner test fails
 when a single integration suite is weighted above 10 minutes. Commit the
-refreshed weights and adjust the matrix together; keep the 20-minute execution
-budget unchanged. Refresh after browser suites grow or timings drift, even
+refreshed weights; the shard counts follow from them. Keep the 20-minute
+execution budget unchanged. Refresh after browser suites grow or timings drift, even
 when the jobs still pass. An outdated table can balance predicted times while
 leaving actual times far apart.
 
@@ -422,8 +423,8 @@ A new suite or part may carry a weight estimated from an
 earlier run until the next refresh measures it.
 These are planning estimates, not new CI wall times or a guarantee for files of
 any size. Keep contexts isolated between tests, as required above.
-Refresh the weights and reconsider the matrix when the measured workload grows;
-keep the execution budget at 20 minutes.
+Refresh the weights when the measured workload grows; keep the execution budget
+at 20 minutes.
 
 ### How much slower a shard runs than planned
 
