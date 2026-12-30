@@ -22,6 +22,7 @@ const authenticate =
 const mandate: Mandate = {
   id: MANDATE_ID,
   subject: { type: "user", id: USER_ID },
+  personId: USER_ID,
   ownerAppId: "inventory",
   workloadType: "scheduled-report",
   workloadId: "report-1",

@@ -12,12 +12,15 @@ import { hasPermission, PERMISSION_LEVELS, type PermissionLevel } from "./servic
 export const credentialScopeCeiling = (
   input: {
     credentialKind: InvocationProvenance["credentialKind"];
-    /** `null`: the credential has no scopes of its own and sets no limit. Only an API key can be like that. */
+    /**
+     * `null`: there are no scopes that set a limit. Only an API key can be like that, and a mandate for an account that acts
+     * with all rights of its person, where the policy of the mandate is the limit.
+     */
     scopes: readonly string[] | null;
   },
   appId: string | null,
 ): PermissionLevel => {
-  if (input.credentialKind === "api_key" && input.scopes === null) return "admin";
+  if ((input.credentialKind === "api_key" || input.credentialKind === "mandate") && input.scopes === null) return "admin";
   const scopes = input.scopes ?? [];
   return PERMISSION_LEVELS.reduce<PermissionLevel>(
     (level, candidate) =>
@@ -29,8 +32,8 @@ export const credentialScopeCeiling = (
 };
 
 /**
- * The scopes with which the credential signed in: `null` for an API key without scopes of its own. An actor whose list
- * was narrowed afterwards keeps the narrower list.
+ * The scopes with which the credential signed in: `null` for an API key without scopes of its own, and under a mandate for
+ * an account that acts with all rights of its person. An actor whose list was narrowed afterwards keeps the narrower list.
  */
 export const signedInScopes = ({ actor, scopes }: Pick<RequestAuthority, "actor" | "scopes">): string[] | null =>
   actor.kind === "service_account" && actor.unscoped && actor.scopes.length === 0 && scopes.length === 0 ? null : scopes;

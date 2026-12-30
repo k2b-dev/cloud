@@ -102,8 +102,8 @@ access once, and it never changes:
 - **`own`:** the account reaches only what the person adds it to. The next section,
   [An account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own),
   says what your application does for it.
-- **`owner`:** the account may do everything the person may do. A personal API key
-  belongs to such an account.
+- **`owner`:** the account may do everything the person may do. See
+  [An account with all rights of its person](#an-account-with-all-rights-of-its-person).
 
 These routes of Core are for both:
 
@@ -178,10 +178,14 @@ An account has one key at most.
 
 The next request with an old key is refused, and its live connections close.
 
+**Background work goes on.** A [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
+that acts with an `owner` account does not use the key, so replacing or removing the key does not stop
+it. To stop this work too, delete the account or revoke the mandate.
+
 ### Delete an account
 
-Deleting an account ends its key, removes its access everywhere, and closes its live
-connections. This cannot be undone. Histories still show the name of the account until the
+Deleting an account ends its key, removes its access everywhere, closes its live
+connections, and deletes the mandates that act with it. This cannot be undone. Histories still show the name of the account until the
 person is deleted. If a program repeats a request after its `owner` account is
 gone, now with another key of the same person, Cloud knows the
 [idempotency key](/en/docs/platform/capabilities#retry-an-action-safely) and does not run
@@ -221,6 +225,20 @@ The error says what your application does instead: send the person to **API
 keys** in their settings, or use
 [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
 for the work of the application itself.
+
+## An account with all rights of its person
+
+An account with `owner.kind === "person"` and `access === "owner"` may do what its
+person may do, such as the account of a personal API key. Shares and groups of the
+person count, and the account never has more access than the person.
+
+It can also be the subject of a
+[mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person). Only
+the person who owns the account creates, widens and resumes this mandate. If the person is
+locked or expires, or the account is disabled, Cloud pauses the mandate, and it stays
+paused until the person resumes it. An API key of the account works again right after the
+unlock. A mandate does not need a key, so it goes on when the
+[key is replaced or removed](#change-the-key).
 
 ## An account of a person with rights of its own
 
@@ -491,8 +509,12 @@ functions from `@k2b/cloud/server`, which know every sort of credential:
 - `actorCredentialScopeCeiling(actor, appId)` returns the highest level that the
   credential allows. Take the lower one of this level and the access of the object.
 
-An application that stores a caller for later work must also store that the key had
-no limit, or read the key again. An empty list alone allows nothing. An application
+A call under a [mandate for an account of a person](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
+has an empty list and `actor.unscoped` too, because the policy of the mandate is the limit.
+
+An application that stores a caller for later work must also store that there was
+no limit, or read the key again. An empty list alone allows nothing. A mandate has no
+key: store the level that `actorCredentialScopeCeiling()` returns. An application
 with an older `@k2b/cloud` refuses a request that another application passes on for
 such a key.
 

@@ -251,6 +251,7 @@ async function fixture(
                 mandateId: parentId,
                 mandateRevision: 3,
                 subject: { type: "user", id: person.id },
+                personId: person.id,
                 ownerAppId: "core",
                 workloadType: "report",
                 workloadId: "one",

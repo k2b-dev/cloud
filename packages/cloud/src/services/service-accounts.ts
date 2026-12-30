@@ -311,12 +311,11 @@ export const isActive = async (params: { id: string }, db: SQL = sql): Promise<b
  * browser. A call in another application is a mistake in its code. This stops the mistake, not somebody who writes to the
  * tables.
  */
-export const requireCoreForPerson = (): void => {
+export const requireCoreForPerson = (
+  refusal = "The functions that create an account of a person or an API key for one work only in Core: the person does this in the browser. For work of the application, use ensureManagedServiceAccount().",
+): void => {
   const appId = getProcessApplicationId();
-  if (appId !== undefined && appId !== "core")
-    throw new Error(
-      "The functions that create an account of a person or an API key for one work only in Core: the person does this in the browser. For work of the application, use ensureManagedServiceAccount().",
-    );
+  if (appId !== undefined && appId !== "core") throw new Error(refusal);
 };
 
 /** An account that acts with all rights of its person. A person can have any number of them, one for each API key. */

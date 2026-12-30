@@ -831,7 +831,7 @@ export type ServiceAccountRequestActor = {
   serviceAccount: ServiceAccount;
   delegatedUser: User | null;
   scopes: string[];
-  /** An API key without scopes of its own; see the server's `ServiceAccountRequestActor`. */
+  /** An API key without scopes of its own, or a mandate for an account with all rights of its person; see the server's `ServiceAccountRequestActor`. */
   unscoped?: true;
   credentialId?: string | null;
   /** Public OAuth client identifier, never the bearer token. */

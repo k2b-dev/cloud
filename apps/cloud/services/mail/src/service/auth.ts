@@ -73,7 +73,11 @@ export const durableCredentialSnapshot = (context: MailRequestContext): DurableC
   const expiresAt = credentialExpiresAt ? Date.parse(credentialExpiresAt) : null;
   if (expiresAt !== null && (!Number.isFinite(expiresAt) || expiresAt <= Date.now())) return null;
   if (!credentialId && expiresAt === null) return null;
-  return { scopes: [...context.actor.scopes], credentialId, credentialExpiresAt };
+  // Under a mandate for an account with all rights of its person there is no list: the policy was the limit. Later an empty
+  // list allows nothing, so the level is stored. A key without scopes stays empty, because the key itself is read again.
+  const level = actorCredentialScopeCeiling(context.actor, MAIL_APP_ID);
+  const scopes = !credentialId && context.actor.scopes.length === 0 && level !== "none" ? [level] : [...context.actor.scopes];
+  return { scopes, credentialId, credentialExpiresAt };
 };
 
 export const actorRefFromRequest = (context: MailRequestContext): ActorRef => {
