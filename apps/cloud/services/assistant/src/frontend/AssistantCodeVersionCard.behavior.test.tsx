@@ -18,7 +18,6 @@ const event = (codeId = ref.codeId) => ({
   type: "ai.invalidated" as const,
   changeId: "77777777-7777-4777-8777-777777777777",
   conversationId: null,
-  projectId: null,
   domains: ["code-versions" as const],
   codeId,
   at: "2026-11-17T08:30:00.000Z",

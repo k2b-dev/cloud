@@ -6,9 +6,6 @@ export const AI_INVALIDATION_DOMAINS = [
   "conversation-sources",
   "conversation-files",
   "conversation-dictations",
-  "project-list",
-  "project-detail",
-  "project-context",
   /** A Cloud administrator decided a Code version the user submitted: its card in the chat reads its state again. */
   "code-versions",
 ] as const;
@@ -24,7 +21,6 @@ export const AiInvalidationSchema = z
     type: z.literal("ai.invalidated"),
     changeId: z.uuid(),
     conversationId: AiResourceIdSchema.nullable(),
-    projectId: AiResourceIdSchema.nullable(),
     domains: z.array(AiInvalidationDomainSchema).min(1),
     /** Code-scoped hint only; the covering read still authorizes every version. Absent on old events and resync. */
     codeId: z

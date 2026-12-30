@@ -86,10 +86,9 @@ test("the index names the group of an event only where its app declares one", ()
     if (index.kind !== "index") throw new Error("expected the index");
     return CodeChatSdkDataSchema.parse(index).kind === "index" ? index.events : [];
   };
-  expect(events(mail).some((event) => "group" in event)).toBe(false);
-  const grouped = events({ ...mail, eventGroups: { "message.received": "mailbox" } });
-  expect(grouped.filter((event) => event.group)).toEqual([
-    expect.objectContaining({ type: "mail.message.received", group: "mail.mailbox" }),
+  expect(events({ ...mail, eventGroups: {} }).some((event) => "group" in event)).toBe(false);
+  expect(events(mail).filter((event) => event.group)).toEqual([
+    expect.objectContaining({ type: "mail.message.received", group: "mail.conversation" }),
   ]);
 });
 

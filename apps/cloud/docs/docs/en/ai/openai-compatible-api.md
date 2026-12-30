@@ -12,8 +12,8 @@ updated: 2026-12-30
 
 Use an external text client, such as a dictation app that cleans up transcripts,
 with the Assistant models you may already use. Only the client's messages reach
-the provider. This API has no Cloud tools, chats, files, memory, personalization,
-projects or global instructions. For Assistant with tools, use the
+the provider. This API has no Cloud tools, chats, files, memory, personalization
+or global instructions. For Assistant with tools, use the
 [Cloud CLI](/en/docs/platform/cli-modules).
 
 ## Connect a client

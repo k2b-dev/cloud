@@ -4,6 +4,7 @@ import { APPROVAL_MAX_WAIT_MS, approvalAssurance, approvalScopeFromToolName, app
 import { buildConcurrentIndexesInBackground } from "../services/concurrent-index";
 import { logger } from "../services/logging";
 import { addColumns, createIndexes, replaceTrigger, withTableLock } from "../services/migration-ddl";
+import { toPgTextArray } from "../services/postgres";
 import { migrateAiCapabilityTargets } from "./capability-targets-migrate";
 import { AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX, AI_CONVERSATION_SIDEBAR_INDEX } from "./conversation-indexes";
 import { migrateAiConversationOwners } from "./conversation-owners-migrate";
@@ -22,6 +23,40 @@ const backfillAiShortIds = async (
   update: (id: string, shortId: string) => Promise<unknown>,
 ): Promise<void> => {
   for (const row of rows) await withAiShortId(constraint, (shortId) => update(row.id, shortId));
+};
+
+/** The trigger functions that told people about their Projects. Projects are gone, and nobody reads such an update. */
+const PROJECT_LIVE_TRIGGER_FUNCTIONS = [
+  "live_project_row_changed",
+  "live_project_child_changed",
+  "live_project_access_permission_changed",
+  "live_project_group_membership_changed",
+];
+
+/**
+ * Removes the live updates of Projects: triggers on their tables and on every grant and group of Cloud. An older Core
+ * that starts again brings them back until the next current Core starts. The catalog says which are left, so a start
+ * that finds none locks no table. A trigger goes before its function, because the lock on its table waits for the
+ * writes that still call the function.
+ */
+const dropProjectLiveUpdates = async (): Promise<void> => {
+  const triggers = await sql<{ table: string; name: string }[]>`
+    SELECT namespace.nspname || '.' || class.relname AS table, trigger.tgname AS name
+    FROM pg_catalog.pg_trigger trigger
+    JOIN pg_catalog.pg_class class ON class.oid = trigger.tgrelid
+    JOIN pg_catalog.pg_namespace namespace ON namespace.oid = class.relnamespace
+    WHERE NOT trigger.tgisinternal AND trigger.tgfoid IN (
+      SELECT oid FROM pg_catalog.pg_proc
+      WHERE pronamespace = to_regnamespace('ai') AND proname = ANY(${toPgTextArray(PROJECT_LIVE_TRIGGER_FUNCTIONS)}::text[])
+    )
+    ORDER BY 1, 2`;
+  for (const [table, names] of Map.groupBy(triggers, (trigger) => trigger.table)) {
+    await withTableLock(sql, table, async (tx) => {
+      for (const { name } of names) await tx.unsafe(`DROP TRIGGER IF EXISTS ${name} ON ${table}`).simple();
+    });
+  }
+  for (const name of PROJECT_LIVE_TRIGGER_FUNCTIONS) await sql.unsafe(`DROP FUNCTION IF EXISTS ai.${name}()`).simple();
+  await sql`DROP FUNCTION IF EXISTS ai.enqueue_live_for_project(UUID, TEXT[])`.simple();
 };
 
 export const migrateCloudAi = async (): Promise<void> => {
@@ -1986,10 +2021,9 @@ export const migrateCloudAi = async (): Promise<void> => {
       END IF;
     END $$
   `.simple();
-  // Audience IDs are immutable event-routing data. A foreign key makes an
-  // unrelated user-delete cascade invoke Project triggers after the user row
-  // has disappeared, aborting the authoritative delete instead of merely
-  // leaving a harmless undeliverable invalidation.
+  // Audience IDs are immutable event-routing data. With a foreign key, a trigger of
+  // an older Core that runs while a user is deleted would abort the deletion
+  // instead of merely leaving a harmless undeliverable invalidation.
   await sql`
     ALTER TABLE ai.live_invalidation_outbox
     DROP CONSTRAINT IF EXISTS live_invalidation_outbox_audience_user_id_fkey
@@ -2015,6 +2049,9 @@ export const migrateCloudAi = async (): Promise<void> => {
   // keyed `u:<user>`, on Core's live topic. Its data is an `AiInvalidation`.
   // No coalesce key: the last payload would win and drop the domains of earlier ones.
   // Gateway health reports a body without events.enqueue: an older Core restored its own.
+  // p_project_short_id is always NULL: Projects are gone. The name and the five parameters stay in this release, because
+  // a write that runs during the migration still calls them from the previous text of a trigger function, and because
+  // gateway health looks for exactly this signature. The next cleanup can drop the parameter.
   await sql`
     CREATE OR REPLACE FUNCTION ai.enqueue_live_for_user(
       p_change_id UUID,
@@ -2037,7 +2074,6 @@ export const migrateCloudAi = async (): Promise<void> => {
             'type', 'ai.invalidated',
             'changeId', p_change_id,
             'conversationId', p_conversation_short_id,
-            'projectId', p_project_short_id,
             'domains', to_jsonb(ARRAY(SELECT DISTINCT domain FROM unnest(p_domains) domain ORDER BY domain)),
             'at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
           )
@@ -2055,72 +2091,14 @@ export const migrateCloudAi = async (): Promise<void> => {
     DECLARE
       target RECORD;
     BEGIN
-      SELECT conversation.created_by_user_id, conversation.short_id,
-             project.short_id AS project_short_id
+      SELECT conversation.created_by_user_id, conversation.short_id
       INTO target
       FROM ai.conversations conversation
-      LEFT JOIN ai.projects project ON project.id = conversation.project_id
       WHERE conversation.id = p_conversation_id;
       IF NOT FOUND THEN RETURN; END IF;
       PERFORM ai.enqueue_live_for_user(
-        gen_random_uuid(), target.created_by_user_id, target.short_id, target.project_short_id, p_domains
+        gen_random_uuid(), target.created_by_user_id, target.short_id, NULL, p_domains
       );
-    END
-    $$ LANGUAGE plpgsql
-  `.simple();
-
-  await sql`
-    CREATE OR REPLACE FUNCTION ai.enqueue_live_for_project(
-      p_project_id UUID,
-      p_domains TEXT[]
-    ) RETURNS void AS $$
-    DECLARE
-      change UUID := gen_random_uuid();
-      project_short TEXT;
-      recipient RECORD;
-    BEGIN
-      SELECT short_id INTO project_short FROM ai.projects WHERE id = p_project_id;
-      IF NOT FOUND THEN RETURN; END IF;
-
-      FOR recipient IN
-        WITH RECURSIVE
-          access_rows AS (
-            SELECT access.*
-            FROM ai.project_access project_access
-            JOIN auth.access access ON access.id = project_access.access_id
-            WHERE project_access.project_id = p_project_id
-              AND access.permission <> 'none'
-          ),
-          root_groups(group_id) AS (
-            SELECT group_id
-            FROM access_rows
-            WHERE group_id IS NOT NULL
-            -- Reachability needs each group once, including when paths overlap or cycle.
-            UNION
-            SELECT nested.child_group_id
-            FROM auth.group_groups_v2 nested
-            JOIN root_groups root ON root.group_id = nested.parent_group_id
-          ),
-          recipients(user_id) AS (
-            SELECT user_id FROM access_rows WHERE user_id IS NOT NULL
-            UNION
-            SELECT membership.user_id
-            FROM root_groups root
-            JOIN auth.user_groups_v2 membership ON membership.group_id = root.group_id
-            UNION
-            SELECT users.id
-            FROM auth.users users
-            WHERE EXISTS (
-              SELECT 1 FROM access_rows
-              WHERE authenticated_only OR (
-                user_id IS NULL AND group_id IS NULL AND service_account_id IS NULL AND NOT authenticated_only
-              )
-            )
-          )
-        SELECT DISTINCT user_id FROM recipients WHERE user_id IS NOT NULL
-      LOOP
-        PERFORM ai.enqueue_live_for_user(change, recipient.user_id, NULL, project_short, p_domains);
-      END LOOP;
     END
     $$ LANGUAGE plpgsql
   `.simple();
@@ -2129,12 +2107,10 @@ export const migrateCloudAi = async (): Promise<void> => {
     CREATE OR REPLACE FUNCTION ai.live_conversation_row_changed() RETURNS trigger AS $$
     DECLARE
       row_data RECORD;
-      project_short TEXT;
     BEGIN
       IF TG_OP = 'DELETE' THEN row_data := OLD; ELSE row_data := NEW; END IF;
-      SELECT short_id INTO project_short FROM ai.projects WHERE id = row_data.project_id;
       PERFORM ai.enqueue_live_for_user(
-        gen_random_uuid(), row_data.created_by_user_id, row_data.short_id, project_short,
+        gen_random_uuid(), row_data.created_by_user_id, row_data.short_id, NULL,
         ARRAY['conversation-list', 'conversation-detail']::text[]
       );
       -- Domain access changes use the existing Core live outbox. No output/message
@@ -2219,168 +2195,7 @@ export const migrateCloudAi = async (): Promise<void> => {
     FOR EACH ROW WHEN (OLD.kind IN ('approval', 'custom_approval') OR (OLD.kind='client_tool' AND OLD.tool_name='code_secret'))
     EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-list')
   `.simple();
-  await sql`
-    CREATE OR REPLACE FUNCTION ai.live_project_row_changed() RETURNS trigger AS $$
-    DECLARE row_data RECORD;
-    BEGIN
-      IF TG_OP = 'DELETE' THEN row_data := OLD; ELSE row_data := NEW; END IF;
-      PERFORM ai.enqueue_live_for_project(
-        row_data.id,
-        ARRAY['project-list', 'project-detail', 'project-context', 'conversation-list']::text[]
-      );
-      RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
-    END
-    $$ LANGUAGE plpgsql
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_projects_changed ON ai.projects`.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_projects_deleted ON ai.projects`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_projects_changed
-    AFTER INSERT OR UPDATE ON ai.projects
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_row_changed()
-  `.simple();
-  await sql`
-    CREATE TRIGGER ai_live_projects_deleted
-    BEFORE DELETE ON ai.projects
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_row_changed()
-  `.simple();
-
-  await sql`
-    CREATE OR REPLACE FUNCTION ai.live_project_child_changed() RETURNS trigger AS $$
-    DECLARE row_data RECORD;
-    BEGIN
-      IF TG_OP = 'DELETE' THEN row_data := OLD; ELSE row_data := NEW; END IF;
-      PERFORM ai.enqueue_live_for_project(row_data.project_id, string_to_array(TG_ARGV[0], ','));
-      RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
-    END
-    $$ LANGUAGE plpgsql
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_skills_changed ON ai.project_skills`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_skills_changed AFTER INSERT OR DELETE ON ai.project_skills
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_child_changed('project-detail,project-context')
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_knowledge_changed ON ai.project_knowledge`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_knowledge_changed AFTER INSERT OR UPDATE OR DELETE ON ai.project_knowledge
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_child_changed('project-detail,project-context')
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_files_changed ON ai.project_files`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_files_changed AFTER INSERT OR UPDATE OR DELETE ON ai.project_files
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_child_changed('project-detail,project-context')
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_resource_refs_changed ON ai.project_resource_refs`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_resource_refs_changed AFTER INSERT OR UPDATE OR DELETE ON ai.project_resource_refs
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_child_changed('project-detail,project-context')
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_access_added ON ai.project_access`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_access_added AFTER INSERT OR UPDATE ON ai.project_access
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_child_changed('project-list,project-detail,project-context,conversation-list')
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_access_removed ON ai.project_access`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_access_removed BEFORE DELETE ON ai.project_access
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_child_changed('project-list,project-detail,project-context,conversation-list')
-  `.simple();
-  await sql`
-    CREATE OR REPLACE FUNCTION ai.live_project_access_permission_changed() RETURNS trigger AS $$
-    DECLARE
-      project UUID;
-      changed_access UUID;
-    BEGIN
-      changed_access := CASE WHEN TG_OP = 'DELETE' THEN OLD.id ELSE NEW.id END;
-      FOR project IN SELECT project_id FROM ai.project_access WHERE access_id = changed_access
-      LOOP
-        PERFORM ai.enqueue_live_for_project(
-          project,
-          ARRAY['project-list', 'project-detail', 'project-context', 'conversation-list']::text[]
-        );
-      END LOOP;
-      RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
-    END
-    $$ LANGUAGE plpgsql
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_access_permission_changed ON auth.access`.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_access_permission_changing ON auth.access`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_access_permission_changing
-    BEFORE UPDATE OF permission ON auth.access
-    FOR EACH ROW
-    WHEN (OLD.permission IS DISTINCT FROM NEW.permission)
-    EXECUTE FUNCTION ai.live_project_access_permission_changed()
-  `.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_access_permission_changed
-    AFTER UPDATE OF permission ON auth.access
-    FOR EACH ROW
-    WHEN (OLD.permission IS DISTINCT FROM NEW.permission)
-    EXECUTE FUNCTION ai.live_project_access_permission_changed()
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_access_deleting ON auth.access`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_access_deleting
-    BEFORE DELETE ON auth.access
-    FOR EACH ROW
-    EXECUTE FUNCTION ai.live_project_access_permission_changed()
-  `.simple();
-
-  await sql`
-    CREATE OR REPLACE FUNCTION ai.live_project_group_membership_changed() RETURNS trigger AS $$
-    DECLARE
-      changed_group UUID;
-      project UUID;
-    BEGIN
-      IF TG_TABLE_NAME = 'user_groups_v2' THEN
-        changed_group := CASE WHEN TG_OP = 'DELETE' THEN OLD.group_id ELSE NEW.group_id END;
-      ELSE
-        changed_group := CASE WHEN TG_OP = 'DELETE' THEN OLD.parent_group_id ELSE NEW.parent_group_id END;
-      END IF;
-      FOR project IN
-        WITH RECURSIVE ancestors(group_id) AS (
-          SELECT changed_group
-          -- Project lookup needs group identities, not every path to those groups.
-          UNION
-          SELECT relation.parent_group_id
-          FROM auth.group_groups_v2 relation
-          JOIN ancestors ON relation.child_group_id = ancestors.group_id
-        )
-        SELECT DISTINCT project_access.project_id
-        FROM ancestors
-        JOIN auth.access access ON access.group_id = ancestors.group_id AND access.permission <> 'none'
-        JOIN ai.project_access project_access ON project_access.access_id = access.id
-      LOOP
-        PERFORM ai.enqueue_live_for_project(
-          project,
-          ARRAY['project-list', 'project-detail', 'project-context', 'conversation-list']::text[]
-        );
-      END LOOP;
-      RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
-    END
-    $$ LANGUAGE plpgsql
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_user_group_added ON auth.user_groups_v2`.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_user_group_removed ON auth.user_groups_v2`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_user_group_added AFTER INSERT ON auth.user_groups_v2
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_group_membership_changed()
-  `.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_user_group_removed BEFORE DELETE ON auth.user_groups_v2
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_group_membership_changed()
-  `.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_group_group_added ON auth.group_groups_v2`.simple();
-  await sql`DROP TRIGGER IF EXISTS ai_live_project_group_group_removed ON auth.group_groups_v2`.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_group_group_added AFTER INSERT ON auth.group_groups_v2
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_group_membership_changed()
-  `.simple();
-  await sql`
-    CREATE TRIGGER ai_live_project_group_group_removed BEFORE DELETE ON auth.group_groups_v2
-    FOR EACH ROW EXECUTE FUNCTION ai.live_project_group_membership_changed()
-  `.simple();
+  await dropProjectLiveUpdates();
 
   await sql`ALTER TABLE ai.structured_runs
     ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,

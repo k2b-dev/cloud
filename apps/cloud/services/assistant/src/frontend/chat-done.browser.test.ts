@@ -284,7 +284,6 @@ const open = async (width: number, theme: string) => {
               type: "ai.invalidated",
               changeId: "99000000-0000-4000-8000-000000000009",
               conversationId: "Source",
-              projectId: null,
               domains: ["conversation-detail"],
               at: "2026-11-19T10:20:00.000Z",
             },

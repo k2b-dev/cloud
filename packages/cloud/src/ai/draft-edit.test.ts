@@ -8,7 +8,7 @@ import { restoreReviewSnapshot } from "../capabilities/review-storage";
 import * as capabilities from "../capabilities/server";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { approvalArgsDigest, approvalReviewDigest, approvals } from "../services/approvals";
-import { userResourceContext } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 import { defineAiTool, prepareAiTools } from "./tools";
 import { AI_TURN_WRITE_FORBIDDEN } from "./turn-writer";
 

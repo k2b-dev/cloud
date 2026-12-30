@@ -265,7 +265,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       IF p_user_id IS NULL OR to_regclass('ai.conversations') IS NULL THEN RETURN; END IF;
       PERFORM events.enqueue(gen_random_uuid(),'core','live','u:' || p_user_id::text,
         jsonb_build_object('v',1,'k','u:' || p_user_id::text,'d',jsonb_build_object(
-          'type','ai.invalidated','changeId',gen_random_uuid(),'conversationId',NULL,'projectId',NULL,
+          'type','ai.invalidated','changeId',gen_random_uuid(),'conversationId',NULL,
           'codeId',p_code_id,'domains',to_jsonb(p_domains),
           'at',to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))));
     END $$ LANGUAGE plpgsql`.simple();

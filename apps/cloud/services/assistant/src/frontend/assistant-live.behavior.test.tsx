@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { AI_INVALIDATION_DOMAINS, type AiInvalidation, type AiInvalidationDomain } from "@k2b/cloud/ai/live-events";
+import {
+  AI_INVALIDATION_DOMAINS,
+  type AiInvalidation,
+  type AiInvalidationDomain,
+  AiInvalidationSchema,
+  AiResourceIdSchema,
+} from "@k2b/cloud/ai/live-events";
+import { liveConnection } from "@k2b/cloud/browser/live";
 import { isServer } from "solid-js/web";
+import { z } from "zod";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { createAssistantLiveHub, followAssistantLive, matchesAssistantInvalidation } from "./assistant-live";
 
@@ -45,7 +53,6 @@ const change = (domains: AiInvalidationDomain[], ids: { conversationId?: string 
   type: "ai.invalidated",
   changeId: crypto.randomUUID(),
   conversationId: ids.conversationId ?? null,
-  projectId: null,
   domains,
   at: "2026-10-05T10:00:00.000Z",
 });
@@ -157,22 +164,79 @@ describe("Assistant live updates", () => {
     const reloaded: string[] = [];
     for (const [name, domains] of [
       ["sidebar", ["conversation-list"]],
-      ["context", ["project-context"]],
+      ["dictations", ["conversation-dictations"]],
       ["files", ["conversation-files"]],
     ] as const) {
       hub.register({ matches: matchesAssistantInvalidation(domains), invalidate: async () => void reloaded.push(name) });
     }
-    await hub.apply([change(["conversation-list"], { conversationId: "Chat01" }), change(["project-list", "project-context"])]);
-    expect(reloaded).toEqual(["sidebar", "context"]);
+    await hub.apply([
+      change(["conversation-list"], { conversationId: "Chat01" }),
+      change(["conversation-sources", "conversation-dictations"]),
+    ]);
+    expect(reloaded).toEqual(["sidebar", "dictations"]);
   });
 
-  test("a resync reloads every view of all nine domains", async () => {
+  test("a resync reloads every view of every domain", async () => {
     const { reloaded } = follow("s6t.elsewhere.3");
     socket().open();
     const id = socket().sent[0]?.id;
     socket().message({ t: "resync", id, cursor: "s6t.live.40" });
     await settle();
     expect(new Set(reloaded)).toEqual(new Set(["sidebar", "files", ...AI_INVALIDATION_DOMAINS]));
+  });
+
+  test("an update from before Projects went away reloads every view, and the next one only its own", async () => {
+    const { reloaded, states } = follow("s6t.live.10");
+    socket().open();
+    const id = socket().sent[0]?.id;
+    for (const [cursor, domains] of [
+      ["s6t.live.11", ["conversation-list"]],
+      ["s6t.live.12", ["project-list", "project-detail", "project-context"]],
+    ] as const) {
+      reloaded.length = 0;
+      socket().message({ t: "event", id, cursor, data: { ...change(["conversation-list"]), projectId: null, domains } });
+      await settle();
+      expect(new Set(reloaded)).toEqual(new Set(["sidebar", "files", ...AI_INVALIDATION_DOMAINS]));
+    }
+    reloaded.length = 0;
+    socket().message({ t: "event", id, cursor: "s6t.live.13", data: change(["conversation-list"]) });
+    await settle();
+    expect(reloaded).toEqual(["sidebar", "conversation-list"]);
+    expect(states).not.toContain("failing");
+    // The page went past the old updates: after a reconnect it does not ask for them again.
+    await reconnect();
+    expect(socket().sent.at(-1)?.after).toBe("s6t.live.13");
+  });
+
+  test("a page from before Projects went away reloads everything for an update of today", async () => {
+    // What such a page checks an update against, as cloud-v0.102.0 has it.
+    const released = AiInvalidationSchema.extend({
+      projectId: AiResourceIdSchema.nullable(),
+      domains: z.array(z.enum([...AI_INVALIDATION_DOMAINS, "project-list", "project-detail", "project-context"])).min(1),
+    });
+    const seen: string[] = [];
+    const subscription = liveConnection("/api/ai/live").subscribe(
+      "user",
+      {},
+      {
+        cursor: "s6t.live.20",
+        parse: (data) => released.parse(data),
+        apply: async () => void seen.push("update"),
+        resync: async () => void seen.push("everything"),
+        unavailable: () => void seen.push("stopped"),
+      },
+    );
+    cleanups.push(() => subscription.close());
+    socket().open();
+    const id = socket().sent[0]?.id;
+    socket().message({ t: "event", id, cursor: "s6t.live.21", data: { ...change(["conversation-list"]), projectId: null } });
+    await settle();
+    expect(seen).toEqual(["update"]);
+    socket().message({ t: "event", id, cursor: "s6t.live.22", data: change(["conversation-list"]) });
+    await settle();
+    expect(seen).toEqual(["update", "everything"]);
+    await reconnect();
+    expect(socket().sent.at(-1)?.after).toBe("s6t.live.22");
   });
 
   test("a failed reload is reported and tried again; an ended session stops the subscription", async () => {

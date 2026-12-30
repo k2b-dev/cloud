@@ -31,7 +31,7 @@ These stay as they are:
 - Ordinary Mail: sending, drafts, contacts, tags, summaries, reference numbers
   and provider sync.
 - Chat code runs (`code_run`, `code_inspect`, `code_stop`, `code_export`,
-  `code_secret`), chat approvals and remembered decisions, chat and Project
+  `code_secret`), chat approvals and remembered decisions, chat
   files, signed file links and native views.
 
 The exact list of removed routes, commands, capabilities and settings is in
