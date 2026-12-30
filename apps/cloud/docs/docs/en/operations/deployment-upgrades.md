@@ -26,7 +26,7 @@ is described for the people who use them. For you, three things matter:
   their application takes their accounts over. Metrics tokens and the source keys
   of Pulse are such keys too. You do not have to wait: a new key works right after the
   update. An OAuth client that signs in as the account of an object is refused as well,
-  until you link it to another account.
+  until the application takes this account over or you link the client to another one.
 
 ### Find the keys that end
 
@@ -140,9 +140,9 @@ Every key that ended, every new account and every disabled account has an entry 
 audit log with the reason "Changeover to one account for each API key".
 
 Work that was stored before the update keeps the limit of the key that ordered it. A
-mail that waits to be sent with such a key, a permanent removal in Grids or a link to a
-file can be refused afterwards. It then shows as failed, and you start it again with a
-key that works. Work in the background that runs as the account of an object is refused
+permanent removal in Grids or a link to a file can be refused afterwards. It then shows as
+failed, and you start it again with a key that works. A scheduled mail
+[goes back to the drafts](#find-the-scheduled-mails-that-may-not-go-out). Work in the background that runs as the account of an object is refused
 as long as this account waits.
 
 ### Grant access to separate database roles
@@ -157,6 +157,8 @@ GRANT SELECT ON auth.service_accounts TO application_role;
 GRANT SELECT ON auth.deleted_service_accounts TO application_role;
 GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
 GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
+GRANT USAGE ON SCHEMA code TO application_role;
+GRANT SELECT (id, code_id, created_at, started_at) ON code.runs TO application_role;
 GRANT SELECT ON auth.service_account_changeover TO application_role;
 GRANT USAGE ON SCHEMA oauth TO application_role;
 GRANT SELECT (service_account_id) ON oauth.clients TO application_role;
@@ -188,6 +190,11 @@ Each table is needed for something else:
   object. Deleting an object also changes `auth.service_accounts` and `auth.access` and
   adds an entry to `events.outbox`. If you grant rights table by table, grant `SELECT`,
   `UPDATE` and `DELETE` on the first two.
+- **`code.runs`** exists already. The list of the service accounts of an object names the
+  last run of its Code. Without the grant, an application that
+  [offers service accounts for its objects](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
+  cannot list, create or change them. Grant only these four columns. The others hold what
+  every Code of the installation received and answered.
 - **`auth.service_account_changeover`** is new and records that Core has converted the
   accounts, and **`oauth.clients`** says which accounts an OAuth client uses. An
   application reads both when it
@@ -220,8 +227,11 @@ that, revoke it in **Accounts**, where its account shows **Waiting for its app**
 ### Link OAuth clients of objects to another account
 
 A program can sign in as the account of an object with an OAuth client instead of a
-key. After the update this account waits, so Cloud refuses the program. Nobody can end
-the wait by hand. Link the client to the account of a new key at the same object:
+key. After the update this account waits, so Cloud refuses the program. It works again when
+the application of the object
+[takes over its accounts](#when-an-application-takes-over-its-accounts). Nobody can end the
+wait by hand. If the program cannot wait, link its client to the account of a new key at the
+same object:
 
 1. Find the clients. `serviceAccountId` in the list is the account that a client uses,
    and the second command says whether this account is waiting for its app:
@@ -254,12 +264,14 @@ You do nothing. Its release notes say so. Afterwards every old key has an accoun
 own. The access of this account at the object is the same as before, or less. The audit log
 says which keys ended.
 
-Two things are different from before:
+Three things are different from before:
 
 - An old key only reads what is public. A key that could write only through a public share
   needs a [permission of its own](#find-what-is-shared-publicly-with-edit-or-manage).
 - Every old key can read what is public, also one whose scopes opened nothing. Revoke a key
   that must not do this.
+- If an old account had several keys and access to other objects as well, only the key that
+  was used last keeps this access.
 
 An account whose object is gone or in the trash goes on waiting, and its keys stay refused.
 The application starts all the same. If you need such a key, restore the object and start the
@@ -291,8 +303,9 @@ application again. It goes on where it stopped.
 An account that you disabled stays disabled, also every account that its other keys get. If
 you disable an account while its application takes it over, you can get the answer that it was
 just taken over. Then nothing is disabled. Search for the keys that you want to stop, because
-each has an account of its own now, and disable these accounts. An
-account that had no valid key left is disabled too. You can still
+each has an account of its own now, and disable these accounts.
+
+An account that had no valid key left is disabled too. You can still
 [show, disable and enable](#check-the-result) all of them. An account without a key
 opens nothing after you enable it. Its keys do not come back, so create a new account with
 a key at the object instead.
@@ -303,7 +316,7 @@ The only way back is the backup, as for the whole changeover.
 
 Run the command that counts again. It now says when the changeover ran, how many
 accounts wait for each application, and which accounts it disabled. An application that
-you removed long ago can stand there too. To enable a disabled account:
+you removed long ago can stand there too, and so can accounts whose object is gone. To enable a disabled account:
 
 ```bash
 cld admin service-accounts enable <account-id> --yes

@@ -1,10 +1,11 @@
 // Service accounts of an object, for any application: two applications of this file, which nothing in Cloud names. One
 // keeps grants in a table of its own, in the other one belonging to the object is the whole right.
 
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import { Hono } from "hono";
+import { hc } from "hono/client";
 import { z } from "zod";
 import { createCodeServiceAccount } from "../../../apps/cloud/services/core/src/code/service-account";
 import { CHANGEOVER_STEPS, migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
@@ -12,9 +13,11 @@ import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
 import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
 import * as refreshTokens from "../../../apps/cloud/services/oauth/src/service/refresh-tokens";
 import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "../../../packages/cloud/src/api/object-service-accounts";
+import type { CloudCliFlags } from "../../../packages/cloud/src/cli";
+import serviceAccountCommands from "../../../packages/cloud/src/cli/service-accounts";
 import { type AppAccessRule, appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { CAPABILITY_PROTOCOL_VERSION, type CapabilityDefinitions } from "../../../packages/cloud/src/contracts/capabilities";
-import type { ObjectServiceAccountsDeclaration } from "../../../packages/cloud/src/contracts/object-service-accounts";
+import { type ObjectServiceAccountsDeclaration, objectIdInPath } from "../../../packages/cloud/src/contracts/object-service-accounts";
 import { AvatarStateSchema } from "../../../packages/cloud/src/contracts/profile";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
@@ -37,6 +40,7 @@ import { serviceAccountCredentials } from "../../../packages/cloud/src/services/
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { createTestBrowserSignIn, createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
+import { useTestSettings } from "../../../packages/cloud/src/services/settings/settings.test-fixture";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../scripts/fixtures/code-account";
 import { tinyPng } from "../../../scripts/fixtures/image-metadata";
@@ -129,6 +133,8 @@ suiteFor(
   "valkey",
   "nats",
 )("service accounts of an object", () => {
+  // One manager sends the requests of every test, and the limit counts them by person.
+  useTestSettings({ "security.rate_limit_per_second": 1000 });
   let count = 0;
   let manager: string;
   let editor: string;
@@ -238,12 +244,35 @@ suiteFor(
         await tx`DELETE FROM shelves WHERE id = ${id}`;
       }),
     );
-  /** Until some transaction of this database waits for a lock: the other side then stands exactly where the test wants it. */
-  const untilSomebodyWaits = async (waiting = 1) => {
+  /** Holds a transaction or a request until the test resolves it. A test that fails before lets go too, so the next one does not wait. */
+  const gates = new Set<() => void>();
+  const gate = () => {
+    const held = Promise.withResolvers<void>();
+    gates.add(held.resolve);
+    return held;
+  };
+  afterEach(() => {
+    whileLocked = undefined;
+    for (const open of gates) open();
+    gates.clear();
+  });
+  /** What ended too early, so the test fails at once with it and does not hang: an answer such as 429, or an error. */
+  const tooEarly = async (outcome: unknown) =>
+    new Error(
+      `Nobody waits for a lock: ${outcome instanceof Response ? `${outcome.status} ${await outcome.clone().text()}` : String(outcome)}`,
+    );
+  /** Until some transaction of this database waits for a lock: `run` then stands exactly where the test wants it. */
+  const untilItWaits = async (run: Promise<unknown>, waiting = 1) => {
+    const state: { ended?: { outcome: unknown } } = {};
+    const end = (outcome: unknown) => {
+      state.ended = { outcome };
+    };
+    run.then(end, end);
     for (;;) {
       const [row] = await sql<{ waiting: number }[]>`SELECT count(*)::int AS waiting FROM pg_stat_activity
         WHERE datname = current_database() AND wait_event_type = 'Lock'`;
       if (row!.waiting >= waiting) return;
+      if (state.ended) throw await tooEarly(state.ended.outcome);
       await Bun.sleep(5);
     }
   };
@@ -348,6 +377,108 @@ suiteFor(
     const cleared = await answered(AvatarStateSchema, await send(managerSession, "DELETE", `${path}/${account.id}/avatar`));
     expect(cleared.kind).not.toBe("photo");
     expect((await send(editorSession, "GET", `${path}/${account.id}/avatar`)).status).toBe(403);
+  });
+
+  test("an account starts with the picture that somebody chose, or it does not start at all", async () => {
+    const path = `${SENSOR_ROUTES}/${await sensor()}`;
+    const photo = `data:image/png;base64,${Buffer.from(tinyPng()).toString("base64")}`;
+    const input = { name: "Harbour scale", level: "write", key: {} };
+    const { account } = await answered(
+      CreatedSchema,
+      await send(managerSession, "POST", path, { ...input, picture: { dataUrl: photo } }),
+      201,
+    );
+    expect(account.avatarHash).not.toBeNull();
+    expect(await answered(AvatarStateSchema, await send(managerSession, "GET", `${path}/${account.id}/avatar`))).toMatchObject({
+      kind: "photo",
+      hasPhoto: true,
+    });
+    const broken = `data:image/png;base64,${Buffer.from("not a picture").toString("base64")}`;
+    expect((await send(managerSession, "POST", path, { ...input, picture: { dataUrl: broken } })).status).toBe(400);
+    expect(await listOf(path)).toHaveLength(1);
+  });
+
+  test("the account of a Code says when its Code last ran, and nothing while no run is on record", async () => {
+    const id = await shelf();
+    const path = `${SHELF_ROUTES}/${id}`;
+    const byHand = await create(path, "read", managerSession, null);
+    const owner = { kind: "resource" as const, ref: shelfRef(id) };
+    const codeId = `c_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    const version = crypto.randomUUID();
+    const account = await sql.begin(async (tx) => {
+      const made = await createCodeServiceAccount(tx, { codeId, owner, title: "Weekly order", createdBy: manager });
+      await tx`INSERT INTO code.codes (id, owner_kind, owner_type, owner_id, title, service_account_id)
+        VALUES (${codeId}, 'resource', ${owner.ref.type}, ${id}, 'Weekly order', ${made.id}::uuid)`;
+      return made;
+    });
+    await sql`INSERT INTO code.versions (id, code_id, number, source_files, bundle, source_hash, bundle_hash, source_bytes, bundle_bytes)
+      VALUES (${version}::uuid, ${codeId}, 1, '{}', 'fixture', ${"a".repeat(64)}, ${"b".repeat(64)}, 0, 7)`;
+    const run = (createdAt: string, startedAt: string | null) =>
+      sql`INSERT INTO code.runs (code_id, version_id, trigger, entrypoint, state, payload_bytes, calls_limit, created_at, started_at)
+        VALUES (${codeId}, ${version}::uuid, 'schedule', 'fixture', ${startedAt ? "running" : "queued"}, 32768, 10,
+          ${createdAt}::timestamptz, ${startedAt}::timestamptz)`;
+    const shown = async () => (await listOf(path)).map(({ id, managedBy }) => [id, managedBy?.lastRunAt ?? null]);
+
+    expect(await shown()).toEqual([
+      [byHand.account.id, null],
+      [account.id, null],
+    ]);
+    await run("2027-01-01T08:00:00Z", "2027-01-01T08:00:05Z");
+    await run("2027-01-02T08:00:00Z", "2027-01-02T08:00:05Z");
+    // It waits for its turn, so it has not used the account yet.
+    await run("2027-01-03T08:00:00Z", null);
+    expect(await shown()).toEqual([
+      [byHand.account.id, null],
+      [account.id, "2027-01-02T08:00:05.000Z"],
+    ]);
+  });
+
+  test("an ID with signs of an address reaches exactly its own object, from the command and from the routes", async () => {
+    // `../x` and `a/b` would name another route, `a?b` and `a#b` would end the path, `a%b` is no escape.
+    for (const id of ["a#b", "a?b", "a/b", "a%b", "../x", "a%2Fb"]) {
+      await sql`INSERT INTO shelves (id) VALUES (${id})`;
+      await share(id, manager, "admin");
+      const path = `${SHELF_ROUTES}/${objectIdInPath(id)}`;
+      const answer = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        const url = new URL(String(input), "http://cloud.test");
+        if (url.pathname.startsWith("/api/resources/types/"))
+          return Response.json({ path: SHELF_ROUTES, levels: ["read", "write", "admin"] });
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        return send(managerSession, init?.method ?? "GET", url.pathname + url.search, body);
+      };
+      const printed: unknown[] = [];
+      const print = (value: unknown) => void printed.push(value);
+      const cld = (args: string[], flags: CloudCliFlags) =>
+        serviceAccountCommands.run({
+          args,
+          flags,
+          options: { profile: "test", server: "http://cloud.test", token: "", output: "json", locale: "en" },
+          getDefault: async () => undefined,
+          setDefault: async () => undefined,
+          createApiClient: (base) =>
+            hc(new URL(base, "http://cloud.test").href, { fetch: Object.assign(answer, { preconnect: () => {} }) }),
+          fetch: (input, init) => answer(input, init),
+          readJson: async (response) => response.json(),
+          print,
+          write: async (value) => print(value),
+          error: () => {},
+          json: print,
+          jsonLine: print,
+          table: print,
+        });
+      await cld(["add", "shelves.shelf", id], { name: "Website form", level: "write" });
+      const { account, key } = CreatedSchema.parse(printed[0]);
+      expect(await listOf(path)).toMatchObject([{ id: account.id, level: "write", key: { id: key?.id } }]);
+      const [owned] = await sql<{ id: string }[]>`SELECT owned_by_id AS id FROM auth.service_accounts WHERE id = ${account.id}::uuid`;
+      expect(owned?.id).toBe(id);
+      await cld(["set", "shelves.shelf", id, account.id], { level: "read" });
+      await cld(["replace-key", "shelves.shelf", id, account.id], { yes: true });
+      const [changed] = await listOf(path);
+      expect(changed?.level).toBe("read");
+      expect(changed?.key?.id).not.toBe(key?.id);
+      await cld(["rm", "shelves.shelf", id, account.id], { yes: true });
+      expect(await listOf(path)).toEqual([]);
+    }
   });
 
   test("without grants, belonging to the object is the whole right", async () => {
@@ -551,16 +682,16 @@ suiteFor(
     /** Runs `first` until it holds the object, then starts `second`, and lets `first` finish once `second` waits. */
     const overlap = async <A, B>(first: () => Promise<A>, second: () => Promise<B>) => {
       const reached = Promise.withResolvers<void>();
-      const go = Promise.withResolvers<void>();
+      const go = gate();
       whileLocked = async () => {
         whileLocked = undefined;
         reached.resolve();
         await go.promise;
       };
       const one = first();
-      await reached.promise;
+      await Promise.race([reached.promise, one.then(async (outcome) => Promise.reject(await tooEarly(outcome)))]);
       const two = second();
-      await untilSomebodyWaits();
+      await untilItWaits(two);
       go.resolve();
       return Promise.all([one, two]);
     };
@@ -580,7 +711,7 @@ suiteFor(
     test("an account that is created while the object ends is refused", async () => {
       const id = await shelf();
       const reached = Promise.withResolvers<void>();
-      const go = Promise.withResolvers<void>();
+      const go = gate();
       const ended = as(SHELVES, () =>
         sql.begin(async (tx) => {
           await tx`DELETE FROM shelves WHERE id = ${id}`;
@@ -591,7 +722,7 @@ suiteFor(
       );
       await reached.promise;
       const created = send(managerSession, "POST", `${SHELF_ROUTES}/${id}`, { name: "Late", level: "admin", key: {} });
-      await untilSomebodyWaits();
+      await untilItWaits(created);
       go.resolve();
       await ended;
       expect((await created).status).toBe(404);
@@ -619,7 +750,7 @@ suiteFor(
       for (const create of creations) {
         const id = await shelf();
         const reached = Promise.withResolvers<void>();
-        const go = Promise.withResolvers<void>();
+        const go = gate();
         const ended = as(SHELVES, () =>
           sql.begin(async (tx) => {
             await resourceEnded(tx, shelfRef(id));
@@ -629,7 +760,7 @@ suiteFor(
         );
         await reached.promise;
         const created = create(id);
-        await untilSomebodyWaits();
+        await untilItWaits(created);
         go.resolve();
         await ended;
         expect(await created).toMatchObject({ ok: false, error: { status: 404 } });
@@ -648,7 +779,7 @@ suiteFor(
       const path = `${SHELF_ROUTES}/${id}`;
       const { account } = await create(path, "write", managerSession, null);
       const reached = Promise.withResolvers<void>();
-      const go = Promise.withResolvers<void>();
+      const go = gate();
       const ended = as(SHELVES, () =>
         sql.begin(async (tx) => {
           await tx`SELECT 1 FROM shelves WHERE id = ${id} FOR UPDATE`;
@@ -662,9 +793,9 @@ suiteFor(
       );
       await reached.promise;
       const read = send(managerSession, method, rest ? `${path}/${account.id}${rest}` : path, body);
-      await untilSomebodyWaits();
+      await untilItWaits(read);
       const changed = send(managerSession, "PATCH", `${path}/${account.id}`, { level: "read" });
-      await untilSomebodyWaits(2);
+      await untilItWaits(changed, 2);
       go.resolve();
       // Which of the two changes goes through is up to Postgres. If the object ended, the read finds nothing.
       const outcome = await ended;
@@ -729,19 +860,22 @@ suiteFor(
     const blocked = async (hold: (tx: TransactionSQL) => Promise<unknown>, run: (tx: TransactionSQL) => Promise<unknown>) => {
       const row = await shelf();
       const held = Promise.withResolvers<void>();
+      const running = Promise.withResolvers<{ run: Promise<unknown> }>();
       const other = sql.begin(async (tx) => {
         // Postgres ends the transaction that notices the deadlock first. This one looks much later, so it is always `run`.
         await tx`SET LOCAL deadlock_timeout = '1min'`.simple();
         await hold(tx);
         held.resolve();
-        await untilSomebodyWaits();
+        await untilItWaits((await running.promise).run);
         await tx`SELECT 1 FROM shelves WHERE id = ${row} FOR UPDATE`;
       });
       const outcome = await sql
         .begin(async (tx) => {
           await tx`SELECT 1 FROM shelves WHERE id = ${row} FOR UPDATE`;
           await held.promise;
-          await run(tx);
+          const started = (async () => run(tx))();
+          running.resolve({ run: started });
+          await started;
         })
         .then(
           () => "done",
@@ -781,7 +915,7 @@ suiteFor(
       const [entry] = await sql<{ id: string }[]>`SELECT a.id FROM shelf_access s JOIN auth.access a ON a.id = s.access_id
         WHERE s.shelf_id = ${id} AND a.user_id = ${manager}::uuid`;
       const reached = Promise.withResolvers<void>();
-      const go = Promise.withResolvers<void>();
+      const go = gate();
       const lost = sql.begin(async (tx) => {
         await tx`SELECT 1 FROM shelves WHERE id = ${id} FOR UPDATE`;
         await updateAccess({ id: entry!.id, permission: "write" }, tx);
@@ -790,7 +924,7 @@ suiteFor(
       });
       await reached.promise;
       const created = send(managerSession, "POST", `${SHELF_ROUTES}/${id}`, { name: "Late", level: "admin", key: {} });
-      await untilSomebodyWaits();
+      await untilItWaits(created);
       go.resolve();
       await lost;
       expect((await created).status).toBe(403);
@@ -942,7 +1076,7 @@ suiteFor(
       // Core asked the application before. The database asks again under the lock.
       const id = await shelf();
       const reached = Promise.withResolvers<void>();
-      const go = Promise.withResolvers<void>();
+      const go = gate();
       const ended = as(SHELVES, () =>
         sql.begin(async (tx) => {
           await resourceEnded(tx, shelfRef(id));
@@ -955,7 +1089,7 @@ suiteFor(
         () => "created",
         (error: { constraint?: string }) => error.constraint,
       );
-      await untilSomebodyWaits();
+      await untilItWaits(created);
       go.resolve();
       await ended;
       expect(await created).toBe("service_account_object_ended");
@@ -1180,7 +1314,7 @@ suiteFor(
     /** The object ends in a transaction that stays open until `finish()`. */
     const openEnd = async (id: string) => {
       const reached = Promise.withResolvers<void>();
-      const go = Promise.withResolvers<void>();
+      const go = gate();
       const ended = as(SHELVES, () =>
         sql.begin(async (tx) => {
           await resourceEnded(tx, shelfRef(id));
@@ -1364,7 +1498,7 @@ suiteFor(
       const account = ids[0]!;
       expect((await serviceAccounts.get({ id: account }))?.access).toBe("own");
       expect(await listOf(`${SHELF_ROUTES}/${id}`)).toMatchObject([
-        { id: account, key: null, managedBy: { appId: SHELVES, for: rule(id).for } },
+        { id: account, key: null, managedBy: { appId: SHELVES, for: rule(id).for, lastRunAt: null } },
       ]);
       const path = `${SHELF_ROUTES}/${id}/${account}`;
       for (const [method, route, body] of [
@@ -1423,6 +1557,44 @@ suiteFor(
     });
   });
 
+  test("the list says of each key whether it works, by the clock of the database, and an end in the past is refused", async () => {
+    const id = await shelf();
+    const path = `${SHELF_ROUTES}/${id}`;
+    const [works, ended, disabled, both] = [
+      await createWithKey(path, "read"),
+      await createWithKey(path, "read"),
+      await createWithKey(path, "read"),
+      await createWithKey(path, "read"),
+    ];
+    for (const { key } of [ended, both])
+      await sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 day' WHERE id = ${key.id}::uuid`;
+    for (const { account } of [disabled, both])
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${account.id}::uuid`;
+    const listed = new Map((await listOf(path)).map(({ id: account, status, key }) => [account, [status, key?.state]]));
+    const seen = [];
+    for (const { account, key } of [works, ended, disabled, both]) seen.push([...(listed.get(account.id) ?? []), await signsIn(key.token)]);
+    expect(seen).toEqual([
+      ["active", "active", true],
+      ["active", "expired", false],
+      ["disabled", "account_disabled", false],
+      // The key itself comes first: enabling the account would not bring it back.
+      ["disabled", "expired", false],
+    ]);
+
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const end = `${path}/${ended.account.id}/key/${ended.key.id}/replace`;
+    for (const [at, body] of [
+      [path, { name: "Late", level: "read", key: { expiresAt: past } }],
+      [end, { expiresAt: past }],
+      // Without an end the new key would get the old one, which is over.
+      [end, {}],
+    ] as const) {
+      const refused = await send(managerSession, "POST", at, body);
+      expect([refused.status, await refused.json()]).toMatchObject([400, { code: "API_KEY_END_IN_PAST" }]);
+    }
+    expect((await listOf(path)).length).toBe(4);
+  });
+
   // The role has every right on what was there before, and on new tables only what the notes for the update grant.
   test("an application with a database role of its own creates, ends and restores with the documented grants", async () => {
     const role = `shelves_${crypto.randomUUID().slice(0, 8)}`;
@@ -1441,7 +1613,10 @@ suiteFor(
         )
         .simple();
     await sql
-      .unsafe(`REVOKE ALL ON auth.ended_resources, auth.deleted_service_accounts, auth.changeover_disabled_accounts FROM ${role}`)
+      .unsafe(
+        `REVOKE ALL ON auth.ended_resources, auth.deleted_service_accounts, auth.changeover_disabled_accounts, code.runs FROM ${role};
+        REVOKE USAGE ON SCHEMA code FROM ${role}`,
+      )
       .simple();
     const application = createSql({ max: 4, connection: { role } });
     const asApplication = async <T>(run: () => Promise<T>): Promise<T> => {
@@ -1455,12 +1630,22 @@ suiteFor(
     try {
       const id = await shelf();
       const path = `${SHELF_ROUTES}/${id}`;
-      // Creating needs nothing new, only the end of an object does.
-      const first = await asApplication(() => createWithKey(path, "admin"));
+      const first = await createWithKey(path, "admin");
+      // The list names the last run of a Code, and the end of an object is on record.
+      expect((await asApplication(() => send(managerSession, "GET", path))).status).toBe(500);
       expect(await asApplication(() => deleteShelf(id)).catch((error) => error.errno)).toBe("42501");
       expect(await signsIn(first.key.token)).toBe(true);
 
       await sql.unsafe(grants.replaceAll("application_role", role)).simple();
+      expect((await asApplication(() => send(managerSession, "GET", path))).status).toBe(200);
+      // What Code received and answered stays closed, also that of Code at objects of other applications.
+      for (const column of ["input", "output", "console_output"])
+        expect(
+          await application.unsafe(`SELECT ${column} FROM code.runs`).then(
+            () => "read",
+            (error) => error.errno,
+          ),
+        ).toBe("42501");
       await asApplication(() => deleteShelf(id));
       expect(await signsIn(first.key.token)).toBe(false);
       await asApplication(() => as(SHELVES, () => sql.begin((tx) => resourceRestored(tx, shelfRef(id)))));
@@ -1565,7 +1750,7 @@ suiteFor(
         name: "an object ends",
         run: async () => {
           ending = deleteShelf(during);
-          await untilSomebodyWaits();
+          await untilItWaits(ending);
         },
       };
       await changeOver(sql, [...CHANGEOVER_STEPS.slice(0, -1), endsNow, ...CHANGEOVER_STEPS.slice(-1)]);
