@@ -978,6 +978,47 @@ export const migrate = async (): Promise<void> => {
       RETURN NEW;
     END;
     $$ LANGUAGE plpgsql;
+    -- The rules of the two older checks, asked again after the write. So they also hold when one statement adds the account
+    -- and its key, and when both change at the same time.
+    CREATE OR REPLACE FUNCTION auth.refuse_key_that_does_not_fit_account() RETURNS trigger AS $$
+    DECLARE account record;
+    BEGIN
+      SELECT kind, app_id, resource_type, resource_id INTO account
+        FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
+      -- The foreign key has found the account before, so somebody has deleted it meanwhile.
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'The service account no longer exists' USING ERRCODE = '23503';
+      END IF;
+      IF account.kind = 'code' THEN
+        RAISE EXCEPTION 'Code accounts cannot hold credentials' USING ERRCODE = '23514';
+      END IF;
+      IF NEW.kind = 'app_key' AND (account.kind = 'resource_bound' AND account.resource_type = 'cloud.app'
+        AND account.resource_id = account.app_id) IS NOT TRUE THEN
+        RAISE EXCEPTION 'App keys require a cloud.app account' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
+    REVOKE EXECUTE ON FUNCTION auth.refuse_key_that_does_not_fit_account() FROM PUBLIC;
+    CREATE OR REPLACE FUNCTION auth.refuse_account_that_does_not_fit_keys() RETURNS trigger AS $$
+    DECLARE
+      was_of_app boolean := (OLD.kind = 'resource_bound' AND OLD.resource_type = 'cloud.app' AND OLD.resource_id = OLD.app_id) IS TRUE;
+      is_of_app boolean := (NEW.kind = 'resource_bound' AND NEW.resource_type = 'cloud.app' AND NEW.resource_id = NEW.app_id) IS TRUE;
+    BEGIN
+      IF NEW.kind IS DISTINCT FROM 'code' AND (is_of_app OR NOT was_of_app) THEN
+        RETURN NEW;
+      END IF;
+      -- An older view of the data does not show a key that came after it.
+      IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'Making an account one of Code, or taking it from its app, needs a READ COMMITTED transaction' USING ERRCODE = '25000';
+      END IF;
+      IF EXISTS (SELECT 1 FROM auth.service_account_credentials WHERE service_account_id = NEW.id AND (NEW.kind = 'code' OR kind = 'app_key')) THEN
+        RAISE EXCEPTION 'Account credentials do not match its kind or binding' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
+    REVOKE EXECUTE ON FUNCTION auth.refuse_account_that_does_not_fit_keys() FROM PUBLIC;
   `.simple();
   // Runs after service_account_credential_owner, which locks the account, so its kind cannot change in between.
   await replaceTrigger(
@@ -991,6 +1032,19 @@ export const migrate = async (): Promise<void> => {
     "auth.service_accounts",
     "service_account_without_kind_transition",
     "CREATE TRIGGER service_account_without_kind_transition BEFORE UPDATE OF kind ON auth.service_accounts FOR EACH ROW WHEN ((new.kind IS NULL)) EXECUTE FUNCTION auth.refuse_no_kind_with_app_key()",
+  );
+  // Postgres runs triggers in the order of their names, and those of a foreign key start with "RI_". So the account is found.
+  await replaceTrigger(
+    sql,
+    "auth.service_account_credentials",
+    "service_account_credential_fits_account",
+    "CREATE TRIGGER service_account_credential_fits_account AFTER INSERT OR UPDATE OF service_account_id, kind ON auth.service_account_credentials FOR EACH ROW EXECUTE FUNCTION auth.refuse_key_that_does_not_fit_account()",
+  );
+  await replaceTrigger(
+    sql,
+    "auth.service_accounts",
+    "service_account_fits_credentials",
+    "CREATE TRIGGER service_account_fits_credentials AFTER UPDATE ON auth.service_accounts FOR EACH ROW WHEN (((new.kind IS DISTINCT FROM old.kind) OR (new.app_id IS DISTINCT FROM old.app_id) OR (new.resource_type IS DISTINCT FROM old.resource_type) OR (new.resource_id IS DISTINCT FROM old.resource_id))) EXECUTE FUNCTION auth.refuse_account_that_does_not_fit_keys()",
   );
   await migrateAppMigration();
   await migrateAppBootstrap();

@@ -56,6 +56,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
           ) SELECT 1 FROM person_groups WHERE group_id = held.group_id
         );
       END $$ LANGUAGE plpgsql STABLE STRICT COST 1;
+      -- Runs before the write, because it also fills basis_inherited. An account that comes later in the same statement is not
+      -- there yet, so own_account_grant_with_basis in own-account-rules.ts asks again for a grant without a basis.
       CREATE OR REPLACE FUNCTION auth.check_access_basis() RETURNS trigger AS $$
       DECLARE person uuid; own_rows uuid[]; inherited_rows uuid[];
       BEGIN
@@ -100,9 +102,16 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       END $$ LANGUAGE plpgsql;
       CREATE OR REPLACE FUNCTION auth.check_access_basis_transition() RETURNS trigger AS $$
       BEGIN
-        IF ((OLD.owned_by_user_id IS NOT NULL AND OLD.account_access = 'own')
-            OR (NEW.owned_by_user_id IS NOT NULL AND NEW.account_access = 'own'))
-          AND EXISTS (SELECT 1 FROM auth.access WHERE service_account_id = NEW.id) THEN
+        IF NOT ((OLD.owned_by_user_id IS NOT NULL AND OLD.account_access = 'own')
+          OR (NEW.owned_by_user_id IS NOT NULL AND NEW.account_access = 'own')) THEN
+          RETURN NEW;
+        END IF;
+        -- An older view of the data does not show a grant that came after it.
+        IF current_setting('transaction_isolation') <> 'read committed' THEN
+          RAISE EXCEPTION 'Giving an account of a person rights of its own, or taking them away, needs a READ COMMITTED transaction'
+            USING ERRCODE = '25000';
+        END IF;
+        IF EXISTS (SELECT 1 FROM auth.access WHERE service_account_id = NEW.id) THEN
           RAISE EXCEPTION 'An account with grants keeps its owner and whose rights it uses' USING ERRCODE = '23514';
         END IF;
         RETURN NEW;
