@@ -15,6 +15,7 @@ import {
   type PresenceStatusEventDetail,
   SYNC_STATE_REQUEST_EVENT,
 } from "../detail/events";
+import { followSlowPresses } from "../pressed-sign";
 import { dispatchWorkspaceEvent } from "./workspace-events";
 
 type Props = {
@@ -39,6 +40,7 @@ const TERMINAL_CODES = new Set(["LOGIN_REQUIRED", "SESSION_EXPIRED", "ACCESS_DEN
 export default function WorkspaceEventBridge(props: Props) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
+  followSlowPresses();
 
   onMount(() => {
     let disposed = false;

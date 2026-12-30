@@ -2,13 +2,8 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
-import {
-  blockWidgetLineNavigationExtension,
-  type CursorZoneState,
-  cursorZoneStateField,
-  revealedSelection,
-  selectionIntersectsRange,
-} from "./_lib/cursor-zone-field";
+import { type CursorZoneState, cursorZoneStateField, revealedSelection, selectionIntersectsRange } from "./_lib/cursor-zone-field";
+import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
 import { HtmlWidget } from "./_lib/html-widget";
 import { parseSizedMarkdownImage } from "./lib/markdown-image";
@@ -71,8 +66,14 @@ class ImageWidget extends HtmlWidget {
   }
 
   protected override connect(container: HTMLElement) {
-    const img = container.querySelector("img");
-    if (!img) return;
+    const drawn = container.querySelector("img");
+    if (!drawn) return;
+    const loaded = this.options.loadedImage?.(this.url);
+    if (loaded) {
+      for (const { name, value } of drawn.attributes) if (name !== "src" && name !== "loading") loaded.setAttribute(name, value);
+      drawn.replaceWith(loaded);
+    }
+    const img = loaded ?? drawn;
     // Click → an attachment opens in the lightbox, any other image keeps the
     // download confirm. Stop propagation so CM doesn't reposition the cursor
     // (consistent with the file-pill widget).
@@ -180,5 +181,5 @@ export const imageExtension = (options: MarkdownUrlOptions = {}): Extension => {
 
   // No view-level mousedown handler needed — the widget container swallows
   // its own clicks (preventDefault + stopPropagation in toDOM).
-  return [stateField, blockWidgetLineNavigationExtension(stateField, (value) => value.atomicDecorations), theme];
+  return [stateField, drawnBlockKeys({ drawn: (state) => state.field(stateField).decorations }), theme];
 };

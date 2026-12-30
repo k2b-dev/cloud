@@ -7,6 +7,7 @@ import { notebookWorkspaceMessages } from "../../messages";
 import { patchHeadInPage } from "../head/patch-head";
 import { earlyChangeWaits, earlyInputScript, holdEarlyPresses, keepEarlyPlace, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
+import { returnToEntryPlace } from "./entry-position";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
 type Props = {
@@ -40,7 +41,10 @@ export default function NotePreview(props: Props) {
   let view: HTMLDivElement | undefined;
   onMount(() => {
     startEarlyInput(NOTE_PREVIEW_ID);
-    if (view) keepEarlyPlace(view);
+    if (view) {
+      keepEarlyPlace(view);
+      returnToEntryPlace(view, props.noteId);
+    }
     holdEarlyPresses(props.noteId);
     protectUnsavedInput({
       // The editor removes this view and asks for itself from then on.

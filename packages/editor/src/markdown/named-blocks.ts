@@ -1,13 +1,13 @@
 import { type Extension, Facet, type Range, RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import {
-  blockWidgetLineNavigationExtension,
   type CursorZoneState,
   cursorZoneStateField,
   placeMarkdownCaret,
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
 import { HtmlWidget } from "./_lib/html-widget";
 import { extractNamedBlocks } from "./lib/named-blocks";
@@ -83,7 +83,7 @@ export const namedBlocksExtension = (): Extension => {
 
   return [
     stateField,
-    blockWidgetLineNavigationExtension(stateField, (value) => value.atomicDecorations),
+    drawnBlockKeys({ drawn: (state) => state.field(stateField).decorations }),
     EditorView.theme({
       // A block of the editor, measured without margins: an inline label would sit in a taller line box than the
       // editor measures, and every line after it would drift from where the editor places it.
