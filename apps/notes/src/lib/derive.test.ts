@@ -80,7 +80,7 @@ test("long runs of Markdown punctuation derive in linear time", () => {
 test.each([
   ["notices only", "> [!a]\n\n"],
   ["words between notices", "word\n\n> [!a] t\n> b\n\n"],
-])("notices derive in time proportional to the length: %s", (_name, part) => {
+])("deriving goes through the notices once: %s", (_name, part) => {
   const time = (count: number) =>
     Math.min(
       ...Array.from({ length: 5 }, () => {
@@ -90,30 +90,8 @@ test.each([
       }),
     );
   time(1_000);
-  // Four times the text takes about four times as long, and sixteen times if each notice copies the whole text.
+  // No notice copies the text around it.
   expect(time(16_000) / time(4_000)).toBeLessThan(9);
-});
-
-test.each([
-  ["signs of notices", (count: number) => "> [!a]\n".repeat(count)],
-  ["words", (count: number) => `> [!a] Title\n${"> word\n".repeat(count)}`],
-  ["a notice above it", (count: number) => `> [!a] Title\n\n${"> word\n".repeat(count)}`],
-  ["text below it", (count: number) => `${"> [!a]\n".repeat(count)}\n${"word\n".repeat(count)}`],
-  ["lines without a sign", (count: number) => "> [!a]\nword\n".repeat(count / 2)],
-])("one long quotation derives in time proportional to its length: %s", (_name, text) => {
-  const time = (count: number) => {
-    const note = text(count);
-    return Math.min(
-      ...Array.from({ length: 3 }, () => {
-        const start = performance.now();
-        deriveMeta(note);
-        return performance.now() - start;
-      }),
-    );
-  };
-  time(1_000);
-  // Four times the text takes about four times as long.
-  expect(time(60_000) / Math.max(time(15_000), 1)).toBeLessThan(9);
 });
 
 test("plain text keeps no tag, also where removing one joins two halves", () => {

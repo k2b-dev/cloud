@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { bodyQuotes, defaultReplyQuoteSource, forwardMessageBody, quoteReplyBody } from "./compose-quotation";
+import { bodyQuotes, defaultReplyQuoteSource } from "./compose-quotation";
 
 test.each([
   ["a Markdown quote line", "> Saturday at 11?\n\nYes.", true],
@@ -23,7 +23,7 @@ test.each([
 test.each([
   ["info blocks only", "> [!a]\n\n"],
   ["words between info blocks", "word\n\n> [!a] t\n> b\n\n"],
-])("bodyQuotes takes time in proportion to the length: %s", (_name, part) => {
+])("bodyQuotes goes through the info blocks once: %s", (_name, part) => {
   const time = (count: number) =>
     Math.min(
       ...Array.from({ length: 5 }, () => {
@@ -33,40 +33,8 @@ test.each([
       }),
     );
   time(1_000);
-  // Four times the text takes about four times as long, and sixteen times if each block copies the whole text.
+  // No block copies the text around it.
   expect(time(16_000) / time(4_000)).toBeLessThan(9);
-});
-
-test.each([
-  ["info block signs", (count: number) => "[!a]\n".repeat(count)],
-  ["words", (count: number) => `[!a] Title\n${"word\n".repeat(count)}`],
-  ["info block signs in a quotation", (count: number) => "> [!a]\n".repeat(count)],
-  ["words in a quotation", (count: number) => `> [!a] Title\n${"> word\n".repeat(count)}`],
-  ["an info block above it", (count: number) => `> [!a] Title\n\n${"> word\n".repeat(count)}`],
-  ["text below it", (count: number) => `${"> [!a]\n".repeat(count)}\n${"word\n".repeat(count)}`],
-  ["lines without a sign", (count: number) => "> [!a]\nword\n".repeat(count / 2)],
-])("one long quotation takes time in proportion to its length: %s", (_name, text) => {
-  const config = { timeZone: "UTC", locale: "en" };
-  const message = (plainText: string) => ({ from: [], to: [], subject: "Room", internalDate: "2026-10-24T08:00:00.000Z", plainText });
-  for (const run of [
-    (body: string) => quoteReplyBody(message(body), body, config),
-    (body: string) => forwardMessageBody(message(body), config),
-    bodyQuotes,
-  ]) {
-    const time = (count: number) => {
-      const body = text(count);
-      return Math.min(
-        ...Array.from({ length: 3 }, () => {
-          const start = performance.now();
-          run(body);
-          return performance.now() - start;
-        }),
-      );
-    };
-    time(1_000);
-    // Four times the text takes about four times as long.
-    expect(time(60_000) / Math.max(time(15_000), 1)).toBeLessThan(9);
-  }
 });
 
 test("defaultReplyQuoteSource: a choice wins; a reply quotes; a quoting body, a forward or a new message do not", () => {

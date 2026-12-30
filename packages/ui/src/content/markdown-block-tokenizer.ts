@@ -53,7 +53,7 @@ const underlinedHeading = (source: string): string[] | null => {
   return null;
 };
 
-/** A rule that goes from line to line where marked's own expression would hold every line of the block at once. */
+/** A rule that reads line by line. */
 class LineRule extends RegExp {
   constructor(private readonly read: (source: string) => string[] | null) {
     super("");
@@ -93,7 +93,7 @@ const ENDS_QUOTE = new Set(["code", "heading", "hr", "html", "table"]);
 
 /**
  * marked's tokenizer for finding out where the blocks of a GFM document start and end, not for rendering them: it has the
- * same blocks, in time proportional to the length. What a list or a quote holds stays unread, unless a line without `>`
+ * same blocks and reads them line by line. What a list or a quote holds stays unread, unless a line without `>`
  * follows in a quote, because only the last block above that line tells whether it belongs to the quote.
  */
 export class BlockTokenizer extends Tokenizer {
@@ -143,7 +143,7 @@ export class BlockTokenizer extends Tokenizer {
         if (taken) texts.push(lines.slice(at, at + taken).join("\n"));
         at += taken;
       } else if (last?.type === "paragraph") {
-        // The next lines go on with this paragraph. Nobody reads its words, so they do not pile up.
+        // The next lines go on with this paragraph, and nobody reads its words.
         last.raw = last.text = "x";
       }
     }
@@ -162,7 +162,7 @@ export class BlockTokenizer extends Tokenizer {
   private continued<Block extends Tokens.Blockquote | Tokens.List>(block: Block, lines: string[], at: number) {
     if (this.depth === MAX_DEPTH) return { token: block, taken: lines.length - at };
     const quote = block.type === "blockquote";
-    // Most blocks end soon, so the lines come in growing portions. A block that ends within one does not depend on the next.
+    // A block that ends within the lines read so far does not depend on the next ones.
     for (let size = 8; ; size *= 2) {
       const next = lines.slice(at, at + size);
       const rest = next.join("\n");

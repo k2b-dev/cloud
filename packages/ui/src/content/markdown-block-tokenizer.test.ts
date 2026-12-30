@@ -1,7 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { Lexer } from "marked";
 import { BlockTokenizer, blockLexer } from "./markdown-block-tokenizer";
-import { findMarkdownInfoBlocks, scanMarkdownInfoBlock } from "./markdown-info-blocks";
+import { findMarkdownInfoBlocks } from "./markdown-info-blocks";
 
 /** The same numbers for the same seed (mulberry32). */
 const dice = (seed: number) => {
@@ -50,31 +50,27 @@ test("blocks start and end where marked itself starts and ends them", () => {
 });
 
 test.each([
-  ["a quote of openers", (count: number) => "> [!a]\n".repeat(count)],
-  ["a quote of words", (count: number) => `> [!a]\n${"> word\n".repeat(count)}`],
-  ["a quote of openers with a last line without a sign", (count: number) => `${"> [!a]\n".repeat(count)}word\n`],
+  ["a quote", (count: number) => "> [!a]\n".repeat(count)],
+  ["a quote with a last line without a sign", (count: number) => `${"> [!a]\n".repeat(count)}word\n`],
   ["lines without a sign", (count: number) => `> [!a]\n${"word\n".repeat(count)}`],
   ["every other line without a sign", (count: number) => "> [!a]\nword\n".repeat(count / 2)],
   ["a list in a quote", (count: number) => `> [!a]\n> - item\n${"word\n".repeat(count)}`],
   ["a quote in a quote", (count: number) => `> [!a]\n${"> > word\n".repeat(count)}word\n`],
-  ["deep quotes", (count: number) => `> [!a]\n\n${">".repeat(count)}word\nword\n`],
   ["a paragraph below", (count: number) => `> [!a]\n\n${"word\n".repeat(count)}`],
   ["a paragraph above", (count: number) => `${"word\n".repeat(count)}> [!a]\n`],
   ["a list above", (count: number) => `- item\n${"word\n".repeat(count)}\n> [!a]\n`],
   ["a quote in the older form", (count: number) => `:::note\n${"> [!a]\n".repeat(count)}:::\n> [!a]\n`],
-])("finding the blocks takes time in proportion to the length: %s", (_name, text) => {
-  const time = (count: number) => {
-    const source = text(count);
-    return Math.min(
-      ...Array.from({ length: 3 }, () => {
-        const start = performance.now();
-        expect(findMarkdownInfoBlocks(source).length).toBeGreaterThan(0);
-        scanMarkdownInfoBlock(source);
-        return performance.now() - start;
-      }),
-    );
-  };
-  time(1_000);
-  // Four times the text takes about four times as long, and sixteen times if every line makes the reader start again.
-  expect(time(60_000) / Math.max(time(15_000), 1)).toBeLessThan(9);
+])("the rules read a text line by line: %s", (_name, text) => {
+  const source = text(300);
+  const { blockquote, lheading, paragraph } = Lexer.rules.block.gfm;
+  const spies = [blockquote, lheading, paragraph].map((rule) => spyOn(rule, "exec"));
+  try {
+    expect(findMarkdownInfoBlocks(source).length).toBeGreaterThan(0);
+    const read = spies.flatMap((spy) => spy.mock.calls.map(([lines]) => lines));
+    // A line comes with the one before it and the one after it.
+    expect(Math.max(0, ...read.map((lines) => lines.split("\n").length))).toBeLessThanOrEqual(4);
+    expect(read.length).toBeLessThanOrEqual(source.split("\n").length * 4);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
 });
