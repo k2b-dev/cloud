@@ -19,7 +19,7 @@ export const Fixture = (props: MarkdownFieldProps) => {
       <TextInput label="Subject" value="Delivery" />
       <TextInput
         markdown
-        label={<span>Note</span>}
+        label="Note"
         name="note"
         description="The driver reads it."
         placeholder="Write a note"

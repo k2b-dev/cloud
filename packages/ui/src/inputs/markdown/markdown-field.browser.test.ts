@@ -231,7 +231,8 @@ describe(`a Markdown field in ${browserName}`, () => {
       await page.evaluate(() => {
         const taken: string[] = [];
         Object.assign(window, { taken });
-        window.addEventListener("keydown", (event) => {
+        // The form stands for a dialog around the field, which hears a key on its own element.
+        document.querySelector("form")!.addEventListener("keydown", (event) => {
           if (event.defaultPrevented) taken.push(event.shiftKey ? event.code : event.key);
         });
       });
@@ -245,6 +246,10 @@ describe(`a Markdown field in ${browserName}`, () => {
       expect(await page.evaluate(() => Reflect.get(window, "taken"))).toEqual(["b", "i", "e", "k", "Digit1", "Digit8"]);
       await page.keyboard.press(`${mod}+Enter`);
       expect(await heard(page).then(({ submits }) => submits)).toEqual(["- one\ntwo"]);
+      // Escape leaves a field with suggestions, as in the editor, and nothing around the field uses it too.
+      await page.keyboard.press("Escape");
+      expect(await caret(page)).toMatchObject({ focus: false });
+      expect(await page.evaluate(() => Reflect.get(window, "taken").slice(-2))).toEqual(["Enter", "Escape"]);
       await page.getByRole("button", { name: "Send" }).click();
       expect(await heard(page).then(({ sent }) => sent.map((value) => value?.replaceAll("\r\n", "\n")))).toEqual(["- one\ntwo"]);
       expect(state.requests).toBe(1);

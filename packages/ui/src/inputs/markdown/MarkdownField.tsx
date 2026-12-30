@@ -22,7 +22,8 @@ const startPlainEditing: StartMarkdownEditing = (props, frame) => {
         return props.placeholder;
       },
       onInput: (event) => write(event.currentTarget.value),
-      onKeyDown: (event) => {
+      // On the element itself, so that the field hears Escape before a dialog around it does.
+      "on:keydown": (event) => {
         if (isComposingKey(event) || event.defaultPrevented) return;
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && props.onSubmit) props.onSubmit();
         // As in the editor: Escape leaves a field with suggestions and does not close the dialog around it.
