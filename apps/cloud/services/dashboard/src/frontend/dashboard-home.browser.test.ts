@@ -611,6 +611,119 @@ describe("the dashboard on v2 in a browser", () => {
       }
     }, 30_000);
 
+  for (const { touch, lang, label } of [
+    { touch: false, lang: "en", label: "Expected moment of returning it to the main station" },
+    { touch: true, lang: "en", label: "Expected moment of returning it to the main station" },
+    { touch: false, lang: "de", label: "Voraussichtlicher Rückgabezeitpunkt an der Fahrradhauptstation" },
+    { touch: true, lang: "de", label: "Voraussichtlicher Rückgabezeitpunkt an der Fahrradhauptstation" },
+  ])
+    test(`a form shows every day, time, label and message whole at each width of a tile (${lang}, ${touch ? "finger" : "mouse"})`, async () => {
+      const said = { label, hint: label, required: true } as const;
+      const block = {
+        kind: "Form",
+        id: "rent",
+        title: "Rent a bike",
+        fields: [
+          { kind: "text", name: "note", ...said },
+          { kind: "date", name: "day", ...said, max: "2028-08-20", value: "2028-08-20" },
+          { kind: "datetime", name: "back", ...said, max: "2028-08-20T10:08:00Z", value: "2028-08-20T10:08:00Z" },
+        ],
+        submit: "Rent",
+        then: { action: "bikes.action.rent" },
+      } as const;
+      answer = async (asked, write) => {
+        for (const entry of asked)
+          write({
+            type: "widget",
+            id: entry.id,
+            key: entry.key,
+            status: "ok",
+            ms: 1,
+            widget: {
+              title: "Bikes",
+              blocks: [],
+              formId: "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f",
+              view: { version: 1, blocks: [{ ...block, fields: [...block.fields] }] },
+            },
+          });
+      };
+      const { page, close } = await open(
+        { width: 320, height: 844, touch },
+        {
+          lang,
+          now: Date.parse("2026-12-09T08:00:00Z"),
+          props: {
+            ...baseProps,
+            catalog: [{ ...catalog[0]!, sizes: ["small"], capability: true }],
+            board: [{ ...board[0], size: "small" }],
+            kept: [],
+          },
+        },
+      );
+      try {
+        await answered(page, "spaces/today");
+        const widget = tile(page, "spaces/today");
+        // the widest days and times, and the field's own words about them
+        const texts = lang === "de" ? ["28.08.2028", "28.08.2028", "20:08"] : ["08/28/2028", "08/28/2028", "10:08 PM"];
+        const inputs = widget.locator("[data-kind='date'] input, [data-kind='datetime'] input");
+        await inputs.first().waitFor();
+        for (const [index, text] of texts.entries()) {
+          await inputs.nth(index).fill(text);
+          await inputs.nth(index).press("Tab");
+        }
+        await widget.getByRole("button", { name: "Rent", exact: true }).click();
+        await widget.locator(".k2-field-message[data-error]").nth(1).waitFor();
+        await settled(page);
+        await shoot(page, `dashboard-form-narrow-${lang}-${touch ? "finger" : "mouse"}`);
+        const found = await widget.evaluate((node) => {
+          const narrowest = node.getBoundingClientRect().width;
+          const field = (kind: string) => node.querySelector<HTMLElement>(`[data-kind="${kind}"]`)!;
+          const look = (element: Element) => {
+            const { color, fontSize, fontWeight, lineHeight } = getComputedStyle(element);
+            return [color, fontSize, fontWeight, lineHeight].join(" ");
+          };
+          const height = (element: Element) => Math.round(element.getBoundingClientRect().height);
+          const cut: string[] = [];
+          const beside: boolean[] = [];
+          for (let width = narrowest; width < 680; width += 4) {
+            node.style.width = `${width}px`;
+            const say = (what: string) => cut.push(`${what} at ${Math.round(width)} px`);
+            for (const input of node.querySelectorAll<HTMLInputElement>(".k2-input > input"))
+              if (input.scrollWidth > input.clientWidth) say(`${input.value}: ${input.clientWidth} of ${input.scrollWidth} px`);
+            for (const kind of ["date", "datetime"]) {
+              const labels = [field("text").querySelector("label")!, field(kind).querySelector(".k2-field-label")!];
+              if (height(labels[0]!) !== height(labels[1]!)) say(`the label of ${kind}: ${labels.map(height).join(" and ")} px high`);
+              for (const part of field(kind).querySelectorAll<HTMLElement>(".k2-field-label, .k2-field-message, .k2-input, .k2-input-end"))
+                if (
+                  part.scrollWidth > part.clientWidth + 1 ||
+                  part.getBoundingClientRect().right > field(kind).getBoundingClientRect().right + 0.5
+                )
+                  say(`${part.className} of ${kind}`);
+            }
+            const [day, time] = [...field("datetime").querySelectorAll(".k2-input")].map((part) => part.getBoundingClientRect().top);
+            beside.push(day === time);
+          }
+          const messages = [...node.querySelectorAll(".k2-field-message[data-error]")].map(look);
+          const error = look(node.querySelector(".k2b-field__error")!);
+          return {
+            narrowest,
+            cut,
+            turns: beside.filter((now, at) => at > 0 && now !== beside[at - 1]).length,
+            messages,
+            error,
+          };
+        });
+        expect(found.narrowest).toBeLessThan(150);
+        expect(found.cut).toEqual([]);
+        expect(found.messages).toEqual([found.error, found.error]);
+        // below each other in a narrow place, beside each other in a wide one, and nothing in between
+        expect(found.turns).toBe(1);
+      } finally {
+        answer = answerAll;
+        await close();
+      }
+    }, 30_000);
+
   test("other settings end a widget's form: its entry is asked about, and a late answer never shows in the new view", async () => {
     // the widget is about the item its settings name; every answer issues a form of its own for it
     const issued = new Map<string, string>();
