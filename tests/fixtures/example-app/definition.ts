@@ -13,7 +13,7 @@ import { z } from "zod";
  * It is written once and comes in two versions. `bare` gives only what the contract of `@k2b/cloud` requires. `full` also
  * gives voluntary details: a type has a reader, an icon, a color, words for a number, a container and what service accounts
  * may do; an answer has a context, a status, links and a view; an action has a policy and a review, or says that only
- * people do it; an event has a place; the app has German titles, an SDK name, an access rule and its look.
+ * people do it; an event has a place and a group; the app has German titles, an SDK name, an access rule and its look.
  *
  * Other voluntary details are missing on purpose, because no test here needs them: Universal Search, widgets, commands,
  * Skills, pages of a type, its lists of readable things and of managers, its Skills for the Assistant, titles for Code,
@@ -46,10 +46,11 @@ type Declared<Kind extends "types" | "events"> = NonNullable<CapabilityDefinitio
 type ServiceAccounts = NonNullable<Declared<"types">["serviceAccounts"]>;
 
 const eventData = z.strictObject({ name: z.string().max(200) });
-type ExampleEvent = Omit<Declared<"events">, "schema" | "place"> & { schema: typeof eventData };
-type ExampleEvents<Event extends Declared<"events">> = {
+type ExampleEvent = Omit<Declared<"events">, "schema" | "place" | "group"> & { schema: typeof eventData };
+type PlacedEvent = ExampleEvent & { place: string };
+type ExampleEvents<Watered extends Declared<"events">, Removed extends Declared<"events">> = {
   protocolVersion: 2;
-  events: { "plant.watered": Event; "plant.removed": Event };
+  events: { "plant.watered": Watered; "plant.removed": Removed };
 };
 
 /** A new id for each app, so that two tests at the same time do not meet in the directory. */
@@ -101,11 +102,14 @@ export const exampleApp = (
   });
   const bedRef = (bed: Bed): CloudResourceReference => ({ type: `${id}.bed`, id: bed.id, title: bed.name });
 
-  const publish = async (event: keyof ExampleEvents<ExampleEvent>["events"], plant: Plant) => {
+  const publish = async (event: "plant.watered" | "plant.removed", plant: Plant) => {
     await transaction?.(async (tx) => {
       const input = { subject: plant.id, data: { name: plant.name } };
-      if (full) await appEvents<ExampleEvents<ExampleEvent & { place: string }>>(id).publish(tx, event, { ...input, place: plant.bed });
-      else await appEvents<ExampleEvents<ExampleEvent>>(id).publish(tx, event, input);
+      if (!full) return void (await appEvents<ExampleEvents<ExampleEvent, ExampleEvent>>(id).publish(tx, event, input));
+      const placed = { ...input, place: plant.bed };
+      const events = appEvents<ExampleEvents<PlacedEvent & { group: string }, PlacedEvent>>(id);
+      if (event === "plant.watered") await events.publish(tx, event, { ...placed, group: plant.bed });
+      else await events.publish(tx, event, placed);
     });
     if (transaction) appEvents(id).wake();
   };
@@ -480,14 +484,15 @@ export const exampleApp = (
       },
     },
     events: {
-      // `subject` is required, `place` is not.
+      // `subject` is required, `place` and `group` are not.
       "plant.watered": {
         version: 1,
         title: "Plant watered",
         description: "Somebody watered a plant.",
         subject: "plant",
         schema: eventData,
-        ...voluntary({ place: "bed" }),
+        // Whoever waters goes through the whole bed, so these events belong together. A removed plant stands for itself.
+        ...voluntary({ place: "bed", group: "bed" }),
       },
       "plant.removed": {
         version: 1,

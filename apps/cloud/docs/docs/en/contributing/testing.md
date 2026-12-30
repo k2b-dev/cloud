@@ -227,10 +227,9 @@ or shows what applications offer. Test both versions:
   always ask, its things have the title that came with the reference, and its
   results are text.
 - `full` also gives voluntary details: readers, icons, policies, reviews, an
-  action that only people do, a place for events, links, a view, and German
-  titles. Others are missing, because
-  no test needs them yet, for example search, commands, widgets, Skills, and
-  pages.
+  action that only people do, a place and a group for events, links, a view, and
+  German titles. Others are missing, because no test needs them yet, for
+  example search, commands, widgets, Skills, and pages.
 
 Without a running Cloud, take the app as the directory would show it, or run one
 of its queries and actions in the process of the test:

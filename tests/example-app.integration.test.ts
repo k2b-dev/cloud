@@ -9,6 +9,7 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
 await import("../scripts/fixtures/authorization-preload");
 
 import { getApp, sql } from "@k2b/cloud";
+import { type AppEventEnvelope, appEventGroup } from "@k2b/cloud/events";
 import { z } from "zod";
 import { getCapability, listCapabilities } from "../packages/cloud/src/_internal/registry";
 import { AiTurnExecutor } from "../packages/cloud/src/ai/executor";
@@ -19,6 +20,7 @@ import { aiConversations } from "../packages/cloud/src/ai/store";
 import type { AiModelProfile } from "../packages/cloud/src/ai/types";
 import type { validateAiTurnRequest } from "../packages/cloud/src/ai/validate";
 import { bindAppEvents } from "../packages/cloud/src/events/app-events";
+import { createAppEventBroker, subscribeResourceEvent } from "../packages/cloud/src/services/app-events";
 import {
   callExampleApp,
   EXAMPLE_APP_VERSIONS,
@@ -255,6 +257,60 @@ suiteFor(
       expect(JSON.stringify(sent).includes('"place"')).toBe(full);
     });
   });
+
+  test("a subscriber gets an event with a group and one without, each as the app declares it", async () => {
+    const { id } = running.get("full")!;
+    const arrived: AppEventEnvelope[] = [];
+    // An event with a place goes to a subscriber of this place, as Code has one. The directory names the running app.
+    const broker = createAppEventBroker({
+      authorizeResource: async () => true,
+      resourceConsumer: () => async (_binding, envelope) => void arrived.push(envelope),
+    });
+    await broker.reconcileSubscriptions();
+    const [plant, bed] = [
+      { type: `${id}.plant`, id: "plant-basil" },
+      { type: `${id}.bed`, id: "bed-south" },
+    ];
+    for (const type of [`${id}.plant.watered`, `${id}.plant.removed`]) {
+      const binding = {
+        consumer: "example",
+        key: type,
+        revision: "1",
+        mandateId: crypto.randomUUID(),
+        mandateRevision: 1,
+        mandateOwnerAppId: id,
+        place: bed,
+      };
+      const subscription = await subscribeResourceEvent(sql, { appId: id, type, version: 1, binding });
+      // It gets only what happens after it. The clocks of the database and of this process do not decide here.
+      await sql`UPDATE events.app_subscriptions SET first_seen_at = '2000-01-01T00:00:00Z' WHERE id = ${subscription}`;
+    }
+
+    const published: AppEventEnvelope[] = [];
+    const example = exampleApp("full", {
+      id,
+      transaction: (write) =>
+        sql.begin(async (tx) => {
+          await write(tx);
+          // Taken in the same transaction, so that the outbox of the running app does not send them as well.
+          const rows = await tx<{ payload: AppEventEnvelope }[]>`DELETE FROM events.outbox WHERE app_id = ${id} RETURNING payload`;
+          published.push(...rows.map(({ payload }) => payload));
+        }),
+    });
+    bindAppEvents(id, example.capabilities);
+    await callExampleApp(example, "plant.water", { id: plant.id });
+    await callExampleApp(example, "plant.remove", { id: plant.id });
+    for (const [index, envelope] of published.entries()) await broker.accept(envelope, index + 1);
+    await broker.work();
+
+    // The two subscriptions do not wait for each other, so the order says nothing.
+    const [removed, watered] = arrived.toSorted((one, other) => one.type.localeCompare(other.type));
+    expect(arrived).toHaveLength(2);
+    expect(watered).toMatchObject({ type: `${id}.plant.watered`, subject: plant, place: bed, group: bed });
+    expect(removed).toMatchObject({ type: `${id}.plant.removed`, subject: plant, place: bed });
+    expect(removed?.group).toBeUndefined();
+    expect([watered, removed].map((envelope) => envelope && appEventGroup(envelope))).toEqual([bed, plant]);
+  }, 30_000);
 
   test("an app that stops leaves the directory", async () => {
     let id: string;

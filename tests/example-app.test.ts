@@ -127,6 +127,7 @@ test("the bare version declares only what the contract requires", () => {
   expect(added("actions", "bed.share")).toEqual(["policy", "review"]);
   expect(added("actions", "helper.write")).toEqual(["policy"]);
   expect(added("actions", "door.open")).toEqual(["unattended"]);
-  expect(added("events", "plant.watered")).toEqual(["place"]);
+  expect(added("events", "plant.watered")).toEqual(["place", "group"]);
+  expect(added("events", "plant.removed")).toEqual(["place"]);
   expect(Object.keys(full ?? {}).filter((key) => !(key in (bare ?? {})))).toEqual(["sdkExportName", "presentation"]);
 });
