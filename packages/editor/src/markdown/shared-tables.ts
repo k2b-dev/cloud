@@ -227,6 +227,8 @@ const activeFormulaPreview = (options: TablePresentationOptions): Extension =>
     };
     view.contentDOM.addEventListener("focusin", paint);
     view.contentDOM.addEventListener("focusout", paint);
+    // The field keeps the focus while the person goes to another cell or opens one.
+    view.contentDOM.addEventListener("k2b-ste-cell-focus", paint);
     return {
       update(update) {
         if (update.docChanged) paint();
@@ -236,6 +238,7 @@ const activeFormulaPreview = (options: TablePresentationOptions): Extension =>
         alive = false;
         view.contentDOM.removeEventListener("focusin", paint);
         view.contentDOM.removeEventListener("focusout", paint);
+        view.contentDOM.removeEventListener("k2b-ste-cell-focus", paint);
         clear();
       },
     };

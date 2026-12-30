@@ -156,8 +156,6 @@ const scanOf = (doc: Text): TableScan => {
 /** Problems in the tables of this document that must stay visible before formatted output is sent. */
 export const tableIssuesIn = (state: EditorState) => tableIssues(scanOf(state.doc));
 
-// Browsers write a trailing or doubled space as U+00A0; a typed no-break space between words stays.
-
 /** Shared table coordinates for this immutable document. Treat the result as read-only. */
 export const tablesIn = (state: EditorState): T.Table[] => scanOf(state.doc).tables;
 
@@ -907,6 +905,8 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
     if (edit) field.textContent = T.displayCell(edit.base);
     field.focus({ preventScroll: true });
   }
+  // The browser may have moved the caret and not said so yet.
+  if (edit && !choice.composing && active === field) edit.caret = selectionOffsets(field);
   if (edit && !choice.composing && (update.docChanged || selected)) refresh(view, wrap, selected ? update.state.selection.main : undefined);
   if (update.docChanged && field.dataset.state) {
     show(view, wrap);
@@ -1020,7 +1020,7 @@ const show = (view: EditorView, wrap: HTMLElement) => {
   place(view, wrap);
 };
 
-/** The menus and the bar of the editor act on this cell. */
+/** The menus and the bar of the editor act on this cell, and a formula shows its result once it is open. */
 const tellCell = (wrap: HTMLElement, { a }: Choice) =>
   wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-focus", { bubbles: true, detail: { cell: cellAt(wrap, a.r, a.c) } }));
 /** Chooses a cell, or the cells from `a` to `b`. Every key goes to it from here on. */
@@ -1075,6 +1075,7 @@ const open = (view: EditorView, wrap: HTMLElement, offset?: number) => {
   const at = offset ?? text.length;
   edit.caret = [at, at];
   placeSelection(field, at);
+  tellCell(wrap, choice);
   queueSelection(view);
 };
 

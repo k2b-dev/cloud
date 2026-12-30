@@ -157,6 +157,7 @@ test("a click chooses, a second one opens at the clicked letter, and a double cl
   await cell(page, 2, 0).dblclick();
   expect(await field(page)).toBe("2,0 open four");
   // Also in the first column, which lies above the others, a press in the open text places the caret.
+  await settled(page);
   const [from, to] = await cell(page, 2, 0).evaluate((cell) => {
     const range = document.createRange();
     return [1, 3].map((letters) => {

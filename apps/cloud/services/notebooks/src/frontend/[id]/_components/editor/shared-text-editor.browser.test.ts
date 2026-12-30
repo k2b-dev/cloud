@@ -1150,6 +1150,11 @@ describe("Notebook on the shared text editor", () => {
       await page.keyboard.press("F2");
       const result = page.locator(".cm-notebook-active-result");
       await result.waitFor();
+      // Without an open formula there is nothing to preview.
+      await page.keyboard.press("Escape");
+      await result.waitFor({ state: "detached" });
+      await page.keyboard.press("Enter");
+      await result.waitFor();
       expect(await result.textContent()).toContain("100");
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("=Hours*75");

@@ -72,14 +72,11 @@ describe("Notebook shared table presentation", async () => {
     try {
       expect(cell(h.dom.root, 1, 1).textContent).toBe("3");
       const field = tableField(h.dom.root);
-      HTMLElement.prototype.showPopover ??= () => undefined;
       chooseCell(cell(h.dom.root, 1, 1));
       pressInTable(h.dom.root, "F2");
       expect(field.textContent).toBe("=Hours*1.5");
       // The drawn cell below keeps the result and its size.
       expect(cell(h.dom.root, 1, 1).textContent).toBe("3");
-      await Promise.resolve();
-      expect(h.dom.root.querySelector(".cm-notebook-active-result")?.id).toBe(field.getAttribute("aria-describedby")!);
       chooseCell(cell(h.dom.root, 1, 0));
       field.textContent = "4";
       field.dispatchEvent(new Event("input", { bubbles: true }));

@@ -390,6 +390,12 @@ function Harness() {
         const told = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
         current.focus();
         await told();
+        // With the caret in a table the field of the table takes the focus at once, and the note never had it.
+        if (document.activeElement !== current.contentDOM) {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          current.dispatch({ effects: refreshMarkdownDecorationsEffect.of() });
+          return;
+        }
         current.contentDOM.blur();
         while (current.state.field(markdownEditorFocused)) await told();
       },
