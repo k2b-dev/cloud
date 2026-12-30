@@ -1,7 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { SQL } from "bun";
 import { z } from "zod";
-import { appEventJsonbBytes, assertAppEventSize } from "../_internal/app-event-size";
+import { APP_EVENT_TOO_LARGE, appEventJsonbBytes, assertAppEventSize } from "../_internal/app-event-size";
 import {
   capabilityHash,
   compileCapabilities,
@@ -444,4 +444,50 @@ test("the size limit counts the group", () => {
   const text = "x".repeat(4096 - appEventJsonbBytes(empty));
   expect(() => assertAppEventSize({ ...empty, data: { text } })).not.toThrow();
   expect(() => assertAppEventSize({ ...empty, data: { text: `${text}x` } })).toThrow("4096");
+});
+
+test("the account beside an event does not count, wherever the event is checked", async () => {
+  const serviceAccountId = "00000000-0000-4000-8000-000000000003";
+  const seen: unknown[] = [];
+  const receiver = defineCapabilities({
+    protocolVersion: 2,
+    subscribes: {
+      "core.user.created": { version: 1, schema: z.object({ text: z.string() }), run: async ({ cause }) => void seen.push(cause) },
+    },
+  });
+  bindAppEvents("account-receiver", receiver);
+  const plain = AppEventEnvelopeSchema.parse({ ...envelope(), cause: { requestId: "req-1" }, data: { text: "" } });
+  const text = "x".repeat(4096 - appEventJsonbBytes(plain));
+  const cause = { requestId: "req-1", serviceAccountId };
+  await deliverTestAppEvent(receiver, "core.user.created", { ...plain, cause, data: { text } });
+  expect(seen).toEqual([cause]);
+  await expect(deliverTestAppEvent(receiver, "core.user.created", { ...plain, cause, data: { text: `${text}x` } })).rejects.toThrow(
+    APP_EVENT_TOO_LARGE,
+  );
+});
+
+test("only the column of publish() puts an account beside an event", () => {
+  const [account, forged] = ["00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000004"];
+  const payload = { ...envelope(), cause: { requestId: "req-1", serviceAccountId: forged } };
+  const row = { id: userId, app_id: "core", created_at: "2026-02-02T12:00:00Z", attempts: 0, ordering_key: "one", payload };
+  for (const [service_account_id, expected] of [
+    [undefined, undefined],
+    [null, undefined],
+    [account, account],
+  ] as const) {
+    const message = appEventFromOutbox({ ...row, service_account_id });
+    expect(message.serviceAccountId).toBe(expected);
+    expect(message.cause).toEqual({ requestId: "req-1" });
+    expect(JSON.stringify(message)).not.toContain(forged);
+  }
+});
+
+test("a fixture names an account only together with its request", () => {
+  const input = { subject: userId, data: { userId, provider: "password" as const } };
+  const serviceAccountId = "00000000-0000-4000-8000-000000000003";
+  expect(appEventFixture(fixtureCapabilities, "user.created", { ...input, requestId: "req-1" }, { serviceAccountId }).cause).toEqual({
+    requestId: "req-1",
+    serviceAccountId,
+  });
+  expect(() => appEventFixture(fixtureCapabilities, "user.created", input, { serviceAccountId })).toThrow("requestId");
 });
