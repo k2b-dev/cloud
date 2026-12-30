@@ -31,7 +31,7 @@ import { parseMessageReceiptSource, recordMessageReceipt } from "./message-recei
 import { assessMessageSourceSize } from "./message-source-size";
 import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
-import { publishOwedReceivedEvent, wasReceived } from "./received-event";
+import { oweReceivedEventTogether, publishOwedReceivedEvent } from "./received-event";
 import { SEARCH_CHUNK_CHARACTERS, splitSearchText } from "./search-chunks";
 import { messageLinkDomains } from "./security-evidence";
 
@@ -109,8 +109,6 @@ type VerifiedConversationProjection = {
 type VerifiedDuplicateResult = {
   canonicalMessageId: string | null;
   duplicateFound: boolean;
-  /** The merged message had not started its `message.received` event yet. */
-  owedReceivedEvent?: boolean;
 };
 
 const incomingAllowedTags = [
@@ -428,12 +426,11 @@ const mergeVerifiedDuplicate = async (params: {
   db: typeof sql;
   messageId: string;
   sourceHash: string;
+  arrives: boolean;
 }): Promise<VerifiedDuplicateResult> => {
-  // Whether the mailbox received either message, asked before the copies of both become one's.
-  const canonicalIdentities = await params.db<{ id: string; received: boolean; current_received: boolean }[]>`
+  const canonicalIdentities = await params.db<{ id: string; owes_event: boolean }[]>`
     SELECT candidate.id,
-      NOT candidate.receipt_pending AND ${wasReceived(sql`candidate.id`)} AS received,
-      NOT current_message.receipt_pending AND ${wasReceived(sql`current_message.id`)} AS current_received
+      ${params.arrives ? oweReceivedEventTogether(sql`current_message`, sql`candidate`) : sql`candidate.receipt_pending`} AS owes_event
     FROM mail.message_contents current_message
     JOIN mail.message_contents candidate
       ON candidate.mailbox_id = current_message.mailbox_id
@@ -554,22 +551,19 @@ const mergeVerifiedDuplicate = async (params: {
     SET message_id = ${canonical.id}::uuid
     WHERE message_id = ${params.messageId}::uuid
   `;
-  // The remaining message owes the event of both, unless the mailbox received one of them.
-  const received = canonicalIdentities.some((identity) => identity.received || identity.current_received);
+  const owesReceivedEvent = canonicalIdentities.some((identity) => identity.id === canonical.id && identity.owes_event);
   await params.db`
     UPDATE mail.message_contents canonical_message
     SET
       source_blob_id = COALESCE(canonical_message.source_blob_id, current_message.source_blob_id),
       source_hash = COALESCE(canonical_message.source_hash, current_message.source_hash),
-      receipt_pending = NOT ${received}::boolean AND (canonical_message.receipt_pending OR current_message.receipt_pending)
+      receipt_pending = ${owesReceivedEvent}
     FROM mail.message_contents current_message
     WHERE canonical_message.id = ${canonical.id}::uuid
       AND current_message.id = ${params.messageId}::uuid
   `;
-  const [merged] = await params.db<{ receipt_pending: boolean }[]>`
-    DELETE FROM mail.message_contents WHERE id = ${params.messageId}::uuid RETURNING receipt_pending
-  `;
-  return { canonicalMessageId: canonical.id, duplicateFound: true, owedReceivedEvent: merged?.receipt_pending === true };
+  await params.db`DELETE FROM mail.message_contents WHERE id = ${params.messageId}::uuid`;
+  return { canonicalMessageId: canonical.id, duplicateFound: true };
 };
 
 /** Derives work state from a loaded message or a terminal failure's envelope. */
@@ -761,11 +755,7 @@ const applyTerminalHydrationFailureTransitions = async (db: TransactionSQL, mess
   const events: MailActivityChange[] = [];
   for (const messageId of [...messageIds].sort()) {
     try {
-      const event = await db.savepoint(async (sp) => {
-        const change = await applyVerifiedConversationTransition({ db: sp, messageId });
-        await publishOwedReceivedEvent(sp, messageId);
-        return change;
-      });
+      const event = await db.savepoint(async (sp) => applyVerifiedConversationTransition({ db: sp, messageId }));
       if (event) events.push(event);
     } catch (error) {
       // `cld mail repair hydration` retries the message and its transition.
@@ -1026,7 +1016,9 @@ export const readMessageText = async (params: {
 /**
  * Stores the text of a message in the caller's transaction, for a message that arrives with its
  * text and for one whose text is loaded later. A message whose source Mail already holds is merged
- * into that one, and `canonicalMessageId` names it.
+ * into that one, and `canonicalMessageId` names it. `arrives`: the message appears with this
+ * commit and starts its `message.received` event here. Otherwise it started the event as it
+ * appeared, and its text changes nothing about events.
  *
  * Every transaction that stores or gives up a text locks in this order, so none waits for another
  * in a circle: remote resource, folder, mailbox, source hash, message, conversation (by ID), and
@@ -1035,11 +1027,11 @@ export const readMessageText = async (params: {
  */
 export const storeMessageText = async (
   tx: TransactionSQL,
-  { messageId, mailboxId, text }: { messageId: string; mailboxId: string; text: MessageTextContent },
+  { messageId, mailboxId, text, arrives = false }: { messageId: string; mailboxId: string; text: MessageTextContent; arrives?: boolean },
 ): Promise<{ canonicalMessageId: string | null; hasAttachments: boolean; activity: boolean }> => {
-  const duplicate = await mergeVerifiedDuplicate({ db: tx, messageId, sourceHash: text.source.contentHash });
+  const duplicate = await mergeVerifiedDuplicate({ db: tx, messageId, sourceHash: text.source.contentHash, arrives });
   if (duplicate.canonicalMessageId) {
-    if (duplicate.owedReceivedEvent) await publishOwedReceivedEvent(tx, duplicate.canonicalMessageId);
+    if (arrives) await publishOwedReceivedEvent(tx, duplicate.canonicalMessageId, { withText: true });
     return { canonicalMessageId: duplicate.canonicalMessageId, hasAttachments: false, activity: false };
   }
   const hasAttachments = text.parts.some((part) => part.attachment);
@@ -1145,7 +1137,7 @@ export const storeMessageText = async (
     duplicate.duplicateFound || !text.receipt
       ? null
       : await recordMessageReceipt({ db: tx, mailboxId, reportMessageId: messageId, receipt: text.receipt });
-  await publishOwedReceivedEvent(tx, messageId);
+  if (arrives) await publishOwedReceivedEvent(tx, messageId, { withText: true });
   return { canonicalMessageId: null, hasAttachments, activity: Boolean(workStateEvent || receiptEvent) };
 };
 

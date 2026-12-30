@@ -41,10 +41,10 @@ const initial: JmapSyncState = {
   mailboxState: "Mailbox:0",
   scan: null,
 };
-// SQL-meter: 27 statements per body, one of them the lock of the source, after bundled blob/projection writes (previously 46).
+// SQL-meter: 26 statements per body after bundled blob/projection writes (previously 46).
 // The ten fixed statements cover the bounded target, transport, account loader,
 // candidate selection and invalidation transaction. Both paths keep per-body commits.
-const JMAP_HYDRATION_BUDGET: { one: number; five: number } = { one: 37, five: 145 };
+const JMAP_HYDRATION_BUDGET: { one: number; five: number } = { one: 36, five: 140 };
 const noHeartbeat = async (): Promise<void> => undefined;
 const codeOf = (error: unknown): unknown => (error instanceof Error ? Reflect.get(error, "code") : undefined);
 

@@ -136,21 +136,12 @@ More than 20 new messages at once, the first sync of a mailbox, a folder that is
 read for the first time, and JMAP accounts show senders and subjects first and
 load every text with the job.
 
-Mail recognizes a copy of a message it already has by its text. A message
-without its text that may be such a copy, because it has the same message ID,
-starts its event when its text is there or when Mail gives up loading it. If it
-is a copy, it starts none. Without a message ID, Mail compares the subject.
-
-A copy starts no event when the mailbox has received the message before: its
-first copy came into a folder other than Trash, Junk and All Mail. Where that
-message lies now does not matter. A message that came into Trash or Junk first
-does not count, so its copy in the Inbox starts an event. A copy that an import
-brings into another folder does count, although an import starts no event.
-
-The folder's sync position notes a message whose event waits. The next sync of the
-folder starts the event if the text was stored without it, as a Mail process of
-an earlier version does; see
-[New Mail messages arrive with their text](/en/docs/operations/deployment-readiness#new-mail-messages-arrive-with-their-text).
+Mail tells agents and automations about a received message once, as it appears.
+A message counts as received when its first copy outside All Mail comes into a
+folder other than Trash and Junk. Where it lies later does not matter. A message
+that appears with its text and is a copy of a received one starts no event. A
+message that appears without its text starts its event at once, because nothing
+shows yet that it is a copy.
 
 A sync that stops before the transaction stores nothing, and the next sync
 fetches the same messages again. The transaction locks the mailbox before any

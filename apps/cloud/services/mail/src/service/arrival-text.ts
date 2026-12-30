@@ -216,7 +216,7 @@ export const storeArrivalTexts = async (
           WHERE id = ${id}::uuid AND hydration_status = 'envelope' AND hydration_attempt = 0
           RETURNING id
         `;
-        return fresh ? await storeMessageText(tx, { messageId: id, mailboxId: params.mailboxId, text }) : null;
+        return fresh ? await storeMessageText(tx, { messageId: id, mailboxId: params.mailboxId, text, arrives: true }) : null;
       });
       if (!result) {
         withoutText.add(id);
@@ -229,8 +229,8 @@ export const storeArrivalTexts = async (
       withoutText.add(id);
     }
   }
-  // Without its text, a message that is not a possible copy starts its event as it appears.
-  for (const id of withoutText) await publishOwedReceivedEvent(tx, id);
+  // A message without its text starts its event as it appears. The others did so when they were projected.
+  for (const { id } of arrived) if (withoutText.has(id)) await publishOwedReceivedEvent(tx, id);
   // An open conversation reads its messages again only when it is named.
   if (stored.length > 0) {
     const conversations = await tx<{ conversation_id: string }[]>`

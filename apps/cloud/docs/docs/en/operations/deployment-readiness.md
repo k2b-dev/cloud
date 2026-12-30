@@ -5,7 +5,7 @@ section: Operations
 order: 1132
 description: Verify application readiness and complete feature-specific upgrade checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-30
+updated: 2026-12-15
 ---
 
 # Verify deployment readiness
@@ -358,30 +358,6 @@ mail volume. The stored sources and attachments are in
 `mail.message_part_chunks`, so
 `SELECT pg_size_pretty(pg_total_relation_size('mail.message_part_chunks'))`
 shows the largest share.
-
-### New Mail messages arrive with their text
-
-Mail now stores a new message
-[together with its text](/en/docs/operations/mail-body-hydration#new-messages-arrive-with-their-text).
-The update needs no configuration and changes no table. Updated processes and
-processes of the previous version can run side by side.
-
-One event can come late. When a message appears without its text and may be a
-copy of a message that Mail already has, its `mail.message.received` event waits
-for the text. A process of the previous version can load that text, but it does
-not start the event. An updated process then starts it with the next sync of the
-folder, usually within a minute. An installation with more than 500 folders to
-sync can take a few minutes.
-
-After a rollback, the previous version starts no such waiting event. The event
-comes with the first sync of the folder after the update is installed again, so
-it is as late as the rollback was long. Automations and agents then act on a
-message that can be hours or days old. Messages that arrive during the rollback
-start their events as before. A waiting event is lost if someone rebuilds the
-folder, or the mail server renumbers its messages, before that sync.
-
-An update starts no events for older mail. Mail looks only at the messages whose
-events it noted as waiting itself.
 
 ### Queue Mail sender verification behind provider work
 

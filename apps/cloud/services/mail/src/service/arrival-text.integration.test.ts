@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
@@ -19,8 +20,7 @@ import { materializeOutboundMessage } from "./outbound-message-projection";
 import { outboundDraftSnapshotSchema } from "./outbound-mime";
 import { createProviderConnection } from "./provider-connections";
 import { acquireProviderLease, releaseProviderLease } from "./provider-operation-lock";
-import { publishOwedReceivedEvent, settleWaitingEvents } from "./received-event";
-import { ingestEnvelope, syncFolderBatch } from "./sync-runtime";
+import { syncFolderBatch } from "./sync-runtime";
 
 const DATE = new Date("2026-11-01T12:00:00Z");
 const noHeartbeat = async (): Promise<void> => undefined;
@@ -234,7 +234,7 @@ suiteFor(
       source: Readable.from([source]),
       transportFence: { remoteResourceId: fixture.resourceId, generation: 1 },
     });
-  /** What the hydration job of a release before the waiting events leaves behind: the text, and `receipt_pending` as it was. */
+  /** What the hydration job of the previous release leaves behind when it does not merge the message. */
   const loadAsBefore = async (id: string, source: Buffer): Promise<void> => {
     await sql`
       UPDATE mail.message_contents
@@ -243,23 +243,39 @@ suiteFor(
       WHERE id = ${id}::uuid AND hydration_status = 'envelope'
     `;
   };
-  const waitingEvents = async (folder: Folder): Promise<string[]> =>
-    (
-      await sql<{ waiting: string[] | null }[]>`
-        SELECT envelope_cursor->'waitingEvents' AS waiting FROM mail.folders WHERE id = ${folder.id}::uuid
-      `
-    )[0]?.waiting ?? [];
-  /** A folder with a complete message and a possible copy of it, whose event waits for its text. */
-  const possibleCopy = async (label: string, known: Mail, other: Mail) => {
-    const fixture = await createFixture(label);
-    await arrive(fixture.folders.INBOX, known);
-    answer = async () => undefined;
-    await arrive(fixture.folders.INBOX, other);
-    answer = null;
-    const waiting = (await stored(fixture)).find((row) => row.hydration_status === "envelope")!;
-    expect(await received(fixture)).toHaveLength(1);
-    expect(await waitingEvents(fixture.folders.INBOX)).toHaveLength(1);
-    return { fixture, waiting };
+  /** The stored rows of a move: the copies are gone, and the message lies in this folder. */
+  let movedUid = 0;
+  const move = async (messageId: string, to: Folder): Promise<void> => {
+    await sql.begin(async (tx) => {
+      await tx`UPDATE mail.remote_message_refs SET stale_at = now() WHERE message_id = ${messageId}::uuid AND stale_at IS NULL`;
+      await tx`UPDATE mail.message_placements SET deleted_at = now() WHERE message_id = ${messageId}::uuid AND deleted_at IS NULL`;
+      movedUid += 1;
+      const [ref] = await tx<{ id: string }[]>`
+        INSERT INTO mail.remote_message_refs (folder_id, message_id, uid_validity, uid)
+        VALUES (${to.id}::uuid, ${messageId}::uuid, 9, ${movedUid}) RETURNING id
+      `;
+      await tx`
+        INSERT INTO mail.message_placements (remote_message_ref_id, folder_id, message_id)
+        VALUES (${ref!.id}::uuid, ${to.id}::uuid, ${messageId}::uuid)
+      `;
+    });
+  };
+  /** Runs the step while another transaction holds the row of the folder. */
+  const whileFolderIsHeld = async (folder: Folder, step: () => Promise<unknown>): Promise<void> => {
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const holding = sql.begin(async (tx) => {
+      await tx`SELECT id FROM mail.folders WHERE id = ${folder.id}::uuid FOR UPDATE`;
+      held.resolve();
+      await release.promise;
+    });
+    await Promise.race([held.promise, holding]);
+    // The step runs beside the transaction, not in it.
+    const running = step();
+    await Promise.race([Bun.sleep(30), running.catch(() => undefined)]);
+    release.resolve();
+    await holding;
+    await running;
   };
 
   beforeAll(async () => {
@@ -518,364 +534,218 @@ suiteFor(
     expect(await received(fixture)).toHaveLength(1);
   });
 
-  test("a message recognized by its text starts no event, with its text and with a late one", async () => {
-    // Without a Message-ID and with another arrival time, only the text shows that it is the same.
-    const known = mail("copy", { messageId: null, subject: "Re: Copy" });
-    const later: Mail = { ...known, envelope: { ...known.envelope, internalDate: new Date(DATE.getTime() + 60_000) } };
-    for (const late of [false, true]) {
-      const fixture = await createFixture(`copy-${late}`);
-      await arrive(fixture.folders.INBOX, known);
-      const before = await received(fixture);
-      expect(before).toHaveLength(1);
-      if (late) answer = async () => undefined;
-      await arrive(fixture.folders.Archive, later);
-      if (late) {
-        const copy = (await stored(fixture)).find((row) => row.hydration_status === "envelope");
-        expect(copy).toMatchObject({ placements: 1 });
-        // The message is visible, and its event waits for the text.
-        expect(await received(fixture)).toEqual(before);
-        expect(await loadLater(fixture, copy!.id, later.source)).toMatchObject({ status: "deduplicated" });
-        answer = null;
-      }
-      expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete", placements: 2 }]);
-      expect(await received(fixture)).toEqual(before);
-    }
-  });
-
-  test("a possible copy that is a message of its own starts its event with its text, or once the text is given up", async () => {
-    for (const givenUp of [false, true]) {
-      const fixture = await createFixture(`own-${givenUp}`);
-      answer = null;
-      await arrive(fixture.folders.INBOX, mail("own", { messageId: `<reused-${givenUp}@example.test>` }));
-      answer = async () => undefined;
-      const other = mail("other", { messageId: `<reused-${givenUp}@example.test>`, body: "Another text" });
-      await arrive(fixture.folders.INBOX, other);
-      const waiting = (await stored(fixture)).find((row) => row.hydration_status === "envelope")!;
-      expect(await received(fixture)).toHaveLength(1);
-      if (givenUp) {
-        for (let attempt = 0; attempt < 5; attempt += 1) {
-          await recordMissingMessageSources([waiting.id], { remoteResourceId: fixture.resourceId, generation: 1 });
-        }
-      } else expect(await loadLater(fixture, waiting.id, other.source)).toMatchObject({ status: "hydrated" });
-      expect((await received(fixture)).at(-1)).toBe(waiting.short_id);
-      expect(await received(fixture)).toHaveLength(2);
-    }
-  });
-
-  test.each([
-    ["the same Message-ID", { messageId: "<reused-before@example.test>" }],
-    ["no Message-ID and the same subject", { messageId: null, subject: "Same subject" }],
-    ["no Message-ID and no subject", { messageId: null, subject: "" }],
-  ])("a possible copy with %s whose text the previous release stored starts its event with a later sync", async (_label, options) => {
-    const other = mail("before-2", { ...options, body: "Another text" });
-    const { fixture, waiting } = await possibleCopy(`before-${crypto.randomUUID().slice(0, 4)}`, mail("before-1", options), other);
-    const { INBOX } = fixture.folders;
-    // While the text is missing, the event waits and the copy stays noted.
-    await syncFolderBatch(INBOX.id, noHeartbeat);
-    expect(await received(fixture)).toHaveLength(1);
-    await loadAsBefore(waiting.id, other.source);
-    expect(await received(fixture)).toHaveLength(1);
-    for (let turn = 0; turn < 3; turn += 1) await syncFolderBatch(INBOX.id, noHeartbeat);
-    expect((await received(fixture)).slice(1)).toEqual([waiting.short_id]);
-    expect(await waitingEvents(INBOX)).toEqual([]);
-    expect(await sql`SELECT 1 FROM mail.message_contents WHERE mailbox_id = ${fixture.mailboxId}::uuid AND receipt_pending`).toHaveLength(
-      0,
-    );
-    // The settled folder is a quiet one again.
-    expect(await syncFolderBatch(INBOX.id, noHeartbeat)).toMatchObject({ unchanged: true });
-  });
-
-  test("a possible copy that the previous release gave up starts its event with a later sync", async () => {
-    const options = { messageId: "<reused-failed@example.test>" };
-    const { fixture, waiting } = await possibleCopy("before-failed", mail("failed-1", options), mail("failed-2", options));
-    await sql`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 5 WHERE id = ${waiting.id}::uuid`;
-    await syncFolderBatch(fixture.folders.INBOX.id, noHeartbeat);
-    expect((await received(fixture)).slice(1)).toEqual([waiting.short_id]);
-  });
-
-  test("a copy that the previous release recognized starts no event with a later sync", async () => {
-    const known = mail("before-copy", { messageId: null, subject: "Copy" });
-    const later: Mail = { ...known, envelope: { ...known.envelope, internalDate: new Date(DATE.getTime() + 60_000) } };
-    for (const merged of [true, false]) {
-      const { fixture, waiting } = await possibleCopy(`before-copy-${merged}`, known, later);
-      const [first] = (await stored(fixture)).filter((row) => row.id !== waiting.id);
-      if (merged) await mergeAsBefore(waiting.id, first!.id);
-      // Two conversations keep both messages, with the same source.
-      else await loadAsBefore(waiting.id, later.source);
-      await syncFolderBatch(fixture.folders.INBOX.id, noHeartbeat);
-      expect(await received(fixture)).toEqual([first!.short_id]);
-      expect(await waitingEvents(fixture.folders.INBOX)).toEqual([]);
-    }
-  });
-
-  /** What the hydration job of an earlier release does when it recognizes a copy: its own message, and the event it owes, are gone. */
-  const mergeAsBefore = async (id: string, into: string): Promise<void> => {
-    await sql`UPDATE mail.remote_message_refs SET message_id = ${into}::uuid WHERE message_id = ${id}::uuid`;
-    await sql`UPDATE mail.message_placements SET message_id = ${into}::uuid WHERE message_id = ${id}::uuid`;
-    await sql`DELETE FROM mail.message_contents WHERE id = ${id}::uuid`;
-  };
   type Place = "INBOX" | "Archive" | "Sent" | "All" | "Junk" | "Trash";
+  const isNormal = (place: Place): boolean => place === "INBOX" || place === "Archive" || place === "Sent";
+  const isUnwanted = (place: Place): boolean => place === "Junk" || place === "Trash";
   const at = (message: Mail, minute: number): Mail => ({
     ...message,
     envelope: { ...message.envelope, internalDate: new Date(DATE.getTime() + minute * 60_000) },
   });
-  /** Mail without a subject gets a conversation of its own, so its copies stay apart. Answers with one subject share theirs and are merged. */
+  /**
+   * Only the text shows that two of these are the same. Mail without a subject gets a conversation
+   * of its own, so its copies stay apart. Answers with one subject share theirs and are merged.
+   */
   const identities = {
     apart: { messageId: null, subject: "" },
     merged: { messageId: null, subject: "Re: Copy" },
   } as const;
-  const places: Place[] = ["INBOX", "Archive", "Sent", "All", "Junk", "Trash"];
-  const pairs = places.flatMap((place) =>
-    (["before", "after"] as const).flatMap((order) =>
-      (["apart", "merged"] as const).flatMap((kind) =>
-        (["this release", "the previous release"] as const).map((job) => [place, order, kind, job] as const),
-      ),
-    ),
-  );
 
-  test.each(pairs)(
-    "a waiting message in the Inbox and its copy in %s that came %s it, %s by %s, start one event",
-    async (place, order, kind, job) => {
-      const fixture = await createFixture(`pair-${crypto.randomUUID().slice(0, 6)}`);
-      const { INBOX } = fixture.folders;
-      const other = mail("pair", { ...identities[kind], body: "The same text" });
-      // Another message with the same address fields makes the one in the Inbox wait.
-      await arrive(INBOX, mail("first", { ...identities[kind], body: "Another text" }));
-      expect(await received(fixture)).toHaveLength(1);
-      const copyArrives = async () => {
-        answer = null;
-        const known = new Set((await stored(fixture)).map((row) => row.id));
-        await arrive(fixture.folders[place], at(other, 1));
-        const copy = (await stored(fixture)).find((row) => !known.has(row.id))!;
-        if (copy.hydration_status !== "complete") await loadLater(fixture, copy.id, other.source);
-        return copy;
-      };
-      let copy = order === "before" ? await copyArrives() : null;
-      const known = new Set((await stored(fixture)).map((row) => row.id));
-      answer = async () => undefined;
-      await arrive(INBOX, at(other, 2));
-      answer = null;
-      const waiting = (await stored(fixture)).find((row) => !known.has(row.id))!;
-      expect(waiting.hydration_status).toBe("envelope");
-      copy ??= await copyArrives();
-
-      if (job === "this release") {
-        expect(await loadLater(fixture, waiting.id, other.source)).toMatchObject({
-          status: kind === "merged" ? "deduplicated" : "hydrated",
-        });
-      } else if (kind === "merged") await mergeAsBefore(waiting.id, copy.id);
-      else await loadAsBefore(waiting.id, other.source);
-      for (let turn = 0; turn < 3; turn += 1) {
-        for (const folder of [INBOX, fixture.folders[place]]) await syncFolderBatch(folder.id, noHeartbeat);
-      }
-
-      const events = await received(fixture);
-      expect(events).toHaveLength(2);
-      // The event names a message that exists.
-      expect((await stored(fixture)).map((row) => row.short_id)).toContain(events[1]!);
-      expect(await waitingEvents(INBOX)).toEqual([]);
-
-      // Moved by a person to another folder and back, or found again there, it starts no other one.
-      const [holder] = (await stored(fixture)).filter((row) => row.short_id === events[1]);
-      for (const next of [fixture.folders.Archive, INBOX]) {
-        await sql`UPDATE mail.remote_message_refs SET stale_at = now() WHERE message_id = ${holder!.id}::uuid`;
-        const [ref] = await sql<{ id: string }[]>`
-        INSERT INTO mail.remote_message_refs (folder_id, message_id, uid_validity, uid) VALUES (${next.id}::uuid, ${holder!.id}::uuid, 9, 1) RETURNING id
-      `;
-        await sql`INSERT INTO mail.message_placements (remote_message_ref_id, folder_id, message_id) VALUES (${ref!.id}::uuid, ${next.id}::uuid, ${holder!.id}::uuid)`;
-        await sql.begin((tx) => publishOwedReceivedEvent(tx, holder!.id));
-      }
-      expect(await received(fixture)).toEqual(events);
-    },
-  );
-
-  test.each(["Junk", "Trash"] as const)(
-    "a message that another program moves to %s and back before its text came starts one event",
+  test.each(["INBOX", "Archive", "All", "Junk", "Trash"] as const)(
+    "a message in the Inbox and its copy in %s that arrive with their text start one event",
     async (place) => {
       for (const kind of ["apart", "merged"] as const) {
-        const fixture = await createFixture(`back-${place}-${kind}`);
-        const { INBOX } = fixture.folders;
-        const moved = mail("back", { ...identities[kind], body: "The same text" });
-        await arrive(INBOX, mail("first", { ...identities[kind], body: "Another text" }));
-        answer = async () => undefined;
-        await arrive(INBOX, moved);
-        answer = null;
-        const first = (await stored(fixture)).find((row) => row.hydration_status === "complete")!;
-        const leave = (folder: Folder) => sql`
-          WITH gone AS (
-            UPDATE mail.remote_message_refs SET stale_at = now()
-            WHERE folder_id = ${folder.id}::uuid AND message_id <> ${first.id}::uuid RETURNING id
-          )
-          UPDATE mail.message_placements SET deleted_at = now() FROM gone WHERE remote_message_ref_id = gone.id
-        `;
-        await arrive(fixture.folders[place], at(moved, 1));
-        await leave(INBOX);
-        await arrive(INBOX, at(moved, 2));
-        await leave(fixture.folders[place]);
-        // Only the message that is gone from the Inbox has no text, and nothing can load it any more.
-        expect((await stored(fixture)).filter((row) => row.hydration_status === "envelope" && row.placements > 0)).toEqual([]);
-        for (let turn = 0; turn < 3; turn += 1) {
-          for (const folder of [INBOX, fixture.folders[place]]) await syncFolderBatch(folder.id, noHeartbeat);
-        }
-        const events = await received(fixture);
-        expect(events).toHaveLength(2);
-        expect((await stored(fixture)).map((row) => row.short_id)).toContain(events[1]!);
-      }
-    },
-  );
-
-  test.each(["INBOX", "Archive", "Sent"] as const)(
-    "a waiting message in the Inbox and a new copy in %s that waits too start one event, whichever text comes first",
-    async (place) => {
-      for (const kind of ["apart", "merged"] as const) {
-        for (const copyFirst of [false, true]) {
-          const fixture = await createFixture(`both-${crypto.randomUUID().slice(0, 6)}`);
-          const { INBOX } = fixture.folders;
-          const both = mail("both", { ...identities[kind], body: "The same text" });
-          await arrive(INBOX, mail("first", { ...identities[kind], body: "Another text" }));
-          answer = async () => undefined;
-          await arrive(INBOX, at(both, 1));
-          const waiting = (await stored(fixture)).find((row) => row.hydration_status === "envelope")!;
-          await arrive(fixture.folders[place], at(both, 2));
-          answer = null;
-          const copy = (await stored(fixture)).find((row) => row.hydration_status === "envelope" && row.id !== waiting.id)!;
-          expect(await received(fixture)).toHaveLength(1);
-          const order = copyFirst ? [copy, waiting] : [waiting, copy];
-          for (const { id } of order) await loadLater(fixture, id, both.source);
-          for (let turn = 0; turn < 3; turn += 1) {
-            for (const folder of [INBOX, fixture.folders[place]]) await syncFolderBatch(folder.id, noHeartbeat);
-          }
-          expect((await received(fixture)).slice(1)).toEqual([order[0]!.short_id]);
-          expect(await stored(fixture)).toHaveLength(kind === "merged" ? 2 : 3);
+        for (const order of [["INBOX", place] as const, [place, "INBOX"] as const]) {
+          const fixture = await createFixture(`pair-${crypto.randomUUID().slice(0, 6)}`);
+          const same = mail("pair", identities[kind]);
+          for (const [index, folder] of order.entries()) await arrive(fixture.folders[folder], at(same, index));
+          const rows = await stored(fixture);
+          expect(rows).toHaveLength(kind === "merged" ? 1 : 2);
+          const events = await received(fixture);
+          expect(events).toHaveLength(1);
+          expect(rows.map((row) => row.short_id)).toContain(events[0]!);
         }
       }
     },
   );
-
-  test("accepted: a third copy after a merge into a message from Junk starts one more event", async () => {
-    // Nothing stored tells that the message from Junk has started an event since.
-    const fixture = await createFixture("accepted-third");
-    const third = mail("third", identities.merged);
-    await arrive(fixture.folders.Junk, third);
-    await arrive(fixture.folders.INBOX, at(third, 1));
-    expect(await received(fixture)).toHaveLength(1);
-    await arrive(fixture.folders.Archive, at(third, 2));
-    expect(await stored(fixture)).toMatchObject([{ placements: 3 }]);
-    expect(await received(fixture)).toHaveLength(2);
-  });
-
-  test("accepted: a copy that an import brings into a normal folder counts as mail that Mail already has", async () => {
-    for (const kind of ["apart", "merged"] as const) {
-      const imported = at(mail("imported", { ...identities[kind], body: "The same text" }), 5);
-      const { fixture, waiting } = await possibleCopy(
-        `accepted-import-${kind}`,
-        mail("first", { ...identities[kind], body: "Another text" }),
-        at(imported, 1),
-      );
-      const { Archive, INBOX } = fixture.folders;
-      const copy = await sql.begin((tx) =>
-        ingestEnvelope({
-          db: tx,
-          mailboxId: fixture.mailboxId,
-          remoteResourceId: fixture.resourceId,
-          folderId: Archive.id,
-          message: {
-            ...imported.envelope,
-            remoteRef: { kind: "imap", folderStableKey: "Archive:10", uidValidity: "10", uid: "1", modseq: null },
-          },
-          captureWorkflowTriggers: false,
-        }),
-      );
-      await loadLater(fixture, copy, imported.source);
-      await loadLater(fixture, waiting.id, imported.source);
-      await syncFolderBatch(INBOX.id, noHeartbeat);
-      expect(await received(fixture)).toHaveLength(1);
-      expect(await stored(fixture)).toHaveLength(kind === "merged" ? 2 : 3);
-    }
-  });
-
-  test("mail that only ever lay in Junk or Trash starts no event, also as two copies", async () => {
-    for (const kind of ["apart", "merged"] as const) {
-      const fixture = await createFixture(`unwanted-${kind}`);
-      const unwanted = mail("unwanted", { ...identities[kind] });
-      await arrive(fixture.folders.Junk, unwanted);
-      answer = async () => undefined;
-      await arrive(fixture.folders.Trash, at(unwanted, 1));
-      answer = null;
-      for (const row of await stored(fixture)) {
-        if (row.hydration_status === "envelope") await loadLater(fixture, row.id, unwanted.source);
-      }
-      for (const folder of Object.values(fixture.folders)) await syncFolderBatch(folder.id, noHeartbeat);
-      expect(await received(fixture)).toEqual([]);
-      expect(await stored(fixture)).toHaveLength(kind === "merged" ? 1 : 2);
-    }
-  });
 
   test("a copy of mail from before the update starts no event, also when the old one was moved to Trash since", async () => {
     for (const kind of ["apart", "merged"] as const) {
       const fixture = await createFixture(`earlier-${kind}`);
       const { INBOX, Trash } = fixture.folders;
-      const old = mail("earlier", { ...identities[kind] });
+      const old = mail("earlier", identities[kind]);
       await arrive(INBOX, old);
       const before = await received(fixture);
-      const [message] = await stored(fixture);
-      await sql`UPDATE mail.remote_message_refs SET stale_at = now() WHERE message_id = ${message!.id}::uuid`;
-      const [ref] = await sql<{ id: string }[]>`
-        INSERT INTO mail.remote_message_refs (folder_id, message_id, uid_validity, uid) VALUES (${Trash.id}::uuid, ${message!.id}::uuid, 9, 1) RETURNING id
-      `;
-      await sql`UPDATE mail.message_placements SET folder_id = ${Trash.id}::uuid, remote_message_ref_id = ${ref!.id}::uuid WHERE message_id = ${message!.id}::uuid`;
-      for (const late of [false, true]) {
-        const known = new Set((await stored(fixture)).map((row) => row.id));
-        if (late) answer = async () => undefined;
-        await arrive(INBOX, at(old, late ? 2 : 1));
+      await move((await stored(fixture))[0]!.id, Trash);
+      await arrive(INBOX, at(old, 1));
+      expect(await received(fixture)).toEqual(before);
+    }
+  });
+
+  test.each([
+    ["the same Message-ID", { messageId: "<reused@example.test>" }],
+    ["no Message-ID and the same subject", { messageId: null, subject: "Same subject" }],
+    ["no Message-ID and no subject", { messageId: null, subject: "" }],
+  ])("a possible copy with %s that appears without its text starts its event at once, and only once", async (_label, options) => {
+    for (const next of ["loaded", "loaded by the previous release", "given up"] as const) {
+      for (const place of ["Trash", "Junk", "INBOX"] as const) {
+        const fixture = await createFixture(`late-${crypto.randomUUID().slice(0, 6)}`);
+        const { INBOX } = fixture.folders;
+        const late = mail("late", { ...options, body: "Another text" });
+        await arrive(INBOX, mail("first", options));
+        answer = async () => undefined;
+        await arrive(INBOX, late);
         answer = null;
-        const copy = (await stored(fixture)).find((row) => !known.has(row.id));
-        if (late) await loadLater(fixture, copy!.id, old.source);
-        await syncFolderBatch(INBOX.id, noHeartbeat);
-        expect(await received(fixture)).toEqual(before);
+        const row = (await stored(fixture)).find((entry) => entry.hydration_status === "envelope")!;
+        const events = await received(fixture);
+        expect(events.slice(1)).toEqual([row.short_id]);
+        // Neither a move before the text comes nor a folder that is changed at that moment matters.
+        if (place !== "INBOX") await move(row.id, fixture.folders[place]);
+        await whileFolderIsHeld(INBOX, async () => {
+          if (next === "loaded") await loadLater(fixture, row.id, late.source);
+          else if (next === "loaded by the previous release") await loadAsBefore(row.id, late.source);
+          else {
+            for (let attempt = 0; attempt < 5; attempt += 1) {
+              await recordMissingMessageSources([row.id], { remoteResourceId: fixture.resourceId, generation: 1 });
+            }
+          }
+        });
+        for (let turn = 0; turn < 2; turn += 1) await syncFolderBatch(INBOX.id, noHeartbeat);
+        expect(await received(fixture)).toEqual(events);
       }
     }
   });
 
-  test("messages that owe an event from before the update never start it with a sync", async () => {
-    const options = { messageId: "<reused-old@example.test>" };
-    const other = mail("old-2", options);
-    const fixture = await createFixture("old");
-    await arrive(fixture.folders.All, ...Array.from({ length: 5 }, (_, index) => mail(`old-all-${index}`)));
-    await arrive(fixture.folders.INBOX, mail("old-inbox"));
-    const [old] = await received(fixture);
-    await sql`UPDATE mail.message_contents SET receipt_pending = true WHERE mailbox_id = ${fixture.mailboxId}::uuid`;
-    // A new message whose event waits does not wake them either.
-    await arrive(fixture.folders.INBOX, mail("old-1", options));
+  test("only the copy that arrives without its text starts the event of a message that waited in All Mail", async () => {
+    const fixture = await createFixture("waiting");
+    const { All, Archive, INBOX } = fixture.folders;
+    const message = mail("waiting");
     answer = async () => undefined;
-    await arrive(fixture.folders.INBOX, other);
-    const waiting = (await stored(fixture)).find((row) => row.hydration_status === "envelope")!;
-    await loadAsBefore(waiting.id, other.source);
-    for (const folder of [fixture.folders.All, fixture.folders.INBOX, fixture.folders.INBOX]) await syncFolderBatch(folder.id, noHeartbeat);
-    const events = await received(fixture);
-    expect(events).toHaveLength(3);
-    expect(events[0]).toBe(old!);
-    expect(events[2]).toBe(waiting.short_id);
-    expect(await sql`SELECT 1 FROM mail.message_contents WHERE mailbox_id = ${fixture.mailboxId}::uuid AND receipt_pending`).toHaveLength(
-      6,
-    );
+    await arrive(All, message);
+    await move((await stored(fixture))[0]!.id, Archive);
+    await arrive(All, message);
+    expect(await received(fixture)).toEqual([]);
+    await arrive(INBOX, message);
+    answer = null;
+    const rows = await stored(fixture);
+    expect(rows).toHaveLength(1);
+    expect(await received(fixture)).toEqual([rows[0]!.short_id]);
   });
 
-  test("a late event starts once when two transactions, the job and another copy meet", async () => {
-    for (let round = 0; round < 10; round += 1) {
-      const options = { messageId: `<reused-race-${round}@example.test>` };
-      const other = mail("race-2", { ...options, body: "Another text" });
-      const { fixture, waiting } = await possibleCopy(`race-${round}`, mail("race-1", options), other);
-      const copies = await waitingEvents(fixture.folders.INBOX);
-      // Half of the rounds find the text stored by the previous release, the others race the job of this one.
-      if (round % 2 === 0) await loadAsBefore(waiting.id, other.source);
-      const settle = () => sql.begin((tx) => settleWaitingEvents(tx, copies));
-      await Promise.all([settle(), settle(), loadLater(fixture, waiting.id, other.source), arrive(fixture.folders.Archive, other)]);
-      await syncFolderBatch(fixture.folders.INBOX.id, noHeartbeat);
-      expect((await received(fixture)).filter((id) => id === waiting.short_id)).toHaveLength(1);
-      expect(await received(fixture)).toHaveLength(2);
+  test("whatever happens to it, a received message starts one event, and one from Junk or Trash starts none", async () => {
+    // A small generator with a fixed seed: every run plays the same sequences.
+    let state = 7346;
+    const random = (): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let value = Math.imul(state ^ (state >>> 15), 1 | state);
+      value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+      return ((value ^ (value >>> 14)) >>> 0) / 2 ** 32;
+    };
+    const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)]!;
+    const fixture = await createFixture("random");
+    const { folders } = fixture;
+    for (let round = 0; round < 60; round += 1) {
+      const before = (await received(fixture)).length;
+      const earlier = new Set((await stored(fixture)).map((row) => row.id));
+      const kind = pick(["recognized", "apart", "merged", "same Message-ID"] as const);
+      const arrivals: { place: Place; late: boolean }[] = [];
+      const steps: string[] = [kind];
+      const sources = new Map<string, Buffer>();
+      const own = async (): Promise<Stored[]> => (await stored(fixture)).filter((row) => !earlier.has(row.id));
+      const next = (): Mail => {
+        const label = `random-${round}`;
+        const minute = round * 10 + arrivals.length;
+        if (kind === "recognized") return at(mail(label), minute);
+        if (kind === "same Message-ID") return at(mail(label, { body: `Text ${"x".repeat(arrivals.length + 1)}` }), minute);
+        return at(mail(label, { messageId: null, subject: kind === "apart" ? "" : `Re: Random ${round}` }), minute);
+      };
+      const load = async (row: Stored): Promise<void> => {
+        const previous = random() < 0.3;
+        steps.push(previous ? "text by the previous release" : "text");
+        const run = () =>
+          previous ? loadAsBefore(row.id, sources.get(row.id)!) : loadLater(fixture, row.id, sources.get(row.id)!).then(() => undefined);
+        if (random() < 0.3) await whileFolderIsHeld(folders.INBOX, run);
+        else await run();
+      };
+      let events = 0;
+      /** What this step has started, as it was counted before the step. */
+      const started = async (): Promise<number> => {
+        const count = (await received(fixture)).length - before - events;
+        events += count;
+        return count;
+      };
+      const length = 2 + Math.floor(random() * 5);
+      for (let step = 0; step < length; step += 1) {
+        const rows = await own();
+        const withoutText = rows.filter((row) => row.hydration_status === "envelope");
+        const action = rows.length === 0 ? 0 : random();
+        if (action < 0.6) {
+          const place = pick(["INBOX", "INBOX", "Archive", "Sent", "All", "Junk", "Trash"] as const);
+          const message = next();
+          const missing = random() < 0.3;
+          // The text of a message in Sent is always left to the job.
+          const late = missing || place === "Sent";
+          answer = missing ? async () => undefined : null;
+          steps.push(`${place}${late ? " without text" : ""}`);
+          if (random() < 0.2) await whileFolderIsHeld(folders[place], () => arrive(folders[place], message));
+          else await arrive(folders[place], message);
+          answer = null;
+          const known = kind === "recognized" && arrivals.some((arrival) => arrival.place !== "All");
+          arrivals.push({ place, late });
+          // Without its text, a new message starts its event as it appears, and never later.
+          const count = await started();
+          if (late) expect({ steps, count }).toEqual({ steps, count: isNormal(place) && !known ? 1 : 0 });
+          for (const row of await own()) if (!sources.has(row.id)) sources.set(row.id, message.source);
+        } else if (action < 0.8 && withoutText.length > 0) await load(pick(withoutText));
+        else {
+          const row = pick(rows);
+          const [owes] = await sql`SELECT 1 FROM mail.message_contents WHERE id = ${row.id}::uuid AND receipt_pending`;
+          // A message that waits in All Mail starts its event with the sync of its next folder.
+          if (owes) continue;
+          const [there, back] = [pick(["Trash", "Junk", "Archive"] as const), random() < 0.5];
+          steps.push(`moved to ${there}${back ? " and back" : ""}`);
+          await move(row.id, folders[there]);
+          if (back) await move(row.id, folders.INBOX);
+        }
+        expect({ steps, later: await started() }).toEqual({ steps, later: 0 });
+      }
+      // The text of some messages never comes.
+      for (const row of await own()) if (row.hydration_status === "envelope" && random() < 0.7) await load(row);
+      for (const place of new Set(arrivals.map((arrival) => arrival.place))) await syncFolderBatch(folders[place].id, noHeartbeat);
+
+      const normal = arrivals.filter(({ place }) => isNormal(place));
+      let least = normal.length > 0 ? 1 : 0;
+      let most = least;
+      if (kind === "same Message-ID") least = most = normal.length;
+      else if (kind === "recognized") {
+        // Mail knows each copy at once, so the first folder outside All Mail decides.
+        const first = arrivals.find(({ place }) => place !== "All");
+        least = most = first && isNormal(first.place) ? 1 : 0;
+      } else if (normal.length > 0) {
+        // Accepted: without its text, nothing shows that a message is a copy, so it starts an event of its own.
+        most = Math.min(normal.length, 1 + normal.filter(({ late }) => late).length);
+        // Accepted: nothing stored tells that a message from Junk or Trash has started the event of one merged into it.
+        const unwanted = arrivals.findIndex(({ place }) => isUnwanted(place));
+        const shown = arrivals.findIndex(({ place, late }) => isNormal(place) && !late);
+        if (kind === "merged" && unwanted >= 0 && (shown < 0 || unwanted < shown)) most = normal.length;
+      }
+      expect({ steps, later: await started() }).toEqual({ steps, later: 0 });
+      const sequence = `${round}: ${steps.join(", ")}`;
+      expect({ sequence, events, expected: events >= least && events <= most ? events : `${least} to ${most}` }).toEqual({
+        sequence,
+        events,
+        expected: events,
+      });
+      // Unless a text came late, whose merge leaves events alone, none of them owes an event.
+      if (arrivals.some(({ late }) => late)) continue;
+      const owing = await sql`
+        SELECT 1 FROM mail.message_contents message
+        JOIN mail.remote_message_refs ref ON ref.message_id = message.id
+        JOIN mail.folders folder ON folder.id = ref.folder_id AND folder.role IN ('inbox', 'archive', 'sent')
+        WHERE message.id = ANY(${toPgUuidArray((await own()).map((row) => row.id))}::uuid[]) AND message.receipt_pending
+      `;
+      expect({ sequence, owing: owing.length }).toEqual({ sequence, owing: 0 });
     }
-  }, 60_000);
+  }, 180_000);
 
   test("a message that is first in All Mail starts its event with its copy in the Inbox", async () => {
     const fixture = await createFixture("all-mail");

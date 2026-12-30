@@ -105,14 +105,7 @@ import {
   wakeParkedProviderWaiter,
 } from "./provider-operation-lock";
 import { waitForMailProviderSlot } from "./provider-pacer";
-import {
-  copiesWithWaitingEvent,
-  dropReceivedEventForCopy,
-  oweReceivedEvent,
-  publishOwedReceivedEvent,
-  settleWaitingEvents,
-  stillWaitingCopies,
-} from "./received-event";
+import { dropReceivedEventForCopy, oweReceivedEvent, publishOwedReceivedEvent } from "./received-event";
 import { cleanupMailRuntimeHistory } from "./runtime-history-retention";
 import { reconcileMailStorageUsage } from "./storage-observability";
 import {
@@ -163,11 +156,6 @@ type EnvelopeCursor = {
   remoteUncounted?: number;
   /** STATUS MESSAGES of the latest batch after which Mail held every UID it covers, up to highestSeenUid. */
   countedMessages?: number | null;
-  /**
-   * The copies whose `message.received` event waits for their text, by remote reference ID; see
-   * settleWaitingEvents. Absent when none waits. An earlier release keeps the field as it is.
-   */
-  waitingEvents?: string[];
 };
 
 type FolderSyncRow = {
@@ -1317,7 +1305,8 @@ const finishEnvelopeProjection = async (
       remoteRefId: remoteRef.id,
       captureWorkflowTriggers: params.captureWorkflowTriggers === true,
     });
-    if (params.captureWorkflowTriggers && !params.textFollows) await publishOwedReceivedEvent(params.db, messageContentId);
+    if (params.captureWorkflowTriggers && !params.textFollows)
+      await publishOwedReceivedEvent(params.db, messageContentId, { arrivedCopyId: remoteRef.id });
   };
 
   const [existingConversation] = newlyInserted
@@ -1472,7 +1461,7 @@ const finishEnvelopeProjection = async (
   }
   if (params.captureWorkflowTriggers && !isOutbound) {
     await oweReceivedEvent(params.db, messageContentId, params.folderId);
-    if (!params.textFollows) await publishOwedReceivedEvent(params.db, messageContentId);
+    if (!params.textFollows) await publishOwedReceivedEvent(params.db, messageContentId, { arrivedCopyId: remoteRef.id });
   }
   return messageContentId;
 };
@@ -2420,9 +2409,7 @@ export const commitSyncBatch = async (params: {
     // The Drafts role is read again with the locked folder: an administrator may have moved it
     // while the batch read the provider. Only a folder predating the recovery flag needs
     // its history once. Expiration of a successful run can never revive an old failure.
-    const [lockedFolder] = await tx<
-      { id: string; reconcile_next_low: string | null; waiting_events: string[] | null; is_drafts: boolean; recovering: boolean }[]
-    >`
+    const [lockedFolder] = await tx<{ id: string; reconcile_next_low: string | null; is_drafts: boolean; recovering: boolean }[]>`
       SELECT
         f.id,
         (EXISTS (
@@ -2444,7 +2431,6 @@ export const commitSyncBatch = async (params: {
           ORDER BY terminal.started_at DESC, terminal.id DESC LIMIT 1
         ), false)) AS recovering,
         f.envelope_cursor ->> 'reconcileNextLow' AS reconcile_next_low,
-        f.envelope_cursor -> 'waitingEvents' AS waiting_events,
         (
           EXISTS (
             SELECT 1
@@ -2493,10 +2479,6 @@ export const commitSyncBatch = async (params: {
         hidden.map((row) => row.remote_message_ref_id),
       );
     }
-
-    // The hydration job may have struck copies from the stored note since this batch read it.
-    let waitingEvents = lockedFolder.waiting_events ?? [];
-    if (waitingEvents.length > 0) waitingEvents = await settleWaitingEvents(tx, waitingEvents);
 
     const hydratedIds: string[] = [];
     let withoutText: string[] = [];
@@ -2557,11 +2539,7 @@ export const commitSyncBatch = async (params: {
         ({ withoutText, withAttachments } = await storeArrivalTexts(tx, { mailboxId: params.folder.mailbox_id, messages: arrivals }));
         withoutText.push(...hydratedIds.slice(arrivals.length));
       } else withoutText = hydratedIds;
-      if (params.envelopeKind === "incremental" && withoutText.length > 0) {
-        waitingEvents = [...new Set([...waitingEvents, ...(await copiesWithWaitingEvent(tx, params.folderId, withoutText))])];
-      }
     }
-    params.cursor.waitingEvents = waitingEvents.length > 0 ? waitingEvents : undefined;
     const flagsUpdated = isDraftFolder
       ? 0
       : await applyFlagChanges({
@@ -2841,9 +2819,7 @@ export const syncFolderBatch = async (
             // Most checks of a quiet folder find nothing new. Such a check reads STATUS first and ends
             // before it claims a fence or records a run. A waiting sync command needs a fresh
             // folder checkpoint, so its folder takes the fenced commit path.
-            const waitingEvents = beforeCursor?.waitingEvents ?? [];
-            const eventsDue = waitingEvents.length > 0 && (await stillWaitingCopies(sql, waitingEvents)).size < waitingEvents.length;
-            if (beforeCursor && !eventsDue && mayBeUnchangedFolder(beforeCursor, draftsFolder) && !(await folderSyncAwaited(folderId))) {
+            if (beforeCursor && mayBeUnchangedFolder(beforeCursor, draftsFolder) && !(await folderSyncAwaited(folderId))) {
               failedRun.claimFence = () => claimFence(folder.remote_resource_id, bindingId, "incremental", folderId);
               const status = await readStatus();
               if (
