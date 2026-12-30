@@ -909,18 +909,50 @@ suiteFor(
     expect(await aiConversations.getLatestTurn({ conversationId: chat.id })).toBeNull();
   });
 
-  test("a chat that came from a Project takes the message, although nobody may read that Project any more", async () => {
-    const { prepare } = await setup();
+  test("a chat that came from a Project takes the message and goes on with the model of its last answer, if its owner may use it", async () => {
+    const { prepare, selectModel, readSettings } = await setup();
+    prepare.mockRestore();
+    selectModel.mockRestore();
+    // The old release stored the default model of the Project at the turn, as if somebody had asked for it.
+    const last = "model-of-the-project";
+    readSettings.mockResolvedValue(
+      aiSettingsFixture({
+        profiles: [aiModelFixture({ id: "chat" }), aiModelFixture({ id: last, modelId: last })],
+        assignments: [aiAssignmentFixture("balanced", "chat")],
+      }),
+    );
     const projectId = "4f000000-0000-4000-8000-000000000008";
     await sql`INSERT INTO ai.projects(id,short_id,name,instructions,default_model)
-      VALUES(${projectId}::uuid,'Proj4f','Former Project','Answer in rhymes.','{"id":"model-of-the-project"}') ON CONFLICT (id) DO NOTHING`;
+      VALUES(${projectId}::uuid,'Proj4f','Former Project','Answer in rhymes.',${JSON.stringify({ id: last })}::text::jsonb)
+      ON CONFLICT (id) DO NOTHING`;
     await sql`UPDATE ai.conversations SET project_id=${projectId}::uuid WHERE id=${chat.id}::uuid`;
+    const { turn } = await aiConversations.submitChatTurn({
+      conversationId: chat.id,
+      modelId: last,
+      userMessage: { role: "user", content: [{ type: "text", text: "Before the update" }] },
+      runConfig: { kind: "chat", input: "Before the update", model: { id: last }, modelResolved: { id: last } },
+    });
+    const project = { id: "Proj4f", name: "Former Project", instructions: "Answer in rhymes.", defaultModel: { id: last } };
+    await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp(),
+      run_config=run_config||${JSON.stringify({ project })}::text::jsonb WHERE id=${turn.id}::uuid`;
+
+    // Nobody may read the Project any more, and the owner of the chat may not use the model: the message is refused, as in
+    // every other chat.
+    expect(await invoke()).toMatchObject({ ok: false, error: { code: "model_policy_mismatch", status: 403 } });
+    const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${owner}::uuid,'read') RETURNING id`;
+    await sql`INSERT INTO ai.model_access_resources(model_id) VALUES(${last})`;
+    await sql`INSERT INTO ai.model_access(model_id,access_id) VALUES(${last},${access!.id}::uuid)`;
+
     expect(await invoke()).toMatchObject({ ok: true, data: { data: { status: "queued" } } });
-    // Neither the model nor the instructions of the Project reach the turn.
-    expect(prepare.mock.calls[0]?.[0].model).toBeUndefined();
-    expect(JSON.stringify(prepare.mock.calls[0]?.[0])).not.toMatch(/rhymes|model-of-the-project|project/i);
     await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
-    expect(await aiConversations.getLatestTurn({ conversationId: chat.id })).toMatchObject({ status: "queued" });
+    const next = await aiConversations.getLatestTurn({ conversationId: chat.id });
+    expect(next).toMatchObject({ status: "queued", modelId: last });
+    expect(next!.id).not.toBe(turn.id);
+    // Nothing else of the Project reaches the turn.
+    const stored = await aiConversations.getTurnRunConfig({ conversationId: chat.id, turnId: next!.id });
+    expect(stored).toMatchObject({ kind: "chat", model: { id: last } });
+    expect(stored).not.toHaveProperty("project");
+    expect(JSON.stringify(stored)).not.toMatch(/rhymes|Former Project|Proj4f/);
   });
 
   test.each(["pending", "failed"] as const)("a %s queued message stays ahead of the accepted send", async (status) => {

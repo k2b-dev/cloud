@@ -91,18 +91,18 @@ test("a deliberately requested missing variant fails instead of substituting", a
 });
 
 test.each([
-  { inherited: { class: "thorough" } as const, personal: { class: "balanced" } as const, projectDefault: undefined, expected: "thorough" },
-  { inherited: undefined, personal: { class: "thorough" } as const, projectDefault: undefined, expected: "thorough" },
-  { inherited: undefined, personal: null, projectDefault: undefined, expected: "balanced" },
+  { inherited: { class: "thorough" } as const, personal: { class: "balanced" } as const, requested: undefined, expected: "thorough" },
+  { inherited: undefined, personal: { class: "thorough" } as const, requested: undefined, expected: "thorough" },
+  { inherited: undefined, personal: null, requested: undefined, expected: "balanced" },
   {
     inherited: { class: "thorough" } as const,
     personal: { class: "thorough" } as const,
-    projectDefault: { class: "balanced" } as const,
+    requested: { class: "balanced" } as const,
     expected: "balanced",
   },
 ])(
-  "scheduled chat selection follows project, chat, person, then balanced: %p",
-  async ({ inherited, personal, projectDefault, expected }) => {
+  "chat selection follows the request, the last answer, the person, then balanced: %p",
+  async ({ inherited, personal, requested, expected }) => {
     setup();
     const read = spyOn(settings, "readAiSettingsState").mockResolvedValue(
       aiSettingsFixture({ assignments: [aiAssignmentFixture("balanced", "chat"), aiAssignmentFixture("thorough", "chat")] }),
@@ -123,7 +123,7 @@ test.each([
       userMessage: { role: "user", content: ["Routine"] },
       assistantChat: true,
       actor: { kind: "user", user },
-      model: projectDefault,
+      model: requested,
       canInspectAttachedImages: false,
       fileSnapshot: { attached: [], available: [], total: 0 },
     });
