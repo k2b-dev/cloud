@@ -119,9 +119,10 @@ export type MarkdownInfoBlockRenderInput = {
   locale?: string;
 };
 
-const OPENER = /^( {0,3}):::(note|info|success|warning|danger)(?:[ \t]+(.*?))?[ \t]*$/i;
-const START = /^ {0,3}(?::::(?:note|info|success|warning|danger)(?=[ \t\n]|$)|>[ \t]*\[!)/i;
-const OPENERS = /(?<=^|\n) {0,3}:::(?:note|info|success|warning|danger)(?=[ \t\n]|$)/gi;
+const NAMES = TYPES.join("|");
+const OPENER = new RegExp(`^( {0,3}):::(${NAMES})(?:[ \t]+(.*?))?[ \t]*$`, "i");
+const START = new RegExp(`^ {0,3}(?::::(?:${NAMES})(?=[ \t\n]|$)|>[ \t]*\\[!)`, "i");
+const OPENERS = new RegExp(`(?<=^|\n) {0,3}:::(?:${NAMES})(?=[ \t\n]|$)`, "gi");
 const CLOSING = /^( {0,3}):::[ \t]*$/;
 const FENCE = /^( *)(`{3,}|~{3,})(.*)$/;
 
