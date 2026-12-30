@@ -5,7 +5,7 @@ section: Operations
 order: 585
 description: Inspect event subscriptions and deliveries, diagnose blocked handlers, and redeliver retained work.
 tags: [events, operations, retries, retention]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Operate app events
@@ -65,6 +65,12 @@ may then be ahead of Core or behind it:
   what it was published with. Core accepts it with or without a group, whatever
   the declaration says by now. Core refuses only a group of another application, with
   `reference_mismatch`, and `cld events status` lists that.
+
+Mail names the conversation of every new message this way. If Mail is newer than
+Core, new messages appear in Mail as usual. Their events wait in the outbox and
+leave once Core is updated, so Code handles each message later, and once. Until
+then, **Preview without effects** and **Catch up** for existing mail fail, because
+the older Core refuses the field.
 
 ### Roll Core back while applications name groups
 
@@ -350,9 +356,9 @@ note event, **254 bytes** for `contacts.contact.created`, **362 bytes** for
 `notebooks.comment.created`, and **264 bytes** for either notebook event
 (six-character public IDs, a UUID event ID, fixed ISO timestamp, empty data
 except the Spaces and Contacts changed-group lists, no cause). Mail's
-`mail.message.received` fixture is **292 bytes**, including its UUID receipt
-reference. PostgreSQL `jsonb::text` adds whitespace: **258–393 bytes** across
-these fixtures. Longer refs or an optional cause increase the size; the platform maximum remains
+`mail.message.received` fixture is **343 bytes** (**370** as `jsonb::text`), including
+its UUID receipt reference and the conversation as its group. PostgreSQL
+`jsonb::text` adds whitespace: **258–393 bytes** across these fixtures. Longer refs or an optional cause increase the size; the platform maximum remains
 **4096 bytes** in PostgreSQL `jsonb::text`.
 
 Chat's `chat.message.posted` fixture is **374 compact / 405 jsonb-text bytes**
