@@ -14,9 +14,13 @@ import {
   MailRecordSchema,
   type MailStatus,
 } from "../../contracts/outgoing-mail";
+import type { RequestActor } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import { resolveHistoryActors } from "../../server/services/history-actors";
 import { sanitizeEmailHtml } from "../../shared/email-html";
+import type { HistoryActorNames } from "../../shared/history-actor";
 import { audit } from "../audit";
+import { auditActorOf } from "../audit/actor";
 import { escapeLikePattern, parsePgJsonValue, toPgTextArray, toPgUuidArray } from "../postgres";
 import { lockMailCall, type MailAcceptanceCall } from "./acceptance";
 import type { UploadedAttachments } from "./attachments";
@@ -86,6 +90,7 @@ type LogRow = Pick<
   | "smtp_response"
   | "failures"
   | "attempt_count"
+  | "actor_type"
   | "actor_id"
   | "actor_name"
   | "created_at"
@@ -98,14 +103,44 @@ type LogRow = Pick<
 const accessMarker = (db: SQL, appId?: string) => (appId === undefined || appId === "core" ? db`carries_access` : db`false`);
 const logColumns = (db: SQL, ownApp?: string) => db`id, app_id, profile_key, batch_id, ref_scope, ref_id, to_addresses, subject,
   ${ownApp === undefined ? db`NULL::text AS text_body` : db`CASE WHEN app_id = ${ownApp} THEN text_body END AS text_body`}, attachments, status, error_code, error_message, smtp_response,
-  failures, attempt_count, actor_id, actor_name, created_at, created_at::text AS cursor_created_at, sent_at, content_purged_at,
+  failures, attempt_count, actor_type, actor_id, actor_name, created_at, created_at::text AS cursor_created_at, sent_at, content_purged_at,
   ${accessMarker(db, ownApp)} AS carries_access`;
-const metadata = async (id: string): Promise<AdminMailRecord | undefined> => {
+const metadata = async (id: string, locale?: string): Promise<AdminMailRecord | undefined> => {
   const [row] = await sql<LogRow[]>`SELECT ${logColumns(sql)} FROM outgoing_mail.messages WHERE id = ${id}::uuid`;
-  return row ? adminMessageRecord(row) : undefined;
+  return row ? adminMessageRecord(row, (await mailActors([row], locale))[0]) : undefined;
+};
+/**
+ * Who sent each of these mails, named for one reader. Mail from before Cloud stored only IDs also has a name in its row. It
+ * is shown when Cloud no longer knows who it was.
+ */
+export const mailActors = async (
+  rows: readonly Pick<LogRow, "actor_type" | "actor_id" | "actor_name">[],
+  locale?: string,
+): Promise<(HistoryActorNames | null)[]> => {
+  const isPerson = (row: (typeof rows)[number]) => row.actor_type === "user";
+  const named = await resolveHistoryActors(
+    rows.map((row) =>
+      z.uuid().safeParse(row.actor_id).success && row.actor_id
+        ? {
+            account: { kind: isPerson(row) ? "person" : "service_account", id: row.actor_id },
+            signInName: isPerson(row) ? row.actor_name : null,
+          }
+        : {},
+    ),
+    { locale },
+  );
+  return rows.map((row, index): HistoryActorNames | null => {
+    const actor = named[index] ?? null;
+    if (!row.actor_id || !row.actor_name) return actor;
+    if (!actor) {
+      const kept = { id: row.actor_id, name: row.actor_name };
+      return isPerson(row) ? { person: kept, account: null } : { person: null, account: { ...kept, deleted: true } };
+    }
+    return actor.account && !actor.account.name ? { ...actor, account: { ...actor.account, name: row.actor_name } } : actor;
+  });
 };
 const date = (value: Date | string) => new Date(value).toISOString();
-export const messageRecord = (row: LogRow): MailRecord => ({
+export const messageRecord = (row: LogRow, actor?: HistoryActorNames | null): MailRecord => ({
   id: row.id,
   appId: row.app_id,
   profile: row.profile_key,
@@ -119,19 +154,20 @@ export const messageRecord = (row: LogRow): MailRecord => ({
   ...(row.error_message ? { error: row.error_message } : {}),
   failures: MailRecordSchema.shape.failures.parse(parsePgJsonValue(row.failures)),
   attempts: row.attempt_count,
-  ...(row.actor_id ? { actor: { id: row.actor_id, name: row.actor_name ?? "" } } : {}),
+  ...(row.actor_id ? { actor: { id: row.actor_id, name: row.actor_name ?? actor?.account?.name ?? actor?.person?.name ?? "" } } : {}),
   createdAt: date(row.created_at),
   ...(row.sent_at ? { sentAt: date(row.sent_at) } : {}),
   ...(row.content_purged_at ? { contentPurgedAt: date(row.content_purged_at) } : {}),
 });
-export const adminMessageRecord = (row: LogRow): AdminMailRecord => {
-  const { text: _text, ...record } = messageRecord(row);
+export const adminMessageRecord = (row: LogRow, actor?: HistoryActorNames | null): AdminMailRecord => {
+  const { text: _text, ...record } = messageRecord(row, actor);
   return {
     ...record,
     appId: row.app_id,
     ...(row.error_code ? { errorCode: row.error_code } : {}),
     ...(row.smtp_response ? { response: row.smtp_response } : {}),
     ...(row.carries_access ? { carriesAccess: true } : {}),
+    ...(actor ? { sentBy: actor } : {}),
   };
 };
 export const messageAttachmentRefs = (row: Pick<MessageRow, "attachment_refs">): ObjectRef[] =>
@@ -180,7 +216,7 @@ export const allowedMailProfile = async (db: SQL, appId: string, key?: string): 
 };
 const recordMailAcceptance = async (
   appId: string,
-  actor: ReturnType<typeof mailActorSnapshot>,
+  actor: RequestActor | undefined,
   target: { type: string; id?: string },
   metadata: Record<string, unknown>,
   db: SQL,
@@ -191,7 +227,7 @@ const recordMailAcceptance = async (
     {
       action: "outgoing_mail.send",
       outcome: allowed ? "allowed" : "denied",
-      actor: actor ? { ...(actor.type === "user" ? { userId: actor.id } : {}), uid: actor.name, provider: actor.type } : { uid: appId },
+      actor: auditActorOf(actor) ?? { uid: appId },
       target,
       ...(errorCode ? { error: { code: errorCode } } : {}),
       metadata,
@@ -213,7 +249,7 @@ export const recordMailBatch = async (
   });
   await recordMailAcceptance(
     appId,
-    actors[0],
+    messages.find((message) => message?.actor)?.actor,
     { type: "outgoing_mail_batch", id: batchId },
     {
       appId,
@@ -241,7 +277,7 @@ export const recordMailSend = async (
   const actor = mailActorSnapshot(message.actor);
   await recordMailAcceptance(
     appId,
-    actor,
+    message.actor,
     { type: "outgoing_mail_message", id: row?.id },
     {
       appId,
@@ -297,7 +333,7 @@ export const insertMailMessage = async (
       ${message.subject}, ${message.text}, ${message.html === undefined ? null : options?.trustedHtml ? message.html : sanitizeEmailHtml(message.html)},
       ${message.headers ? JSON.stringify(message.headers) : null}::text::jsonb, ${message.fromName ?? null}, ${message.replyTo ?? null},
       ${mailMessageId(id, profile.from_address)}, ${JSON.stringify(uploaded.metadata)}::text::jsonb, ${JSON.stringify(uploaded.refs)}::text::jsonb, 'queued',
-      ${new Date(created.getTime() + 24 * 60 * 60_000)}, ${actor?.type ?? null}, ${actor?.id ?? null}, ${actor?.name ?? null}, ${created}${options?.carriesAccess ? db`, true` : db``})
+      ${new Date(created.getTime() + 24 * 60 * 60_000)}, ${actor?.type ?? null}, ${actor?.id ?? null}, NULL, ${created}${options?.carriesAccess ? db`, true` : db``})
       ON CONFLICT (app_id, idempotency_key) DO NOTHING RETURNING *, created_at::text AS cursor_created_at`;
   return row;
 };
@@ -389,6 +425,7 @@ const list = async (
   page: MailPageParams = {},
   metadata = false,
   ownApp?: string,
+  locale?: string,
 ): Promise<MailPage<MailRecord | AdminMailRecord>> => {
   const cursor = decodeMailCursor(page.cursor);
   const perPage = page.perPage ?? 50;
@@ -421,8 +458,10 @@ const list = async (
   const hasNext = rows.length > perPage;
   const items = rows.slice(0, perPage);
   const last = items.at(-1);
+  const actors = await mailActors(items, locale);
+  const record = metadata ? adminMessageRecord : messageRecord;
   return {
-    items: items.map(metadata ? adminMessageRecord : messageRecord),
+    items: items.map((item, index) => record(item, actors[index])),
     page: pageNumber,
     perPage,
     total,
@@ -495,7 +534,6 @@ const appContent = async (id: string, readingAppId: string, canReadOtherApps: bo
       result = { purged: false, text: body.text_body, attachmentNames: z.array(z.string()).parse(body.attachment_names) };
     }
     const actor = context.actor;
-    const user = actor.kind === "user" ? actor.user : undefined;
     const provenance = actor.delegation;
     await limit();
     await audit.record(
@@ -503,7 +541,7 @@ const appContent = async (id: string, readingAppId: string, canReadOtherApps: bo
         action: "outgoing_mail.message.read",
         outcome: "allowed",
         target: { type: "outgoing_mail_message", id },
-        actor: user ? { userId: user.id, uid: user.uid, provider: user.provider, roles: user.roles } : undefined,
+        actor: auditActorOf(actor),
         requestId: context.requestId ?? provenance?.requestId,
         metadata: {
           appId: row.app_id,

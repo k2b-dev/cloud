@@ -215,7 +215,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
               fallback={
                 <PrincipalPicker
                   target={props.target}
-                  existing={entries.map((entry) => entry.principal)}
+                  existing={entries.filter((entry) => !entry.atRest).map((entry) => entry.principal)}
                   allowPublic={allowPublic()}
                   allowAuthenticated={allowAuthenticated()}
                   allowServiceAccounts={props.allowServiceAccounts}
@@ -350,7 +350,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
       <Show when={canEdit() && !props.expanded}>
         <PrincipalPicker
           target={props.target}
-          existing={entries.map((e) => e.principal)}
+          existing={entries.filter((entry) => !entry.atRest).map((entry) => entry.principal)}
           allowPublic={allowPublic()}
           allowAuthenticated={allowAuthenticated()}
           allowServiceAccounts={props.allowServiceAccounts}
@@ -616,6 +616,9 @@ function AccessEntryRow(props: {
       </div>
       <Show when={props.entry.serviceAccountKind === "code"}>
         <p class={props.expanded ? "pb-2 pl-11 text-[13px] text-dimmed" : "pb-1 pl-9 text-xs text-dimmed"}>{t().codeAccessAuthority}</p>
+      </Show>
+      <Show when={props.entry.atRest}>
+        <p class={props.expanded ? "pb-2 max-sm:pl-11 text-[13px] text-dimmed sm:pl-13" : "pb-1 pl-9 text-xs text-dimmed"}>{t().atRest}</p>
       </Show>
       <Show when={props.expanded && props.lastManager && props.canEdit}>
         <p class="pb-2 max-sm:pl-11 text-[13px] text-dimmed sm:pl-13">{t().lastManager({ level: manageLabel() })}</p>

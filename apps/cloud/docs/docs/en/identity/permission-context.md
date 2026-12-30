@@ -38,15 +38,22 @@ import {
   grantRule,
   type RequestAuthority,
 } from "@k2b/cloud/server";
+import { isCodeAccount } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
+
+/** The object that a service account stays at. Null for a person and for every other account, also that of a Code. */
+const objectOfAccount = ({ actor }: RequestAuthority) => {
+  if (!("serviceAccount" in actor) || isCodeAccount(actor.serviceAccount)) return null;
+  const { owner } = actor.serviceAccount;
+  return owner?.kind === "resource" ? owner.ref : null;
+};
 
 const document = grantRule({
   name: "inventory.document",
-  binding: ({ actor }, id) =>
-    actor.kind === "service_account" &&
-    actor.serviceAccount.appId === "inventory" &&
-    actor.serviceAccount.resourceType === "document" &&
-    actor.serviceAccount.resourceId === id,
+  binding: (authority, id) => {
+    const object = objectOfAccount(authority);
+    return object?.type === "inventory.document" && object.id === id;
+  },
   accessIds: (id) => sql`SELECT access_id FROM inventory.document_access WHERE document_id = ${id}::uuid`,
 });
 

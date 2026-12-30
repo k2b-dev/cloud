@@ -86,7 +86,7 @@ to `mail.enqueue`; immediate `mail.send` delivery does not use it.
 | `attachments` | Optional streamed attachments, at most 20 per message, within the profile's total byte limit |
 | `headers` | Optional custom headers from the allow-list below |
 | `ref` | Optional `{ scope, id }` for domain lookup; scope and id at most 200 characters each; not unique |
-| `actor` | Optional `RequestActor`; the log keeps a type, ID, and name snapshot |
+| `actor` | Optional `RequestActor`; the log keeps its type and ID, and Cloud looks up the name when somebody reads the log |
 | `key` | Optional per-application idempotency key, at most 200 characters |
 
 The sender name uses `fromName`, then the profile's sender name, then the
@@ -387,7 +387,7 @@ also retains Cloud's `items`, `page`, `perPage`, `total`, and `hasNext` fields;
 A `MailRecord` includes `id`, `appId` (the sending application), `profile`,
 optional `batchId` and `ref`, `to`, `subject`, optional `text`, attachment
 metadata, `status`, optional `error`, `failures: [{ recipient, reason, at }]`,
-`attempts`, optional `actor: { id, name }`, `createdAt`, optional `sentAt`, and
+`attempts`, optional `actor: { id, name }` with the current name, `createdAt`, optional `sentAt`, and
 optional `contentPurgedAt`. Text disappears after content retention; subject,
 recipients, actor, and attachment metadata remain until record retention, and
 stay searchable until then. SMTP credentials are never returned.
@@ -475,7 +475,7 @@ the credential allows, because an API key without scopes has no limit of its own
 ```ts
 import type { AccessSubject } from "@k2b/cloud/contracts";
 import { hasCredentialScope, type RequestAuthority } from "@k2b/cloud/server";
-import { mail } from "@k2b/cloud/services";
+import { isCodeAccount, mail } from "@k2b/cloud/services";
 import { fail } from "@k2b/stdlib";
 
 export const createInvoiceMailReader =
@@ -490,9 +490,10 @@ export const createInvoiceMailReader =
     if (!page.ok) return page;
     const record = page.data.items[0];
     if (!record || record.appId !== "invoices" || record.ref?.scope !== "invoice") return hidden();
-    if (actor.kind === "service_account" && actor.serviceAccount.kind === "resource_bound") {
-      const account = actor.serviceAccount;
-      if (account.appId !== "backoffice" || account.resourceType !== "invoice" || account.resourceId !== record.ref.id) return hidden();
+    // The account of an object stays at its object. A person has no service account, and Code reaches what was shared with it.
+    if ("serviceAccount" in actor && !isCodeAccount(actor.serviceAccount)) {
+      const { owner } = actor.serviceAccount;
+      if (owner?.kind === "resource" && (owner.ref.type !== "backoffice.invoice" || owner.ref.id !== record.ref.id)) return hidden();
     }
     if (!(await mayReadInvoice(accessSubject, record.ref.id))) return hidden();
     return mail.content(record.id, { actor, requestId });
@@ -729,7 +730,7 @@ permission for the management team; Cloud does not decide it.
 
 ```ts
 import type { MailFilter } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, expectUserBackedActor } from "@k2b/cloud/server";
+import { type AuthContext, auth } from "@k2b/cloud/server";
 import { mail } from "@k2b/cloud/services";
 import { Hono } from "hono";
 
@@ -739,7 +740,8 @@ export const createEmailRoutes = (mayReadSentMail: (userId: string) => Promise<b
     .use("*", auth.requireUser())
     .get("/emails", async (c) => {
       // Cloud decides whose mail this app may read; this app decides who sees it.
-      if (!(await mayReadSentMail(expectUserBackedActor(c).id))) return c.json({ code: "forbidden" }, 403);
+      const { person } = auth.getCaller(c);
+      if (!person || !(await mayReadSentMail(person.id))) return c.json({ code: "forbidden" }, 403);
       const apps = await mail.readableApps();
       if (!apps.ok) return c.json({ code: apps.error.code }, apps.error.status);
       const { q, recipient, since, until, cursor } = c.req.query();

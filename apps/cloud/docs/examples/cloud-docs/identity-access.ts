@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { PendingAccessEntry } from "@k2b/cloud/access/v2";
-import type { CapabilityExecutionContext, CloudResourceRef, CodeOwnerAccount, User } from "@k2b/cloud/contracts";
+import type { CapabilityExecutionContext, CloudResourceRef, CodeOwnerAccount, ServiceAccount, User } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessSubject,
@@ -14,12 +14,13 @@ import {
   ok,
   type PermissionContext,
   type PermissionLevel,
+  type RequestAuthority,
   type ResourceAccessAdapter,
   type Result,
   readCodeOwnerAccount,
   requestCaller,
 } from "@k2b/cloud/server";
-import { type ServiceAccountCredential, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import { isCodeAccount, type ServiceAccountCredential, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 import { type Context, Hono } from "hono";
 
@@ -102,13 +103,19 @@ export const provisionItemServiceAccount = async (input: {
   return serviceAccount;
 };
 
+/** The object that a service account stays at. Null for a person and for every other account, also that of a Code. */
+const objectOfAccount = ({ actor }: RequestAuthority) => {
+  if (!("serviceAccount" in actor) || isCodeAccount(actor.serviceAccount)) return null;
+  const { owner } = actor.serviceAccount;
+  return owner?.kind === "resource" ? owner.ref : null;
+};
+
 const item = grantRule({
   name: "inventory.item",
-  binding: ({ actor }, id) =>
-    actor.kind === "service_account" &&
-    actor.serviceAccount.appId === "inventory" &&
-    actor.serviceAccount.resourceType === "item" &&
-    actor.serviceAccount.resourceId === id,
+  binding: (authority, id) => {
+    const object = objectOfAccount(authority);
+    return object?.type === "inventory.item" && object.id === id;
+  },
   accessIds: (id) => sql`SELECT access_id FROM inventory.item_access WHERE item_id = ${id}::uuid`,
 });
 
@@ -148,6 +155,9 @@ export const createItemKeyWithAccount = (
 export const replaceItemKey = (input: ItemKeyRequest & { credentialId: string }) =>
   serviceAccountCredentials.replaceApiKey({ credentialId: input.credentialId, owner: itemKeyOwner(input) });
 
+const isAccountOfItem = ({ owner }: Pick<ServiceAccount, "owner">, itemId: string) =>
+  owner?.kind === "resource" && owner.ref.type === "inventory.item" && owner.ref.id === itemId;
+
 export const createItemApiKey = async (input: {
   itemId: string;
   serviceAccountId: string;
@@ -159,14 +169,7 @@ export const createItemApiKey = async (input: {
   const serviceAccount = await serviceAccounts.get({
     id: input.serviceAccountId,
   });
-  if (
-    !serviceAccount ||
-    serviceAccount.status !== "active" ||
-    serviceAccount.kind !== "resource_bound" ||
-    serviceAccount.appId !== "inventory" ||
-    serviceAccount.resourceType !== "item" ||
-    serviceAccount.resourceId !== input.itemId
-  ) {
+  if (!serviceAccount || serviceAccount.status !== "active" || !isAccountOfItem(serviceAccount, input.itemId)) {
     return fail(err.notFound("Resource service account"));
   }
 
@@ -183,7 +186,6 @@ export const listItemApiKeys = async (itemId: string): Promise<Array<ServiceAcco
   const page = await serviceAccountCredentials.listOverview({
     pagination: { page: 1, perPage: 500 },
     filter: {
-      serviceAccountKind: "resource_bound",
       credentialStatus: "active",
       appId: "inventory",
       resourceType: "item",
@@ -203,13 +205,7 @@ export const revokeItemApiKey = async (input: { itemId: string; credentialId: st
     id: input.credentialId,
   });
 
-  if (
-    !credential ||
-    credential.serviceAccount.kind !== "resource_bound" ||
-    credential.serviceAccount.appId !== "inventory" ||
-    credential.serviceAccount.resourceType !== "item" ||
-    credential.serviceAccount.resourceId !== input.itemId
-  ) {
+  if (!credential || !isAccountOfItem(credential.serviceAccount, input.itemId)) {
     return fail(err.notFound("API key"));
   }
 
@@ -230,7 +226,7 @@ export const browserRoutes = new Hono<AuthContext>().get(
   "/:id",
   auth.requireRole("authenticated", auth.redirectToLogin),
   auth.requireUser(),
-  (c) => c.text(`Signed in as ${c.get("actor").kind}`),
+  (c) => c.text(`Signed in as ${auth.getCaller(c).account.name}`),
 );
 
 export const optionalRoutes = new Hono<AuthContext>().use("*", auth.requireRole("*")).get("/:id", (c) => {

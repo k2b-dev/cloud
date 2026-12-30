@@ -9,8 +9,8 @@ import type {
   PlatformPermission,
   RequestActor,
 } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, expectUserBackedActor, hasCredentialScope, type RequestAuthority } from "@k2b/cloud/server";
-import { mail, renderHtmlToPdf } from "@k2b/cloud/services";
+import { type AuthContext, auth, hasCredentialScope, type RequestAuthority } from "@k2b/cloud/server";
+import { isCodeAccount, mail, renderHtmlToPdf } from "@k2b/cloud/services";
 import { createPgOutbox } from "@k2b/cloud/services/outbox";
 import { fail } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -216,7 +216,8 @@ export const createEmailRoutes = (mayReadSentMail: (userId: string) => Promise<b
     .use("*", auth.requireUser())
     .get("/emails", async (c) => {
       // Cloud decides whose mail this app may read; this app decides who sees it.
-      if (!(await mayReadSentMail(expectUserBackedActor(c).id))) return c.json({ code: "forbidden" }, 403);
+      const { person } = auth.getCaller(c);
+      if (!person || !(await mayReadSentMail(person.id))) return c.json({ code: "forbidden" }, 403);
       const apps = await mail.readableApps();
       if (!apps.ok) return c.json({ code: apps.error.code }, apps.error.status);
       const { q, recipient, since, until, cursor } = c.req.query();
@@ -257,9 +258,10 @@ export const createInvoiceMailReader =
     if (!page.ok) return page;
     const record = page.data.items[0];
     if (!record || record.appId !== "invoices" || record.ref?.scope !== "invoice") return hidden();
-    if (actor.kind === "service_account" && actor.serviceAccount.kind === "resource_bound") {
-      const account = actor.serviceAccount;
-      if (account.appId !== "backoffice" || account.resourceType !== "invoice" || account.resourceId !== record.ref.id) return hidden();
+    // The account of an object stays at its object. A person has no service account, and Code reaches what was shared with it.
+    if ("serviceAccount" in actor && !isCodeAccount(actor.serviceAccount)) {
+      const { owner } = actor.serviceAccount;
+      if (owner?.kind === "resource" && (owner.ref.type !== "backoffice.invoice" || owner.ref.id !== record.ref.id)) return hidden();
     }
     if (!(await mayReadInvoice(accessSubject, record.ref.id))) return hidden();
     return mail.content(record.id, { actor, requestId });

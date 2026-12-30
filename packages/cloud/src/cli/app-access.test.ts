@@ -89,6 +89,27 @@ test("use/manage flags become read/admin only at the transport boundary", async 
   }
 });
 
+test("the list says when an entry does not count now", async () => {
+  const resting: AccessEntry = {
+    id: "33333333-3333-4333-8333-333333333333",
+    principal: { type: "service_account", serviceAccountId: "44444444-4444-4444-8444-444444444444" },
+    displayName: "Night script",
+    permission: "read",
+    atRest: true,
+    createdAt: "2026-01-01T00:00:00Z",
+  };
+  const listed = async (entries: AccessEntry[]) => {
+    const { ctx, output } = context(["access", "list"], {}, () => Response.json({ ...snapshot, entries }));
+    ctx.options.output = "table";
+    await mod().run(ctx);
+    return output;
+  };
+  const [rows, note] = await listed([entry, resting]);
+  expect(rows).toMatchObject([{ permission: "admin" }, { principal: "Night script", permission: "read (paused)" }]);
+  expect(note).toStartWith("Paused: ");
+  expect(await listed([entry])).toHaveLength(1);
+});
+
 test("set reuses existing grants and revoke retains the shared confirmation guard", async () => {
   const update = context(["access", "set"], { user: userId, permission: "use" });
   await mod().run(update.ctx);

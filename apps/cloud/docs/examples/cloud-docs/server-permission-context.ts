@@ -14,19 +14,26 @@ import {
   type RequestAuthority,
   respond,
 } from "@k2b/cloud/server";
+import { isCodeAccount } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 
 const canonicalize = (id: string) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null);
 
+/** The object that a service account stays at. Null for a person and for every other account, also that of a Code. */
+const objectOfAccount = ({ actor }: RequestAuthority) => {
+  if (!("serviceAccount" in actor) || isCodeAccount(actor.serviceAccount)) return null;
+  const { owner } = actor.serviceAccount;
+  return owner?.kind === "resource" ? owner.ref : null;
+};
+
 const document = grantRule({
   canonicalize,
   name: "inventory.document",
-  binding: ({ actor }, id) =>
-    actor.kind === "service_account" &&
-    actor.serviceAccount.appId === "inventory" &&
-    actor.serviceAccount.resourceType === "document" &&
-    actor.serviceAccount.resourceId === id,
+  binding: (authority, id) => {
+    const object = objectOfAccount(authority);
+    return object?.type === "inventory.document" && object.id === id;
+  },
   accessIds: (id) => sql`SELECT access_id FROM inventory.document_access WHERE document_id = ${id}::uuid`,
 });
 
@@ -57,7 +64,7 @@ const privateFacts = defineFactLoader<string, { permission: PermissionLevel; loc
   canonicalize,
   load: async (scope, ids, db, entry, signal) => {
     signal?.throwIfAborted();
-    if (scope.actor.kind === "service_account" && scope.actor.serviceAccount.kind === "resource_bound") return new Map();
+    if (objectOfAccount(scope)) return new Map();
     const levels = await getEffectivePermissions(
       {
         resources: ids.map((id) => ({

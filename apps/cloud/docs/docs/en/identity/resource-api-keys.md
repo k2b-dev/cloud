@@ -733,10 +733,9 @@ const account = await serviceAccounts.get({ id: serviceAccountId });
 if (
   !account ||
   account.status !== "active" ||
-  account.kind !== "resource_bound" ||
-  account.appId !== "inventory" ||
-  account.resourceType !== "item" ||
-  account.resourceId !== item.id
+  account.owner?.kind !== "resource" ||
+  account.owner.ref.type !== "inventory.item" ||
+  account.owner.ref.id !== item.id
 ) {
   return fail(err.notFound("Resource service account"));
 }
@@ -776,7 +775,6 @@ List keys with resource filters:
 const page = await serviceAccountCredentials.listOverview({
   pagination: { page: 1, perPage: 100 },
   filter: {
-    serviceAccountKind: "resource_bound",
     credentialStatus: "active",
     appId: "inventory",
     resourceType: "item",
@@ -806,10 +804,9 @@ const credential = await serviceAccountCredentials.getOverview({
 
 if (
   !credential ||
-  credential.serviceAccount.kind !== "resource_bound" ||
-  credential.serviceAccount.appId !== "inventory" ||
-  credential.serviceAccount.resourceType !== "item" ||
-  credential.serviceAccount.resourceId !== item.id
+  credential.serviceAccount.owner?.kind !== "resource" ||
+  credential.serviceAccount.owner.ref.type !== "inventory.item" ||
+  credential.serviceAccount.owner.ref.id !== item.id
 ) {
   return fail(err.notFound("API key"));
 }

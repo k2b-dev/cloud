@@ -279,7 +279,7 @@ const accessRows = (
       accessId: entry.id,
       principal: entryDisplayName(entry, options.locale),
       type: entryTypeLabel(entry),
-      permission: entry.permission,
+      permission: entry.atRest ? `${entry.permission} (paused)` : entry.permission,
       ...(options.scopes ? { scope: entry.scope ?? options.scopes[0] } : {}),
       createdAt: entry.createdAt,
     }));
@@ -309,6 +309,8 @@ export const printAccessEntries = (
     ...(options.scopes ? [{ key: "scope" as const, label: "SCOPE" }] : []),
     { key: "accessId", label: "ACCESS ID" },
   ]);
+  if (entries.some((entry) => entry.atRest))
+    ctx.print("Paused: the service account belongs to a person who no longer manages access here. It counts again when they do.");
 };
 
 const printPrincipalEntities = (ctx: CloudCliContext, payload: EntitiesResponse) => {

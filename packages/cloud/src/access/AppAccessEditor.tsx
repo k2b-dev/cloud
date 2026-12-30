@@ -78,16 +78,27 @@ export default function AppAccessEditor(props: AppAccessEditorProps) {
   onMount(() => {
     if (!props.initial && props.app.access?.kind === "grants") void load();
   });
+  /** Manage access for a service account, which an account that belongs to a person cannot get. */
+  const isAccountManager = (change: AppAccessChange) => {
+    if (change.action === "revoke" || change.permission !== "admin") return false;
+    const principal =
+      change.action === "grant" ? change.principal : snapshot()?.entries.find((entry) => entry.id === change.accessId)?.principal;
+    return principal?.type === "service_account";
+  };
   const errorText = (error: AppAccessClientError, change: AppAccessChange) =>
     error.code === "LAST_MANAGER"
       ? t().lastManager
-      : error.status === 403
-        ? t().forbidden
-        : error.code === "CONFLICT" && change.action === "grant"
-          ? t().alreadyGranted
-          : error.code === "CONFLICT" || error.code === "NOT_FOUND"
-            ? t().listChanged
-            : t().saveFailed;
+      : error.code === "ACCOUNT_OWNER_DOES_NOT_MANAGE"
+        ? t().ownerDoesNotManage
+        : error.status === 403
+          ? t().forbidden
+          : error.code === "CONFLICT" && change.action === "grant"
+            ? t().alreadyGranted
+            : error.code === "CONFLICT" || error.code === "NOT_FOUND"
+              ? t().listChanged
+              : error.code === "BAD_INPUT" && isAccountManager(change)
+                ? t().accountCannotManage
+                : t().saveFailed;
 
   const perform = async (change: AppAccessChange) => {
     if (blocked()) throw new Error(t().uncertain);

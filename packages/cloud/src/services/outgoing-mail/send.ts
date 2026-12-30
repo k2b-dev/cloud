@@ -7,6 +7,7 @@ import {
   type MailAcceptanceOptions,
   MailQuotaError,
   type MessageRow,
+  mailActors,
   mailQuotaUsed,
   messageRecord,
   outgoingMailMessages,
@@ -50,7 +51,7 @@ export const waitForMail = async (appId: string, initial: MailRecord, signal?: A
   try {
     while (!controller.signal.aborted) {
       const row = await read();
-      if (row) current = messageRecord(row);
+      if (row) current = { ...messageRecord(row), ...(initial.actor ? { actor: initial.actor } : {}) };
       if (!row || (current.status !== "sending" && (current.status !== "queued" || row.attempt_count > 0))) return current;
       await new Promise<void>((resolve) => {
         const finish = () => {
@@ -71,6 +72,9 @@ export const waitForMail = async (appId: string, initial: MailRecord, signal?: A
     void follower;
   }
 };
+/** The mail is accepted already, so an answer without a name is better than a failure. */
+const namedRecord = async (row: MessageRow): Promise<MailRecord> =>
+  messageRecord(row, row.actor_id ? (await mailActors([row]).catch(() => []))[0] : null);
 export const sendMail = async (
   appId: string,
   message: MailMessage,
@@ -81,7 +85,7 @@ export const sendMail = async (
   const known = async (row: MessageRow) => {
     cancelMailStreams(message.attachments);
     await call.tidy(recordMailSend(appId, message, row));
-    return messageRecord(row);
+    return namedRecord(row);
   };
   const existing = await call.within(() => outgoingMailMessages.known(appId, message.key));
   if (existing) return known(existing);
@@ -125,8 +129,8 @@ export const sendMail = async (
         await call.tidy(deleteMailObjects(uploaded.refs));
         await call.tidy(recordMailSend(appId, message, recovered));
       }
-      const record = messageRecord(recovered);
       void submitMail(recovered.id).catch(() => {});
+      const record = await namedRecord(recovered);
       return waitForMail(appId, record, signal).catch(() => record);
     }
     // While the outcome is open, the transaction can still commit; keep its objects until their TTL.
@@ -136,10 +140,10 @@ export const sendMail = async (
   if (!accepted.created) {
     await call.tidy(recordMailSend(appId, message, accepted.row));
     await call.tidy(deleteMailObjects(uploaded.refs));
-    return messageRecord(accepted.row);
+    return namedRecord(accepted.row);
   }
-  const record = messageRecord(accepted.row);
   // From this point a row exists. A failed wakeup is recovered by Core.
   void submitMail(id).catch(() => {});
+  const record = await namedRecord(accepted.row);
   return waitForMail(appId, record, signal).catch(() => record);
 };

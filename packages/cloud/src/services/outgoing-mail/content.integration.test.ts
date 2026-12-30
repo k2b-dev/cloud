@@ -56,8 +56,16 @@ const withinBarrierDeadline = async (barrier: Promise<void>) => {
     clearTimeout(timeout);
   }
 };
-const readEvents = () => sql<{ actor_user_id: string | null; request_id: string | null; metadata: Record<string, unknown> }[]>`
-  SELECT actor_user_id, request_id, metadata FROM audit.events WHERE action = 'outgoing_mail.message.read' ORDER BY id`;
+const readEvents = () => sql<
+  {
+    actor_user_id: string | null;
+    actor_account_kind: string | null;
+    actor_account_id: string | null;
+    request_id: string | null;
+    metadata: Record<string, unknown>;
+  }[]
+>`
+  SELECT actor_user_id, actor_account_kind, actor_account_id, request_id, metadata FROM audit.events WHERE action = 'outgoing_mail.message.read' ORDER BY id`;
 
 databaseSuite()("audited application mail content", () => {
   let fresh: Awaited<ReturnType<typeof useFreshDatabase>>;
@@ -207,9 +215,13 @@ databaseSuite()("audited application mail content", () => {
     const events = await readEvents();
     expect(events).toHaveLength(5);
     expect(events[0]).toMatchObject({ actor_user_id: user.id, metadata: { actorKind: "user" } });
+    // The first account uses the rights of its person, so the entry names both.
+    expect(events.slice(1, 4).map((event) => event.actor_user_id)).toEqual([user.id, null, null]);
     for (const event of events.slice(1, 4))
-      expect(event).toMatchObject({ actor_user_id: null, metadata: { actorKind: "service_account", serviceAccountId: account.id } });
+      expect(event).toMatchObject({ metadata: { actorKind: "service_account", serviceAccountId: account.id } });
     expect(events[1]?.metadata).toMatchObject({ delegatedUserId: user.id });
+    for (const event of events.slice(1, 4))
+      expect(event).toMatchObject({ actor_account_kind: "service_account", actor_account_id: account.id });
     expect(events[4]).toMatchObject({
       request_id: "invoked-request",
       metadata: {

@@ -513,7 +513,7 @@ cld admin outgoing-mail log cancel --batch <batchId> --yes
 `list` accepts `--app`, `--profile`, comma-separated `--status`, ISO `--since`,
 `--ref scope[:id]`, recipient substring `--recipient`, `--cursor`, and `--limit`
 (1–100). Continue with the returned `nextCursor`. Metadata includes recipient
-addresses, subject, actor snapshot, attachment names, sizes and checksums,
+addresses, subject, who sent the message, attachment names, sizes and checksums,
 attempt count, delivery errors, and the SMTP response line. Metadata reads
 never return text, HTML, or custom headers. Treat send-log access as sensitive.
 
@@ -786,6 +786,11 @@ the message. Each enqueue call writes one `outgoing_mail.send` entry for the
 batch with profiles, actors, message count and IDs; acceptance and its audit
 commit together. Denied calls also audit once without content. Batch
 cancellations use `outgoing_mail.batch.cancel`.
+
+The send log and the audit log store the IDs of whoever sent a message, never a
+name. **Sent on behalf of** shows them as every
+[history of Cloud](/en/docs/identity/service-accounts#show-who-acted-in-a-history) does,
+such as "Anna via Backup script". A deleted service account keeps its name there.
 
 Passwords are encrypted at rest using `APP_SECRET`, never returned by the API,
 CLI, or `mail.profiles()`. SMTP credentials are decrypted only on the platform

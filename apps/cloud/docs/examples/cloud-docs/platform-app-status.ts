@@ -8,12 +8,15 @@ import {
   AppStatusSummaryInputSchema,
   type CapabilityExecutionContext,
 } from "@k2b/cloud/contracts";
-import { err, fail, ok } from "@k2b/cloud/server";
+import { err, fail, ok, requestCaller } from "@k2b/cloud/server";
 
 const adminError = (context: CapabilityExecutionContext) => {
   const authority = context.authority;
-  const user = authority?.actor.kind === "user" ? authority.actor.user : authority?.actor.delegatedUser;
-  return authority && user?.roles.includes("admin") && authority.accessSubject.type === "user" && authority.accessSubject.userId === user.id
+  const person = authority && requestCaller(authority).person;
+  return authority &&
+    person?.roles.includes("admin") &&
+    authority.accessSubject.type === "user" &&
+    authority.accessSubject.userId === person.id
     ? null
     : fail(err.forbidden("Administrator access required"));
 };

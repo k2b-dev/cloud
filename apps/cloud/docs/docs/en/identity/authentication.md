@@ -25,8 +25,8 @@ import { Hono } from "hono";
 const routes = new Hono<AuthContext>()
   .use("*", auth.requireRole("authenticated"))
   .get("/items", (c) => {
-    const actor = c.get("actor");
-    return c.json({ actor: actor.kind });
+    const { account } = auth.getCaller(c);
+    return c.json({ signedInAs: account.name });
   });
 ```
 
@@ -79,7 +79,7 @@ invalid explicit bearer does not silently fall back to the cookie.
 | Personal API key | CLI or personal automation | Service account with delegated user |
 | Resource API key | Integration of one resource; the key can enter every application that is open to all signed-in people, and there only reads what is public, and gets what is shared with its account | Resource-bound service account |
 | API key of the organization | Integration or program with its own identity | Service account of the organization |
-| API key of an [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Program that may do less than its person | Service account of the kind `null`, without a delegated user |
+| API key of an [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Program that may do less than its person | Service account without a delegated user |
 | OAuth authorization-code token | App acting for a user | User |
 | OAuth client-credentials token | Service integration | Service account of an object or of the organization |
 
@@ -170,10 +170,10 @@ type AccessSubject =
 | --- | --- | --- |
 | Session or authorization-code token | User | User |
 | Personal API key | Service account with delegated user | User |
-| API key of an account of a person with rights of its own | Service account of the kind `null`, without a delegated user | Service account |
+| API key of an account of a person with rights of its own | Service account without a delegated user | Service account |
 | Resource API key or client credentials | Resource-bound service account | Service account |
-| API key or client credentials of the organization | Service account of the organization (`standalone` or `agent`) | Service account |
-| Verified Code run invocation | Code service account (`code`), without a delegated user | The exact Code service account |
+| API key or client credentials of the organization | Service account of the organization | Service account |
+| Verified Code run invocation | Code service account, without a delegated user | The exact Code service account |
 
 A delegated credential uses only its user's grants. Do not merge them with
 service-account grants.
@@ -274,17 +274,14 @@ the captured scopes, because an empty list alone allows nothing.
 Display names, avatars, and roles require a user:
 
 ```ts
-import {
-  expectUserBackedActor,
-  userFromActor,
-} from "@k2b/cloud/server";
+import { auth } from "@k2b/cloud/server";
 
-const optionalUser = userFromActor(c.get("actor"));
-const user = expectUserBackedActor(c);
+const { person } = auth.getCaller(c);
+if (!person) return c.json({ message: "This needs a person" }, 403);
 ```
 
-Use `expectUserBackedActor()` only after a user-backed
-[route policy](/en/docs/identity/route-policies).
+`person` is null for every service account with rights of its own. Do not ask for the
+kind of the account instead: a new sort of account would then get the wrong answer.
 
 For an API route, apply `auth.requireRole("authenticated")` before
 `auth.requireUser()`. See

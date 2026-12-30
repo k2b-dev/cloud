@@ -8,15 +8,15 @@ import {
 import { sql } from "../../runtime/clients";
 import { audit } from "../audit";
 import { cleanupMailAttachments, publishMailSettled } from "./dispatcher";
-import { adminMessageRecord, type MessageRow, outgoingMailMessages } from "./messages";
+import { adminMessageRecord, type MessageRow, mailActors, outgoingMailMessages } from "./messages";
 import { type MailAuditContext, OutgoingMailError } from "./store";
 
-const get = async (id: string): Promise<AdminMailRecord> => {
-  const record = await outgoingMailMessages.metadata(id);
+const get = async (id: string, locale?: string): Promise<AdminMailRecord> => {
+  const record = await outgoingMailMessages.metadata(id, locale);
   if (!record) throw new OutgoingMailError("message_unknown", "Outgoing mail message does not exist.", 404);
   return record;
 };
-const cancel = async (id: string, context: MailAuditContext): Promise<AdminMailRecord> => {
+const cancel = async (id: string, context: MailAuditContext, locale?: string): Promise<AdminMailRecord> => {
   const row = await sql.begin(async (tx) => {
     const [row] = await tx<MessageRow[]>`UPDATE outgoing_mail.messages SET status = 'cancelled', error_code = 'cancelled_by_admin',
       error_message = 'Cancelled by an administrator.', next_attempt_at = NULL, updated_at = now() WHERE id = ${id}::uuid AND status = 'queued'
@@ -40,7 +40,7 @@ const cancel = async (id: string, context: MailAuditContext): Promise<AdminMailR
   });
   await cleanupMailAttachments(id).catch(() => {});
   await publishMailSettled(id).catch(() => {});
-  return adminMessageRecord(row);
+  return adminMessageRecord(row, (await mailActors([row], locale).catch(() => []))[0]);
 };
 export const outgoingMailLog = {
   get,
@@ -71,8 +71,8 @@ export const outgoingMailLog = {
     return { batchId, cancelled: cancelled.length };
   },
   content: outgoingMailMessages.content,
-  list: async (filter: AdminMailFilter, page: MailPageParams): Promise<MailPage<AdminMailRecord>> => {
-    const result = await outgoingMailMessages.list(filter, page, true);
+  list: async (filter: AdminMailFilter, page: MailPageParams, locale?: string): Promise<MailPage<AdminMailRecord>> => {
+    const result = await outgoingMailMessages.list(filter, page, true, undefined, locale);
     return {
       ...result,
       items: result.items.map((item) => {

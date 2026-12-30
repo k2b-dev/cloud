@@ -685,7 +685,9 @@ table can tell these accounts apart. An entry without `serviceAccountKind` is
 shown as `service account`. Human output uses
 [`principalLabel()`](/en/docs/identity/authorization#create-and-change-grants)
 with the CLI locale: missing names show a localized fallback, never a principal
-ID. Structured output keeps the original entries.
+ID. Structured output keeps the original entries. An entry at rest has `(paused)` behind its
+permission and `atRest: true` in structured output; see
+[Show what is at rest](/en/docs/identity/service-accounts#show-what-is-at-rest).
 
 The CLI package also exports the helpers used by the generated commands:
 
