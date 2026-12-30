@@ -127,6 +127,13 @@ their own keys here either; those stand under **My account → API keys**. Only
 administrators get these accounts, when they ask for them with
 `service_account_kinds=user_delegated`.
 
+Nothing can be shared with the
+[account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
+so the search leaves it out as well, for every filter and in the total. Only
+administrators get these accounts, when they ask for them with
+`sign_in_accounts_of_apps=true`. The audit log does so. Do not send this parameter from a
+search for somebody to share with.
+
 Exact lookups accept `user_ids`, `group_ids`, and `service_account_ids`;
 all remain within the caller's directory visibility. Group relation queries
 return only their actual user, group, and eligible service-account relations;
@@ -141,6 +148,7 @@ queries retain disabled members so a group manager can remove them.
 | `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds except `user_delegated`; an empty list means the same. Only administrators get `user_delegated` |
 | `service_account_owner` | `organization` | Every owner |
 | `service_account_status` | `active` or `disabled` | Both statuses |
+| `sign_in_accounts_of_apps` | `true`, only for administrators | Without the accounts with which apps sign in |
 
 These filters apply only to service-account rows, before totals and pagination;
 users and groups remain eligible. Unknown kinds or statuses return `400`.

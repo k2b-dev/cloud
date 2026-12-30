@@ -85,6 +85,21 @@ describe("accounts entity routes", () => {
     expect(seen).toHaveLength(5);
   });
 
+  test("asks for the accounts with which apps sign in only when the request names them", async () => {
+    const seen: unknown[] = [];
+    const routes = createAccountsEntitiesRoutes({
+      authenticate: authenticateAs("user"),
+      listEntities: async (input) => {
+        seen.push(input.signInAccountsOfApps);
+        return { items: [], page: 1, perPage: 10, total: 0, hasNext: false };
+      },
+    });
+    for (const query of ["", "?service_account_kinds=resource_bound", "?sign_in_accounts_of_apps=true"])
+      expect((await routes.request(`/entities${query}`)).status).toBe(200);
+    expect(seen).toEqual([false, false, true]);
+    expect((await routes.request("/entities?sign_in_accounts_of_apps=yes")).status).toBe(400);
+  });
+
   test("does not forward the removed personal-group export switch", async () => {
     const seen: unknown[] = [];
     const routes = createAccountsEntitiesRoutes({
