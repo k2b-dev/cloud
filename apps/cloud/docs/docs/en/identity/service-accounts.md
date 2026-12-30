@@ -463,8 +463,29 @@ administrator shared with exactly this account.
 An account of an object from before the changeover has the status **Waiting for its
 app**, `waiting` in the API. No key, no OAuth client, no call that another
 application passes on and no order in the background works with it. Its access stays
-as it is. It works again when a version of the application has taken it over. Until
-then, a new key at the object works, because it gets an account of its own.
+as it is. Until a version of the application takes it over, a new key at the object works,
+because it gets an account of its own.
+
+Afterwards the old keys work again. Every valid key has an account of its own at the
+object. The access of this account is at most what the key opened before. A key whose
+scopes did not open the object gets an account without access or ends, and an account
+without a valid key or an OAuth client is disabled.
+
+Like every account of an object, it only reads what is public. So an old key that could
+write only through a public share can only read afterwards and needs a permission of its
+own. And every old key can read what is public, also one whose scopes opened nothing.
+Administrators can
+[find the public shares that allow more](/en/docs/operations/deployment-upgrades#find-what-is-shared-publicly-with-edit-or-manage)
+before the update.
+
+An account whose object is gone or in the trash goes on waiting. If somebody restores the
+object, the application takes the account over at its next start.
+
+Application authors find the
+[complete rules](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
+Administrators can still show, disable and enable these accounts with the commands below.
+An account whose keys have all ended opens nothing, also after somebody enables it. Create
+a new account with a key at the object instead.
 
 Nobody can end the wait by hand, neither in Accounts nor with `cld` or the API,
 which answers `409`. A waiting account can be disabled. When it is enabled later, it
@@ -804,7 +825,9 @@ the previous secret at once but leaves already issued access tokens valid until 
 An account that [waits for its application](#accounts-that-wait-for-their-application) cannot
 be made active; the answer is `409` with `SERVICE_ACCOUNT_WAITING`. One that was disabled while
 it waited waits again. A disabled account whose object no longer exists stays disabled; the answer
-is `409` with `SERVICE_ACCOUNT_OBJECT_ENDED`.
+is `409` with `SERVICE_ACCOUNT_OBJECT_ENDED`. If the application takes the account over at the
+same moment, the answer is `409` with `CONFLICT` and nothing changes: each key has an account of
+its own then, so check them and try again.
 
 Creation, status changes, API-key creation, and OAuth client operations are
 recorded as audit events with the administrator as actor and the service
