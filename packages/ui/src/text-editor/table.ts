@@ -1297,6 +1297,8 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
     if (edit && !shiftKey) choose(view, wrap, step(t, a, 1, 0));
     else if (!edit) open(view, wrap);
   } else if (key === "Escape") {
+    // It closes a menu that opened without taking the focus, and the cell stays as it is.
+    if (field.ownerDocument.querySelector("[data-keep-focus]")) return;
     taken();
     if (edit) cancel(view, wrap, choice, edit);
     else leave(view, wrap, "after");
