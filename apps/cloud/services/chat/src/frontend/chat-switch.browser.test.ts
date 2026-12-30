@@ -666,15 +666,19 @@ for (const way of [
     await chooseThread(page, "All threads", "Harvest");
     await page.waitForURL(`**/t/${thread}`);
     await open(page, b);
-    // So many that the feed does not load all of them on its own before the answer goes out.
-    for (let index = 0; index < 250; index++) harness.receive(a.id, tobias, `News ${index + 1}`);
+    for (let index = 0; index < 60; index++) harness.receive(a.id, tobias, `News ${index + 1}`);
     await page
       .locator('[data-k2-part="Row"]')
       .filter({ has: row(page, a) })
-      .getByText("News 250")
+      .getByText("News 60")
       .waitFor();
+    // The chat opens at the first of the news. The feed gets no more of them on its own, so the newest messages are not
+    // there yet when the answer goes out.
+    await page.route(
+      (url) => url.pathname === `/api/chat/conversations/${a.id}/messages` && url.searchParams.has("after"),
+      () => {},
+    );
     await open(page, a);
-    // The chat opens at the first of the news, so the newest messages are not there yet when the answer to it goes out.
     const answered = feed(page)
       .locator(".k2b-virtual-feed__item")
       .filter({ has: page.getByText("News 2", { exact: true }) });
