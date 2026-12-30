@@ -31,7 +31,7 @@ const LEVELS = ["none", "read", "write", "admin"] as const satisfies readonly Pe
 const rank = (level: PermissionLevel) => LEVELS.indexOf(level);
 const highest = (levels: readonly PermissionLevel[]) => levels.reduce<PermissionLevel>((a, b) => (rank(b) > rank(a) ? b : a), "none");
 
-/** Every sort of account that exists today. `app` is the account an app keeps for itself, `disabled` one switched off. */
+/** Every sort of account that exists today. `app` is the account with which an app itself signs in, `disabled` one switched off. */
 const SORTS = ["standalone", "agent", "user_delegated", "resource_bound", "app", "code", "disabled"] as const;
 type Sort = (typeof SORTS)[number];
 type Tier = "own" | "group" | "authenticated" | "public";
@@ -217,7 +217,8 @@ suite("access by the owner and the access of an account", () => {
     // The person owns the account and is in none of its groups; everything else is the person's own right.
     user_delegated: { own: false, group: false, authenticated: true, public: true },
     resource_bound: { own: true, group: false, authenticated: false, public: "read" },
-    app: { own: true, group: false, authenticated: false, public: true },
+    // Nothing is shared with the account with which an app itself signs in.
+    app: { own: false, group: false, authenticated: false, public: true },
     code: { own: true, group: false, authenticated: false, public: "read" },
     disabled: { own: true, group: false, authenticated: false, public: true },
   };
@@ -293,7 +294,7 @@ suite("access by the owner and the access of an account", () => {
     });
   });
 
-  test("some thousand random combinations differ from the rule before only where Code or the account of an object only reads what is public", async () => {
+  test("some thousand random combinations differ from the rule before only where Code or the account of an object only reads what is public, and at the account with which an app signs in", async () => {
     // A small generator with a fixed start, so that every run asks the same questions.
     let state = 6931;
     const random = (below: number) => {
@@ -357,9 +358,11 @@ suite("access by the owner and the access of an account", () => {
     }));
     // Someone who is not signed in gets exactly what is public.
     const publicShares = new Map([...(await levelsBefore(null, shares))].map(([id, row]) => [id, row.permission]));
-    // The one change: what is public counts for Code as well, and gives it and the account of an object `read` at most.
+    // What is public counts for Code as well, and gives it and the account of an object `read` at most. The account with
+    // which an app signs in has only what is public.
     const nowAt = (entry: (typeof subjects)[number], id: string) => {
       const open = publicShares.get(id);
+      if (entry.sort === "app") return open;
       if (open && (entry.sort === "code" || entry.sort === "resource_bound")) return rank(open) > rank("read") ? "read" : open;
       return before.get(entry)?.get(id)?.permission;
     };
@@ -379,23 +382,23 @@ suite("access by the owner and the access of an account", () => {
       const { old, now } = expected[index]!;
       return old === now ? [] : [{ sort: entry.sort, old, now }];
     });
-    // The comparison meets both changes, and nobody else gets anything else. What an account of an object read, it still reads.
+    // The comparison meets every change, and nobody else gets anything else. What an account of an object read, it still reads.
     const changedFor = (sort: string) => changed.filter((entry) => entry.sort === sort);
-    expect(new Set(changed.map((entry) => entry.sort))).toEqual(new Set(["code", "resource_bound"]));
+    expect(new Set(changed.map((entry) => entry.sort))).toEqual(new Set(["code", "resource_bound", "app"]));
     for (const sort of ["code", "resource_bound"]) expect(changedFor(sort).length, sort).toBeGreaterThan(20);
     expect(new Set(changedFor("code").map(({ old, now }) => `${old} -> ${now}`))).toEqual(new Set(["none -> read"]));
     for (const { old, now } of changedFor("resource_bound"))
       expect([rank(now) < rank(old), hasPermission(now, "read")], `${old} -> ${now}`).toEqual([true, true]);
+    for (const { old, now } of changedFor("app")) expect(rank(now), `${old} -> ${now}`).toBeLessThan(rank(old));
 
     for (const [index, { entry, accessIds }] of requests.slice(0, 800).entries())
       expect(await getEffectivePermission({ subject: entry.subject, accessIds })).toBe(expected[index]!.now);
     for (const entry of subjects) {
       const joined = await joinedLevels(entry.subject, shares);
-      const old = before.get(entry);
       for (const id of shares) {
         expect(joined.get(id), `${entry.sort} at one share`).toBe(nowAt(entry, id));
       }
-      const members = shares.filter((id) => !publicShares.has(id)).map((id) => old?.get(id)?.permission ?? "none");
+      const members = shares.filter((id) => !publicShares.has(id)).map((id) => nowAt(entry, id) ?? "none");
       expect(await getMemberPermission({ subject: entry.subject, accessIds: shares }), `${entry.sort} as a member`).toBe(highest(members));
     }
 
@@ -450,7 +453,7 @@ suite("access by the owner and the access of an account", () => {
       const granted = await createAccess({ principal, permission: "admin", object });
       if (granted.ok) created.access.push(granted.data.id);
       expect(granted.ok).toBe(!managed);
-      if (!granted.ok) expect(granted.error.status).toBe(400);
+      if (!granted.ok) expect(granted.error.status).toBe(sort === "app" ? 403 : 400);
     }
     const share = await addAccess({ serviceAccountId: accounts[sort] }, "write");
     const raised = await updateAccess({ id: share, permission: "admin", object });
@@ -516,7 +519,7 @@ suite("access by the owner and the access of an account", () => {
         standalone: own,
         agent: own,
         resource_bound: own,
-        app: own,
+        app: [true, true, false, false, false],
         code: nowhere,
         disabled: nowhere,
       };

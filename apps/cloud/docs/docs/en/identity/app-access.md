@@ -48,7 +48,8 @@ For a service account, its access and its owner decide:
 | Uses the rights of a person, such as a personal API key | Like the person | Like the person | Like the person | Like the person |
 | Account of a person with rights of its own | If the person may enter | No | With a right of its own, if the person may enter | With an entry for exactly this account, if the person may enter |
 | Account of the organization | Yes | No | With a right of its own or of its group | With an entry for the account or its group |
-| Account of an object or an app, such as an API key at a Space | Yes | No | With a right of its own | With an entry for exactly this account |
+| Account of an object, such as an API key at a Space | Yes | No | With a right of its own | With an entry for exactly this account |
+| [Account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in) | Yes | No | Only through what is public | No |
 | Account of Code | Only through its mandate | No | Only through its mandate | Only through its mandate |
 
 The API key of an object can also call other applications, such as PDF tools.
@@ -277,7 +278,9 @@ editor does not make them configurable automatically.
 ### Restrict who may manage the list
 
 Users, groups, and service accounts may receive **Use** (`read`) or **Manage
-access** (`admin`). The signed-in audience may receive only Use. Public grants
+access** (`admin`). The [account with which an app signs
+in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in) may
+receive neither. The signed-in audience may receive only Use. Public grants
 and a separate Write level are not supported for app access.
 
 An optional `canManage(authority, { db })` callback adds an application-owned

@@ -83,12 +83,29 @@ manages it (`managedBy`). Every resolver of the platform applies this table:
 | Owned by a person, with rights of its own (`access: "own"`) | Yes, View or Edit, while its [basis](#an-account-of-a-person-with-rights-of-its-own) counts | No | No | Yes, but only for reading |
 | Owned by the organization | Yes | Yes | No | Yes |
 | Owned by an object, such as an API key at a Space | Yes | No | No | Yes, but only for reading |
-| Kept by an app for itself | Yes | No | No | Yes |
+| With which an app itself signs in | No | No | No | Yes |
 | Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
 
 An API key of an object and Code read what is public and never change it, also
 when the public share allows Edit or Manage. To let them write, share the target
 with their account.
+
+### The account with which an app signs in
+
+An app signs in with an account of its own, `cloud.app/<appId>`. This account only
+proves which app is calling, so it gets nothing through shares. It reads and uses
+what is public. This holds for every object, for the list of who may use an app, and
+for AI models.
+
+`createAccess()`, `updateAccess()` and `renewAccess()` refuse every level except
+`none` for it with the code `ACCOUNT_ONLY_SIGNS_APP_IN` and status `403`. An entry
+for it counts nowhere, and `AccessEntry.atRest` is `true`. You can still delete the entry.
+
+If your app does work that needs access, give the work an account of its own with
+[`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
+and share the target with that account. Calls from your app to other apps need no share.
+
+### Who keeps a resource manageable
 
 Only an account of the organization that was created by hand keeps a resource
 manageable. The platform and the database refuse `admin` for every account that
@@ -367,8 +384,9 @@ If the object comes back, or inherits the entry again, the permission counts aga
 
 ### Show what is at rest
 
-A permission is **at rest** if its basis exists but does not count now. The row
-stays, and `AccessEntry.atRest` is `true`. A list that you read with your own query
+A permission is **at rest** if its basis exists but does not count now. So is every
+entry for [the account with which an app signs in](#the-account-with-which-an-app-signs-in).
+The row stays, and `AccessEntry.atRest` is `true`. A list that you read with your own query
 gets the value from `accessAtRest()`, for the table alias `a`:
 
 ```ts
@@ -385,7 +403,8 @@ permission with an inherited basis is shown at rest.
 
 If somebody adds the account again and it has an entry at the object, call
 `renewAccess({ id, permission, resourceAccess })` instead of answering that it
-exists already. An entry at rest gets a new basis and the new level. An entry that
+exists already. An entry at rest gets a new basis and the new level, unless an app
+signs in with the account. An entry that
 counts stays as it is, and the answer is `409`.
 
 If the basis is deleted, the database deletes the permission with it. Your own
