@@ -1,9 +1,23 @@
-import { Lexer, type MarkedExtension, Tokenizer, type TokenizerAndRendererExtension } from "marked";
-import { NOTICE_CARD_CLASSES, type NoticeTone } from "../surfaces/notice-card-classes";
+import { Lexer, Marked, type MarkedExtension, Tokenizer, type TokenizerAndRendererExtension } from "marked";
+import { NOTICE_CARD_CLASSES } from "../surfaces/notice-card-classes";
 import { type MarkdownInfoBlockMessages, resolveMarkdownInfoBlockMessages } from "./markdown-info-block-messages";
 
 /**
  * Markdown info blocks: one grammar and one look for every Markdown surface.
+ *
+ * ```markdown
+ * > [!recipe] Pancakes
+ * > Mix flour, milk, and eggs.
+ * ```
+ *
+ * A quote whose first line starts with `[!word]` is a block, whatever the word
+ * is, as far as the quote goes. The rest of that line is a plain-text title. A
+ * word has up to 60 letters and digits of any language, spaces, `-`, and `_`,
+ * and starts with a letter or a digit; letter case makes no difference. What
+ * follows a `|` behind the word, and a `+` or `-` behind the brackets, neither
+ * shows nor changes anything. Every other quote stays a quote.
+ *
+ * The older form knows five types and is read as before:
  *
  * ```markdown
  * :::warning Before deleting
@@ -14,34 +28,53 @@ import { type MarkdownInfoBlockMessages, resolveMarkdownInfoBlockMessages } from
  * The opening line holds `:::`, a type in any letter case, and an optional
  * plain-text title. The block ends at a line holding only `:::`, indented no
  * deeper than the opener; code, lists, quotes, and HTML inside the body cannot
- * end it. The body is ordinary Markdown. A block that is never closed stays
- * ordinary text.
+ * end it. A block that is never closed stays ordinary text.
+ *
+ * The body of both is ordinary Markdown.
  */
 
-const TONES = {
-  note: "neutral",
-  info: "info",
-  success: "success",
-  warning: "warning",
-  danger: "danger",
-} as const satisfies Record<string, NoticeTone>;
+const TYPES = ["note", "info", "success", "warning", "danger"] as const;
 
-// Tabler outline paths (@tabler/icons 3.48.0), without the transparent canvas path.
-const ICON_PATHS = {
-  note: ["M13 20l7 -7", "M13 20v-6a1 1 0 0 1 1 -1h6v-7a2 2 0 0 0 -2 -2h-12a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7"],
-  info: ["M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0", "M12 9h.01", "M11 12h1v4h1"],
-  success: ["M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M9 12l2 2l4 -4"],
+const OCTAGON = [
+  "M12.802 2.165l5.575 2.389c.48 .206 .863 .589 1.07 1.07l2.388 5.574c.22 .512 .22 1.092 0 1.604l-2.389 5.575c-.206 .48 -.589 .863 -1.07 1.07l-5.574 2.388c-.512 .22 -1.092 .22 -1.604 0l-5.575 -2.389a2.036 2.036 0 0 1 -1.07 -1.07l-2.388 -5.574a2.036 2.036 0 0 1 0 -1.604l2.389 -5.575c.206 -.48 .589 -.863 1.07 -1.07l5.574 -2.388a2.036 2.036 0 0 1 1.604 0",
+  "M12 8v4",
+  "M12 16h.01",
+];
+
+/**
+ * Tone and icon of the words with a look of their own: the five types, and three that show their name when they have no
+ * title. Tabler outline paths (@tabler/icons 3.49.0), without the transparent canvas path.
+ */
+const LOOKS = {
+  note: ["neutral", "M13 20l7 -7", "M13 20v-6a1 1 0 0 1 1 -1h6v-7a2 2 0 0 0 -2 -2h-12a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7"],
+  info: ["info", "M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0", "M12 9h.01", "M11 12h1v4h1"],
+  success: ["success", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M9 12l2 2l4 -4"],
   warning: [
+    "warning",
     "M12 9v4",
     "M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0",
     "M12 16h.01",
   ],
-  danger: [
-    "M12.802 2.165l5.575 2.389c.48 .206 .863 .589 1.07 1.07l2.388 5.574c.22 .512 .22 1.092 0 1.604l-2.389 5.575c-.206 .48 -.589 .863 -1.07 1.07l-5.574 2.388c-.512 .22 -1.092 .22 -1.604 0l-5.575 -2.389a2.036 2.036 0 0 1 -1.07 -1.07l-2.388 -5.574a2.036 2.036 0 0 1 0 -1.604l2.389 -5.575c.206 -.48 .589 -.863 1.07 -1.07l5.574 -2.388a2.036 2.036 0 0 1 1.604 0",
-    "M12 8v4",
-    "M12 16h.01",
+  danger: ["danger", ...OCTAGON],
+  tip: [
+    "success",
+    "M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7",
+    "M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3",
+    "M9.7 17l4.6 0",
   ],
-} as const;
+  important: [
+    "important",
+    "M8 9h8",
+    "M8 13h6",
+    "M15 18h-2l-5 3v-3h-2a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v5.5",
+    "M19 16v3",
+    "M19 22v.01",
+  ],
+  caution: ["danger", ...OCTAGON],
+};
+
+/** The look of every other word. */
+const OTHER_LOOK = ["neutral", "M18 7v14l-6 -4l-6 4v-14a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4"];
 
 export const MARKDOWN_CALLOUT_CLASSES = { root: "k2b-callout", icon: "k2b-callout__icon" } as const;
 
@@ -59,21 +92,26 @@ export const MARKDOWN_CALLOUT_ICON_ATTRIBUTES = {
   "stroke-linejoin": "round",
 } as const;
 
-export type MarkdownInfoBlockType = keyof typeof TONES;
+export type MarkdownInfoBlockType = (typeof TYPES)[number];
 
 export type MarkdownInfoBlock = {
+  /** The type that `word` names; `note` for every other word. */
   type: MarkdownInfoBlockType;
+  /** The word of a block in the form of a quote, as it is written. Pass it on to `renderMarkdownInfoBlock()`. */
+  word?: string;
   /** Plain-text title from the opening line. */
   title?: string;
-  /** Raw Markdown between the opening and closing lines, with `\n` line breaks. */
+  /** Raw Markdown of the body with `\n` line breaks, without the `>` of a quote. */
   body: string;
-  /** Source length through the closing line, or the whole source when the block is not closed. */
+  /** Source length through the last line of the block, or the whole source when the block is not closed. */
   length: number;
   closed: boolean;
 };
 
 export type MarkdownInfoBlockRenderInput = {
   type: MarkdownInfoBlockType;
+  /** The word of a scanned block. It decides the look and the name; without one, `type` does. */
+  word?: string;
   title?: string;
   /** Already rendered body HTML. The caller owns its sanitization. */
   bodyHtml: string;
@@ -82,21 +120,24 @@ export type MarkdownInfoBlockRenderInput = {
 };
 
 const OPENER = /^( {0,3}):::(note|info|success|warning|danger)(?:[ \t]+(.*?))?[ \t]*$/i;
-const START = /^ {0,3}:::(?:note|info|success|warning|danger)(?=[ \t\n]|$)/i;
+const START = /^ {0,3}(?::::(?:note|info|success|warning|danger)(?=[ \t\n]|$)|>[ \t]*\[!)/i;
 const OPENERS = /(?<=^|\n) {0,3}:::(?:note|info|success|warning|danger)(?=[ \t\n]|$)/gi;
 const CLOSING = /^( {0,3}):::[ \t]*$/;
 const FENCE = /^( *)(`{3,}|~{3,})(.*)$/;
 
+/** Up to the first `]`, in composed letters (NFC). Marks belong to the letters of many languages. */
+const QUOTE_WORD = /^\[!([\p{L}\p{Nd}][\p{L}\p{M}\p{Nd} _-]{0,59})(?:\|[^[]*)?$/u;
+
+/** Word and title of a quote's first line without its `>`; undefined when the quote stays a quote. */
+const quoteHead = (line: string): Pick<MarkdownInfoBlock, "type" | "word" | "title"> | undefined => {
+  const [, inside = "", title] = /^ {0,3}(\[![^\]]*)\](?:[+-]?[ \t]+(.*)|[+-]?)$/.exec(line) ?? [];
+  const word = QUOTE_WORD.exec(inside.normalize("NFC"))?.[1]?.trim();
+  if (!word) return undefined;
+  return { type: TYPES.find((type) => type === word.toLowerCase()) ?? "note", word, title: title?.trim() || undefined };
+};
+
 type ContainerKind = "code" | "fences" | "list" | "blockquote" | "html";
 type ContainerToken = NonNullable<ReturnType<Tokenizer[ContainerKind]>>;
-
-const LABELS: Record<MarkdownInfoBlockType, (t: MarkdownInfoBlockMessages) => string> = {
-  note: (t) => t.infoBlockNote,
-  info: (t) => t.infoBlockInfo,
-  success: (t) => t.infoBlockSuccess,
-  warning: (t) => t.infoBlockWarning,
-  danger: (t) => t.infoBlockDanger,
-};
 
 const escapeHtml = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -175,6 +216,14 @@ const interruptsParagraph = (line: string): boolean => Lexer.rules.block.gfm.par
 const infoBlockReader = (source: string) => {
   const outcomes = new Map<number, number>();
   let tokenizer: Tokenizer | undefined;
+  // One tokenizer per document: its lexer queues inline work that nothing drains.
+  const blocks = (): Tokenizer => {
+    if (!tokenizer) {
+      tokenizer = new Tokenizer({ gfm: true });
+      new Lexer({ gfm: true, tokenizer });
+    }
+    return tokenizer;
+  };
 
   /** Code, lists, quotes, and HTML whose lines belong to the body even when one of them reads `:::`. */
   const container = (offset: number, line: string, paragraph: boolean): ContainerToken | undefined => {
@@ -190,12 +239,7 @@ const infoBlockReader = (source: string) => {
               ? "html"
               : undefined;
     if (!kind || (paragraph && !interruptsParagraph(line))) return undefined;
-    if (!tokenizer) {
-      // One tokenizer per document: its lexer queues inline work that nothing drains.
-      tokenizer = new Tokenizer({ gfm: true });
-      new Lexer({ gfm: true, tokenizer });
-    }
-    return tokenizer[kind](source.slice(offset));
+    return blocks()[kind](source.slice(offset));
   };
 
   /** Offset of the closing line for a body that starts at `start`, or -1 when the block never closes. */
@@ -236,10 +280,22 @@ const infoBlockReader = (source: string) => {
     return result;
   };
 
+  /** marked alone decides how far the quote goes and what a tab behind `>` means. */
+  const quoteBlock = (offset: number): MarkdownInfoBlock | null => {
+    const quote = blocks().blockquote(source.slice(offset));
+    if (!quote) return null;
+    const end = lineEnd(quote.text, 0);
+    const head = quoteHead(quote.text.slice(0, end));
+    if (!head) return null;
+    const length = Math.min(quote.raw.length + 1, source.length - offset);
+    return { ...head, body: quote.text.slice(end + 1), length, closed: true };
+  };
+
   return (offset: number): MarkdownInfoBlock | null => {
     const firstEnd = lineEnd(source, offset);
-    const opener = OPENER.exec(source.slice(offset, firstEnd));
-    if (!opener) return null;
+    const line = source.slice(offset, firstEnd);
+    const opener = OPENER.exec(line);
+    if (!opener) return START.test(line) ? quoteBlock(offset) : null;
     const indent = opener[1]!.length;
     const type = opener[2]!.toLowerCase() as MarkdownInfoBlockType;
     const title = opener[3]?.trim() || undefined;
@@ -251,37 +307,45 @@ const infoBlockReader = (source: string) => {
   };
 };
 
+/** Moves `offset` on by `count` characters of the text in which each `\r\n` of `source` is one line break. */
+const advance = (source: string, offset: number, count: number): number => {
+  for (let index = 0; index < count; index++) offset += source[offset] === "\r" && source[offset + 1] === "\n" ? 2 : 1;
+  return offset;
+};
+
 /**
  * Reads the info block that starts `source`. Returns `null` when the first
- * line is not an info-block opener. Applications with their own Markdown
- * pipeline use this to recognize exactly the blocks `MarkdownView` renders.
- * Any line endings are accepted; `length` counts `source` as given.
+ * line does not open one. Applications with their own Markdown pipeline use
+ * this to recognize exactly the blocks `MarkdownView` renders. Any line
+ * endings are accepted; `length` counts `source` as given.
  */
 export const scanMarkdownInfoBlock = (source: string): MarkdownInfoBlock | null => {
   const normalized = source.replace(/\r\n?/g, "\n");
   const block = infoBlockReader(normalized)(0);
-  if (!block || normalized.length === source.length) return block;
-  // Only `\r\n` shortens the source; count each one twice up to the block's end.
-  let length = 0;
-  for (let index = 0; index < block.length; index++) length += source[length] === "\r" && source[length + 1] === "\n" ? 2 : 1;
-  return { ...block, length };
+  return !block || normalized.length === source.length ? block : { ...block, length: advance(source, 0, block.length) };
 };
 
 const renderBlock = (input: Omit<MarkdownInfoBlockRenderInput, "locale">, messages: MarkdownInfoBlockMessages): string => {
-  const name = input.title
-    ? `<p class="${NOTICE_CARD_CLASSES.title}">${escapeHtml(input.title)}</p>`
-    : `<span class="k2b-sr-only">${escapeHtml(LABELS[input.type](messages))}: </span>`;
+  const word = input.word ?? input.type;
+  const name = word.toLowerCase();
+  const known = Object.hasOwn(LOOKS, name) ? (name as keyof typeof LOOKS) : undefined;
+  const label = known ? messages[known] : word.replace(/^./u, (first) => first.toUpperCase());
+  const title = input.title || (TYPES.some((type) => type === known) ? undefined : label);
+  const heading = title
+    ? `<p class="${NOTICE_CARD_CLASSES.title}">${escapeHtml(title)}</p>`
+    : `<span class="k2b-sr-only">${escapeHtml(label)}: </span>`;
+  const [tone, ...paths] = known ? LOOKS[known] : OTHER_LOOK;
   const icon = `<svg ${Object.entries(MARKDOWN_CALLOUT_ICON_ATTRIBUTES)
     .map(([name, value]) => `${name}="${value}"`)
-    .join(" ")}>${ICON_PATHS[input.type].map((d) => `<path d="${d}"></path>`).join("")}</svg>`;
-  return `<aside class="${NOTICE_CARD_CLASSES.root} ${MARKDOWN_CALLOUT_CLASSES.root}" data-tone="${TONES[input.type]}" role="note">${icon}${name}<div class="${NOTICE_CARD_CLASSES.body}">${input.bodyHtml}</div></aside>`;
+    .join(" ")}>${paths.map((d) => `<path d="${d}"></path>`).join("")}</svg>`;
+  return `<aside class="${NOTICE_CARD_CLASSES.root} ${MARKDOWN_CALLOUT_CLASSES.root}" data-tone="${tone}" role="note">${icon}${heading}<div class="${NOTICE_CARD_CLASSES.body}">${input.bodyHtml}</div></aside>`;
 };
 
 /**
  * Renders a callout on a tinted surface without a border. The decorative icon
  * and title use the tone colour; body text stays neutral. A title is the
- * visible heading and names the block; without one, screen readers hear the
- * localized type name.
+ * visible heading and names the block. Without one, a word other than the five
+ * types is the heading, and screen readers hear the localized name of a type.
  */
 export const renderMarkdownInfoBlock = (input: MarkdownInfoBlockRenderInput): string =>
   renderBlock(input, resolveMarkdownInfoBlockMessages(input.locale));
@@ -289,7 +353,8 @@ export const renderMarkdownInfoBlock = (input: MarkdownInfoBlockRenderInput): st
 /**
  * What one `marked` lexer run knows about its document: the opening lines, the
  * blocks read so far, the length of the last top-level source, and the extent
- * of the last top-level paragraph `start` measured.
+ * of the last top-level paragraph `start` measured. The openers are those of
+ * the `:::` form; a quote ends a paragraph by itself.
  */
 type DocumentState = {
   source: string;
@@ -384,25 +449,19 @@ const createExtension = (messages: MarkdownInfoBlockMessages): MarkedExtension =
       }
       document.top = source.length;
       if (!START.test(source)) return undefined;
-      const block = closedBlockAt(document, document.source.length - source.length);
+      const from = document.source.length - source.length;
+      const block = closedBlockAt(document, from);
       if (!block) return undefined;
       return {
         type: "markdownInfoBlock",
         raw: source.slice(0, block.length),
-        blockType: block.type,
-        title: block.title,
+        block: { ...block, from },
         tokens: this.lexer.blockTokens(block.body, []),
       };
     },
     renderer(token) {
-      return renderBlock(
-        {
-          type: token.blockType as MarkdownInfoBlockType,
-          title: token.title as string | undefined,
-          bodyHtml: this.parser.parse(token.tokens ?? []),
-        },
-        messages,
-      );
+      const { type, word, title } = token.block as MarkdownInfoBlock;
+      return renderBlock({ type, word, title, bodyHtml: this.parser.parse(token.tokens ?? []) }, messages);
     },
   };
   return {
@@ -435,4 +494,29 @@ export const markdownInfoBlocks = (options: { locale?: string } = {}): MarkedExt
   const extension = extensions.get(messages) ?? createExtension(messages);
   extensions.set(messages, extension);
   return extension;
+};
+
+/**
+ * Where the info blocks of a whole document start, as `MarkdownView` draws
+ * them, with what `scanMarkdownInfoBlock` says about each. A quote is a block
+ * only at the top level, which its own line cannot tell. Any line endings are
+ * accepted; `from` and `length` count `source` as given.
+ */
+export const findMarkdownInfoBlocks = (source: string): (MarkdownInfoBlock & { from: number })[] => {
+  const normalized = source.replace(/\r\n?/g, "\n");
+  if (!/^ {0,3}(?::::|>[ \t]*\[!)/m.test(normalized)) return [];
+  const lexer = new Lexer(new Marked(markdownInfoBlocks()).defaults);
+  // The blocks alone: nothing drains the inline work.
+  lexer.blockTokens(normalized, lexer.tokens);
+  const found = lexer.tokens.flatMap((token) =>
+    token.type === "markdownInfoBlock" ? [token.block as MarkdownInfoBlock & { from: number }] : [],
+  );
+  if (normalized.length === source.length) return found;
+  let given = 0;
+  let read = 0;
+  return found.map((block) => {
+    given = advance(source, given, block.from - read);
+    read = block.from;
+    return { ...block, from: given, length: advance(source, given, block.length) - given };
+  });
 };

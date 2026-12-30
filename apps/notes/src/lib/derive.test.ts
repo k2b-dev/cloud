@@ -58,6 +58,15 @@ test("Notebooks chart blocks give the preview and stay out of the excerpt", () =
   expect(meta.excerpt).toBe("Vorher. Nur ein Hinweis.");
 });
 
+test("a notice in the form of a quote reads like its title and its text, without its signs", () => {
+  const meta = deriveMeta(
+    "# Kaffee\n\n> [!recipe] Eiskaffee\n> Kalt #sommer\n>\n> ## Zutaten\n>\n> - [ ] Eis kaufen\n\n> [!tip]\n> Mit Sahne.\n\n> Zitat",
+  );
+  expect(meta).toMatchObject({ headings: ["Zutaten"], tags: ["sommer"], tasks: [{ done: false, text: "Eis kaufen" }] });
+  expect(meta.excerpt).toBe("Eiskaffee Kalt Mit Sahne. Zitat");
+  expect(deriveLines("> [!recipe] Eiskaffee\n> Kalt")).toEqual(["Eiskaffee", "Kalt"]);
+});
+
 test("long runs of Markdown punctuation derive in linear time", () => {
   // Shared notes come from strangers, so a pattern that backtracks would freeze the overview of whoever opens one.
   const n = 200_000;

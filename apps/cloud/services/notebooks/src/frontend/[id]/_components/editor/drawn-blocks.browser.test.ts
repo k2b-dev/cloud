@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Browser, devices, type Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import type { NoteBlockKind } from "../../../lib/editor/note-blocks";
-import { DRAWN_BLOCKS, drawingsOf, KIND_SAMPLES } from "./every-kind.fixture";
+import { DRAWN_BLOCKS, drawingsOf, KIND_SAMPLES, NOTICES } from "./every-kind.fixture";
 import { openNote } from "./long-note.browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
@@ -22,14 +22,25 @@ afterAll(async () => {
   server?.stop();
 });
 
-/** Every kind of the fixture, and the two blocks of this rule that it has only as part of another kind or not at all. */
-const SAMPLES: Record<string, string> = { ...KIND_SAMPLES, map: DRAWN_BLOCKS.map, formula: DRAWN_BLOCKS.formula };
+/**
+ * Every kind of the fixture, with the two forms of a notice apart, and the two blocks of this rule that it has only as
+ * part of another kind or not at all.
+ */
+const SAMPLES: Record<string, string> = {
+  ...KIND_SAMPLES,
+  notice: NOTICES.fenced,
+  noticeQuote: NOTICES.quote,
+  map: DRAWN_BLOCKS.map,
+  formula: DRAWN_BLOCKS.formula,
+};
 /** Kinds that hold still. */
 const STILL: readonly NoteBlockKind[] = ["preview", "data", "mermaid"];
 /** Kinds that still follow the caret, and by how many pixels a click moves them today, at 1440 and at 390 px. */
-const MOVES: Partial<Record<NoteBlockKind, readonly [wide: number, narrow: number]>> = {
+const MOVES: Partial<Record<NoteBlockKind | "noticeQuote", readonly [wide: number, narrow: number]>> = {
   markup: [12, 12],
   notice: [17, 17],
+  // Both notices at once, for a click between them: a quote has no closing line, so its source is lower than the box.
+  noticeQuote: [78, 78],
   image: [168, 168],
   link: [1, 26],
   anchor: [1, 1],
@@ -103,7 +114,9 @@ const spotOn = (page: Page, kind: string, block: number, place: "left" | "middle
 
 for (const [index, width] of [1440, 390].entries())
   test(`a click into or beside a block of every kind moves nothing at ${width} px`, async () => {
-    expect([...STILL, ...Object.keys(MOVES)].sort(), "every kind stands in one of the two lists").toEqual(Object.keys(KIND_SAMPLES).sort());
+    expect([...STILL, ...Object.keys(MOVES)].sort(), "every kind stands in one of the two lists").toEqual(
+      [...Object.keys(KIND_SAMPLES), "noticeQuote"].sort(),
+    );
     const drawings = drawingsOf(kindsNote);
     const kinds = Object.keys(SAMPLES);
     const moved: Record<string, number> = {};

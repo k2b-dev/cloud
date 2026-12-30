@@ -546,7 +546,8 @@ export const renderNotebookBook = (
         );
       continue;
     }
-    const notice = /^ {0,3}:::/.test(line) ? scanMarkdownInfoBlock(markdown.slice(lineOffsets[index])) : null;
+    // A quote is literal, so a ">" here opens a notice.
+    const notice = /^ {0,3}(?::::|>)/.test(line) ? scanMarkdownInfoBlock(markdown.slice(lineOffsets[index])) : null;
     const opener = notice ? null : /^ {0,3}:::(query|toc|data|chart|map)[ \t]*$/.exec(line);
     if (!notice && !opener) {
       // Source positions are optional for nested Markdown, but never guessed.
@@ -570,7 +571,7 @@ export const renderNotebookBook = (
     const blockLines = remaining.slice(0, extent).replace(/\n$/, "").split("\n");
     const closed = notice ? notice.closed : blockLines.length > 1 && /^ {0,3}:::[ \t]*$/.test(blockLines.at(-1)!);
     index = closed ? start + blockLines.length - 1 : lines.length;
-    const body = blockLines.slice(1, closed ? -1 : undefined).join("\n");
+    const body = notice?.closed ? notice.body : blockLines.slice(1, closed ? -1 : undefined).join("\n");
     prepared.push(
       "",
       slot(() => {
@@ -652,7 +653,13 @@ export const renderNotebookBook = (
           bodyLine += token.raw.split("\n").length - 1;
         }
         // Callouts share the type icon, tone colour, and optional title of every Markdown view.
-        return renderMarkdownInfoBlock({ type: notice.type, title: notice.title, bodyHtml: marked.parser(bodyTokens), locale });
+        return renderMarkdownInfoBlock({
+          type: notice.type,
+          word: notice.word,
+          title: notice.title,
+          bodyHtml: marked.parser(bodyTokens),
+          locale,
+        });
       }),
       "",
     );

@@ -1,4 +1,5 @@
 import { type DateContext, dates, i18n } from "@k2b/stdlib";
+import { findMarkdownInfoBlocks } from "@k2b/ui";
 import type { MailAddress } from "./contracts";
 import { messageForwardTextOf } from "./forward-text";
 
@@ -61,10 +62,14 @@ ${messageForwardTextOf(message)}`;
 
 /**
  * Whether a body quotes on its own, as "Quote selection" does: a Markdown quote line or an HTML blockquote outside code
- * blocks. Then the whole original stays out, so nothing goes along twice.
+ * blocks. Then the whole original stays out, so nothing goes along twice. An info block (`> [!note]`) is no quote, only
+ * what it holds can be one.
  */
 export const bodyQuotes = (body: string): boolean => {
-  const prose = body.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm, "");
+  let text = body;
+  for (const { from, length, word, body: inside } of findMarkdownInfoBlocks(body).reverse())
+    if (word !== undefined) text = `${text.slice(0, from)}${inside}\n${text.slice(from + length)}`;
+  const prose = text.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm, "");
   return /^ {0,3}>/m.test(prose) || /<blockquote\b/i.test(prose);
 };
 

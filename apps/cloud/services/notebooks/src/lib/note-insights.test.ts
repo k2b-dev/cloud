@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { renderNotebookBook } from "./book-renderer";
 import { linkExcerpt } from "./link-excerpt";
-import { countWords, extractHeadingLines, extractOutline, extractTocFromMarkdown, hasOwnContents, headingAtLine } from "./note-insights";
+import {
+  countWords,
+  extractHeadingLines,
+  extractOutline,
+  extractTaskProgress,
+  extractTocFromMarkdown,
+  hasOwnContents,
+  headingAtLine,
+} from "./note-insights";
 
 describe("note insights", () => {
   test("code info strings cannot close fences or hide following headings", () => {
@@ -51,6 +59,19 @@ Text
   const yesterday = extractOutline(today.replace("Text", "Alter Text").replace("## Rückfragen", "\n## Rückfragen\n"));
   expect(outline.map((item) => item.digest === yesterday.find((old) => old.id === item.id)?.digest)).toEqual([true, true, false, true]);
   expect(extractOutline(null)).toEqual([]);
+});
+
+test("tasks in a notice count alike in both forms; those in an ordinary quote do not", () => {
+  const tasks = ["- [x] Mix", "- [ ] Bake", "", "```", "- [ ] code", "```"];
+  const quoted = (head: string) => `${head}\n${tasks.map((line) => `> ${line}`).join("\n")}`;
+  const old = `## Cook\n- [ ] Shop\n\n:::note Recipe\n${tasks.join("\n")}\n:::\n`;
+  const asQuote = `## Cook\n- [ ] Shop\n\n${quoted("> [!recipe] Pancakes")}\n`;
+  expect(extractTaskProgress(asQuote)).toEqual(extractTaskProgress(old));
+  expect(extractOutline(asQuote)[0]?.tasks).toEqual(extractOutline(old)[0]!.tasks);
+  expect(extractTaskProgress(quoted("> Pancakes"))).toEqual({ done: 0, total: 0 });
+  expect(extractOutline("> [!recipe]\n> ## Inside\n\n## Outside").map(({ text }) => text)).toEqual(
+    extractOutline(":::note\n## Inside\n:::\n\n## Outside").map(({ text }) => text),
+  );
 });
 
 /** Headings as people write them, with what the drawn one says. */

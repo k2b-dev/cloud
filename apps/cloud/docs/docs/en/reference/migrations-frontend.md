@@ -347,6 +347,20 @@ Move a block out of a list, or end it with a bare `:::` line, to keep it
 rendering. See [Markdown content](/en/ui/content/markdown#info-blocks) for the
 exact rules.
 
+## A quote that starts with a word in brackets is an info block
+
+A quote whose first line starts with `[!word]`, such as `> [!NOTE]` or
+`> [!recipe] Pancakes`, is an [info block](/en/ui/content/markdown#info-blocks)
+in every application that shows Markdown. Before, it was an ordinary quote
+that showed the brackets. `:::note` and the other older blocks look as before,
+and no stored text changes.
+
+To keep such a quote, write a backslash before the bracket: `> \[!NOTE]`.
+
+A renderer that calls `scanMarkdownInfoBlock()` line by line now also gets a
+block for such a quote. Pass the new `word` on to `renderMarkdownInfoBlock()`;
+without it, the block looks like its `type`.
+
 ## Notices have one calm look
 
 `NoticeCard` from `@k2b/ui` has one appearance: a light tint of its tone, no

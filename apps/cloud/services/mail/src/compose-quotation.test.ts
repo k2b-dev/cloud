@@ -9,6 +9,9 @@ test.each([
   ["a greater-than sign inside a line", "Order 2 > 1, as agreed.", false],
   ["four spaces make code, not a quote", "    > not a quote", false],
   ["a shell prompt in a fenced code block", "Run this:\n\n```sh\n> echo hello\n```\n\nThanks.", false],
+  ["an info block", "> [!warning] Wrong date\n> We meet on Sunday.\n\nYes.", false],
+  ["a quote inside an info block", "> [!note]\n> > Saturday at 11?\n\nYes.", true],
+  ["a quote below an info block", "> [!note]\n> Text\n\n> Saturday at 11?", true],
   ["a quote after a fenced code block", "```\ncode\n```\n\n> quoted", true],
 ])("bodyQuotes: %s", (_name, body, expected) => {
   expect(bodyQuotes(body)).toBe(expected);

@@ -11,6 +11,12 @@ export const directives: Record<BlockPreviewRange["type"], string> = {
   map: ":::map\ntitle: Sites\n:::",
 };
 
+/** Notices in both forms. */
+export const NOTICES = {
+  fenced: ":::warning Budget\n**Approve** the budget #money before the kickoff.\n:::\n\n:::info\nRead this first.\n:::",
+  quote: "> [!recipe] Pancakes\n> Mix **flour** and milk #food.\n\n> [!tip|50]\n> Let it rest.",
+};
+
 /** One text for each kind a note can draw. A new kind does not compile without its text here. */
 export const KIND_SAMPLES: Record<NoteBlockKind, string> = {
   markup: "Text with **bold**, *italic*, ~~old~~ and `code`.\n\n> A quote with **strong** words\n> and a second line\n\n---",
@@ -25,7 +31,7 @@ export const KIND_SAMPLES: Record<NoteBlockKind, string> = {
   anchor: "@prices",
   table:
     "| Item | Price | Quantity | Total |\n| --- | ---: | ---: | ---: |\n| Hosting #infra | 20 | 3 | =Price * Quantity |\n| Domain | 12 | 1 | =Price * Quantity |",
-  notice: ":::warning Budget\n**Approve** the budget #money before the kickoff.\n:::\n\n:::info\nRead this first.\n:::",
+  notice: `${NOTICES.fenced}\n\n${NOTICES.quote}`,
   data: "@project\n:::data\nstatus: planned\nowner: Ada\n:::",
   preview: Object.values(directives).join("\n\n"),
   section: "## A section\n\nText of the section.\n\n### Inside\n\nMore text.\n\n## The next section\n\nIts text.",

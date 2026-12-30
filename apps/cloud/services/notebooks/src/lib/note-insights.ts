@@ -3,7 +3,7 @@
  * and editor/detail islands.
  */
 import { frontMatterLength } from "@k2b/editor/markdown/lib/ligatures";
-import { literalMarkdownLines } from "@k2b/editor/markdown/lib/markdown-context";
+import { literalMarkdownLines, withoutNoticeQuotes } from "@k2b/editor/markdown/lib/markdown-context";
 import { readHeading } from "./heading-text";
 import { parseNotebookTocBlocks } from "./query-blocks";
 
@@ -155,7 +155,7 @@ const digestOf = (text: string): string => {
 
 /** The headings of `md` (from `extractHeadingLines`) with the tasks and the digest of the text directly under each. */
 export const outlineSections = (md: string | null, headings: readonly HeadingLine[]): OutlineItem[] => {
-  const lines = (md ?? "").split("\n");
+  const lines = withoutNoticeQuotes(md ?? "").split("\n");
   const titled = isTitled(md);
   return headings.map(({ line, ...item }, index) => {
     const body = lines.slice(line, (headings[index + 1]?.line ?? lines.length + 1) - 1);
@@ -179,7 +179,7 @@ export const extractTaskProgress = (md: string | null): TaskProgress => {
   if (!md) return { done: 0, total: 0 };
   let done = 0;
   let total = 0;
-  for (const match of md.matchAll(TASK_LINE_REGEX)) {
+  for (const match of withoutNoticeQuotes(md).matchAll(TASK_LINE_REGEX)) {
     total++;
     const marker = match[1];
     if (marker === "x" || marker === "X") done++;

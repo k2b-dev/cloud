@@ -444,9 +444,14 @@ and draws selection handles. Other selections keep their editor highlights.
 | `imageExtension` | `foreignImagesAsLinks: true` renders images from other origins as links without fetching them. The default renders images as before. |
 | `imageExtension` | `loadedImage(url)` returns an `<img>` element that the host has already loaded from this resolved URL, or found missing. The editor shows that element, so the image stands in its first frame. Return each element once. |
 | `mermaidExtension` | Required `configuration({ dark })` returns a Mermaid configuration. Optional `title(markdown)` names fullscreen views and exports; `locale` sets the detached preview's locale. Rendering is serialized, and cached results are separated by configuration callback and theme. |
-| `infoBlocksExtension` | Pass the current locale for untitled notice labels. An optional second argument `(body, source, from) => void` can decorate the rendered body. The trimmed Markdown in `source` starts at offset `from` in the document. |
+| `infoBlocksExtension` | Pass the current locale for the names of untitled info blocks. An optional second argument `{ html(body, source, from), connect(body) }` draws the application's own references in the body. The trimmed Markdown in `source` starts at offset `from` in the document; for a block in the form of a quote, its `>` signs are spaces there. |
 | `dataBlocksExtension`, `katexExtension` | Pass the current locale for the name of a block and its button. Without it, the page's `lang` decides. |
 | `namedBlocksExtension` | No options. The anchor line `@name` above a table, list, or other named block reads as a quiet label `name` until the caret enters that line. Data block anchors stay with `dataBlocksExtension` when the host adds it; without it they get the same label. |
+
+`literalMarkdownLines(markdown)` leaves out the first line of a `> [!word]`
+block, as it does for `:::note`, so a scan of source lines finds where a block
+starts. `withoutNoticeQuotes(markdown)` returns the text with spaces for the
+`>` signs of these blocks, and every other character at its place.
 
 For application directive ranges, the subpath exports `extractDataBlocks` and
 `extractNotebookDirectiveRanges`. The latter scans `query`, `toc`, `chart`, and
