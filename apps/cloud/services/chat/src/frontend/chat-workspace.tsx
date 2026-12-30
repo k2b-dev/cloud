@@ -2372,7 +2372,9 @@ export function ChatWorkspaceView(
       // Only the chat the page is at can say that it is lost. Another chat, or the list, says nothing about this one.
       const lost = !current && chat()?.id === message.chatId;
       const name = message.chatId === current ? message.name : message.fullName;
-      toast.error(lost ? t().noAccessDescription : t().messageWaits({ name }), { title: t().messageNotSentTitle });
+      // The files went with the session, so the message does not wait as a whole.
+      const reason = store?.sessionOver ? t().liveStopped : lost ? t().noAccessDescription : t().messageWaits({ name });
+      toast.error(reason, { title: t().messageNotSentTitle });
     }
   });
   const send = async (

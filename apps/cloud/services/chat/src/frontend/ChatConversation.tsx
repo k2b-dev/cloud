@@ -330,7 +330,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
     message.setShared(list);
     if (!removed.length) return;
     setTimeout(() => {
-      if (message.sending) return;
+      if (message.sending > 0) return;
       // A sent message took its uploads over (they are no longer ours); only a chip removed by hand gives one up.
       for (const attachment of removed) {
         if (!message.uploads.has(attachment.id) || message.shared().some((current) => current.id === attachment.id)) continue;
@@ -346,7 +346,6 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
     input: { text: string; attachments: readonly ChatAttachment[]; mentions: readonly ChatMention[] },
     giveBackText: ChatConversationProps["onGiveBack"],
   ) => {
-    message.returned = props.kept?.has(message) ?? false;
     const shift = input.text.length + 1;
     const mentions = [
       ...input.mentions,
@@ -988,18 +987,25 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
             error={hasUpload("failed") ? t().attachmentsFailed : undefined}
             dictation={props.dictation ? { source: props.dictation } : undefined}
             value={props.draft}
-            onValueChange={props.onDraftChange}
+            onValueChange={(text, reason) => {
+              if (!text && reason !== "submit") next().failed = false;
+              props.onDraftChange(text);
+            }}
             onSubmit={async ({ text, attachments, mentions: typed }) => {
               const message = next();
               const { onGiveBack } = props;
-              message.sending = true;
+              const failed = message.failed;
+              message.sending++;
+              message.failed = false;
               let sent = false;
               try {
                 sent = await props.onSend(text, refsOf(attachments), filesOf(attachments), mentionsOf(typed ?? []));
               } catch (error) {
+                message.failed = true;
                 if (shown === message) throw error;
               } finally {
-                message.sending = false;
+                message.sending--;
+                if (failed && !sent) message.failed = true;
               }
               // The message holds the files now: their chips and previews go, the stored files stay.
               if (sent) for (const attachment of attachments) forgetUpload(message, attachment.id);

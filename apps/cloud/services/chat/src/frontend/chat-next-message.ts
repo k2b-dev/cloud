@@ -24,10 +24,10 @@ export const createNextMessage = (key: string) => {
     retry: (_id: string) => {},
     mentions,
     setMentions,
-    /** It is being handed over; if that fails, its files are needed again. */
-    sending: false,
-    /** It could not be sent while its reader was elsewhere, so it waits for them. */
-    returned: false,
+    /** How often it is being handed over right now; if that fails, its files are needed again. */
+    sending: 0,
+    /** It could not be sent, so it stays together until the person sends it or empties the field, wherever they go. */
+    failed: false,
     arrived,
     setArrived,
     newest: undefined as string | undefined,
@@ -57,7 +57,7 @@ export const releaseFiles = (message: NextMessage, discard?: (attachmentId: stri
 
 /**
  * The next messages of chats that do not show now, but whose reader did not leave them either: the live chat behind a
- * held one, held ones that were refused, and one that is still being sent or came back unsent. Everything else goes
+ * held one, held ones that were refused, and one that is still being sent or could not be sent. Everything else goes
  * with its chat, and nothing waits longer than the session.
  */
 export const createKeptMessages = (options: {
@@ -69,7 +69,7 @@ export const createKeptMessages = (options: {
 }) => {
   let behind: NextMessage | undefined;
   const waiting = new Map<string, NextMessage>();
-  const unsent = (message: NextMessage) => message.sending || message.returned;
+  const unsent = (message: NextMessage) => message.sending > 0 || message.failed;
   /** Its chat opens anew then, so where the reader stood and what they had seen does not count any more. */
   const wait = (message: NextMessage) => {
     message.place = undefined;
@@ -87,7 +87,6 @@ export const createKeptMessages = (options: {
       const message = behind?.key === key ? behind : waiting.get(key);
       if (message === behind) behind = undefined;
       waiting.delete(key);
-      if (message) message.returned = false;
       return message;
     },
     /** Says for whom the message stays; undefined if it goes. */

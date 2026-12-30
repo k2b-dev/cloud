@@ -638,7 +638,7 @@ const holdNewest = async (page: Page, chat: Chat) => {
   const newest = (url: URL) =>
     url.pathname === `/api/chat/conversations/${chat.id}/messages` && !url.searchParams.has("before") && !url.searchParams.has("after");
   await page.route(newest, (route) => (route.request().method() === "GET" ? void waiting.push(route) : route.fallback()));
-  const asked = () => until(() => waiting.length > 0, "the newest messages to be asked for");
+  const asked = (count = 1) => until(() => waiting.length >= count, "the newest messages to be asked for");
   const take = async () => {
     await asked();
     return waiting.shift()!;
@@ -858,70 +858,214 @@ for (const viewport of sizes)
     await close();
   }, 60_000);
 
-test("a message that fails while its reader is on the way to the threads page gives its notice when that page opens", async () => {
-  harness.reset();
-  const [a] = addChats(1) as [Chat];
-  const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
-  const { page, close } = await load(`/app/chat/c/${a.id}/t/${thread}`, { viewport: { width: 390, height: 844 } });
-  await shown(page, a);
-  const away = () => page.getByRole("link", { name: "Back to the threads" }).click();
-  // The first way back needs no answer, because the page still has this thread. The next one asks for the whole chat.
-  await away();
-  await page.locator(`a[href$="/t/${thread}"]:visible`).first().click();
-  await page.waitForURL(`**/t/${thread}`);
-  await shown(page, a);
-  const newest = await holdNewest(page, a);
-  await say(page, "for Harvest only");
-  await newest.asked();
-  const answers = await holdAnswers(page);
-  await away();
-  await answers.asked(a.id);
-  await newest.fail();
-  // The thread is still on the screen, so the message comes back into its field.
-  await page.waitForFunction(
-    () =>
-      document.querySelector<HTMLTextAreaElement>('.chat-conversation__composer textarea:not([aria-hidden="true"])')?.value ===
-      "for Harvest only",
+const field = (page: Page, words: string) =>
+  page.waitForFunction(
+    (words) =>
+      document.querySelector<HTMLTextAreaElement>('.chat-conversation__composer textarea:not([aria-hidden="true"])')?.value === words,
+    words,
   );
-  expect(await visibleCount(notices(page))).toBe(0);
-  await answers.answer(a.id);
-  expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “Harvest”."]);
-  expect(await composer(page).count()).toBe(0);
-  await close();
-}, 60_000);
+/** Prepares an answer with a file in Harvest, whose newest messages are not loaded, and says which message it answers. */
+const answerWithFile = async (page: Page) => {
+  const answered = feed(page)
+    .locator(".k2b-virtual-feed__item")
+    .filter({ has: page.getByText("Harvest: update 22", { exact: true }) });
+  await answered.waitFor();
+  await answered.press("r");
+  await attach(page, "plan.txt");
+  return (await answered.getAttribute("data-key"))!;
+};
+/** The message stands in its field as it was written, and goes out once, as a whole. */
+const goesOutWhole = async (page: Page, replyTo: string) => {
+  await chip(page, "plan.txt").waitFor();
+  await chip(page, "Harvest: update 22").waitFor();
+  expect(await composer(page).inputValue()).toBe("Here is the plan");
+  expect(harness.discarded).toEqual([]);
+  expect(harness.posted).toEqual([]);
+  await composer(page).press("Enter");
+  expect((await sent(1))[0]).toMatchObject({ body: "Here is the plan", replyTo, attachments: ["A00001"] });
+  await field(page, "");
+  await settled(page);
+  expect(harness.posted.length).toBe(1);
+  expect(harness.discarded).toEqual([]);
+};
 
-for (const next of ["another chat", "the list of chats"] as const)
-  test(`a message that fails on the way to another thread names its thread and chat when its reader opens ${next} instead`, async () => {
+for (const from of ["a link", "the list"] as const)
+  test(`a message that fails on the way to the threads page waits as a whole, and its notice comes with that page: opened from ${from}`, async () => {
+    harness.reset();
+    const [a] = addChats(1) as [Chat];
+    const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+    const path = from === "a link" ? `/app/chat/c/${a.id}/t/${thread}` : "/app/chat";
+    const { page, close } = await load(path, { viewport: { width: 390, height: 844 } });
+    const away = () => page.getByRole("link", { name: "Back to the threads" }).click();
+    const harvest = async () => {
+      await page.locator(`a[href$="/t/${thread}"]:visible`).first().click();
+      await page.waitForURL(`**/t/${thread}`);
+      await shown(page, a);
+    };
+    if (from === "a link") {
+      await shown(page, a);
+      // The first way back needs no answer, because the page still has this thread. The next one asks for the whole chat.
+      await away();
+    } else await row(page, a).click();
+    await harvest();
+    const replyTo = await answerWithFile(page);
+    const newest = await holdNewest(page, a);
+    await say(page, "Here is the plan");
+    await newest.asked();
+    const answers = await holdAnswers(page);
+    await away();
+    await answers.asked(a.id);
+    await newest.fail();
+    // The thread is still on the screen, so the message comes back into its field.
+    await field(page, "Here is the plan");
+    expect(await visibleCount(notices(page))).toBe(0);
+    await answers.answer(a.id);
+    expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “Harvest”."]);
+    expect(await composer(page).count()).toBe(0);
+    await answers.release();
+    await harvest();
+    await goesOutWhole(page, replyTo);
+    await close();
+  }, 60_000);
+
+for (const next of ["that thread opens", "another chat opens", "a chat that was open before opens", "the list of chats opens"] as const)
+  test(`a message that fails on the way to another thread waits as a whole, and its notice names the place: ${next}`, async () => {
     harness.reset();
     const [a, b] = addChats(2) as [Chat, Chat];
     const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
     const { page, close } = await load("/app/chat");
+    if (next === "a chat that was open before opens") await open(page, b);
     await open(page, a);
     await chooseThread(page, "All threads", "Harvest");
     await page.waitForURL(`**/t/${thread}`);
     await shown(page, a);
+    const replyTo = await answerWithFile(page);
     const newest = await holdNewest(page, a);
     const answers = await holdAnswers(page);
-    await say(page, "for Harvest only");
+    await say(page, "Here is the plan");
     await newest.asked();
     await chooseThread(page, "Harvest", "General");
     await answers.asked(a.id);
     await newest.fail();
     // Harvest is still on the screen, so the message comes back into its field.
-    await page.waitForFunction(
-      () =>
-        document.querySelector<HTMLTextAreaElement>('.chat-conversation__composer textarea:not([aria-hidden="true"])')?.value ===
-        "for Harvest only",
-    );
+    await field(page, "Here is the plan");
     expect(await visibleCount(notices(page))).toBe(0);
-    if (next === "another chat") {
+    if (next === "that thread opens") await answers.answer(a.id);
+    else if (next === "the list of chats opens") await page.evaluate(() => history.go(-2));
+    else {
       await row(page, b).click();
       await answers.answer(b.id);
+      await page.waitForURL(`**/c/${b.id}`);
       await shown(page, b);
-    } else await page.evaluate(() => history.go(-2));
-    expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “Harvest · Team A”."]);
+    }
+    const place = next === "that thread opens" ? "Harvest" : "Harvest · Team A";
+    expect(await notSent(page)).toEqual(["Not sent", `Your message waits in “${place}”.`]);
+    await answers.release();
+    if (next !== "that thread opens") await open(page, a);
+    await chooseThread(page, next === "that thread opens" ? "General" : "All threads", "Harvest");
+    await page.waitForURL(`**/t/${thread}`);
+    await goesOutWhole(page, replyTo);
     await close();
   }, 60_000);
+
+for (const way of ["the person removes it", "the person empties the field and leaves"] as const)
+  test(`the file of a message that could not be sent waits, and the server deletes it when ${way}`, async () => {
+    harness.reset();
+    const [a] = addChats(1) as [Chat];
+    const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+    const { page, close } = await load(`/app/chat/c/${a.id}/t/${thread}`);
+    await shown(page, a);
+    await answerWithFile(page);
+    const newest = await holdNewest(page, a);
+    await say(page, "Here is the plan");
+    await newest.asked();
+    await newest.fail();
+    await field(page, "Here is the plan");
+    await newest.release();
+    // It failed in its own field and only then its reader leaves: it waits all the same.
+    await chooseThread(page, "Harvest", "General");
+    await page.waitForURL("**/t/general");
+    await settled(page);
+    await chooseThread(page, "General", "Harvest");
+    await page.waitForURL(`**/t/${thread}`);
+    await chip(page, "plan.txt").waitFor();
+    expect(harness.discarded).toEqual([]);
+    if (way === "the person removes it")
+      await page
+        .locator(".chat-conversation__composer")
+        .getByRole("button", { name: /Remove plan\.txt/ })
+        .click();
+    else {
+      await composer(page).fill("");
+      await chooseThread(page, "Harvest", "General");
+      await page.waitForURL("**/t/general");
+    }
+    await until(() => harness.discarded.length > 0, "the file to be deleted");
+    expect(harness.discarded).toEqual(["A00001"]);
+    await close();
+  }, 60_000);
+
+test("on a phone, two messages on their way at once in one thread both come back with their files", async () => {
+  harness.reset();
+  const [a] = addChats(1) as [Chat];
+  const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+  const { page, close } = await load(`/app/chat/c/${a.id}/t/${thread}`, { viewport: { width: 390, height: 844 } });
+  await shown(page, a);
+  const away = async () => {
+    await page.getByRole("link", { name: "Back to the threads" }).click();
+    await composer(page).waitFor({ state: "hidden" });
+  };
+  const back = async () => {
+    await page.locator(`a[href$="/t/${thread}"]:visible`).first().click();
+    await page.waitForURL(`**/t/${thread}`);
+    await shown(page, a);
+  };
+  await attach(page, "one.txt");
+  const newest = await holdNewest(page, a);
+  await say(page, "first");
+  await newest.asked();
+  await away();
+  await back();
+  await attach(page, "two.txt");
+  await say(page, "second");
+  await newest.asked(2);
+  await newest.fail();
+  await field(page, "first");
+  await away();
+  await newest.fail();
+  expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “Harvest”."]);
+  await back();
+  await chip(page, "one.txt").waitFor();
+  await chip(page, "two.txt").waitFor();
+  expect(await composer(page).inputValue()).toBe("second\nfirst");
+  expect(harness.discarded).toEqual([]);
+  await close();
+}, 60_000);
+
+test("a message that fails after the session ended does not claim to wait, because its files went with the session", async () => {
+  harness.reset();
+  const [a] = addChats(1) as [Chat];
+  const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+  const { page, close } = await load(`/app/chat/c/${a.id}/t/${thread}`);
+  await shown(page, a);
+  await attach(page, "plan.txt");
+  const newest = await holdNewest(page, a);
+  await say(page, "Here is the plan");
+  await newest.asked();
+  await chooseThread(page, "Harvest", "General");
+  await page.waitForURL("**/t/general");
+  // While a message is being prepared its reader stays in this chat, so another thread is the next request.
+  const answers = await holdAnswers(page);
+  await chooseThread(page, "General", "All threads");
+  await answers.fail(a.id, 401);
+  await page.getByText("The chat could not be opened. Try again.").first().waitFor();
+  await newest.fail();
+  await notices(page)
+    .getByText(chatMessages.resolve(["en"]).t.liveStopped, { exact: true })
+    .waitFor();
+  expect(await visibleCount(page.getByText(/Your message waits/))).toBe(0);
+  await close();
+}, 60_000);
 
 test("a message that fails in a chat its reader lost does not claim to wait there", async () => {
   harness.reset();
