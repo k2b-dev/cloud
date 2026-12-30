@@ -4632,12 +4632,13 @@ const triesLooksWhileBehind = async (): Promise<boolean> => {
  *   which no folder counts as unchanged;
  * - folder jobs of an earlier run wait: a look would only take a connection beside the one they use.
  *
- * No mailbox gets one while any of them is behind, so got through fewer folders in the last minute than are due
- * now. If it is too slow, it needs the whole minute for its jobs, and the time of the looks would leave some of
- * its folders for a later run. Its jobs cannot start before the looks either: they would take the places of the
- * other Inboxes. Too many folders for a minute of jobs can still be few for a look, so a run looks all the same
- * from time to time. A healthy mailbox that had little to do in the last minute, for example after a refresh,
- * counts as behind too, until `boundDueFolders` lets it check all its folders again.
+ * In a run that reaches every eligible folder, no mailbox gets one while any of them is behind, so got through
+ * fewer folders in the last minute than are due now. If it is too slow, it needs the whole minute for its jobs,
+ * and the time of the looks would leave some of its folders for a later run. Its jobs cannot start before the
+ * looks either: they would take the places of the other Inboxes. Too many folders for a minute of jobs can still
+ * be few for a look, so a run looks all the same from time to time. A healthy mailbox that had little to do in
+ * the last minute, for example after a refresh, counts as behind too, until `boundDueFolders` lets it check all
+ * its folders again.
  */
 const planFolderLooks = async (
   folders: readonly DueFolder[],
