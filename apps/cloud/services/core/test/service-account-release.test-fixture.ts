@@ -28,6 +28,10 @@ export const withoutFacts = async () => {
     DROP TRIGGER IF EXISTS managed_account_permission ON auth.access;
     DROP TRIGGER IF EXISTS valid_account_tied ON code.codes`.simple();
   await sql`DROP TRIGGER IF EXISTS room_own_account_deadline ON auth.service_accounts`.simple();
+  await sql`DROP TRIGGER IF EXISTS owner_mandates_with_person ON auth.users;
+    DROP TRIGGER IF EXISTS owner_mandates_with_account ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS owner_mandate_active ON auth.mandates;
+    DROP TRIGGER IF EXISTS owner_mandate_policy ON auth.mandates`.simple();
   await sql`DROP TRIGGER IF EXISTS access_basis ON auth.access`.simple();
   await sql`DROP FUNCTION IF EXISTS auth.fill_service_account_facts()`.simple();
   await sql`CREATE OR REPLACE TRIGGER service_account_credential_transition
