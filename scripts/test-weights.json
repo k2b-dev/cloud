@@ -1314,7 +1314,6 @@
     "@k2b/cloud src/ai/html-pdf-tool.integration.test.ts": 3,
     "@k2b/cloud src/ai/live-channel.integration.test.ts": 7.3,
     "@k2b/cloud src/ai/live-dictation.integration.test.ts": 2.5,
-    "@k2b/cloud src/ai/live-group-reachability.integration.test.ts": 3.5,
     "@k2b/cloud src/ai/live.integration.test.ts": 5.1,
     "@k2b/cloud src/ai/map-store.integration.test.ts": 2.7,
     "@k2b/cloud src/ai/memories.integration.test.ts": 1.7,

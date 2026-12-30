@@ -29,7 +29,11 @@ refused and the alarm counts as missed. If the model was deleted, Cloud uses the
 or else Balanced, and says so in the chat.
 
 The stored Projects, their knowledge, files, links and grants, and the Project of a chat stay in the
-database. Nothing in Cloud shows or changes them. You need no migration.
+database, in `ai.projects`, the tables `ai.project_*`, and `ai.conversations.project_id`. A later release
+converts them, so do not delete them. Until then, nothing in Cloud reads or changes them, and you need no
+migration. When Core starts, it removes the database triggers that sent live updates about Projects, also
+those on `auth.access`, `auth.user_groups_v2`, and `auth.group_groups_v2`. If an older Core starts again, it
+puts them back, and the next start of a current Core removes them.
 
 Remove these from your scripts and applications:
 
@@ -79,7 +83,15 @@ And these exports of `@k2b/cloud`:
 | `@k2b/cloud/ai/ui` | The kind `project-file` of `AiComposerAttachment` |
 | `@k2b/cloud/ai/solid` | `projectId` in the input of `createConversation` of an `AiChatController` |
 | `@k2b/cloud/ai/runtime` | `project` and `expectedProjectId` in the input of `prepareAiChatTurn` and `submitAiChatTurn`, `expectedProjectId` and `runConfig.project` in the input of `enqueueChatMessage`, `enqueueAiChatSend` and `enqueueAutomationChatMessage`, and the reason `project_unavailable` of `AiConversationCreationError` |
+| `@k2b/cloud/ai` and `@k2b/cloud/ai/live-events` | `projectId` in `AiInvalidationSchema` and `AiInvalidation`, and `project-list`, `project-detail`, and `project-context` in `AI_INVALIDATION_DOMAINS` and `AiInvalidationDomainSchema` |
 | `@k2b/cloud/code` | `chat_changed` in `CodeErrorCode` and `KnownCodeErrorCode` |
+
+Remove the three domains from everything that waits for them, and do not read `projectId`. The schema
+refuses an update of the other release. If you use `liveConnection()` with it, it then calls `resync`, so a
+page that stays open during the update loads its data again instead of missing a change.
+
+Learning treats a chat that came from a Project like any other chat. What it learned earlier stays, and
+it does not learn a turn twice.
 
 Four things can surprise people:
 

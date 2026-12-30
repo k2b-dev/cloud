@@ -19,8 +19,7 @@ const ownerOf = (viewer: LiveViewer): string | null => (viewer.accessSubject.typ
 
 /**
  * `user` follows the viewer's own AI data: conversations, their files, tasks and
- * dictations, and the Projects the viewer can read. Its single key admits only
- * that user; who receives a Project change was decided when it was written.
+ * dictations. Its single key admits only that user.
  */
 export const aiLiveChannels = {
   user: {

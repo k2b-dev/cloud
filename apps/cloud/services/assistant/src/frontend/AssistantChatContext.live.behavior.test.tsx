@@ -9,7 +9,6 @@ const change = (domains: AiInvalidationDomain[]): AiInvalidation => ({
   type: "ai.invalidated",
   changeId: crypto.randomUUID(),
   conversationId: "Chat01",
-  projectId: null,
   domains,
   at: "2026-10-07T10:00:00.000Z",
 });

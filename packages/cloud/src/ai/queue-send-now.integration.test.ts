@@ -16,9 +16,9 @@ import {
   requestQueuedMessageSendNow,
   updateQueuedMessage,
 } from "./message-queue";
-import { userResourceContext } from "./projects.test-fixture";
 import type { AiStoredMessageOrigin } from "./queue-contracts";
 import { AiQuotaError, aiQuotas } from "./quotas";
+import { userResourceContext } from "./resource-context.test-fixture";
 import { aiConversations } from "./store";
 import { aiToolAudit } from "./tool-audit";
 import type { AiConversationService } from "./types";

@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { RequestActor } from "../server";
-import { userResourceContext } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 import { __aiRuntimeTest, abortAiTurn, registerAiTurnAbortHandler } from "./runtime";
 import { aiConversations } from "./store";
 
