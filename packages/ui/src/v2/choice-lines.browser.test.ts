@@ -301,8 +301,92 @@ for (const kind of kinds) {
       // what measures the room is no text of the page
       expect(await page.getByText("€1,234.50", { exact: false }).count()).toBe(1);
       for (const need of await page.locator(".k2-choice-need").all())
-        expect(await need.evaluate((one) => [one.textContent, one.ariaHidden, one.clientHeight])).toEqual(["", "true", 0]);
+        expect(await need.evaluate((one) => [one.textContent?.trim(), one.ariaHidden, one.clientHeight])).toEqual(["", "true", 0]);
     }));
+
+  test(`${kind}: a quiet line that changes moves nothing beside an end, at every width`, () =>
+    withScene(
+      { kind, lang: "en" },
+      async (page) => {
+        const heights = await page.evaluate(() => {
+          const root = document.getElementById("root")!;
+          const quiet = "Same address";
+          const strong = { icon: "map-pin", strong: "Different address:", text: "3 Harbour Street, Exampleton" };
+          const widths = Array.from({ length: 111 }, (_, index) => 260 + index * 4);
+          return [
+            [quiet, strong],
+            [strong, quiet],
+          ].map(([meta, reserve]) => {
+            window.__choice.setOptions((all) =>
+              all.map(({ value }, index) => ({
+                value,
+                label: `Invoice ${index}`,
+                end: { text: "€1,234.50 → €1,254.50", meta: "2 → 3 articles" },
+                meta,
+                reserve,
+              })),
+            );
+            return widths.map((width) => {
+              root.style.width = `${width}px`;
+              const ends = [...document.querySelectorAll(".k2-choice-end")].map((end) => end.getBoundingClientRect().left);
+              return [document.querySelector('[data-k2-part="Choice"]')!.getBoundingClientRect().height, ...ends].join();
+            });
+          });
+        });
+        expect(heights[1]).toEqual(heights[0]!);
+        // both forms were there
+        expect(new Set(heights[0]).size).toBeGreaterThan(2);
+      },
+      { width: 1440 },
+    ));
+
+  for (const [lang, amount] of [
+    ["en", "€10,064.90 → €10,084.90"],
+    ["de", "10.064,90 € → 10.084,90 €"],
+    ["de", "12 €"],
+  ] as const)
+    test(`${kind}: the words and the reason keep whole words with ${amount}, at every width`, () =>
+      withScene(
+        { kind, lang, options: "amounts", locked: ["b", "c", "d"] },
+        async (page) => {
+          const found = await page.evaluate((amount) => {
+            const root = document.getElementById("root")!;
+            window.__choice.setOptions((all) =>
+              all.map((one) => ({
+                ...one,
+                picture: undefined,
+                end: { text: amount },
+                // one long word alone is a reason too
+                unavailable: one.value === "c" ? "Zahlungsverkehrsabkommen" : one.unavailable,
+              })),
+            );
+            const range = document.createRange();
+            const lines = () => new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+            const wrong: string[] = [];
+            for (let width = 260; width <= 760; width += 4) {
+              root.style.width = `${width}px`;
+              for (const reason of document.querySelectorAll(".k2-choice-reason")) {
+                const above = [...reason.parentElement!.children].filter((part) => part !== reason);
+                const top = reason.getBoundingClientRect().top;
+                if (above.some((part) => part.getBoundingClientRect().bottom > top + 0.1)) wrong.push(`${width} reason not below`);
+              }
+              for (const part of document.querySelectorAll(".k2-choice-reason, .k2-choice-text, .k2-tile-button-title")) {
+                const text = part.firstChild!;
+                for (const word of text.textContent!.matchAll(/\S+/g)) {
+                  range.setStart(text, word.index);
+                  range.setEnd(text, word.index + word[0].length);
+                  if (lines() > 1) wrong.push(`${width} ${word[0]}`);
+                }
+                range.selectNodeContents(part);
+                if (lines() > 6) wrong.push(`${width} ${lines()} lines`);
+              }
+            }
+            return wrong;
+          }, amount);
+          expect(found).toEqual([]);
+        },
+        { width: 1440 },
+      ));
 
   for (const drawn of [false, true])
     test.skipIf(browserName !== "chromium")(

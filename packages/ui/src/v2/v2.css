@@ -9648,7 +9648,7 @@
   flex-direction: column;
   width: var(--k2-choice-width);
 }
-/* The words need their longest word, and one line up to 200 px. */
+/* The words, and each quiet line under them, need their longest word, and one line up to 200 px. */
 .k2-ui .k2-choice-need {
   display: grid;
   grid-template-columns: fit-content(200px) max-content;
@@ -9657,6 +9657,8 @@
   min-width: 0;
   height: 0;
   overflow: hidden;
+  /* a word counts whole, whatever the page around it breaks */
+  overflow-wrap: normal;
   visibility: hidden;
 }
 .k2-ui .k2-choice-need > span {
@@ -9664,9 +9666,6 @@
 }
 .k2-ui .k2-choice-need > .k2-choice-need-meta {
   font: var(--k2-t-meta);
-}
-.k2-ui .k2-choice-need > .k2-choice-need-meta[data-icon] {
-  padding-inline-start: 18px;
 }
 .k2-ui .k2-choice-need > .k2-choice-need-end {
   grid-column: 2;
@@ -9680,12 +9679,16 @@
     column-gap: 16px;
   }
   .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > .k2-choice-end {
-    grid-area: 1 / 2 / span 3;
+    grid-area: 1 / 2 / span 2;
     text-align: end;
     white-space: nowrap;
   }
-  .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > :is(.k2-choice-text, .k2-tile-button-title, .k2-choice-meta, .k2-choice-reason) {
+  .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > :is(.k2-choice-text, .k2-tile-button-title, .k2-choice-meta) {
     grid-column: 1;
+  }
+  /* the reason is often the longest text, so it takes the full width, below the words and the end */
+  .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > .k2-choice-end ~ .k2-choice-reason {
+    grid-area: 3 / 1 / auto / -1;
   }
 }
 /* An inline choice: its options as one row of chips to press, 36 px high like a field, the row wraps on a narrow
@@ -9817,7 +9820,8 @@
 }
 /* The same cards while they have an end: the group is a container then, and its list lays them out. `k2-choice-fit` is as
    wide as the words of one card may be while two, or three, stand beside each other. `k2-choice-fit-room` gets what the
-   widest end leaves of it: while it has nothing left, the cards stand one per row. */
+   widest end, the longest word and a line of up to 140 px leave of it: while it has nothing left, the cards stand one
+   per row. */
 .k2-ui .k2-choices[data-ends][data-cards] {
   display: block;
 }
@@ -9848,7 +9852,10 @@
   min-width: 0;
 }
 .k2-ui .k2-choice-fit > .k2-choice-need {
-  column-gap: 0;
+  grid-template-columns: fit-content(140px);
+}
+.k2-ui .k2-choice-fit > .k2-choice-need > .k2-choice-need-end {
+  grid-column: 1;
 }
 @container k2-choice-fit (width <= 0px) {
   .k2-ui .k2-choice-fit-room > .k2-choice-ends {
