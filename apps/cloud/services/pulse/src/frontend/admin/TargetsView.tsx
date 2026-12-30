@@ -266,7 +266,7 @@ export default function TargetsView(props: {
                 title: t().targetColumn,
                 width: { min: 200, default: 280 },
                 mark: targetMark,
-                cell: (row) => <Text weight="strong">{row.entry}</Text>,
+                cell: (row) => row.entry,
               },
               { title: t().baseColumn, width: { min: 160, default: 220 }, cell: (row) => row.baseName },
               { title: t().scopeColumn, width: { min: 140, default: 180 }, drop: true, cell: (row) => scopeText(t(), row) },

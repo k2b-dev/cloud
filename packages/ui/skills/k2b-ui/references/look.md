@@ -83,8 +83,10 @@ or give it a button frame. A value with no destination stays text.
 When the whole entry opens, `Row` (`href` or `onOpen`) underlines its title
 for you. The line strengthens on hover and keyboard focus, as it does on
 `Text href`. Completed tasks stay struck through. In a `Table` with `open`
-the name has weight 500 and no line at rest. The line shows while the pointer
-is where a click opens the row; the keyboard's focus shows its ring alone.
+the name has weight 500 and no line at rest. The table sets both, so never
+wrap the name in strong text (`v2-table-names` reports it). The line shows
+while the pointer is where a click opens the row; the keyboard's focus shows
+its ring alone.
 
 Every overview number, in a hero or a strip of figures, leads to what it
 counts with a quiet “›” after it. These limits apply to both rules:
