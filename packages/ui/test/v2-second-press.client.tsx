@@ -1,10 +1,25 @@
 import { createSignal, For, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, Chip, Dialog, Field, Inline, type LookupLoad, Pane, Picker, Section, Select, TagsInput, Workspace } from "../src/v2";
+import {
+  Button,
+  Chip,
+  Dialog,
+  Field,
+  Inline,
+  Lookup,
+  type LookupLoad,
+  Pane,
+  Picker,
+  Section,
+  Select,
+  TagsInput,
+  Workspace,
+} from "../src/v2";
 
 // One field that searches while a person types, alone on a page or in a dialog (`#dialog`), or at the end of a long one
-// (`#dialog&long`), where its list opens above it: `#part=` names it. The name of
+// (`#dialog&long`), where its list opens above it: `#part=` names it. With `#lookup` a `Lookup` stands below it, and
+// `__looked` holds what is chosen there. The name of
 // each entry is its value too. `__chosen` holds what is chosen, `__ms` how long the next answers take. With `__hold` an
 // answer comes only when the test gives it from `__pressAnswers`, in any order and as often as it likes, also one that the
 // field no longer waits for. Time stands still between two presses until the test moves `__clock`, however busy the machine is.
@@ -14,6 +29,7 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     __chosen: readonly string[];
+    __looked: readonly string[];
     __ms: number;
     __clock: number;
     __hold?: boolean;
@@ -80,6 +96,22 @@ const Fields = () => {
   );
 };
 
+const Below = () => {
+  const [looked, setLooked] = createSignal<string[]>([]);
+  window.__looked = [];
+  return (
+    <Lookup
+      label="Guests"
+      load={load}
+      value={looked()}
+      onChange={(next) => {
+        window.__looked = next;
+        setLooked(next);
+      }}
+    />
+  );
+};
+
 const root = document.getElementById("root");
 if (!root) throw new Error("second-press: #root is missing");
 render(
@@ -96,6 +128,7 @@ render(
           ) : (
             <Section title="People">
               <Fields />
+              {options.has("lookup") && <Below />}
             </Section>
           )}
         </Pane>

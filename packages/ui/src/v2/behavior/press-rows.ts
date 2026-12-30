@@ -20,9 +20,9 @@ const listOf = (row: HTMLElement) => [...lists.keys()].find((list) => list.conta
 
 const missed = (x: number, y: number, target: Element | null, row: HTMLElement | undefined) => {
   if (!left || !recent(left.since) || !left.pane.isConnected || !inside(left.box, x, y)) return false;
-  // Only a list that lies on the page closes with a press beside it. A control that it covered counts as soon as a person
-  // can have seen it.
-  if (!left.pane.contains(target)) return left.pane.matches(POPUPS) && (!closest(target, CONTROLS) || recent(left.since, SEEN_MS));
+  // Only a list that lies on the page closes with a press beside it. A control or a row of another list (`Lookup`) that it
+  // covered counts as soon as a person can have seen it.
+  if (!left.pane.contains(target)) return left.pane.matches(POPUPS) && (!(row || closest(target, CONTROLS)) || recent(left.since, SEEN_MS));
   const before = left.rows.find(({ box }) => inside(box, x, y));
   if (!row || before?.text === row.textContent || !recent(left.since, SEEN_MS)) return false;
   if (left.chosen) return true;

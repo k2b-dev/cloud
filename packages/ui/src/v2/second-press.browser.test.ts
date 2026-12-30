@@ -41,6 +41,8 @@ type Options = {
   chosen?: readonly string[];
   dialog?: boolean;
   long?: boolean;
+  /** A `Lookup` stands below the field. */
+  lookup?: boolean;
   dark?: boolean;
   height?: number;
 };
@@ -49,7 +51,7 @@ const fingers = new WeakSet<Page>();
 /** The pages on which a pen presses. */
 const pens = new WeakMap<Page, CDPSession>();
 const withPage = async (
-  { part, width = 1440, touch = width === 390, pen, chosen = [], dialog, long, dark, height = 900 }: Options,
+  { part, width = 1440, touch = width === 390, pen, chosen = [], dialog, long, lookup, dark, height = 900 }: Options,
   run: (page: Page) => Promise<void>,
 ) => {
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch });
@@ -65,7 +67,7 @@ const withPage = async (
       }),
     );
     await page.goto(
-      `https://press.test/#part=${part}&chosen=${encodeURIComponent(chosen.join(","))}${dialog ? "&dialog" : ""}${long ? "&long" : ""}`,
+      `https://press.test/#part=${part}&chosen=${encodeURIComponent(chosen.join(","))}${dialog ? "&dialog" : ""}${long ? "&long" : ""}${lookup ? "&lookup" : ""}`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -658,6 +660,35 @@ test("eight: after a press that opened the list and ended on a row, the keys go 
   });
 }, 30_000);
 
+// What stood there at the last press already is no second tap, however near it is.
+test("select: a button right below the list counts for a finger at once after the last row", async () => {
+  await withPage({ part: "select", width: 390 }, async (page) => {
+    await enter(page, "select");
+    // five rows and nothing below them, and they stay
+    await search(page, "clara");
+    await page.evaluate(() => {
+      window.__hold = true;
+    });
+    const list = (await page.locator(".k2-menu").boundingBox())!;
+    const last = (await page.getByRole("option").last().boundingBox())!;
+    const y = list.y + list.height + 1;
+    await page.evaluate((top) => {
+      const button = document.createElement("button");
+      button.textContent = "Move";
+      button.style.cssText = `position:fixed;z-index:9;left:0;top:${top}px;width:100%;height:44px`;
+      button.onclick = () => (window.__chosen = ["Move"]);
+      document.querySelector(".k2-ui")!.append(button);
+    }, y);
+    const at = { x: last.x + last.width / 2, y: last.y + last.height - 4 };
+    expect(y + 4 - at.y).toBeLessThan(24);
+    await press(page, at);
+    expect(await chosen(page)).toHaveLength(1);
+    await wait(page, 120);
+    await press(page, { x: at.x, y: y + 4 });
+    expect(await chosen(page)).toEqual(["Move"]);
+  });
+}, 30_000);
+
 test("chips: a finger that takes out two chips above each other takes out both, however near their crosses are", async () => {
   const all = ["Ada Falk", "Ben Falk", "Ida Falk", "Edda Falk", "Finn Falk", "Greta Falk", "Henri Falk", "Clara Falk", "Dario Falk"];
   await withPage({ part: "chips", width: 390, chosen: all }, async (page) => {
@@ -680,6 +711,42 @@ test("chips: a finger that takes out two chips above each other takes out both, 
     expect(await chosen(page)).toEqual(all.filter((_, index) => index !== near.one && index !== near.two));
   });
 }, 30_000);
+
+// Under the finger a second tap and one that is meant for a new button look the same, so there the button waits.
+for (const width of WIDTHS)
+  for (const part of ["select", "closing"] as const)
+    test(`${part}, ${width} px: a button that comes with the choice counts at once beside the pressed spot, and on it after half a second`, async () => {
+      for (const aside of [0, 60])
+        await withPage({ part, width }, async (page) => {
+          await enter(page, part);
+          if (part === "closing") await search(page, "clara");
+          const at = await middle(page.getByRole("option").nth(1));
+          await page.evaluate(({ x, y }) => {
+            document.addEventListener(
+              "click",
+              () => {
+                const button = document.createElement("button");
+                button.textContent = "Move";
+                // above the list, which stays open in one of them
+                button.popover = "manual";
+                button.style.cssText = `inset:${y - 16}px auto auto ${x - 90}px;margin:0;width:180px;height:32px`;
+                button.onclick = () => (window.__chosen = ["Move"]);
+                document.querySelector(".k2-ui")!.append(button);
+                button.showPopover();
+              },
+              { once: true },
+            );
+          }, at);
+          await press(page, at);
+          const [name] = await chosen(page);
+          await wait(page, 120);
+          await press(page, { x: at.x + aside, y: at.y });
+          expect({ aside, chosen: await chosen(page) }).toEqual({ aside, chosen: [aside ? "Move" : name!] });
+          await later(page);
+          await press(page, at);
+          expect(await chosen(page)).toEqual(["Move"]);
+        });
+    }, 30_000);
 
 // In a narrow window the list covers no button of the dialog.
 test("select: a button that the longer list covered counts as soon as a person can have seen it", async () => {
@@ -970,6 +1037,73 @@ for (const dark of [false, true])
         expect(await chosen(page)).toEqual(["Clara Albers"]);
       });
     }, 30_000);
+
+/** The rows of a field's own list, and those of the `Lookup` below it that nothing covers, each with a point on it. */
+const listed = (page: Page, name: string) => page.locator(".k2-menu, .k2-picker").getByRole("option").filter({ hasText: name });
+const guests = (page: Page) =>
+  page.locator('.k2-lookup [role="option"][aria-selected="false"]').evaluateAll((rows) =>
+    rows.flatMap((row) => {
+      const { x, y, height } = row.getBoundingClientRect();
+      const at = { x: x + 40, y: y + height / 2 };
+      const words = [...row.querySelector(".k2-opt-label")!.childNodes].flatMap((node) => (node instanceof Text ? node.data : []));
+      return row.contains(document.elementFromPoint(at.x, at.y)) ? [{ name: words.join("").trim(), at }] : [];
+    }),
+  );
+const looked = (page: Page) => page.evaluate(() => [...window.__looked]);
+
+// `Lookup` is not one of these fields: its rows take every press, also right after one in another field, whose list still
+// lies on the page or closes with it. On a phone the Picker lies over the whole page, so nobody reaches a Lookup from it.
+for (const width of WIDTHS)
+  for (const part of width === 390 ? (["select", "closing"] as const) : (["select", "closing", "picker"] as const))
+    test(`${part}, ${width} px: beside a Lookup a double click takes its row once, and quick presses in the Lookup take theirs`, async () => {
+      await withPage({ part, width, lookup: true }, async (page) => {
+        const invited: string[] = [];
+        for (const [turn, name] of ["Clara Brandt", "Dario Brandt"].entries()) {
+          await page.evaluate(() => {
+            window.__hold = false;
+          });
+          await enter(page, part);
+          await input(page).fill(name);
+          await listed(page, name).waitFor();
+          await settled(page);
+          await page.evaluate(() => {
+            window.__hold = true;
+          });
+          await pass(page, READ);
+          const at = await middle(listed(page, name));
+          await press(page, at);
+          await wait(page, 80);
+          await press(page, at, 2);
+          expect(await chosen(page)).toHaveLength(turn + 1);
+          for (let quick = 0; quick < 3; quick += 1) {
+            await wait(page, 80);
+            // settled: the list of the other field may still be closing, and a quick person does not wait for it
+            const guest = (await guests(page)).at(-1)!;
+            await press(page, guest.at);
+            invited.push(guest.name);
+            expect({ turn, quick, looked: (await looked(page)).toSorted() }).toEqual({ turn, quick, looked: invited.toSorted() });
+          }
+          expect(await chosen(page)).toHaveLength(turn + 1);
+          await later(page);
+        }
+      });
+    }, 30_000);
+
+for (const width of WIDTHS)
+  test(`select, ${width} px: a row of a Lookup that the longer list covered counts as soon as a person can have seen it`, async () => {
+    for (const gap of [READ, 400])
+      await withPage({ part: "select", width, lookup: true }, async (page) => {
+        await enter(page, "select");
+        const before = new Set((await guests(page)).map(({ name }) => name));
+        await input(page).fill("clara brandt");
+        await listed(page, "Ada Albers").waitFor({ state: "hidden" });
+        await settled(page);
+        const guest = (await guests(page)).find(({ name }) => !before.has(name))!;
+        await pass(page, gap);
+        await press(page, guest.at);
+        expect({ gap, looked: await looked(page) }).toEqual({ gap, looked: [guest.name] });
+      });
+  }, 30_000);
 
 test("a click without a press, as voice control and a screen reader send it, always counts", async () => {
   await withPage({ part: "picker" }, async (page) => {
