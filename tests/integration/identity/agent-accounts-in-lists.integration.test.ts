@@ -12,6 +12,7 @@ import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/ac
 import { createAdminAiQuotaRoutes } from "../../../packages/cloud/src/api/admin-ai-quotas";
 import { createAdminAiUsageRoutes } from "../../../packages/cloud/src/api/admin-ai-usage";
 import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin-identity";
+import me from "../../../packages/cloud/src/api/me";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { createAccess } from "../../../packages/cloud/src/server";
 import { accountsAppService } from "../../../packages/cloud/src/services";
@@ -117,6 +118,27 @@ suiteFor(
       expect(page.items.map(({ name }) => name)).toContain("Agent of the laptop");
       expect(agentsIn(page)).toEqual([]);
     }
+  });
+
+  test("the person finds none among their own service accounts, and no route there changes or deletes one", async () => {
+    const list = () => ask(anna, me, "/service-accounts");
+    expect(await list()).toMatchObject({ status: 200, body: { items: [{ id: keyAccount }], pagination: { total: 1 } } });
+    const stored = () =>
+      sql`SELECT id, name, status, avatar_hash FROM auth.service_accounts WHERE managed_for_type = 'core.agent' ORDER BY id`.values();
+    const before = await stored();
+    for (const [name, id] of everyAccount())
+      for (const [method, path, body] of [
+        ["PATCH", "", { name: "Taken" }],
+        ["GET", "/avatar"],
+        ["DELETE", "/avatar"],
+        ["POST", "/keys", {}],
+        ["DELETE", ""],
+      ] as const)
+        expect(await ask(anna, me, `/service-accounts/${id}${path}`, method, body), `${method} ${path} ${name}`).toMatchObject({
+          status: 404,
+          body: { code: "NOT_FOUND" },
+        });
+    expect(await stored()).toEqual(before);
   });
 
   test("nobody finds one in the directory, which is also the search of the access dialogs", async () => {

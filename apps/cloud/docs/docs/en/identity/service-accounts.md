@@ -436,10 +436,11 @@ name of the agent, so a history shows, for example, "Anna Berger via Gustav".
   stays until the person is removed. What the agent wrote or created for its person stays
   theirs. Ask with [`ownActors()`](#what-a-person-and-their-keys-share), which also finds
   the account of a deleted agent.
-- **It appears in no list.** The keys of a person, the accounts of the organization, the
-  search for people and groups, the section "Service accounts" of an object, and the costs
-  and limits of AI leave it out. What an agent uses counts for its person. Only the search
-  of the audit log finds an agent by its name, because the log names it in its entries.
+- **It appears in no list.** The keys and [service accounts](#service-accounts-of-a-person) of
+  a person, the accounts of the organization, the search for people and groups, the section
+  "Service accounts" of an object, and the costs and limits of AI leave it out. What an agent
+  uses counts for its person. Only the search of the audit log finds an agent by its name,
+  because the log names it in its entries.
   An administrator reads it by its ID, for example with `cld admin service-accounts show <id>`.
   The answer says that Core keeps it for an agent, and names the person.
 
