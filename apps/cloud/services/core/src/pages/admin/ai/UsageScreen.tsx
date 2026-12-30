@@ -333,6 +333,8 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
             },
             {
               title: t().averageDuration,
+              // a model's speed is a whole sentence
+              rest: dimension === "models",
               drop: true,
               cell: (row) =>
                 dimension === "models"
@@ -681,7 +683,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                               drop: true,
                               cell: (row: AiUsageFeedback) => row.modelId ?? t().unknown,
                             },
-                            { title: t().comment, drop: true, cell: (row: AiUsageFeedback) => row.comment ?? "" },
+                            { title: t().comment, rest: true, drop: true, cell: (row: AiUsageFeedback) => row.comment ?? "" },
                           ]),
                     ]}
                   />

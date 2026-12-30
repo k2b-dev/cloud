@@ -922,7 +922,7 @@ export default function RunsScreen(props: RunsScreenProps) {
             })}
             columns={[
               { title: t().minute, width: { min: 110, default: 120 }, cell: (row) => minuteAt(row.at) },
-              { title: t().name, width: { min: 220, default: 340 }, cell: (row) => ({ lines: [row.name, row.source] }) },
+              { title: t().name, width: { min: 220, default: 340 }, rest: true, cell: (row) => ({ lines: [row.name, row.source] }) },
               { title: t().app, width: { min: 100, default: 130 }, cell: (row) => appChip(row.appId), drop: true },
               { title: t().count, width: { min: 80, default: 90 }, align: "end", cell: (row) => number(row.count) },
               { title: t().average, width: { min: 100, default: 110 }, align: "end", cell: (row) => ms(row.avgDurationMs), drop: true },
@@ -992,6 +992,8 @@ export default function RunsScreen(props: RunsScreenProps) {
               },
               {
                 title: t().runNow,
+                // the button, and beside it what became of the start
+                width: { min: 160, default: 280 },
                 cell: (row) =>
                   row.handlerAvailable ? (
                     <RunNow appId={row.appId} schedulerId={row.schedulerId} scheduleId={row.id} lastRunId={row.lastRunId} />

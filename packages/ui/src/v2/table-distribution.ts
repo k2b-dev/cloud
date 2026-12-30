@@ -1,81 +1,174 @@
-import { type ColumnWidth, columnPx, draggable } from "./types";
+import { type ColumnWidth, columnPx, draggable, type Width } from "./types";
 
 /** The same sizing inputs are available in a Solid table and its statically attached markup. */
 export type SizedColumn = {
   id: string;
   width?: ColumnWidth;
+  /** The application names this column for the free width. */
   rest?: boolean;
+  /** The column leaves below this width: of the table in a personal layout, else of its pane. */
   from?: number;
 };
 
-type Size = { index: number; min: number; want?: number; saved: boolean; rest?: boolean; fixed: boolean; grip: boolean };
+/** Widths that people gave columns, by the column's id. */
+export type Widths = Readonly<Record<string, number>>;
+
+/** A column that declares no width: as wide as this, and narrower only where the table has no room for it. */
+export const OPEN_WIDTH: Width = { min: 52, default: 160 };
+/** The last column holds a row's button in many tables, so it never gets narrower than one can press. */
+export const LAST_MIN_PX = 52;
+
+/** A line moves a column unless the application fixes its width. A personal layout keeps only declared widths. */
+export const movable = (width: ColumnWidth | undefined, personal: boolean): Width | undefined =>
+  width === undefined ? (personal ? undefined : OPEN_WIDTH) : draggable(width) ? width : undefined;
+
+type Size = {
+  index: number;
+  width?: ColumnWidth;
+  /** The width it has while the table has room; none for a column that declares none. */
+  want?: number;
+  /** Its width before anybody moved a line. */
+  declared?: number;
+  min: number;
+  saved: boolean;
+  rest?: boolean;
+  grip: boolean;
+};
+
+/** The named column takes the free width while it shows, else the first one: it opens the row. A `fixed` width stays. */
+const free = <C extends { rest?: boolean; width?: ColumnWidth }>(columns: readonly C[]) =>
+  columns.find((column) => column.rest) ?? columns.find((column) => movable(column.width, false)) ?? columns[0];
 
 /**
- * Shrink automatic widths to their minima before asking a saved preference to give way.
- * Assign the remaining width explicitly. With "auto", the anonymous columns a spanning group
- * creates at a smaller breakpoint take a share too, leaving an empty strip after the last cell.
+ * The widths of the columns that show now, as custom properties of the table. Every column has a width of its own, and one
+ * takes what is left. Columns that declare none share the room they have, up to their default. In a personal layout
+ * automatic widths shrink to their minima before a saved one gives way; other tables keep the declared widths and scroll.
  */
-function distribution(columns: Size[], reserved: number) {
-  const least = columns.reduce((total, item) => total + item.min, reserved);
-  const automatic = columns.some((c) => c.want === undefined);
-  // Columns without a width share spare room with a flexible rest column. Once that column
-  // is resized, honour its preference and give the others just what remains after the pair.
-  const target = automatic
-    ? columns.find((c) => c.rest && c.grip && !c.saved)
-    : (columns.find((c) => c.rest) ?? columns.find((c) => !c.fixed && !c.saved) ?? columns.find((c) => !c.fixed) ?? columns[0]);
-  const free = columns.filter((c) => c === target || c.want === undefined);
-  const base = free.reduce((sum, item) => sum + item.min, 0);
-  const preferred = (c: Size) => (automatic && c === target ? undefined : c.want);
-  let total = columns.reduce((sum, c) => sum + (preferred(c) ?? c.min), reserved);
-  let rules = `min-width:max(100%, ${least}px);`;
-  // The server does not know the container width. Its last visible column must not
-  // show a handle over the row actions, even before a workspace attaches.
-  for (const [i, column] of columns.entries()) {
-    if (column.grip) rules += `--k2-edge-${column.index}:${columns[i + 1]?.grip ? "block" : "none"};`;
+function distribution(visible: readonly Size[], reserved: number, personal: boolean): Record<string, string> {
+  const columns = visible.map((column, i) => {
+    if (i < visible.length - 1) return column;
+    const least = (px: number | undefined) => px && Math.max(LAST_MIN_PX, px);
+    return { ...column, min: Math.max(LAST_MIN_PX, column.min), want: least(column.want), declared: least(column.declared) };
+  });
+  const target = free(columns);
+  if (!target) return {};
+  const others = columns.filter((column) => column !== target);
+  const open = others.filter((column) => column.want === undefined);
+  const sum = (list: readonly Size[], px: (column: Size) => number) => list.reduce((total, column) => total + px(column), 0);
+  const properties: Record<string, string> = {};
+  // The server does not know the width. A line shows only while both columns beside it can move.
+  columns.forEach((column, i) => {
+    if (column.grip) properties[`--k2-edge-${column.index}`] = columns[i + 1]?.grip ? "block" : "none";
+  });
+
+  // What the free column counts for beside columns that share the room. Outside a personal layout a width that a line gave
+  // it counts only below its default: a table that gets narrower takes the room from it first.
+  const base = target.declared ?? OPEN_WIDTH.default;
+  const own = personal ? target.want : target.saved && target.want !== undefined && target.want < base ? target.want : target.declared;
+  const shares = open.length + (own === undefined ? 1 : 0);
+  const wanted = reserved + (own ?? 0) + sum(others, (column) => column.want ?? 0);
+  for (const { index, min } of open)
+    properties[`--k2-col-${index}`] =
+      `clamp(${min}px, calc((100cqi - ${wanted}px)${shares > 1 ? ` / ${shares}` : ""}), ${Math.max(min, OPEN_WIDTH.default)}px)`;
+
+  if (!personal) {
+    for (const { index, want } of others) if (want !== undefined) properties[`--k2-col-${index}`] = `${want}px`;
+    properties[`--k2-col-${target.index}`] = "auto";
+    // A line trades width between two columns, so the table's least stays what the columns declare. It grows only when the
+    // free column went below its own.
+    const start = reserved + sum(columns, (column) => column.declared ?? column.min);
+    const rest = reserved + sum(others, (column) => column.want ?? column.min);
+    const least = target.declared ?? target.min;
+    const given = target.saved ? target.want : undefined;
+    const kept = given === undefined ? least : given < least ? given : Math.max(least, Math.min(given, start - rest));
+    properties["--k2-table-least"] = `${rest + kept}px`;
+    return properties;
   }
-  let remaining = `100cqi - ${reserved}px`;
+
+  properties["--k2-table-least"] = `${reserved + sum(columns, (column) => column.min)}px`;
+  let total = reserved + sum(columns, (column) => column.want ?? column.min);
   for (const column of columns.toSorted((a, b) => Number(a.saved) - Number(b.saved))) {
-    const { index, min } = column;
-    const want = preferred(column);
+    const { index, min, want } = column;
     if (want === undefined) continue;
-    if (column !== target) {
-      rules += `--k2-col-${index}:${min === want ? `${min}px` : `clamp(${min}px, calc(100cqi - ${total - want}px), ${want}px)`};`;
-      remaining += ` - var(--k2-col-${index})`;
-    }
+    if (column !== target)
+      properties[`--k2-col-${index}`] = min === want ? `${min}px` : `clamp(${min}px, calc(100cqi - ${total - want}px), ${want}px)`;
     total -= want - min;
   }
-  for (const column of free) {
-    rules += `--k2-col-${column.index}:max(${column.min}px, calc(${column.min}px + (${remaining} - ${base}px) / ${free.length}));`;
-  }
-  return rules;
+  const taken = others.map((column) => ` - var(--k2-col-${column.index})`).join("");
+  properties[`--k2-col-${target.index}`] = `max(${target.min}px, calc(100cqi - ${reserved}px${taken}))`;
+  return properties;
 }
 
-export function tableRules(id: string, columns: readonly SizedColumn[], widths: Readonly<Record<string, number>>, reserved: number) {
-  const scope = `.k2-ui .k2-table[data-steps="${id}"]`;
-  const values = columns.map(({ id, width, rest, from }, index) => {
+const sizes = (columns: readonly SizedColumn[], widths: Widths, personal: boolean) =>
+  columns.map(({ id, width, rest, from }, index) => {
     const saved = Object.hasOwn(widths, id) ? widths[id] : undefined;
-    // Even a column without a declared width keeps one touch target for its heading.
-    const min = width ? (draggable(width) ? width.min : width.fixed) : 44;
+    const declared = width && columnPx(width);
+    const want = saved ?? declared;
+    const min = width ? (draggable(width) ? width.min : width.fixed) : OPEN_WIDTH.min;
     return {
       index,
-      min,
-      want: saved ?? (width && columnPx(width)),
+      width,
+      min: personal ? min : (declared ?? OPEN_WIDTH.min),
+      want,
+      declared,
       saved: saved !== undefined,
-      fixed: !!width && !draggable(width),
-      grip: draggable(width),
+      grip: movable(width, personal) !== undefined,
       rest,
       from: from ?? 0,
     };
   });
+
+/** The widths while every column shows, for the table's own style. */
+export const tableWidths = (columns: readonly SizedColumn[], widths: Widths, reserved: number) =>
+  distribution(sizes(columns, widths, false), reserved, false);
+
+/** Whether columns without a width share the room, which they read off the table's own width. */
+export const sharesRoom = (columns: readonly SizedColumn[]) => {
+  const target = free(columns);
+  return columns.some((column) => !column.width && column !== target);
+};
+
+/** Whether columns leave with the width, so that the table needs rules of its own. */
+export const hasSteps = (columns: readonly SizedColumn[]) => columns.some((column) => column.from);
+
+/** The rules of a table with a personal layout, or of one whose columns leave with the width. */
+export function tableRules(id: string, columns: readonly SizedColumn[], widths: Widths, reserved: number, personal: boolean) {
+  const scope = `.k2-ui .k2-table[data-steps="${id}"]`;
+  const values = sizes(columns, widths, personal);
+  const rule = (visible: readonly Size[]) =>
+    `${scope}{${Object.entries(distribution(visible, reserved, personal))
+      .map(([name, value]) => `${name}:${value}`)
+      .join(";")}}`;
   const steps = [...new Set(values.map((c) => c.from).filter((px) => px > 0))].sort((a, b) => b - a);
-  let css = `${scope}{${distribution(values, reserved)}}`;
+  let css = rule(values);
   for (const px of steps) {
     const cell = `[data-from="${px}"]`;
-    css += `@container k2-columns (width < ${px}px){${scope}>colgroup>${cell},${scope}>:is(thead,tbody)>tr>${cell}{display:none}${scope}>colgroup>[data-spare="${px}"]{display:table-column}`;
-    css += `${scope}{${distribution(
-      values.filter((c) => c.from < px),
-      reserved,
-    )}}}`;
+    css += `@container ${personal ? "k2-columns" : "k2-pane"} (width < ${px}px){${scope}>colgroup>${cell},${scope}>:is(thead,tbody)>tr>${cell}{display:none}${scope}>colgroup>[data-spare="${px}"]{display:table-column}`;
+    css += `${rule(values.filter((c) => c.from < px))}}`;
   }
   return css;
+}
+
+/**
+ * The widths after a line moved, or after it went back (`null`), in a table without a personal layout. `shown` holds what
+ * the columns measure now. A column that has less room than its default keeps what it has, so only the two at the line change.
+ */
+export function moveLine(
+  columns: readonly SizedColumn[],
+  widths: Widths,
+  changes: ReadonlyMap<string, number | null>,
+  shown: ReadonlyMap<string, number>,
+): Widths {
+  const next: Record<string, number> = { ...widths };
+  const visible = columns.filter((column) => shown.has(column.id));
+  const target = free(visible);
+  for (const { id, width } of visible) {
+    const px = shown.get(id);
+    if (px !== undefined && px < OPEN_WIDTH.default && !width && id !== target?.id && !changes.has(id)) next[id] ??= px;
+  }
+  for (const [id, px] of changes) {
+    if (px === null) delete next[id];
+    else next[id] = px;
+  }
+  return next;
 }

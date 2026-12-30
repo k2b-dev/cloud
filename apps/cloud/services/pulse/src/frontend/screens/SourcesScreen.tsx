@@ -555,8 +555,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
               columns={[
                 {
                   title: t().source,
-                  // no width of its own: with the last column it takes what the fixed columns leave, so the table
-                  // spans its pane (concept v3, image 01); k2-ui gap: `Column rest` (#4670) names this once it lands
+                  // it opens the row, so it takes what the other columns leave (concept v3, image 01)
                   mark: sourceMark,
                   // its name and what it is: the kind and how often it fetches or is expected (concept v3, image 01)
                   cell: (source) => ({
@@ -596,8 +595,9 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                   : [
                       {
                         title: words().hourlyColumn,
-                        width: { min: 124, default: 132 },
-                        // the last column takes the rest with the name; its bars stand at the end of the row
+                        // 24 bars, and the room at the end of the row
+                        width: { min: 152, default: 160 },
+                        // its bars stand at the end of the row
                         align: "end" as const,
                         drop: true,
                         cell: (source: PulseSource) =>

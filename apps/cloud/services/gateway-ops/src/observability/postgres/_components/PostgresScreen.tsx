@@ -217,7 +217,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
                   drop: true,
                 },
 
-                { title: t().statement, cell: (row) => ({ lines: [row.query, row.wait] }), drop: true },
+                { title: t().statement, rest: true, cell: (row) => ({ lines: [row.query, row.wait] }), drop: true },
               ]}
             />
           </Show>
@@ -270,7 +270,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
                 },
                 { title: t().installed, width: { min: 80, default: 100 }, cell: (row) => row.installedVersion, drop: true },
                 { title: t().default, width: { min: 80, default: 100 }, cell: (row) => row.defaultVersion, drop: true },
-                { title: t().description, cell: (row) => row.comment, drop: true },
+                { title: t().description, rest: true, cell: (row) => row.comment, drop: true },
               ]}
             />
           </Section>

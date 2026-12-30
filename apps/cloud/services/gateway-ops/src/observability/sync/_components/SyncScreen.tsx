@@ -269,7 +269,7 @@ export default function SyncScreen(props: SyncScreenProps) {
                   width: { min: 200, default: 280 },
                   cell: (row) => ({ lines: [row.reason, `${row.appName} · ${row.store} · ${row.kind}`] }),
                 },
-                { title: t().syncFailedAt, width: { min: 120, default: 150 }, cell: (row) => row.failedAt },
+                { title: t().syncFailedAt, width: { min: 120, default: 170 }, cell: (row) => row.failedAt },
                 ...(props.entry
                   ? []
                   : [
@@ -350,7 +350,7 @@ export default function SyncScreen(props: SyncScreenProps) {
                       ),
                     drop: true,
                   },
-                  { title: t().error, cell: (row) => (row.error ? <Text tone="bad">{row.error}</Text> : "—"), drop: true },
+                  { title: t().error, rest: true, cell: (row) => (row.error ? <Text tone="bad">{row.error}</Text> : "—"), drop: true },
                 ] satisfies Column<SyncResourceView>[]
               ).filter((_, index) => !props.entry || index < 2)}
             />
@@ -393,6 +393,8 @@ export default function SyncScreen(props: SyncScreenProps) {
                   },
                   {
                     title: t().actions,
+                    // the button, and beside it what became of the start
+                    width: { min: 160, default: 280 },
                     cell: (row) => <RunNow appId={row.appId} schedulerId={row.schedulerId} scheduleId={row.id} lastRunId={row.lastRunId} />,
                     drop: true,
                   },
