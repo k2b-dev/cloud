@@ -47,6 +47,7 @@ import { withActiveIdentitySigner } from "../../../packages/cloud/src/services/i
 import { mandates } from "../../../packages/cloud/src/services/mandates";
 import { createTestAppSession, createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
 import { historyActorLabel } from "../../../packages/cloud/src/shared";
+import { prepareAgents } from "../../../scripts/fixtures/agents";
 import { acceptanceProvider } from "../../../scripts/fixtures/code-acceptance-provider";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
@@ -298,8 +299,15 @@ suiteFor(
       INSERT INTO auth.users (uid, provider, profile, display_name, admin) VALUES (${uid}, 'local', 'user', ${displayName}, ${admin}) RETURNING id`;
     return user!.id;
   };
-  const accountOf = async (personId: string, name = "Gustav") => {
-    const account = await serviceAccounts.createUserDelegated({ name, delegatedUserId: personId });
+  const agents = prepareAgents();
+  /** The account of a new personal agent, as Core finds it for a turn of this agent. */
+  const accountOf = async (personId: string) => {
+    const { accountId } = await agents.addPersonal(personId, { name: "Gustav" });
+    return (await serviceAccounts.get({ id: accountId }))!;
+  };
+  /** The account of a personal key, which acts for its person in the same way. */
+  const keyAccountOf = async (personId: string) => {
+    const account = await serviceAccounts.createUserDelegated({ name: "Laptop", delegatedUserId: personId });
     if (!account.ok) throw new Error(account.error.message);
     return account.data;
   };
@@ -464,29 +472,35 @@ suiteFor(
   });
 
   describe("an account beside the session of its person", () => {
-    test("reads and writes in a real application as its person may, and nothing that only the account or somebody else may", async () => {
-      const caller = { authority: await delegated(anna) };
-      const accountId = invocationAuthorityFromRequest(caller.authority).sub;
-      const hers = await createSpace("Of Anna", { user: anna });
-      const ofAccount = await createSpace("Of the account", { account: accountId });
-      const his = await createSpace("Of Bert", { user: bert });
-      expect((await read(caller, hers.shortId)).status).toBe(200);
-      const created = await create(caller, hers.shortId, "Written by the account");
-      expect(created.status, await created.clone().text()).toBe(200);
-      expect(await titles(hers)).toEqual(["Written by the account"]);
-      for (const space of [ofAccount, his]) {
-        expect([403, 404]).toContain((await read(caller, space.shortId)).status);
-        expect((await create(caller, space.shortId, "Not allowed")).ok).toBe(false);
-        expect(await titles(space)).toEqual([]);
-      }
-      // The same answers for the person alone, and through a second application.
-      const alone = { authority: await browserOf(anna) };
-      for (const space of [hers, ofAccount, his]) {
-        const { status } = await read(alone, space.shortId);
-        expect((await read(caller, space.shortId)).status).toBe(status);
-        expect(await through(caller, "spaces", "space.read", { id: space.shortId })).toBe(status);
-      }
-    });
+    test.each([
+      ["browser", browserOf],
+      ["mobile app", phoneOf],
+    ] as const)(
+      "reads and writes in a real application as its person may, and nothing that only the account or somebody else may (%s)",
+      async (_name, signIn) => {
+        const caller = { authority: delegateSessionToAccount(await signIn(anna), await accountOf(anna)) };
+        const accountId = invocationAuthorityFromRequest(caller.authority).sub;
+        const hers = await createSpace("Of Anna", { user: anna });
+        const ofAccount = await createSpace("Of the account", { account: accountId });
+        const his = await createSpace("Of Bert", { user: bert });
+        expect((await read(caller, hers.shortId)).status).toBe(200);
+        const created = await create(caller, hers.shortId, "Written by the account");
+        expect(created.status, await created.clone().text()).toBe(200);
+        expect(await titles(hers)).toEqual(["Written by the account"]);
+        for (const space of [ofAccount, his]) {
+          expect([403, 404]).toContain((await read(caller, space.shortId)).status);
+          expect((await create(caller, space.shortId, "Not allowed")).ok).toBe(false);
+          expect(await titles(space)).toEqual([]);
+        }
+        // The same answers for the person alone, and through a second application.
+        const alone = { authority: await signIn(anna) };
+        for (const space of [hers, ofAccount, his]) {
+          const { status } = await read(alone, space.shortId);
+          expect((await read(caller, space.shortId)).status).toBe(status);
+          expect(await through(caller, "spaces", "space.read", { id: space.shortId })).toBe(status);
+        }
+      },
+    );
 
     test("an application learns the account, the person and the sign-in of the person", async () => {
       const authority = await delegated(anna);
@@ -559,10 +573,11 @@ suiteFor(
     });
 
     describe("the call ends where a call of the person or of the account ends today", () => {
+      const both = [accountOf, keyAccountOf];
       const endings: [
         string,
         (ids: { person: string; account: string; authority: RequestAuthority }) => Promise<unknown>,
-        { first: number },
+        { first: number; accounts?: (typeof accountOf)[] },
       ][] = [
         // As for the person alone, a signed call lives out its 30 seconds. The next step asks the session again.
         [
@@ -582,18 +597,30 @@ suiteFor(
           ({ account }) => sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${account}::uuid`,
           { first: 401 },
         ],
-        ["account deleted", ({ account }) => sql`DELETE FROM auth.service_accounts WHERE id = ${account}::uuid`, { first: 401 }],
+        [
+          "agent ended",
+          ({ account }) => sql`DELETE FROM ai.agents WHERE account_id = ${account}::uuid`,
+          { first: 401, accounts: [accountOf] },
+        ],
+        // The database lets nobody delete the account of an agent alone, or give it to somebody else.
+        [
+          "account deleted",
+          ({ account }) => sql`DELETE FROM auth.service_accounts WHERE id = ${account}::uuid`,
+          { first: 401, accounts: [keyAccountOf] },
+        ],
         [
           "account of somebody else now",
           ({ account }) => sql`UPDATE auth.service_accounts SET delegated_user_id = ${bert}::uuid WHERE id = ${account}::uuid`,
-          { first: 401 },
+          { first: 401, accounts: [keyAccountOf] },
         ],
       ];
-      test.each(endings)("%s", async (name, end, { first }) => {
-        let number = 0;
+      const cases = endings.flatMap(([name, end, { first, accounts = both }]) =>
+        accounts.map((account) => [name, account === accountOf ? "personal agent" : "personal key", end, first, account] as const),
+      );
+      test.each(cases)("%s (%s)", async (_name, _kind, end, first, account) => {
         const start = async () => {
-          const person = await createPerson(`ends-${name.replaceAll(" ", "-")}-${++number}`, "Mia Muster");
-          const authority = await delegated(person);
+          const person = await createPerson(`ends-${crypto.randomUUID()}`, "Mia Muster");
+          const authority = delegateSessionToAccount(await browserOf(person), await account(person));
           return { authority, end: () => end({ person, account: invocationAuthorityFromRequest(authority).sub, authority }) };
         };
         const atFirst = await start();

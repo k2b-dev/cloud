@@ -1,4 +1,4 @@
-import { usesOwnerRights } from "../../access/service-account-facts";
+import { actsForPersonId } from "../../access/service-account-facts";
 import { signedInScopes } from "../../server/credential-scope";
 import type { RequestAuthority, SignInLimit } from "../../server/middleware/auth";
 import type { ServiceAccount } from "../service-accounts";
@@ -19,7 +19,7 @@ export const delegateSessionToAccount = (authority: RequestAuthority, account: S
     accessSubject.userId !== actor.user.id
   )
     throw new Error("Only a person's own session can stand beside an account");
-  if (!usesOwnerRights(account) || account.delegatedUserId !== actor.user.id)
+  if (actsForPersonId(account) !== actor.user.id)
     throw new Error("Only an account that acts for this person can stand beside their session");
   return {
     ...authority,

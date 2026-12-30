@@ -3,9 +3,12 @@
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey, SignJWT } from "jose";
+import { AGENT_KINDS, type AgentKind } from "../../../packages/cloud/src/ai/agents/kinds";
 import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
+import type { User } from "../../../packages/cloud/src/contracts/shared";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
-import { serviceAccounts } from "../../../packages/cloud/src/services";
+import type { RequestAuthority } from "../../../packages/cloud/src/server/middleware/auth";
+import { accounts as directory, type ServiceAccount, serviceAccounts } from "../../../packages/cloud/src/services";
 import {
   CLOUD_IDENTITY_ALGORITHM,
   CLOUD_INVOCATION_PROTOCOL_VERSION,
@@ -13,11 +16,17 @@ import {
 } from "../../../packages/cloud/src/services/identity/constants";
 import { resolveInvocationAuthority } from "../../../packages/cloud/src/services/identity/invocation-actor";
 import {
+  delegateSessionToAccount,
+  invocationAuthorityFromRequest,
+} from "../../../packages/cloud/src/services/identity/invocation-authority";
+import {
   type CloudInvocationClaims,
   type InvocationAuthority,
   verifyInvocationToken,
 } from "../../../packages/cloud/src/services/identity/invocation-token";
 import { issueInvocationToken } from "../../../packages/cloud/src/services/identity/issue-invocation";
+import { prepareAgents } from "../../../scripts/fixtures/agents";
+import { insertCodeAccount } from "../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
@@ -54,9 +63,29 @@ const PRINCIPALS = [
   "account of another person",
   "account with rights of its own",
   "account of an object",
+  "account of an app",
+  "account of a Code",
+  "account of the organization",
   "disabled account",
+  "personal agent of this person",
+  "personal agent of another person",
+  "shared agent",
+  "shared agent that this person manages",
+  "shared agent with private chats",
+  "disabled personal agent",
+  "ended personal agent",
+  "personal agent of a locked person",
+  "personal agent of an expired person",
+  "personal agent of a deleted person",
 ] as const;
 type Principal = (typeof PRINCIPALS)[number];
+type AccountPrincipal = Exclude<Principal, "the person">;
+/** Every kind of agent has its row. A new kind needs one too, with an answer for each sign-in. */
+const ROW_OF_AGENT = {
+  personal: "personal agent of this person",
+  team: "shared agent",
+  private_chats: "shared agent with private chats",
+} satisfies Record<AgentKind, Principal>;
 /** With whose rights the call was accepted, or that no way to name them was accepted. */
 type Answer = "rights of the person" | "rights of the account" | "refused";
 
@@ -66,7 +95,21 @@ const ACCOUNT_CASES = {
   "account of another person": "refused",
   "account with rights of its own": "rights of the account",
   "account of an object": "rights of the account",
+  "account of an app": "rights of the account",
+  // It acts only through the mandate of its Code, which none of these sign-ins is.
+  "account of a Code": "refused",
+  "account of the organization": "rights of the account",
   "disabled account": "refused",
+  "personal agent of this person": "rights of the person",
+  "personal agent of another person": "refused",
+  "shared agent": "rights of the account",
+  "shared agent that this person manages": "rights of the account",
+  "shared agent with private chats": "rights of the account",
+  "disabled personal agent": "refused",
+  "ended personal agent": "refused",
+  "personal agent of a locked person": "refused",
+  "personal agent of an expired person": "refused",
+  "personal agent of a deleted person": "refused",
 } satisfies Record<Principal, Answer>;
 const SESSION_CASES = {
   "the person": "rights of the person",
@@ -74,8 +117,34 @@ const SESSION_CASES = {
   "account of another person": "refused",
   "account with rights of its own": "refused",
   "account of an object": "refused",
+  "account of an app": "refused",
+  "account of a Code": "refused",
+  "account of the organization": "refused",
   "disabled account": "refused",
+  "personal agent of this person": "rights of the person",
+  "personal agent of another person": "refused",
+  "shared agent": "refused",
+  "shared agent that this person manages": "refused",
+  "shared agent with private chats": "refused",
+  "disabled personal agent": "refused",
+  "ended personal agent": "refused",
+  "personal agent of a locked person": "refused",
+  "personal agent of an expired person": "refused",
+  "personal agent of a deleted person": "refused",
 } satisfies Record<Principal, Answer>;
+/** Core sees from the account alone that it does not act for the person who signed in, and puts none of these beside a session. */
+const NEVER_BESIDE_A_SESSION: AccountPrincipal[] = [
+  "account of another person",
+  "account with rights of its own",
+  "account of an object",
+  "account of an app",
+  "account of a Code",
+  "account of the organization",
+  "personal agent of another person",
+  "shared agent",
+  "shared agent that this person manages",
+  "shared agent with private chats",
+];
 const EXPECTED: Record<SignIn, Record<Principal, Answer>> = {
   "session, browser": SESSION_CASES,
   "session, mobile app": SESSION_CASES,
@@ -99,18 +168,26 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
   let signer: { kid: string; key: CryptoKey; signUntil: Date };
   let key: JWTVerifyGetKey;
   let anna = "";
-  const ids = {} as Record<Exclude<Principal, "the person">, string>;
+  const agents = prepareAgents();
+  const ids = {} as Record<AccountPrincipal, string>;
+  /** What Core had loaded before an account or its person ended. */
+  const loaded = {} as Record<AccountPrincipal, ServiceAccount>;
+  /** Who signs in beside the account, when it is not Anna. */
+  const signedIn: Partial<Record<Principal, string>> = {};
+  const people = {} as Record<string, User>;
+  const personOf = (principal: Principal) => signedIn[principal] ?? anna;
 
   const createPerson = async (uid: string) => {
-    const [user] = await sql<{ id: string }[]>`
-      INSERT INTO auth.users (uid, provider, profile, display_name) VALUES (${uid}, 'local', 'user', ${uid}) RETURNING id`;
-    return user!.id;
+    const id = await agents.addPerson(uid);
+    people[id] = (await directory.users.get({ id }))!;
+    return id;
   };
   const created = async (account: ReturnType<typeof serviceAccounts.createUserDelegated>) => {
     const result = await account;
     if (!result.ok) throw new Error(result.error.message);
     return result.data.id;
   };
+  afterAll(() => agents.cleanUp());
 
   beforeAll(async () => {
     const pair = await generateKeyPair(CLOUD_IDENTITY_ALGORITHM, { extractable: true });
@@ -127,8 +204,36 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
       INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id, created_by)
       VALUES ('Box import', 'resource_bound', ${TARGET}, 'box', 'box-1', ${anna}::uuid) RETURNING id`;
     ids["account of an object"] = box!.id;
+    ids["account of an app"] = await created(
+      serviceAccounts.getOrCreateResourceBound({ name: "Boxes", appId: TARGET, resourceType: "cloud.app", resourceId: TARGET }),
+    );
+    ids["account of a Code"] = (await insertCodeAccount(`${TARGET}.box:box-1`)).id;
+    ids["account of the organization"] = await created(serviceAccounts.createStandalone({ name: "Invoices", createdBy: anna }));
     ids["disabled account"] = await created(serviceAccounts.createUserDelegated({ name: "Old laptop", delegatedUserId: anna }));
-    await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${ids["disabled account"]}::uuid`;
+
+    const manages = [{ principal: { type: "user" as const, userId: anna }, level: "admin" as const }];
+    ids["personal agent of this person"] = (await agents.addPersonal(anna, { isDefault: true })).accountId;
+    ids["personal agent of another person"] = (await agents.addPersonal(bert)).accountId;
+    ids["shared agent"] = (await agents.addTeam()).accountId;
+    ids["shared agent that this person manages"] = (await agents.addTeam({ grants: manages })).accountId;
+    ids["shared agent with private chats"] = (await agents.addPrivateChats({ grants: manages })).accountId;
+    ids["disabled personal agent"] = (await agents.addPersonal(anna)).accountId;
+    const ended = await agents.addPersonal(anna);
+    ids["ended personal agent"] = ended.accountId;
+    for (const state of ["a locked", "an expired", "a deleted"] as const) {
+      const person = await createPerson(`cases-${state.split(" ")[1]}`);
+      signedIn[`personal agent of ${state} person`] = person;
+      ids[`personal agent of ${state} person`] = (await agents.addPersonal(person)).accountId;
+    }
+    for (const [principal, id] of Object.entries(ids) as [AccountPrincipal, string][])
+      loaded[principal] = (await serviceAccounts.get({ id }))!;
+
+    for (const principal of ["disabled account", "disabled personal agent"] as const)
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${ids[principal]}::uuid`;
+    await sql`DELETE FROM ai.agents WHERE id = ${ended.id}::uuid`;
+    await sql`UPDATE auth.users SET status = 'locked' WHERE id = ${signedIn["personal agent of a locked person"]!}::uuid`;
+    await sql`UPDATE auth.users SET account_expires = '2000-01-01T00:00:00Z' WHERE id = ${signedIn["personal agent of an expired person"]!}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id = ${signedIn["personal agent of a deleted person"]!}::uuid`;
   });
 
   /** Every way to name this principal: the person alone, the account for the person, and the account alone. */
@@ -137,8 +242,9 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
   ): Pick<InvocationAuthority, "sub" | "principal_type" | "access_subject_type" | "access_subject_id" | "delegated_user_id">[] => {
     if (principal === "the person") return [{ sub: anna, principal_type: "user", access_subject_type: "user", access_subject_id: anna }];
     const sub = ids[principal];
+    const person = personOf(principal);
     return [
-      { sub, principal_type: "service_account", access_subject_type: "user", access_subject_id: anna, delegated_user_id: anna },
+      { sub, principal_type: "service_account", access_subject_type: "user", access_subject_id: person, delegated_user_id: person },
       { sub, principal_type: "service_account", access_subject_type: "service_account", access_subject_id: sub },
     ];
   };
@@ -193,6 +299,53 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
     }
     return answers;
   };
+
+  /** The own sign-in of a person, as Core knows it in the browser and in the mobile app. */
+  const sessionOf = (userId: string, sessionKind?: "app"): RequestAuthority => ({
+    actor: { kind: "user", user: people[userId]!, ...(sessionKind ? { sessionKind } : {}) },
+    accessSubject: { type: "user", userId },
+    credentialKind: "session",
+    scopes: [],
+    credentialProof: {
+      kind: "session",
+      userId,
+      sid: crypto.randomUUID(),
+      authEpoch: 0,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    },
+  });
+
+  test("every kind of agent has its row", () => {
+    expect(Object.keys(ROW_OF_AGENT).sort()).toEqual(Object.keys(AGENT_KINDS).sort());
+    for (const kind of Object.keys(AGENT_KINDS) as AgentKind[]) {
+      const { owner, access } = loaded[ROW_OF_AGENT[kind]];
+      expect({ kind, owned: owner?.kind === "person", access }).toEqual({
+        kind,
+        owned: AGENT_KINDS[kind].owned,
+        access: AGENT_KINDS[kind].accountAccess,
+      });
+    }
+  });
+
+  test.each([undefined, "app"] as const)("when Core puts the account beside the session (%s)", async (sessionKind) => {
+    const answers: Partial<Record<Principal, Answer>> = {};
+    const refusedAtOnce: AccountPrincipal[] = [];
+    for (const [principal, account] of Object.entries(loaded) as [AccountPrincipal, ServiceAccount][]) {
+      let beside: RequestAuthority;
+      try {
+        beside = delegateSessionToAccount(sessionOf(personOf(principal), sessionKind), account);
+      } catch (error) {
+        expect(String(error)).toContain("acts for this person");
+        refusedAtOnce.push(principal);
+        answers[principal] = "refused";
+        continue;
+      }
+      answers[principal] = await byCore(invocationAuthorityFromRequest(beside));
+    }
+    const { "the person": _alone, ...expectedAnswers } = SESSION_CASES;
+    expect(answers).toEqual(expectedAnswers);
+    expect(refusedAtOnce.sort()).toEqual([...NEVER_BESIDE_A_SESSION].sort());
+  });
 
   test("when Core signs", async () => {
     const answers = await table(byCore);

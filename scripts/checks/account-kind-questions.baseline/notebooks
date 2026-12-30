@@ -3,7 +3,7 @@
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
 apps/cloud/services/notebooks/src/api/index.ts | 18
 apps/cloud/services/notebooks/src/api/templates.ts | 3
-apps/cloud/services/notebooks/src/capabilities.ts | 9
+apps/cloud/services/notebooks/src/capabilities.ts | 7
 apps/cloud/services/notebooks/src/frontend/[id]/_components/settings/AccessSection.tsx | 1
 apps/cloud/services/notebooks/src/frontend/[id]/attachments/page.tsx | 1
 apps/cloud/services/notebooks/src/frontend/[id]/notes/page.tsx | 1

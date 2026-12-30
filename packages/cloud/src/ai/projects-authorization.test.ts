@@ -100,6 +100,8 @@ test("delegated-user credentials can lower the user grant", () => {
       actor: { ...subject.actor, delegatedUser: user, serviceAccount: { ...subject.actor.serviceAccount, delegatedUserId: user.id } },
       accessSubject,
     },
+    // The account of a personal agent: Cloud keeps it for the person, and its older fields say nothing.
+    { actor: { ...subject.actor, delegatedUser: user, serviceAccount: { ...subject.actor.serviceAccount, kind: null } }, accessSubject },
   ];
   for (const context of contexts) {
     expect(capAiResourcePermission("admin", context)).toBe(context.actor.kind === "user" ? "admin" : "read");
