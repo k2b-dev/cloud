@@ -77,6 +77,29 @@ databaseSuite()("index builds next to live writes", () => {
     expect(await turnIndex()).toBe(true);
   }, 60_000);
 
+  test("a build of another index at the same table starts after the one this process still runs there", async () => {
+    await sql`DROP INDEX IF EXISTS ai.inference_calls_all_turn`.simple();
+    const other = { name: "inference_calls_second_build", table: "ai.inference_calls", definition: "(id)" };
+    const log = logger("concurrent-index-test");
+    const dump = await sql.reserve();
+    let builds: ReturnType<typeof buildConcurrentIndexesInBackground>[] = [];
+    try {
+      await dump`BEGIN ISOLATION LEVEL REPEATABLE READ`.simple();
+      await dump`SELECT 1`.simple();
+      builds = [buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX], { log, purpose: "first migration" })];
+      await buildWaiting();
+      // The next migration of the same start. Found busy, it would try again only 30 s later.
+      builds.push(buildConcurrentIndexesInBackground([other], { log, purpose: "second migration" }));
+      await dump`COMMIT`.simple();
+    } finally {
+      await dump`ROLLBACK`.simple();
+      dump.release();
+    }
+    expect(await settleBackgroundIndexBuilds(10_000)).toBe(true);
+    expect(await Promise.all(builds)).toEqual(["built", "built"]);
+    await sql`DROP INDEX ai.inference_calls_second_build`.simple();
+  }, 60_000);
+
   test("a migration next to a running build does not wait for it", async () => {
     // A concurrent build holds this lock for as long as it runs, as another replica's build would.
     const build = await sql.reserve();
