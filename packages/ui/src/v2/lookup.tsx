@@ -167,8 +167,8 @@ export const Lookup = (incoming: LookupProps) => {
     if (ahead.length && !heldOnLastFree) return;
     // the listbox extends the range to the row itself
     if (extend && open && (down || free)) return;
+    // the listbox passes over a key that is taken
     event.preventDefault();
-    if (!(extend && open)) event.stopPropagation();
     if (!down) return field?.focus();
     const next = free || extend || event.repeat ? undefined : rows.find(isFree);
     if (!next) return;

@@ -242,6 +242,7 @@ test("Page Up and Page Down go ten rows on, and count none that nobody can choos
 }, 60_000);
 
 // A range starts at the row that was chosen last. Where the arrow down starts over, it starts there.
+// On a chosen first row the arrow up leaves the list, and nobody is chosen on the way out.
 test("a range after other keys holds the rows between its ends and nobody else", async () => {
   const turns = [
     "ArrowDown Shift+ArrowDown",
@@ -254,6 +255,6 @@ test("a range after other keys holds the rows between its ends and nobody else",
   expect(await turnsOn("several", starts, turns)).toEqual([
     ["b+ab", "a+a", "a+abc", "c+c", "c+c"],
     ["b+ab", "a+a", "a+ab", "b+b", "b+b"],
-    ["c+bc", "b+b", "^+bc", "c+c", "c+c"],
+    ["c+bc", "b+b", "^", "c+c", "c+c"],
   ]);
 }, 60_000);

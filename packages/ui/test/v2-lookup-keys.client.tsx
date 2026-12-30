@@ -76,7 +76,11 @@ const turn = async (mode: Mode, { list, pressed }: Start, keys: string) => {
             items: names.map((name, index) => ({ value: name, label: name, ...(kinds[index] === "-" ? { unavailable: "Away" } : {}) })),
           })}
           value={value()}
-          onChange={(next) => setValue(next.filter((name) => kinds[names.indexOf(name)] !== "!"))}
+          onChange={(next) => {
+            const people = next.filter((name) => kinds[names.indexOf(name)] !== "!");
+            // the page leaves a single choice as it is when somebody presses the row that is no choice
+            setValue(people.length || !next.length || mode !== "one" ? people : [...value()]);
+          }}
         />
       </LocaleProvider>
     ),

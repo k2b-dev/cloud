@@ -15,12 +15,12 @@ const shots = process.env.CLOUD_PERMISSIONS_V2_SHOTS;
 // The several-people picker takes 3.6 s in WebKit on a busy runner and once passed the default of 5 s.
 setDefaultTimeout(20_000);
 
-const buildHarness = async (): Promise<string> => {
+const buildHarness = async (file: string): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
   const build = await Bun.build({
-    entrypoints: [resolve(import.meta.dir, "PermissionEditorV2.browser-harness.tsx")],
+    entrypoints: [resolve(import.meta.dir, file)],
     target: "browser",
     format: "iife",
     conditions: ["browser"],
@@ -48,9 +48,13 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
+let pickerAlone: string;
 let icons: { css: string; font: string };
 beforeAll(async () => {
-  harness = await buildHarness();
+  [harness, pickerAlone] = await Promise.all([
+    buildHarness("PermissionEditorV2.browser-harness.tsx"),
+    buildHarness("PrincipalPickerV2.browser-harness.tsx"),
+  ]);
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
@@ -74,7 +78,7 @@ const views: View[] = [
   { width: 390, height: 844, touch: true, name: "390" },
 ];
 
-const open = async (view: View, query = "") => {
+const open = async (view: View, query = "", script = harness, ready = '[data-k2-part="Row"]') => {
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
@@ -97,14 +101,14 @@ const open = async (view: View, query = "") => {
           `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
           '<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>',
       });
-    if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
+    if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
   await tab.goto(`${origin}/settings${query}`);
   await tab.evaluate(() => document.fonts.ready);
-  await tab.locator('[data-k2-part="Row"]').first().waitFor();
+  await tab.locator(ready).first().waitFor();
   await settled(tab);
   return { context, tab, errors };
 };
@@ -233,25 +237,17 @@ describe("the permission editor on v2", () => {
     }
   });
 
-  // The page has no other field that searches: the code that hears a second press comes with the picker itself.
+  // Nothing but the picker is on this page. Its chips hear a second press also where no other field that searches is.
   for (const view of [views[0]!, views[2]!])
     test(`${view.name} px: a double click on the cross of a chip in a picker removes one person`, async () => {
-      const { context, tab, errors } = await open(view);
+      const { context, tab, errors } = await open(view, "", pickerAlone, ".k2-chip-x");
       try {
-        const chat = tab.getByRole("region", { name: "New chat" });
-        await chat.getByRole("button", { name: /Add/ }).click();
-        const panel = tab.getByRole("dialog", { name: "People" });
-        await panel.getByRole("searchbox").fill("falk");
         const all = ["Ada Falk", "Ben Falk", "Clara Falk", "Dario Falk", "Edda Falk", "Finn Falk"];
-        for (const name of all) await panel.getByRole("option", { name }).click();
         const picked = () => tab.evaluate(() => [...(window as unknown as { picked: string[] }).picked]);
         expect(await picked()).toEqual(all);
-        await tab.keyboard.press("Escape");
-        await panel.waitFor({ state: "hidden" });
-        await settled(tab);
         const press = ({ x, y }: { x: number; y: number }) => (view.touch ? tab.touchscreen.tap(x, y) : tab.mouse.click(x, y));
         for (const [turn, pause] of [0, 80, 150, 300].entries()) {
-          const { x, y, width, height } = (await chat.locator(".k2-chip-x").first().boundingBox())!;
+          const { x, y, width, height } = (await tab.locator(".k2-chip-x").first().boundingBox())!;
           const at = { x: x + width / 2, y: y + height / 2 };
           await press(at);
           await tab.waitForTimeout(pause);
