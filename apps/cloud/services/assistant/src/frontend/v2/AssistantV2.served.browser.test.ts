@@ -144,9 +144,9 @@ test("what a person typed, chose and scrolled in the settings before their code 
         await name.fill("Mira S.");
         await role.fill("Steinmetzin aus Ulm");
         await role.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(5, 5));
+        // settled: the code is held back, so the server's picture stands still.
         const scrolled = await role.evaluate((field) => {
           for (let area = field.parentElement; area; area = area.parentElement)
-            // settled: the code is held back, so the server's picture stands still
             if (area.scrollHeight > area.clientHeight + 60 && getComputedStyle(area).overflowY !== "visible") {
               area.scrollTop = 40;
               area.setAttribute("data-test-scrolled", "");

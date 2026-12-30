@@ -79,9 +79,9 @@ const identity = (element: Element): string =>
   ].join("\u0000");
 
 /** Finds the element that took the place of another: the same place in an equal list, else the same place among equals. */
-const counterparts = (before: readonly Element[], after: readonly Element[], key: (element: Element) => string) => {
+const counterparts = <Kind extends Element>(before: readonly Kind[], after: readonly Kind[], key: (element: Element) => string) => {
   const equal = before.length === after.length && before.every((element, index) => element.localName === after[index]?.localName);
-  return (element: Element): Element | undefined => {
+  return (element: Kind): Kind | undefined => {
     if (equal) return after[before.indexOf(element)];
     const peers = before.filter((entry) => key(entry) === key(element));
     const matches = after.filter((entry) => key(entry) === key(element));
@@ -176,7 +176,7 @@ export const takeOverDrawing = (drawing: Drawing, onPress: () => void) => {
     const nextArea = counterparts(before.all, all(), (area) => area.className.toString());
     const scrolled = places.map(({ area, place }) => [area.isConnected ? area : nextArea(area), place] as const);
     for (const [field, next] of fields) repeatChange(field, next);
-    for (const [open, next] of opened) if (next instanceof HTMLDetailsElement) next.open = open;
+    for (const [open, next] of opened) if (next) next.open = open;
     for (const [area, place] of scrolled) if (area) scrollBack(area, place);
     if (focus instanceof HTMLElement) {
       focus.focus({ preventScroll: true });

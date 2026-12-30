@@ -46,7 +46,9 @@ export const viewCode = {
   project: holding("gp-split"),
 };
 
-/** What a test does with the code of the page (`start`) and of the parts that load on their own (`parts`). */
+const viewFiles = new Set<string>(Object.values(viewCode));
+
+/** What a test does with the code of the page: `start` holds the islands back, `parts` the views beside the chat. */
 export type CodeGate = { start?: Promise<unknown>; parts?: Promise<unknown>; cut?: (file: string) => boolean; asked?: string[] };
 
 export const served = (gate: CodeGate = {}): ServedPage => ({
@@ -66,7 +68,7 @@ export const served = (gate: CodeGate = {}): ServedPage => ({
     const part = !startCode.has(file);
     if (part) gate.asked?.push(file);
     if (part && gate.cut?.(file)) return route.abort("connectionfailed");
-    await (part ? gate.parts : islandCode.has(file) && gate.start);
+    await (viewFiles.has(file) ? gate.parts : islandCode.has(file) && gate.start);
     return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: await Bun.file(join(root, "_ssr", file)).text() });
   },
 });
