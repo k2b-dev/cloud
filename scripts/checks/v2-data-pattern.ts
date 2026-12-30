@@ -28,6 +28,16 @@ const isTransportCall = (node: ts.Node): boolean => {
   return ts.isElementAccessExpression(call) && ts.isStringLiteral(call.argumentExpression) && TRANSPORT.has(call.argumentExpression.text);
 };
 
+/** Whether the statement of this call has a `client-only: <reason>` comment above it. */
+const reasoned = (node: ts.Node, sourceFile: ts.SourceFile): boolean => {
+  let statement: ts.Node = node;
+  while (statement.parent && !ts.isSourceFile(statement.parent) && !ts.isBlock(statement.parent)) statement = statement.parent;
+  const text = sourceFile.getFullText();
+  return (ts.getLeadingCommentRanges(text, statement.getFullStart()) ?? []).some((range) =>
+    CLIENT_ONLY.test(text.slice(range.pos, range.end)),
+  );
+};
+
 /** Calls whose function runs later, not at mount: polling on an interval and listeners, after an SSR first paint. */
 const LATER = new Set(["setInterval", "addEventListener"]);
 
@@ -80,18 +90,10 @@ export const firstLoadFindings = (file: string, sourceFile: ts.SourceFile): { fi
     }
     return undefined;
   };
-  const reasoned = (node: ts.Node) => {
-    let statement: ts.Node = node;
-    while (statement.parent && !ts.isSourceFile(statement.parent) && !ts.isBlock(statement.parent)) statement = statement.parent;
-    const text = sourceFile.getFullText();
-    return (ts.getLeadingCommentRanges(text, statement.getFullStart()) ?? []).some((range) =>
-      CLIENT_ONLY.test(text.slice(range.pos, range.end)),
-    );
-  };
   const lineOf = (node: ts.Node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
   const found: { file: string; line: number; message: string }[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !reasoned(node)) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !reasoned(node, sourceFile)) {
       const name = node.expression.text;
       if (MOUNT_CALLS.has(name)) {
         const body = mounted(node.arguments[0]);
@@ -128,6 +130,7 @@ export const firstLoadFindings = (file: string, sourceFile: ts.SourceFile): { fi
  * One finding per busy signal, only when the same file also calls a raw transport; and one per `query.create` or
  * `query.createInfinite` that has neither `initial` (the server's data for the first picture) nor `enabled` (a load
  * that waits for an interaction, such as a dialog opening): the first picture never waits for a client fetch (#5101).
+ * A query with a `client-only: <reason>` comment above it passes, for the same three reasons as a mount.
  */
 export const dataPatternFindings = (file: string, source: string): Finding[] => {
   const { sourceFile, findings } = parseSource(file, source);
@@ -163,7 +166,7 @@ export const dataPatternFindings = (file: string, source: string): Finding[] => 
           ),
         );
         const spreads = options.properties.some(ts.isSpreadAssignment);
-        if (!spreads && !named.has("initial") && !named.has("enabled"))
+        if (!spreads && !named.has("initial") && !named.has("enabled") && !reasoned(node, sourceFile))
           queries.push({ call: `query.${node.expression.name.text}`, line: lineOf(node) });
       }
     }

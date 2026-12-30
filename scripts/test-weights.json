@@ -11,6 +11,7 @@
     "@k2b/cloud src/access/AppAccessEditor.browser.test.ts": 108.3,
     "@k2b/cloud src/access/PermissionEditor.browser.test.ts": 25.5,
     "@k2b/cloud src/access/PermissionEditorV2.browser.test.ts": 52.2,
+    "@k2b/cloud src/access/service-accounts/ServiceAccounts.browser.test.ts": 270,
     "@k2b/cloud src/ai/chat/action-question.browser.test.ts": 10.8,
     "@k2b/cloud src/ai/chat/chat-gallery.browser.test.ts": 25.8,
     "@k2b/cloud src/ai/chat/code-run-views.browser.test.ts": 15.2,
