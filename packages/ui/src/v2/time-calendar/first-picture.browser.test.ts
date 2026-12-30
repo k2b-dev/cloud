@@ -31,7 +31,8 @@ const picture = () => {
   const white = (step: HTMLElement) =>
     slider?.hasAttribute("data-placed") ? step.ariaChecked === "true" : getComputedStyle(step).boxShadow !== "none";
   const whole = (row: Element) => {
-    const [box, room] = [row.getBoundingClientRect(), row.parentElement!.getBoundingClientRect()];
+    const box = row.getBoundingClientRect();
+    const room = row.closest(".trial-rows, .k2-tcal-band")!.getBoundingClientRect();
     return box.bottom <= room.bottom + 0.5 && box.top >= room.top - 0.5;
   };
   const weeks = all(":is(.trial-rows > div, .k2-tcal-week)").filter(whole);

@@ -55,6 +55,7 @@ import meRoutes from "./me";
 import { createPwaRoutes } from "./pwa";
 import { createResourceResolveRoutes } from "./resource-resolve";
 import { createSearchRoutes } from "./search";
+import { createServiceAccountOfferRoutes } from "./service-account-offer";
 import { createSyncOpsProxyRoutes } from "./sync-ops";
 import { createWidgetRoutes } from "./widgets";
 
@@ -102,6 +103,7 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/apps", appDiscoveryRoutes)
     .route("/app-events", createAppEventRoutes())
     .route("/resources", createResourceResolveRoutes())
+    .route("/resources", createServiceAccountOfferRoutes())
     .route("/approvals", approvalRoutes)
     .route("/announcements", announcementRoutes)
     .route("/admin/core/ai", adminAiRoutes)

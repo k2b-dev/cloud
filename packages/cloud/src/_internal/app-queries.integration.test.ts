@@ -2,6 +2,7 @@ import { afterAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
 import { APP_KEY_FIXTURES } from "../../../../scripts/fixtures/app-key-fixtures";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { APP_QUERY_REQUESTS_PER_MINUTE, type CapabilityDispatchDependencies, dispatchCapability } from "../api/capabilities";
 import { formatAppKey } from "../app-key";
@@ -9,11 +10,12 @@ import * as executions from "../capabilities/executions";
 import { migrateCloudCapabilities } from "../capabilities/migrate";
 import { readResourcePrincipals } from "../capabilities/resource-readers";
 import { env } from "../config/env";
-import { CloudResourceReaderViewSchema, defineCapabilities } from "../contracts/capabilities";
+import { CloudResourceReaderViewSchema, defineCapabilities, type ResourcePrincipal } from "../contracts/capabilities";
 import { redis, sql } from "../runtime/clients";
 import { registerAppKey } from "../services/app-keys";
 import { signAppQueryInvocation } from "../services/identity/invocation-token";
 import { withActiveIdentitySigner } from "../services/identity/key-ring";
+import * as readers from "../services/identity/resource-readers";
 import { authenticateWorkloadCredential } from "../services/identity/workload-auth";
 import { toPgTextArray } from "../services/postgres";
 import { createApiToken } from "../services/service-account-credentials";
@@ -340,6 +342,123 @@ suiteFor(
       await sql`DELETE FROM auth.service_accounts WHERE id = ANY(${toPgTextArray([activeAccountId, disabledAccountId])}::uuid[])`;
       if (setting) await sql`UPDATE settings.entries SET value = ${setting.value} WHERE key = 'user.category.guest.enabled'`;
       else await sql`DELETE FROM settings.entries WHERE key = 'user.category.guest.enabled'`;
+    }
+  });
+  test("Core asks no app about an account of a person with rights of its own, and everybody else gets the same answer", async () => {
+    const appId = `readers-${crypto.randomUUID().slice(0, 8)}`;
+    const userId = crypto.randomUUID();
+    const unknownId = crypto.randomUUID();
+    const account = (serviceAccountId: string) => ({ type: "service_account" as const, serviceAccountId });
+    const add = async (columns: string, values: string) => {
+      const [row] = await sql.unsafe<{ id: string }[]>(`INSERT INTO auth.service_accounts (${columns}) VALUES (${values}) RETURNING id`);
+      return account(row!.id);
+    };
+    await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${userId}, 'local', 'user')`;
+    const [own, second] = [
+      await add("name, owned_by_user_id, account_access", `'Own', '${userId}', 'own'`),
+      await add("name, owned_by_user_id, account_access", `'Second', '${userId}', 'own'`),
+    ];
+    const others = [
+      { type: "user" as const, userId },
+      await add("name, kind", `'code:readers.item:one', 'code'`),
+      await add("name, kind, app_id, resource_type, resource_id", "'Object', 'resource_bound', 'readers', 'item', 'one'"),
+      await add("name, kind", `'Organization ${appId}', 'agent'`),
+      await add("name, kind, delegated_user_id", `'Personal', 'user_delegated', '${userId}'`),
+    ];
+    const caller = await add(
+      "name, kind, app_id, resource_type, resource_id",
+      `'App', 'resource_bound', '${appId}', 'cloud.app', '${appId}'`,
+    );
+    const key = await createApiToken({ serviceAccountId: caller.serviceAccountId, name: "Runtime", scopes: ["identity:invoke"] });
+    if (!key.ok) throw new Error(key.error.message);
+
+    const asked: string[] = [];
+    // One type answers with a check of its own, the other one with the ordinary reader of a place of events.
+    const compiled = compileCapabilities("readers", {
+      protocolVersion: 2,
+      queries: { "item.read": reader },
+      types: {
+        item: { title: "Item", description: "Item.", reader: "item.read", access: { readable: (input) => input.principals } },
+        place: { title: "Place", description: "Place.", reader: "item.read" },
+      },
+      events: {
+        changed: { title: "Changed", description: "Changed.", version: 1, subject: "place", place: "place", schema: z.strictObject({}) },
+      },
+    });
+    const routes = new Hono().route("/app-queries", createAppQueryRoutes(compiled));
+    const ask = async (type: "item" | "place", principals: ResourcePrincipal[]) => {
+      const answer = await dispatchCapability({
+        request: new Request("http://core.test/invoke"),
+        workload: {
+          appId,
+          credentialId: key.data.credential.id,
+          serviceAccountId: caller.serviceAccountId,
+          scope: "identity:invoke",
+        },
+        kind: "queries",
+        appId: "readers",
+        capabilityId: `${type}.readable`,
+        input: { id: "one", principals },
+        origin: "app",
+        dependencies: {
+          getApp: async (id) => ({
+            id,
+            name: id,
+            description: "",
+            icon: "",
+            routes: [],
+            baseUrl: "http://caller.test",
+            platformPermissions: ["resources:readers"],
+          }),
+          getCapability: async () => ({
+            appId: "readers",
+            appName: "Readers",
+            appDescription: "Fixture",
+            appIcon: "ti ti-box",
+            endpoint: "http://provider.test",
+            manifest: compiled.manifest,
+          }),
+          fetch: async (input, init) => {
+            const request = new Request(input, init);
+            asked.push(await request.clone().text());
+            return routes.fetch(request);
+          },
+        },
+      });
+      return { status: answer.status, body: await answer.json() };
+    };
+    try {
+      for (const type of ["item", "place"] as const) {
+        asked.length = 0;
+        const before = await ask(type, [...others, account(unknownId)]);
+        expect(before).toEqual({ status: 200, body: { data: { readable: others } } });
+        expect(await ask(type, [own, ...others, account(unknownId), account(second.serviceAccountId.toUpperCase())])).toEqual(before);
+        // The app gets the same question both times, so it never hears of these accounts.
+        expect(asked).toHaveLength(2);
+        expect(asked[1]).toBe(asked[0]!);
+        // Nobody else is left, so there is nothing to ask.
+        expect(await ask(type, [own, second])).toEqual({ status: 200, body: { data: { readable: [] } } });
+        expect(asked).toHaveLength(2);
+        const check = spyOn(readers, "withoutOwnAccountsOfPeople").mockRejectedValue(new Error("No database"));
+        try {
+          expect(await ask(type, [own, ...others])).toMatchObject({ status: 503, body: { code: "APP_UNAVAILABLE" } });
+        } finally {
+          check.mockRestore();
+        }
+        expect(asked).toHaveLength(2);
+      }
+      const meter = await meterSql();
+      try {
+        expect(await meter.during(() => readers.withoutOwnAccountsOfPeople([own, second, ...others]))).toHaveLength(1);
+        expect(await meter.during(() => readers.withoutOwnAccountsOfPeople([others[0]!]))).toHaveLength(0);
+      } finally {
+        await meter.close();
+      }
+    } finally {
+      await sql`DELETE FROM capabilities.executions WHERE via_app_id = ${appId}`;
+      const ids = [own, second, caller, ...others].flatMap((entry) => ("serviceAccountId" in entry ? [entry.serviceAccountId] : []));
+      await sql`DELETE FROM auth.service_accounts WHERE id = ANY(${toPgTextArray(ids)}::uuid[])`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
   test("execution actor constraint upgrades once and keeps its OID on subsequent boots", async () => {

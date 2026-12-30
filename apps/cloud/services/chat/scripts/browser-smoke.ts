@@ -287,9 +287,11 @@ const newChatDialog = async (page: Page) => {
 };
 
 /** Takes a person with the platform's picker; its search stays open for the next one until Escape. */
-const pick = async (page: Page, dialog: Locator, personName: string) => {
-  await dialog.locator('button[aria-haspopup="dialog"]', { hasText: "Add" }).click();
-  const search = page.getByRole("searchbox", { name: "Search People", exact: true });
+const pick = async (page: Page, dialog: Locator, personName: string, field: "People and groups" | "People") => {
+  // Only the picker's "Add" opens something; "Add people" also saves with a button of that name. A role never matches
+  // what the dialog keeps without showing it, such as the channel's picker in "New chat".
+  await dialog.getByRole("button", { name: "Add", exact: true }).and(dialog.locator('[aria-haspopup="dialog"]')).click();
+  const search = page.getByRole("searchbox", { name: `Search ${field}`, exact: true });
   await search.fill(personName);
   await page.getByRole("option", { name: personName }).click();
   await page.keyboard.press("Escape");
@@ -300,7 +302,7 @@ const pick = async (page: Page, dialog: Locator, personName: string) => {
 /** Every successful UI creation is tracked before asserting navigation, so failed steps still clean up. */
 const startThroughDialog = async (page: Page, personName?: string) => {
   const dialog = await newChatDialog(page);
-  if (personName) await pick(page, dialog, personName);
+  if (personName) await pick(page, dialog, personName, "People and groups");
   const result = async (action: "Start chat" | "Create a new chat anyway") => {
     const response = page.waitForResponse(
       (response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/chat/conversations",
@@ -332,7 +334,7 @@ const startAndManage = async (
   const pair = chatId;
   ok(`chat ${pair} created through New chat and opened`);
   const duplicate = await newChatDialog(adminPage);
-  await pick(adminPage, duplicate, fixture.personName);
+  await pick(adminPage, duplicate, fixture.personName, "People and groups");
   const checked = adminPage.waitForResponse(
     (response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/chat/conversations",
   );
@@ -346,6 +348,8 @@ const startAndManage = async (
   const open = duplicate.getByRole("button", { name: "Open existing", exact: true });
   await open.waitFor();
   if ((await open.getAttribute("data-variant")) !== "primary") fail("Open existing is not the primary action");
+  // "Open existing" stands where "Start chat" stood and ignores the rest of a double click: a person reads the list first.
+  await adminPage.waitForTimeout(600);
   await open.click();
   await duplicate.waitFor({ state: "hidden" });
   await composer(adminPage).waitFor();
@@ -379,14 +383,14 @@ const startAndManage = async (
     await adminPage.getByRole("button", { name: "Chat actions", exact: true }).click();
     await adminPage.getByRole("menuitem", { name: "Add people", exact: true }).click();
     const addition = adminPage.getByRole("dialog", { name: "Add people", exact: true });
-    await pick(adminPage, addition, fixture.personName);
+    await pick(adminPage, addition, fixture.personName, "People");
     await addition.getByText("1 person joins and can read the whole chat history.", { exact: true }).waitFor();
     const saved = adminPage.waitForResponse(
       (response) =>
         response.request().method() === "POST" && new URL(response.url()).pathname === `/api/chat/conversations/${self}/members`,
     );
     // The picker's own "Add" only opens its search.
-    await addition.locator('button[data-variant="primary"]', { hasText: "Add" }).click();
+    await addition.getByRole("button", { name: "Add", exact: true }).and(addition.locator('[data-variant="primary"]')).click();
     if ((await saved).status() !== 200) fail("Add people did not return 200");
     await addition.waitFor({ state: "hidden" });
     await added.waitFor();

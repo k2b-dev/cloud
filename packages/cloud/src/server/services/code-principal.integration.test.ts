@@ -69,8 +69,9 @@ suite("Code accounts in normal grants", () => {
         authenticatedOnly: sql`a.authenticated_only`,
         basisId: sql`a.basis_id`,
         basisInherited: sql`a.basis_inherited`,
+        permission: null,
       };
-      // A query that does not know the cap for Code gives it nothing public instead of the full level of the entry.
+      // With `null`, Code gets nothing through a public entry.
       const condition = buildAccessPrincipalCondition({ subject, columns });
       const fixtureRow = sql`a.id = ANY(${toPgUuidArray(ids)}::uuid[])`;
       expect(await sql`SELECT id FROM auth.access a WHERE ${fixtureRow} AND ${condition}`).toHaveLength(0);

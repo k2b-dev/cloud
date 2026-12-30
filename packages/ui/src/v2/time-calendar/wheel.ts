@@ -1,3 +1,4 @@
+import { afterAwake, type Clock } from "./clock";
 import { beginsStroke, freshStroke, type Swipe } from "./swipe";
 import type { Zoom } from "./zoom";
 
@@ -30,6 +31,8 @@ const isNotch = (mode: number, delta: number, wheelDelta: number | undefined): b
 export type WheelCover = { readonly scrolls: boolean };
 
 const PAUSE = 140;
+/** So much of a pause the page itself must have lived through. Less than all of it, because it looks only once a frame. */
+const LIVED = 120;
 /** The least time between two notches that each turn a page or a row. */
 const PAGE_NOTCH = 110;
 const ROW_NOTCH = 60;
@@ -38,6 +41,7 @@ export const ZOOM_NOTCH = 1.2;
 const LONG_ZOOM = 60;
 
 export const createWheel = (options: {
+  clock: Clock;
   use: () => WheelUse | undefined;
   zoom: Pick<Zoom, "by" | "end">;
   /** Turns whole pages, rows or years, counted from where the last turn leads. */
@@ -46,8 +50,15 @@ export const createWheel = (options: {
   height: () => number;
   /** Text was typed that must not get lost: nothing zooms, and only pages side by side still move. */
   locked: () => boolean;
+  /** Someone begins anew to roll, swipe or zoom the picture, before anything of that moves. */
+  begins: () => void;
 }): { step: (event: WheelStep, cover?: WheelCover) => void; drop: () => void } => {
   let last = Number.NEGATIVE_INFINITY;
+  /** The last step of any kind, whether the page saw a pause after it, and whether a movement began that has not reached the picture yet. */
+  let lastStep = Number.NEGATIVE_INFINITY;
+  let paused = true;
+  let cancelPause = () => {};
+  let isNew = false;
   let lastNotch = Number.NEGATIVE_INFINITY;
   let notches = false;
   /** The pages that the last step went to. */
@@ -73,6 +84,18 @@ export const createWheel = (options: {
   };
   // Over a small window up and down belong to what scrolls inside it, and never reach the picture below.
   const step = (event: WheelStep, cover?: WheelCover) => {
+    // The rest of a movement also comes long after its last step when the page hung meanwhile.
+    if (paused && event.timeStamp - lastStep > PAUSE) isNew = true;
+    lastStep = event.timeStamp;
+    paused = false;
+    cancelPause();
+    cancelPause = afterAwake(options.clock, LIVED, () => {
+      paused = true;
+    });
+    if (isNew && (!cover || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
+      isNew = false;
+      options.begins();
+    }
     // The browser reports a pinch as a wheel with Ctrl. The page itself must never zoom from here.
     if (event.ctrlKey) {
       event.preventDefault();

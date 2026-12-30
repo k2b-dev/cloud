@@ -5,7 +5,7 @@ section: Reference
 order: 551
 description: Create a Grids v2 base from a typed template, with optional example records.
 tags: [grids, templates]
-updated: 2026-12-24
+updated: 2026-12-30
 ---
 
 # Grids v2 base templates
@@ -88,7 +88,7 @@ After creation, **Automations** opens in the base. Before using its Code:
    switch it on through the shared Code page.
 
 Code prepares the amounts; a person reviews and finalizes each invoice in Grids.
-Finalization still requires confirmation and is forbidden to unattended Code.
+In a chat, finalization still requires confirmation. Unattended Code cannot do it.
 The template supplies no company details or access grants.
 
 If Code cannot be saved, the base and its records remain available. **Automations**

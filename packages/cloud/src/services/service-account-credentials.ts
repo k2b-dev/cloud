@@ -19,6 +19,7 @@ import {
   adminServiceAccountOwner,
   currentOwnerPerson,
   managedWithoutApiKeysSql,
+  requireCoreForPerson,
   type ServiceAccount,
   type ServiceAccountFacts,
   type ServiceAccountFactsRow,
@@ -135,7 +136,7 @@ const isForeignKeyViolation = (error: unknown): boolean => {
  * account as `du`. Every place that shows, counts or returns a key reads this. It names the reasons in the order in which
  * they last: a revoked key stays revoked, whatever happens to its account.
  */
-const keyStateSql = () => sql`CASE
+export const keyStateSql = () => sql`CASE
     WHEN c.status <> 'active' THEN 'revoked'
     WHEN c.expires_at <= now() THEN 'expired'
     WHEN sa.status = 'disabled' THEN 'account_disabled'
@@ -286,6 +287,8 @@ const insertApiToken = async (
     WHERE sa.id = ${params.serviceAccountId}::uuid FOR SHARE OF sa
   `;
   if (!account || !mayHoldApiKey({ kind: account.kind, ...serviceAccountFacts(account) })) return fail(err.notFound("Service account"));
+  // Every function that adds an API key comes here, also for an account that exists already.
+  if (account.owned_by_user_id !== null) requireCoreForPerson();
   if (account.managed) return fail(err.forbidden("An app manages this account, so it cannot have an API key"));
   if (account.reserved_account) return fail(signInMethodUnavailable);
   const name = normalizeName(params.name);
@@ -296,12 +299,18 @@ const insertApiToken = async (
   if (params.expiresAt) {
     expiresAt = new Date(params.expiresAt);
     if (Number.isNaN(expiresAt.getTime())) return fail(err.badInput("Invalid expiry date"));
-    if (expiresAt.getTime() <= Date.now()) return fail(err.badInput("Expiry must be in the future"));
+    if (expiresAt.getTime() <= Date.now()) return fail(endInPast);
   }
 
+  if (params.scopes !== null && isOwnAccountOfPerson(serviceAccountFacts(account)))
+    return fail(err.badInput("The key of a person's account with rights of its own has no scopes"));
   const ofApp = account.owned_by_type === "cloud.app";
   if (ofApp && params.scopes === null) return fail(err.badInput("The key of an app needs scopes"));
   if (!ofApp && (account.owned_by_user_id !== null || account.owned_by_type !== null)) {
+    // An older view of the data does not show a key that came after it.
+    const [transaction] = await db<{ isolation: string }[]>`SELECT current_setting('transaction_isolation') AS isolation`;
+    if (transaction?.isolation !== "read committed")
+      throw new Error("Adding an API key to the account of a person or an object needs a READ COMMITTED transaction");
     // The row lock above is shared, so this one decides between two new keys at the same time.
     await lockAccountKeys(db, params.serviceAccountId);
     const [other] = await db`
@@ -347,6 +356,10 @@ const insertApiToken = async (
     throw error;
   }
 };
+
+/** With codes of their own, so that a page and `cld` can say them in the language of the person and name their own field. */
+const endInPast: ServiceError = { code: "API_KEY_END_IN_PAST", status: 400, message: "Expiry must be in the future" };
+const accountNotActive: ServiceError = { code: "SERVICE_ACCOUNT_NOT_ACTIVE", status: 400, message: "Service account is disabled" };
 
 /** New and replaced keys of one account follow each other. Taken after the row lock of the account. */
 const lockAccountKeys = (db: SqlRunner, serviceAccountId: string) =>
@@ -492,7 +505,10 @@ const createdKey = ({ credential }: NewApiKey) => ({
 
 const createAccount = async (db: SQL, owner: NewServiceAccountOwner, name: string): Promise<Result<ServiceAccount>> => {
   const createdBy = keyActor(owner).id;
-  if (owner.type === "person") return serviceAccounts.createUserDelegated({ name, delegatedUserId: owner.user.id, createdBy }, db);
+  if (owner.type === "person")
+    return owner.access === "own"
+      ? serviceAccounts.createOwnOfPerson({ name, userId: owner.user.id, createdBy }, { db })
+      : serviceAccounts.createUserDelegated({ name, delegatedUserId: owner.user.id, createdBy }, db);
   if (owner.type === "organization") return serviceAccounts.createStandalone({ name, createdBy }, db);
   const { appId, resourceType, resourceId } = owner;
   return serviceAccounts.createResourceBound({ name, appId, resourceType, resourceId, createdBy }, db);
@@ -500,12 +516,8 @@ const createAccount = async (db: SQL, owner: NewServiceAccountOwner, name: strin
 
 type NewServiceAccountWithKey = { owner: NewServiceAccountOwner; name: string; expiresAt?: string | null; requestId?: string | null };
 
-const refusedNewOwner = (owner: NewServiceAccountOwner) => {
-  if (owner.type === "person" && owner.access !== "owner")
-    return err.badInput("An account of a person with rights of its own cannot be created yet");
-  if (owner.type === "resource" && isAppAccountBinding(owner)) return err.badInput("An app signs in with keys of its own");
-  return null;
-};
+const refusedNewOwner = (owner: NewServiceAccountOwner) =>
+  owner.type === "resource" && isAppAccountBinding(owner) ? err.badInput("An app signs in with keys of its own") : null;
 
 const createAccountAndKey = async (
   { owner, name, expiresAt = null, requestId }: NewServiceAccountWithKey,
@@ -520,7 +532,8 @@ const createAccountAndKey = async (
       target: { type: "service_account_credential", id: null, label: name },
       metadata: {
         kind: "api_token",
-        access: modelsOnly ? "models" : "full",
+        // The key of a person's account with rights of its own opens nothing yet; every other one opens all its owner gave it.
+        access: modelsOnly ? "models" : owner.type === "person" && owner.access === "own" ? "own" : "full",
         ...(owner.type === "resource" ? { appId: owner.appId, resourceType: owner.resourceType, resourceId: owner.resourceId } : {}),
       },
       requestId,
@@ -645,7 +658,7 @@ export const replaceApiKey = async (params: {
         SELECT status FROM auth.service_accounts WHERE id = ${known.serviceAccountId}::uuid
       `;
       if (!account) return refuse(err.notFound("API key"));
-      if (account.status !== "active") return refuse(err.badInput("Service account is disabled"));
+      if (account.status !== "active") return refuse(accountNotActive);
       const [old] = await db<DbCredentialRow[]>`
         UPDATE auth.service_account_credentials
         SET status = 'revoked', revoked_at = now(), revoked_by = ${keyActor(owner).id}::uuid

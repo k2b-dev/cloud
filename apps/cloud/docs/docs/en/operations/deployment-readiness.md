@@ -5,7 +5,7 @@ section: Operations
 order: 1132
 description: Verify application readiness and complete feature-specific upgrade checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Verify deployment readiness
@@ -82,8 +82,8 @@ count.
 
 Pulse adds `base.create`, `base.clear_data`, `base.delete`, and `ingest.write`
 to its capability catalog. The existing base creation policy and base grants
-apply. Creation and ingest support remembered approval; clearing and deletion
-ask every time. Source creation and update keep their existing approval rules.
+apply. In a chat, creation and ingest support remembered approval; clearing and
+deletion ask every time. Source creation and update keep their existing approval rules.
 The schema update records the creating access subject on new sources. Existing
 source tokens and API writes continue working; sources without a recorded
 creator need a new source for `ingest.write`. No data backfill is required.

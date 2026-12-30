@@ -5,7 +5,7 @@ section: Reference
 order: 1206
 description: Use panel page context, map snapshots, model classes, and workspace speed tests.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-12-12
+updated: 2026-12-29
 ---
 
 # API usage notes
@@ -105,13 +105,17 @@ recheck target management on the same transaction, as described in
 
 `buildAccessPrincipalPermission` from `@k2b/cloud/server` is the level that a
 matching access entry gives, for a query that reads levels itself. It caps Code
-at `read` on a public entry. `canBecomeFirstManager` answers whether a caller
+and an account of an object at `read` on a public entry. The two belong together: a query
+that passes the column `permission` to `buildAccessPrincipalCondition` reads the level only
+with this function. With `permission: null`, these accounts match no public entry.
+`canBecomeFirstManager` answers whether a caller
 may create a resource at the top level of an application. See
 [Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql) and
 [Keep at least one manager](/en/docs/identity/authorization#keep-at-least-one-manager).
 
 `renewAccess`, `accessAtRest`, and `buildAccessServiceAccountCondition` from
-`@k2b/cloud/server`, and `serviceAccounts.createOwnOfPerson` and
-`serviceAccounts.isActive` from `@k2b/cloud/services`, serve an account that a person owns and that has rights of
-its own. See
+`@k2b/cloud/server`, and `serviceAccounts.isActive` from `@k2b/cloud/services`,
+serve an account that a person owns and that has rights of its own. On a public entry,
+`buildAccessPrincipalPermission` caps this account at `read` too. The functions that
+create such an account or add a key to it work only in Core. See
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).

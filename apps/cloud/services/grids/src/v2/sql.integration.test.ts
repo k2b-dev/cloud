@@ -6,7 +6,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import v2SqlApi from "../api/v2-sql";
@@ -247,7 +247,7 @@ describe("Grids v2 SQL console", () => {
   baseTest("a person and their API keys share runs and saved queries, also after a key has ended", async () => {
     const id = await workshop();
     const keyOf = async ({ user }: typeof ben, name: string): Promise<BaseCaller> => {
-      const account = must(await serviceAccounts.createUserDelegated({ name, delegatedUserId: user.id }));
+      const account = must(await asCore(() => serviceAccounts.createUserDelegated({ name, delegatedUserId: user.id })));
       return testCaller({
         actor: {
           kind: "service_account",

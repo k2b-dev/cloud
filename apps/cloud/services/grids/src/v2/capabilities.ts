@@ -451,7 +451,7 @@ export const v2RecordActions = {
   "record.finalize": {
     title: "Finalise Grids record",
     description:
-      "Finalise one draft at its revision: it draws the table's next number and locks the record for good; a correction is then a reversal. Pass expectNumber from record.next-number. Always asks.",
+      "Finalise one draft at its revision: it draws the table's next number and locks the record for good; a correction is then a reversal. Pass expectNumber from record.next-number. Always asks in a chat.",
     target: "base",
     input: V2RecordFinalizeInputSchema,
     data: Written,

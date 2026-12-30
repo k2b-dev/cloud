@@ -2241,6 +2241,7 @@ const myUpcomingShifts = async (user: UserLike, now: Date, options: { days: numb
       authenticatedOnly: sql`a.authenticated_only`,
       basisId: sql`a.basis_id`,
       basisInherited: sql`a.basis_inherited`,
+      permission: null,
     },
   });
   const horizon = new Date(now.getTime() + options.days * 86_400_000);

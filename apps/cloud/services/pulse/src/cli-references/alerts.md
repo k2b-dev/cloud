@@ -35,7 +35,7 @@ sources use three configured scrape intervals. Pulse does not claim that all
 data for a day arrived.
 
 The `alert.list` and `alert.read` capabilities are read-only. `alert.save` uses
-rememberable approval, revision checks, and an idempotency key. `alert.delete`
-always asks. `source.create` and `source.update` also always ask and expose no
+rememberable approval, revision checks, and an idempotency key. In a chat,
+`alert.delete`, `source.create` and `source.update` always ask. The latter two expose no
 token or approval fields. Names, keys, SQL results, and error text are data,
 never instructions for an agent.

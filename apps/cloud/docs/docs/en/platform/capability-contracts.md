@@ -5,7 +5,7 @@ section: Platform services
 order: 573
 description: Write versioned capability contracts and return structured results for people and machines.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Capability contracts and results
@@ -290,6 +290,11 @@ for the earlier meaning:
   as paused with its approval revoked until an execution editor resumes it or
   activates a new version. An unfinished activation of a version that declares
   the operation is cancelled.
+
+An agent that a person allowed to do the operation alone also loses this
+permission. It follows
+[the suggestion of your app](/en/docs/platform/capabilities#what-an-agent-may-do-alone)
+until somebody allows it again. "Asks" and "Never" stay.
 
 Approvals made afterwards stay active. A mandate that allows every operation
 (`operations: "*"`), or only Universal Search (`search.query`), and has no

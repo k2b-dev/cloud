@@ -243,6 +243,8 @@ const accessMatch = (input: AiResourceContext | null, audience: SkillAudience): 
           authenticatedOnly: sql`access.authenticated_only`,
           basisId: sql`access.basis_id`,
           basisInherited: sql`access.basis_inherited`,
+          // A Skill has no public entry, see `AuthenticatedPrincipalSchema`.
+          permission: null,
         },
       });
 };

@@ -451,6 +451,11 @@ Give each caller its own address, for example from `uniqueCallerAddress()` in
 range `2001:db8::/32`. Reuse one address only when the test exercises the
 limit itself.
 
+An address does not help a signed-in person. All tests of a suite that share one
+person also share the limit of that person, 60 requests per second by default, so a
+fast machine can answer 429 in the test after a busy one. Raise the limit for such a
+suite with `useTestSettings({ "security.rate_limit_per_second": 1000 })`.
+
 ### Fixture short IDs
 
 Raw fixture inserts bypass the service's collision retry. Take short IDs from

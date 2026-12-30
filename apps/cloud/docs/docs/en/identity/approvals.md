@@ -5,7 +5,7 @@ section: Identity and access
 order: 357
 description: How Cloud records, decides, and uses one approval for exactly the Action a person saw.
 tags: [identity, approvals, capabilities, audit]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Action approvals
@@ -50,7 +50,7 @@ arguments, a tool whose policy allows remembering, and a website request are
 `standard`. Every other approval is `confirm`: an Action without `approval`,
 which includes every destructive and open-world Action, and a call of a
 rememberable Action whose review leaves out the scope, because that call asks
-every time. Cloud records the level and checks the decision channel.
+every time in a chat. Cloud records the level and checks the decision channel.
 
 A form in chat, search or a dashboard tile does not lower the level. After
 the person submits it, an Action that asks still shows its review and waits

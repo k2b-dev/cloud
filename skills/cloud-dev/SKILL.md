@@ -55,6 +55,7 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 - Export the final router type as `ApiType` from `src/api/index.ts`. Re-export it with `export type { ApiType } from "./api"` in `src/index.ts`.
 - Declare capabilities once with `defineCapabilities()` from `@k2b/cloud` in `src/capabilities.ts`. Import them in `src/index.ts` and pass them to `app.start({ capabilities: inventoryCapabilities, … })`.
 - To offer service accounts and API keys for an object, declare `serviceAccounts` at its type. Do not build routes for keys. In the transaction that deletes the object, call `resourceEnded(tx, { type, id })` from `@k2b/cloud`, and `resourceRestored()` when it comes back. Test that its accounts are gone. See `/en/docs/identity/resource-api-keys`.
+- Write capability titles and descriptions for people, see `/en/docs/platform/capability-presentation#write-titles-and-descriptions-for-people`.
 - Translate capability titles, descriptions, search tags and widget settings and choices in each shipped locale. Keep built-in manifests at least 24 KiB below the 400 KiB limit.
 - Built-in `i18n.define()` catalogs need `baseLocale: "en"` and complete inline English and German messages. See `/en/docs/conventions/text-and-help`.
 
@@ -66,7 +67,7 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 - Review, execution and stream handlers each build a fresh context from `context.authority` and `context.signal`. Reject missing request authority for resource access. Pass typed callbacks in `entry`. Create a context per event reader projection.
 - After locking, recheck with a fresh context using `{ db: tx }`. Discard proofs and contexts after changes to grants, ownership or bindings and across waits or resumes. Admitted work can finish after revocation.
 - For grant changes use READ COMMITTED. Call `lockAccessMutationAuthority()` with the subject and recipient principal or access ID before locking the target. Recheck management rights and call `ensureManagerRemains()`. Roll back on a false lock result or failed check.
-- Apply subject, ceiling, binding, search, filters, order and pagination in SQL. Use the same authorization predicate for counts. Batch recipient checks. Deduplicate reachable groups by ID.
+- Apply subject, ceiling, binding, search, filters, order and pagination in SQL. Use the same authorization predicate for counts. `buildAccessPrincipalCondition()` requires `permission` in its `columns`. Pass the column, and read the level only with `buildAccessPrincipalPermission()`, never from the entry. Pass `null` only where nothing can be public or the query refuses machine accounts. Batch recipient checks. Deduplicate reachable groups by ID.
 - Bound lists, pickers, nested results and response bytes. HTTP `PaginationQuerySchema` defaults to 20 and limits `per_page` to 100. The stdlib `paginate()` caps `perPage` at 1000. End ordering with a unique key. Match cursor types and order. Always advance.
 - Escape literal LIKE searches with `escapeLikePattern` from `@k2b/cloud/services`. Cast serialized JSON parameters through `::text::jsonb`.
 - Map infrastructure exceptions with `tryCatch()` and an error mapper. Log private diagnostics separately. Keep SQL, constraint names, paths, credentials, cookies, upstream bodies and stacks out of public errors.
@@ -112,7 +113,9 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 - Record `context.requestId` for audit. Persist and show `context.via` for visible content changes. Never authorize by origin. Declare `openWorld` on Queries.
 - Name the `target` of each resource Action. Additional `refs` grant nothing. Authorize every affected resource at review and execution.
 - Destructive or open-world Actions require `review()` and `idempotency: "required"`. Set `code: false` for effects in another application.
-- An Action that deletes or sends asks for every call. No `approval`, silent policy, remembered approval or submitted form replaces that.
+- An Action that deletes or sends asks for every call. No `approval`, silent policy, remembered approval or submitted form replaces that. Only a person who manages an agent MAY allow that agent to do it alone.
+- Declare `unattended: false` for an Action that an agent MUST NOT do. No setting changes that.
+- Use the reason `changes_access` for every effect on who has access, in `policy` or for the one call in `review()`. When several reasons apply, return this one. An agent then always asks.
 - Return `data` for Queries and Actions. Optional views use declarative blocks. See `/en/docs/platform/capabilities`, `/en/docs/platform/capability-invocation`, `/en/docs/platform/capability-views` and `/en/docs/platform/app-events`.
 
 ## 8. Identity and access

@@ -44,7 +44,8 @@ The API and the CLI have one technical name, `service_account`, for every
 account of a program. An account of the organization authenticates as a
 `service_account` actor with `delegatedUser: null`, and its `accessSubject` is
 `{ type: "service_account", serviceAccountId }`. Ask for the owner of an account with
-`serviceAccount.owner`. The older field `serviceAccount.kind` says less:
+`serviceAccount.owner`. The ID of a service account never changes. The older field
+`serviceAccount.kind` says less:
 
 - `agent` and `standalone` are accounts of the organization. Both behave the same.
 - `user_delegated` carries one API key of a person, has the name of that key and
@@ -52,8 +53,8 @@ account of a program. An account of the organization authenticates as a
   key.
 - `resource_bound` carries an API key at one resource, such as a Space or a
   Pulse source, and reaches that resource. The key can also sign in to other
-  applications that are open to all signed-in people. There it gets only what is
-  public or shared with this account; see [Which shares count](#which-shares-count).
+  applications that are open to all signed-in people. There it can read what is
+  public, and gets what is shared with this account; see [Which shares count](#which-shares-count).
   An account that an application keeps for an automation has this kind too, but no key.
   Applications [offer these accounts](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
   for their objects. Such an account can have `admin` only at
@@ -87,11 +88,13 @@ manages it (`managedBy`). Every resolver of the platform applies this table:
 | Uses the rights of its owner (`access: "owner"`), such as a personal API key | Shares of the person count instead | Yes, as the person | Yes, as the person | Yes |
 | Owned by a person, with rights of its own (`access: "own"`) | Yes, View or Edit, while its [basis](#an-account-of-a-person-with-rights-of-its-own) counts | No | No | Yes, but only for reading |
 | Owned by the organization | Yes | Yes | No | Yes |
-| Owned by an object or an app, such as an API key at a Space | Yes | No | No | Yes |
+| Owned by an object, such as an API key at a Space | Yes | No | No | Yes, but only for reading |
+| Kept by an app for itself | Yes | No | No | Yes |
 | Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
 
-Code reads what is public and never changes it, also when the public share
-allows Edit or Manage. To let Code write, share the target with its account.
+An API key of an object and Code read what is public and never change it, also
+when the public share allows Edit or Manage. To let them write, share the target
+with their account.
 
 Only an account of the organization that was created by hand keeps a resource
 manageable. The platform and the database refuse `admin` for every account that
@@ -110,11 +113,40 @@ the owner is not.
 
 ### Create one
 
-`serviceAccounts.createOwnOfPerson({ name, userId })` from `@k2b/cloud/services`
-creates the account. It has no permission at first. Give it a key with
-`serviceAccountCredentials.createApiToken()` and pass `scopes: null`, so that only
-the access of the account limits the key. A key with an empty list opens nothing.
-There is no OAuth client for it.
+For now, no page and no route creates such an account. These rules hold for the
+functions of Core and in the database:
+
+- Creating one needs a browser sign-in that the person confirmed in the last ten
+  minutes, as for a personal API key.
+- `createServiceAccountWithKey()` creates the account and its API key in one step. The
+  account has no permission at first, and only its access limits it.
+- It has only API keys without scopes, no OAuth client and no
+  [mandate](/en/docs/identity/background-mandates). The functions of Cloud refuse
+  anything else with an error. The database also refuses a key with scopes and a
+  mandate, even when an existing key, mandate or account changes, or when one SQL
+  statement adds the account together with them.
+- [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
+  name it. This does not mean that it may not read the object.
+- When its key is revoked, the requests of the key are refused and its live connections
+  close. The account stays with its permissions.
+- **API keys** in the settings and `cld account` list only the keys that act with all
+  rights of the person, so its key is not among them.
+- The audit log has the entry `service_account_credential.create` with
+  `access: "own"`. The key of a person with all their rights has `access: "full"`.
+
+The functions that create an account of a person or add a key to one work only in
+Core, both for this kind and for a personal API key. In every other application, they
+throw an error:
+
+- `createServiceAccountWithKey()` with a person as owner and `createUserApiToken()`
+- `serviceAccounts.createOwnOfPerson()` and `serviceAccounts.createUserDelegated()`
+- `createApiToken()` and `replaceApiKey()` for an account that belongs to a person,
+  also when its old key has expired
+
+The error says what your application does instead: send the person to **API
+keys** in their settings, or use
+[`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
+for the work of the application itself.
 
 ### Add it to an object
 
@@ -162,7 +194,10 @@ can have shares of a part that the entry does not show.
 
 `getEffectivePermission()`, `getEffectivePermissions()`, `grantRule`, and the
 functions that build a condition for SQL know this rule. Your query passes the
-columns `basis_id` and `basis_inherited`; the type requires them. Never compare
+columns `basis_id`, `basis_inherited` and `permission`; the type requires them. With
+`null` for `permission`, the account does not find what is public. With the column, read
+the level only with `buildAccessPrincipalPermission()`, because the account only reads
+what is public. Never compare
 `auth.access.service_account_id` with the caller yourself: that finds permissions
 that no longer count. For a query over accounts instead of one caller, such as
 "who can be assigned here", use `buildAccessServiceAccountCondition()` from
@@ -234,7 +269,8 @@ link row has to go as well, so its foreign key to `auth.access` needs
 Only the owner finds the account in a search, by name or by ID. Everyone else gets
 nothing, administrators too, and the number of hits does not tell either. An
 access list that contains the account shows its name to everyone who may see the
-list.
+list. Only the administration shows the account and its key to administrators, so that
+they can [stop it](#disable-and-enable).
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
@@ -271,7 +307,9 @@ These rules hold for every new API key:
 
 - An account that a person created for themselves or for an object has one valid
   key. To change the key, replace it. An account of the organization can have several
-  keys.
+  keys. If you add a key to an account with one valid key in your own transaction, the
+  transaction must have the isolation level `READ COMMITTED`, the default of PostgreSQL. A
+  stricter one gets an error, because it does not see a key that was added meanwhile.
 - An account that an application manages gets no API key. The one exception is
   the account with which an application itself signs in, `cloud.app/<appId>`. Its
   keys keep their scopes, and a new one can overlap with the old one. The
@@ -283,22 +321,27 @@ replace keys. [Resource API keys](/en/docs/identity/resource-api-keys) shows the
 in an application:
 
 - `createServiceAccountWithKey({ owner, name, expiresAt })` creates the account,
-  its key and its first access in one transaction. The owner is a person, an
-  object or the organization. If one step fails, nothing remains. For now, the
-  function refuses an account of a person with rights of its own.
+  its key and its first access in one transaction. The owner is an object or the
+  organization. If one step fails, nothing remains.
 - `replaceApiKey({ credentialId, owner, expiresAt })` ends the key and returns a
   new one for the same account. The old key is refused from the next request on
   and its live connections end. The account keeps its access everywhere. Without
   `expiresAt`, the new key ends when the old one would have ended.
 
-When a person ends one of their keys, Cloud also disables its account, so that
-older history entries still show its name. `serviceAccounts.delete()` refuses such
-an account; it goes together with the person.
+Outside Core, both refuse an account of a person.
+
+When a person ends a personal API key, which acts with all their rights, Cloud also
+disables its account, so that older history entries still show its name.
+`serviceAccounts.delete()` refuses such an account; it goes together with the person.
+An account [with rights of its own](#an-account-of-a-person-with-rights-of-its-own)
+stays active when its key ends, and `serviceAccounts.delete()` deletes it.
 
 Nobody finds the keys of another person. The
 [directory search](/en/docs/identity/authorization#discover-principals-safely)
 leaves out every account that acts with all rights of a person, also after its
-key has ended. Only administrators can ask for them. A history still names the
+key has ended. Only administrators can ask for these accounts. An account with rights
+of its own is [found only by its owner](#who-finds-it). Administrators see the keys of
+both in the [list of all keys](#see-every-key-and-its-owner). A history still names the
 key that acted.
 
 ### What a person and their keys share
@@ -489,7 +532,8 @@ kind predicates:
 - `serviceAccountUsesOwnGrants(kind)` accepts `standalone`, `agent`, and `code`.
 - `serviceAccountMayHoldCredentials(kind)` accepts `user_delegated`,
   `resource_bound`, `standalone`, and `agent`; it refuses `code`, `null`, and unknown
-  kinds. An account of a person with rights of its own holds API keys only.
+  kinds. An account of a person with rights of its own holds only API keys without
+  scopes.
 
 Use the first to distinguish account grants from user delegation or resource
 binding. Use the second before credential work, then check that credential's
@@ -497,8 +541,9 @@ binding requirements. Neither predicate authorizes a request. Application
 resolvers use `buildAccessPrincipalCondition` or
 `buildAccessPrincipalTierConditions` from `@k2b/cloud/server` to retain the
 shared principal rules; batched `getEffectivePermissions` uses those same rules.
-A query that takes the level from the access entry itself also uses
-`buildAccessPrincipalPermission`; see
+They require the column `permission`, or `null` if public grants do not count for Code
+and the accounts of objects. A query that passes the column reads the level only with
+`buildAccessPrincipalPermission`, never from the access entry itself; see
 [Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql).
 
 An application that lets callers create something at its top level asks
@@ -609,6 +654,9 @@ matter which code deletes it. Three limits apply:
 
 With separate database roles, each application role needs
 [read access to the kept names](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
+An application that offers service accounts for its objects also needs read access to
+four columns of `code.runs`, because the list names the last run of a Code. The same
+section has the grants.
 
 ## Create the account
 
@@ -692,7 +740,8 @@ of another account answers `404`. Every route here requires an administrator.
 ### Whether a key works
 
 A key can be fine itself and still not work, because its account is disabled or the person
-who owns the account may not sign in. So the lists above, the list of a person's own keys, and
+who owns the account may not sign in. So the lists above, the list of a person's own keys, the
+[service accounts of an object](/en/docs/identity/resource-api-keys#the-routes), and
 `serviceAccountCredentials` give every key a `state`. If several things stop a key, it names the
 first one from the top of this table:
 
@@ -791,7 +840,7 @@ management authority, or an installation role. See
 Two limits apply to every request, and the lower one wins:
 
 - the account's grant on the resource, resolved through the same shared
-  resolver as for a user (direct grant, local group grants, authenticated, and public grants);
+  resolver as for a user (direct grant, local group grants, and public grants);
 - the scopes of an OAuth token or of an API key that has some. A token with only
   `read` cannot write, even with a `write` grant; a token without `read` reaches
   nothing. A key without scopes sets no limit, so only the grant counts.

@@ -5,7 +5,7 @@ section: Work
 order: 112
 description: Test incoming-mail rules with feat/code, use the Mail CLI, and integrate drafts and attachments through capabilities.
 tags: [mail, automation, code, cli, capabilities]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Automate Mail
@@ -215,7 +215,7 @@ inline. A pending or terminal extraction state is metadata, not empty content.
 Use `draft.patch` with the current revision for partial changes. Omitted fields
 survive; supplied recipient arrays replace the entire list. Use `draft.update`
 only after `draft.read` reports `editableSnapshotComplete: true`. Sending needs
-send-safety review and approval. See the [HTTP reference](/en/apps/mail/api) for
+send-safety review and, in a chat, approval. See the [HTTP reference](/en/apps/mail/api) for
 route schemas and [Mail capability contracts](/en/docs/platform/mail-capabilities)
 for resource targeting and application integration.
 
