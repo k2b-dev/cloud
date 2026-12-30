@@ -4437,15 +4437,16 @@
 }
 /* In a table, in columns and in its phone form, a name stands without a line until the pointer is where a press opens
    the row (below); the focus shows its ring alone. These are the table's own rows only: a list in the details of a row,
-   or in a layer a cell opens, keeps the look of a list. */
+   or in a layer a cell opens, keeps the look of a list. A row in the slot of a long list weighs as much as one without
+   (`:where()`), here and in every such pair below, so the same rule wins for both. */
 .k2-ui .k2-table tr[data-open],
 .k2-ui .k2-table-phone > .k2-list > .k2-row[data-open],
-.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-open] {
+.k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row[data-open] {
   --k2-row-underlined: none;
 }
 .k2-ui .k2-table .k2-cell-line[data-name],
 .k2-ui .k2-table-phone > .k2-list > .k2-row > .k2-row-l1 > .k2-row-title,
-.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title {
+.k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row > .k2-row-l1 > .k2-row-title {
   font-weight: 500;
 }
 /* The results of a search field (List results): the mark says which one opens, so no title is underlined. */
@@ -6053,29 +6054,29 @@
    in the row takes the next greys, so it stays in sight there. */
 .k2-ui .k2-table > tbody > tr,
 .k2-ui .k2-table-phone > .k2-list > .k2-row,
-.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row {
+.k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row {
   --k2-row-hover: var(--k2-n100);
 }
 .k2-ui .k2-table > tbody > tr[aria-current],
 .k2-ui .k2-table-phone > .k2-list > .k2-row[data-current],
-.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-current] {
+.k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row[data-current] {
   --k2-row-hover: var(--k2-app-tint-step);
 }
 .k2-ui .k2-table[data-grid] > tbody > tr[data-selected],
 .k2-ui .k2-table-phone > .k2-list > .k2-row[data-selected],
-.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-selected] {
+.k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row[data-selected] {
   --k2-row-hover: var(--k2-blue-tint-step);
 }
 .k2-ui .k2-table > tbody > tr[data-menu-open]:not([data-loading]) > td:not([colspan]) {
   background-color: var(--k2-row-hover);
 }
 .k2-ui .k2-table-phone > .k2-list > .k2-row[data-menu-open]:not([data-loading]),
-.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-menu-open]:not([data-loading]) {
+.k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row[data-menu-open]:not([data-loading]) {
   background: var(--k2-row-hover);
 }
 .k2-ui .k2-table > tbody > tr[data-menu-open] > td:not([colspan]) :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip),
 .k2-ui .k2-table-phone > .k2-list > .k2-row[data-menu-open] :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip),
-.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-menu-open] :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip) {
+.k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row[data-menu-open] :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip) {
   --k2-n100: var(--k2-n200);
   --k2-secondary: var(--k2-secondary-step);
   --k2-secondary-hover: var(--k2-secondary-hover-step);
@@ -6085,12 +6086,12 @@
     background-color: var(--k2-row-hover);
   }
   .k2-ui .k2-table-phone > .k2-list > .k2-row:not([data-loading]):hover,
-  .k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row:not([data-loading]):hover {
+  .k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row:not([data-loading]):hover {
     background: var(--k2-row-hover);
   }
   .k2-ui .k2-table > tbody > tr:hover > td:not([colspan]) :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip),
   .k2-ui .k2-table-phone > .k2-list > .k2-row:hover :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip),
-  .k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row:hover :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip) {
+  .k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row:hover :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip) {
     --k2-n100: var(--k2-n200);
     --k2-secondary: var(--k2-secondary-step);
     --k2-secondary-hover: var(--k2-secondary-hover-step);
@@ -6104,7 +6105,7 @@
 /* The step under the pointer takes ground from the words of such a row too, so they move with it. */
 .k2-ui .k2-table > tbody > tr:is([aria-current], [data-selected])[data-menu-open],
 .k2-ui .k2-table-phone > .k2-list > .k2-row:is([data-current], [data-selected])[data-menu-open],
-.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row:is([data-current], [data-selected])[data-menu-open] {
+.k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row:is([data-current], [data-selected])[data-menu-open] {
   --k2-subtle: var(--k2-subtle-step);
   --k2-muted: var(--k2-muted-step);
   --k2-ok: var(--k2-ok-step);
@@ -6118,7 +6119,7 @@
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table > tbody > tr:is([aria-current], [data-selected]):hover,
   .k2-ui .k2-table-phone > .k2-list > .k2-row:is([data-current], [data-selected]):hover,
-  .k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row:is([data-current], [data-selected]):hover {
+  .k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row:is([data-current], [data-selected]):hover {
     --k2-subtle: var(--k2-subtle-step);
     --k2-muted: var(--k2-muted-step);
     --k2-ok: var(--k2-ok-step);
@@ -6658,7 +6659,7 @@
 }
 /* its rows part as the table's do, also beside a marked one */
 .k2-ui .k2-table-phone > .k2-list > .k2-row,
-.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item:not([data-last]) > .k2-row {
+.k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item:not([data-last])) > .k2-row {
   border-bottom-color: var(--k2-table-line);
 }
 /* a person leads a row of the phone form as a small mark, like in the cell (12 px after it, as after every lead) */
@@ -26518,7 +26519,7 @@
     background: var(--k2-n100);
   }
   .k2-ui .k2-ws[data-k2-touch] .k2-table-phone > .k2-list > .k2-row[data-selected]:hover,
-  .k2-ui .k2-ws[data-k2-touch] .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-selected]:hover {
+  .k2-ui .k2-ws[data-k2-touch] .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row[data-selected]:hover {
     background: var(--k2-app-tint-step);
   }
   .k2-ui .k2-ws[data-k2-touch] .k2-row:is([data-open], [data-select-row]):hover,

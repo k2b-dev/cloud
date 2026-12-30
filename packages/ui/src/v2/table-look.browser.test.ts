@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { shippedV2Css } from "../../scripts/v2-island-css";
 import { browserName, hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
@@ -181,7 +181,7 @@ for (const theme of ["light", "dark"] as const)
             group: { height: 36, ground: colour(white), text: "600 13px/20px", quiet: true, chevron: 1, line: "none" },
           });
       });
-    const all: TableLook[] = [...inColumns, "card", "touch"];
+    const all: TableLook[] = [...inColumns, "card", "values", "touch"];
     for (const width of [1440, 390]) for (let at = 0; at < all.length; at += 4) await Promise.all(all.slice(at, at + 4).map(check(width)));
   }, 60_000);
 
@@ -348,6 +348,130 @@ test("the name is underlined exactly where a press opens the row, and one row sh
     }
   });
 }, 30_000);
+
+// Every form of the table with every kind of row in it: columns and the phone's rows; plain, with groups, as a long
+// list, with personal columns, with boxes, as a tree. `opens`: a press on a row opens it.
+const forms: Record<TableLook, { opens: boolean; phone: boolean }> = {
+  plain: { opens: true, phone: true },
+  groups: { opens: true, phone: false },
+  long: { opens: true, phone: true },
+  personal: { opens: true, phone: true },
+  select: { opens: true, phone: true },
+  controls: { opens: true, phone: true },
+  "long-select": { opens: true, phone: true },
+  "long-controls": { opens: true, phone: true },
+  tree: { opens: true, phone: true },
+  frozen: { opens: true, phone: true },
+  card: { opens: false, phone: false },
+  values: { opens: false, phone: true },
+  "long-values": { opens: false, phone: true },
+  touch: { opens: false, phone: true },
+};
+for (const width of [1440, 390])
+  test(`${width} px: in every form the name has weight 500, and only the pointer on a row that opens underlines it`, async () => {
+    const check = async (look: TableLook) => {
+      const { opens, phone } = forms[look];
+      const compact = width === 390 && phone;
+      await withLook(look, { width }, async (page) => {
+        const rows = page.locator(
+          compact ? ".k2-table-phone .k2-row:visible" : "tbody > tr:not([data-group], .k2-virtual-gap, [aria-hidden]):visible",
+        );
+        const title = compact ? ".k2-row-title" : ":scope > td .k2-cell-line[data-name]";
+        const read = (row: Locator) =>
+          row.evaluate((row, title) => {
+            const line = row.querySelector(title)!;
+            const drawn = [line, ...line.querySelectorAll("*")].map((words) => getComputedStyle(words));
+            return {
+              weight: getComputedStyle(line).fontWeight,
+              underlined: drawn.some((style) => style.textDecorationLine === "underline"),
+              // the other cells of the row stay lighter
+              lighter: [...row.querySelectorAll(".k2-cell-line:not([data-name], [data-second])")].every(
+                (cell) => getComputedStyle(cell).fontWeight === "400",
+              ),
+            };
+          }, title);
+        const names = look === "tree" ? ["Drawings"] : ["Oak shelf", "Walnut table", ...(look === "card" ? [] : ["Maple chair"])];
+        for (const name of names) {
+          const row = rows.filter({ hasText: name }).first();
+          await page.mouse.move(width - 1, 519);
+          await settled(page);
+          const label = { look, name };
+          expect({ ...label, rest: await read(row) }).toEqual({ ...label, rest: { weight: "500", underlined: false, lighter: true } });
+          const words = row.locator(title).first();
+          const box = (await words.boundingBox())!;
+          await page.mouse.move(box.x + 6, box.y + box.height / 2);
+          await settled(page);
+          const over = { weight: "500", underlined: opens, lighter: true };
+          expect({ ...label, over: await read(row) }).toEqual({ ...label, over });
+          // a box does something of its own
+          const choice = row.getByRole("checkbox");
+          if (opens && (await choice.count()) > 0) {
+            await hoverInPlace(choice);
+            await settled(page);
+            expect({ ...label, box: await read(row) }).toEqual({ ...label, box: { ...over, underlined: false } });
+          }
+        }
+      });
+    };
+    const all = Object.keys(forms) as TableLook[];
+    for (let at = 0; at < all.length; at += 4) await Promise.all(all.slice(at, at + 4).map(check));
+  }, 60_000);
+
+// A long list puts every row in a slot of its own, so its rules have other selectors than those of a plain table. Both
+// must win and lose against the same rules, or two tables answer the pointer differently.
+for (const theme of ["light", "dark"] as const)
+  test(`${theme}: a long table looks like a plain one in every state of a row, in columns and in the phone's rows`, async () => {
+    const states = (width: number) => async (look: TableLook) => {
+      const found: Record<string, unknown> = {};
+      await withLook(look, { width, theme }, async (page) => {
+        for (const name of ["Oak shelf", "Walnut table", "Maple chair"]) {
+          const row = page.locator("tbody > tr:visible, .k2-table-phone .k2-row:visible").filter({ hasText: name });
+          const read = () =>
+            row.evaluate((row) =>
+              [row, ...row.querySelectorAll("*")]
+                .filter((element) => !element.closest("[popover], dialog"))
+                .map((element) => {
+                  const style = getComputedStyle(element);
+                  return [
+                    `${element.tagName.toLowerCase()}.${element.classList[0] ?? ""}`,
+                    style.color,
+                    style.backgroundColor,
+                    style.backgroundImage,
+                    style.fontWeight,
+                    `${style.textDecorationLine} ${style.textDecorationColor}`,
+                    `${style.borderBottomColor} ${style.boxShadow}`,
+                    style.cursor,
+                  ].join(", ");
+                }),
+            );
+          const keep = async (state: string) => {
+            await settled(page);
+            found[`${name}, ${state}`] = await read();
+          };
+          await page.mouse.move(width - 1, 519);
+          await keep("at rest");
+          await hoverInPlace(width === 1440 ? row.locator(":scope > td").nth(5) : row);
+          await keep("under the pointer");
+          const words = row.locator(width === 1440 ? "[data-name] .k2-row-open" : ".k2-row-title").first();
+          const { textDecorationLine } = await words.evaluate((words) => ({
+            textDecorationLine: getComputedStyle(words).textDecorationLine,
+          }));
+          expect({ look, width, name, textDecorationLine }).toEqual({ look, width, name, textDecorationLine: "underline" });
+          await row.locator("[data-row-deeds]").click();
+          await page.getByRole("menuitem", { name: "Copy" }).waitFor();
+          await page.mouse.move(width - 1, 519);
+          await keep("with its menu open");
+          await page.keyboard.press("Escape");
+          await page.getByRole("menuitem", { name: "Copy" }).waitFor({ state: "hidden" });
+        }
+      });
+      return found;
+    };
+    for (const width of [1440, 390]) {
+      const [plain, long] = await Promise.all((["controls", "long-controls"] as const).map(states(width)));
+      expect(long).toEqual(plain!);
+    }
+  }, 60_000);
 
 test("the focus of the keyboard shows the ring and no underline, in columns and in the phone's rows", async () => {
   for (const width of [1440, 390])

@@ -17,10 +17,24 @@ import {
 
 // Every form of the shared Table with the same made-up orders (src/v2/table-look.browser.test.ts): plain, with groups,
 // as a window over many rows, with personal columns, with boxes, with a "…" and every kind of control in its cells, as a
-// tree, inside a card and as whole rows to choose. In each of them "b" is chosen and "d" is open where the form can.
+// tree, inside a card, with rows that do nothing and as whole rows to choose. In each of them "b" is chosen and "d" is
+// open where the form can.
 
-export const tableLooks = ["plain", "groups", "long", "personal", "select", "controls", "tree", "card", "touch", "frozen"] as const;
-export type TableLook = (typeof tableLooks)[number];
+export type TableLook =
+  | "plain"
+  | "groups"
+  | "long"
+  | "personal"
+  | "select"
+  | "controls"
+  | "long-select"
+  | "long-controls"
+  | "tree"
+  | "card"
+  | "values"
+  | "long-values"
+  | "touch"
+  | "frozen";
 
 type Order = { id: string; name: string; customer: string; state: string; amount: string; late: boolean };
 const orders: Order[] = [
@@ -120,6 +134,39 @@ const folders: Folder[] = [
   { id: "c", name: "Invoices", size: "12 files", children: [] },
 ];
 
+/** Boxes and groups, as a plain table or as a window over its rows. */
+const Select = (props: { long?: boolean }) => (
+  <Table
+    label="Orders"
+    rows={orders}
+    rowKey={key}
+    columns={columns}
+    open={open}
+    current="d"
+    group={group}
+    select={select}
+    phone={phone}
+    virtual={props.long ? {} : undefined}
+  />
+);
+
+/** Boxes, a "…", symbols and every kind of control, as a plain table or as a window over its rows. */
+const Controls = (props: { long?: boolean }) => (
+  <Table
+    label="Orders"
+    rows={orders}
+    rowKey={key}
+    columns={withControls}
+    open={open}
+    current="d"
+    select={select}
+    rowAction={(row) => ({ icon: "printer", label: `Print ${row.name}`, onClick: () => undefined })}
+    menu={() => [{ label: "Copy", onClick: () => undefined }]}
+    phone={phone}
+    virtual={props.long ? {} : undefined}
+  />
+);
+
 const scenes: Record<Exclude<TableLook, "personal">, () => JSX.Element> = {
   plain: () => <Table label="Orders" rows={orders} rowKey={key} columns={columns} open={open} current="d" phone={phone} />,
   groups: () => (
@@ -137,33 +184,10 @@ const scenes: Record<Exclude<TableLook, "personal">, () => JSX.Element> = {
   long: () => (
     <Table label="Orders" rows={many} rowKey={key} columns={columns} open={open} current="d" group={run} virtual={{}} phone={phone} />
   ),
-  select: () => (
-    <Table
-      label="Orders"
-      rows={orders}
-      rowKey={key}
-      columns={columns}
-      open={open}
-      current="d"
-      group={group}
-      select={select}
-      phone={phone}
-    />
-  ),
-  controls: () => (
-    <Table
-      label="Orders"
-      rows={orders}
-      rowKey={key}
-      columns={withControls}
-      open={open}
-      current="d"
-      select={select}
-      rowAction={(row) => ({ icon: "printer", label: `Print ${row.name}`, onClick: () => undefined })}
-      menu={() => [{ label: "Copy", onClick: () => undefined }]}
-      phone={phone}
-    />
-  ),
+  select: () => <Select />,
+  "long-select": () => <Select long />,
+  controls: () => <Controls />,
+  "long-controls": () => <Controls long />,
   tree: () => (
     <Table
       label="Files"
@@ -192,6 +216,8 @@ const scenes: Record<Exclude<TableLook, "personal">, () => JSX.Element> = {
       />
     </Group>
   ),
+  values: () => <Table label="Orders" rows={orders} rowKey={key} columns={columns} phone={phone} />,
+  "long-values": () => <Table label="Orders" rows={many} rowKey={key} columns={columns} phone={phone} virtual={{}} />,
   touch: () => (
     <Table label="Orders" rows={orders} rowKey={key} columns={columns} group={group} select={{ ...select, mode: "row" }} phone={phone} />
   ),

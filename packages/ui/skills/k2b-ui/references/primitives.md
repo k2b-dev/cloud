@@ -918,8 +918,9 @@ Every table looks the same, with groups, with boxes, as a long list and with
 personal columns. The column head and the group heads are 36 px high, and the
 head of the current group stays under the column head. One line parts the rows
 and the columns. The whole row goes one step stronger under the pointer: white
-turns grey, a chosen row and the open row keep their tint. An app sets none of
-this. Inside a `Group` a table has a small head and no lines.
+turns grey, a chosen row and the open row keep their tint. The first column has
+weight 500, because it names the row. An app sets none of this. Inside a `Group`
+a table has a small head and no lines.
 
 When a table scrolls within a column, give its own viewport a unique history key, for example
 `scrollKey="orders-rows"` on `Table`. Keep the surrounding `Pane` and the phone stack

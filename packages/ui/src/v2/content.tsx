@@ -3380,9 +3380,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       </Show>
     );
   };
-  // In a table whose rows open, unfold or can be chosen, the first cell holds the row's name, also in a row that does
-  // none of it.
-  const namesRows = () => !!props.open || !!expandConfig() || !!treeConfig() || !!selection();
   const cellLines = (
     column: Column<T>,
     value: () => CellValue,
@@ -3400,7 +3397,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           id={second ? undefined : nameId?.()}
           data-wrap={!second && column.wrap ? "" : undefined}
           data-second={second ? "" : undefined}
-          data-name={!second && namesRows() && column === columns()[0] ? "" : undefined}
+          // the first column names the row, in every table and whatever its rows do
+          data-name={!second && column === columns()[0] ? "" : undefined}
         >
           {content()}
         </span>
