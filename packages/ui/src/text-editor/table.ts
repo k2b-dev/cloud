@@ -1540,7 +1540,8 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     const parts = deferredParts();
     if (parts) return parts.pasteCells(view, tableTools, wrap, event);
     // `clipboardLoading` keeps everything else until the parts are there.
-    if (!view.state.readOnly) document.execCommand("insertText", false, event.clipboardData?.getData("text/plain"));
+    const text = event.clipboardData?.getData("text/plain");
+    if (text && !view.state.readOnly) document.execCommand("insertText", false, text);
   });
 };
 

@@ -223,7 +223,20 @@ for (const outcome of ["late", "gone"] as const)
       else await route.continue();
     });
     const text = () => page.evaluate(() => window.sharedEditorHarness.text());
-    const reported = () => page.evaluate(() => window.sharedEditorHarness.errors());
+    const reported = () => page.evaluate(() => window.sharedEditorHarness.errors().filter((error) => !error.startsWith("images:")));
+    const picture = () =>
+      page.evaluate(() => {
+        let seen = 0;
+        const outside = (event: ClipboardEvent) => {
+          seen += event.clipboardData!.files.length;
+        };
+        document.addEventListener("paste", outside);
+        const data = new DataTransfer();
+        data.items.add(new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" }));
+        document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+        document.removeEventListener("paste", outside);
+        return seen;
+      });
     const plain = (content: string) =>
       page.evaluate((content) => {
         const data = new DataTransfer();
@@ -244,6 +257,10 @@ for (const outcome of ["late", "gone"] as const)
       await page.keyboard.press("Tab");
       await plain("12");
       const typed = "Before\n\n| Product | Count |\n| :--- | ---: |\n| Paper | 4 |\n| Pens | 7 |\n| Dye  | 12  |\n\nAfter";
+      expect(await text()).toBe(typed);
+      // A picture does not wait for it, and the page around the editor sees the paste as well.
+      expect(await picture()).toBe(1);
+      expect(await page.evaluate(() => window.sharedEditorHarness.errors())).toEqual(["images:1"]);
       expect(await text()).toBe(typed);
       expect(requests).toBe(1);
       await page.keyboard.press("Alt+ArrowUp");
@@ -269,12 +286,12 @@ for (const outcome of ["late", "gone"] as const)
         expect(await text()).toMatch(/\| Dye +\| a +\| b +\|/);
         expect(await reported()).toEqual([]);
       } else {
-        await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 0);
+        await page.waitForFunction(() => window.sharedEditorHarness.errors().includes("structureFailed"));
         expect(await reported()).toEqual(["structureFailed"]);
         // The person gets a paste that needs it back as text.
         await plain("a\tb");
-        await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 1);
-        expect((await reported()).at(-1)).toBe("recovery:a\tb");
+        await page.waitForFunction(() => window.sharedEditorHarness.errors().includes("recovery:a\tb"));
+        expect(await reported()).toEqual(["structureFailed", "recovery:a\tb"]);
         expect(await text()).toBe(waiting);
         // In the text it goes in as it is.
         await page.locator(".cm-line", { hasText: "After" }).click();
@@ -291,3 +308,97 @@ for (const outcome of ["late", "gone"] as const)
       await context.close();
     }
   });
+
+for (const place of ["the text", "a cell"] as const)
+  for (const kind of ["plain", "html"] as const)
+    for (const outcome of [
+      "arrives",
+      "fails",
+      "comes after the person moved on",
+      "comes after the editor closed",
+      "waits already",
+    ] as const)
+      test(`a picture pasted with ${kind} text into ${place}, and the part ${outcome}: the page and the host get it once`, async () => {
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        const failures = pageErrors(page);
+        let release!: () => void;
+        const blocked = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route(`**${sanitizerPath}`, async (route) => {
+          await blocked;
+          if (outcome === "fails") await route.abort();
+          else await route.continue();
+        });
+        const content = kind === "html" ? "pasted" : " a | b";
+        const pasteWithPicture = () =>
+          page.evaluate(
+            ({ content, html }) => {
+              const data = new DataTransfer();
+              data.setData("text/plain", content);
+              if (html) data.setData("text/html", "<b>pasted</b>");
+              data.items.add(new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" }));
+              document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+            },
+            { content, html: kind === "html" },
+          );
+        const seen = () =>
+          page.evaluate(() => ({
+            page: Reflect.get(window, "pastedFiles") as string[],
+            host: window.sharedEditorHarness.errors(),
+            text: window.sharedEditorHarness.text(),
+          }));
+        try {
+          await page.goto(server.url.href);
+          await page.waitForSelector(".k2b-ste-cell");
+          await page.evaluate(() => {
+            const files: string[] = [];
+            Reflect.set(window, "pastedFiles", files);
+            // As a page does that uploads what is pasted anywhere on it.
+            document.getElementById("root")!.addEventListener("paste", (event) => {
+              files.push(...[...event.clipboardData!.files].map((file) => file.name));
+            });
+          });
+          if (place === "a cell") {
+            await page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]').click();
+            await page.keyboard.press("F2");
+          } else {
+            await page.locator(".cm-line", { hasText: "After" }).click();
+            await page.keyboard.press("End");
+          }
+          const before = (await seen()).text;
+          if (outcome === "waits already") await paste(page, "<i>first</i>");
+          await pasteWithPicture();
+          if (outcome === "comes after the person moved on")
+            await page.evaluate(() => {
+              const button = document.createElement("button");
+              document.body.append(button);
+              button.focus();
+            });
+          if (outcome === "comes after the editor closed") await page.evaluate(() => window.sharedEditorHarness.load("Replacement"));
+          release();
+          const goesIn = outcome === "arrives" || (outcome === "fails" && place === "the text" && kind === "plain");
+          if (goesIn) {
+            await page.waitForFunction((before) => window.sharedEditorHarness.text() !== before, before);
+            const [found, put] =
+              place === "a cell"
+                ? ["Paper", kind === "html" ? "**pasted**" : " a \\| b"]
+                : ["After", kind === "html" ? "**pasted**" : " a | b"];
+            const { text, ...files } = await seen();
+            expect(text).toContain(found + put);
+            expect(files).toEqual({ page: ["shot.png"], host: ["images:1"] });
+          } else {
+            const recovery = `recovery:${content}`;
+            await page.waitForFunction((recovery) => window.sharedEditorHarness.errors().includes(recovery), recovery);
+            if (outcome === "waits already") await page.waitForFunction((before) => window.sharedEditorHarness.text() !== before, before);
+            const { text, ...files } = await seen();
+            expect(text).not.toContain(content.trim());
+            expect(files).toEqual({ page: ["shot.png"], host: ["images:1", recovery] });
+          }
+          expect(failures).toEqual([]);
+        } finally {
+          release();
+          await context.close();
+        }
+      });

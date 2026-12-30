@@ -137,8 +137,10 @@ through typing and unrelated edits. If its selected text is replaced, the person
 moves the selection or focus, or editing becomes unavailable, the editor keeps
 the pasted text in its copyable recovery surface. If loading fails, it does the
 same for HTML and for a paste into a table; plain text goes into the prose as it
-is. Pasted images without text do not wait. A menu action or a format waits as
-well, and follows the selected cell when somebody else changes the table
+is. Pasted images without text do not wait. Files in a paste that waits reach
+`onDroppedImages` and the `paste` listeners of the page around the editor once,
+whatever becomes of the text. A menu action or a format waits as well, and
+follows the selected cell when somebody else changes the table
 meanwhile. It calls `onError` with `structureFailed` if loading fails or the
 person selects another cell first, and the next attempt loads again.
 

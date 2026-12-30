@@ -54,27 +54,27 @@ export const inlineFormat = (state: EditorState, name: InlineFormat): Transactio
     userEvent: "input.format",
   };
 };
-const inlineCommand = (name: InlineFormat) => (view: EditorView) => {
+
+/** One edit of the selection. The focus stays in the text, or goes there from the toolbar. */
+const command = (edit: (state: EditorState) => TransactionSpec) => (view: EditorView) => {
   if (view.state.readOnly) return false;
-  view.dispatch(inlineFormat(view.state, name));
+  view.dispatch({ userEvent: "input.format", ...edit(view.state) });
   view.focus();
   return true;
 };
+const inlineCommand = (name: InlineFormat) => command((state) => inlineFormat(state, name));
 
 /** Changes the beginning of all selected lines; `edit` gets them from top to bottom. */
-const lineCommand = (edit: (lines: Line[], state: EditorState) => ChangeSpec[]) => (view: EditorView) => {
-  if (view.state.readOnly) return false;
-  const { state } = view;
-  const numbers = new Set<number>();
-  for (const range of state.selection.ranges)
-    for (let n = state.doc.lineAt(range.from).number; n <= state.doc.lineAt(range.to).number; n++) numbers.add(n);
-  const lines = [...numbers].sort((a, b) => a - b).map((n) => state.doc.line(n));
-  const changes = state.changes(edit(lines, state));
-  // A caret at the line start follows the new prefix, so the next typed letter lands after it.
-  view.dispatch({ changes, selection: state.selection.map(changes, 1), userEvent: "input.format" });
-  view.focus();
-  return true;
-};
+const lineCommand = (edit: (lines: Line[], state: EditorState) => ChangeSpec[]) =>
+  command((state) => {
+    const numbers = new Set<number>();
+    for (const range of state.selection.ranges)
+      for (let n = state.doc.lineAt(range.from).number; n <= state.doc.lineAt(range.to).number; n++) numbers.add(n);
+    const lines = [...numbers].sort((a, b) => a - b).map((n) => state.doc.line(n));
+    const changes = state.changes(edit(lines, state));
+    // A caret at the line start follows the new prefix, so the next typed letter lands after it.
+    return { changes, selection: state.selection.map(changes, 1) };
+  });
 
 const linePrefix = (pattern: RegExp, prefix: string) =>
   lineCommand((lines) => {
@@ -117,6 +117,18 @@ const heading = (level: number) => {
   });
 };
 
+const insertTable = command((state) => {
+  const line = state.doc.lineAt(state.selection.main.from);
+  const lead = line.length ? "\n\n" : "";
+  const labels = state.facet(formatLabels);
+  const first = labels.column(1);
+  const anchor = line.to + lead.length + 2;
+  return {
+    changes: { from: line.to, insert: `${lead}| ${first} | ${labels.column(2)} |\n| --- | --- |\n|   |   |\n` },
+    selection: { anchor, head: anchor + first.length },
+  };
+});
+
 export const commands = {
   bold: inlineCommand("bold"),
   italic: inlineCommand("italic"),
@@ -126,9 +138,7 @@ export const commands = {
   heading1: heading(1),
   heading2: heading(2),
   heading3: heading(3),
-  codeBlock: (view: EditorView) => {
-    if (view.state.readOnly) return false;
-    const { state } = view;
+  codeBlock: command((state) => {
     const from = state.doc.lineAt(state.selection.main.from).from;
     const to = state.doc.lineAt(state.selection.main.to).to;
     const text = state.sliceDoc(from, to);
@@ -138,46 +148,33 @@ export const commands = {
     const lead = from > 0 && state.doc.lineAt(from - 1).length ? "\n" : "";
     const tail = to < state.doc.length && state.doc.lineAt(to + 1).length ? "\n" : "";
     const start = from + lead.length + fence.length + 1;
-    view.dispatch({
+    return {
       changes: { from, to, insert: `${lead}${fence}\n${text}\n${fence}${tail}` },
       selection: { anchor: start, head: start + text.length },
-      userEvent: "input.format",
-    });
-    view.focus();
-    return true;
-  },
+    };
+  }),
   bulletList: linePrefix(/^\s*[-*] /, "- "),
   orderedList,
   quote: linePrefix(/^> ?/, "> "),
   link: inlineCommand("link"),
   table: (view: EditorView) => {
-    if (view.state.readOnly) return false;
-    const { from } = view.state.selection.main;
-    const line = view.state.doc.lineAt(from);
-    const lead = line.length ? "\n\n" : "";
-    const labels = view.state.facet(formatLabels);
-    const first = labels.column(1);
-    const insert = `${lead}| ${first} | ${labels.column(2)} |\n| --- | --- |\n|   |   |\n`;
-    const anchor = line.to + lead.length + 2;
-    view.dispatch({ changes: { from: line.to, insert }, selection: { anchor, head: anchor + first.length }, userEvent: "input.format" });
-    view.focus();
-    queueMicrotask(() => {
-      if (!view.dom.isConnected) return;
-      const table = [...view.contentDOM.querySelectorAll<HTMLElement>(".k2b-ste-table")].find(
-        (element) => view.posAtDOM(element) === line.to + lead.length,
-      );
-      // The first title is chosen, so typing replaces it.
-      table?.querySelector<HTMLElement>(".k2b-ste-field")?.focus();
-    });
-    return true;
+    const inserted = insertTable(view);
+    if (inserted)
+      queueMicrotask(() => {
+        if (!view.dom.isConnected) return;
+        const { from } = view.state.selection.main;
+        const table = [...view.contentDOM.querySelectorAll<HTMLElement>(".k2b-ste-table")].find(
+          (element) => view.posAtDOM(element) === from - 2,
+        );
+        // The first title is chosen, so typing replaces it.
+        table?.querySelector<HTMLElement>(".k2b-ste-field")?.focus();
+      });
+    return inserted;
   },
-  rule: (view: EditorView) => {
-    if (view.state.readOnly) return false;
-    const line = view.state.doc.lineAt(view.state.selection.main.from);
-    const previousHasText = line.number > 1 && view.state.doc.line(line.number - 1).text.trim().length > 0;
+  rule: command((state) => {
+    const line = state.doc.lineAt(state.selection.main.from);
+    const previousHasText = line.number > 1 && state.doc.line(line.number - 1).text.trim().length > 0;
     const lead = line.length ? "\n\n" : previousHasText ? "\n" : "";
-    view.dispatch({ changes: { from: line.to, insert: `${lead}---\n` }, userEvent: "input.format" });
-    view.focus();
-    return true;
-  },
+    return { changes: { from: line.to, insert: `${lead}---\n` } };
+  }),
 };

@@ -40,17 +40,32 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
       )
         return;
       event.preventDefault();
-      event.stopImmediatePropagation();
       const host = getHost(view);
-      // Pictures alone need nothing that is still loading.
+      // Pictures alone need nothing that is still loading. The page around the editor may take them from this event too.
       if (images.length && !text && !html) return host?.onDroppedImages?.(images.length, images);
-      const recover = () => host?.onRecovery(text || html);
-      if (pending) return recover();
-      syncSelection?.(view);
+      event.stopImmediatePropagation();
       // The browser empties the clipboard of the event after it.
       const clipboard = new DataTransfer();
+      const files = new DataTransfer();
       for (const type of ["text/plain", "text/html", CELLS]) if (data.getData(type)) clipboard.setData(type, data.getData(type));
-      for (const file of data.files) clipboard.items.add(file);
+      for (const file of data.files) {
+        clipboard.items.add(file);
+        files.items.add(file);
+      }
+      // Without a second paste event in the editor, the files still reach the host and the page around it, once. That page
+      // is the one of the paste, also when the editor is gone by then.
+      const { parentElement } = view.dom;
+      const passFiles = () => {
+        if (images.length) host?.onDroppedImages?.(images.length, images);
+        if (files.files.length)
+          parentElement?.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: files }));
+      };
+      const recover = () => {
+        passFiles();
+        host?.onRecovery(text || html);
+      };
+      if (pending) return recover();
+      syncSelection?.(view);
       const document = view.dom.ownerDocument;
       const native = document.getSelection();
       const queued: PendingPaste = {
@@ -69,10 +84,10 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
         .then(
           () => deferredParts()!.replayPaste(view, queued, syncSelection),
           () => {
+            if (html || field || queued.edited || !queued.valid || !view.hasFocus) return recover();
             // Plain text goes into the text as it is, if the person is still there.
-            queued.replaying = true;
-            if (html || field || queued.edited || !queued.valid || !view.hasFocus) recover();
-            else target!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }));
+            passFiles();
+            view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true });
           },
         )
         .catch(recover)

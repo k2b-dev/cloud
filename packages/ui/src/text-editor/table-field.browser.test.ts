@@ -326,10 +326,12 @@ test("ranges: Shift, dragging and Ctrl+A; copy, cut, paste and Delete work on th
   expect(await range(page)).toEqual(["1,0", "1,1", "2,0", "2,1"]);
   // Four round cells would leave a gap where their corners meet.
   const corner = () => cell(page, 1, 0).evaluate((element) => getComputedStyle(element).borderRadius);
+  await settled(page);
   expect(await corner()).toBe("0px");
   const copied = await clip("copy");
   expect(copied["text/plain"]).toBe("one\ttwo\nfour\tfive");
   await cell(page, 2, 2).click();
+  await settled(page);
   expect(await corner()).toBe("6px");
   await paste(copied);
   expect(await rowsOf(page)).toEqual([
@@ -514,8 +516,10 @@ test("a reader and a loading note open nothing, and no letter lands in a cell th
   // A person who loses the right to write sees the frame of the cell, and not the one of the field beside it.
   await cell(page, 1, 1).click();
   const frame = () => page.locator(".k2b-ste-field").evaluate((field) => getComputedStyle(field).outlineStyle);
+  await settled(page);
   expect(await frame()).toBe("solid");
   await page.evaluate(() => window.sharedEditorHarness.readOnly(true));
+  await settled(page);
   expect(await frame()).toBe("none");
 });
 
