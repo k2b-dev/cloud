@@ -61,8 +61,10 @@ export const changeAgent = async <T>(run: (tx: TransactionSQL) => Promise<Result
 };
 
 /**
- * Locks what the change rests on and then the agent, and ends the change unless the caller manages the agent. A message
+ * Locks the agent and then what the change rests on, and ends the change unless the caller manages the agent. A message
  * goes on meanwhile. `touched` names whose entry the change is about.
+ *
+ * The agent comes first: a change that waits for it must not hold the groups of Cloud, which the end of the agent changes.
  */
 export const lockManagedAgent = async (
   tx: SQL,
@@ -71,9 +73,9 @@ export const lockManagedAgent = async (
   touched: { principal?: Principal; accessId?: SQLQuery } = {},
 ): Promise<Agent> => {
   const missing = err.notFound("Agent");
-  if (!(await lockAccessMutationAuthority({ subject: authority.accessSubject, ...touched }, tx))) return refuse(missing);
   const [agent] = await tx<Agent[]>`SELECT ${agentSql()} FROM ai.agents agent WHERE agent.short_id = ${shortId} FOR NO KEY UPDATE`;
   if (!agent) return refuse(missing);
+  if (!(await lockAccessMutationAuthority({ subject: authority.accessSubject, ...touched }, tx))) return refuse(missing);
   const { level, reason } = await agentAccess(authority, agent.id, { db: tx });
   if (level === "none") return refuse(missing);
   if (level !== "manage")

@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
-import { accountCategory } from "../../contracts/account-categories";
+import { type AccountCategoryPolicy, accountCategory } from "../../contracts/account-categories";
 import { sql } from "../../runtime/clients";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { lockAccessMutationAuthority, updateAccess } from "../../server/services/access";
@@ -23,8 +23,7 @@ const shown = (row: AgentRow): UnmanagedAgent => ({
 });
 
 /** Whether the row `person` of `auth.users` can sign in now. The emergency account is not a person. */
-const canSignInSql = async (db: SQL) => {
-  const policy = await readAccountCategoryPolicy(db);
+const canSignInSql = (policy: AccountCategoryPolicy) => {
   const admitted = (["local", "ipa"] as const).flatMap((provider) =>
     (["user", "guest"] as const)
       .filter((profile) => policy[accountCategory({ provider, profile })].enabled)
@@ -36,7 +35,7 @@ const canSignInSql = async (db: SQL) => {
 
 /** The shared agents at which no person who can sign in has "Manage", neither directly nor through a group in a group. */
 const unmanaged = async (db: SQL, agentId: string | null): Promise<AgentRow[]> => {
-  const canSignIn = await canSignInSql(db);
+  const canSignIn = canSignInSql(await readAccountCategoryPolicy(db));
   const shareable = Object.values(AGENT_KINDS)
     .filter((facts) => facts.shareable)
     .map((facts) => sql`((agent.owner_user_id IS NOT NULL) = ${facts.owned} AND agent.private_chats = ${facts.privateChats})`)
@@ -77,6 +76,9 @@ export const addAgentManager = (
     const { accessSubject: subject } = admin.authority;
     const notAllowed = err.forbidden("Only an administrator can do this");
     if (subject.type !== "user") return refuse(notAllowed);
+    // The agent first, as in `lockManagedAgent()`.
+    const [found] = await tx<{ id: string; owned: boolean }[]>`SELECT id, owner_user_id IS NOT NULL AS owned FROM ai.agents
+      WHERE short_id = ${params.shortId} FOR NO KEY UPDATE`;
     // Keeps the role of the administrator and the state of the recipient as they are until the commit.
     if (!(await lockAccessMutationAuthority({ subject, principal: { type: "user", userId: params.userId } }, tx)))
       return refuse(notAllowed);
@@ -84,14 +86,13 @@ export const addAgentManager = (
       AND person.status = 'active'`;
     if (!current) return refuse(notAllowed);
 
-    const [found] = await tx<{ id: string; owned: boolean }[]>`SELECT id, owner_user_id IS NOT NULL AS owned FROM ai.agents
-      WHERE short_id = ${params.shortId} FOR NO KEY UPDATE`;
     // An agent of a person has its owner, and nobody learns here that it exists.
     if (!found || found.owned) return refuse(err.notFound("Agent"));
     const [agent] = await unmanaged(tx, found.id);
     if (!agent) return refuse(err.conflict("This agent has managers. Ask one of them to add somebody"));
 
-    const [person] = await tx<{ uid: string; admitted: boolean }[]>`SELECT person.uid, ${await canSignInSql(tx)} AS admitted
+    const canSignIn = canSignInSql(await readAccountCategoryPolicy(tx));
+    const [person] = await tx<{ uid: string; admitted: boolean }[]>`SELECT person.uid, ${canSignIn} AS admitted
       FROM auth.users person WHERE person.id = ${params.userId}::uuid`;
     if (!person) return refuse(err.notFound("Person"));
     if (!person.admitted) return refuse(err.badInput("This person cannot sign in, so they could not manage the agent"));

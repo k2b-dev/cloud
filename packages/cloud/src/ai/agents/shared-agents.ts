@@ -66,6 +66,10 @@ export const renameAgent = (params: { shortId: string; name: string; revision: n
  */
 export const deleteSharedAgent = async (params: { shortId: string }, caller: AgentCaller): Promise<Result<void>> => {
   const deleted = await changeAgent<void>(async (tx) => {
+    await tx`SELECT 1 FROM ai.agents WHERE short_id = ${params.shortId} FOR NO KEY UPDATE`;
+    // The end of the account takes it out of its groups. Two deletions that both keep the groups as they are, and then both
+    // change them, would block each other.
+    await tx`LOCK TABLE auth.service_account_groups IN SHARE ROW EXCLUSIVE MODE`;
     const agent = await lockManagedAgent(tx, caller, params.shortId);
     if (AGENT_KINDS[agentKindOf(agent)].owned) return refuse(err.badInput("This agent belongs to a person. It ends another way"));
     // Whoever writes a message has its chat and then needs the agent. So this takes the chats before the agent.

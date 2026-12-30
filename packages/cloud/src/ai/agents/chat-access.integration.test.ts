@@ -306,6 +306,9 @@ databaseSuite()("who may use a chat", () => {
       own,
     ];
     const bases = await Promise.all([team, support].map(({ id }) => grantAt(id, { type: "user", userId: mia }, "admin")));
+    // Somebody else manages them too, so Mia can lose it.
+    const other = await agents.addPerson();
+    for (const { id } of [team, support]) await grantAt(id, { type: "user", userId: other }, "admin");
     for (const [index, { id }] of [team, support].entries()) {
       const access = await createAccess({
         principal: { type: "service_account", serviceAccountId: account.data.id },

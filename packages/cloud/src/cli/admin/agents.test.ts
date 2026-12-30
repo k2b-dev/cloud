@@ -7,13 +7,13 @@ const module = defineCliCommands({ name: "admin", summary: "Agents", commands: a
 const person = "11111111-1111-4111-8111-111111111111";
 const agent = { id: "aGt234", name: "Example team", kind: "private_chats" };
 
-const invoke = async (args: string[], flags: CloudCliFlags = {}, output: "human" | "json" = "json") => {
+const invoke = async (args: string[], flags: CloudCliFlags = {}) => {
   const requests: { path: string; method: string; body: unknown }[] = [];
   const shown: unknown[] = [];
   const ctx: CloudCliContext = {
     args,
     flags,
-    options: { profile: "test", server: "http://test", token: "test", output },
+    options: { profile: "test", server: "http://test", token: "test", output: "json" },
     getDefault: async () => undefined,
     setDefault: async () => {},
     createApiClient: () => {

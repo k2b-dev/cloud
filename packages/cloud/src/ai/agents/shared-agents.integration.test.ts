@@ -112,8 +112,11 @@ databaseSuite()("a shared agent", () => {
         created_by: anna,
       });
       expect(await agentAccess(await inBrowser(anna), agent.id)).toEqual({ level: "manage", reason: null });
-      // No key, no grant, no group: the account stands at its agent and nowhere else.
-      expect(await tablesWith([agent.accountId])).toEqual(["ai.agents", "auth.service_accounts"]);
+      // No key, no grant, no group: the account stands at its agent and nowhere else. Messages about it are on their way.
+      expect((await tablesWith([agent.accountId])).filter((table) => table !== "events.outbox")).toEqual([
+        "ai.agents",
+        "auth.service_accounts",
+      ]);
     }
   });
 
@@ -221,7 +224,7 @@ databaseSuite()("a shared agent", () => {
       const held = [await grant({ type: "service_account", serviceAccountId: agent.accountId }, "write")];
       const other = await create(anna);
       const use = await grant({ type: "service_account", serviceAccountId: agent.accountId }, "read");
-      await sql`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${other.id}::uuid, ${use}::uuid, 'other')`;
+      await sql`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${other.id}::uuid, ${use}::uuid, ${`other-${agent.shortId}`})`;
       const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
         VALUES (${`example-${agent.shortId}`}, ${`example-${agent.id}`}, 'local') RETURNING id`;
       await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${agent.accountId}::uuid, ${group!.id}::uuid)`;
@@ -309,6 +312,22 @@ databaseSuite()("a shared agent", () => {
       [remove, remove],
     );
     expect(answers.map(said)).toEqual(["ok", "404 NOT_FOUND"]);
+  });
+
+  test("two agents are deleted at the same moment", async () => {
+    const anna = await agents.addPerson();
+    const caller = { authority: await inBrowser(anna) };
+    const both = [await create(anna), await create(anna)];
+    const accounts = `{${both.map((agent) => agent.accountId).join(",")}}`;
+    const answers = await inLockOrder(
+      (holder) => holder`SELECT 1 FROM auth.service_accounts WHERE id = ANY(${accounts}::uuid[]) FOR UPDATE`,
+      both.map(
+        ({ shortId }) =>
+          () =>
+            deleteSharedAgent({ shortId }, caller),
+      ),
+    );
+    expect(answers.map(said)).toEqual(["ok", "ok"]);
   });
 
   test("the agent, its account and its chats go on when the person who created it is removed", async () => {

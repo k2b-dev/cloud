@@ -96,26 +96,35 @@ const createFunctions = (db: SQL) => {
         define(
           "auth.lock_chats_before_end(person uuid, agent uuid)",
           "void",
-          "DECLARE agents uuid[]; accounts uuid[]; holds_all boolean;",
+          "DECLARE agents uuid[]; accounts uuid[]; person_first boolean := false; waits boolean;",
           `IF current_setting('transaction_isolation') <> 'read committed' THEN
             RAISE EXCEPTION 'The end of a person or an agent needs a READ COMMITTED transaction' USING ERRCODE = '25000';
           END IF;
           LOOP
             ${ending}
             PERFORM 1 FROM ${chats};
-            holds_all := false;
             BEGIN
-              PERFORM 1 FROM auth.users WHERE id = person FOR UPDATE;
-              PERFORM 1 FROM ai.agents WHERE owner_user_id = person OR id = agent ORDER BY id FOR UPDATE;
-              holds_all := true;
+              -- A new chat holds the agent or the person and then needs the other. So this waits only for the first one.
+              waits := true;
+              IF person_first THEN
+                PERFORM 1 FROM auth.users WHERE id = person FOR UPDATE;
+                waits := false;
+                PERFORM 1 FROM ai.agents WHERE owner_user_id = person OR id = agent ORDER BY id FOR UPDATE NOWAIT;
+              ELSE
+                PERFORM 1 FROM ai.agents WHERE owner_user_id = person OR id = agent ORDER BY id FOR UPDATE;
+                waits := false;
+                PERFORM 1 FROM auth.users WHERE id = person FOR UPDATE NOWAIT;
+              END IF;
               -- Nobody can add a chat now. One that came in between is taken only if nobody works in it: whoever does may
               -- be waiting for the rows from above.
               ${ending}
               PERFORM 1 FROM ${chats} NOWAIT;
               RETURN;
             EXCEPTION WHEN lock_not_available THEN
-              -- Gives the rows of this block back, and waits for that chat first.
-              IF NOT holds_all THEN RAISE; END IF;
+              -- Without NOWAIT it is the lock_timeout of the caller.
+              IF waits THEN RAISE; END IF;
+              -- Gives the rows of this block back, and the next round waits for the one that was missing.
+              person_first := NOT person_first;
             END;
           END LOOP;`,
           // An application that removes a person calls it with its own role, which may know only the schema `auth`.
@@ -142,8 +151,8 @@ const createFunctions = (db: SQL) => {
  * every way to lose a manager to this one place.
  *
  * `auth.lock_chats_before_end()` is the one order in which a message, the deletion of an agent and the removal of a person
- * take their locks: first the chat, then the agent and the person. Nobody waits for a chat while holding one of the
- * others, so they never block each other.
+ * take their locks: first the chat, then the agent and the person. It waits for a chat, an agent or the person only while
+ * it holds none of the others that a new chat or a message can hold, so they never block each other.
  */
 export const migrateAgentAccess = async (db: SQL): Promise<void> => {
   await createFunctions(db);

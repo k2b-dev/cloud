@@ -200,8 +200,6 @@ databaseSuite()("the access to a shared agent", () => {
         db`UPDATE auth.access SET user_id = NULL, group_id = NULL, service_account_id = ${program}::uuid, permission = 'read' WHERE id = ${id}::uuid`,
       "turn it into one of somebody else with Use": (id, db) =>
         db`UPDATE auth.access SET user_id = ${ben}::uuid, group_id = NULL, permission = 'read' WHERE id = ${id}::uuid`,
-      "unlink and lower it in one statement": (id, db) =>
-        db`WITH unlinked AS (DELETE FROM ai.agent_access WHERE access_id = ${id}::uuid) UPDATE auth.access SET permission = 'read' WHERE id = ${id}::uuid`,
       "unlink it": (id, db) => db`DELETE FROM ai.agent_access WHERE access_id = ${id}::uuid`,
       "move it to another agent": (id, db) =>
         db`UPDATE ai.agent_access SET agent_id = ${other.id}::uuid, short_id = 'moved' WHERE access_id = ${id}::uuid`,
@@ -224,6 +222,13 @@ databaseSuite()("the access to a shared agent", () => {
             });
             expect(await answerOf(later), what).toBe(LAST_MANAGER);
           }
+          // Two of them in one statement: Postgres itself refuses it, or the rule does.
+          expect(
+            await answer(
+              sql`WITH unlinked AS (DELETE FROM ai.agent_access WHERE access_id = ${id!}::uuid)
+                UPDATE auth.access SET permission = 'read' WHERE id = ${id!}::uuid`,
+            ),
+          ).not.toBe("accepted");
           expect(await managersOf(agent)).toBe(1);
         }
       }
@@ -427,7 +432,7 @@ databaseSuite()("the access to a shared agent", () => {
       const before = await listAgentGrants({ shortId }, asBen);
       if (!before.ok) throw new Error(before.error.message);
       const ofAnna = before.data.find((entry) => entry.principal.type === "user" && entry.principal.userId === anna)!;
-      expect(said(await revokeAgentAccess({ shortId, id: ofAnna.id }, asBen))).toBe("ok");
+      expect(said(await updateAgentAccess({ shortId, id: ofAnna.id, permission: "read" }, asBen))).toBe("ok");
       expect(await levelOf()).toBe("none");
       const resting = async () => {
         const listed = await listAgentGrants({ shortId }, asBen);
@@ -436,7 +441,10 @@ databaseSuite()("the access to a shared agent", () => {
           : [];
       };
       expect(await resting()).toEqual([true]);
-      // Anna manages it again, so adding the account again gives its entry back.
+      // Without any access of Anna the entry of her account goes too.
+      expect(said(await revokeAgentAccess({ shortId, id: ofAnna.id }, asBen))).toBe("ok");
+      expect(await resting()).toEqual([]);
+      expect(await levelOf()).toBe("none");
       expect(said(await grantAgentAccess({ shortId, principal: person(anna), permission: "admin" }, asBen))).toBe("ok");
       expect(said(await grantAgentAccess({ shortId, principal, permission: "read" }, asBen))).toBe("ok");
       expect(await resting()).toEqual([false]);
