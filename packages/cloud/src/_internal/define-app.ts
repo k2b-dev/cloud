@@ -1428,7 +1428,7 @@ export const defineApp = <
       await capabilityHeartbeat?.start();
       await heartbeat.start();
       log.info(`Registered "${meta.id}"`, { baseUrl });
-      // Nothing depends on it, so it can neither hold up this start nor fail it.
+      // It begins minutes later and nothing depends on it, so it can neither hold up this start nor fail it.
       cleanup.push(startEndingServiceAccounts());
 
       // Graceful shutdown

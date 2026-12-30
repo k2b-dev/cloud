@@ -394,23 +394,27 @@ accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) before the up
 only the backup brings them back. If somebody takes the object out of the trash later, create
 new keys there.
 
-The application deletes them soon after it is ready, so this holds up neither its start nor
-another application. The log says first how many accounts of a type will end. Its last line
-says how many have ended (`accounts`) and how many are left (`left`). Right before the
-deletion, the application looks once more: an account whose object is back by then stays, and
-the next start takes it over. If something blocks the deletion or a grant is missing, the
-application works all the same, its log says why, and it tries again every ten minutes. A
-restart does no harm. The audit log has an entry for each account and each valid key that
-ended, with the reason. Histories go on showing the account with the name of its key, or as
-"API key" if it had none or several.
+The application deletes them 10 minutes after its start, so this holds up neither its start nor
+another application. As soon as it is ready, a warning in its log says how many accounts of a
+type will end (`accounts`). **If this number cannot be right, stop the application within these
+10 minutes.** Nothing is deleted then. The number is wrong, for example, if a table of the
+application is empty because its data is not restored yet. Find the cause before you start the
+application again: each start warns again and waits another 10 minutes.
 
-The application is not ready until it has taken over all its accounts. In our measurements
-with made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred
-keys, and up to eight and a half minutes for 20,000. Your installation can be faster or
-slower. The log says at the start how many accounts there are, then twice a minute how far
-it is. Its last line says how long it took, how many permissions it removed
-(`removedGrants`), and how many accounts have no object any more (`objectMissing`). Those
-end after the start.
+Right before the deletion, the application looks once more: an account whose object is back by
+then stays, and the next start takes it over. The last line in the log says how many have ended
+(`accounts`) and how many are left (`left`). If something blocks the deletion or a grant is
+missing, the application works all the same, its log says why, and it tries again every 10
+minutes. A restart does no harm. The audit log has an entry for each account and each valid key
+that ended, with the reason. Histories go on showing the account with the name of its key, or
+as "API key" if it had none or several.
+
+The application is not ready until it has taken over all its accounts. In our measurements with
+made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred keys, and
+up to eight and a half minutes for 20,000. Your installation can be faster or slower. The log
+says at the start how many accounts there are, then twice a minute how far it is. Its last line
+says how long it took, how many permissions it removed (`removedGrants`), and how many accounts
+have no object any more (`objectMissing`). Those end 10 minutes after the start.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and

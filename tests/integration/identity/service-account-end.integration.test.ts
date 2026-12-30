@@ -178,7 +178,9 @@ suiteFor(
     }
     return lines.filter(([prefix]) => String(prefix).includes("service-account-end")).map((line) => line.slice(1));
   };
-  const STARTS = "Ending service accounts from before whose object no longer exists";
+  const ANNOUNCED = expect.stringMatching(
+    /no longer exists\. They end with their keys in 10 minutes\. If this number cannot be right, stop the application/,
+  );
   const DONE = "Ended service accounts from before whose object no longer exists";
   const until = async (condition: () => boolean | Promise<boolean>) => {
     while (!(await condition())) await Bun.sleep(10);
@@ -349,23 +351,56 @@ suiteFor(
     expect(await living()).toEqual(all);
   }, 30_000);
 
-  test("the log says how many will end before the first one does, and how many have ended, without a name or an id", async () => {
+  test("the log says at the start how many will end and when, and at the end how many have ended, without a name or an id", async () => {
     const accounts = await addMissing(12);
     await startLibrary();
-    let atFirstLine: number | undefined;
-    hooks.before = async () => {
-      atFirstLine ??= await existing(accounts);
-    };
-    const lines = await logged(pass);
-    expect(lines).toEqual([
-      [STARTS, { type: "library.shelf", accounts: 12 }],
-      [DONE, { type: "library.shelf", accounts: 12, left: 0, seconds: expect.any(Number) }],
-    ]);
-    expect(atFirstLine).toBe(12);
-    for (const word of [TITLE, "Import", ...accounts.map(({ id }) => id)]) expect(JSON.stringify(lines)).not.toContain(word);
+    let asked = 0;
+    hooks.before = () => void asked++;
+    const timers = spyOn(globalThis, "setInterval");
+    let first: unknown[][];
+    try {
+      first = await logged(async () => startEndingServiceAccounts()());
+      // The time in the log is the real one.
+      expect(timers.mock.calls.map(([, ms]) => ms)).toEqual([10 * 60_000]);
+    } finally {
+      timers.mockRestore();
+    }
+    expect(first).toEqual([[ANNOUNCED, { type: "library.shelf", accounts: 12 }]]);
+    // Stopped before the time was over, so nothing happened.
+    expect(asked).toBe(0);
+    expect(await existing(accounts)).toBe(12);
+    const second = await logged(pass);
+    expect(second).toEqual([[DONE, { type: "library.shelf", accounts: 12, left: 0, seconds: expect.any(Number) }]]);
+    for (const word of [TITLE, "Import", ...accounts.map(({ id }) => id)]) expect(JSON.stringify([first, second])).not.toContain(word);
   });
 
-  test("an object that comes back after the line in the log keeps its accounts, and the next start takes them over", async () => {
+  test("an application that knows none of its objects at the start, but all of them later, loses nothing", async () => {
+    const shelves = [await addShelf(), await addShelf(), await addShelf()];
+    const accounts: Account[] = [];
+    for (const { oldId } of shelves) accounts.push(await addAccount(oldId, { status: "waiting" }));
+    let restored = false;
+    const before: ServiceAccountsBefore = {
+      ...shelvesBefore,
+      objects: async (tx, ids) => (restored ? shelvesBefore.objects(tx, ids) : ids.map((id) => ({ before: id, id: null }))),
+    };
+    await startLibrary(before);
+    const all = await living();
+    const lines = await logged(async () => {
+      const stop = startEndingServiceAccounts(20);
+      restored = true;
+      await until(() => !accountsToEnd.length);
+      await stop();
+    });
+    expect(lines).toEqual([
+      [ANNOUNCED, { type: "library.shelf", accounts: 3 }],
+      [DONE, { type: "library.shelf", accounts: 0, left: 0, seconds: expect.any(Number) }],
+    ]);
+    expect(await living()).toEqual(all);
+    await startLibrary(before);
+    for (const { token } of accounts) expect(await signsIn(token)).toBe(true);
+  });
+
+  test("an object that comes back after the start keeps its accounts, and the next start takes them over", async () => {
     const [returning, gone] = [await addShelf(), await addShelf()];
     const [back, ends] = [await addAccount(returning.oldId, { status: "waiting" }), await addAccount(gone.oldId)];
     await addGrant((await addShelf()).id, back.id);
@@ -376,10 +411,7 @@ suiteFor(
       await addShelf(returning.id, returning.oldId);
     };
     const before = await living([ends]);
-    expect(await logged(pass)).toEqual([
-      [STARTS, { type: "library.shelf", accounts: 2 }],
-      [DONE, { type: "library.shelf", accounts: 1, left: 0, seconds: expect.any(Number) }],
-    ]);
+    expect(await logged(pass)).toEqual([[DONE, { type: "library.shelf", accounts: 1, left: 0, seconds: expect.any(Number) }]]);
     expect(await living()).toEqual(before);
     expect(await signsIn(back.token)).toBe(false);
     await startLibrary();
@@ -418,7 +450,6 @@ suiteFor(
         return objects(tx, ids);
       };
       expect(await logged(pass)).toEqual([
-        [STARTS, { type: "library.shelf", accounts: 35 }],
         [expect.stringMatching(message), { type: "library.shelf", left: 35 }],
         [DONE, { type: "library.shelf", accounts: 0, left: 35, seconds: expect.any(Number) }],
       ]);
@@ -467,7 +498,6 @@ suiteFor(
     expect(finished).toBe(false);
 
     expect(await hanging).toEqual([
-      [STARTS, { type: "library.shelf", accounts: 1 }],
       [
         expect.stringMatching(/idle-in-transaction timeout \(25P03\).*ran no statement for 5 seconds.*tries again in 10 minutes$/),
         { type: "library.shelf", left: 1 },
@@ -509,7 +539,7 @@ suiteFor(
       await until(async () => (await deleting()).length > 0);
       lines = await running;
     });
-    expect(lines[1]).toEqual([
+    expect(lines[0]).toEqual([
       expect.stringContaining("Not all service accounts from before could be ended"),
       { type: "library.shelf", left: 5 },
     ]);
@@ -528,7 +558,7 @@ suiteFor(
     try {
       const lines = await logged(async () => {
         const blocked = triedTwice();
-        const stop = startEndingServiceAccounts();
+        const stop = startEndingServiceAccounts(20);
         await blocked;
         await stop();
       });
@@ -538,7 +568,7 @@ suiteFor(
       await people`COMMIT`;
       people.release();
     }
-    const stop = startEndingServiceAccounts();
+    const stop = startEndingServiceAccounts(20);
     await until(async () => (await existing(accounts)) === 0);
     await stop();
     expect(accountsToEnd).toEqual([]);
@@ -659,12 +689,13 @@ suiteFor(
       const accounts = await addMissing(15);
       const own = env();
       // The first lookup is the one of the takeover, the second one ends ten accounts, and in the third one it hangs.
-      const first = await libraryProcess(own, ["objects", "3", "start"], ["stopped here", "ready"]);
+      const first = await libraryProcess(own, ["objects", "3", "start", "20"], ["stopped here", "ready"]);
       try {
         expect(await signsIn(takenOver.token)).toBe(true);
-        expect(first.output).toContain(STARTS);
+        // The start of the application says it, before the shorter time of this test begins.
+        expect(first.output.slice(0, first.output.indexOf("\nready"))).toContain("They end with their keys in 10 minutes");
         expect(await existing(accounts)).toBe(5);
-        const second = await libraryProcess(own, ["objects", "99", "start"], ["ready", DONE]);
+        const second = await libraryProcess(own, ["objects", "99", "start", "20"], ["ready", DONE]);
         expect(await existing(accounts)).toBe(0);
         await second.stop();
       } finally {
@@ -676,7 +707,7 @@ suiteFor(
 
     test("that is killed in the middle leaves whole packages, and the next start ends the rest", async () => {
       const accounts = await addMissing(15);
-      const first = await libraryProcess(env(), ["objects", "3", "start"], ["stopped here", "ready"]);
+      const first = await libraryProcess(env(), ["objects", "3", "start", "20"], ["stopped here", "ready"]);
       await first.kill();
       expect(await existing(accounts)).toBe(5);
       for (const { id } of accounts) expect((await entriesAbout(id)).length).toBe((await existing([{ id }])) ? 0 : 2);

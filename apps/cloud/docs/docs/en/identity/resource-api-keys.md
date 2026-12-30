@@ -455,12 +455,16 @@ does in the example. `null` is final. Cloud deletes the accounts of this object 
 keys, as [`resourceEnded()`](#end-the-accounts-with-the-object) does today, and an object that
 somebody restores later needs new keys. A missing answer stops the takeover.
 
-The deletion runs after `app.start()` has made your application ready, a few accounts at a
-time. Cloud calls `objects` once more in the transaction that deletes, so it can run at any
-time while your application works. An object that is back by then keeps its accounts, and the
-next start takes them over. If `objects` throws or says nothing to the database for five
-seconds, nothing is deleted. Your application goes on, its log says why, and Cloud tries again
-after ten minutes.
+**A wrong `null` ends the keys of an object that is still there, and only a backup brings them
+back.** So `objects` must throw if it cannot know the answer. Never turn an error into `null`.
+
+The deletion begins 10 minutes after `app.start()` has made your application ready, and takes a
+few accounts at a time. The log says at the start how many accounts will end, so an operator
+can stop the application if this number cannot be right. Cloud calls `objects` once more in the
+transaction that deletes, so it can run at any time while your application works. An object
+that is back by then keeps its accounts, and the next start takes them over. If `objects`
+throws or says nothing to the database for five seconds, nothing is deleted. Your application
+goes on, its log says why, and Cloud tries again after 10 minutes.
 
 If your application gives the ID of a deleted object to a new one, answer `null` for the
 accounts of the deleted object. Otherwise its old keys open the new object. It is safer never

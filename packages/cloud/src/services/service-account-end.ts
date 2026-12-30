@@ -38,7 +38,12 @@ const ATTEMPTS = 20;
 const PAUSE_MS = 500;
 /** So a pass ends soon if nothing works, for example because a right is missing or the application hangs. */
 const FAILURES_PER_PASS = 3;
-const AGAIN_AFTER_MS = 10 * 60_000;
+/**
+ * Between two passes, and before the first one. An application that says for a moment that its objects are gone, for example
+ * because its table is still empty while a backup is restored, has this long to know better. Nobody can undo a deletion.
+ */
+const PASS_EVERY_MS = 10 * 60_000;
+const MINUTES = PASS_EVERY_MS / 60_000;
 const WHY = "The object no longer exists";
 const log = logger("service-account-end");
 
@@ -62,9 +67,9 @@ const endPackage = async (
   const missing = accounts.filter((account) => objects.get(account.object_before) === null);
   if (!missing.length) return 0;
   await tx`SELECT set_config('idle_in_transaction_session_timeout', ${`${DELETION_IDLE_MS}ms`}, true)`;
-  // The deletion writes both tables. An open change of access holds the memberships in SHARE and can still wait for an
-  // access, or for the app bar, whose trigger from an older Core locks one row for every removed access. So the memberships
-  // come first. Without waiting, because new changes of access would queue up behind this transaction.
+  // The deletion writes both tables. An open change of access holds the memberships in SHARE. It never waits for this
+  // statement, because NOWAIT gives up at once, and later locks give up after LOCK_WAIT_MS. These two limits protect people.
+  // That the memberships come first only makes a conflict rarer, and no test fails if somebody turns the order around.
   await tx`LOCK TABLE auth.service_account_groups, auth.access IN ROW EXCLUSIVE MODE NOWAIT`;
   const locked = await tx<AccountRow[]>`
     SELECT a.id, a.name, a.status, a.resource_id AS object_before FROM auth.service_accounts a
@@ -119,11 +124,12 @@ const runPackage = async (
   }
 };
 
+const typeOf = ({ source }: AccountsToEnd) => `${source.appId}.${source.type}`;
+
 /** One pass over the accounts of a type. Returns those that are left for the next one. */
 const endAccounts = async (task: AccountsToEnd, stopped: () => boolean): Promise<MissingAccount[]> => {
-  const about = { type: `${task.source.appId}.${task.source.type}` };
+  const about = { type: typeOf(task) };
   const started = performance.now();
-  log.info("Ending service accounts from before whose object no longer exists", { ...about, accounts: task.accounts.length });
   let ended = 0;
   let next = 0;
   const failures: { accounts: MissingAccount[]; whyNot: string }[] = [];
@@ -140,7 +146,7 @@ const endAccounts = async (task: AccountsToEnd, stopped: () => boolean): Promise
   // Whoever stops the application knows why it did not finish.
   if (whyNot && !stopped())
     log.warn(
-      `Not all service accounts from before could be ended: ${whyNot}. The application works all the same and tries again in ${AGAIN_AFTER_MS / 60_000} minutes`,
+      `Not all service accounts from before could be ended: ${whyNot}. The application works all the same and tries again in ${MINUTES} minutes`,
       { ...about, left: left.length },
     );
   log.info("Ended service accounts from before whose object no longer exists", {
@@ -162,18 +168,25 @@ export const endMissingAccounts = async (stopped: () => boolean): Promise<void> 
 
 /**
  * Ends the accounts from before whose object is gone or in the trash, with their keys, as when an object is deleted.
- * `app.start()` calls it once the application is ready. Nothing depends on it, so a failure is only logged and tried again
- * later. The returned function stops it, and the next start goes on.
+ * `app.start()` calls it once the application is ready. It says at once how many there are, and the first pass comes later, so
+ * an operator can still stop the application. Nothing depends on it, so a failure is only logged and tried again. The
+ * returned function stops it, and the next start begins again. Only a test passes another time.
  */
-export const startEndingServiceAccounts = (): (() => Promise<void>) => {
+export const startEndingServiceAccounts = (passEveryMs = PASS_EVERY_MS): (() => Promise<void>) => {
   if (!accountsToEnd.length) return async () => {};
+  for (const task of accountsToEnd)
+    log.warn(
+      `The object of these service accounts from before no longer exists. They end with their keys in ${MINUTES} minutes. If this number cannot be right, stop the application before that`,
+      { type: typeOf(task), accounts: task.accounts.length },
+    );
   const job = startRuntimeInterval({
     run: async (signal) => {
       await endMissingAccounts(() => signal.aborted || backgroundWork.paused());
       // Not awaited, because it waits for this pass.
       if (!accountsToEnd.length) void job.stop();
     },
-    intervalMs: AGAIN_AFTER_MS,
+    intervalMs: passEveryMs,
+    runNow: false,
     onError: (error) => log.error("Service accounts from before could not be ended", { error }),
   });
   return job.stop;

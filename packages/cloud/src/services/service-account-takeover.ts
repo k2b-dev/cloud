@@ -27,9 +27,10 @@ export type ServiceAccountsBefore = {
   type: string;
   /**
    * The public id of each object today, or `null` for one that is gone or in the trash. `null` is final: Cloud deletes the
-   * accounts of this object with their keys soon after the start, and asks once more right before. Answer every id that it
-   * receives, because a missing answer stops the takeover. An id can be any text. Read with `tx` only, and lock the rows
-   * with `ORDER BY id FOR SHARE`: the deletion of an object then waits, instead of meeting this transaction in a deadlock.
+   * accounts of this object with their keys ten minutes after the start, and asks once more right before. A wrong `null` ends
+   * the keys of a living object for good, so throw if you cannot know the answer. Answer every id that it receives, because a
+   * missing answer stops the takeover. An id can be any text. Read with `tx` only, and lock the rows with
+   * `ORDER BY id FOR SHARE`: the deletion of an object then waits, instead of meeting this transaction in a deadlock.
    */
   objects: (tx: TransactionSQL, ids: readonly string[]) => Promise<readonly { before: string; id: string | null }[]>;
   /**
