@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
+import { pressTwice } from "../../../../../../../packages/ui/test/press-twice";
 import { nora, pinPageClock, startChatHarness, tobias, viewer } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
 
@@ -457,11 +458,7 @@ for (const [width, height] of [
       const expected: string[] = [];
       for (const [index, pause] of [0, 80, 150, 300].entries()) {
         const at = await place(index + 1);
-        await press(at);
-        await page.waitForTimeout(pause);
-        await press(at);
-        // longer than a second press can belong to the first one
-        await page.waitForTimeout(560);
+        await pressTwice(page, () => press(at), pause);
         expected.push(family[index + 1]!.name);
         expect({ pause, chosen: await chosen() }).toEqual({ pause, chosen: expected });
       }

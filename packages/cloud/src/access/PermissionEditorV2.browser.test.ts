@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { pressTwice } from "../../../ui/test/press-twice";
 
 // The permission editor on v2: a level change applies at once, a removal asks first, the last manager keeps Manage, a
 // failed change says so in its row and tries again, a group shows its members. Invented people only.
@@ -249,11 +250,7 @@ describe("the permission editor on v2", () => {
         for (const [turn, pause] of [0, 80, 150, 300].entries()) {
           const { x, y, width, height } = (await tab.locator(".k2-chip-x").first().boundingBox())!;
           const at = { x: x + width / 2, y: y + height / 2 };
-          await press(at);
-          await tab.waitForTimeout(pause);
-          await press(at);
-          // longer than a second press can belong to the first one
-          await tab.waitForTimeout(560);
+          await pressTwice(tab, () => press(at), pause);
           expect({ pause, picked: await picked() }).toEqual({ pause, picked: all.slice(turn + 1) });
         }
         expect(errors).toEqual([]);
