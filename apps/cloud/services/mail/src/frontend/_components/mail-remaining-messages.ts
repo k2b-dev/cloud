@@ -30,6 +30,7 @@ export const mailRemainingMessages = i18n.define({
       storedSource: "Stored source",
       available: "Available",
       exactOriginal: "Exact original",
+      sourceNotBuildable: "Cannot be built",
       no: "No",
       mimeParts: "MIME parts",
       attachments: "Attachments",
@@ -61,6 +62,8 @@ export const mailRemainingMessages = i18n.define({
       noExactHeaders: "Mail has no exact headers for this message.",
       rawHeaderBlock: "Raw header block",
       originalSourceUnavailable: "The original source of this message was not kept.",
+      originalSourceUnbuildable:
+        "The original of this message cannot be built, because an attachment or its stored data is missing or damaged. The text of the message stays readable.",
       loadingSourcePreview: "Loading source preview",
       couldNotLoadSourcePreview: "The source preview could not be loaded.",
       exactMessageSource: "Exact message source",
@@ -684,6 +687,7 @@ export const mailRemainingMessages = i18n.define({
       storedSource: "Gespeicherte Quelldaten",
       available: "Verfügbar",
       exactOriginal: "Unverändertes Original",
+      sourceNotBuildable: "Nicht herstellbar",
       no: "Nein",
       mimeParts: "MIME-Teile",
       attachments: "Anhänge",
@@ -715,6 +719,8 @@ export const mailRemainingMessages = i18n.define({
       noExactHeaders: "Zu dieser Nachricht sind keine unveränderten Header gespeichert.",
       rawHeaderBlock: "Unverarbeiteter Headerblock",
       originalSourceUnavailable: "Die Originaldaten dieser Nachricht wurden nicht aufbewahrt.",
+      originalSourceUnbuildable:
+        "Das Original dieser Nachricht lässt sich nicht herstellen, weil ein Anhang oder gespeicherte Daten fehlen oder beschädigt sind. Der Text der Nachricht bleibt lesbar.",
       loadingSourcePreview: "Vorschau der Quelldaten wird geladen",
       couldNotLoadSourcePreview: "Die Vorschau der Quelldaten konnte nicht geladen werden.",
       exactMessageSource: "Unveränderte Quelldaten der Nachricht",
