@@ -12,6 +12,7 @@ import {
 } from "../contracts/object-service-accounts";
 import { AvatarStateSchema, MAX_AVATAR_DATA_URL_LENGTH, SaveServiceAccountAvatarSchema } from "../contracts/profile";
 import {
+  ApiKeyStateSchema,
   createPagination,
   ErrorResponseSchema,
   PaginationQuerySchema,
@@ -37,6 +38,9 @@ export const ObjectServiceAccountSchema = z.object({
   key: z
     .object({
       id: z.uuid(),
+      state: ApiKeyStateSchema.describe(
+        "Whether the key works, and what stops it. Show this and do not work it out from the other fields.",
+      ),
       createdAt: z.string(),
       expiresAt: z.string().nullable().describe("When the key ends, also in the past. Null for a key without an end."),
       lastUsedAt: z.string().nullable(),
@@ -44,7 +48,14 @@ export const ObjectServiceAccountSchema = z.object({
     .nullable()
     .describe("The API key, never its secret. Null means that nobody can sign in with this account."),
   managedBy: z
-    .object({ appId: z.string(), for: RefSchema.nullable() })
+    .object({
+      appId: z.string(),
+      for: RefSchema.nullable(),
+      lastRunAt: z
+        .string()
+        .nullable()
+        .describe("When the Code behind this account last ran. Null for every other account, and while Cloud has no run on record."),
+    })
     .nullable()
     .describe("Null for an account created by hand. Cloud or the application looks after the others, so they are read-only here."),
   createdAt: z.string(),
@@ -83,7 +94,14 @@ const writeErrors = {
 /** The type stands in this closure. A request names only the object, the account and the key. */
 const createTypeRoutes = (type: ObjectServiceAccountType) => {
   const LevelSchema = z.enum(type.declaration.levels as [ObjectServiceAccountLevel, ...ObjectServiceAccountLevel[]]);
-  const CreateInput = z.object({ name: NameSchema, level: LevelSchema, key: KeyInput.nullable().default(null) }).strict();
+  const CreateInput = z
+    .object({
+      name: NameSchema,
+      level: LevelSchema,
+      key: KeyInput.nullable().default(null),
+      picture: SaveServiceAccountAvatarSchema.optional().describe("Without it the account gets a robot of its own."),
+    })
+    .strict();
   const UpdateInput = z
     .object({ name: NameSchema.optional(), level: LevelSchema.optional() })
     .strict()
@@ -128,7 +146,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
         ...writeErrors,
         201: jsonResponse(CreatedSchema, "Service account created"),
       }),
-      bodyLimit({ maxSize: BODY_MAX_BYTES }),
+      bodyLimit({ maxSize: PICTURE_MAX_BYTES }),
       v("param", ObjectParams),
       v("json", CreateInput),
       async (c) => respond(c, objectServiceAccounts.create(type, c.req.valid("param").objectId, caller(c), c.req.valid("json")), 201),
@@ -249,6 +267,9 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
       },
     );
 };
+
+/** For the typed client of one type: every type has the same routes. */
+export type ObjectServiceAccountRoutes = ReturnType<typeof createTypeRoutes>;
 
 const declaredTypes = (definitions: CapabilityDefinitions | undefined): [string, ObjectServiceAccountsDeclaration][] =>
   Object.entries(definitions?.types ?? {}).flatMap(([localType, { serviceAccounts }]) =>

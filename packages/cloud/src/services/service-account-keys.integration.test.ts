@@ -181,9 +181,9 @@ suiteFor(
       ["the app itself as object", { ...object, resourceType: "cloud.app", resourceId: APP }, "BAD_INPUT"],
       ["somebody who is no administrator", ofOrganization(stranger), "FORBIDDEN"],
       ["a name that is taken", ofOrganization(admin), "CONFLICT", "Taken"],
-      ["the key, after the account was written", personal, "BAD_INPUT", "Past", "2020-01-01T00:00:00Z"],
-      ["the key of an object", object, "BAD_INPUT", "Past", "2020-01-01T00:00:00Z"],
-      ["the key of the organization", ofOrganization(admin), "BAD_INPUT", "Past", "2020-01-01T00:00:00Z"],
+      ["the key, after the account was written", personal, "API_KEY_END_IN_PAST", "Past", "2020-01-01T00:00:00Z"],
+      ["the key of an object", object, "API_KEY_END_IN_PAST", "Past", "2020-01-01T00:00:00Z"],
+      ["the key of the organization", ofOrganization(admin), "API_KEY_END_IN_PAST", "Past", "2020-01-01T00:00:00Z"],
     ];
     const before = await written();
     for (const [step, owner, code, name = "New", expiresAt] of refusals) {
@@ -242,7 +242,10 @@ suiteFor(
     const owner = await ofPerson(await person());
     const { credential } = valueOf(await createServiceAccountWithKey({ owner, name: "Ended" }));
     await sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 hour' WHERE id = ${credential.id}::uuid`;
-    expect(await replaceApiKey({ credentialId: credential.id, owner })).toMatchObject({ ok: false, error: { code: "BAD_INPUT" } });
+    expect(await replaceApiKey({ credentialId: credential.id, owner })).toMatchObject({
+      ok: false,
+      error: { code: "API_KEY_END_IN_PAST" },
+    });
     expect(await activeKeys(credential.serviceAccountId)).toEqual([credential.id]);
     const { token } = valueOf(await replaceApiKey({ credentialId: credential.id, owner, expiresAt: null }));
     expect(await authenticateApiToken(token)).not.toBeNull();
@@ -276,7 +279,7 @@ suiteFor(
     const before = await written();
     expect(await replaceApiKey({ credentialId: credential.id, owner: ofObject(admin, boxId) })).toMatchObject({
       ok: false,
-      error: { code: "BAD_INPUT" },
+      error: { code: "SERVICE_ACCOUNT_NOT_ACTIVE" },
     });
     expect(await written()).toEqual(before);
 
