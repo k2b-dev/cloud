@@ -3,7 +3,7 @@
 //
 // The check `capability-access-changes` reads `action: "…"` from this file. It fails when an action is missing here.
 
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../scripts/fixtures/test-infra";
 
@@ -19,6 +19,7 @@ import * as codeChecks from "../../apps/cloud/services/core/src/code/authoring-c
 import { createCodeResourceContext } from "../../apps/cloud/services/core/src/code/permissions";
 import { effectiveCodePolicy, readCodePolicySnapshot } from "../../apps/cloud/services/core/src/code/policy";
 import type { CodePolicyDefinition } from "../../apps/cloud/services/core/src/code/policy-contracts";
+import { CODE_SETTINGS, codeSettings } from "../../apps/cloud/services/core/src/code/settings";
 import { codeBundleHash, codeSourceHash, readCode } from "../../apps/cloud/services/core/src/code/store";
 import type { CodeCheckedVersionManifest } from "../../apps/cloud/services/core/src/code/version-contracts";
 import {
@@ -30,6 +31,7 @@ import {
 import { compileCapabilities, invokeCompiledCapability, reviewCompiledCapability } from "../../packages/cloud/src/_internal/capabilities";
 import { agentOperation, decideForAgent } from "../../packages/cloud/src/ai/agents/rules";
 import type { CapabilityDefinitions, CapabilityExecutionContext, CloudResourceRef } from "../../packages/cloud/src/contracts";
+import { bindAppEvents } from "../../packages/cloud/src/events/app-events";
 import { sql } from "../../packages/cloud/src/runtime/clients";
 import { createAccess, type Principal, type RequestAuthority } from "../../packages/cloud/src/server";
 import { loadCurrentUser } from "../../packages/cloud/src/services/session/user";
@@ -72,16 +74,20 @@ suiteFor(
   "valkey",
   "nats",
 )("actions that change access", () => {
+  // Nothing is removed after a case: the whole database is dropped at the end.
   const agents = prepareAgents();
   let stopApprovals: (() => void) | undefined;
   const checker = spyOn(codeChecks, "verifyCodeSubmission").mockResolvedValue([]);
+  const settings = spyOn(codeSettings, "get").mockImplementation(async (key) => CODE_SETTINGS[key].default);
   beforeAll(() => {
+    bindAppEvents("contacts", contactsCapabilities);
+    bindAppEvents("core", aiCapabilities);
     stopApprovals = startCodeVersionApprovals();
   });
-  afterEach(() => agents.cleanUp());
   afterAll(() => {
     stopApprovals?.();
     checker.mockRestore();
+    settings.mockRestore();
   });
 
   const compiled = (appId: string, definitions: CapabilityDefinitions) => compileCapabilities(appId, definitions);
@@ -103,6 +109,7 @@ suiteFor(
       localId,
       ...call,
       expectedSchemaHash: operation.manifest.schemaHash,
+      onUnexpectedError: (error) => console.error(localId, error),
       context: kind === "action" ? { ...context, idempotencyKey: crypto.randomUUID() } : context,
     });
   };

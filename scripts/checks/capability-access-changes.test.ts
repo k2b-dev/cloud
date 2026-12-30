@@ -12,7 +12,7 @@ const action = (policy?: CapabilityActionPolicy) => ({
   data: z.object({}).strict(),
   destructive: false,
   openWorld: false,
-  idempotency: "optional" as const,
+  idempotency: "required" as const,
   ...(policy
     ? {
         policy,
