@@ -3,11 +3,14 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { type BuiltMimeMessage, base64Lines, buildMimeMessage, type MimePart } from "../../test/fixtures/mime-message";
+import { mailCapabilities } from "../capabilities";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import * as arrivalText from "./arrival-text";
 import type { KilledTurn } from "./arrival-text.test-fixture";
 import { createPublicAttachmentLink } from "./attachment-links";
@@ -75,10 +78,10 @@ suiteFor(
   let context: MailRequestContext;
   /** Every UID the turns asked the server a text for, in order. */
   let requested: number[] = [];
-  /** How the server answers the one command for small sources; the default delivers all of them. */
   /** The pieces that the jobs asked for, and what the server does before it answers one. */
   let pieces: { uid: number; start: number; maxBytes: number }[] = [];
   let beforePiece: ((piece: { uid: number; start: number }) => Promise<void>) | null = null;
+  /** How the server answers the one command for small sources; the default delivers all of them. */
   let answer: ((deliver: SourceStep, sources: Map<number, Buffer>, signal?: AbortSignal) => Promise<void>) | null = null;
 
   const folderOf = (account: string, path: string): Folder => {
@@ -561,6 +564,49 @@ suiteFor(
     await runJob(fixture);
     expect(await forward(true)).toMatchObject({ ok: true, data: { attachments: [{ filename: "waiting.pdf" }] } });
     expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject({ ok: true });
+  });
+
+  test("an agent reads the text at once and learns that the attachment still loads", async () => {
+    const fixture = await createFixture("agent");
+    await arrive(fixture.folders.INBOX, largeMail("agent"));
+    const [message] = await stored(fixture);
+    const [attachment] = await attachmentsOf(message!.id);
+    const agent = withAuthority({
+      actor: { kind: "user", user: { id: userId } },
+      accessSubject: { type: "user", userId },
+      user: { id: userId },
+      locale: "en",
+      requestId: "arrival-agent",
+      origin: "assistant",
+      signal: new AbortController().signal,
+      target: { type: "mail.message", id: message!.short_id },
+    } as CapabilityExecutionContext);
+    const queries = mailCapabilities.queries;
+    const file = { id: attachment!.short_id };
+    const loading = { ok: false, error: { code: "ATTACHMENTS_LOADING", status: 409 } };
+
+    expect(await queries["message.read"].run({ id: message!.short_id, waitForText: true }, agent)).toMatchObject({
+      ok: true,
+      data: {
+        data: {
+          hydrationStatus: "body",
+          attachmentsState: "loading",
+          text: expect.stringContaining("Text of agent"),
+          attachments: [{ id: attachment!.short_id, filename: "agent.pdf" }],
+        },
+      },
+    });
+    expect(await queries["attachment.read"].run(file, agent)).toMatchObject({ ok: true, data: { data: { state: "loading" } } });
+    expect(await queries["attachment.content.read"].run(file, agent)).toMatchObject(loading);
+    expect(await queries["attachment.text.read"].run(file, agent)).toMatchObject(loading);
+
+    await runJob(fixture);
+    expect(await queries["message.read"].run({ id: message!.short_id, waitForHydration: true }, agent)).toMatchObject({
+      ok: true,
+      data: { data: { hydrationStatus: "complete", attachmentsState: "complete", attachments: [{ id: attachment!.short_id }] } },
+    });
+    expect(await queries["attachment.read"].run(file, agent)).toMatchObject({ ok: true, data: { data: { state: "complete" } } });
+    expect(await queries["attachment.text.read"].run(file, agent)).not.toMatchObject(loading);
   });
 
   test("a large message without its structure is loaded as a whole", async () => {

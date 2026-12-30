@@ -114,7 +114,9 @@ required for this batch-selection change.
 ## New messages arrive with their text
 
 When a folder sync finds at most 20 new messages in an IMAP folder, it fetches
-their text over the connection it already has, with one command. Mail reads the
+their text over the connection it already has. All messages up to 1 MB take one
+command. A larger message takes one command for its text parts alone; its
+attachments [follow](#attachments-of-large-messages-follow). Mail reads the
 texts first and then stores messages and texts in one database transaction. The
 row, the unread count, the place in the list, the work status and the event for
 agents and automations change together. Such a message needs no hydration job
@@ -126,8 +128,10 @@ described above, when:
 - the text has not arrived 3 seconds after its sender and subject;
 - a person's action, such as sending or moving, waits for the mailbox. The sync
   then stores what it has at once;
-- the message is larger than 1 MB, or does not fit into the 8 MB that one sync
-  fetches for all new messages;
+- it does not fit into the 8 MB that one sync fetches for all new messages;
+- it is larger than 1 MB and the server did not describe its parts, or the parts
+  do not clearly say which of them are the text. Mail then loads the whole
+  message with the job and shows nothing before;
 - the server returned the text incomplete, no longer has the message, or the
   text could not be read or stored. The other messages keep their text;
 - it arrived in a Sent folder.
@@ -141,13 +145,51 @@ A message counts as received when its first copy outside All Mail comes into a
 folder other than Trash and Junk. Where it lies later does not matter. A message
 that appears with its text and is a copy of a received one starts no event. A
 message that appears without its text starts its event at once, because nothing
-shows yet that it is a copy.
+shows yet that it is a copy. The same is true for a message above 1 MB, because
+only the whole message shows that it is a copy.
 
 A sync that stops before the transaction stores nothing, and the next sync
 fetches the same messages again. The transaction locks the mailbox before any
 message or conversation, as actions and conversation merges do, and locks
 conversations in the order of their IDs. The hydration job stores a text with
 the same function and the same order.
+
+## Attachments of large messages follow
+
+A message above 1 MB appears with its text and with the names of its
+attachments. The hydration job then downloads the whole message. Until it is
+stored, `hydrationStatus` is `body` and `attachmentsState` says why the
+attachments cannot be opened:
+
+- `loading`: the download is still to come or running. A failed attempt that Mail
+  repeats by itself counts as loading.
+- `failed`: all five attempts failed. The reader offers **Try again**, and
+  `cld mail cat <message> --mailbox <mailbox> --retry` does the same.
+- `too_large`: the message is above 128 MB. Mail keeps the text, makes no attempt
+  to download the rest, and never repeats it.
+
+For the list, the conversation, the work status, search, summaries, and events,
+such a message counts like a complete one. Everything that needs a file waits.
+Opening or sharing an attachment, forwarding with attachments, and downloading
+the original answer with status 409 and `ATTACHMENTS_LOADING`,
+`ATTACHMENTS_LOAD_FAILED`, or `ATTACHMENTS_TOO_LARGE`. Search finds the words of
+an attachment after it is loaded.
+
+When a job finds several large messages without a text, it stores all their texts
+before it downloads the first attachment. It downloads one large message at a
+time, in pieces of 256 KB to 4 MB. The size of a piece follows the speed of the
+connection, so that one piece takes about a second. Between two pieces the job
+lets a waiting command or folder sync go first and then continues where it
+stopped. If a piece fails, the job asks for that piece again, at most twice,
+before it ends the attempt.
+
+All downloads of a Mail process share 32 MB of memory for their pieces. This room
+is separate from the 256 MB in which Mail reads and stores messages.
+
+When the whole message is read, Mail replaces the text only if it differs from
+the one that is already shown. The attachments keep their IDs.
+
+The hydration job of a JMAP account loads every message as a whole.
 
 ## Text missing from a complete message
 

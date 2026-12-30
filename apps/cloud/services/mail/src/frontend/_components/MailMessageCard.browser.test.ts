@@ -53,6 +53,8 @@ const css =
 /** How the server answers the reader's next body request, and every request body it received. */
 let answer: { state: string; waitedMs: number } = { state: "requested", waitedMs: 0 };
 const bodyRequests: unknown[] = [];
+const contentReads: string[] = [];
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -63,6 +65,10 @@ const server = Bun.serve({
     if (request.method === "POST" && pathname === "/api/mail/mailboxes/Box001/messages/Msg001/body-request") {
       bodyRequests.push(await request.json());
       return Response.json(answer);
+    }
+    if (pathname.includes("/attachments/")) {
+      contentReads.push(pathname);
+      return new Response(PIXEL, { headers: { "Content-Type": "image/png" } });
     }
     if (pathname.startsWith("/api/")) return Response.json({ items: [] });
     return new Response(
@@ -160,6 +166,64 @@ describe("Mail reader pending body", () => {
         }
       }, 30_000);
     }
+  }
+});
+
+describe("Mail reader with a text whose attachments are not there", () => {
+  for (const [name, context] of [
+    ["desktop", { ...desktop, viewport: { width: 1440, height: 900 } }],
+    ["phone", phone],
+  ] as const) {
+    test(`names the files, offers none of them, and opens them once they are loaded on ${name}`, async () => {
+      answer = { state: "requested", waitedMs: 0 };
+      bodyRequests.length = 0;
+      contentReads.length = 0;
+      const page = await (await browser.newContext(context)).newPage();
+      const errors = pageErrors(page);
+      try {
+        await page.goto(server.url.href);
+        await page.evaluate(() => {
+          window.mountReader("en");
+          window.setAttachments("loading");
+        });
+        const card = page.locator('[data-mail-message-id="Msg001"]');
+        const text = page.frameLocator("iframe").getByText("here are the plans for the new stand");
+        const file = card.getByRole("button", { name: /Stand plans\.pdf/u });
+        const state = (value: string) => card.locator(`[data-mail-attachments-state="${value}"]`);
+
+        await text.waitFor();
+        await state("loading").getByText("The attachments are still loading.").waitFor();
+        expect(await file.isDisabled()).toBe(true);
+        expect(await card.getByRole("button", { name: /Actions for|Download all/u }).count()).toBe(0);
+        const textTop = await text.evaluate((element) => element.getBoundingClientRect().top);
+
+        await page.evaluate(() => window.setAttachments("failed"));
+        await state("failed").getByText("The attachments could not be loaded.").waitFor();
+        expect(await file.isDisabled()).toBe(true);
+        const requests = bodyRequests.length;
+        await state("failed").getByRole("button", { name: "Try again", exact: true }).click();
+        while (bodyRequests.length === requests) await Bun.sleep(10);
+        expect(bodyRequests.at(-1)).toEqual({ retry: true });
+
+        await page.evaluate(() => window.setAttachments("too_large"));
+        await state("too_large").getByText("The attachments are too large to load in Mail.").waitFor();
+        expect(await state("too_large").getByRole("button").count()).toBe(0);
+        // Nothing asked for a file that is not there, the picture in the text included.
+        expect(contentReads).toEqual([]);
+
+        const picture = page.waitForResponse((response) => response.url().includes("/attachments/Att003/"));
+        await page.evaluate(() => window.setAttachments("complete"));
+        await picture;
+        await card.locator("[data-mail-attachments-state]").waitFor({ state: "detached" });
+        expect(await file.isEnabled()).toBe(true);
+        // The text a person is reading stays where it is.
+        expect(await text.evaluate((element) => element.getBoundingClientRect().top)).toBe(textTop);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
   }
 });
 

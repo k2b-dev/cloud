@@ -17,7 +17,9 @@ import {
   disposeImapClient,
   downloadSelectedSources,
   fetchRemoteMessageState,
+  fetchSelectedMessageParts,
   fetchSelectedSmallSources,
+  fetchSelectedSourcePiece,
   folderStatusSnapshot,
   type ImapSession,
   imapSmtpConnector,
@@ -1325,6 +1327,97 @@ describe("IMAP source download interruption", () => {
       await client.logout().catch(() => undefined);
       fixture.server.stop(true);
     }
+  });
+});
+
+describe("Parts and pieces of one large message", () => {
+  type Query = { source?: { start: number; maxLength: number }; bodyParts?: { key: string; start: number; maxLength: number }[] };
+  const mailbox = { path: "INBOX", uidValidity: 10n } as NonNullable<ImapFlow["mailbox"]>;
+  const message = (value: Partial<FetchMessageObject>): FetchMessageObject => ({ seq: 1, uid: 7, ...value });
+  /** Serves one message; `cut` is the most it returns for a piece, as a server under load may do. */
+  const clientFor = (content: { source?: Buffer; parts?: Record<string, Buffer>; size?: number; cut?: number; listed?: boolean }) => {
+    const queries: Query[] = [];
+    const client = {
+      mailbox,
+      queries,
+      search: async () => (content.listed ? [7] : []),
+      fetchOne: async (_uid: unknown, query: Query) => {
+        queries.push(query);
+        if (query.source) {
+          if (!content.source) return false;
+          const { start, maxLength } = query.source;
+          const bytes = content.source.subarray(start, start + Math.min(maxLength, maxLength > 1 ? (content.cut ?? maxLength) : maxLength));
+          return message({ size: content.size ?? content.source.length, source: bytes });
+        }
+        const found = (query.bodyParts ?? []).flatMap(({ key, start, maxLength }) => {
+          const bytes = content.parts?.[key];
+          return bytes ? [[key.toLowerCase(), bytes.subarray(start, start + maxLength)] as const] : [];
+        });
+        return message({ headers: found.find(([key]) => key === "header")?.[1], bodyParts: new Map(found) });
+      },
+    };
+    return client;
+  };
+  const parts = (sizeBytes: number, maxBytes = 100) => ({
+    uidValidity: "10",
+    uid: 7,
+    parts: [
+      { key: "HEADER", maxBytes: 100 },
+      { key: "1.MIME", maxBytes: 100 },
+      { key: "1", maxBytes, sizeBytes },
+    ],
+  });
+  const text = {
+    HEADER: Buffer.from("Subject: x\r\n\r\n"),
+    "1.MIME": Buffer.from("Content-Type: text/plain\r\n\r\n"),
+    "1": Buffer.from("Hello"),
+  };
+
+  test("names every part in one command", async () => {
+    const client = clientFor({ parts: text });
+    const fetched = await fetchSelectedMessageParts(client, parts(5));
+    expect(fetched).toEqual(new Map(Object.entries(text)));
+    expect(client.queries).toHaveLength(1);
+  });
+
+  test("a part that is missing, larger than allowed or cut off gives no text", async () => {
+    expect(await fetchSelectedMessageParts(clientFor({ parts: { HEADER: text.HEADER, "1": text["1"] } }), parts(5))).toBeNull();
+    expect(await fetchSelectedMessageParts(clientFor({ parts: text }), parts(5, 4))).toBeNull();
+    // The server names 9 bytes and returns 5, but has another byte behind them.
+    const cut = clientFor({ parts: text });
+    const { fetchOne } = cut;
+    cut.fetchOne = async (uid, query) => {
+      const answer = await fetchOne(uid, query);
+      if (query.bodyParts?.length === 1 && answer) answer.bodyParts = new Map([["1", Buffer.from("!")]]);
+      return answer;
+    };
+    expect(await fetchSelectedMessageParts(cut, parts(9))).toBeNull();
+  });
+
+  test("a part that ends before its announced size is complete once the server confirms its end", async () => {
+    const client = clientFor({ parts: text });
+    expect((await fetchSelectedMessageParts(client, parts(9)))?.get("1")?.toString()).toBe("Hello");
+    expect(client.queries).toHaveLength(2);
+  });
+
+  const piece = (start: number, maxBytes: number) => ({ uidValidity: "10", uid: 7, start, maxBytes });
+  test("reads a source piece by piece up to its end", async () => {
+    const client = clientFor({ source: Buffer.from("0123456789") });
+    expect((await fetchSelectedSourcePiece(client, piece(0, 6)))?.bytes.toString()).toBe("012345");
+    expect((await fetchSelectedSourcePiece(client, piece(6, 6)))?.bytes.toString()).toBe("6789");
+    expect((await fetchSelectedSourcePiece(client, piece(10, 6)))?.bytes.length).toBe(0);
+    expect(client.queries).toHaveLength(3);
+  });
+
+  test("a piece the server cut short is an error, and a size that is too large is not", async () => {
+    await expect(fetchSelectedSourcePiece(clientFor({ source: Buffer.from("0123456789"), cut: 3 }), piece(0, 6))).rejects.toThrow();
+    const overstated = await fetchSelectedSourcePiece(clientFor({ source: Buffer.from("0123456789"), size: 50 }), piece(6, 6));
+    expect(overstated?.bytes.toString()).toBe("6789");
+  });
+
+  test("a message counts as gone only when the server no longer lists it", async () => {
+    expect(await fetchSelectedSourcePiece(clientFor({}), piece(0, 6))).toBeNull();
+    await expect(fetchSelectedSourcePiece(clientFor({ listed: true }), piece(0, 6))).rejects.toThrow();
   });
 });
 

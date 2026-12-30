@@ -234,6 +234,14 @@ const quarantine = (url: URL, now: number, shown: MailWorkspaceMessage): MailWor
       }
     : shown;
 
+/** `?files=loading|failed|too_large`: the message's text is there, and its files are not. */
+const withoutFiles = (url: URL, shown: MailWorkspaceMessage): MailWorkspaceMessage => {
+  const state = url.searchParams.get("files");
+  return state === "loading" || state === "failed" || state === "too_large"
+    ? { ...shown, hydrationStatus: "body", attachmentsState: state }
+    : shown;
+};
+
 /**
  * `?delivery=<kind>`: the mailbox's own answer after the latest message, whose delivery needs the person, as the
  * server reports it: `undo` (30 s left), `scheduled`, `retrying`, `signin`, `failed`, `partial`, `unclear` or `sentcopy`.
@@ -675,40 +683,44 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
               : {}),
           },
           // `?quarantined=1`: an organization's deny rule has blocked the latest message (links and attachments closed)
-          quarantine(url, now, {
-            ...message(now, "DemoMsg3", 18, url.searchParams.has("newsletter") ? newsletter : body, [
-              {
-                id: "DemoAtt1",
-                filename: url.searchParams.has("photo") ? "Eiche.png" : "Angebot-4471.pdf",
-                contentType: url.searchParams.has("photo") ? "image/png" : "application/pdf",
-                sizeBytes: 217_088,
-                contentId: null,
-                checksum: null,
-              },
-              {
-                id: "DemoAtt2",
-                filename: "Lieferbedingungen.pdf",
-                contentType: "application/pdf",
-                sizeBytes: 98_304,
-                contentId: null,
-                checksum: null,
-              },
-            ]),
-            ...(url.searchParams.has("forwarded")
-              ? {
-                  subject: "WG: Angebot Eichenplatten",
-                  parentMessageId: "<DemoMsg1@holzwerk-brandt.example>",
-                  from: [{ name: "Team", address: "team@solberg-kramer.example" }],
-                }
-              : url.searchParams.has("newsletter")
+          quarantine(
+            url,
+            now,
+            withoutFiles(url, {
+              ...message(now, "DemoMsg3", 18, url.searchParams.has("newsletter") ? newsletter : body, [
+                {
+                  id: "DemoAtt1",
+                  filename: url.searchParams.has("photo") ? "Eiche.png" : "Angebot-4471.pdf",
+                  contentType: url.searchParams.has("photo") ? "image/png" : "application/pdf",
+                  sizeBytes: 217_088,
+                  contentId: null,
+                  checksum: null,
+                },
+                {
+                  id: "DemoAtt2",
+                  filename: "Lieferbedingungen.pdf",
+                  contentType: "application/pdf",
+                  sizeBytes: 98_304,
+                  contentId: null,
+                  checksum: null,
+                },
+              ]),
+              ...(url.searchParams.has("forwarded")
                 ? {
-                    from: [{ name: "Henrik Brandt", address: "einkauf@holzwerk-brandt.example" }],
-                    parentMessageId: "<DemoMsg2@holzwerk-brandt.example>",
+                    subject: "WG: Angebot Eichenplatten",
+                    parentMessageId: "<DemoMsg1@holzwerk-brandt.example>",
+                    from: [{ name: "Team", address: "team@solberg-kramer.example" }],
                   }
-                : url.searchParams.has("branch")
-                  ? { writer: { name: "Ada Renz", mine: false }, parentMessageId: "<DemoMsg1@holzwerk-brandt.example>" }
-                  : {}),
-          }),
+                : url.searchParams.has("newsletter")
+                  ? {
+                      from: [{ name: "Henrik Brandt", address: "einkauf@holzwerk-brandt.example" }],
+                      parentMessageId: "<DemoMsg2@holzwerk-brandt.example>",
+                    }
+                  : url.searchParams.has("branch")
+                    ? { writer: { name: "Ada Renz", mine: false }, parentMessageId: "<DemoMsg1@holzwerk-brandt.example>" }
+                    : {}),
+            }),
+          ),
           ...answerWithDelivery(url, now),
         ]
       : data.detailMessages,

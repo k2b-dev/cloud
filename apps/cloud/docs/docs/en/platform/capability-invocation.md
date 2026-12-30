@@ -708,7 +708,9 @@ Mail’s `message.read({ id, waitForHydration: true })` waits up to 30 seconds.
 Repeat the waiting read while content is pending, within the original run deadline
 and call budget. Terminal hydration returns `mail_message_hydration_failed`;
 retry hydration in Mail before running the handler again. The default read returns
-the current state immediately.
+the current state immediately. A handler that needs only the text can pass
+`waitForText: true`; see
+[Handle incoming messages](/en/docs/platform/mail-code-automations#handle-incoming-messages).
 
 <!-- code-file-example -->
 ```ts
