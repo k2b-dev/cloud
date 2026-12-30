@@ -22,6 +22,7 @@ import {
 } from "@k2b/cloud/server";
 import { serviceAccountUsesOwnGrants, toPgUuidArray } from "@k2b/cloud/services";
 import type { SQLQuery } from "bun";
+
 type Entry = { authority: RequestAuthority; ctx: PermissionContext; signal?: AbortSignal };
 export type UserScope = Entry & { id: string; user: User };
 export type ResourceScope = Entry & {
