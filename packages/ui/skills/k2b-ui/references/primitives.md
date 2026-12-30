@@ -2995,8 +2995,9 @@ spacing and level-three section headings.
   Each action keeps its own toast. `title` puts a short heading above a detail,
   as in `toast("The remaining item is shown above.", { title: "2 pairs matched" })`.
   `status` sets the icon. Assistive technology announces `bad` at once.
-  `keep` holds a toast with `retry` or `undo` until the person acts, dismisses it
-  or leaves the page. Use this when input would otherwise be lost.
+  `keep` holds a toast with `retry`, `undo` or `status: "bad"` until the person acts,
+  dismisses it or leaves the page. Use this when input would otherwise be lost, or
+  when only this toast tells what failed.
   A toast reports a deed; it never replaces `Failed` or a `Notice` at the
   place of a problem.
 - `announce(text, { assertive? })`: news for assistive technology that no

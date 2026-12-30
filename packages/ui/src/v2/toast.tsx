@@ -31,10 +31,11 @@ export type ToastOptions = {
    */
   action?: { label: string; onClick: () => unknown; href?: never } | { label: string; href: string; onClick?: never };
   /**
-   * With `retry` or `undo`: stays until it is closed (its close button, Escape, a swipe) or its button is pressed,
-   * instead of five seconds, for a deed that carries input the person would otherwise lose, such as a text whose dialog
-   * has closed. Closing it runs nothing. Without one of them it is ignored. It still goes with the page's Workspace or
-   * the caller that owns it.
+   * With `retry`, `undo` or `status: "bad"`: stays until it is closed (its close button, Escape, a swipe) or its button
+   * is pressed, instead of five seconds, for a deed that carries input the person would otherwise lose, such as a text
+   * whose dialog has closed, or for a failure that only this toast tells, such as the names of files that did not
+   * arrive. Closing it runs nothing. Without one of them it is ignored. It still goes with the page's Workspace or the
+   * caller that owns it.
    */
   keep?: boolean;
 };
@@ -222,7 +223,7 @@ const showOf = (parts: ToasterParts, t: () => OverlayMessages, reports = new Map
       ...(options.title ? { title: options.title, description: message } : { title: message }),
       type,
       cancel: { label: t().close },
-      duration: options.keep && (retry || undo) ? Number.POSITIVE_INFINITY : undefined,
+      duration: options.keep && (retry || undo || type === "error") ? Number.POSITIVE_INFINITY : undefined,
       action: retry
         ? { label: t().retry, onAction: retry }
         : undo
