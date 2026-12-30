@@ -144,7 +144,8 @@ export const createStoredSpaces = () => {
           }
         };
         const page = `/app/spaces/${space!.short_id}`;
-        const opened = await screen.open(wide, `${page}?view=calendar&${address}`, { pages: [page], api, now: SPACE_NOW, pageMenu: true });
+        const query = address.startsWith("view=") ? address : `view=calendar&${address}`;
+        const opened = await screen.open(wide, `${page}?${query}`, { pages: [page], api, now: SPACE_NOW, pageMenu: true });
         contexts.push(opened.context);
         return { ...opened, control };
       };
@@ -179,11 +180,18 @@ export const createStoredSpaces = () => {
     /** The id of the one event of a series that was changed on its own. */
     const changed = async (seriesId: string) =>
       (await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.items WHERE recurring_event_id = ${seriesId}::uuid`)[0]!.short_id;
+    /** The id of the entry that was created last. */
+    const newest = async () =>
+      (
+        await sql<{ short_id: string }[]>`
+        SELECT short_id FROM spaces.items WHERE space_id = ${space!.id}::uuid ORDER BY created_at DESC LIMIT 1`
+      )[0]!.short_id;
     /** Someone takes everything away. */
     const wipe = () => sql`DELETE FROM spaces.items WHERE space_id = ${space!.id}::uuid`;
     return {
       hours,
       changed,
+      newest,
       wipe,
       id: space!.id,
       shortId: space!.short_id,

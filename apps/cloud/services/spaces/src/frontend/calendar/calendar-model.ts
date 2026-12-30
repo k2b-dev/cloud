@@ -51,6 +51,33 @@ export type CalendarReadState = "ok" | "pending" | "failed" | "truncated";
 export type CalendarSourceRead = { appId: string; state: CalendarReadState; error: CalendarSourceError | null };
 /** Worst first: one failed window makes a source failed, one still open makes it pending. */
 export const SEVERITY: Record<CalendarReadState, number> = { failed: 3, pending: 2, truncated: 1, ok: 0 };
+/** A time for which a calendar did not give everything, and why. */
+export type CalendarGap = CalendarRange & { key: string; read: CalendarSourceRead };
+/** What is missing once calendars have answered for `range`. What each of them said before counts only outside of it. */
+export const gapsAfter = (
+  gaps: readonly CalendarGap[],
+  range: CalendarRange,
+  answers: ReadonlyMap<string, CalendarSourceRead>,
+): CalendarGap[] => [
+  ...gaps.flatMap((gap) =>
+    answers.has(gap.key) && gap.from < range.to && gap.to > range.from
+      ? [
+          { ...gap, to: range.from },
+          { ...gap, from: range.to },
+        ].filter(({ from, to }) => from < to)
+      : [gap],
+  ),
+  ...[...answers].flatMap(([key, read]) => (read.state === "ok" ? [] : [{ ...range, key, read }])),
+];
+/** How each calendar answered for `range`, by its key: the worst it said for a part of it. One without a gap is not named. */
+export const worstIn = (gaps: readonly CalendarGap[], range: CalendarRange): Map<string, CalendarSourceRead> => {
+  const worst = new Map<string, CalendarSourceRead>();
+  for (const { key, read, from, to } of gaps) {
+    const current = worst.get(key);
+    if (from < range.to && to > range.from && (!current || SEVERITY[read.state] > SEVERITY[current.state])) worst.set(key, read);
+  }
+  return worst;
+};
 export type SourcedCalendarItem = CalendarItem & { appId: string };
 type Whole<T extends CalendarItem["type"]> = Extract<CalendarItem, { type: T }>;
 /** What only an opened entry shows: where it opens, its series, whether it is free time, and its version. */

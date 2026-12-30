@@ -67,12 +67,13 @@ import {
   takeOverTask,
 } from "../shared/claim/claim";
 import { setItemCompleted } from "../shared/completion";
-import { createOnce } from "../shared/create-once";
+import { type CreateOnce, createOnce } from "../shared/create-once";
 import { deleteEvents } from "../shared/delete-events";
 import { openEditItemDialog } from "../shared/editItem";
 import { assigneeChoice } from "../shared/item-form/assignee-choice";
 import { dateOnlyRange, datePart, instantFromLocalDateTime } from "../shared/item-form/date";
 import { priorityChoices } from "../shared/item-form/options";
+import type { ItemFormData } from "../shared/item-form/types";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
 import { createReactionToasts } from "../shared/reactions/reaction-toasts";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
@@ -518,11 +519,26 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     onError: failed,
   });
 
-  const createEntry = createOnce(spaceId);
-  const duplicateMutation = mutations.create<SpaceItem, void>({
-    mutation: async () => {
-      const source = item();
-      const copy = {
+  type Duplicate = { copy: ItemFormData; create: CreateOnce };
+  const duplicateMutation = mutations.create<SpaceItem, Duplicate, Duplicate>({
+    onBefore: (duplicate) => duplicate,
+    mutation: ({ copy, create }) => create(copy, t.duplicateItemFailed),
+    onSuccess: () => {
+      toast(t.itemDuplicated, { status: "ok" });
+      reconcileAfterWrite();
+    },
+    onError: (error, duplicate) => {
+      retryToast(error.message, () => duplicate && duplicateMutation.mutate(duplicate));
+      // The copy can be there although its answer was lost.
+      reconcileAfterWrite();
+    },
+  });
+  /** Every press makes another copy. Only "Try again" is another try for the same one. */
+  const duplicate = () => {
+    const source = item();
+    return duplicateMutation.mutate({
+      create: createOnce(spaceId, t),
+      copy: {
         columnId: source.columnId,
         title: `${source.title} (Copy)`,
         description: source.description ?? undefined,
@@ -533,19 +549,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         priority: source.priority ?? undefined,
         assigneeIds: source.assignees?.map((assignee) => assignee.id),
         tagIds: source.tags?.map((tag) => tag.id),
-      };
-      return createEntry(JSON.stringify(copy), copy, t.duplicateItemFailed);
-    },
-    onSuccess: () => {
-      toast(t.itemDuplicated, { status: "ok" });
-      reconcileAfterWrite();
-    },
-    onError: (error) => {
-      failed(error);
-      // The copy can be there although its answer was lost.
-      reconcileAfterWrite();
-    },
-  });
+      },
+    });
+  };
 
   /** `from` is the item and the event that the detail showed. */
   type DeleteIntent = { target: Parameters<typeof deleteEvents>[1]; from: string };
@@ -789,7 +795,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     ...(canEditItem()
       ? [
           { label: t.editItem, icon: "pencil", keys: menuKeys("e"), onClick: () => void handleEdit() },
-          { label: t.duplicateItem, icon: "copy", onClick: () => void duplicateMutation.mutate() },
+          { label: t.duplicateItem, icon: "copy", onClick: () => void duplicate() },
           { label: t.saveAsTemplate, icon: "template", onClick: () => void saveAsTemplate() },
         ]
       : []),

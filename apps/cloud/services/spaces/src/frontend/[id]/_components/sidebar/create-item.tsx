@@ -53,7 +53,7 @@ export function createItemController(props: CreateItemProps) {
     const space = props.space;
     const template = options.templateId ? props.templates?.find((candidate) => candidate.id === options.templateId) : undefined;
     if (options.templateId && !template) toast(t.templateGone, { status: "bad" });
-    const createEntry = createOnce(space.id);
+    const createEntry = createOnce(space.id, t);
     let tried = false;
     try {
       // The dialog stays open until the create answers, so a failure shows in it with the input still there.
@@ -73,7 +73,7 @@ export function createItemController(props: CreateItemProps) {
           }}
           onSubmit={async (data, signal) => {
             tried = true;
-            close(await createEntry("new", data, t.createItemFailed, signal));
+            close(await createEntry(data, t.createItemFailed, signal));
           }}
           onCancel={() => close(null)}
           dateConfig={props.dateConfig}

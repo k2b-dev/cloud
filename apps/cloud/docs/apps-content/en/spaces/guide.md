@@ -206,7 +206,8 @@ and Forward return to the same picture, and you can send the link to someone els
 **Calendar** in the sidebar shows all your Spaces and the calendars of other apps
 together, from a day to a month and as a list. You can look and open there, and
 you change an entry in its own app. If one app does not answer, the calendar names
-it and shows the others.
+it and shows the others. **Try again** there and **Retry** beside the title do the
+same: they ask again for what is missing in the days you see.
 
 To subscribe from another calendar app, open **Space settings → Integrations
 → Calendar feed** and copy the iCal address. It is a read-only feed. A manager
@@ -385,6 +386,7 @@ offer **Retry**. Comment drafts remain on the device.
 | A title changed while you edited | Compare your draft with the current title and choose which to save. |
 | The repetition changed while you edited | Read the current repetition in the notice and choose **Retry**, or cancel to keep it. In the calendar, move the event again. |
 | A load or save failed | Use the offered Retry/Try again. Loaded rows and unfinished form values stay available. |
+| Creating an entry failed | Try again in the same window or form. If the entry was created after all, it gets what you typed last, and there is no second one. If someone else has changed it meanwhile, a message says that it is already there: open it to change it. |
 | A save succeeded but refresh failed | Reload before repeating the change. The saved change may already be present. |
 | Settings changed elsewhere | Reload to see them. Copy unfinished edits before you reload. |
 

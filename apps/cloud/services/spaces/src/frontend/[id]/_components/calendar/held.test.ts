@@ -40,6 +40,21 @@ const event = (day: number, recurrence = RULE) => {
     isRecurringInstance: true,
   });
 };
+/** The events of a series at these dates, as the server gives them. */
+const seriesOf = (id: string, dates: string[], rrule: string, exdate: string[] = [], start = dates[0]!) =>
+  dates.map((date) =>
+    item({
+      id: `${id}:${date}`,
+      startsAt: date,
+      endsAt: new Date(Date.parse(date) + 3_600_000).toISOString(),
+      recurringEventId: id,
+      recurrenceId: date,
+      recurrence: { rrule, dtstart: start, exdate },
+      isRecurringInstance: true,
+    }),
+  );
+/** Nine o'clock in Berlin, in summer and in winter time. */
+const nine = (day: string) => `${day}T${day < "2026-03-29" || day >= "2026-10-25" ? "08" : "07"}:00:00.000Z`;
 /** An event of the series that was changed on its own. */
 const changed = item({
   id: "Own",
@@ -90,8 +105,9 @@ describe("what the person saw when they took hold of an entry", () => {
   test("a single event repeats as null, and a series that is not in view is not known", () => {
     const held = createHeld(() => [item({}), changed]);
     expect(held.repeats(held.find("Item01")!, "Item01")).toBeNull();
-    expect(held.repeats(held.find("Own")!, "Series")).toBeUndefined();
-    expect(createHeld(() => [changed, event(14)]).find("Own")!.repeats).toEqual(RULE);
+    expect(held.repeats(held.find(held.idOf(changed))!, "Series")).toBeUndefined();
+    const inView = createHeld(() => [changed, event(14)]);
+    expect(inView.find(inView.idOf(changed))!.repeats).toEqual(RULE);
     expect(held.find("Gone")).toBeUndefined();
   });
 
@@ -120,31 +136,117 @@ describe("what the person saw when they took hold of an entry", () => {
 });
 
 describe("the ids of the events of a series in the calendar", () => {
-  test("a series that this person moved gets new ids once it is read, because its old dates come back with the old times", () => {
-    let items = [event(12), event(13), changed, item({})];
-    const held = createHeld(() => items);
-    const before = items.map(held.idOf);
-    expect(before).toEqual(items.map(({ id }) => id));
-    held.take();
-    const dragged = held.find(before[1]!)!;
-    held.saved(new Map(), (entry) => entry, "Series");
-    // What shows keeps its id until the calendar has read again, so the moved event stays where it was dropped.
-    expect(items.map(held.idOf)).toEqual(before);
-    expect(held.find(before[1]!)!.item).toBe(dragged.item);
-    items = [event(13), event(14), { ...changed }, item({})];
-    const after = items.map(held.idOf);
-    expect(after.slice(0, 2).filter((id) => before.includes(id))).toEqual([]);
-    expect(after.slice(2)).toEqual(before.slice(2));
-    held.take();
-    expect(held.find(after[0]!)!.item).toBe(items[0]!);
+  /** What the ids are after each of these reads. */
+  const idsAfter = (...reads: CalendarItem[][]) => {
+    let items = reads[0]!;
+    const held = createHeld(() => items, BERLIN);
+    return reads.map((read) => {
+      items = read;
+      return read.map(held.idOf);
+    });
+  };
+  const days = (...list: number[]) => list.map((day) => nine(`2026-10-${day}`));
+  const DAILY = "FREQ=DAILY;COUNT=4";
+
+  test("each event keeps its own when the whole series moves, by days and by hours, there and back", () => {
+    const series = (list: string[]) => seriesOf("Series", list, DAILY);
+    const [before, ...after] = idsAfter(
+      series(days(12, 13, 14, 15)),
+      series(days(13, 14, 15, 16)),
+      series(days(13, 14, 15, 16).map((date) => date.replace("T07", "T09"))),
+      series(days(12, 13, 14, 15)),
+      // Over the change of the clock
+      series([24, 25, 26, 27].map((day) => nine(`2026-10-${day}`))),
+    );
+    expect(new Set(before).size).toBe(4);
+    for (const ids of after) expect(ids).toEqual(before!);
   });
 
-  test("a change that moves no series leaves every id, so the focus stays on its event", () => {
-    let items = [event(12), event(13)];
-    const held = createHeld(() => items);
-    const before = items.map(held.idOf);
+  test("what was changed on its own keeps its id too, and what is no series has the one of its item", () => {
+    const [before, after] = idsAfter(
+      [...seriesOf("Series", days(12, 14), DAILY), changed, item({})],
+      [
+        ...seriesOf("Series", days(13, 15), DAILY),
+        { ...changed, startsAt: "2026-10-14T10:00:00.000Z", recurrenceId: "2026-10-14T07:00:00.000Z" },
+        item({}),
+      ],
+    );
+    expect(new Set(before).size).toBe(4);
+    expect(after).toEqual(before!);
+    expect(before![3]).toBe("Item01");
+  });
+
+  test("an event that gets an item of its own stays the same event", () => {
+    const [before, after] = idsAfter(seriesOf("Series", days(12, 13, 14), DAILY), [
+      ...seriesOf("Series", days(12, 14), DAILY, [nine("2026-10-13")]),
+      { ...changed, startsAt: "2026-10-13T12:00:00.000Z" },
+    ]);
+    expect([after![0], after![2], after![1]]).toEqual(before!);
+  });
+
+  test("this and the following ones keep theirs in the new series, also when it moves on and is cut again", () => {
+    const first = seriesOf("Series", days(12, 13, 14, 15), DAILY);
+    const [before, cut, again] = idsAfter(
+      first,
+      [...seriesOf("Series", days(12, 13), "FREQ=DAILY;COUNT=2"), ...seriesOf("Later", days(15, 16), "FREQ=DAILY;COUNT=2")],
+      [
+        ...seriesOf("Series", days(12, 13), "FREQ=DAILY;COUNT=2"),
+        ...seriesOf("Later", days(15), "FREQ=DAILY;COUNT=1"),
+        ...seriesOf("Last", days(18), "FREQ=DAILY;COUNT=1"),
+      ],
+    );
+    expect(cut).toEqual(before!);
+    expect(again).toEqual(before!);
+  });
+
+  test("a series that someone creates meanwhile never takes the ids of another one", () => {
+    const [before, after] = idsAfter(seriesOf("Series", days(12, 13), DAILY), [
+      ...seriesOf("Series", days(12, 13), DAILY),
+      ...seriesOf("Other", days(12, 13), DAILY),
+    ]);
+    expect(after!.slice(0, 2)).toEqual(before!);
+    expect(new Set(after).size).toBe(4);
+  });
+
+  test("a series with named weekdays keeps them, so an event of the same day is the same one", () => {
+    const rrule = "FREQ=WEEKLY;BYDAY=MO,WE,FR";
+    const [before, after] = idsAfter(
+      seriesOf("Series", days(12, 14, 16), rrule),
+      seriesOf(
+        "Series",
+        days(14, 16).map((date) => date.replace("T07", "T09")),
+        rrule,
+      ),
+    );
+    expect(after).toEqual(before!.slice(1));
+  });
+
+  test("a monthly series counts in months, however long they are", () => {
+    const months = (day: string) => ["01", "02", "03", "04"].map((month) => nine(`2026-${month}-${day}`));
+    const [before, after] = idsAfter(seriesOf("Series", months("10"), "FREQ=MONTHLY"), seriesOf("Series", months("12"), "FREQ=MONTHLY"));
+    expect(after).toEqual(before!);
+  });
+
+  test("an event that is held is the same one after its series moved, and the save starts from where it is now", () => {
+    let items = seriesOf("Series", days(12, 13, 14), DAILY);
+    const held = createHeld(() => items, BERLIN);
+    const id = held.idOf(items[1]!);
+    held.take();
+    items = seriesOf("Series", days(13, 14, 15), DAILY);
+    const entry = held.find(id)!;
+    expect(held.current(entry).recurrenceId).toBe(nine("2026-10-14"));
+    expect(held.repeats(entry, "Series")).toEqual({ rrule: DAILY, dtstart: nine("2026-10-13") });
+  });
+
+  test("a change that is shown before the calendar reads again leaves the event the one that it was", () => {
+    let items: CalendarItem[] = seriesOf("Series", days(12, 13), DAILY);
+    const held = createHeld(() => items, BERLIN);
+    const [one, id] = items.map(held.idOf);
     held.saved(new Map());
-    items = [event(12), event(13)];
-    expect(items.map(held.idOf)).toEqual(before);
+    held.show(id!, (itemId) => {
+      items = items.map((entry) => (entry.id === itemId ? { ...entry, startsAt: "2026-10-13T12:00:00.000Z" } : entry));
+    });
+    expect(items.map(held.idOf)).toEqual([one!, id!]);
+    expect(held.find(id!)!.item.startsAt).toBe("2026-10-13T12:00:00.000Z");
   });
 });

@@ -162,7 +162,6 @@ export default function ItemForm(props: ItemFormProps) {
       Promise.resolve(props.onSubmit(data, abortSignal, changes)),
     onError: failed,
   });
-  let attempt: { input: string; key: string } | undefined;
   let confirming = false;
   const typed = createTypedFields();
   const submit = async () => {
@@ -199,11 +198,6 @@ export default function ItemForm(props: ItemFormProps) {
     const changes = draft.changes();
     if (changes.title !== undefined) changes.expectedTitle = replaced.title ?? undefined;
     if (changes.description !== undefined) changes.expectedDescription = replaced.description;
-    if (isNew) {
-      const input = JSON.stringify(data);
-      if (attempt?.input !== input) attempt = { input, key: crypto.randomUUID() };
-      data.requestKey = attempt.key;
-    }
     if (props.beforeSubmit) {
       confirming = true;
       try {

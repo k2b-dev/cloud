@@ -21,6 +21,13 @@ import type { createCalendarWrites } from "./writes";
 
 type Slot = { start: Date; end: Date };
 
+/** The task has left the row and took the focus along: it goes on to the task where it stands in the calendar now. */
+const followIntoDay = (itemId: string) => {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  const places = document.querySelectorAll<HTMLElement>(`.sp-cal-time [data-entry="${CSS.escape(itemId)}"]`);
+  [...places].find((place) => !place.closest("[aria-hidden]"))?.focus({ preventScroll: true });
+};
+
 /**
  * Tasks the day has no place for, in a row below it: what is overdue, and what is the reader's own without a date. One
  * dragged into free time, or given a time in its window, is planned there and keeps its deadline.
@@ -100,7 +107,7 @@ export default function DayTasks(props: {
     }).format(slot.start);
     const time = (date: Date) => dates.formatTime(date, props.dateConfig);
     toast(t.taskScheduled({ title: item.title, when: `${day}, ${time(slot.start)}–${time(slot.end)}` }), { status: "ok" });
-    void props.refresh();
+    void props.refresh().then(() => followIntoDay(item.id));
     return true;
   };
   const itemHref = (item: SpaceItem) => {

@@ -37,7 +37,6 @@ import type { CalendarView } from "../calendar/types";
 import { createCalendarWrites } from "../calendar/writes";
 import { rememberCalendarHourHeight, writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import type { CreateMenuChoice } from "../shared/create-menu";
-import { createOnce } from "../shared/create-once";
 import type { SpaceSign } from "../shared/item-form/types";
 import { addDaysToKey, createCalendarDays, daysOfRange, refreshedDays } from "./calendar-days";
 import { useSpacesCalendarQuery } from "./calendar-query";
@@ -169,7 +168,7 @@ export default function SpacesCalendarRoute(props: Props) {
   const refresh = (): Promise<void> =>
     invalidateSpacesData().catch(() => void toast(t.calendarRefreshFailed, { status: "bad", retry: refresh }));
 
-  const held = createHeld(() => untrack(days.items));
+  const held = createHeld(() => untrack(days.items), props.dateConfig);
   const removals = createRemovals({ t, toast, settled: refresh });
   const shown = createMemo(() => (removals.isAny() ? days.items().filter((item) => !removals.isHidden(item)) : days.items()));
   const itemsById = createMemo(() => new Map(shown().map((item) => [held.idOf(item), item])));
@@ -225,15 +224,14 @@ export default function SpacesCalendarRoute(props: Props) {
   });
 
   /* ---- Changes ---- */
-  const createEntry = createOnce(props.space.id);
   const writes = createCalendarWrites({
     spaceId: props.space.id,
     currentUserId: props.currentUserId,
     dateConfig: props.dateConfig,
     t,
     toast,
+    retryToast,
     held,
-    create: createEntry,
     askScope: () => askRecurringScope(locale()),
     settleRemovals: removals.flush,
     patch: days.patch,
@@ -251,7 +249,6 @@ export default function SpacesCalendarRoute(props: Props) {
     locale,
     t,
     toast,
-    create: createEntry,
     window: (kind) => {
       const calendar = controller();
       calendar?.create(kind);
@@ -347,7 +344,7 @@ export default function SpacesCalendarRoute(props: Props) {
       {
         label: t.duplicate,
         icon: "copy",
-        onClick: () => void writes.copy(event.id).catch((error: Error) => toast(error.message, { status: "bad" })),
+        onClick: () => void writes.copy(event.id),
       },
       { label: t.delete, icon: "trash", danger: true, onClick: () => void removeItem(item, new Date(event.start).toISOString()) },
     ];
@@ -361,7 +358,7 @@ export default function SpacesCalendarRoute(props: Props) {
         onMove: async (event, next) => writes.change(event.id, next),
         onResize: async (event, next) => writes.change(event.id, next),
         onCopy: async (event, next) => writes.copy(event.id, next),
-        onCheck: async (event, done) => writes.check(itemOf(event), done),
+        onCheck: async (event, done) => writes.check(event.id, itemOf(event), done),
         freeMenu: create.menu,
       }
     : {};
@@ -427,7 +424,12 @@ export default function SpacesCalendarRoute(props: Props) {
               onPlaceChange={(next, { history }) => moved(next, history)}
               onVisibleChange={setVisible}
               load={days.load()}
-              onNeed={(range, signal) => void days.need(range, signal)}
+              onNeed={(range, signal) => {
+                const isRetry = days.load().some(({ from, to, state }) => state === "failed" && from < range.to && to > range.from);
+                // "Retry" beside the title and in the notice are one: when the days are there, both messages go.
+                if (isRetry && readFailed()) void navigation.refresh();
+                void days.need(range, signal);
+              }}
               omitted={days.omitted()}
               loadDay={async (day, signal) => {
                 const next = addDaysToKey(day, 1);

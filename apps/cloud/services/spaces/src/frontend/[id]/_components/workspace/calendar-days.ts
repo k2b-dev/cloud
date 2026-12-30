@@ -190,12 +190,10 @@ export const createCalendarDays = (params: {
     },
     /** The server has something else than any read that is under way, which therefore runs again or is left out. */
     outdated: () => void version++,
-    /** A change the server has taken, shown before the entries are read again. `null` takes the entry away. */
-    patch: (id: string, change: Partial<CalendarItem> | null) => {
+    /** A change the server has taken, shown before the entries are read again. */
+    patch: (id: string, change: Partial<CalendarItem>) => {
       version++;
-      setItems((current) =>
-        change ? current.map((item) => (item.id === id ? { ...item, ...change } : item)) : current.filter((item) => item.id !== id),
-      );
+      setItems((current) => current.map((item) => (item.id === id ? { ...item, ...change } : item)));
     },
   };
 };

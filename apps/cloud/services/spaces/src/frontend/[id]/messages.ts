@@ -339,6 +339,8 @@ export const spaceMessages = i18n.define({
       copiedIcalUrl: "Copied iCal URL",
       copyIcalUrl: "Copy iCal URL",
       createItemFailed: "Failed to create item",
+      createdOnEarlierTry: ({ title }: { title: string }) =>
+        `“${title}” is already there from an earlier try. Open it to change it. That way nothing gets lost that others wrote.`,
       taskCreated: "Task created",
       workspaceRefreshAfterCreateFailed: "Item was created, but the workspace could not be refreshed.",
       addEvent: "Add event",
@@ -1243,6 +1245,8 @@ export const spaceMessages = i18n.define({
       copiedIcalUrl: "iCal-URL kopiert",
       copyIcalUrl: "iCal-Adresse kopieren",
       createItemFailed: "Der Eintrag konnte nicht erstellt werden",
+      createdOnEarlierTry: ({ title }) =>
+        `„${title}“ gibt es schon von einem früheren Versuch. Öffne den Eintrag, um ihn zu ändern. So geht nichts verloren, was andere geschrieben haben.`,
       taskCreated: "Aufgabe erstellt",
       workspaceRefreshAfterCreateFailed: "Der Eintrag wurde erstellt, aber der Arbeitsbereich konnte nicht aktualisiert werden.",
       addEvent: "Termin hinzufügen",

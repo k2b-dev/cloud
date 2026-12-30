@@ -5,7 +5,7 @@ import { openDialog } from "../../../lib/open-dialog";
 import type { useSpaceMessages } from "../../messages";
 import { openTemplateDialog } from "../edit/TemplateDialog";
 import { type CreateMenuChoice, createMenuEntries } from "../shared/create-menu";
-import type { CreateOnce } from "../shared/create-once";
+import { type CreateOnce, createOnce } from "../shared/create-once";
 import ItemForm from "../shared/ItemForm";
 import { instantFromLocalDateTime } from "../shared/item-form/date";
 import type { ItemFormProps, SpaceSign } from "../shared/item-form/types";
@@ -44,7 +44,6 @@ export const createCalendarCreate = (params: {
   locale: () => string;
   t: ReturnType<typeof useSpaceMessages>;
   toast: ShowToast;
-  create: CreateOnce;
   /** Where the page's own "New event" creates: the calendar's small window, or `false` when it has none. */
   window: (kind: "event" | "task") => boolean;
   /** The times the calendar would create at. */
@@ -58,8 +57,16 @@ export const createCalendarCreate = (params: {
     columnId: params.filter().columnIds.length === 1 ? params.filter().columnIds[0] : undefined,
   });
 
+  /** What someone creates in the small window, by its draft. It is the same in the full form that goes on with it. */
+  const drafts = new Map<string, CreateOnce>();
+  const createOf = (draft: TimeCalendarDraft) => {
+    const create = drafts.get(draft.id) ?? createOnce(space.id, t);
+    drafts.set(draft.id, create);
+    return create;
+  };
+
   let open = false;
-  const openForm = async (defaults: Defaults, entry: string = crypto.randomUUID()) => {
+  const openForm = async (defaults: Defaults, create = createOnce(space.id, t)) => {
     if (open) return;
     open = true;
     let tried = false;
@@ -74,19 +81,15 @@ export const createCalendarCreate = (params: {
           defaults={{ ...fromFilter(), ...defaults }}
           onSubmit={async (data, signal) => {
             tried = true;
-            close(await params.create(entry, data, t.createItemFailed, signal));
+            close(await create(data, t.createItemFailed, signal));
           }}
           onCancel={() => close(null)}
           dateConfig={dateConfig}
         />
       ));
-      if (!item) {
-        // A try that failed can have made it, and only its answer was lost.
-        if (tried) void params.refresh();
-        return;
-      }
-      params.toast(item.startsAt && item.endsAt ? t.eventCreated : t.taskCreated, { status: "ok" });
-      void params.refresh();
+      if (item) params.toast(item.startsAt && item.endsAt ? t.eventCreated : t.taskCreated, { status: "ok" });
+      // A try that failed can have made it as well, and only its answer was lost.
+      if (tried) void params.refresh();
     } finally {
       open = false;
     }
@@ -110,7 +113,9 @@ export const createCalendarCreate = (params: {
           : { startsAt: draft.start.toISOString(), endsAt: draft.end.toISOString(), allDay: draft.allDay }),
       };
       try {
-        return { id: (await params.create(draft.id, data, t.createItemFailed)).id };
+        const { id } = await createOf(draft)(data, t.createItemFailed);
+        drafts.delete(draft.id);
+        return { id };
       } finally {
         // Also after a failure: the server can have it although its answer was lost.
         await params.refresh();
@@ -123,7 +128,7 @@ export const createCalendarCreate = (params: {
           ...defaultsAt(draft.kind === "task" ? "task" : draft.allDay ? "allday" : "event", draft, dateConfig),
           title: draft.title,
         },
-        draft.id,
+        createOf(draft),
       ),
     /** The head's create menu. */
     choose: (choice: CreateMenuChoice) => {

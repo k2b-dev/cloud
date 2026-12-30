@@ -25,7 +25,12 @@ type EditItemParams = {
 };
 
 /** Creates one item in the given Space; a refusal throws the server's reason, or `failure` when it gives none. */
-export const createSpaceItem = async (spaceId: string, data: ItemFormData, failure: string, signal?: AbortSignal): Promise<SpaceItem> => {
+export const createSpaceItem = async (
+  spaceId: string,
+  data: ItemFormData & { requestKey: string },
+  failure: string,
+  signal?: AbortSignal,
+): Promise<SpaceItem> => {
   const res = await apiClient[":id"].items.$post(
     {
       param: { id: spaceId },

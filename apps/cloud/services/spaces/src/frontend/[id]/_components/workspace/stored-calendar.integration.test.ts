@@ -4,132 +4,42 @@ import { launchHookMs, settled } from "../../../../../../../../../packages/ui/te
 import { databaseSuite } from "../../../../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../../../../scripts/fixtures/authorization-preload";
 import { changedElsewhere } from "./space-calendar.browser-server";
+import {
+  ALL,
+  answer,
+  DELETE,
+  drop,
+  FOLLOWING,
+  focusEvent,
+  gate,
+  gone,
+  grip,
+  type InSeries,
+  keyMenu,
+  MOVE,
+  movedInSeries,
+  newAt,
+  numbers,
+  ONE,
+  openDetails,
+  refusal,
+  reload,
+  type Shown,
+  saved,
+  shownEvents,
+  shows,
+  stored,
+  stretch,
+  thisWeek,
+  tryAgain,
+  words,
+} from "./stored-calendar.test-fixture";
 import { at, createStoredSpaces, DAYS, TOAST } from "./stored-space.test-fixture";
 
 // The calendar of a Space in a real browser before the real API and its database: where an event was dropped is where the
 // server has it, and what a deletion leaves is counted in the database. No event is lost, doubled or put anywhere else.
 const suite = databaseSuite();
 setDefaultTimeout(120_000);
-
-type Shown = { title: string; day: number; hour: number };
-const words = (events: Shown[]) => events.map(({ title, day, hour }) => `${title} ${DAYS[day]} ${hour}`).sort();
-const stored = (events: Shown[]) => events.map(({ title, day, hour }) => `${title} ${at(day, hour)}`).sort();
-
-/** Always the same row of numbers from 0 to 1. */
-const numbers = (seed: number) => () => {
-  seed = (seed * 48_271) % 2_147_483_647;
-  return seed / 2_147_483_647;
-};
-const gate = () => {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  return { held: promise, release: resolve };
-};
-
-/** What the week shows, as "title day hour": every entry once for each place it stands at. */
-const shownEvents = (tab: Page) =>
-  tab.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("[data-front] > .k2-tcal-hour-day[data-day]")]
-      .flatMap((day) => {
-        const { y, height } = day.getBoundingClientRect();
-        return [...day.querySelectorAll<HTMLElement>("[data-entry]")].map((entry) => {
-          const quarter = Math.round(((entry.getBoundingClientRect().y - y) / height) * 96);
-          const title = entry.querySelector(".k2-tcal-title")?.textContent ?? entry.textContent;
-          return `${title} ${day.dataset.day} ${quarter / 4}`;
-        });
-      })
-      .sort(),
-  );
-
-/**
- * A place on the event where nothing lies above it and no edge is pulled, and the size of a day and an hour. As far from
- * the sides of the day as it goes: something held at the side of the calendar turns the page.
- */
-const grip = async (tab: Page, { title, day, hour }: Shown) => {
-  await settled(tab);
-  const found = await tab.evaluate(
-    ({ title, key, hour }) => {
-      const column = document.querySelector<HTMLElement>(`[data-front] > .k2-tcal-hour-day[data-day="${key}"]`);
-      if (!column) return undefined;
-      const box = column.getBoundingClientRect();
-      for (const entry of column.querySelectorAll<HTMLElement>("[data-entry]")) {
-        const { x, y, width, height } = entry.getBoundingClientRect();
-        if (entry.querySelector(".k2-tcal-title")?.textContent !== title) continue;
-        if (Math.abs(((y - box.y) / box.height) * 24 - hour) > 0.1) continue;
-        let best: { x: number; y: number; side: number } | undefined;
-        for (let down = 8; down < height - 8; down += 6)
-          for (let across = 3; across < width - 3; across += 6) {
-            const at = { x: x + across, y: y + down };
-            const under = document.elementFromPoint(at.x, at.y);
-            const side = Math.min(at.x - box.x, box.right - at.x);
-            if (under && !under.closest("[data-grip]") && under.closest("[data-entry]") === entry && side > (best?.side ?? 0))
-              best = { ...at, side };
-          }
-        if (best) return { ...best, day: box.width, hour: box.height / 24, bottom: y + height };
-      }
-    },
-    { title, key: DAYS[day]!, hour },
-  );
-  if (!found) throw new Error(`${title} is not free to take on ${DAYS[day]} at ${hour}: ${(await shownEvents(tab)).join(", ")}`);
-  return found;
-};
-const drop = async (tab: Page, from: Shown, to: Omit<Shown, "title">) => {
-  const { x, y, day, hour } = await grip(tab, from);
-  await tab.mouse.move(x, y);
-  await tab.mouse.down();
-  await tab.mouse.move(x + (to.day - from.day) * day, y + (to.hour - from.hour) * hour, { steps: 5 });
-  await tab.mouse.up();
-  await settled(tab);
-};
-const answer = async (tab: Page, question: string, choice: RegExp) => {
-  const dialog = tab.getByRole("dialog", { name: question });
-  await dialog.getByRole("button", { name: choice }).click();
-  await dialog.waitFor({ state: "hidden" });
-  await settled(tab);
-};
-/** An event of a series. "This and future" cuts the series, and the later part goes on as one of its own. */
-type InSeries = Shown & { part: number };
-const movedInSeries = (events: InSeries[], index: number, by: number, choice: RegExp, days = 0) => {
-  const { part } = events[index]!;
-  const later = 1 + Math.max(...events.map((event) => event.part));
-  for (const [other, event] of events.entries()) {
-    if (event.part !== part) continue;
-    if (other === index || choice === ALL || (choice === FOLLOWING && other > index)) {
-      event.hour += by;
-      event.day += days;
-    }
-    if (choice === FOLLOWING && other >= index) event.part = later;
-  }
-};
-const MOVE = "Edit recurring event";
-const DELETE = "Delete recurring event";
-const ONE = /This occurrence/;
-const FOLLOWING = /This and future/;
-const ALL = /Entire series/;
-
-/** Waits until the calendar shows exactly these events. */
-const shows = async (tab: Page, events: Shown[]) => {
-  const wanted = words(events);
-  const deadline = Date.now() + 8000;
-  let now = await shownEvents(tab);
-  while (JSON.stringify(now) !== JSON.stringify(wanted) && Date.now() < deadline) {
-    await Bun.sleep(50); // real clock: the page reads again in its own time
-    now = await shownEvents(tab);
-  }
-  expect(now).toEqual(wanted);
-};
-/** Waits until every change has its answer and the calendar has read again. */
-const saved = async (tab: Page, control: { busy: number }) => {
-  for (let still = 0; still < 6; still++) {
-    if (control.busy > 0 || (await tab.locator(".k2-tcal [data-carried]").count()) > 0) still = -1;
-    await Bun.sleep(50); // real clock: the page sends the next request only after an answer
-  }
-  await settled(tab);
-};
-const reload = async (tab: Page) => {
-  await tab.reload();
-  await tab.waitForSelector('body[data-ready="true"]');
-  await settled(tab);
-};
 
 suite("the calendar before the real server", () => {
   const spaces = createStoredSpaces();
@@ -244,19 +154,6 @@ suite("the calendar before the real server", () => {
     await tab.getByRole("menuitem", { name: "Delete" }).click();
     await answer(tab, DELETE, choice);
   };
-  const openDetails = async (tab: Page, event: Shown) => {
-    const { x, y } = await grip(tab, event);
-    await tab.mouse.click(x, y);
-    await tab.locator('.k2-tcal-window[data-kind="card"]').getByRole("link", { name: "Open" }).click();
-    await tab.waitForURL((url) => url.searchParams.has("item"));
-    await tab.getByRole("button", { name: "More item actions" }).waitFor();
-  };
-  /** Undo has gone. */
-  const gone = async (tab: Page, control: { busy: number }) => {
-    await tab.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-    await saved(tab, control);
-  };
-
   for (const { name, choice, day, left, rows } of [
     {
       name: "only this one, an event as the series has it",
@@ -371,28 +268,6 @@ suite("the calendar before the real server", () => {
       change: { startsAt: at(0, 10), endsAt: at(0, 11), expectedRecurrence: { rrule: "FREQ=DAILY;COUNT=3", dtstart: at(0, 9) } },
     },
   ];
-  /** What the server has in this week, as the calendar should show it. */
-  const thisWeek = (events: string[]): Shown[] =>
-    events.flatMap((event) => {
-      const [title, start] = event.split(" ") as [string, string];
-      const hours = (Date.parse(start) - Date.parse(at(0, 0))) / 3_600_000;
-      return hours >= 0 && hours < 168 ? [{ title, day: Math.floor(hours / 24), hour: hours % 24 }] : [];
-    });
-  const refusal = (tab: Page) =>
-    tab
-      .locator(TOAST)
-      .getByText(/your change was not saved|nothing was changed/)
-      .first()
-      .waitFor();
-  /** Pulls the lower edge of an event. */
-  const stretch = async (tab: Page, event: Shown, hours: number) => {
-    const { x, hour, bottom } = await grip(tab, event);
-    await tab.mouse.move(x, bottom - 2);
-    await tab.mouse.down();
-    await tab.mouse.move(x, bottom - 2 + hours * hour, { steps: 5 });
-    await tab.mouse.up();
-    await settled(tab);
-  };
   const ways = [
     { way: "moved", act: (tab: Page, event: Shown) => drop(tab, event, { day: event.day, hour: 14 }) },
     { way: "made longer", act: (tab: Page, event: Shown) => stretch(tab, event, 1) },
@@ -596,16 +471,6 @@ suite("the calendar before the real server", () => {
   });
 
   /** Opens the menu of an event with the keys, as someone without a mouse does. */
-  const keyMenu = async (tab: Page, event: Shown) => {
-    await focusEvent(tab, event);
-    await tab.keyboard.press("Shift+F10");
-    await tab.getByRole("menuitem", { name: "Duplicate" }).waitFor();
-  };
-  const focusEvent = async (tab: Page, event: Shown) => {
-    const { x, y } = await grip(tab, event);
-    await tab.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest<HTMLElement>("[data-entry]")!.focus(), { x, y });
-  };
-
   test("a series goes over days, by its own interval, forward and back: after each step the calendar shows what the server has", async () => {
     const space = await spaces.createSpace();
     const next = numbers(287);
@@ -911,16 +776,6 @@ suite("the calendar before the real server", () => {
     }
   });
 
-  /** Opens the small window at a time of the week and types a title. */
-  const newAt = async (tab: Page, { day, hour }: { day: number; hour: number }, title: string) => {
-    await settled(tab);
-    const column = (await tab.locator(`[data-front] > .k2-tcal-hour-day[data-day="${DAYS[day]}"]`).boundingBox())!;
-    await tab.mouse.dblclick(column.x + column.width / 2, column.y + (column.height / 24) * (hour + 0.1));
-    const window = tab.locator('.k2-tcal-window[data-kind="new"]');
-    await window.waitFor();
-    await tab.keyboard.type(title);
-    return window;
-  };
   for (const kind of ["event", "task"] as const)
     test(`the answer to a new ${kind} is lost: every other try leaves one, with what was typed last`, async () => {
       const space = await spaces.createSpace();
@@ -1028,24 +883,23 @@ suite("the calendar before the real server", () => {
       await copied();
       await tab.locator(TOAST).getByText("The connection was lost").first().waitFor();
       await shows(tab, all);
-      await copied();
+      await tryAgain(tab);
+      await tab.locator(TOAST).getByText("Review copied").first().waitFor();
+      await saved(tab, control);
       await shows(tab, all);
       expect(await space.events()).toEqual(stored(all));
-      // With an answer the next one is a new one.
+      // Every other copy is one of its own.
       await copied();
       expect(await space.events()).toEqual(stored([...all, all[1]!]));
 
       control.lost = true;
+      await keyMenu(tab, review);
+      await tab.getByRole("menuitem", { name: "Duplicate" }).click();
+      await tab.locator(TOAST).getByText("The connection was lost").first().waitFor();
       for (let attempt = 0; attempt < 2; attempt++) {
-        await keyMenu(tab, review);
-        await tab.getByRole("menuitem", { name: "Duplicate" }).click();
-        await tab
-          .locator(TOAST)
-          .getByText(attempt ? "Review copied" : "The connection was lost")
-          .first()
-          .waitFor();
         await saved(tab, control);
         expect(await space.events()).toEqual(stored([...all, all[1]!, review]));
+        if (!attempt) await tryAgain(tab);
       }
       expect(errors).toEqual([]);
     } finally {
@@ -1063,8 +917,10 @@ suite("the calendar before the real server", () => {
       await openDetails(tab, review);
       control.lost = true;
       for (const said of ["The connection was lost", "Item duplicated"]) {
-        await tab.getByRole("button", { name: "More item actions" }).click();
-        await tab.getByRole("menuitem", { name: "Duplicate item" }).click();
+        if (control.lost) {
+          await tab.getByRole("button", { name: "More item actions" }).click();
+          await tab.getByRole("menuitem", { name: "Duplicate item" }).click();
+        } else await tryAgain(tab);
         await tab.locator(TOAST).getByText(said).first().waitFor();
         await saved(tab, control);
         await shows(tab, [review, { ...review, title: "Review (Copy)" }]);

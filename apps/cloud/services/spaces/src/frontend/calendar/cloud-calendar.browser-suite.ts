@@ -507,6 +507,44 @@ describe("calendar of all Spaces and apps", () => {
   }, 60_000);
 
   for (const view of [desktop, phone])
+    for (const [place, name] of [
+      [NOTICE, "Try again"],
+      [".k2-tcal-head", "Retry"],
+    ] as const)
+      test(`${view.width}: no calendar answers for the next days, and "${name}" in ${place} loads them and takes both messages away`, async () => {
+        const prior = requests.length;
+        const failing = new Set<string>();
+        const { page, errors, close } = await open(view, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "en", failing });
+        try {
+          await settled(page);
+          for (const { appId } of SOURCES) failing.add(appId);
+          const both = [page.locator(NOTICE), page.locator(".k2-tcal-head", { hasText: "Not loaded" })];
+          // Far enough that nothing of it was read ahead.
+          for (let turns = 0; turns < 8 && !(await both[1]!.isVisible()); turns++) {
+            await page.locator(".k2-tcal-head").getByRole("button", { name: "Next week" }).click();
+            await settled(page);
+          }
+          for (const message of both) await message.waitFor();
+          // While they still fail, both messages stay.
+          const asked = async () => {
+            const before = requests.length;
+            await page.locator(place).getByRole("button", { name, exact: true }).click();
+            await settled(page);
+            return requests.length - before;
+          };
+          expect(await asked()).toBeGreaterThan(0);
+          for (const message of both) await message.waitFor();
+          failing.clear();
+          expect(await asked()).toBeGreaterThan(0);
+          for (const message of both) await message.waitFor({ state: "detached" });
+          expect(errors).toEqual([]);
+        } finally {
+          await close();
+          requests.splice(prior);
+        }
+      }, 60_000);
+
+  for (const view of [desktop, phone])
     test(`${view.width}: a source failure keeps its strip and calendar entries during a held retry`, async () => {
       const priorRequests = requests.length;
       const failing = new Set(["absence"]);
