@@ -322,9 +322,13 @@ test("ranges: Shift, dragging and Ctrl+A; copy, cut, paste and Delete work on th
   await page.keyboard.press("Shift+ArrowRight");
   await page.keyboard.press("Shift+ArrowDown");
   expect(await range(page)).toEqual(["1,0", "1,1", "2,0", "2,1"]);
+  // Four round cells would leave a gap where their corners meet.
+  const corner = () => cell(page, 1, 0).evaluate((element) => getComputedStyle(element).borderRadius);
+  expect(await corner()).toBe("0px");
   const copied = await clip("copy");
   expect(copied["text/plain"]).toBe("one\ttwo\nfour\tfive");
   await cell(page, 2, 2).click();
+  expect(await corner()).toBe("6px");
   await paste(copied);
   expect(await rowsOf(page)).toEqual([
     ["A", "B", "C", ""],

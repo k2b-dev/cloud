@@ -59,3 +59,5 @@ export const insertRow = (table: Table, after: number): Change[] => {
 
 /** The type of the raw content of copied cells, beside what they show: a formula stays one. */
 export const CELLS = "application/x-k2b-cells";
+
+export const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (ch) => `&${{ "&": "amp", "<": "lt", ">": "gt", '"': "quot" }[ch]};`);

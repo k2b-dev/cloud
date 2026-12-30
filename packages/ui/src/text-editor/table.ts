@@ -39,7 +39,8 @@ import { clipboardLoading } from "./clipboard-loading";
 import { formatLabels, formatMarker, type InlineFormat, inlineFormat } from "./format";
 import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
-import { CELLS, hasHeader } from "./table-lines";
+import { shownCells, tableHtml, tsv } from "./table-copy";
+import { CELLS, escapeHtml, hasHeader } from "./table-lines";
 import { actionAllowed } from "./table-ops";
 import { scanTables, type TableScan, tableIssues } from "./table-scan";
 
@@ -180,7 +181,6 @@ const cellAtPos = (state: EditorState, pos: number): Hit | null => {
   return null;
 };
 
-const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (ch) => `&${{ "&": "amp", "<": "lt", ">": "gt", '"': "quot" }[ch]};`);
 /** Render the same Markdown tokens as prose, keeping code and escaped markers literal. */
 export const renderInline = (raw: string) => {
   const text = raw;
@@ -1110,30 +1110,6 @@ export const tableActionEnabled = (view: EditorView, wrap: HTMLElement, action: 
   return !structure || structure.available() || (action === "rowBelow" && choice.a.r >= lastRow(wrap, t));
 };
 
-/** What a person reads in these cells, with computed values and without controls. */
-const shownCells = (view: EditorView, t: T.Table, { r0, r1, c0, c1 }: ReturnType<typeof areaOf>) =>
-  cells(t)
-    .slice(r0, r1 + 1)
-    .map((row, r) =>
-      row.slice(c0, c1 + 1).map((raw, c) => {
-        const element = view.dom.ownerDocument.createElement("div");
-        renderCell(view, element, raw, t, r + r0, c + c0);
-        element
-          .querySelectorAll('button, [role="button"], [aria-hidden="true"], [hidden], script, style, template')
-          .forEach((node) => node.remove());
-        return element.textContent ?? "";
-      }),
-    );
-const tsv = (grid: string[][]) =>
-  grid.map((row) => row.map((value) => (/[\t\r\n"]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value)).join("\t")).join("\n");
-const tableHtml = (grid: string[][], header: boolean) =>
-  `<table>${grid
-    .map((row, r) => {
-      const tag = header && r === 0 ? "th" : "td";
-      return `<tr>${row.map((value) => `<${tag}>${escapeHtml(value)}</${tag}>`).join("")}</tr>`;
-    })
-    .join("")}</table>`;
-
 /** Copy the visible table through the browser clipboard, with spreadsheet and rich-text payloads. */
 export const copyTable = async (view: EditorView, wrap: HTMLElement, format: "table" | "markdown"): Promise<void> => {
   const t = currentTable(view, wrap);
@@ -1142,7 +1118,7 @@ export const copyTable = async (view: EditorView, wrap: HTMLElement, format: "ta
     await navigator.clipboard.writeText(view.state.sliceDoc(t.from, t.to));
     return;
   }
-  const grid = shownCells(view, t, { r0: firstRow(t), r1: T.rowCount(t) - 1, c0: 0, c1: T.width(t) - 1 });
+  const grid = shownCells(view, { cells, renderCell }, t, { r0: firstRow(t), r1: T.rowCount(t) - 1, c0: 0, c1: T.width(t) - 1 });
   const text = tsv(grid);
   if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write)
     await navigator.clipboard.write([
@@ -1191,18 +1167,19 @@ export const runTableAction = (
   if (wrap && options.follow !== false) choose(view, wrap, { r: r + 1, c });
 };
 
-const copyCells = (view: EditorView, event: ClipboardEvent): boolean => {
+const copyCells = (view: EditorView, { clipboardData: data }: ClipboardEvent): boolean => {
   const choice = choices.get(view),
     t = tableOf(view);
-  if (!choice || !t || choice.edit || !event.clipboardData) return false;
+  if (!choice || !t || choice.edit || !data) return false;
   const area = areaOf(choice);
-  const shown = shownCells(view, t, area);
-  const one = area.r0 === area.r1 && area.c0 === area.c1;
-  event.preventDefault();
-  event.clipboardData.setData("text/plain", one ? shown[0]![0]! : tsv(shown));
-  if (!one) event.clipboardData.setData("text/html", tableHtml(shown, area.r0 === 0));
-  const raw = cells(t).slice(area.r0, area.r1 + 1);
-  event.clipboardData.setData(CELLS, JSON.stringify(raw.map((row) => row.slice(area.c0, area.c1 + 1))));
+  const raw = cells(t)
+    .slice(area.r0, area.r1 + 1)
+    .map((row) => row.slice(area.c0, area.c1 + 1));
+  data.setData(CELLS, JSON.stringify(raw));
+  const parts = deferredParts();
+  if (parts) parts.copyShown(view, tableTools, data, t, area);
+  // A copy cannot wait. Until the parts are there it holds the source of the cells, which has neither tabs nor lines.
+  else data.setData("text/plain", raw.map((row) => row.join("\t")).join("\n"));
   return true;
 };
 
@@ -1569,9 +1546,11 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     field.addEventListener(name, (event) => {
       if (!choices.get(view)?.edit) event.preventDefault();
     });
-  field.addEventListener("copy", (event) => copyCells(view, event));
+  field.addEventListener("copy", (event) => copyCells(view, event) && event.preventDefault());
   field.addEventListener("cut", (event) => {
-    if (!view.state.readOnly && copyCells(view, event)) clearCells(view, wrap);
+    if (view.state.readOnly || !copyCells(view, event)) return;
+    event.preventDefault();
+    clearCells(view, wrap);
   });
   field.addEventListener("paste", (event) => {
     event.preventDefault();
@@ -1773,9 +1752,9 @@ export const tableGrid = (): Extension => [
 
 /** What `table-changes.ts` uses of this file and its libraries. */
 const tableTools = {
-  ...{ areaOf, cellAtPos, cellDisplayMap: T.cellDisplayMap, cellOf, ChangeSet, choices, choose, currentTable, dispatchChanges },
+  ...{ areaOf, cellAtPos, cellDisplayMap: T.cellDisplayMap, cellOf, cells, ChangeSet, choices, choose, currentTable, dispatchChanges },
   ...{ EditorSelection, EditorState, expectChange, fieldOf, findTables: T.findTables, findWrap, finish },
-  ...{ firstRow, formatLabels, formatMarker, inlineFormat, open, queueSelection, restructure },
+  ...{ firstRow, formatLabels, formatMarker, inlineFormat, open, queueSelection, renderCell, restructure },
   ...{ selectionOffsets, setCellText: T.setCellText, show, sources, sync, tableHost, tableOf, tablesIn, Text, titleOf, write, writeCells },
 };
 export type TableTools = typeof tableTools;

@@ -557,6 +557,18 @@ describe("k2b notes · Produktions-SPA", () => {
       // The editor presentation is part of the offline app, not only the plain editor.
       await cards().filter({ hasText: "Lauftraining Herbst" }).first().click();
       await page.locator(".n-tagpill", { hasText: "#sport" }).waitFor();
+      // So is the part with the menus of a table, which the editor loads once a note shows one.
+      await editor().click();
+      await page.keyboard.press("ControlOrMeta+End");
+      await editor().evaluate((element) => {
+        const data = new DataTransfer();
+        data.setData("text/plain", "\n\n| A |\n| --- |\n| eins |\n| zwei |");
+        element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      });
+      const cell = (row: number) => page.locator(`.k2b-ste-cell[data-r="${row}"][data-c="0"]`).last();
+      await cell(2).click();
+      await page.keyboard.press("Alt+ArrowUp");
+      await cell(1).getByText("zwei", { exact: true }).waitFor();
     } finally {
       await context.setOffline(false);
     }

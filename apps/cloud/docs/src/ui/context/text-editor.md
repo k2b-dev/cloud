@@ -125,11 +125,19 @@ HTML paste preserves paragraphs, nested lists and literal Markdown characters
 from the copied text. Ordinary lists stay compact; multiple paragraphs within
 one item retain their paragraph breaks. The cursor scrolls into view after paste.
 
-The HTML sanitizer starts loading when the editor receives focus. A paste that
-arrives before loading finishes follows its original position through typing
-and unrelated edits. If its selected text is replaced, the person moves the
-selection or focus, editing becomes unavailable, or loading fails, the editor
-keeps the pasted text in its copyable recovery surface.
+The HTML sanitizer, the conversion of pasted tables, and the menu actions and
+formats of a table are not in the editor's first part. They start loading when
+the editor shows a table or receives focus. Selecting cells, typing, every key
+that moves between cells, and a new row at the end work before that.
+
+A paste that arrives before loading finishes follows its original position
+through typing and unrelated edits. If its selected text is replaced, the person
+moves the selection or focus, or editing becomes unavailable, the editor keeps
+the pasted text in its copyable recovery surface. If loading fails, it does the
+same for HTML and for a paste into a table; plain text goes into the prose as it
+is. A menu action or a format waits as well. It calls `onError` with
+`structureFailed` if loading fails or the text changes first, and the next
+attempt loads again.
 
 Pasting code into a fenced,
 indented or inline code region preserves the clipboard's plain text, including
@@ -318,5 +326,5 @@ binding or controller. Unmounting the component destroys its editor. Direct
 `createTextEditor` consumers must call `destroy` themselves.
 
 The component inherits the UI locale and light or dark theme. A browser
-module can load lazily without loading the editor on other pages. HTML paste
-loads its sanitizer on demand, as described above.
+module can load lazily without loading the editor on other pages. The
+sanitizer and the menu actions of a table load on their own, as described above.

@@ -117,6 +117,9 @@ else
         expect(h.item("Move row down").disabled).toBe(false);
         expect(h.item("Header row").getAttribute("role")).toBe("menuitemcheckbox");
         expect(h.item("Header row").getAttribute("aria-checked")).toBe("true");
+        // Enter opens a cell, so the menu must not offer it as the key for a new row.
+        expect(h.item("Insert row below").querySelector(".k2b-kbd")).toBeNull();
+        expect(h.item("Move row down").querySelector(".k2b-kbd")).not.toBeNull();
         const move = h.item("Move row down");
         move.focus();
         move.click();
