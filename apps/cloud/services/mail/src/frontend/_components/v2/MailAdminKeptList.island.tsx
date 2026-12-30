@@ -262,7 +262,7 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
               // kept it, then the mailbox; the conversation and since when stay
               {
                 title: t().columnConversation,
-                width: { min: 220, default: 300 },
+                width: { min: 220, default: 302 },
                 cell: (row) => (
                   <Inline>
                     <Mark {...keptMark(row.mailboxDeleted)} />
@@ -287,7 +287,7 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
               },
               {
                 title: t().columnKeptBy,
-                width: { min: 150, default: 167 },
+                width: { min: 150, default: 164 },
                 cell: (row) => (
                   <Inline>
                     <Avatar name={row.keptBy} decorative />
