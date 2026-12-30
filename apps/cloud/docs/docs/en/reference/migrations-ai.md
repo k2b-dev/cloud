@@ -116,7 +116,8 @@ No other application needs rights on these tables.
 ### When a person gets their agent
 
 A person who opens the Assistant and has no agent gets one from Core. This also applies to
-the panel that shows the Assistant in other applications. If Core refuses or does not answer
+the Assistant in the Cloud app on a phone, and to the panel that shows the Assistant in other
+applications. If Core refuses or does not answer
 within two seconds, the page opens without an agent and the next opening tries again. The log
 of the Assistant then has one line: "The Assistant could not find or create the agent of a
 person." The error in this line says why. `permission denied for table agents` means that the

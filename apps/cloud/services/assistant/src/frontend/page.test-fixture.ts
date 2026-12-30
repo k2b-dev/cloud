@@ -16,6 +16,7 @@ const root = mkdtempSync(join(tmpdir(), "assistant-page-integration-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: handler } = await import("./page");
+const { startPage } = await import("../pwa/page");
 
 export const addPageReader = async (uid: string): Promise<User> => {
   const [row] = await sql<{ id: string }[]>`
@@ -45,7 +46,7 @@ export const addPageReader = async (uid: string): Promise<User> => {
 };
 
 /**
- * The page of the Assistant at both of its addresses, over the database that the platform clients are bound to. Core's Code
+ * The page of the Assistant at both of its addresses, and its start on the phone, over the database that the platform clients are bound to. Core's Code
  * queries, the rail of the shell and the live cursor have empty answers.
  */
 export const prepareAssistantPage = () => {
@@ -85,6 +86,7 @@ export const prepareAssistantPage = () => {
       });
       app.get("/app/assistant", ...handler);
       app.get("/app/assistant/panel", ...handler);
+      app.get("/pwa/assistant", ...startPage);
       return app.request(href, { headers: { cookie: "session_token=example" } });
     },
     restore: () => {

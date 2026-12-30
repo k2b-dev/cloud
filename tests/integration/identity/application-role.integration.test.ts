@@ -285,7 +285,7 @@ databaseSuite()("an application with a database role of its own", () => {
     }) as unknown as typeof fetch);
     const open = () =>
       asApplication(async () => {
-        for (const path of ["/app/assistant", "/app/assistant/panel"]) {
+        for (const path of ["/pwa/assistant", "/app/assistant", "/app/assistant/panel"]) {
           const response = await page.request(reader, `https://cloud.example.test${path}`);
           await response.text();
           expect(response.status, path).toBe(200);
