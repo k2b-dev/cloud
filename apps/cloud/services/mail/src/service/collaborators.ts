@@ -107,6 +107,13 @@ export const hasCurrentMailboxUserPermission = async (params: {
   return users.has(params.userId);
 };
 
+/**
+ * Whether conversations can be assigned to account `account`: it has rights of its own. An account with all rights of its
+ * person never does, because the person is assigned. Code reads through its triggers and is no recipient of work.
+ */
+export const assignableAccount = () => sql`(account.account_access = 'own'
+  AND (account.managed_by_app = 'core' AND account.managed_for_type = 'core.code') IS NOT TRUE)`;
+
 export type EligibleAssignee = AccessUser & {
   type?: "user" | "service_account";
   serviceAccountKind?: "standalone" | "agent" | "resource_bound";
@@ -168,8 +175,7 @@ export const listEligibleAssignees = async (params: {
       JOIN jsonb_to_recordset(${grants}::jsonb) AS grants(access_id uuid, scope text) ON grants.access_id = a.id
       LEFT JOIN auth.groups g ON g.id = a.group_id
       WHERE account.status = 'active'
-        AND (account.kind IN ('standalone', 'agent') OR (account.kind = 'resource_bound'
-          AND account.app_id = 'mail' AND account.resource_type = 'mailbox' AND account.resource_id = ${params.mailboxId}))
+        AND ${assignableAccount()}
         AND (grants.scope = 'mailbox' AND a.permission IN ('write', 'admin')
           OR grants.scope = 'assigned' AND a.permission IN ('read', 'write'))
         AND (${params.userIds === undefined} OR account.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${params.userIds ?? []}::jsonb)))
@@ -197,7 +203,9 @@ export const listEligibleAssignees = async (params: {
   `;
   const active = new Set((await activeUsers(db, [...users.keys()])).map((user) => user.id));
   for (const account of accounts) {
-    users.set(account.id, account);
+    // An account of a person with rights of its own has no kind.
+    const { serviceAccountKind, ...rest } = account;
+    users.set(account.id, serviceAccountKind ? account : rest);
     active.add(account.id);
   }
   const limit = Math.min(Math.max(params.limit ?? params.userIds?.length ?? 50, 1), ACCESS_LOOKUP_LIMIT);

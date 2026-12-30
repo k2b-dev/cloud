@@ -1009,6 +1009,12 @@ An API key at a resource keeps its binding to that resource. In another
 application it cannot create a resource at the top level and has no personal
 views.
 
+Mail asks only for access entries, also for the account of a mailbox and for an
+[account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).
+Pinned and hidden mailboxes, private saved views and "Mine" belong to the person
+for an account with all rights of this person, and to the account itself for every
+other one.
+
 ## Use a service account from the CLI
 
 Clients can read the server-verified account with

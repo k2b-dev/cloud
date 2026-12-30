@@ -5075,7 +5075,7 @@ const actionDefinitions = {
         conversationIds: [input.conversationId],
         assigneeUserIds: input.assigneeUserIds,
         mode: input.mode,
-        actorUserId: context.actor.kind === "user" ? context.actor.user.id : (context.actor.delegatedUser?.id ?? null),
+        actorUserId: context.accessSubject.type === "user" ? context.accessSubject.userId : null,
       });
       // A removal that names no known user changes nothing and has no one to show; refuse it like an unknown assignee.
       if (input.mode === "remove" && change.requested.length === 0) return fail(localizedRejection(t.invalidAssignees));
@@ -5178,7 +5178,7 @@ const actionDefinitions = {
         conversationIds: input.conversationIds,
         assigneeUserIds: input.assigneeUserIds,
         mode: input.mode,
-        actorUserId: context.actor.kind === "user" ? context.actor.user.id : (context.actor.delegatedUser?.id ?? null),
+        actorUserId: context.accessSubject.type === "user" ? context.accessSubject.userId : null,
       });
       // A removal that names no known user changes nothing and has no one to show; refuse it like an unknown assignee.
       if (input.mode === "remove" && change.requested.length === 0) return fail(localizedRejection(t.invalidAssignees));

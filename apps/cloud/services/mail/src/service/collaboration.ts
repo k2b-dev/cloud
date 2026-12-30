@@ -15,6 +15,7 @@ import { MAIL_CONVERSATION_ASSIGNEE_LIMIT, MAIL_CONVERSATION_BATCH_LIMIT } from 
 import { withShortIdDb } from "../lib/short-id";
 import {
   conversationVisibleTo,
+  getMailboxPermission,
   type MailboxAccess,
   messageVisibleTo,
   requireMailboxAccess,
@@ -26,9 +27,10 @@ import { activityFeedCondition } from "./activity-feed";
 import { projectActivityItems } from "./activity-public";
 import { actorRefFromRequest, type MailRequestContext, personalPrincipal } from "./auth";
 import { requireCodeWorkStateEligibility } from "./code-work-state";
-import { listCurrentMailboxUsers, listEligibleAssignees } from "./collaborators";
+import { assignableAccount, listCurrentMailboxUsers, listEligibleAssignees } from "./collaborators";
 import { deriveReopenedConversationWorkStatus, isAutomaticSubmission } from "./conversation-work-state";
 import { resolveMailExecution } from "./execution";
+import { nameHistoryAccounts } from "./history-names";
 import { mailLimitFailure } from "./limit-errors";
 import { type MailActivityChange, mailLive } from "./live";
 import { isTerminalHydrationFailure } from "./message-hydration";
@@ -252,7 +254,8 @@ const collaboratorFromAccessUser = (user: MailCollaborator): MailCollaborator =>
   uid: user.uid,
   displayName: user.displayName,
   avatarHash: user.avatarHash,
-  ...(user.type ? { type: user.type, serviceAccountKind: user.serviceAccountKind } : {}),
+  ...(user.type ? { type: user.type } : {}),
+  ...(user.serviceAccountKind ? { serviceAccountKind: user.serviceAccountKind } : {}),
 });
 
 const accessUserDescription = (user: AccessUser): string =>
@@ -306,9 +309,10 @@ export const listAssigneeCollaborators = async (userIds: readonly string[], db: 
     SELECT id, uid, COALESCE(NULLIF(display_name, ''), uid) AS "displayName", avatar_hash AS "avatarHash", NULL::text AS type, NULL::text AS "serviceAccountKind"
     FROM auth.users WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
     UNION ALL
-    SELECT id, name AS uid, name AS "displayName", NULL::text AS "avatarHash", 'service_account' AS type, kind AS "serviceAccountKind"
-    FROM auth.service_accounts WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
-      AND kind IN ('standalone', 'agent', 'resource_bound')
+    SELECT account.id, account.name AS uid, account.name AS "displayName", NULL::text AS "avatarHash", 'service_account' AS type,
+      account.kind AS "serviceAccountKind"
+    FROM auth.service_accounts account WHERE account.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
+      AND ${assignableAccount()}
   `;
   return ids.flatMap((id) => users.filter((user) => user.id === id).map(collaboratorFromAccessUser));
 };
@@ -399,7 +403,7 @@ const loadCollaboration = async (
         'id', a.principal_id, 'uid', COALESCE(u.uid, account.name),
         'displayName', COALESCE(NULLIF(u.display_name, ''), u.uid, account.name), 'avatarHash', u.avatar_hash
       ) || CASE WHEN account.id IS NULL THEN '{}'::jsonb
-        ELSE jsonb_build_object('type', 'service_account', 'serviceAccountKind', account.kind) END
+        ELSE jsonb_strip_nulls(jsonb_build_object('type', 'service_account', 'serviceAccountKind', account.kind)) END
       ORDER BY a.assigned_at, a.principal_id)
       FROM mail.conversation_assignees a LEFT JOIN auth.users u ON u.id = a.user_id
       LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
@@ -1242,6 +1246,40 @@ const loadComment = async (params: {
   return row ? mapComment(row, params.actor) : null;
 };
 
+/** Outside the transaction that wrote a comment, because the names need a connection of their own. */
+const withAuthorNames = async (
+  params: { context: MailRequestContext; mailboxId: string },
+  comments: readonly ConversationComment[],
+  permission: PermissionLevel,
+): Promise<ConversationComment[]> => {
+  // A summary keeps the name that it was written with.
+  const authors = await nameHistoryAccounts(
+    comments.map(({ author, summary }) => (summary ? { ...author, id: null } : author)),
+    { locale: params.context.locale, managedMailboxId: permission === "admin" ? params.mailboxId : null },
+  );
+  return comments.map((comment, index) => ({
+    ...comment,
+    author: { ...comment.author, displayName: authors[index]?.displayName ?? comment.author.displayName },
+  }));
+};
+
+/** A comment that the caller just wrote, with the name that its history shows. */
+const finishComment = async (
+  params: { context: MailRequestContext; mailboxId: string },
+  result: Result<CollaborationMutation<ConversationComment>>,
+): Promise<Result<ConversationComment>> => {
+  const comment = await finishMutation(result);
+  if (!comment.ok || comment.data.author.kind !== "service_account") return comment;
+  try {
+    const permission = await getMailboxPermission(params.context, params.mailboxId);
+    const [named] = await withAuthorNames(params, [comment.data], permission);
+    return ok(named ?? comment.data);
+  } catch {
+    // The comment is saved. An error would make the caller write it a second time.
+    return comment;
+  }
+};
+
 export const getConversationComment = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -1253,7 +1291,9 @@ export const getConversationComment = async (params: {
   const visible = await requireVisibleConversation(allowed.data, params.conversationId);
   if (!visible.ok) return visible;
   const comment = await loadComment({ db: sql, ...params, actor: await commentReader(params.context), access: allowed.data });
-  return comment ? ok(comment) : fail(err.notFound("Comment"));
+  if (!comment) return fail(err.notFound("Comment"));
+  const [named] = await withAuthorNames(params, [comment], allowed.data.permission);
+  return ok(named ?? comment);
 };
 
 const validateCommentReferences = async (params: {
@@ -1354,7 +1394,11 @@ export const listConversationComments = async (params: {
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
   const cursorRow = pageRows.at(-1);
   const actor = await commentReader(params.context);
-  const items = pageRows.map((row) => mapComment(row, actor));
+  const items = await withAuthorNames(
+    params,
+    pageRows.map((row) => mapComment(row, actor)),
+    allowed.data.permission,
+  );
   if (newestFirst) items.reverse();
   return ok({
     items,
@@ -1450,7 +1494,7 @@ export const createConversationComment = async (params: {
         },
       });
     });
-    return finishMutation(result);
+    return finishComment(params, result);
   } catch {
     return fail(err.internal("Failed to create internal comment"));
   }
@@ -1535,7 +1579,7 @@ export const updateConversationComment = async (params: {
         },
       });
     });
-    return finishMutation(result);
+    return finishComment(params, result);
   } catch {
     return fail(err.internal("Failed to update internal comment"));
   }
@@ -1609,7 +1653,7 @@ export const deleteConversationComment = async (params: {
         },
       });
     });
-    return finishMutation(result);
+    return finishComment(params, result);
   } catch {
     return fail(err.internal("Failed to delete internal comment"));
   }
@@ -1744,14 +1788,21 @@ export const listActivity = async (params: {
     ),
   );
   const resolvePeople = (ids: readonly string[]): MailActivityPerson[] => ids.flatMap((id) => people.get(id) ?? []);
+  const actors = await nameHistoryAccounts(
+    pageRows.map((row) => ({ kind: row.actor_kind, id: row.actor_id, displayName: row.actor_display_name })),
+    {
+      locale: params.context.locale,
+      managedMailboxId: (typeof allowed.data === "object" ? allowed.data.permission : allowed.data) === "admin" ? params.mailboxId : null,
+    },
+  );
   const items = await projectActivityItems(
-    pageRows.map((row) => ({
+    pageRows.map((row, index) => ({
       id: String(row.id),
       conversationId: row.conversation_id,
       actor: {
         kind: row.actor_kind,
         id: row.actor_id,
-        displayName: row.actor_display_name,
+        displayName: actors[index]?.displayName ?? row.actor_display_name,
         avatarHash: row.actor_avatar_hash,
       },
       action: row.action,

@@ -634,7 +634,7 @@ suite("Mail REST access for service-account credentials", () => {
     }
   });
 
-  test("assignee eligibility keeps resource bindings and excludes personal API-key identities", async () => {
+  test("grants decide who can be assigned, and a personal API key never is", async () => {
     const matching = await insertAccount(`Matching bound ${suffix}`, mailboxId);
     const foreign = await insertAccount(`Other bound ${suffix}`, crypto.randomUUID());
     const personal = await serviceAccountCredentials.createUserApiToken({
@@ -644,13 +644,15 @@ suite("Mail REST access for service-account credentials", () => {
     });
     if (!personal.ok) throw new Error(personal.error.message);
     const personalId = personal.data.credential.serviceAccountId;
+    const withoutGrant = await insertAccount(`Without grant ${suffix}`, mailboxId);
     for (const id of [matching, foreign, personalId]) await grant(id, "write");
     const response = await call("owner-session", `/mailboxes/${mailboxShortId}/assignable-users?limit=200`);
     const eligible = (await response.json()) as Array<{ id: string; serviceAccountKind?: string }>;
-    expect(eligible).toContainEqual(expect.objectContaining({ id: matching, serviceAccountKind: "resource_bound" }));
-    expect(eligible.some((principal) => principal.id === foreign || principal.id === personalId)).toBe(false);
+    for (const id of [matching, foreign])
+      expect(eligible).toContainEqual(expect.objectContaining({ id, serviceAccountKind: "resource_bound" }));
+    expect(eligible.some((principal) => principal.id === withoutGrant || principal.id === personalId)).toBe(false);
     const conversation = await conversationFixture("bound eligibility");
-    for (const id of [foreign, personalId])
+    for (const id of [withoutGrant, personalId])
       expect(
         (
           await call("owner-session", `/mailboxes/${mailboxShortId}/conversations/assign`, {

@@ -276,11 +276,16 @@ Mailbox access uses the same direct permission model as the Mail settings UI:
 - `admin` can configure the mailbox, providers, access, and references.
 
 A grant's scope is `mailbox` (the default) or `assigned`. Assigned grants are
-available to people, groups, and service accounts of the organization with `read` or `write`; `ls` and `access list`
+available to people, groups, and service accounts with `read` or `write`; `ls` and `access list`
 show the scope. With assigned `write`, a principal can act on its currently
 assigned conversations, reply or forward, manage those drafts and attachments,
 and send or schedule them. Assigned `read` permits comments, personal reminders,
 and viewing presence on those conversations. Composing presence requires `write`.
+
+A service account that a person owns and that has rights of its own can get `read`
+or `write` while this person manages the whole mailbox through a grant. Otherwise
+its entry has `atRest: true` in the JSON list and gives nothing. Granting again
+renews an entry at rest.
 
 Assigned access cannot change assignees, create new conversations or edit-as-new
 or resend drafts, manage mailbox resources, or browse recipient suggestions.
@@ -636,7 +641,7 @@ cld --json mail conversation update \
 cld --json mail conversation activity <conversation-id>
 ```
 
-`conversation users` lists active people and service accounts of the organization with mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
+`conversation users` lists active people and service accounts with rights of their own that have mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
 
 `conversation update --assignee` replaces the whole set. Repeat the flag or separate usernames, IDs, or `me` with commas; `--unassign` clears the set. Collaboration returns `assignees` in assignment-time order, with user ID breaking ties. Lists and search return `assigneeUserIds` arrays. “Mine” means the current user is in that set.
 
@@ -688,6 +693,8 @@ cld --json mail saved-view conversations <view-id>
 cld --json mail saved-view update <view-id> --revision <revision> --name "Priority queue"
 cld --json mail saved-view delete <view-id> --revision <revision> --yes
 ```
+
+A private view belongs to the signed-in person, also in a program with all rights of this person. A service account with rights of its own has private views of its own.
 
 ## Repair conversation membership
 

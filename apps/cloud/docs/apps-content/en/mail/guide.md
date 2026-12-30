@@ -210,10 +210,11 @@ A mailbox manager can share these access levels:
 | **Edit assigned only** | View assigned conversations, reply, forward, schedule, move, tag, summarize, snooze, and finish them |
 
 A mailbox always keeps at least one administrator with an active account: a
-person who is neither locked nor expired, an active service account, or a group
-with such a member. Mail refuses to remove or lower the last one. First give
-**Manage** to someone else with an active account, then make your change. If a
-mailbox has no active administrator, ask a Cloud administrator to add one.
+person who is neither locked nor expired, an active service account of the
+organization, or a group with such a member. Mail refuses to remove or lower the
+last one. First give **Manage** to someone else with an active account, then make
+your change. If a mailbox has no active administrator, ask a Cloud administrator
+to add one.
 
 Assigned-only editors cannot compose new messages, assign others, use mailbox
 recipient suggestions, manage tags or folders, change settings, or merge and
@@ -221,6 +222,16 @@ split conversations. Counts, search, attachments, and live updates follow the
 same restriction. Removing an assignment ends that access immediately, including
 queued and scheduled actions started under it. A separate mailbox-wide grant
 continues to apply.
+
+You can also share a mailbox that you manage with your own service account that
+has rights of its own, with **View** or **Edit**, for the whole mailbox or for
+assigned conversations only. The account sees exactly what you share. Its access
+stops while you do not manage the whole mailbox: with **Edit** or with assigned
+conversations only, it reads nothing. If you manage the mailbox again through the
+same entry, the access comes back. If you manage it in another way, for example
+through a group, add the account again. If your entry is removed, the entry of the
+account is removed with it. Being a Cloud administrator is not enough to share a
+mailbox with such an account.
 
 ## Choose where a folder's mail appears
 

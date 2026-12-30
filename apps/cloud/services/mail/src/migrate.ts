@@ -18,7 +18,7 @@ import {
   type ConcurrentIndex,
   ensureConcurrentIndexes,
 } from "@k2b/cloud/services/concurrent-index";
-import { addColumns } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 import automationLogSchema from "./automation-log-schema.sql" with { type: "text" };
 import { indexBuildMutex, MAIL_INDEX_SERIALIZATION_KEY } from "./index-build-serialization";
 import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
@@ -552,6 +552,26 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
       focus_notice_dismissed_at timestamp with time zone
     )
   `.simple();
+  // An account with rights of its own keeps private saved views of its own, as it does for pinned and hidden mailboxes.
+  await addColumns(tx, "mail.saved_conversation_views", {
+    owner_service_account_id: "uuid REFERENCES auth.service_accounts(id) ON DELETE CASCADE",
+  });
+  await tx`DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'mail.saved_conversation_views'::regclass AND conname = 'saved_conversation_views_one_owner_check') THEN
+      ALTER TABLE mail.saved_conversation_views
+        DROP CONSTRAINT IF EXISTS saved_conversation_views_owner_check,
+        ADD CONSTRAINT saved_conversation_views_one_owner_check
+          CHECK (num_nonnulls(owner_user_id, owner_service_account_id) = CASE scope WHEN 'private' THEN 1 ELSE 0 END);
+    END IF;
+  END $$`.simple();
+  await createIndexes(tx, "mail.saved_conversation_views", [
+    {
+      name: "saved_conversation_views_account_name_idx",
+      unique: true,
+      definition: "(owner_service_account_id, mailbox_id, lower(name)) WHERE owner_service_account_id IS NOT NULL AND disabled_at IS NULL",
+    },
+  ]);
   // Body downloads in progress, so the recovery of claims a stopped worker left behind reads only
   // them instead of every message. Building it reads the table once, on the first start after the update.
   // Even when the index exists, CREATE INDEX waits for the table lock that a running BM25 build holds.

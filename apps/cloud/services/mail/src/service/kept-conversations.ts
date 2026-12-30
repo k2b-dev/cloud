@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { KeptConversationExport } from "../kept-conversation-export";
 import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext, userBackedActor } from "./auth";
 import { type ConversationKeep, canReadKeptConversations, recordConversationKeepAudit } from "./conversation-keeps";
+import { nameHistoryAccounts } from "./history-names";
 import { countingTimeZone, type DayCount, fillDays, windowStart } from "./per-day";
 
 export type KeptConversationSummary = {
@@ -75,6 +76,14 @@ const summary = (row: SummaryRow): KeptConversationSummary => ({
   keptAt: iso(row.kept_at),
   keptBy: { kind: row.kept_by_kind, id: row.kept_by_id, displayName: row.display_name },
 });
+/** An administrator of Cloud need not manage these mailboxes, so Code shows only whose it is. */
+const withKeeperNames = async (context: MailRequestContext, rows: readonly SummaryRow[]): Promise<SummaryRow[]> => {
+  const keepers = await nameHistoryAccounts(
+    rows.map((row) => ({ kind: row.kept_by_kind, id: row.kept_by_id, displayName: row.display_name })),
+    { locale: context.locale },
+  );
+  return rows.map((row, index) => ({ ...row, display_name: keepers[index]?.displayName ?? row.display_name }));
+};
 const forbidden = () => fail(err.forbidden("Cloud administration access is required"));
 const CursorSchema = z.object({ at: z.string().refine((v) => Number.isFinite(Date.parse(v))), id: z.uuid() });
 
@@ -107,7 +116,7 @@ export const listKeptConversations = async (
   const [count] = await sql<{ total: number }[]>`SELECT count(*)::int AS total FROM mail.conversation_keeps keep
     JOIN mail.mailboxes mailbox ON mailbox.id = keep.mailbox_id
     JOIN mail.conversations conversation ON conversation.id = keep.conversation_id WHERE ${filter}`;
-  const page = rows.slice(0, limit);
+  const page = await withKeeperNames(context, rows.slice(0, limit));
   const last = page.at(-1);
   // The list shows subjects and senders of mail the admin may hold no grant for, so every page is logged too.
   await audit.record({
@@ -150,10 +159,11 @@ export const countKeptPerDay = async (
   return ok(fillDays(rows, now, timeZone));
 };
 
-const loadKept = async (ref: KeptConversationRef): Promise<SummaryRow | null> => {
+const loadKept = async (context: MailRequestContext, ref: KeptConversationRef): Promise<SummaryRow | null> => {
   const [row] = await sql<SummaryRow[]>`${summarySelect()}
     WHERE keep.mailbox_id = ${ref.mailboxId}::uuid AND keep.conversation_id = ${ref.conversationId}::uuid`;
-  return row ?? null;
+  const [named] = await withKeeperNames(context, row ? [row] : []);
+  return named ?? null;
 };
 const exporterLabel = (context: MailRequestContext): string =>
   context.actor.kind === "service_account"
@@ -218,7 +228,7 @@ export const getKeptConversation = async (
     await recordConversationKeepAudit({ context, ...ref }, "mail.conversation.keep.view", "denied");
     return forbidden();
   }
-  const row = await loadKept(ref);
+  const row = await loadKept(context, ref);
   if (!row) return fail(err.notFound("Kept conversation"));
   await recordConversationKeepAudit({ context, ...ref }, "mail.conversation.keep.view", "allowed");
   const messages: ExportMessage[] = [];
@@ -263,7 +273,7 @@ export const exportKeptConversations = async (
   const unique = [...new Map(refs.map((ref) => [`${ref.mailboxId}/${ref.conversationId}`, ref])).values()];
   const rows: SummaryRow[] = [];
   for (const ref of unique) {
-    const row = await loadKept(ref);
+    const row = await loadKept(context, ref);
     if (!row) return fail(err.notFound("Kept conversation"));
     rows.push(row);
   }
