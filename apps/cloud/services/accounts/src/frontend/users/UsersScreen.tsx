@@ -511,7 +511,7 @@ export default function UsersScreen(props: UsersScreenProps) {
               {
                 title: t().name,
                 sort: order.by("name"),
-                width: { min: 180, default: 220 },
+                width: { min: 180, default: 200 },
                 cell: (row) => (
                   <Inline>
                     {face(row.entry)}
@@ -524,7 +524,7 @@ export default function UsersScreen(props: UsersScreenProps) {
                     {
                       title: t().email,
                       sort: order.by("mail"),
-                      width: { min: 160, default: 220 },
+                      width: { min: 160, default: 240 },
                       // the account name and who manages it tell apart two accounts on one address
                       cell: (row: UserRow) =>
                         row.entry.kind === "person"
