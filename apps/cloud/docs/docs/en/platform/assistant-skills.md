@@ -216,8 +216,10 @@ with `403` for two sorts of accounts:
 - **An account of a person that has rights of its own**, unless its owner manages the
   Skill through a grant. Being an administrator is not enough. See
   [Share a Skill with a service account of a person](/en/docs/ai/files-projects-and-personalization#share-a-skill-with-a-service-account-of-a-person).
-- **The account with which an app itself signs in.** It reads app Skills only
-  through the audience.
+- **The account with which an app itself signs in.** It reads an app Skill through the
+  audience, or through a Project that contains the Skill and is shared with the account.
+  To close the Skill to it, remove the access for all signed-in accounts from the Skill,
+  and the account from the Project.
 
 Like every Skill, an app Skill can be turned off personally.
 
@@ -229,11 +231,12 @@ the corresponding scope and grant. App-prefixed scopes also permit app Skill
 reads. Resource-bound credentials, such as the API key of a Space, can read the
 Skills of every app they may enter, not only of the app that owns the object. With
 an app-prefixed scope, such as `spaces:read`, a key enters only that app. Each read
-requires app access and a Skill grant: one with the account of the key, or the
-audience of an app that is open to every signed-in caller. Broker access allows
-reads only and does not extend to Projects or to Skills of people. The key of an
-object uses a Skill of a person when it is shared with its account, with `write` at
-most. The account with which an app itself signs in never does. Skill HTTP
+requires app access and one of these grants: a Skill grant with the account of the key,
+the audience of an app that is open to every signed-in caller, or access to a Project
+that contains the Skill. The Project counts for the same apps as the audience. Broker
+access allows reads only. It opens neither the Project itself nor Skills of people.
+The key of an object uses a Skill of a person when it is shared with its account, with
+`write` at most. The account with which an app itself signs in never does. Skill HTTP
 management requires a user-backed actor and Core app access; see
 [Skill access](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
 

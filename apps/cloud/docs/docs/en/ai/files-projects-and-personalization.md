@@ -299,12 +299,13 @@ offer such an account in the browser or with `cld`. The Code of an app is a diff
 account and uses a shared Skill like every other account.
 
 The account of an object can read an app Skill of its own app or of
-another app when app access, credential scopes, and a Skill grant all allow it.
-The Skill grant can name the account of the key, or be the audience of an app that
-is open to every signed-in caller. A key with an app-prefixed scope reaches only
-the Skills of that app.
+another app when app access, credential scopes, and a grant all allow it.
+The grant can be one on the Skill that names the account of the key, the audience of
+an app that is open to every signed-in caller, or one on a Project that contains the
+Skill. The Project itself stays closed to the account. A key with an app-prefixed
+scope reaches only the Skills of that app.
 An independent machine with an app-prefixed scope, such as `notebooks:read`,
-can also read that app's Skills with app access and a Skill grant. These broker
+can also read that app's Skills with app access and one of these grants. These broker
 permissions allow reads only, even with a write or admin grant or app scope.
 User and user-delegated requests retain the user's grants.
 A page that shows a person's Skills in its first server render calls
