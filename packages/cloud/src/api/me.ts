@@ -145,7 +145,7 @@ const requireBrowserSignIn = createMiddleware<AuthContext>(async (c, next) => {
  * must not find or end the other accounts of this person.
  */
 const requirePersonForServiceAccounts = createMiddleware<AuthContext>(async (c, next) => {
-  if (c.get("actor")?.kind === "user") return next();
+  if (personServiceAccounts.answers(c.get("actor"))) return next();
   const { t } = lastingAccessApiMessages.resolve([getLocale(c)]);
   if (c.req.method === "POST") return c.json({ code: "BROWSER_SIGN_IN_REQUIRED", message: t.browserSignInRequired }, 403);
   const endsKeyWithKey = c.req.method === "DELETE" && c.get("credentialKind") === "api_key";

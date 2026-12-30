@@ -13,4 +13,6 @@ The routes under `/api/me/api-keys` are gone. They answer `410` and name the pag
 
 If your application shows the service accounts of an object: on a phone, the line with the access, the key and its last use wraps and is no longer cut off. The dialog of an account reads the last use again when somebody looks at it, for example right after replacing a key.
 
+The pages **Service accounts** and **Sign-in and devices** answer only the person who signed in, like the routes under `/api/me/service-accounts`.
+
 **My account → Activity** also says when you create, change or delete a service account.

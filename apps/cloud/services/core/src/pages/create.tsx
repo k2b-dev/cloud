@@ -2,9 +2,11 @@ import { join } from "node:path";
 import { cliPluginListRoutes } from "@k2b/cloud/api";
 import { type AuthContext, auth, middleware } from "@k2b/cloud/server";
 import { authFlows, coreSettings, legalConsent } from "@k2b/cloud/services";
+import { personServiceAccounts } from "@k2b/cloud/services/person-service-accounts";
 import { resolveHomePath } from "@k2b/cloud/shared";
 import { getRuntimeContext, hasDedicatedRuntimeRoute } from "@k2b/cloud/ssr";
 import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
 import cliInstaller from "../../../../cli/scripts/install.sh" with { type: "text" };
 import browserNotificationServiceWorker from "../browser-notifications/service-worker.js" with { type: "text" };
 import { ssr } from "../config";
@@ -52,6 +54,11 @@ import securityPage from "./me/security.page";
 import serviceAccountsPage from "./me/service-accounts.page";
 import notFoundPage from "./NotFound";
 import { createResourceOpenRoutes } from "./open";
+
+/** The pages about service accounts answer only the person who signed in, like the routes. */
+const requirePersonForServiceAccounts = createMiddleware<AuthContext>(async (c, next) =>
+  personServiceAccounts.answers(c.get("actor")) ? next() : ssr.error(c, 403),
+);
 
 /**
  * Creates the SSR pages router.
@@ -111,8 +118,20 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
     // Profile
     .get("/me", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...profilePage)
     .get("/me/profile", (c) => c.redirect("/me", 302))
-    .get("/me/security", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...securityPage)
-    .get("/me/service-accounts", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...serviceAccountsPage)
+    .get(
+      "/me/security",
+      auth.requireRole("authenticated", ssr.access),
+      auth.requireUser(ssr.access),
+      requirePersonForServiceAccounts,
+      ...securityPage,
+    )
+    .get(
+      "/me/service-accounts",
+      auth.requireRole("authenticated", ssr.access),
+      auth.requireUser(ssr.access),
+      requirePersonForServiceAccounts,
+      ...serviceAccountsPage,
+    )
     .get("/me/activity", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...activityPage)
     .get("/me/security/pair", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...pairDevicePage)
     .get("/me/notifications", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...notificationsPage)

@@ -5,6 +5,7 @@ import type { SaveServiceAccountAvatar } from "../contracts/profile";
 import type { ApiKeyState, PaginationParams, ServiceAccountAccess, User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
+import type { RequestActor } from "../server/middleware/auth";
 import { getServiceAccountAvatarState } from "./accounts/avatar";
 import { savePicture } from "./object-service-accounts";
 import {
@@ -22,7 +23,13 @@ import {
 } from "./service-account-credentials";
 import { disabledByChangeoverSql, type ServiceAccountStatus } from "./service-accounts";
 
-/** The person who asks. The route makes sure that this is a person who signed in, and not one of their accounts. */
+/**
+ * The routes and the pages about service accounts answer only the person who signed in: in the browser, in the Cloud app
+ * or in a program with OAuth. Ask this before anything is read.
+ */
+const answers = (actor: RequestActor | undefined): boolean => actor?.kind === "user";
+
+/** The person who asks. `answers()` makes sure that this is a person who signed in, and not one of their accounts. */
 type Caller = { user: User; requestId?: string | null };
 /** Creating anything also needs the browser session, confirmed a short time ago. The transaction checks it again. */
 type ConfirmedCaller = Caller & { browserSignIn: Extract<ServiceAccountKeyOwner, { type: "person" }>["browserSignIn"] };
@@ -235,5 +242,5 @@ const removeKey = (caller: Caller, accountId: string, keyId: string) =>
     };
   });
 
-/** Behind `/api/me/service-accounts`. Each function finds only the accounts that this person created. */
-export const personServiceAccounts = { list, create, rename, remove, pictureOf, changePicture, addKey, removeKey };
+/** Behind `/api/me/service-accounts` and the pages about service accounts. Each function finds only the accounts that this person created. */
+export const personServiceAccounts = { answers, list, create, rename, remove, pictureOf, changePicture, addKey, removeKey };

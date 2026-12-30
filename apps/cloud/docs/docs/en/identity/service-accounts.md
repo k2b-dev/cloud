@@ -157,7 +157,10 @@ key. A key that has reached its end stays there with the `state` `expired`.
   `write` or `admin` it can change the name and the picture, remove a key and delete an
   account. `cld` signs in this way. The Cloud app can read the accounts and change the name
   and the picture, but it cannot remove a key or delete an account.
-- No API key can use these routes, also not one of the person.
+- No API key can use these routes, also not one of the person. The pages **Service
+  accounts** and **Sign-in and devices** answer only the person who signed in, too. A key of
+  an account with `owner` can read the activity of the person, which names service
+  accounts that the person created or changed.
 - Everyone else gets the same `404` as for an account that does not exist,
   administrators too.
 
