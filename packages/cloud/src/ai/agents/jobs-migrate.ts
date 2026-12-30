@@ -114,8 +114,10 @@ const createFunctions = (db: SQL) => {
           "refuse_chat_agent_change",
           "",
           // It does not look for jobs. Two transactions at the same moment might not see each other's rows.
-          `IF OLD.agent_id IS NOT NULL AND NEW.agent_id IS DISTINCT FROM OLD.agent_id THEN
-            ${refuse("A chat keeps its agent")}
+          // The id counts too: one statement can move the chat away and put one of another agent under its id, and no foreign
+          // key refuses that.
+          `IF OLD.agent_id IS NOT NULL AND (NEW.id, NEW.agent_id) IS DISTINCT FROM (OLD.id, OLD.agent_id) THEN
+            ${refuse("A chat that has an agent keeps it and its id")}
           END IF;
           RETURN NULL;`,
         ),
@@ -132,7 +134,7 @@ const TRIGGERS: [table: string, name: string, definition: string][] = [
   [
     "ai.conversations",
     "chat_agent_kept",
-    "AFTER UPDATE OF agent_id ON ai.conversations FOR EACH ROW EXECUTE FUNCTION ai.refuse_chat_agent_change()",
+    "AFTER UPDATE OF id, agent_id ON ai.conversations FOR EACH ROW EXECUTE FUNCTION ai.refuse_chat_agent_change()",
   ],
 ];
 
@@ -170,10 +172,12 @@ const linkToJob = async (db: SQL, table: string, constraint: string) => {
  *   that the end brings its time and either a result or a reason. An ended job never changes again.
  * - It ends with its chat or its agent, and nobody deletes it before.
  * - It keeps the plain id of who gave it, without a foreign key. The person or the account must exist when the job is
- *   created and can be deleted later. The id then stays, so no exception to the rule above is needed.
+ *   created and can be deleted later. The id then stays, so no exception to the rule above is needed. Whoever puts another
+ *   person under that id gives them everything of the first one, not only jobs, so no rule here looks for it.
  * - A message and a turn point only to a job of their own chat.
- * - Its chat belongs to its agent, and stays there: a chat of today can get an agent, and a chat that has one keeps it. So a
- *   new job only reads its chat. It writes nothing there, and nobody is told that the chat has changed.
+ * - Its chat belongs to its agent, and stays there: a chat of today can get an agent, and a chat that has one keeps it
+ *   and its id. A chat without an agent may change both, because it holds no job. So a new job only reads its chat. It writes
+ *   nothing there, and nobody is told that the chat has changed.
  */
 export const migrateAgentJobs = async (db: SQL): Promise<void> => {
   const [installed] = await db<{ exists: boolean }[]>`SELECT to_regclass('ai.agent_jobs') IS NOT NULL AS exists`;

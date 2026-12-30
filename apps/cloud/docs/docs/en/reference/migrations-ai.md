@@ -65,7 +65,8 @@ until a later release:
 | `agent_id` | The agent of the chat. The chat ends with the agent |
 | `private_to` | The person of a private chat with a shared agent. The chat ends with the person |
 
-A chat that has an agent keeps it. The database refuses another agent or none.
+A chat that has an agent keeps it. The database refuses another agent or none, and another id
+for this chat.
 
 Core adds the columns without reading the table. It builds their two indexes after the
 start, while people keep writing in their chats.
