@@ -12,6 +12,8 @@ import { type AuthContext, auth } from "../../server";
 import { requestCaller } from "../../server/caller";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
+import { delegateSessionToAccount } from "../../services/identity";
+import { serviceAccounts } from "../../services/service-accounts";
 import { createTestSession } from "../../services/session/session.test-fixture";
 import { useTestSettings } from "../../services/settings/settings.test-fixture";
 import { prepareAgents } from "./agents.test-fixture";
@@ -193,6 +195,13 @@ suiteFor(
         expect(await levels(authority)).toEqual(expected);
         // Once an application passes the call on, nobody is there themselves.
         expect(await levels(await passedOn(authority))).toEqual(forThem);
+        if (authority.credentialKind !== "session") continue;
+        // An account that acts for them under this very session is not the person, here and in another application.
+        const account = await serviceAccounts.createUserDelegated({ name: `Example ${kind}`, delegatedUserId: person });
+        if (!account.ok) throw new Error(account.error.message);
+        const beside = delegateSessionToAccount(authority, account.data);
+        expect(await levels(beside)).toEqual(forThem);
+        expect(await levels(await passedOn(beside))).toEqual(forThem);
       }
     });
 

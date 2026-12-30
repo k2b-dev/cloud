@@ -7,6 +7,7 @@ import { requestCaller } from "../../server/caller";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { createAccess } from "../../server/services/access";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
+import { delegateSessionToAccount } from "../../services/identity";
 import { serviceAccounts } from "../../services/service-accounts";
 import { createAiShortId } from "../short-id";
 import { prepareAgents } from "./agents.test-fixture";
@@ -31,7 +32,7 @@ const WAYS = {
   "OAuth program": { inPerson: false, signIn: "oauth" },
   "API key": { inPerson: false, signIn: "api_key" },
   "own agent": { inPerson: false },
-  "own agent with a session": { inPerson: false },
+  "own account beside a session": { inPerson: false },
   "passed on by an app": { inPerson: false },
   "work that Cloud calls a session": { inPerson: false },
 } as const satisfies Record<string, { inPerson: boolean; signIn?: string }>;
@@ -139,7 +140,6 @@ databaseSuite()("who may use a chat", () => {
     if (browser.actor.kind !== "user") throw new Error("A person signs in as a person");
     const agent = await agents.addPersonal(userId);
     const byAgent = await asAccount(agent.accountId, userId);
-    const { delegation: _, ...agentActor } = byAgent.actor;
     const key = await serviceAccounts.createUserDelegated({ name: "Example key", delegatedUserId: userId });
     if (!key.ok || byAgent.actor.kind !== "service_account" || !byAgent.actor.delegatedUser) throw new Error("The account is missing");
     const ways: Record<Way, RequestAuthority> = {
@@ -167,7 +167,7 @@ databaseSuite()("who may use a chat", () => {
       },
       "own agent": byAgent,
       // A session and an account at once: the kind of sign-in alone would say that the person sits there.
-      "own agent with a session": { ...browser, actor: agentActor as RequestAuthority["actor"], accessSubject: byAgent.accessSubject },
+      "own account beside a session": delegateSessionToAccount(browser, key.data),
       "passed on by an app": await passedOn(browser),
       "work that Cloud calls a session": {
         actor: browser.actor,
@@ -237,7 +237,9 @@ databaseSuite()("who may use a chat", () => {
   });
 
   test("the table has a row for every sign-in of Cloud", () => {
-    const shown = Object.entries(WAYS).flatMap(([way, facts]) => ("signIn" in facts ? [{ way, signIn: facts.signIn }] : []));
+    const shown = Object.entries(WAYS).flatMap<{ way: string; signIn: string }>(([way, facts]) =>
+      "signIn" in facts ? [{ way, signIn: facts.signIn }] : [],
+    );
     expect(shown.map(({ signIn }) => signIn).sort()).toEqual(Object.keys(SIGN_IN_OF_A_PERSON).sort());
     for (const person of PEOPLE)
       for (const { way, signIn } of shown) {

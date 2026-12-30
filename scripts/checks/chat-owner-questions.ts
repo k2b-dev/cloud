@@ -23,6 +23,7 @@
  *
  * Gaps the rule does not see:
  * - `SELECT *` or `alias.*`, and a table or column name that code puts together (`${"ai." + table}`);
+ * - a property that is read with brackets (`chat["createdByUserId"]`);
  * - a fragment whose alias is bound in another file, unless the alias is `chat` or `conversation`;
  * - a function that takes the owner under another name (`userId`), and an object that holds an `ownerUserId` whose
  *   type stands in another file. The statement in such a function counts where it is written;
