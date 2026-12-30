@@ -15,6 +15,8 @@ export const mailErrorMessages = i18n.define({
       acknowledgementOnlyForPeople: "Only a person can acknowledge draft consolidation",
       attachmentsBlocked:
         "A mailbox rule closes the attachments and the original of this message. A mailbox administrator can review the rule.",
+      originalUnbuildable:
+        "The original of this message cannot be built, because an attachment or its stored data is missing or damaged. The text stays readable.",
       draftMoveNotAllowed: ({ reason }: { reason: string | null }): string =>
         reason === "not_new_message"
           ? "Only a new message can move to another mailbox. Send a reply or forward from its own mailbox."
@@ -38,6 +40,8 @@ export const mailErrorMessages = i18n.define({
       acknowledgementOnlyForPeople: "Nur eine Person kann die Zusammenführung von Entwürfen bestätigen",
       attachmentsBlocked:
         "Eine Regel des Postfachs schließt die Anhänge und das Original dieser Nachricht. Die Postfach-Administration kann die Regel prüfen.",
+      originalUnbuildable:
+        "Das Original dieser Nachricht lässt sich nicht herstellen, weil ein Anhang oder gespeicherte Daten fehlen oder beschädigt sind. Der Text bleibt lesbar.",
       draftMoveNotAllowed: ({ reason }: { reason: string | null }): string =>
         reason === "not_new_message"
           ? "Nur eine neue Nachricht kann in ein anderes Postfach wechseln. Sende Antworten und Weiterleitungen aus ihrem eigenen Postfach."
