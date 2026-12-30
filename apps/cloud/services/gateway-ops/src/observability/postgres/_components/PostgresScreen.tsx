@@ -163,7 +163,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
                 { title: t().total, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.total },
                 { title: t().heap, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.heap, drop: true },
                 { title: t().indexes, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.indexes, drop: true },
-                { title: t().sequentialScans, width: { min: 100, default: 120 }, align: "end", cell: (row) => row.seqScans, drop: true },
+                { title: t().sequentialScans, width: { min: 100, default: 140 }, align: "end", cell: (row) => row.seqScans, drop: true },
                 { title: t().indexScans, width: { min: 100, default: 120 }, align: "end", cell: (row) => row.indexScans, drop: true },
                 { title: t().deadRows, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.dead, drop: true },
                 { title: t().analyze, width: { min: 130, default: 150 }, cell: (row) => row.analyzed, drop: true },

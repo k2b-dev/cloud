@@ -456,6 +456,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 - With the keyboard, Tab reaches the line. The left and right arrow keys move it 8 px, with Shift 64 px. Home and End go to the limits, and Enter resets both columns.
 - On a touch screen a short line between the headings shows where to drag. Its target is 42 px wide and as high as the heading. A tap within 7 px of the line only selects the line. A tap farther away goes to the heading under it, so a narrow column still sorts. A finger that moves down scrolls the page.
+- In a pane narrower than 480 px only a table with `createTableLayout` has lines to drag.
 - There is no line beside a column with `{ fixed }`. With `createTableLayout` there is also none beside a column without a `width`.
 - Without `createTableLayout` the new widths last until the page loads again.
 

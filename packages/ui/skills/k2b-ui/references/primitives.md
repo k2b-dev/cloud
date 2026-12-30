@@ -1206,7 +1206,8 @@ minimum (the last column: 52 px). No other line moves. The arrow keys move it 8 
 Home and End go to the limits; Enter or a double click puts both columns back;
 Escape cancels a drag. On a touch screen a short line marks each place to
 drag, with a target of 42 × 46 px. A tap in that target, but beside the line
-itself, goes to the heading under it. Do not add a second handle.
+itself, goes to the heading under it. In a pane narrower than 480 px only a
+personal layout has lines to drag. Do not add a second handle.
 
 Chips, `Progress`, text buttons are fine in cells. `open(row) => { href } | {
 onOpen }` makes each row open its entry. A column's `mark(row)` leads its

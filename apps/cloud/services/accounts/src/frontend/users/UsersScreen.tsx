@@ -560,12 +560,12 @@ export default function UsersScreen(props: UsersScreenProps) {
               ...(withPeople()
                 ? [{ title: t().groups, width: { min: 140, default: 200 }, cell: (row: UserRow) => groupCell(row.entry), drop: true }]
                 : []),
-              { title: t().status, width: { min: 110, default: 116 }, cell: (row: UserRow) => statusChip(t(), row.entry) },
+              { title: t().status, width: { min: 110, default: 128 }, cell: (row: UserRow) => statusChip(t(), row.entry) },
               ...(withPeople()
                 ? [
                     {
                       title: t().passkey,
-                      width: { min: 90, default: 100 },
+                      width: { min: 90, default: 110 },
                       cell: (row: UserRow) => (row.entry.kind !== "person" ? "–" : row.entry.passkey ? t().passkeyYes : t().passkeyNo),
                       drop: true,
                     },
@@ -574,7 +574,7 @@ export default function UsersScreen(props: UsersScreenProps) {
               {
                 title: t().lastActive,
                 sort: order.by("login"),
-                width: { min: 110, default: 120 },
+                width: { min: 110, default: 136 },
                 align: "end" as const,
                 cell: (row: UserRow) => login(row.entry),
               },

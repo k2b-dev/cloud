@@ -220,7 +220,7 @@ export default function NatsScreen(props: NatsScreenProps) {
                   ? [
                       { title: t().name, width: { min: 120, default: 160 }, cell: (row) => row.name },
                       { title: t().metadataStatus, width: { min: 140, default: 170 }, cell: (row) => worded(row.state) },
-                      { title: t().storage, cell: (row) => row.storage },
+                      { title: t().storage, width: { min: 120, default: 180 }, cell: (row) => row.storage },
                     ]
                   : [
                       { title: t().name, width: { min: 110, default: 140 }, cell: (row) => ({ lines: [row.name, row.version] }) },
@@ -283,7 +283,11 @@ export default function NatsScreen(props: NatsScreenProps) {
                         align: "end",
                         cell: (row) => (row.deadLetters ? toned(row.deadLetters) : row.messages),
                       },
-                      { title: t().replicas, cell: (row) => (row.replicaState ? toned(row.replicaState) : row.replicas) },
+                      {
+                        title: t().replicas,
+                        width: { min: 120, default: 180 },
+                        cell: (row) => (row.replicaState ? toned(row.replicaState) : row.replicas),
+                      },
                     ]
                   : [
                       {
