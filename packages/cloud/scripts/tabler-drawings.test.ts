@@ -30,8 +30,10 @@ test("a browser finds a part of the font for every icon", async () => {
   const covered = new Set<number>();
   for (const [, ranges] of sheet.matchAll(/unicode-range:([^;}]+)/g))
     for (const range of ranges!.split(",")) {
-      const [from, to = from] = range.trim().slice(2).split("-");
-      for (let point = Number.parseInt(from!, 16); point <= Number.parseInt(to!, 16); point++) covered.add(point);
+      // `U+1021?` is every point from 10210 to 1021F.
+      const [first, last = first] = range.trim().slice(2).split("-");
+      const [from, to] = [first!.replaceAll("?", "0"), last!.replaceAll("?", "F")];
+      for (let point = Number.parseInt(from, 16); point <= Number.parseInt(to, 16); point++) covered.add(point);
     }
   const icons = [...sheet.matchAll(/\.ti-([a-z0-9-]+):before\{content:"([^"]+)"/g)];
   expect(icons.length).toBeGreaterThan(5000);
