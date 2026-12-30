@@ -2,6 +2,7 @@ import type { Calendar } from "./calendar";
 import { DAY_MINUTES, type Day, startOfWeek } from "./days";
 import { type Entry, partOnDay, spanDays } from "./entries";
 import { contentOf, isAbove, spotStyle } from "./hours-plan";
+import { placeIn } from "./scale";
 import type { Times } from "./target";
 import { eventTone, toneOf, toneStyle } from "./tones";
 
@@ -94,15 +95,14 @@ export const createMarks = (calendar: Calendar) => {
           const rect = handle?.rectOf({ day, days: stop - day });
           const layer = rect && handle?.layerOf?.({ day });
           if (!rect || !layer) continue;
-          const box = layer.getBoundingClientRect();
-          const [left, top] = [rect.left - box.left - layer.clientLeft, rect.top - box.top - layer.clientTop];
+          const { left, top, width, height } = placeIn(layer, rect);
           const [before, after] = [first < start, end >= start + days];
-          const key = [day, left, top, rect.width, rect.height, before, after, marked.top].join(" ");
+          const key = [day, left, top, width, height, before, after, marked.top].join(" ");
           const place = (mark: HTMLElement, at: { left: number; right: number; top: number; height: number }) => {
             if (before) mark.dataset.before = "";
             if (after) mark.dataset.after = "";
             mark.style.left = px(left + at.left);
-            mark.style.width = px(rect.width - at.left - at.right);
+            mark.style.width = px(width - at.left - at.right);
             mark.style.top = px(top + at.top);
             mark.style.height = px(at.height);
             return mark;
@@ -116,7 +116,7 @@ export const createMarks = (calendar: Calendar) => {
                 left: before ? -1 : 2,
                 right: after ? -2 : 1,
                 top: 2,
-                height: rect.height - 3,
+                height: height - 3,
               });
               if (as === "target" || !entry) return [area];
               const drawn = toned(element("div", "k2-tcal-entry k2-tcal-tone"), marked);
@@ -138,7 +138,7 @@ export const createMarks = (calendar: Calendar) => {
           const rect = handle?.rectOf({ day, from: 0, to: DAY_MINUTES });
           const layer = rect && handle?.layerOf?.({ day, from, to });
           if (!rect || !layer) continue;
-          const hour = rect.height / 24;
+          const hour = placeIn(layer, rect).height / 24;
           const [before, after] = [times.from < day * DAY_MINUTES, times.to > (day + 1) * DAY_MINUTES];
           made.push({
             layer,
