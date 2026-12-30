@@ -667,6 +667,46 @@ describe("the dashboard on v2 in a browser", () => {
         const texts = lang === "de" ? ["28.08.2028", "28.08.2028", "20:08"] : ["08/28/2028", "08/28/2028", "10:08 PM"];
         const inputs = widget.locator("[data-kind='date'] input, [data-kind='datetime'] input");
         await inputs.first().waitFor();
+        /** What stands around each input, on a page and in the shell of the phone apps, where all of it is larger. */
+        const looks = () =>
+          widget.evaluate((node) => {
+            const look = (element: Element) => {
+              const { color, fontSize, fontWeight, lineHeight } = getComputedStyle(element);
+              return [color, fontSize, fontWeight, lineHeight].join(" ");
+            };
+            const read = () =>
+              ["text", "date", "datetime"].map((kind) => {
+                const field = node.querySelector(`[data-kind="${kind}"]`)!;
+                const message =
+                  field.querySelector(".k2b-field__error, .k2-field-message") ?? field.querySelector(".k2b-field__description")!;
+                return {
+                  label: look(field.querySelector("label, .k2-field-label")!),
+                  message: look(message),
+                  input: getComputedStyle(field.querySelector("input")!).fontSize,
+                };
+              });
+            const clocks = () => look(node.querySelector(".cloud-blocks__form-clocks")!);
+            const page = { fields: read(), clocks: clocks() };
+            document.documentElement.setAttribute("data-k2b-mobile-shell", "");
+            const height = (kind: string) =>
+              node.querySelector(`[data-kind="${kind}"] :is(.k2-input, .k2b-input-frame, .k2b-text-input)`)!.getBoundingClientRect().height;
+            // wide enough for a day and its calendar button on one line
+            node.style.width = "400px";
+            const shell = { fields: read(), clocks: clocks(), heights: ["text", "date", "datetime"].map(height) };
+            node.style.width = "";
+            document.documentElement.removeAttribute("data-k2b-mobile-shell");
+            return { page, shell };
+          });
+        await settled(page);
+        const hints = await looks();
+        for (const { fields, clocks } of [hints.page, hints.shell]) {
+          expect(fields).toEqual([fields[0]!, fields[0]!, fields[0]!]);
+          // the line about a change of the clocks reads as a hint
+          expect(clocks).toBe(fields[0]!.message);
+        }
+        expect(hints.shell.fields[0]!.message).not.toBe(hints.page.fields[0]!.message);
+        // in the shell every field is as high as the text field
+        expect(new Set(hints.shell.heights).size).toBe(1);
         for (const [index, text] of texts.entries()) {
           await inputs.nth(index).fill(text);
           await inputs.nth(index).press("Tab");
@@ -675,13 +715,11 @@ describe("the dashboard on v2 in a browser", () => {
         await widget.locator(".k2-field-message[data-error]").nth(1).waitFor();
         await settled(page);
         await shoot(page, `dashboard-form-narrow-${lang}-${touch ? "finger" : "mouse"}`);
+        const errors = await looks();
+        for (const { fields } of [errors.page, errors.shell]) expect(fields).toEqual([fields[0]!, fields[0]!, fields[0]!]);
         const found = await widget.evaluate((node) => {
           const narrowest = node.getBoundingClientRect().width;
           const field = (kind: string) => node.querySelector<HTMLElement>(`[data-kind="${kind}"]`)!;
-          const look = (element: Element) => {
-            const { color, fontSize, fontWeight, lineHeight } = getComputedStyle(element);
-            return [color, fontSize, fontWeight, lineHeight].join(" ");
-          };
           const height = (element: Element) => Math.round(element.getBoundingClientRect().height);
           const cut: string[] = [];
           const beside: boolean[] = [];
@@ -703,21 +741,121 @@ describe("the dashboard on v2 in a browser", () => {
             const [day, time] = [...field("datetime").querySelectorAll(".k2-input")].map((part) => part.getBoundingClientRect().top);
             beside.push(day === time);
           }
-          const messages = [...node.querySelectorAll(".k2-field-message[data-error]")].map(look);
-          const error = look(node.querySelector(".k2b-field__error")!);
-          return {
-            narrowest,
-            cut,
-            turns: beside.filter((now, at) => at > 0 && now !== beside[at - 1]).length,
-            messages,
-            error,
-          };
+          return { narrowest, cut, turns: beside.filter((now, at) => at > 0 && now !== beside[at - 1]).length };
         });
         expect(found.narrowest).toBeLessThan(150);
         expect(found.cut).toEqual([]);
-        expect(found.messages).toEqual([found.error, found.error]);
         // below each other in a narrow place, beside each other in a wide one, and nothing in between
         expect(found.turns).toBe(1);
+      } finally {
+        answer = answerAll;
+        await close();
+      }
+    }, 30_000);
+
+  for (const { touch, lang } of [
+    { touch: false, lang: "en" },
+    { touch: true, lang: "en" },
+    { touch: false, lang: "de" },
+    { touch: true, lang: "de" },
+  ])
+    test(`a form with every kind of field breaks no word that has room (${lang}, ${touch ? "finger" : "mouse"})`, async () => {
+      const options = [
+        { value: "city", label: "City bike" },
+        { value: "cargo", label: "Cargo bike with a box" },
+      ];
+      const said = { hint: "What the shop should know", required: true } as const;
+      const block = {
+        kind: "Form",
+        id: "rent",
+        title: "Rent a bike",
+        fields: [
+          { kind: "text", name: "text", label: "Your name", ...said },
+          { kind: "markdown", name: "markdown", label: "Note for the shop", value: "Some **words**", ...said },
+          { kind: "multiline", name: "multiline", label: "Where you go", value: "To the lake", ...said },
+          { kind: "number", name: "from", label: "First day", unit: "km", ...said },
+          { kind: "number", name: "to", label: "Second day", unit: "km", ...said },
+          { kind: "choice", mode: "one", name: "one", label: "Kind of bike", options, ...said },
+          { kind: "choice", mode: "many", name: "many", label: "Other bikes", options, ...said },
+          { kind: "date", name: "day", label: "Rental day", ...said },
+          { kind: "datetime", name: "back", label: "Back by", ...said },
+        ],
+        submit: "Rent",
+        then: { action: "bikes.action.rent" },
+      } as const;
+      answer = async (asked, write) => {
+        for (const entry of asked)
+          write({
+            type: "widget",
+            id: entry.id,
+            key: entry.key,
+            status: "ok",
+            ms: 1,
+            widget: {
+              title: "Bikes",
+              blocks: [],
+              formId: "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f",
+              view: {
+                version: 1,
+                blocks: [
+                  {
+                    ...block,
+                    fields: block.fields.map((field) =>
+                      field.kind === "choice" ? { ...field, options: [...field.options] } : { ...field },
+                    ),
+                  },
+                ],
+              },
+            },
+          });
+      };
+      const { page, close } = await open(
+        { width: 320, height: 844, touch },
+        {
+          lang,
+          props: {
+            ...baseProps,
+            catalog: [{ ...catalog[0]!, sizes: ["small"], capability: true }],
+            board: [{ ...board[0], size: "small" }],
+            kept: [],
+          },
+        },
+      );
+      try {
+        await answered(page, "spaces/today");
+        const widget = tile(page, "spaces/today");
+        await widget.locator("[data-kind='date'] input").waitFor();
+        await widget.locator("[data-kind='markdown'] textarea").waitFor();
+        await settled(page);
+        /** Each word that stands on more than one line, with the width of the tile. */
+        const broken = () =>
+          widget.evaluate((node) => {
+            const found = new Set<string>();
+            let read = 0;
+            const narrowest = node.getBoundingClientRect().width;
+            for (let width = narrowest; width < 680; width += 4) {
+              node.style.width = `${width}px`;
+              const texts = document.createTreeWalker(node.querySelector("form")!, NodeFilter.SHOW_TEXT);
+              for (let text = texts.nextNode(); text; text = texts.nextNode())
+                for (const word of text.textContent!.matchAll(/[^\s-]+/g)) {
+                  const range = document.createRange();
+                  range.setStart(text, word.index);
+                  range.setEnd(text, word.index + word[0].length);
+                  read += 1;
+                  if (new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size > 1)
+                    found.add(`${word[0]} at ${Math.round(width)} px`);
+                }
+            }
+            node.style.width = "";
+            return { found: [...found], read };
+          });
+        const hints = await broken();
+        expect(hints.read).toBeGreaterThan(1_000);
+        expect(hints.found).toEqual([]);
+        await widget.getByRole("button", { name: "Rent", exact: true }).click();
+        await widget.locator(".k2-field-message[data-error]").nth(1).waitFor();
+        await settled(page);
+        expect((await broken()).found).toEqual([]);
       } finally {
         answer = answerAll;
         await close();

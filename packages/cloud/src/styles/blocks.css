@@ -693,13 +693,17 @@
   grid-template-columns: repeat(auto-fit, minmax(min(max(10rem, (100% - 0.875rem) / 2 - 0.5px), 100%), 1fr));
   gap: 0.875rem;
   margin-top: 0.25rem;
-  /* A word longer than a narrow tile breaks, so it is read whole and no field grows past the tile. */
-  overflow-wrap: anywhere;
 }
 
 .k2b-ui .cloud-blocks__form-field {
   min-width: 0;
   grid-column: 1 / -1;
+}
+
+/* In a label, a hint or an error a word longer than a narrow tile breaks, so it is read whole and no field grows past the
+   tile. Not in the controls: parts that share a line, such as the counts below Markdown, would shrink below their words. */
+.k2b-ui .cloud-blocks__form-field :is(.k2b-field__label, .k2b-field__description, .k2b-field__error, .k2-field-message, .cloud-blocks__form-clocks) {
+  overflow-wrap: anywhere;
 }
 
 /* The two fields of a pair are the grid's own children: the shared field rows then keep both inputs level, also when
@@ -826,7 +830,8 @@
   color: var(--k2b-danger-text);
 }
 
-:is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .cloud-blocks__form-date :is(.cloud-blocks__form-clocks, .k2-field-message) {
+:is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .cloud-blocks__form-date > .cloud-blocks__form-clocks,
+:is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .cloud-blocks__form-date > .k2-field > .k2-field-message {
   /* v2-field-type: allow the hints of the other fields grow on the phone, too */
   font: 400 0.875rem / 1.25rem var(--k2-font);
 }

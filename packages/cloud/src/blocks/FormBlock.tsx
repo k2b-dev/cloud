@@ -26,8 +26,9 @@ type Review = Extract<ViewFormReply, { status: "review" }>;
  */
 type Phase = "editing" | "sending" | "review" | "confirming" | "done" | "expired" | "unknown";
 /**
- * What the foot says after an answer that leaves the form open. `corrected` says nothing: it keeps the room of `check`
- * until the form is sent again, because a date is corrected by the very press on the button beside these words.
+ * What the foot says after an answer that leaves the form open. `corrected` says nothing: in a form with a date it keeps
+ * the room of `check` until the form is sent again, because a date is corrected by the very press on the button beside
+ * these words.
  */
 type Feedback = "check" | "corrected" | "changed" | "failed";
 
@@ -210,7 +211,8 @@ export function FormBlock(props: {
     if (checked()) setErrors(check(values()));
   };
   createEffect(() => {
-    if (feedback() === "check" && Object.keys(errors()).length === 0 && !typed.pending()) setFeedback("corrected");
+    if (feedback() === "check" && Object.keys(errors()).length === 0 && !typed.pending())
+      setFeedback(props.block.fields.some((field) => field.kind === "date" || field.kind === "datetime") ? "corrected" : undefined);
   });
   const focusField = (name: string | undefined) => {
     const place = name
