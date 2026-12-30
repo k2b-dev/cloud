@@ -756,6 +756,9 @@ describe("Rights", () => {
           "a new name",
           async (tab: Page) => {
             await press(inNav(tab, GARDEN));
+            await entry(tab, PLANS).waitFor();
+            // A key counts only once the entries have stood for a moment.
+            await stand(tab);
             await entry(tab, PLANS).focus();
             await tab.keyboard.press("F2");
             await field(tab).fill("Beete neu");
