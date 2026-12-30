@@ -2420,7 +2420,9 @@ export const commitSyncBatch = async (params: {
     // The Drafts role is read again with the locked folder: an administrator may have moved it
     // while the batch read the provider. Only a folder predating the recovery flag needs
     // its history once. Expiration of a successful run can never revive an old failure.
-    const [lockedFolder] = await tx<{ id: string; reconcile_next_low: string | null; is_drafts: boolean; recovering: boolean }[]>`
+    const [lockedFolder] = await tx<
+      { id: string; reconcile_next_low: string | null; waiting_events: string[] | null; is_drafts: boolean; recovering: boolean }[]
+    >`
       SELECT
         f.id,
         (EXISTS (
@@ -2442,6 +2444,7 @@ export const commitSyncBatch = async (params: {
           ORDER BY terminal.started_at DESC, terminal.id DESC LIMIT 1
         ), false)) AS recovering,
         f.envelope_cursor ->> 'reconcileNextLow' AS reconcile_next_low,
+        f.envelope_cursor -> 'waitingEvents' AS waiting_events,
         (
           EXISTS (
             SELECT 1
@@ -2491,7 +2494,8 @@ export const commitSyncBatch = async (params: {
       );
     }
 
-    let waitingEvents = params.cursor.waitingEvents ?? [];
+    // The hydration job may have struck copies from the stored note since this batch read it.
+    let waitingEvents = lockedFolder.waiting_events ?? [];
     if (waitingEvents.length > 0) waitingEvents = await settleWaitingEvents(tx, waitingEvents);
 
     const hydratedIds: string[] = [];
@@ -2866,7 +2870,6 @@ export const syncFolderBatch = async (
               !beforeCursor || uidValidityChanged
                 ? initialCursor(status.uidValidity, currentHighUid, status.highestModseq)
                 : structuredClone(beforeCursor);
-            if (waitingEvents.length > 0) cursor.waitingEvents = waitingEvents;
 
             await checkVanishedMessages({ cursor, status, folderId, draftsFolder, countDrafts });
 

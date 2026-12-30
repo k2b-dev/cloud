@@ -31,7 +31,7 @@ import { parseMessageReceiptSource, recordMessageReceipt } from "./message-recei
 import { assessMessageSourceSize } from "./message-source-size";
 import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
-import { dropReceivedEventOfKnownSource, publishOwedReceivedEvent } from "./received-event";
+import { publishOwedReceivedEvent, wasReceived } from "./received-event";
 import { SEARCH_CHUNK_CHARACTERS, splitSearchText } from "./search-chunks";
 import { messageLinkDomains } from "./security-evidence";
 
@@ -429,8 +429,11 @@ const mergeVerifiedDuplicate = async (params: {
   messageId: string;
   sourceHash: string;
 }): Promise<VerifiedDuplicateResult> => {
-  const canonicalIdentities = await params.db<{ id: string }[]>`
-    SELECT candidate.id
+  // Whether the mailbox received either message, asked before the copies of both become one's.
+  const canonicalIdentities = await params.db<{ id: string; received: boolean; current_received: boolean }[]>`
+    SELECT candidate.id,
+      NOT candidate.receipt_pending AND ${wasReceived(sql`candidate.id`)} AS received,
+      NOT current_message.receipt_pending AND ${wasReceived(sql`current_message.id`)} AS current_received
     FROM mail.message_contents current_message
     JOIN mail.message_contents candidate
       ON candidate.mailbox_id = current_message.mailbox_id
@@ -551,11 +554,14 @@ const mergeVerifiedDuplicate = async (params: {
     SET message_id = ${canonical.id}::uuid
     WHERE message_id = ${params.messageId}::uuid
   `;
+  // The remaining message owes the event of both, unless the mailbox received one of them.
+  const received = canonicalIdentities.some((identity) => identity.received || identity.current_received);
   await params.db`
     UPDATE mail.message_contents canonical_message
     SET
       source_blob_id = COALESCE(canonical_message.source_blob_id, current_message.source_blob_id),
-      source_hash = COALESCE(canonical_message.source_hash, current_message.source_hash)
+      source_hash = COALESCE(canonical_message.source_hash, current_message.source_hash),
+      receipt_pending = NOT ${received}::boolean AND (canonical_message.receipt_pending OR current_message.receipt_pending)
     FROM mail.message_contents current_message
     WHERE canonical_message.id = ${canonical.id}::uuid
       AND current_message.id = ${params.messageId}::uuid
@@ -1033,7 +1039,6 @@ export const storeMessageText = async (
 ): Promise<{ canonicalMessageId: string | null; hasAttachments: boolean; activity: boolean }> => {
   const duplicate = await mergeVerifiedDuplicate({ db: tx, messageId, sourceHash: text.source.contentHash });
   if (duplicate.canonicalMessageId) {
-    // Its first copy may have waited in All Mail for this one.
     if (duplicate.owedReceivedEvent) await publishOwedReceivedEvent(tx, duplicate.canonicalMessageId);
     return { canonicalMessageId: duplicate.canonicalMessageId, hasAttachments: false, activity: false };
   }
@@ -1135,7 +1140,6 @@ export const storeMessageText = async (
     );
     await indexMessageAttachments(tx, messageId, { contentIds: shown, linkDomains: messageLinkDomains(text.sanitizedHtml) });
   }
-  if (duplicate.duplicateFound) await dropReceivedEventOfKnownSource(tx, messageId);
   const workStateEvent = duplicate.duplicateFound ? null : await applyVerifiedConversationTransition({ db: tx, messageId });
   const receiptEvent =
     duplicate.duplicateFound || !text.receipt
