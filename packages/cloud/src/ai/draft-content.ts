@@ -9,6 +9,10 @@ export type StoredAiDraftContentPart = AiDraftContentPart | FormerProjectFilePar
 export const hasFormerProjectFile = (content: readonly StoredAiDraftContentPart[]): boolean =>
   content.some((part) => part.type === "project-file");
 
+/** Whether `text` still names a file of a former Project that `content` holds, by its path or by its file name. */
+export const namesFormerProjectFile = (content: readonly StoredAiDraftContentPart[], text: string): boolean =>
+  content.some((part) => part.type === "project-file" && text.includes(part.path.split("/").at(-1) || part.path));
+
 /** Stored content as it is used today: the file of a former Project is gone, its path stays as words of the person. */
 export const readAiDraftContent = (content: readonly StoredAiDraftContentPart[]): AiDraftContentPart[] => {
   const read: AiDraftContentPart[] = [];

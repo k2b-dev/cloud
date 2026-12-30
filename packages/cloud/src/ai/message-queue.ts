@@ -15,6 +15,7 @@ import {
   aiDraftTurnContent,
   editAiDraftText,
   hasFormerProjectFile,
+  namesFormerProjectFile,
   readAiDraftContent,
   type StoredAiDraftContentPart,
 } from "./draft-content";
@@ -213,17 +214,19 @@ export const listQueuedMessages = async (
   );
   return rows.map((row, index) => {
     const content = readAiDraftContent(row.content);
+    // The file is gone already while the message waits, so its author reads that from the start and not only when its turn comes.
+    const error = hasFormerProjectFile(row.content) ? AI_QUEUE_PROJECT_FILE_GONE : row.error;
     return {
       id: row.id,
       content,
       text: queuedText({ content, origin: row.origin }),
       origin: origins[index]!,
-      state: row.send_requested_at ? "sending" : row.error ? "failed" : "pending",
+      state: row.send_requested_at ? "sending" : error ? "failed" : "pending",
       createdAt: new Date(row.created_at).toISOString(),
       authorIsViewer: Boolean(viewer.userId && row.author_user_id === viewer.userId),
-      failed: Boolean(row.error),
-      error: row.error,
-      retrying: row.status === "pending" && row.error === "dispatch_failed",
+      failed: Boolean(error),
+      error,
+      retrying: row.status === "pending" && error === "dispatch_failed",
     };
   });
 };
@@ -438,8 +441,8 @@ export const editQueuedMessage = async (
   sql.begin(async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
     const [row] = await tx<
-      { submission: Submission; content: StoredAiDraftContentPart[] }[]
-    >`SELECT submission, content FROM ai.queued_messages
+      { submission: Submission; content: StoredAiDraftContentPart[]; error: string | null }[]
+    >`SELECT submission, content, error FROM ai.queued_messages
     WHERE id = ${id}::uuid AND conversation_id = ${conversationId}::uuid AND status IN ('pending','failed')
       AND author_user_id=${source.author.user.id}::uuid
       AND NOT EXISTS (SELECT 1 FROM ai.queued_messages q WHERE q.conversation_id=${conversationId}::uuid AND q.send_requested_at IS NOT NULL AND q.status IN ('pending','failed')) FOR UPDATE`;
@@ -467,11 +470,14 @@ export const editQueuedMessage = async (
         ],
       },
     };
+    // The edited text holds the file of a former Project only as words. An edit made while the message still waited may
+    // come from a page that never said so: a text that goes on naming the file stays here once and says why.
+    const told = row.error === AI_QUEUE_PROJECT_FILE_GONE;
+    const gone = !told && namesFormerProjectFile(row.content, text);
     await tx`UPDATE ai.queued_messages SET submission = (${JSON.stringify(submission)}::text)::jsonb,
     content = (${JSON.stringify(content)}::text)::jsonb, revision=revision+1,
-    -- The edited text names the file of a former Project only as words, so the message waits like any other again.
-    status = CASE WHEN error=${AI_QUEUE_PROJECT_FILE_GONE} THEN 'pending' ELSE status END,
-    error = NULLIF(error, ${AI_QUEUE_PROJECT_FILE_GONE}) WHERE id = ${id}::uuid`;
+    status = CASE WHEN ${gone} THEN 'failed' WHEN ${told} THEN 'pending' ELSE status END,
+    error = CASE WHEN ${gone} THEN ${AI_QUEUE_PROJECT_FILE_GONE} WHEN ${told} THEN NULL ELSE error END WHERE id = ${id}::uuid`;
     return "edited";
   });
 

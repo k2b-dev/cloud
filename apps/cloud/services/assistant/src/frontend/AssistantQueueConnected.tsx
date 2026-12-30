@@ -127,6 +127,8 @@ export default function AssistantQueueConnected(props: {
         host().putIntoField(conversationId, content, generation !== host().generation(conversationId));
       await host().reload();
       explain(result, texts().restoredUnknown);
+      // The field shows the path like any other words: the person reads that the file is gone before they send them.
+      if (result.state === "removed" && entry.error === "project_file_gone") host().fail(texts().projectFileGone);
     });
   };
 

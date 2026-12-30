@@ -16,6 +16,7 @@ import { FORMER_PROJECT_WORDS, insertFormerProject } from "./projects.test-fixtu
 import { AI_QUEUE_PROJECT_FILE_GONE } from "./queue-contracts";
 import { aiRoutes } from "./routes";
 import * as settings from "./settings";
+import { createAiShortId } from "./short-id";
 import { aiSkills } from "./skills";
 import { aiConversations } from "./store";
 import { tickAiWakeups } from "./wakeup-tick";
@@ -333,6 +334,70 @@ suiteFor(
         await go(await formerChat(access));
       }, 30_000);
 
+  /**
+   * The first statement that wants to read a stored Project while `run` is pending. Every table of the Projects is locked
+   * meanwhile, so such a statement waits and names itself, also when its caller would hide a failure.
+   */
+  const readsOfProjects = async (run: () => Promise<unknown>): Promise<string | null> => {
+    const tables = await sql<{ id: number; name: string }[]>`SELECT c.oid::int AS id,c.oid::regclass::text AS name FROM pg_class c
+      WHERE c.relnamespace='ai'::regnamespace AND c.relkind='r' AND c.relname LIKE 'project%' ORDER BY 2`;
+    expect(tables.map((table) => table.name)).toEqual(expect.arrayContaining(["ai.projects", "ai.project_access", "ai.project_knowledge"]));
+    let work: Promise<unknown> = Promise.resolve();
+    const found = await sql.begin(async (tx) => {
+      await tx.unsafe(`LOCK TABLE ${tables.map((table) => table.name).join(",")} IN ACCESS EXCLUSIVE MODE`);
+      let pending = true;
+      work = run().finally(() => {
+        pending = false;
+      });
+      // The caller waits for it below, after the lock is gone.
+      work.catch(() => {});
+      while (pending) {
+        const [waiting] = await tx<{ query: string }[]>`SELECT a.query FROM pg_locks l JOIN pg_stat_activity a USING(pid)
+          WHERE NOT l.granted AND a.datname=current_database() AND l.relation::int=ANY(${`{${tables.map((table) => table.id).join(",")}}`}::int[])`;
+        if (waiting) return waiting.query;
+        await Bun.sleep(10);
+      }
+      return null;
+    });
+    await work;
+    return found;
+  };
+
+  test("keeps what an earlier answer read from the Project, and reads nothing from it again", async () => {
+    const chat = await formerChat("closed");
+    const [last] = await sql<{ seq: number; loop_id: string }[]>`SELECT seq,loop_id FROM ai.messages
+      WHERE conversation_id=${chat.id}::uuid ORDER BY seq DESC LIMIT 1`;
+    const call = { type: "tool_call", id: "old-knowledge", name: "read_project_knowledge", args: { id: "Knw001" } };
+    const stored = [
+      { role: "assistant", content: [call], stopReason: "tool_use" },
+      { role: "tool_result", callId: call.id, name: call.name, result: { title: "Hausregeln", content: "Lieferung nur vormittags." } },
+      { role: "assistant", content: [{ type: "text", text: "Geliefert wird vormittags." }], stopReason: "stop" },
+    ];
+    for (const [index, message] of stored.entries())
+      await sql`INSERT INTO ai.messages(short_id,conversation_id,seq,kind,role,message,loop_id)
+        VALUES(${createAiShortId()},${chat.id}::uuid,${last!.seq + index + 1},'message',${message.role},${JSON.stringify(message)}::text::jsonb,${last!.loop_id})`;
+    const results = () =>
+      sql`SELECT message->'result' AS result FROM ai.messages WHERE conversation_id=${chat.id}::uuid AND role='tool_result'`;
+    const before = await results();
+
+    const read = await readsOfProjects(async () => {
+      await send(chat, "Und wann wird abgeholt?");
+      expect(await settle(chat)).toBe("completed");
+    });
+    expect(read).toBeNull();
+    // The chat keeps what it holds: the model gets the old call with its result, and no tool that could repeat it.
+    const request = JSON.parse(requests.at(-1)!) as {
+      messages: { role: string; content: unknown }[];
+      tools?: { function: { name: string } }[];
+    };
+    expect(request.messages.filter((message) => message.role === "tool").map((message) => JSON.stringify(message.content))).toEqual([
+      expect.stringContaining("Lieferung nur vormittags."),
+    ]);
+    expect(JSON.stringify(request.messages.at(-1))).toContain("Und wann wird abgeholt?");
+    expect(request.tools?.map((tool) => tool.function.name) ?? []).not.toContain("read_project_knowledge");
+    expect(await results()).toEqual(before);
+  }, 30_000);
+
   for (const person of ["member", "manager", "stranger"] as const)
     test(`stays closed to ${person === "stranger" ? "a stranger" : `a ${person} of the Project`} on every way`, async () => {
       const chat = await formerChat("open");
@@ -411,7 +476,7 @@ suiteFor(
       submission=submission||${JSON.stringify(storedProject(projects.closed))}::text::jsonb WHERE id=${id}::uuid`;
     return { id, turn };
   };
-  const queue = async (chat: Chat): Promise<{ id: string; text: string; failed: boolean; error: string | null }[]> =>
+  const queue = async (chat: Chat): Promise<{ id: string; text: string; state: string; failed: boolean; error: string | null }[]> =>
     accepted(await owner("GET", `/conversations/${chat.shortId}/queue`));
 
   test("a queued message with a file of the Project is not sent, keeps its text and says why; edited, it goes", async () => {
@@ -433,6 +498,46 @@ suiteFor(
     expect(await settle(chat)).toBe("completed");
     expectClean("Prüf bitte die Liste im Anhang");
     expect(await queue(chat)).toEqual([]);
+  }, 30_000);
+
+  test("edited while it still waits, such a message says that the file is gone before it goes; the one behind it waits as ever", async () => {
+    const chat = await formerChat("closed");
+    const { id, turn } = await queuedWithFile(chat);
+    const behind = crypto.randomUUID();
+    await send(chat, "Und wie breit ist er?", behind);
+    // The list says it from the start, not only when the turn of the message comes.
+    expect(await queue(chat)).toMatchObject([
+      { id, state: "failed", failed: true, error: AI_QUEUE_PROJECT_FILE_GONE, retrying: false },
+      { id: behind, state: "pending", failed: false, error: null },
+    ]);
+    // A page from before never said so. Its edit goes on naming the file, so it is kept and does not go out.
+    const edit = async (text: string) => accepted(await owner("PATCH", `/conversations/${chat.shortId}/queue/${id}`, { text }));
+    await edit("Prüf bitte gleich /project/lager/liste.csv");
+    await sql`UPDATE ai.turns SET status='completed',completed_at=now() WHERE id=${turn.id}::uuid`;
+    expect(await settle(chat)).toBeNull();
+    expect(requests).toEqual([]);
+    expect(await queue(chat)).toMatchObject([
+      { id, text: "Prüf bitte gleich /project/lager/liste.csv", failed: true, error: AI_QUEUE_PROJECT_FILE_GONE },
+      { id: behind, failed: false, error: null },
+    ]);
+    // Now the person knows, and their next edit goes; the message behind it follows.
+    await edit("Prüf bitte die Liste im Anhang");
+    expect(await settle(chat)).toBe("completed");
+    expectClean("Prüf bitte die Liste im Anhang");
+    expect(requests.join("")).not.toContain("Und wie breit ist er?");
+    expect(await queue(chat)).toMatchObject([{ id: behind, failed: false, error: null }]);
+    expect(await settle(chat)).toBe("completed");
+    expect(await queue(chat)).toEqual([]);
+  }, 30_000);
+
+  test("edited while it still waits so that it no longer names the file, such a message goes at its turn", async () => {
+    const chat = await formerChat("closed");
+    const { id, turn } = await queuedWithFile(chat);
+    await accepted(await owner("PATCH", `/conversations/${chat.shortId}/queue/${id}`, { text: "Prüf bitte den Anhang" }));
+    expect(await queue(chat)).toMatchObject([{ id, state: "pending", failed: false, error: null }]);
+    await sql`UPDATE ai.turns SET status='completed',completed_at=now() WHERE id=${turn.id}::uuid`;
+    expect(await settle(chat)).toBe("completed");
+    expectClean("Prüf bitte den Anhang");
   }, 30_000);
 
   test("sending such a message at once names the reason and leaves the running answer alone", async () => {
