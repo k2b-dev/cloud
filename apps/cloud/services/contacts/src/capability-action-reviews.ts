@@ -85,9 +85,10 @@ const moveTexts = {
       decline: "Cancel",
     },
     loses: "The contact loses its tags and its links to other contacts. Moving it back does not restore them.",
-    gained: "New access to the contact: {people}.",
-    lost: "No more access to the contact: {people}.",
-    changed: "Still access, but with other rights: {people}.",
+    gained: "Newly shared with: {people}.",
+    lost: "No longer shared with: {people}.",
+    changed: "Still shared, but with other rights: {people}.",
+    afterwards: "After the move, the contact is shared with: {people}.",
     differs: "The two books are shared differently, so who can see or change the contact may change.",
     group: ({ name }: { name: string }) => `group ${name}`,
     everyoneSignedIn: "everyone who is signed in",
@@ -102,9 +103,10 @@ const moveTexts = {
       decline: "Abbrechen",
     },
     loses: "Der Kontakt verliert seine Tags und seine Verknüpfungen mit anderen Kontakten. Zurückverschieben stellt sie nicht wieder her.",
-    gained: "Neuer Zugriff auf den Kontakt: {people}.",
-    lost: "Kein Zugriff mehr auf den Kontakt: {people}.",
-    changed: "Weiter Zugriff, aber mit anderen Rechten: {people}.",
+    gained: "Neu geteilt mit: {people}.",
+    lost: "Nicht mehr geteilt mit: {people}.",
+    changed: "Weiter geteilt, aber mit anderen Rechten: {people}.",
+    afterwards: "Nach dem Verschieben ist der Kontakt geteilt mit: {people}.",
     differs: "Die beiden Adressbücher sind unterschiedlich geteilt. Deshalb kann sich ändern, wer den Kontakt sehen oder bearbeiten kann.",
     group: ({ name }: { name: string }) => `Gruppe ${name}`,
     everyoneSignedIn: "alle angemeldeten Personen",
@@ -112,7 +114,11 @@ const moveTexts = {
   },
 };
 
-/** The question before a move. It says who gains and who loses access, or only that access changes if `who` is missing. */
+/**
+ * The question before a move, or only that access changes if `who` is missing. It says with whom the contact is shared and
+ * not who has access: somebody in a group that is no longer named can keep access in another way. When somebody is no
+ * longer named, it therefore also says with whom the contact is shared afterwards.
+ */
 export const contactMoveReview = (
   locale: string | undefined,
   move: {
@@ -132,7 +138,8 @@ export const contactMoveReview = (
     if (principal.type === "group") return { name: line(t.group({ name })) };
     return { name: principal.type === "public" ? t.everyone : principal.type === "authenticated" ? t.everyoneSignedIn : name };
   };
-  const named = (["gained", "lost", "changed"] as const).flatMap((kind) => {
+  const kinds = ["gained", "lost", "changed", ...(who?.lost.length ? (["afterwards"] as const) : [])] as const;
+  const named = kinds.flatMap((kind) => {
     const members = who?.[kind] ?? [];
     return members.length === 0
       ? []

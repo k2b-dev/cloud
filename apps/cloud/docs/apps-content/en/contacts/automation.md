@@ -89,8 +89,10 @@ For `contact.move`, target the source and add
 `refs: { targetBookId: { type: "contacts.book", id: destinationBookId } }`.
 Review and execution check write access to both books. Chat and MCP use flat
 arguments for a move, `{ book, targetBookId, contactId, expectedUpdatedAt }`.
-If the two books are shared with different people, the question says who gains
-and who loses access to the contact. An agent then always asks, whatever is set
+If the two books are shared with different people, the question says with whom
+the contact is newly shared and with whom it is no longer shared. If it is no
+longer shared with somebody, the question also names everyone it is shared with
+after the move. An agent then always asks, whatever is set
 for it.
 See [Action targets](/en/docs/platform/capabilities#name-the-resource-an-operation-acts-on).
 

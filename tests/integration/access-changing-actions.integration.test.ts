@@ -17,14 +17,17 @@ import { contactsCapabilities } from "../../apps/cloud/services/contacts/src/cap
 import { aiCapabilities } from "../../apps/cloud/services/core/src/capabilities";
 import * as codeChecks from "../../apps/cloud/services/core/src/code/authoring-check";
 import { createCodeResourceContext } from "../../apps/cloud/services/core/src/code/permissions";
-import { effectiveCodePolicy, readCodePolicySnapshot } from "../../apps/cloud/services/core/src/code/policy";
+import { effectiveCodePolicy, readCodePolicySnapshot, updateCodePolicy } from "../../apps/cloud/services/core/src/code/policy";
 import type { CodePolicyDefinition } from "../../apps/cloud/services/core/src/code/policy-contracts";
+import { processCodePolicyPauseBatch } from "../../apps/cloud/services/core/src/code/policy-outbox";
+import { codeRequestVersion } from "../../apps/cloud/services/core/src/code/requests";
 import { CODE_SETTINGS, codeSettings } from "../../apps/cloud/services/core/src/code/settings";
 import { codeBundleHash, codeSourceHash, readCode } from "../../apps/cloud/services/core/src/code/store";
 import type { CodeCheckedVersionManifest } from "../../apps/cloud/services/core/src/code/version-contracts";
 import {
   decideCodeVersion,
   requireCodeVersionApproval,
+  setCodePaused,
   startCodeVersionApprovals,
   submitCodeVersion,
 } from "../../apps/cloud/services/core/src/code/versions";
@@ -185,7 +188,11 @@ suiteFor(
     return id;
   };
   const codeContext = async (userId: string) => createCodeResourceContext({ authority: await authorityOf(userId), locale: "en" });
-  const codeVersion = async () => {
+  const weekly: Pick<CodeCheckedVersionManifest, "entrypoints" | "policyRows"> = {
+    entrypoints: [{ kind: "schedule", entrypoint: "weekly", cron: "0 8 * * 1", file: "code.ts", line: 1 }],
+    policyRows: ["silent_shared"],
+  };
+  const codeVersion = async ({ entrypoints, policyRows } = weekly) => {
     const [mia, ben] = [await admin("Mia Muster"), await agents.addPerson("Ben Example")];
     const codeId = `c_${testShortId(10).toLowerCase()}`;
     await sql`INSERT INTO code.codes (id, owner_kind, owner_user_id, title, created_by)
@@ -196,9 +203,9 @@ suiteFor(
       version: 1,
       entry: "code.ts",
       hashes: { source: codeSourceHash(sourceFiles, "code.ts"), bundle: codeBundleHash(bundle), sdk: "a".repeat(64) },
-      entrypoints: [{ kind: "schedule", entrypoint: "weekly", cron: "0 8 * * 1", file: "code.ts", line: 1 }],
+      entrypoints,
       ai: false,
-      policyRows: ["silent_shared"],
+      policyRows,
       permissions: [],
     };
     const context = await codeContext(ben);
@@ -211,7 +218,7 @@ suiteFor(
           () => true,
           () => false,
         );
-    return { mia, ref: { type: "core.code", id: codeId }, binding: submission.binding, approved };
+    return { mia, ben, ref: { type: "core.code", id: codeId }, binding: submission.binding, approved };
   };
   const codeApproval = async (): Promise<Prepared> => {
     const { mia, ref, binding, approved } = await codeVersion();
@@ -222,6 +229,57 @@ suiteFor(
     const { mia, ref, binding, approved } = await codeVersion();
     await decideCodeVersion(binding, { outcome: "approved" }, await codeContext(mia));
     return { definitions: aiCapabilities, by: mia, call: { target: ref, input: { versionId: binding.versionId } }, reach: approved };
+  };
+  /** Sets whether Code may serve public pages, and pauses the Code that may no longer run, as Core does in the background. */
+  const allowPublicPages = async (value: "admin" | "never", administrator: string) => {
+    const { revision, definition } = await readCodePolicySnapshot();
+    const rules = definition.rules.filter(({ groupId, row }) => groupId !== null || row !== "public_routes");
+    await updateCodePolicy(
+      { revision, definition: { preset: "custom", rules: [...rules, { groupId: null, row: "public_routes", value }] } },
+      await codeContext(administrator),
+    );
+    const jobs = await sql<Parameters<typeof processCodePolicyPauseBatch>[0][]>`SELECT * FROM code.policy_pause_outbox ORDER BY revision`;
+    for (const job of jobs) {
+      await processCodePolicyPauseBatch(job);
+      await sql`DELETE FROM code.policy_pause_outbox WHERE id = ${job.id}::uuid`;
+    }
+  };
+  /** Paused Code with a page that needs no sign-in. The policy closes such a page, and a person who pauses does not. */
+  const codeResume = async (pausedBy: "policy" | "person"): Promise<Prepared> => {
+    const administrator = await admin("Cleo Example");
+    await allowPublicPages("admin", administrator);
+    const { mia, ben, ref, binding } = await codeVersion({
+      entrypoints: [
+        ...weekly.entrypoints,
+        {
+          kind: "route",
+          entrypoint: "route:GET:/",
+          route: { method: "GET", path: "/", public: true },
+          cron: null,
+          file: "code.ts",
+          line: 2,
+        },
+      ],
+      policyRows: ["silent_shared", "public_routes"],
+    });
+    await decideCodeVersion(binding, { outcome: "approved" }, await codeContext(mia));
+    await sql`UPDATE code.codes SET active_version_id = ${binding.versionId}::uuid, state = 'active' WHERE id = ${ref.id}`;
+    if (pausedBy === "person") await setCodePaused(ref.id, true, await codeContext(ben));
+    else {
+      await allowPublicPages("never", administrator);
+      await allowPublicPages("admin", administrator);
+    }
+    return {
+      definitions: aiCapabilities,
+      by: ben,
+      call: { target: ref, input: {} },
+      // What a visitor without an account gets.
+      reach: () =>
+        codeRequestVersion(ref.id).then(
+          ({ manifest }) => manifest.entrypoints.some(({ route }) => route?.public),
+          ({ code }: { code: string }) => code,
+        ),
+    };
   };
   const codePolicy = async (): Promise<Prepared> => {
     const [mia, anna, ben] = [await admin("Mia Muster"), await agents.addPerson("Anna Example"), await agents.addPerson("Ben Example")];
@@ -265,6 +323,18 @@ suiteFor(
     { action: "core.ai.skill.access.change", call: "that lets somebody use a Skill", changesAccess: true, prepare: skillAccess },
     { action: "core.code.version.approve", call: "that gives Code its rights", changesAccess: true, prepare: codeApproval },
     { action: "core.code.version.revoke", call: "that takes the rights from Code", changesAccess: true, prepare: codeRevocation },
+    {
+      action: "core.code.resume",
+      call: "after the policy had closed a public page",
+      changesAccess: true,
+      prepare: () => codeResume("policy"),
+    },
+    {
+      action: "core.code.resume",
+      call: "after a person paused it and the page stayed open",
+      changesAccess: false,
+      prepare: () => codeResume("person"),
+    },
     { action: "core.code.policy.update", call: "that lets a group do more with Code", changesAccess: true, prepare: codePolicy },
     {
       action: "example-app.bed.share",

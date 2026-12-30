@@ -1422,6 +1422,56 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       owner.mockRestore();
     }
   });
+  test("the question before a resume says that pages open again, unless a person paused the Code", async () => {
+    const page = (path: string, isPublic: boolean): CodeCheckedVersionManifest["entrypoints"][number] => ({
+      kind: "route",
+      entrypoint: `route:GET:${path}`,
+      route: { method: "GET", path, public: isPublic },
+      cron: null,
+      file: "code.ts",
+      line: 1,
+    });
+    const paused = async (reason: string, entrypoints: CodeCheckedVersionManifest["entrypoints"]) => {
+      const code = await newCode();
+      const draft = input(code, `resume ${code.id}`, null, ["read"]);
+      const isPublic = entrypoints.some(({ route }) => route?.public);
+      draft.manifest.entrypoints = [...draft.manifest.entrypoints, ...entrypoints];
+      if (isPublic) draft.manifest.policyRows = ["read", "public_routes"];
+      const submitted = await submitCodeVersion(draft, createCodeResourceContext(author));
+      if (isPublic) await decideCodeVersion(submitted.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
+      await activate(code, submitted);
+      await sql`UPDATE code.codes SET state='paused',pause_reason=${reason} WHERE id=${code.id}`;
+      return code.id;
+    };
+    const question = async (codeId: string, locale = "en") =>
+      CapabilityActionCallReviewSchema.parse(
+        await reviewCodeExecutionChange(codeId, false, createCodeResourceContext({ ...author, locale })),
+      );
+    await sql`UPDATE code.policy_rules SET value='admin' WHERE group_id IS NULL AND row='public_routes'`;
+
+    for (const reason of ["policy_changed", "owner_not_found"]) {
+      const review = await question(await paused(reason, [page("/", false)]));
+      expect(review.ask).toBe("changes_access");
+      expect(review.consequences?.[0]?.text).toBe("This pause closed the pages and routes of this version. They can be opened again.");
+    }
+    const open = await paused("policy_changed", [page("/", false), page("/shop", true)]);
+    const before = await question(open);
+    expect(before.ask).toBe("changes_access");
+    expect(before.consequences?.[0]?.text).toContain("at least one of them by everyone, even without signing in");
+    expect((await question(open, "de")).consequences?.[0]?.text).toContain("mindestens eine davon von allen, auch ohne Anmeldung");
+    // Another reason makes another question, so that Cloud asks again.
+    await sql`UPDATE code.codes SET pause_reason='owner_not_found' WHERE id=${open}`;
+    expect(await question(open)).not.toEqual(before);
+
+    for (const [reason, entrypoints] of [
+      ["manual", [page("/shop", true)]],
+      ["policy_changed", []],
+    ] as const) {
+      const review = await question(await paused(reason, [...entrypoints]));
+      expect(review.ask).toBe("keeps_working");
+      expect(review.consequences).toHaveLength(1);
+    }
+  });
   test("forward migration is additive and idempotent over filled version evidence", async () => {
     const code = await newCode(),
       submission = await submitCodeVersion(input(code, "one"), createCodeResourceContext(author));

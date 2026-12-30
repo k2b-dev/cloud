@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type CapabilityActionCallReview, CapabilityActionCallReviewSchema, type CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { createAccess, type Principal } from "@k2b/cloud/server";
@@ -7,6 +7,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { contactsCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
+import { CONTACT_BOOK_RESOURCE_TYPE, CONTACTS_APP_ID } from "./access";
 
 const suite = suiteFor("database", "nats", "valkey");
 setDefaultTimeout(30_000);
@@ -114,12 +115,17 @@ suite("who gains and who loses access when a contact moves", () => {
     ]);
     const english = await question(from, to);
     expect(english.ask).toBe("changes_access");
-    expect(says(english)).toEqual(["New access to the contact: Ben Example (1).", "No more access to the contact: Anna Example (1)."]);
+    expect(says(english)).toEqual([
+      "Newly shared with: Ben Example (1).",
+      "No longer shared with: Anna Example (1).",
+      expect.stringMatching(/^After the move, the contact is shared with: .*Ben Example.* \(2\)\.$/),
+    ]);
     const german = await question(from, to, "de-DE");
     expect(german.locale).toBe("de");
     expect(says(german)).toEqual([
-      "Neuer Zugriff auf den Kontakt: Ben Example (1).",
-      "Kein Zugriff mehr auf den Kontakt: Anna Example (1).",
+      "Neu geteilt mit: Ben Example (1).",
+      "Nicht mehr geteilt mit: Anna Example (1).",
+      expect.stringMatching(/^Nach dem Verschieben ist der Kontakt geteilt mit: .*Ben Example.* \(2\)\.$/),
     ]);
   });
 
@@ -149,7 +155,7 @@ suite("who gains and who loses access when a contact moves", () => {
     ]);
     const review = await question(from, to);
     expect(review.ask).toBe("changes_access");
-    expect(says(review)).toEqual(["Still access, but with other rights: Anna Example (1)."]);
+    expect(says(review)).toEqual(["Still shared, but with other rights: Anna Example (1)."]);
   });
 
   test("counts all of them, so that Cloud can say how many more than three there are", async () => {
@@ -174,7 +180,93 @@ suite("who gains and who loses access when a contact moves", () => {
     ]);
     const review = await question(from, to);
     expect(review.ask).toBe("changes_access");
-    expect(says(review)).toEqual(["New access to the contact: group Office (1)."]);
+    expect(says(review)).toEqual(["Newly shared with: group Office (1)."]);
+  });
+
+  describe("whoever keeps access is not told to lose it", () => {
+    const everyone: Principal = { type: "public" };
+    const signedIn: Principal = { type: "authenticated" };
+    let buyers: Principal & { type: "group" };
+    let office: Principal & { type: "group" };
+    let outer: Principal & { type: "group" };
+    beforeAll(async () => {
+      const dana = await person("Dana Example");
+      buyers = await group("Purchasing", { people: [anna.userId, ben.userId] });
+      office = await group("Front desk", { people: [anna.userId, dana.userId] });
+      outer = await group("Whole shop", { people: [ben.userId], groups: [office.groupId] });
+    });
+    const NO_LONGER = "No longer shared with:";
+    const AFTERWARDS = "After the move, the contact is shared with:";
+    test.each([
+      [
+        "public, then signed in",
+        () => [everyone, signedIn],
+        [`${NO_LONGER} everyone, even without signing in (1).`, `${AFTERWARDS} everyone who is signed in, Mia Muster (2).`],
+      ],
+      [
+        "public, then one person",
+        () => [everyone, ben],
+        [`${NO_LONGER} everyone, even without signing in (1).`, `${AFTERWARDS} Ben Example, Mia Muster (2).`],
+      ],
+      [
+        "signed in, then a group",
+        () => [signedIn, office],
+        [`${NO_LONGER} everyone who is signed in (1).`, `${AFTERWARDS} group Front desk, Mia Muster (2).`],
+      ],
+      [
+        "a group, then one of its people",
+        () => [buyers, ben],
+        [`${NO_LONGER} group Purchasing (1).`, `${AFTERWARDS} Ben Example, Mia Muster (2).`],
+      ],
+      [
+        "a group, then a group inside it",
+        () => [outer, office],
+        [`${NO_LONGER} group Whole shop (1).`, `${AFTERWARDS} group Front desk, Mia Muster (2).`],
+      ],
+      [
+        "two groups with a member in common",
+        () => [buyers, office],
+        [
+          "Newly shared with: group Front desk (1).",
+          `${NO_LONGER} group Purchasing (1).`,
+          `${AFTERWARDS} group Front desk, Mia Muster (2).`,
+        ],
+      ],
+      // The other way round nobody loses access, and the group is new although Ben had access before.
+      ["one person, then a group with them", () => [ben, buyers], ["Newly shared with: group Purchasing (1)."]],
+    ] satisfies [string, () => [Principal, Principal], string[]][])("%s", async (_, principals, expected) => {
+      const [before, after] = principals();
+      const review = await question(
+        await book([
+          [mia, "admin"],
+          [before, "read"],
+        ]),
+        await book([
+          [mia, "admin"],
+          [after, "read"],
+        ]),
+      );
+      expect(review.ask).toBe("changes_access");
+      // People stand in the order of their IDs, which differ in every run.
+      const sorted = (texts: string[]) => texts.map((text) => text.replace("Mia Muster, Ben Example", "Ben Example, Mia Muster"));
+      expect(sorted(says(review))).toEqual(expected);
+    });
+  });
+
+  test("a key that belongs to one book has no access in another one, also if that one is public", async () => {
+    const everyone: Principal = { type: "public" };
+    const own = await book([[mia, "admin"]]);
+    const open = await book([
+      [mia, "admin"],
+      [everyone, "read"],
+    ]);
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+      VALUES ('Key of the book', 'resource_bound', ${CONTACTS_APP_ID}, ${CONTACT_BOOK_RESOURCE_TYPE}, ${own.id}) RETURNING id`;
+    accountIds.push(account!.id);
+    await share(own.id, [[{ type: "service_account", serviceAccountId: account!.id }, "read"]]);
+    expect(says(await question(own, open))).toContain("No longer shared with: Key of the book (1).");
+    // The way back lets the key read the contact, which it could not in the public book.
+    expect(says(await question(open, own))).toContain("Newly shared with: Key of the book (1).");
   });
 
   test("names a book that everybody can read, and a service account", async () => {
@@ -191,7 +283,7 @@ suite("who gains and who loses access when a contact moves", () => {
     ]);
     const review = await question(from, to);
     expect(review.ask).toBe("changes_access");
-    expect(says(review)[0]).toBe("New access to the contact: everyone, even without signing in (1).");
+    expect(says(review)[0]).toBe("Newly shared with: everyone, even without signing in (1).");
     const signedIn = await question(
       await book([[mia, "admin"]]),
       await book([
@@ -199,7 +291,7 @@ suite("who gains and who loses access when a contact moves", () => {
         [{ type: "authenticated" }, "read"],
       ]),
     );
-    expect(says(signedIn)).toEqual(["New access to the contact: everyone who is signed in (1)."]);
+    expect(says(signedIn)).toEqual(["Newly shared with: everyone who is signed in (1)."]);
   });
 
   test("somebody who may not see the members of a book learns that access changes, but no names", async () => {

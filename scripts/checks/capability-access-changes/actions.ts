@@ -10,7 +10,9 @@
  * - `sometimes`: it depends on the call. The `review()` names `changes_access` before every other reason.
  * - `never`: no call does.
  *
- * Do not answer from the name. Read what the action writes and who reads that afterwards. The rule stands in
+ * Do not answer from the name. Read what the action writes and who reads that afterwards. A state counts as well: if an
+ * action resumes, publishes, archives or ends something, look whether a page, a form, a feed or a link then answers
+ * somebody or no longer does. The rule stands in
  * apps/cloud/docs/docs/en/platform/capabilities.md, section "Say when an Action changes access".
  */
 export type AccessAnswer = "always" | "sometimes" | "never";
@@ -70,7 +72,7 @@ export const ACTIONS: Readonly<Record<string, AccessEntry>> = {
   "core.code.owner.project.install": never("Saves a first version. It gets no rights before somebody gives and approves them."),
   "core.code.pause": never("Stops the automations. The pages stay open to the same people."),
   "core.code.policy.update": always("Changes which rights Code gets without an administrator, and stops Code that may no longer run."),
-  "core.code.resume": never("Starts the automations again with the rights that were approved before."),
+  "core.code.resume": sometimes("Opens the pages again if the pause had closed them. Only a manual pause leaves them open."),
   "core.code.run": never("Runs approved Code once with the rights that it has."),
   "core.code.secret.delete": never("Deletes a secret of the Code."),
   "core.code.secret.set": never("Stores a secret that nobody can read back."),

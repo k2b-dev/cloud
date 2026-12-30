@@ -26,6 +26,7 @@ import type { SQL } from "bun";
 import type { z } from "zod";
 import { type CodeContext, CodeDataError, codePerson } from "./access";
 import type { CodeActivationPreview } from "./activation-contracts";
+import { codeAllowsTrigger } from "./admission";
 import { createCodeCheckRequest, verifyCodeSubmission } from "./authoring-check";
 import { CODE_INLINE_JSON_BYTES, type Code, type CodeVersion, CodeVersionSchema } from "./contracts";
 import { requireCodeEventAccess } from "./event-access";
@@ -1012,6 +1013,9 @@ export async function reviewCodeExecutionChange(
     if (!code.activeVersionId) throw new CodeDataError("CONFLICT", "Activate a version before pausing or resuming it.");
     const version = await versionSnapshot(codeId, code.activeVersionId, tx);
     const approval = paused ? null : await requireCodeVersionApproval(code, code.activeVersionId, tx);
+    // Only a manual pause leaves the pages open. After every other one, resuming lets people open them again.
+    const reopened =
+      paused || codeAllowsTrigger(code, "path") ? [] : manifestFor(version).entrypoints.flatMap(({ route }) => (route ? [route] : []));
     const { t, locale } = messages(context);
     return {
       locale,
@@ -1023,8 +1027,11 @@ export async function reviewCodeExecutionChange(
         confirm: paused ? t.pauseConfirm : t.resumeConfirm,
         decline: t.cancel,
       },
-      ...(paused ? {} : { ask: "keeps_working" as const }),
-      consequences: [{ text: paused ? t.pauseEffect : t.resumeEffect }],
+      ...(paused ? {} : { ask: reopened.length > 0 ? ("changes_access" as const) : ("keeps_working" as const) }),
+      consequences: [
+        ...(reopened.length > 0 ? [{ text: reopened.some((route) => route.public) ? t.resumeOpensPublic : t.resumeOpens }] : []),
+        { text: paused ? t.pauseEffect : t.resumeEffect },
+      ],
       view: {
         version: 1 as const,
         blocks: [
@@ -1039,6 +1046,7 @@ export async function reviewCodeExecutionChange(
                 sourceHash: version.source_hash,
                 bundleHash: version.bundle_hash,
                 before: code.state,
+                pauseReason: code.pauseReason,
                 after: paused ? "paused" : "active",
                 approval,
               }),

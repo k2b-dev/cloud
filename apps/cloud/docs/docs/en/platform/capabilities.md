@@ -1444,6 +1444,7 @@ without your answer an agent may do it alone.
 | Somebody gets or loses access through a grant or an assignment | New content at a place that others can already read, such as a comment, an upload, or a copy |
 | Something that exists moves to a place with other readers | A move within a place where everything has the same readers |
 | Something can be read without signing in, or a public link stops working because of a move or a new name | Deleting, which has a reason of its own, and restoring to the old place |
+| A page, a form, a feed, or a link opens or closes because of a state, such as when paused Code resumes and its pages can be opened again | A state that changes only what the same people see, such as a task marked as done |
 
 For example, moving a contact to a book that other people can read changes
 access. Adding a note to that contact does not: whoever reads the contact can
@@ -1465,10 +1466,12 @@ Only a review with a `sentence` can name a reason, and it needs a `policy`. If
 your app cannot tell whether the readers differ, return `changes_access`.
 
 Say in `consequences` who gains and who loses access. A `person` slot shows up to
-three names and counts the others. Name people only to somebody who may already
-see who has access. Otherwise say only that access changes. Cloud runs `review()`
-again before the call. When its answer differs from the one the person approved,
-Cloud asks again.
+three names and counts the others. Every sentence has to be true for each person.
+Somebody in a group can keep access through another group, so compare people or
+say with whom something is shared before and after. Name people only to somebody
+who may already see who has access. Otherwise say only that access changes. Cloud
+runs `review()` again before the call. When its answer differs from the one the
+person approved, Cloud asks again.
 
 In this repository, `scripts/checks/capability-access-changes/actions.ts` holds
 the answer for every Action of the built-in applications. The rule

@@ -41,6 +41,9 @@ export const codeVersionMessages = i18n.define({
       resumeRunning: "Resuming automations of {code}",
       resumeDone: "Resumed automations of {code}",
       resumeConfirm: "Resume automations",
+      resumeOpens: "This pause closed the pages and routes of this version. They can be opened again.",
+      resumeOpensPublic:
+        "This pause closed the pages and routes of this version. They can be opened again, at least one of them by everyone, even without signing in.",
       resumeEffect:
         "Future events run the active version under the current policy and approval. Events missed during the pause are not replayed.",
       conflict: "A newer version exists. Review the difference and submit against that version.",
@@ -119,6 +122,9 @@ export const codeVersionMessages = i18n.define({
       resumeRunning: "Automationen von {code} werden fortgesetzt",
       resumeDone: "Automationen von {code} fortgesetzt",
       resumeConfirm: "Automationen fortsetzen",
+      resumeOpens: "Diese Pause hat die Seiten und Routen dieser Version geschlossen. Sie können wieder geöffnet werden.",
+      resumeOpensPublic:
+        "Diese Pause hat die Seiten und Routen dieser Version geschlossen. Sie können wieder geöffnet werden, mindestens eine davon von allen, auch ohne Anmeldung.",
       resumeEffect:
         "Künftige Ereignisse führen die aktive Version unter der aktuellen Richtlinie und Freigabe aus. Verpasste Ereignisse werden nicht nachgeholt.",
       conflict: "Neuere Version vorhanden. Prüfe den Unterschied und reiche gegen diese Version ein.",

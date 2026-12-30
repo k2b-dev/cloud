@@ -190,8 +190,8 @@ describe("Core AI capabilities", () => {
         return slot?.kind === "text" ? slot.value : `{${key}}`;
       });
     };
-    expect(await question(input)).toBe("Other access for Alice Example: View instead of Manage.");
-    expect(await question({ ...input, permission: null }, "de")).toBe("Nicht mehr dieser Zugriff für Alice Example: Verwalten.");
+    expect(await question(input)).toBe("Access changes for Alice Example: View instead of Manage.");
+    expect(await question({ ...input, permission: null }, "de")).toBe("Dieser Zugriff endet für Alice Example: Verwalten.");
     const newGrant = { permission: "write" as const, expectedAccessRevision: input.expectedAccessRevision };
     expect(await question({ ...newGrant, principal: { type: "authenticated" } })).toBe(
       "New access for everyone who is signed in, including guests: Edit.",

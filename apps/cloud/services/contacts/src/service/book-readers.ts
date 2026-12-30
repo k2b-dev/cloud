@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import type { AccessMember } from "@k2b/cloud/contracts";
+import type { AccessMember, ServiceAccount } from "@k2b/cloud/contracts";
 import { type AccessSubject, getEffectivePermissions, type PermissionLevel, type Principal } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
-import { listBookAccessMembers } from "./access";
+import { isBoundElsewhere, listBookAccessMembers } from "./access";
 
 const keyOf = (principal: Principal): string => Object.entries(principal).sort().join();
 
@@ -34,6 +34,8 @@ export type BookReaderChange = {
   lost: AccessMember[];
   /** Keep access, with more or fewer rights. */
   changed: AccessMember[];
+  /** Everyone with whom the other book is shared, so also those who keep access that another entry gave them before. */
+  afterwards: AccessMember[];
   /** Another value as soon as anything about the comparison changes. */
   revision: string;
 };
@@ -58,8 +60,25 @@ const groupLevels = async (bookId: string, groupIds: readonly string[]): Promise
   return new Map(rows.map((row) => [row.group_id, row.level]));
 };
 
+type Binding = Pick<ServiceAccount, "kind" | "appId" | "resourceType" | "resourceId">;
+
+/** What each service account among the members is bound to. */
+const bindingsOf = async (members: readonly AccessMember[]): Promise<Map<string, Binding>> => {
+  const ids = members.flatMap(({ principal }) => (principal.type === "service_account" ? [principal.serviceAccountId] : []));
+  if (ids.length === 0) return new Map();
+  const rows = await sql<(Binding & { id: string })[]>`
+    SELECT id, kind, app_id AS "appId", resource_type AS "resourceType", resource_id AS "resourceId"
+    FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])`;
+  return new Map(rows.map(({ id, ...binding }) => [id, binding]));
+};
+
 /** The level of everyone with an entry in one of the books, for one book, by principal. */
-const levelsIn = async (bookId: string, entries: readonly AccessMember[], members: readonly AccessMember[]) => {
+const levelsIn = async (
+  bookId: string,
+  entries: readonly AccessMember[],
+  members: readonly AccessMember[],
+  bindings: ReadonlyMap<string, Binding>,
+) => {
   const subjects = members.flatMap(({ principal }): AccessSubject[] =>
     principal.type === "user"
       ? [{ type: "user", userId: principal.userId }]
@@ -76,7 +95,12 @@ const levelsIn = async (bookId: string, entries: readonly AccessMember[], member
   ]);
   const of = (...types: AccessMember["principal"]["type"][]) =>
     strongest(entries.filter(({ principal }) => types.includes(principal.type)).map(({ permission }) => permission));
-  const levels = new Map(subjects.map((subject, position) => [keyOf(subject), direct[position] ?? "none"]));
+  const levels = new Map(
+    subjects.map((subject, position) => {
+      const binding = subject.type === "service_account" ? bindings.get(subject.serviceAccountId) : undefined;
+      return [keyOf(subject), binding && isBoundElsewhere(binding, bookId) ? "none" : (direct[position] ?? "none")];
+    }),
+  );
   for (const { principal } of members) {
     if (principal.type === "group") levels.set(keyOf(principal), groups.get(principal.groupId) ?? "none");
     if (principal.type === "authenticated") levels.set(keyOf(principal), of("public", "authenticated"));
@@ -92,7 +116,11 @@ export const compareBookReaders = async (sourceBookId: string, targetBookId: str
       TYPE_ORDER[left.principal.type] - TYPE_ORDER[right.principal.type] ||
       keyOf(left.principal).localeCompare(keyOf(right.principal), "en"),
   );
-  const [before, after] = await Promise.all([levelsIn(sourceBookId, source, members), levelsIn(targetBookId, target, members)]);
+  const bindings = await bindingsOf(members);
+  const [before, after] = await Promise.all([
+    levelsIn(sourceBookId, source, members, bindings),
+    levelsIn(targetBookId, target, members, bindings),
+  ]);
   const change = (member: AccessMember) => {
     const key = keyOf(member.principal);
     return { key, from: reach(before.get(key) ?? "none"), to: reach(after.get(key) ?? "none") };
@@ -102,6 +130,7 @@ export const compareBookReaders = async (sourceBookId: string, targetBookId: str
       .filter(({ permission }) => permission !== "none")
       .map(({ principal, permission }) => `${keyOf(principal)}=${reach(permission)}`)
       .sort();
+  const sharedWith = new Set(target.map(({ principal }) => keyOf(principal)));
   const state = { source: entries(source), target: entries(target), changes: members.map(change) };
   return {
     differs: state.source.join() !== state.target.join() || state.changes.some(({ from, to }) => from !== to),
@@ -111,6 +140,7 @@ export const compareBookReaders = async (sourceBookId: string, targetBookId: str
       const { from, to } = state.changes[position]!;
       return from > 0 && to > 0 && from !== to;
     }),
+    afterwards: members.filter((_, position) => sharedWith.has(state.changes[position]!.key) && state.changes[position]!.to > 0),
     revision: createHash("sha256").update(JSON.stringify(state)).digest("hex"),
   };
 };
