@@ -2,11 +2,7 @@ import type { Result } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
 import type { CapabilityDefinitions } from "../contracts/capabilities";
 import { CloudResourceRefSchema } from "../contracts/capabilities";
-import type {
-  ObjectServiceAccountLevel,
-  ObjectServiceAccountsDeclaration,
-  ServiceAccountObject,
-} from "../contracts/object-service-accounts";
+import type { ObjectServiceAccountLevel, ObjectServiceAccountsDeclaration } from "../contracts/object-service-accounts";
 import { AI_INFERENCE_SCOPE } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { connections } from "../runtime/connections";
@@ -15,6 +11,7 @@ import { AccessMutationBusyError, hasPermission, PERMISSION_LEVELS, type Permiss
 import { audit } from "./audit";
 import { logger } from "./logging";
 import { databaseErrorFacts, errorText, withoutDatabaseValues } from "./logging/database-error";
+import { type ManagedServiceAccountObject, objectForTakeover } from "./object-service-account-grants";
 import { toPgTextArray, toPgUuidArray } from "./postgres";
 import { isLockConflict, LOCK_WAIT_MS, objectLockKeySql, requireReadCommitted } from "./resource-end";
 
@@ -249,7 +246,7 @@ const entersApp = (appId: string) => sql`EXISTS (SELECT 1 FROM auth.app_access e
 const keepOwnAccess = async (
   tx: TransactionSQL,
   { appId, declaration }: Source,
-  object: ServiceAccountObject,
+  object: ManagedServiceAccountObject,
   account: Taken,
   level: { before: PermissionLevel; now: PermissionLevel },
 ): Promise<Removed> => {
@@ -268,7 +265,7 @@ type TakenOver = { removed: Removed; added: string[] };
 const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: string, account: Taken): Promise<TakenOver> => {
   const { appId, type, declaration } = source;
   const { grants } = declaration;
-  const object: ServiceAccountObject = { id: objectId, ref: { type: `${appId}.${type}`, id: objectId } };
+  const object = objectForTakeover({ id: objectId, ref: { type: `${appId}.${type}`, id: objectId } });
   const blocked = account.status === "disabled";
   const live = account.keys.filter((key) => key.live);
   const keys = live.filter((key) => endOfKey(source, key) === null);
