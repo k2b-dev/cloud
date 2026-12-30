@@ -8,7 +8,7 @@ import {
   aiResourcePermissionCap,
   capAiResourcePermission,
   requireAiResourceCreation,
-} from "./projects-authorization";
+} from "./resource-authorization";
 
 const machine = (kind: ServiceAccount["kind"], scopes: string[]): AiResourceContext => ({
   actor: {

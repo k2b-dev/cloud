@@ -74,7 +74,6 @@ import { loadPlaceAssistantRound } from "./place-round";
 import { rejectUnavailablePlaceCalls, resolveAiPlaceTools } from "./place-tools";
 import { type AiUserPrefs, aiActorUser, aiUserPrefs } from "./prefs";
 import { CloudAiPresentedResourceSchema } from "./present-resources";
-import type { AiResourceContext } from "./projects-authorization";
 import {
   AI_TURN_LEASE_MS,
   type AiTurnBlock,
@@ -93,6 +92,7 @@ import { retryTransientProviderErrors } from "./provider-retry";
 import { publicAiToolBlock, publicAiToolInput, publicAiToolResult } from "./public-tool-input";
 import { assistantQuotaProvider, blockedAiCall, inferenceProvider } from "./quota-provider";
 import { aiQuotas } from "./quotas";
+import type { AiResourceContext } from "./resource-authorization";
 import { collectConversationResourceObservations } from "./resource-refs";
 import { capabilityResultView } from "./result-view";
 import { assertInteractiveChatTurn } from "./retired-routines";

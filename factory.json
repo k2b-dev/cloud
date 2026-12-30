@@ -17,7 +17,7 @@
     "packages/cloud/src/account/**",
     "packages/cloud/src/_internal/{app-access-*,code-access,process-identity,workload-credential}.ts",
     "packages/cloud/src/ai/agents/**",
-    "packages/cloud/src/ai/{credentials,model-access,projects-authorization}.ts",
+    "packages/cloud/src/ai/{credentials,model-access,resource-authorization}.ts",
     "packages/cloud/src/api/{app-access,app-resource-access,auth,authenticate-app-request}.ts",
     "packages/cloud/src/api/auth/**",
     "packages/cloud/src/api/{admin-identity,identity,identity-child-invocation}.ts",
