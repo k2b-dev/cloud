@@ -40,7 +40,8 @@ databaseSuite()("the columns of a chat for its agent and its person", () => {
 
   test("a database of the newest release gets them, and Core of that release starts again beside them", async () => {
     // cloud-v0.102.0 has this table without the two columns; dropping a column takes its index and its reference along.
-    await sql`ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to`.simple();
+    await sql`DROP TRIGGER chat_agent_kept ON ai.conversations;
+      ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to`.simple();
     expect(await objects()).toHaveLength(0);
     const before = await addPlainChat("release-1");
 
@@ -92,6 +93,8 @@ databaseSuite()("the columns of a chat for its agent and its person", () => {
       await reader`LOCK TABLE ai.conversations IN ACCESS SHARE MODE`.simple();
       await migrateCloudAgents();
       await reader`COMMIT`.simple();
+      // Its look at the indexes has ended, so the next start looks again.
+      await settled();
       await sql`DROP INDEX ai.idx_ai_conversations_agent, ai.idx_ai_conversations_private_to`.simple();
       await reader`BEGIN ISOLATION LEVEL REPEATABLE READ`.simple();
       await reader`SELECT 1`.simple();
