@@ -2,14 +2,14 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SignJWT } from "jose";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { AvatarStateSchema } from "../contracts/profile";
 import {
-  AI_INFERENCE_SCOPE,
   ChangedPersonServiceAccountKeySchema,
   CreatePersonServiceAccountResponseSchema,
   ListPersonServiceAccountsResponseSchema,
   PersonServiceAccountSchema,
-} from "../contracts/shared";
+} from "../contracts/person-service-accounts";
+import { AvatarStateSchema } from "../contracts/profile";
+import { AI_INFERENCE_SCOPE } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { createAccess } from "../server/services/access";
 import { accounts } from "../services/accounts";
@@ -749,7 +749,7 @@ suiteFor(
     await page(anna.token, "?per_page=100");
     const meter = await meterSql();
     try {
-      const costs: number[] = [];
+      const [own, all]: [number[], number[]] = [[], []];
       for (const [more, total] of [
         [0, 1],
         [19, 20],
@@ -760,10 +760,13 @@ suiteFor(
           const { items, pagination } = await page(anna.token, "?per_page=100");
           expect([items.length, pagination.total]).toEqual([Math.min(total, 100), total]);
         });
-        costs.push(statements.filter((statement) => statement.includes("auth.service_accounts")).length);
+        // The meter keeps the start of a statement: here the total and the page itself.
+        own.push(statements.filter((statement) => /^SELECT (count\(\*\)::int AS total|sa\.id, sa\.name)/.test(statement)).length);
+        all.push(statements.length);
       }
-      // One for the page and one for the total.
-      expect(costs).toEqual([2, 2, 2]);
+      expect(own).toEqual([2, 2, 2]);
+      // Signing in and what runs beside it can differ by a few, but nothing is asked for each account.
+      expect(Math.max(...all) - Math.min(...all)).toBeLessThan(10);
     } finally {
       await meter.close();
     }

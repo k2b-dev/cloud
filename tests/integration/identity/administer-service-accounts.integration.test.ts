@@ -9,10 +9,10 @@ import * as clients from "../../../apps/cloud/services/oauth/src/service/clients
 import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin-identity";
 import meRoutes from "../../../packages/cloud/src/api/me";
 import {
-  ApiKeyStateSchema,
   CreatePersonServiceAccountResponseSchema,
   ListPersonServiceAccountsResponseSchema,
-} from "../../../packages/cloud/src/contracts/shared";
+} from "../../../packages/cloud/src/contracts/person-service-accounts";
+import { ApiKeyStateSchema } from "../../../packages/cloud/src/contracts/shared";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { type AuthContext, auth } from "../../../packages/cloud/src/server";

@@ -3,7 +3,11 @@
  * Creating an account or a key needs a sign-in that was just confirmed in the browser, so that happens on the page.
  */
 import { z } from "zod";
-import { ListPersonServiceAccountsResponseSchema, type PersonServiceAccount, PersonServiceAccountSchema } from "../contracts/shared";
+import {
+  ListPersonServiceAccountsResponseSchema,
+  type PersonServiceAccount,
+  PersonServiceAccountSchema,
+} from "../contracts/person-service-accounts";
 import { apiKeyStateMark } from "../shared/api-key-state";
 import { arg, command, confirmFlag, paginationFlags } from "./commands";
 import type { CloudCliContext } from "./index";

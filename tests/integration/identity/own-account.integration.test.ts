@@ -13,7 +13,7 @@ import { appAccess, compileAppAccess } from "../../../packages/cloud/src/contrac
 import {
   ChangedPersonServiceAccountKeySchema,
   CreatePersonServiceAccountResponseSchema,
-} from "../../../packages/cloud/src/contracts/shared";
+} from "../../../packages/cloud/src/contracts/person-service-accounts";
 import { wakeIdentityAccessChanged } from "../../../packages/cloud/src/events/app-access";
 import { defineLive, stopLiveEngines } from "../../../packages/cloud/src/events/live";
 import { startLiveDelivery } from "../../../packages/cloud/src/events/live-delivery";

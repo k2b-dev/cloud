@@ -1,7 +1,8 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
+import type { PersonServiceAccount } from "../contracts/person-service-accounts";
 import type { SaveServiceAccountAvatar } from "../contracts/profile";
-import type { ApiKeyState, PaginationParams, PersonServiceAccount, ServiceAccountAccess, User } from "../contracts/shared";
+import type { ApiKeyState, PaginationParams, ServiceAccountAccess, User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { getServiceAccountAvatarState } from "./accounts/avatar";
