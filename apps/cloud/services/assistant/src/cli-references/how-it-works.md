@@ -221,9 +221,9 @@ both the resource grant and an adequate `read`, `write`, or `admin` scope.
 Skill access commands and other Skill writes require a user-backed caller
 with Core access; granting a machine account access does not remove this
 requirement. Service accounts of the organization can read Skills granted to
-them within the scopes of their credential. Resource-bound credentials cannot use Projects or
-shared Skills. They can read the Skills of apps they may enter, with a Skill
-grant.
+them within the scopes of their credential. So can the account of an object, with
+`write` at most, but it cannot use Projects. The account with which an app itself signs
+in only reads the Skills of apps it may enter, and Cloud refuses to share a Skill with it.
 Project and Skill grants do not change the user requirements of personal
 chats or code execution.
 

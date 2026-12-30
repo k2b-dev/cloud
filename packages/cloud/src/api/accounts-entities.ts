@@ -32,13 +32,18 @@ const EntitiesListResponseSchema = z.object({
 
 const VALID_ENTITY_KINDS = new Set<z.infer<typeof EntityKindSchema>>(EntityKindSchema.options);
 
+/** No Skill can be shared with the account with which an app signs in, so a search for this target leaves those out. */
+const SKILL_TARGET = "core.ai.skill";
+
 const QuerySchema = z
   .object({
     ...PaginationQuerySchema.shape,
     search: z.string().optional(),
     target_type: CloudResourceRefSchema.shape.type
       .optional()
-      .describe("Target resource type; Code handle matches require Manage here and target_id."),
+      .describe(
+        "Target resource type; Code handle matches require Manage here and target_id. core.ai.skill works without target_id and leaves out the accounts with which apps sign in.",
+      ),
     target_id: CloudResourceRefSchema.shape.id.optional().describe("Target resource ID, together with target_type."),
     kinds: z.string().optional(),
     provider: UserProviderSchema.optional(),
@@ -62,7 +67,7 @@ const QuerySchema = z
     managed_by_user_id: z.uuid().optional(),
     recursive: z.enum(["true", "false"]).optional(),
   })
-  .refine((value) => Boolean(value.target_type) === Boolean(value.target_id), {
+  .refine((value) => Boolean(value.target_type) === Boolean(value.target_id) || (!value.target_id && value.target_type === SKILL_TARGET), {
     message: "A target needs both target_type and target_id.",
     path: ["target_type"],
   })
@@ -192,6 +197,7 @@ export const createAccountsEntitiesRoutes = (dependencies: AccountsEntitiesRoute
         serviceAccountKinds: serviceAccountKinds.value,
         serviceAccountOwner: query.service_account_owner,
         serviceAccountStatus: query.service_account_status,
+        ...(query.target_type === SKILL_TARGET ? { excludeSignInAccountsOfApps: true } : {}),
         excludeUserIds: excludeUserIds.value,
         excludeGroupIds: excludeGroupIds.value,
         excludeServiceAccountIds: excludeServiceAccountIds.value,

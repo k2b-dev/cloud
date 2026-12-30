@@ -7,6 +7,9 @@ import type { ServiceAccountAccess, ServiceAccountKind, ServiceAccountManager, S
  */
 type AccountFacts = {
   kind?: ServiceAccountKind | null;
+  appId?: string | null;
+  resourceType?: string | null;
+  resourceId?: string | null;
   owner?: ServiceAccountOwner;
   access?: ServiceAccountAccess;
   managedBy?: ServiceAccountManager | null;
@@ -36,3 +39,10 @@ export const isOrganizationAccount = (account: AccountFacts): boolean =>
 /** Belongs to one object or to an app, and ends with it. The account of a Code has rules of its own, so it is not one. */
 export const isAccountOfObject = (account: AccountFacts): boolean =>
   !isCodeAccount(account) && (account.owner === undefined ? account.kind === "resource_bound" : account.owner.kind === "resource");
+
+/**
+ * An app itself signs in with this account; an app can have several. The Code of an app is not one, although it belongs to
+ * the app too. `signInAccountOfAppSql()` asks the same in a query.
+ */
+export const isSignInAccountOfApp = (account: AccountFacts): boolean =>
+  account.resourceType === "cloud.app" && account.resourceId === account.appId;

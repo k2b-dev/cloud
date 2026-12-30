@@ -76,6 +76,19 @@ for (const [name, kind, facts] of [
   });
 }
 
+test("the account with which an app signs in uses no shared Skill or Project, but the Code of an app does", () => {
+  const ofApp = { owner: { kind: "resource", ref: { type: "cloud.app", id: "demo" } }, access: "own", managedBy: null } as const;
+  const signsIn = { appId: "demo", resourceType: "cloud.app", resourceId: "demo" };
+  for (const facts of [signsIn, { ...ofApp, ...signsIn }, { ...ofApp, ...signsIn, managedBy: { appId: "demo", for: null } }]) {
+    const subject = machine("resource_bound", ["admin"], facts);
+    expect(aiResourcePermissionCap(subject)).toBe("none");
+    expect(aiProjectPermissionCap(subject)).toBe("none");
+    expect(() => requireAiResourceCreation(subject)).toThrow(AiResourceCredentialError);
+  }
+  const code = machine("code", ["write"], { ...ofApp, managedBy: { appId: "core", for: { type: "core.code", id: "code-1" } } });
+  expect(aiResourcePermissionCap(code)).toBe("write");
+});
+
 test("bare machine subjects and accounts without a known owner fail closed", () => {
   const bare = { type: "service_account" as const, serviceAccountId: "machine" };
   expect(Reflect.apply(aiResourcePermissionCap, undefined, [bare])).toBe("none");

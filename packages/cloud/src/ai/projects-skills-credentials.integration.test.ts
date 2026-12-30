@@ -111,7 +111,7 @@ suite("Project and Skill credential limits and manager eligibility", () => {
     expect(response.status).toBe(201);
     return z.object({ access: GrantSchema }).parse(await response.json()).access;
   };
-  /** "Manage" for the account of an object. The route refuses it now, but an entry from before can still be there. */
+  /** "Manage" for the account of an object. The route refuses it, so the test writes it. */
   const grantFromBefore = async (headers: Record<string, string>, path: string, serviceAccountId: string) => {
     const send = (method: string, route: string, body: unknown) => request(headers, `${path}/access${route}`, method, body);
     const principal = { type: "service_account", serviceAccountId };
@@ -325,14 +325,14 @@ suite("Project and Skill credential limits and manager eligibility", () => {
       });
     }
 
-    test(`${resource}: the key of an object ${resource === "skills" ? "uses a shared Skill, but never manages or creates one" : "reaches no Project, even with a grant from before"}`, async () => {
+    test(`${resource}: the key of an object ${resource === "skills" ? "uses a shared Skill, but never manages or creates one" : "reaches no Project, even with a grant"}`, async () => {
       const person = await owner();
       const fixture = await create(resource, person.headers);
       const machine = await account("resource_bound", person.id, resource, fixture.id);
       const headers = await machine.token(["openid", "admin"]);
       await grantFromBefore(person.headers, fixture.path, machine.id);
       if (resource === "skills") {
-        // The entry with "Manage" is from before: it counts as "Edit".
+        // The entry with "Manage" counts as "Edit".
         for (const [scopes, permission] of [
           [["openid", "admin"], "write"],
           [["openid", "read"], "read"],

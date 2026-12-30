@@ -1485,6 +1485,8 @@ export const accountsAppService = {
       /** Only service accounts that the organization owns. */
       serviceAccountOwner?: "organization";
       serviceAccountStatus?: ServiceAccountStatus;
+      /** Leaves out the accounts with which apps sign in, for a target that cannot be shared with them. */
+      excludeSignInAccountsOfApps?: boolean;
       excludeUserIds?: string[];
       excludeGroupIds?: string[];
       excludeServiceAccountIds?: string[];
@@ -1527,6 +1529,7 @@ export const accountsAppService = {
         serviceAccountKinds: config.serviceAccountKinds,
         serviceAccountOwner: config.serviceAccountOwner,
         serviceAccountStatus: config.serviceAccountStatus,
+        excludeSignInAccountsOfApps: config.excludeSignInAccountsOfApps,
         excludeUserIds: config.excludeUserIds,
         excludeGroupIds: config.excludeGroupIds,
         excludeServiceAccountIds: config.excludeServiceAccountIds,

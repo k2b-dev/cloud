@@ -151,6 +151,25 @@ globalThis.fetch = Object.assign(
         pagination: { page: 1, per_page: 20, total: 1, total_pages: 1, has_next: false },
       });
     const search = url.searchParams.get("search")?.toLowerCase();
+    // As the server does: the account with which an app signs in is found only when the search asks for its kind.
+    const kinds = url.searchParams.get("service_account_kinds")?.split(",") ?? ["resource_bound"];
+    if (search === "inventory sign-in" && kinds.includes("resource_bound"))
+      return Response.json({
+        items: [
+          {
+            kind: "service_account",
+            serviceAccount: {
+              id: "40000000-0000-4000-8000-000000000009",
+              name: "Inventory sign-in",
+              kind: "resource_bound",
+              status: "active",
+              appId: "inventory",
+              resourceType: "cloud.app",
+              resourceId: "inventory",
+            },
+          },
+        ],
+      });
     if (search !== undefined)
       return Response.json({
         items: directory.filter((item) =>

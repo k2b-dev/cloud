@@ -27,6 +27,8 @@ export type AccessResource = {
 export type AccessCommandResourceResolver<TResource extends AccessResource> = (ctx: CloudCliContext, args: string[]) => Promise<TResource>;
 
 export type AccessCommandAdapter<TResource extends AccessResource> = {
+  /** The type of `target`, when the search for recipients leaves some accounts out for it. */
+  searchTargetType?: string;
   resourceLabel: string;
   resourceArgLabel?: string;
   resourceArgDescription?: string;
@@ -153,7 +155,7 @@ export const listAccessPrincipalEntities = async (
     kinds?: readonly (typeof PRINCIPAL_KINDS)[number][];
     page?: number;
     perPage?: number;
-    target?: CloudResourceRef;
+    target?: { type: string; id?: string };
   },
 ): Promise<EntitiesResponse> =>
   ctx.readJson<EntitiesResponse>(
@@ -550,6 +552,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
         kinds,
         page: flags.page,
         perPage: flags.perPage,
+        target: adapter.searchTargetType ? { type: adapter.searchTargetType } : undefined,
       });
       printPrincipalEntities(ctx, payload);
     },

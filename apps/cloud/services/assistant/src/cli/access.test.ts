@@ -162,6 +162,9 @@ for (const resource of ["projects", "skills"] as const) {
     expect(url.pathname).toBe("/api/accounts/entities");
     expect(url.searchParams.get("kinds")).toBe("user,group,service_account");
     expect(url.searchParams.get("search")).toBe("Build");
+    // The server leaves out the accounts that a Skill cannot be shared with.
+    expect(url.searchParams.get("target_type")).toBe(resource === "skills" ? "core.ai.skill" : null);
+    expect(url.searchParams.has("target_id")).toBe(false);
   });
 }
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { insertCodeAccount } from "../../../../scripts/fixtures/code-account";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import * as registry from "../_internal/registry";
 import type { AppRegistryEntry } from "../contracts/registry";
 import { sql } from "../runtime/clients";
@@ -14,7 +15,7 @@ import { AiAccessRefusedError, AiResourceCredentialError } from "./projects-auth
 import { aiSkills } from "./skills";
 
 const SORTS = ["standalone", "agent", "key of a person", "object", "app", "code", "own"] as const;
-type Sort = (typeof SORTS)[number];
+type Sort = (typeof SORTS)[number] | "code of an app";
 /** The scopes of the sign-in; `null` is an API key without scopes. */
 type Scopes = readonly string[] | null;
 
@@ -67,8 +68,8 @@ databaseSuite()("Skills and service accounts", () => {
   const addAccount = async (sort: Sort, personId: string): Promise<ServiceAccount> => {
     const name = `${sort} ${suffix} ${++count}`;
     const objectId = crypto.randomUUID();
-    if (sort === "code") {
-      const { id } = await insertCodeAccount(`demo.item:${objectId}`);
+    if (sort === "code" || sort === "code of an app") {
+      const { id } = await insertCodeAccount(sort === "code" ? `demo.item:${objectId}` : "app:demo");
       accounts.push(id);
       const code = await serviceAccounts.get({ id });
       if (!code) throw new Error("Missing Code account");
@@ -190,12 +191,12 @@ databaseSuite()("Skills and service accounts", () => {
             : ({ type: "service_account", serviceAccountId: account.id } as const);
         if (via === "app") await aiSkills.admin.grantAccess(skill.id, { principal: { type: "authenticated" }, permission: "read" });
         else {
-          // "Manage" for the account of an object can only be there from before.
+          // Nobody can give "Manage" to the account of an object, so the test writes it.
           const manage = via === "manage";
           const access = await createAccess({ principal, permission: via === "project" ? "read" : manage ? "write" : via });
           if (!access.ok) throw new Error(access.error.message);
           if (manage) await sql`UPDATE auth.access SET permission = 'admin' WHERE id = ${access.data.id}::uuid`;
-          const shortId = crypto.randomUUID().slice(0, 8);
+          const shortId = testShortId();
           if (via === "project") {
             const project = await addProject(person.authority, skill.id);
             await sql`INSERT INTO ai.project_access (project_id, access_id, short_id)
@@ -204,9 +205,7 @@ databaseSuite()("Skills and service accounts", () => {
             await sql`INSERT INTO ai.skill_access (skill_id, access_id, short_id)
               VALUES (${skill.id}::uuid, ${access.data.id}::uuid, ${shortId})`;
         }
-        const cells: string[] = [];
-        for (const scopes of Object.values(SIGN_INS)) cells.push(await level(skill.id, caller(scopes)));
-        row[via] = cells.join(" ");
+        row[via] = (await Promise.all(Object.values(SIGN_INS).map((scopes) => level(skill.id, caller(scopes))))).join(" ");
       }
       answers[sort] = row;
     }
@@ -281,10 +280,10 @@ databaseSuite()("Skills and service accounts", () => {
 
   test("every sort of account uses a Skill at the shared level and never more than its sign-in allows", async () => {
     const anna = await addPerson();
-    for (const sort of ["standalone", "agent", "object", "app", "code", "own"] as const) {
+    for (const sort of ["standalone", "agent", "object", "code", "code of an app", "own"] as const) {
       const account = await addAccount(sort, anna.id);
       const caller = (scopes: Scopes) => signIn(account, anna.authority, scopes);
-      const all = sort === "code" ? ["read", "write"] : null;
+      const all = sort === "code" || sort === "code of an app" ? ["read", "write"] : null;
       const other = await addSkill(anna.authority);
       for (const shared of ["read", "write"] as const) {
         const skill = await addSkill(anna.authority);
@@ -318,6 +317,26 @@ databaseSuite()("Skills and service accounts", () => {
     }
   });
 
+  test("no Skill can be shared with an account with which an app signs in, and an entry gives it nothing", async () => {
+    const anna = await addPerson();
+    const skill = await addSkill(anna.authority);
+    // An app can have several of these accounts. Only the first one belongs to those that the app looks after.
+    for (const account of [await addAccount("app", anna.id), await addAccount("app", anna.id)]) {
+      const refusal = { status: 403, code: "ACCOUNT_OF_APP_USES_ONLY_APP_SKILLS" };
+      expect(await refusedWith(share(skill.id, anna.authority, account, "read"))).toEqual(refusal);
+      expect(await refusedWith(aiSkills.admin.grantAccess(skill.id, { principal: toAccount(account), permission: "read" }))).toEqual(
+        refusal,
+      );
+      expect((await aiSkills.admin.listAccess(skill.id)).map((entry) => entry.principal)).not.toContainEqual(toAccount(account));
+
+      const entry = await createAccess({ principal: toAccount(account), permission: "write" });
+      if (!entry.ok) throw new Error(entry.error.message);
+      await sql`INSERT INTO ai.skill_access (skill_id, access_id, short_id)
+        VALUES (${skill.id}::uuid, ${entry.data.id}::uuid, ${testShortId()})`;
+      for (const scopes of Object.values(SIGN_INS)) expect(await level(skill.id, signIn(account, anna.authority, scopes))).toBe("none");
+    }
+  });
+
   test("only an account of the organization may manage a Skill, and a sign-in without that level does not delete it", async () => {
     const anna = await addPerson();
     for (const [sort, refusal] of [
@@ -333,7 +352,7 @@ databaseSuite()("Skills and service accounts", () => {
         await refusedWith(aiSkills.updateAccess(skill.id, entry.id, anna.authority, "admin", undefined, anna.authority)),
       ).toMatchObject(refusal);
       if (sort !== "object") continue;
-      // An entry from before does not manage either.
+      // Nor does it when the entry says so.
       await sql`UPDATE auth.access SET permission = 'admin' WHERE service_account_id = ${account.id}::uuid`;
       expect(await level(skill.id, signIn(account, anna.authority, null))).toBe("write");
       expect(await aiSkills.delete(skill.id, signIn(account, anna.authority, null), signIn(account, anna.authority, null))).toBe(false);

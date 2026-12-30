@@ -289,6 +289,11 @@ person that has rights of its own. Such an account gets the shared level, at mos
 `write`, and its credential scopes cap that level. It never manages a Skill,
 creates no Skill and no Project, and reaches no Project. A Project that contains
 a Skill gives it nothing, unless the Skill belongs to an app.
+The account with which an app itself signs in uses only the Skills that apps bring along.
+A Skill cannot be shared with it. Cloud refuses the grant with
+`ACCOUNT_OF_APP_USES_ONLY_APP_SKILLS`, and the search for recipients of a Skill does not
+offer such an account in the browser or with `cld`. The Code of an app is a different
+account and uses a shared Skill like every other account.
 
 The account of an object can read an app Skill of its own app or of
 another app when app access, credential scopes, and a Skill grant all allow it.

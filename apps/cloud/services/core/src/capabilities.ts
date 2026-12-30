@@ -361,7 +361,7 @@ const ChatsResourcesDataSchema = z
   )
   .max(50);
 
-const SkillIdSchema = z.string().regex(AI_SHORT_ID_PATTERN).describe("Readable six-character Skill ID.");
+const SkillIdSchema = z.string().regex(AI_SHORT_ID_PATTERN).describe("Six-character Skill ID.");
 const SkillNameSchema = z
   .string()
   .trim()
@@ -504,12 +504,7 @@ const SkillAccessData = z.object({
       principal: PrincipalSchema,
       permission: z.enum(["read", "write", "admin"]),
       displayName: z.string().optional(),
-      atRest: z
-        .literal(true)
-        .optional()
-        .describe(
-          "The person who owns this service account does not manage the Skill now, so the grant gives nothing until they do again.",
-        ),
+      atRest: z.literal(true).optional(),
     }),
   ),
 });

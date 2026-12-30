@@ -1,7 +1,13 @@
 import type { Result, ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { canBecomeFirstManager } from "../access/managers";
-import { isAccountOfObject, isCodeAccount, isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
+import {
+  isAccountOfObject,
+  isCodeAccount,
+  isOrganizationAccount,
+  isOwnAccountOfPerson,
+  isSignInAccountOfApp,
+} from "../access/service-account-facts";
 import type { AccessSubject, RequestActor, RequestAuthority, ServiceAccountRequestActor } from "../server";
 import { actorCredentialScopeCeiling } from "../server/credential-scope";
 import { hasPermission, type PermissionLevel } from "../server/services/access";
@@ -80,6 +86,8 @@ export const aiResourcePermissionCap = (subject: AiResourceContext | null): Perm
   }
   const account = actor.serviceAccount;
   if (accessSubject.type !== "service_account" || accessSubject.serviceAccountId !== account.id) return "none";
+  // It uses only the Skills that apps bring along.
+  if (isSignInAccountOfApp(account)) return "none";
   const ceiling = actorCredentialScopeCeiling(authorityFor(subject), null);
   if (onlyUsesShares(actor)) return ceiling === "admin" ? "write" : ceiling;
   return isOrganizationAccount(account) || isCodeAccount(account) ? ceiling : "none";

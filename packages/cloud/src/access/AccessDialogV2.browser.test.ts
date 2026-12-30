@@ -259,6 +259,17 @@ describe("the access dialog on v2", () => {
     }
   });
 
+  test("the search does not offer the account with which an app signs in", async () => {
+    const { context, dialog } = await open(views[0]!);
+    try {
+      await dialog.getByRole("searchbox").fill("inventory sign-in");
+      await dialog.getByText("Code accounts are found only by their exact handle", { exact: false }).waitFor();
+      expect(await dialog.getByRole("button", { name: /Inventory sign-in/ }).count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  });
+
   test("Undo brings a removed row back, and the last manager cannot be removed and says why", async () => {
     const { context, tab, dialog } = await open(views[0]!);
     try {

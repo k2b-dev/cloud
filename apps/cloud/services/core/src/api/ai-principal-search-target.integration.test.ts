@@ -7,6 +7,7 @@ import { sql } from "@k2b/cloud";
 import { aiProjects, aiSkills, migrateCloudAi } from "@k2b/cloud/ai";
 import { createCoreApiRouter } from "@k2b/cloud/api";
 import { EntityListItemSchema } from "@k2b/cloud/contracts";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { managesAiPrincipalSearchTarget } from "./ai-principal-search-target";
 
 const unexpectedNotification = async (): Promise<never> => {
@@ -53,6 +54,41 @@ suiteFor(
       else await aiProjects.admin.delete(resource.id);
     }
     if (accountId) await sql`DELETE FROM auth.service_accounts WHERE id=${accountId}::uuid`;
+  });
+  test("a Skill cannot be shared with the account with which an app signs in, and the search for its recipients leaves it out", async () => {
+    const name = `Sign-in ${suffix}`;
+    const app = `lookup-${suffix.slice(0, 8)}`;
+    const created = await serviceAccounts.createResourceBound({ name, appId: app, resourceType: "cloud.app", resourceId: app });
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    try {
+      await withAdminOAuth(async ({ sessionHeaders: headers }) => {
+        const find = async (query: Record<string, string>) => {
+          const response = await api.request(`/accounts/entities?${new URLSearchParams({ search: name, ...query })}`, { headers });
+          expect(response.status).toBe(200);
+          const items = EntityListItemSchema.array().parse((await response.json()).items);
+          return items.flatMap((item) => (item.kind === "service_account" ? [item.serviceAccount.id] : []));
+        };
+        const target = { target_type: "core.ai.skill", target_id: skillShortId };
+        expect(await find({})).toEqual([id]);
+        // `cld assistant skills access grant` names the Skill, `search-principals` only its type.
+        expect(await find(target)).toEqual([]);
+        expect(await find({ target_type: target.target_type })).toEqual([]);
+        // The access dialog in the browser asks for these kinds.
+        expect(await find({ service_account_kinds: "agent,standalone", service_account_status: "active" })).toEqual([]);
+        expect(await find({ target_type: "core.ai.project", target_id: projectShortId })).toEqual([id]);
+
+        const grant = await api.request(`/admin/core/ai-skills/${skillShortId}/access`, {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ principal: { type: "service_account", serviceAccountId: id }, permission: "read" }),
+        });
+        expect(grant.status).toBe(403);
+        expect(await grant.json()).toMatchObject({ code: "ACCOUNT_OF_APP_USES_ONLY_APP_SKILLS" });
+      });
+    } finally {
+      await sql`DELETE FROM auth.service_accounts WHERE id=${id}::uuid`;
+    }
   });
   for (const kind of ["skill", "project"] as const) {
     test(`${kind}: only its manager finds the exact Kennung; names, unknown handles and missing targets reveal nothing`, async () => {

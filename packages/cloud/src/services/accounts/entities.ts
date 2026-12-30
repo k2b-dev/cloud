@@ -18,6 +18,7 @@ import {
   ownAccountOfPersonSql,
   recursiveGroupIdsSubquery,
   recursiveServiceAccountGroupIdsSubquery,
+  signInAccountOfAppSql,
 } from "./group-sql";
 import { adminSql } from "./identity";
 
@@ -48,6 +49,8 @@ export type EntityListParams = {
   /** Only service accounts that the organization owns. */
   serviceAccountOwner?: "organization";
   serviceAccountStatus?: ServiceAccountStatus;
+  /** Leaves out the accounts with which apps sign in, for a target that cannot be shared with them. */
+  excludeSignInAccountsOfApps?: boolean;
   excludeUserIds?: string[];
   excludeGroupIds?: string[];
   excludeServiceAccountIds?: string[];
@@ -708,6 +711,7 @@ export const list = async (
             ELSE TRUE
           END AND (${personalAccounts} OR sa.account_access <> 'owner') AND NOT ${otherRelation} AND ${machineRelation}
             AND ${params.serviceAccountOwner ? organizationAccountSql() : sql`TRUE`}
+            AND ${params.excludeSignInAccountsOfApps ? sql`NOT ${signInAccountOfAppSql()}` : sql`TRUE`}
       ),
       entity_rows AS (
         SELECT * FROM user_rows

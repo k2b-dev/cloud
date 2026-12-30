@@ -85,6 +85,25 @@ describe("accounts entity routes", () => {
     expect(seen).toHaveLength(5);
   });
 
+  test("a Skill as the target leaves out the accounts with which apps sign in, also without its ID", async () => {
+    const seen: unknown[] = [];
+    const routes = createAccountsEntitiesRoutes({
+      authenticate: authenticateAs("user"),
+      listEntities: async (input) => {
+        seen.push(input.excludeSignInAccountsOfApps);
+        return { items: [], page: 1, perPage: 10, total: 0, hasNext: false };
+      },
+    });
+    for (const query of ["target_type=core.ai.skill", "target_type=core.ai.skill&target_id=AI2568"])
+      expect((await routes.request(`/entities?search=demo&${query}`)).status).toBe(200);
+    for (const query of ["search=demo", "search=demo&target_type=spaces.space&target_id=space-1"])
+      expect((await routes.request(`/entities?${query}`)).status).toBe(200);
+    expect(seen).toEqual([true, true, undefined, undefined]);
+    // Every other target still needs both.
+    for (const query of ["target_type=spaces.space", "target_type=core.ai.project", "target_id=AI2568"])
+      expect((await routes.request(`/entities?${query}`)).status).toBe(400);
+  });
+
   test("does not forward the removed personal-group export switch", async () => {
     const seen: unknown[] = [];
     const routes = createAccountsEntitiesRoutes({
