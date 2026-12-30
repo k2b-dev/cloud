@@ -16,14 +16,16 @@ a note from its next save, or from the regular reindex. A link in a table counts
 The text shows more links than before: links and files in notices and in the header of a table, files in the cells of a
 table, links whose name has brackets, links in raised and lowered words, and addresses in angle brackets. A link that names
 its address by a word, such as `[the plan][p]`, is a link in a table and in a notice too. A task with a tab behind its box
-has its box. Book shows links with a backtick in their name.
+has its box. Book shows links with a backtick in their name. A link around a picture looks in the text as before, and the link
+and its picture count.
 
 The route state of a note has the new fields `tasks`, `fileIds`, `attachments`, `linkedIds`, `outgoing`, `backlinks` and
 `backlinksTotal` in `detail.head`. They replace `taskProgress`, `attachments`, `backlinks`, `backlinksTotal` and `relations`
 in `detail`. Each entry of `backlinks` has the new field `sentence`. `GET /:id/notes/:noteId/links?ids=` returns those of the
 given notes that the person can open.
 
-`@k2b/editor` exports `drawnParts`, which lists the links, files and tasks that the editor draws of a text. The new entry
+`@k2b/editor` exports `drawnParts`, which lists the links, files and tasks that the editor draws of a text, and
+`linkedPicturesExtension`, which adds the links around a picture to that list. The new entry
 `@k2b/editor/markdown/static` has it for a server, without the previews. It also has `textPieces`, which cuts out of a long
 text the small piece around one place.
 

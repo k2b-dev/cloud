@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import { type Shown, shownIn } from "../../../../lib/drawn.fixture";
+import { drawnInEditor, partsOf } from "../../../../lib/drawn-parts";
 import { randomNote } from "../../../../lib/random-note.fixture";
 import { NOTE_HEAD_EVENT } from "./head-events";
 import { NOW, startNotePage } from "./note-page.browser-fixture";
@@ -82,8 +83,9 @@ for (const [first, last] of [
           note.insert(0, `# ${title}\n\n${text}`);
         });
         await tab.waitForFunction((title) => document.documentElement.dataset.read === title, title);
+        const counted = partsOf(drawnInEditor(text));
         const look = async () => {
-          const shown = await shownIn(await content.innerHTML());
+          const shown = await shownIn(await content.innerHTML(), counted);
           return { shown, line: await parts.allInnerTexts() };
         };
         // The editor reads a long text in steps, and names that are new are looked up first.

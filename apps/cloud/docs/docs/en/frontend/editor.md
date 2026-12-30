@@ -493,6 +493,8 @@ its place in the text, a link its address, and a task whether it is done. Build
 the state with `staticState(doc, extensions)`, with the extensions that draw or
 cover such a part. A link inside code or a formula is not drawn, so it is not in
 the list. Pass the whole text: its cost grows with the length of the text.
+A link around a picture stays text, and only the picture is drawn. Add
+`linkedPicturesExtension(urls)` to this state to list the link too.
 On a server, import both and the extensions from `@k2b/editor/markdown/static`.
 It leaves out the previews, which need the build of a page.
 

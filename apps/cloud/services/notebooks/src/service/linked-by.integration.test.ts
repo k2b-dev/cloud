@@ -6,6 +6,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { editorPage, shownIn } from "../lib/drawn.fixture";
+import { drawnInEditor, partsOf } from "../lib/drawn-parts";
 import { randomNote } from "../lib/random-note.fixture";
 import { listBacklinks } from "./links";
 import { reindexNoteRefs } from "./note-refs";
@@ -39,7 +40,7 @@ suite("Linked by", () => {
           SELECT target.short_id FROM notebooks.note_links link
           JOIN notebooks.notes target ON target.id = link.target_note_id
           WHERE link.source_note_id = ${noteId}::uuid AND target.short_id = ANY(${toPgTextArray([...fresh.values()])}::text[])`;
-        const { links } = await shownIn(editorPage(text));
+        const { links } = await shownIn(editorPage(text), partsOf(drawnInEditor(text)));
         expect([text, stored.map((row) => row.short_id).toSorted()]).toEqual([text, links.toSorted()]);
       }
       const linked = await listBacklinks({ noteId: targets.get(fresh.get("table")!)!, userId: null, bypassAccess: true, limit: 10 });

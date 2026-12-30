@@ -14,12 +14,13 @@ const reader = parser.configure([GFM, sizedImageSyntax, bracketLinkSyntax]);
 
 export type InlinePiece =
   | { kind: "code"; from: number; to: number; text: string }
-  | { kind: "link"; from: number; to: number; label: string; url: string; title: string | null; pictures: string[] };
+  | { kind: "link"; from: number; to: number; label: string; url: string; title: string | null; pictures: (string | null)[] };
 
 /**
  * The links and the code of `text`, in their order. A cell and a line are part of a paragraph, whatever they begin with;
- * `blocks` reads a text of its own, with lists and code blocks. A picture counts as a link to its file. `named` finds the
- * address of a word that stands elsewhere in the note. A formula is source here, so a link between two "$" is a link.
+ * `blocks` reads a text of its own, with lists and code blocks. A picture counts as a link to its file. `pictures` are the
+ * addresses of those in the name of a link. `named` finds the address of a word that stands elsewhere in the note. A formula
+ * is source here, so a link between two "$" is a link.
  */
 export const inlinePieces = (text: string, { blocks = false, named }: { blocks?: boolean; named?: NamedAddress } = {}): InlinePiece[] => {
   if (!/[`\]<]/.test(text)) return [];
@@ -43,7 +44,7 @@ export const inlinePieces = (text: string, { blocks = false, named }: { blocks?:
       const target = targetOf(node, read, address);
       // A note is no picture.
       if (!target || (name === "Image" && parseNoteLink(target.url))) return;
-      const pictures = picturesIn(node).flatMap((image) => targetOf(image, read, address)?.url ?? []);
+      const pictures = name === "Link" ? picturesIn(node).map((image) => targetOf(image, read, address)?.url ?? null) : [];
       pieces.push({ kind: "link", from, to, ...target, pictures });
       return false;
     },
@@ -92,17 +93,12 @@ export type ReferenceUrls = {
 };
 
 type LinkPiece = Extract<InlinePiece, { kind: "link" }>;
-const picturesOf = ({ label, pictures }: LinkPiece) =>
-  pictures.filter((url) => extractAttachmentId(url)).map((url) => ({ label: label.trim() || url, url, title: null }));
 
 /**
- * The link as rendered Markdown shows it, a picture as a link to its file, also one in the name of a link; `null` where the
- * text stays as it is written.
+ * The link as rendered Markdown shows it, a picture as a link to its file; `null` where the text stays as it is written, as
+ * a link around a picture does.
  */
-export const pieceHtml = (piece: LinkPiece, urls: ReferenceUrls): string | null => {
-  const link = linkHtml(piece, urls);
-  return link && [link, ...picturesOf(piece).flatMap((picture) => linkHtml(picture, urls) ?? [])].join(" ");
-};
+export const pieceHtml = (piece: LinkPiece, urls: ReferenceUrls): string | null => (piece.pictures.length ? null : linkHtml(piece, urls));
 
 const linkHtml = ({ label, url, title }: Pick<LinkPiece, "label" | "url" | "title">, { resolve, locale }: ReferenceUrls): string | null => {
   const note = parseNoteLink(url);
@@ -125,11 +121,16 @@ const linkHtml = ({ label, url, title }: Pick<LinkPiece, "label" | "url" | "titl
   return attachment ? html.replace("<a ", () => `<a data-attachment="${attachment}" `) : html;
 };
 
-/** The addresses of the links that `pieceHtml` draws in `text`, each with its place. */
+/**
+ * The addresses of the links that `pieceHtml` draws in `text`, each with its place. A link around pictures counts with them,
+ * as in the text around (`linkedPicturesExtension`).
+ */
 export const drawnReferences = (text: string, urls: ReferenceUrls, blocks = false): { url: string; from: number }[] =>
   inlinePieces(text, { blocks, named: urls.named }).flatMap((piece) =>
-    piece.kind === "link" && pieceHtml(piece, urls) !== null
-      ? [piece, ...picturesOf(piece)].map(({ url }) => ({ url, from: piece.from }))
+    piece.kind === "link"
+      ? [linkHtml(piece, urls) && piece.url, ...piece.pictures.filter((url) => url && extractAttachmentId(url))].flatMap((url) =>
+          url ? { url, from: piece.from } : [],
+        )
       : [],
   );
 

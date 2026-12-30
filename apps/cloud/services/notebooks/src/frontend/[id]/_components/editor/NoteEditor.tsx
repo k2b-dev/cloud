@@ -1444,8 +1444,10 @@ function EditorInstance(
     view.dispatch({ effects: [...openSectionsAt(view.state, at), EditorView.scrollIntoView(at, { y: "center" })] });
     // Drawn only once the text has moved there.
     const line = () => {
-      const { node } = view.domAtPos(Math.min(at, view.state.doc.length));
-      return (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(".cm-line") ?? null;
+      const { children } = view.contentDOM;
+      // The last one that begins there or above: a line, or a notice or table that stands for several.
+      const shown = [...children].findLast((child) => view.posAtDOM(child) <= at);
+      return shown instanceof HTMLElement ? shown : null;
     };
     requestAnimationFrame(() => requestAnimationFrame(() => !disposed && markFile(view.contentDOM, id, line)));
   };

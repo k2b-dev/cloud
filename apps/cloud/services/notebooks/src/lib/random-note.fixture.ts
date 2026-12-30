@@ -53,6 +53,7 @@ export const randomNote = (seed: number, same = false): string => {
       () => "[site](https://example.test/a)",
       () => `[![site](${file()})](${note()})`,
       () => `[![Stage](${file()}) ![Gate](${file()} =120x80)](${note()})`,
+      () => `[Plan [A] ![Stage](${file()})](${note()})`,
       () => `[The **![Stage](${file()})** and ![Gate](${file()})](${note()})`,
       () => `[${words()}][${named()}]`,
       () => `[![Stage][${named()}]](${note()})`,
@@ -129,13 +130,13 @@ export const randomNote = (seed: number, same = false): string => {
     const rows = [row(), `|${" --- |".repeat(columns)}`, ...Array.from({ length: 1 + random(3) }, row)].join("\n");
     return same ? `${rows}\n` : `${rows}${random(4) ? "" : ` ${cell()} |`}`;
   };
-  const fence = (): string => {
+  const fence = (closed = false): string => {
     const mark = pick(["```", "~~~", "````"]);
-    return `${mark}${pick(["", "md", "js", "math", "mermaid"])}\n${lines()}\n- [ ] ${line()}${random(8) === 0 ? "" : `\n${mark}`}`;
+    return `${mark}${pick(["", "md", "js", "math", "mermaid"])}\n${lines()}\n- [ ] ${line()}${random(8) === 0 && !closed ? "" : `\n${mark}`}`;
   };
   const notice = (): string => {
     const head = `\n:::${pick(["info", "warning", "note", "success"])}${pick(["", ` ${word()}`])}`;
-    return `${head}\n${withoutFormula(pick([lines, () => list(1, !same), table, fence])())}${same || random(6) ? "\n:::" : ""}${same ? "\n" : ""}`;
+    return `${head}\n${withoutFormula(pick([lines, () => list(1, !same), table, () => fence(same)])())}${same || random(6) ? "\n:::" : ""}${same ? "\n" : ""}`;
   };
   const block = (depth = 0, boxes = true): string => {
     const box = boxes ? "- [ ] " : "- ";
@@ -151,7 +152,7 @@ export const randomNote = (seed: number, same = false): string => {
       // Below a list or a quote, the editor shows the source of a table, where a formula may reach from cell to cell.
       () => (same && depth > 0 ? table().replaceAll("$", "") : table()),
       () => `${"#".repeat(1 + random(3))} ${line()}`,
-      fence,
+      () => fence(),
       () => indent("> ", depth < 2 ? block(depth + 1, !same) : lines()),
       () => `${above}\n${indent("    ", `${line()}\n${box}${line()}`)}`,
       notice,

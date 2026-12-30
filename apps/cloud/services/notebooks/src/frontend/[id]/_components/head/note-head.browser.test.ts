@@ -944,6 +944,22 @@ test("only files that exist are counted, before and after the editor takes over"
   }
 }, 60_000);
 
+/** What "Show in the note" marks; the mark fades within 1.5 seconds. */
+const markedPlace = async (tab: Page) => {
+  const marked = await tab.waitForFunction(
+    () =>
+      document
+        .getAnimations()
+        .filter((animation) => animation.timeline === document.timeline)
+        .map((animation) => animation.effect)
+        .filter((effect) => effect instanceof KeyframeEffect)
+        .find((effect) =>
+          effect.getKeyframes().some((frame) => String(frame.boxShadow).includes("0px 3px") || String(frame.boxShadow).includes("0 0 3px")),
+        )?.target,
+  );
+  return marked.asElement()!;
+};
+
 for (const mode of ["rich", "source"] as const)
   test(`${mode}: "Show in the note" marks a file and a picture in the text`, async () => {
     // an example in a code block names the file first
@@ -961,21 +977,7 @@ for (const mode of ["rich", "source"] as const)
         await panel(tab)
           .getByRole("button", { name: new RegExp(`Show ${name}`) })
           .click();
-        // the mark fades within 1.5 seconds
-        const marked = await tab.waitForFunction(
-          () =>
-            document
-              .getAnimations()
-              .filter((animation) => animation.timeline === document.timeline)
-              .map((animation) => animation.effect)
-              .filter((effect) => effect instanceof KeyframeEffect)
-              .find((effect) =>
-                effect
-                  .getKeyframes()
-                  .some((frame) => String(frame.boxShadow).includes("0px 3px") || String(frame.boxShadow).includes("0 0 3px")),
-              )?.target,
-        );
-        const element = marked.asElement()!;
+        const element = await markedPlace(tab);
         if (mode === "rich") expect(await element.evaluate((target, selector) => target.matches(selector), place)).toBe(true);
         else
           expect(await element.textContent()).toBe(
@@ -987,6 +989,28 @@ for (const mode of ["rich", "source"] as const)
       await close();
     }
   }, 60_000);
+
+test('"Show in the note" marks the notice or the table where a picture in a link stays text', async () => {
+  const link = "[![Plan](attach://File01)](note://note02)";
+  for (const [block, around] of [
+    [".cm-notice-card-widget", `:::info\n${link}\n:::`],
+    [".k2b-ste-table", `| Site |\n| --- |\n| ${link} |`],
+  ] as const) {
+    const { tab, close } = await open(1440, { ...plan, text: `# Plan\n\n${"Words.\n\n".repeat(60)}${around}\n\nLast words.` });
+    try {
+      await part(tab, "files").click();
+      await panel(tab)
+        .getByRole("button", { name: /Show site\.svg/ })
+        .click();
+      const element = await markedPlace(tab);
+      const inside = await element.evaluate((target, block) => target.matches(block) || target.querySelector(block) !== null, block);
+      expect([block, await element.getAttribute("class"), inside]).toEqual([block, expect.any(String), true]);
+      expect(await element.textContent()).toContain(link);
+    } finally {
+      await close();
+    }
+  }
+}, 60_000);
 
 test("a file and a heading inside a folded section open it", async () => {
   const { tab, close } = await open(1440, plan);

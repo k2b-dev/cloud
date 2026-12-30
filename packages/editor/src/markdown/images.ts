@@ -8,9 +8,9 @@ import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
 import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import { linkDefinitions, picturesIn, targetOf } from "./_lib/link-target";
-import { drawnLink, type LinkWidget } from "./_lib/link-widget";
+import { drawnLink } from "./_lib/link-widget";
 import { parseSizedMarkdownImage } from "./lib/markdown-image";
-import { isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
+import { extractAttachmentId, isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
 
 /** An address on another site; without a page, every absolute address is one. */
 const isForeign = (url: string) => {
@@ -24,8 +24,6 @@ const imageFrame = (size: { width: number; height: number }) => {
   return { width: Math.max(1, Math.round(size.width * scale)) + 2, height: Math.max(1, Math.round(size.height * scale)) + 2 };
 };
 
-type LinkAround = { link: LinkWidget; from: number; to: number };
-
 class ImageWidget extends HtmlWidget {
   constructor(
     /** The address as the text names it, and where it leads. */
@@ -36,14 +34,12 @@ class ImageWidget extends HtmlWidget {
     private height: string | null,
     private title: string | null,
     private options: MarkdownUrlOptions,
-    /** The link around the picture. Its signs stay text, so the first picture of a link also says where that link leads. */
-    private around: LinkAround | null,
   ) {
     super();
   }
 
-  override drawn(state: EditorState, from: number): DrawnPart[] {
-    return [...(this.around ? this.around.link.drawn(state, this.around.from) : []), { kind: "link", url: this.ref, from }];
+  override drawn(_state: EditorState, from: number): DrawnPart[] {
+    return [{ kind: "link", url: this.ref, from }];
   }
 
   override html() {
@@ -127,13 +123,15 @@ class ImageWidget extends HtmlWidget {
   }
 }
 
-/** The picture a node of the tree draws; `null` where the text stays as it is written. */
-const drawnImage = (state: EditorState, node: SyntaxNode, options: MarkdownUrlOptions, around: LinkAround | null): ImageWidget | null => {
-  const target = targetOf(
-    node,
-    (from, to) => state.sliceDoc(from, to),
-    (word) => linkDefinitions(state).get(word),
-  );
+const pictureTarget = (state: EditorState, node: SyntaxNode, byWord: boolean) =>
+  targetOf(node, (from, to) => state.sliceDoc(from, to), byWord ? (word) => linkDefinitions(state).get(word) : undefined);
+
+/**
+ * The picture a node of the tree draws; `null` where the text stays as it is written, as a picture in a link does that
+ * names its address by a word.
+ */
+const drawnImage = (state: EditorState, node: SyntaxNode, options: MarkdownUrlOptions, inLink: boolean): ImageWidget | null => {
+  const target = pictureTarget(state, node, !inLink);
   if (!target) return null;
   const { label, title, url } = target;
   const sized = parseSizedMarkdownImage(state.sliceDoc(node.from, node.to));
@@ -144,12 +142,8 @@ const drawnImage = (state: EditorState, node: SyntaxNode, options: MarkdownUrlOp
   // the same URL typed into the text stays source.
   const hostBlob = resolvedUrl !== url && resolvedUrl.startsWith("blob:");
   if (!hostBlob && !isSafeMarkdownUrl(resolvedUrl)) return null;
-  return new ImageWidget(url, resolvedUrl, label, width, height, title, options, around);
+  return new ImageWidget(url, resolvedUrl, label, width, height, title, options);
 };
-
-/** The pictures in the name of a link that are drawn. One that stays as it is written is only a word of that name. */
-export const drawnPictures = (state: EditorState, link: SyntaxNode, options: MarkdownUrlOptions): SyntaxNode[] =>
-  picturesIn(link).filter((image) => drawnImage(state, image, options, null));
 
 /** Source-byte ranges of every Image node (incl. the next-line
  *  source-visible extension). Drives the cursor-zone rebuild gate. */
@@ -157,15 +151,11 @@ const findMarkdownImages = (state: EditorState, options: MarkdownUrlOptions): Cu
   const decorations: Range<Decoration>[] = [];
   const ranges: { from: number; to: number }[] = [];
   const cursor = revealedSelection(state)?.main;
-  let around: LinkAround | null = null;
+  let linkEnd = 0;
 
   syntaxTree(state).iterate({
     enter: ({ name, node }) => {
-      if (name === "Link") {
-        const link = drawnLink(state, node, options);
-        around = link && { link, from: node.from, to: node.to };
-        return;
-      }
+      if (name === "Link") linkEnd = Math.max(linkEnd, node.to);
       if (name !== "Image") return;
 
       const prevLine = state.doc.lineAt(Math.max(node.from - 1, 0));
@@ -173,10 +163,8 @@ const findMarkdownImages = (state: EditorState, options: MarkdownUrlOptions): Cu
       ranges.push({ from: prevLine.from, to: nextLine.to });
       if (selectionIntersectsRange(cursor, prevLine.from, nextLine.to)) return false;
 
-      const widget = drawnImage(state, node, options, around && node.to <= around.to ? around : null);
-      if (!widget) return false;
-      around = null;
-      decorations.push(Decoration.replace({ widget, block: true }).range(node.from, node.to));
+      const widget = drawnImage(state, node, options, node.to <= linkEnd);
+      if (widget) decorations.push(Decoration.replace({ widget, block: true }).range(node.from, node.to));
       return false;
     },
   });
@@ -184,6 +172,28 @@ const findMarkdownImages = (state: EditorState, options: MarkdownUrlOptions): Cu
   const drawn = decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none;
   return { decorations: drawn, atomicDecorations: drawn, ranges };
 };
+
+/**
+ * For `drawnParts` alone, never for a page: a link that holds pictures. The text shows its signs, and other views of the
+ * same Markdown make the pictures the link. So the link counts, and so does a picture in it that stays text.
+ */
+export const linkedPicturesExtension = (options: MarkdownUrlOptions = {}): Extension =>
+  EditorView.decorations.compute(["doc"], (state) => {
+    const marks: Range<Decoration>[] = [];
+    syntaxTree(state).iterate({
+      enter: ({ name, node }) => {
+        const pictures = name === "Link" ? picturesIn(node) : [];
+        if (!pictures.length) return;
+        const parts = drawnLink(state, node, options)?.drawn(state, node.from) ?? [];
+        for (const picture of pictures) {
+          const url = drawnImage(state, picture, options, true) ? null : pictureTarget(state, picture, true)?.url;
+          if (url && extractAttachmentId(url)) parts.push({ kind: "link", url, from: picture.from });
+        }
+        if (parts.length) marks.push(Decoration.mark({ parts }).range(node.from, node.to));
+      },
+    });
+    return Decoration.set(marks, true);
+  });
 
 export const imageExtension = (options: MarkdownUrlOptions = {}): Extension => {
   const stateField = cursorZoneStateField((state) => findMarkdownImages(state, options));

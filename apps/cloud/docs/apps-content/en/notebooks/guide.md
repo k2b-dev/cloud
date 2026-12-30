@@ -180,7 +180,8 @@ and not listed. Deleted files and files of other notebooks do not count.
 
 A picture in a link counts as a file, and the link counts too. In Book, the
 picture is the link. In the text, the signs of the link stand as text above and
-below the picture.
+below the picture. In a notice and in a table cell, the text shows such a link
+and its picture as they are written.
 
 The text and Book show some notes differently, and each counts what it shows:
 

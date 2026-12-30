@@ -1,4 +1,4 @@
-/** How a link of the text is drawn (`links.ts`), and where it leads when only the pictures in it are drawn (`images.ts`). */
+/** How a link of the text is drawn (`links.ts`), and where a link around pictures leads (`images.ts`). */
 import type { EditorState } from "@codemirror/state";
 import type { EditorView, WidgetType } from "@codemirror/view";
 import {
@@ -28,7 +28,7 @@ type LinkData = {
   options: MarkdownUrlOptions;
 };
 
-export class LinkWidget extends HtmlWidget {
+class LinkWidget extends HtmlWidget {
   constructor(private linkData: LinkData) {
     super();
   }

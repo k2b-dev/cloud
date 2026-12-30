@@ -1,7 +1,7 @@
 /**
  * Marks a file or picture of the text for a moment after its panel led there; `root` is the text as the page draws it.
  * Book draws a file as a link to its address, the editor as a pill with its id. `line` is marked where the text stands as
- * it is written.
+ * it is written: the line, or the notice or table around it.
  */
 export const markFile = (root: ParentNode, id: string, line?: () => HTMLElement | null): void => {
   const name = CSS.escape(id);

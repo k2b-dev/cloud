@@ -33,7 +33,8 @@ describe("what stands under the title is what the page draws", () => {
     async (part) => {
       for (let seed = part * PART + 1; seed <= (part + 1) * PART; seed++) {
         const text = randomNote(seed);
-        expect([seed, text, sorted(inEditor(text))]).toEqual([seed, text, sorted(await shownIn(editorPage(text)))]);
+        const editor = inEditor(text);
+        expect([seed, text, sorted(editor)]).toEqual([seed, text, sorted(await shownIn(editorPage(text), editor))]);
         const book = bookPage(text);
         expect([seed, text, sorted(counted(book.parts))]).toEqual([seed, text, sorted(await shownIn(book.html))]);
       }
@@ -79,6 +80,7 @@ describe("links", () => {
     ["an address in angle brackets", `[Plan](<note://${ID}>)`],
     ["an address below the text", `See [the plan][p].\n\n[p]: note://${ID}`],
     ["around a picture", `[![Site](attach://file01)](note://${ID})`],
+    ["around a picture and a word in brackets", `[Plan [A] ![Site](attach://file01)](note://${ID})`],
     ["around marked pictures", `[**![Stage](attach://file01)** ![Gate](attach://file02)](note://${ID})`],
     ["an address below a table", `${table("[the plan][p]", "[p][]", "[p]")}\n\n[p]: note://${ID} "All of it"`],
     ["an address above a table, in its header alone", `[P]: <note://${ID}>\n\n| [the plan][p] |\n| --- |\n| x |`],
@@ -131,7 +133,7 @@ describe("links", () => {
     ]) {
       const shown = { links: [ID], files: ["file01", "file02"], tasks: [] };
       expect([text, sorted(inEditor(text)), sorted(inBook(text))]).toEqual([text, shown, shown]);
-      for (const page of [editorPage(text), bookPage(text).html]) expect([text, sorted(await shownIn(page))]).toEqual([text, shown]);
+      for (const page of [editorPage(text), bookPage(text).html]) expect([text, sorted(await shownIn(page, shown))]).toEqual([text, shown]);
     }
     const page = editorPage(`[${one} ${two}](note://${ID})`);
     expect(page.match(/<img [^>]*alt="(Stage|Gate)"/g)).toHaveLength(2);
@@ -139,6 +141,26 @@ describe("links", () => {
     expect(page.match(/<figcaption[^>]*>(Stage|Gate)</g)).toHaveLength(2);
     expect(page.replace(/<[^>]*>/g, "")).toBe(`[Stage Gate](note://${ID})`);
     expect(page).not.toContain("data-note-href");
+  });
+
+  test.each([
+    ["in a notice", "![Stage](attach://file01)", (link: string) => `:::info\n${link}\n:::`],
+    ["in a cell", "![Stage](attach://file01)", (link: string) => `| a |\n| --- |\n| ${link} |`],
+    ["in the title of a column", "![Stage](attach://file01)", (link: string) => `| ${link} |\n| --- |\n| a |`],
+    ["whose address is a word", "![Stage][p]", (link: string) => `${link}\n\n[p]: attach://file01`],
+  ])("a link around a picture %s stays as it is written in the text, and counts", async (_name, picture, around) => {
+    const link = `[${picture}](note://${ID})`;
+    const text = around(link);
+    const page = editorPage(text);
+    expect(page.replace(/<[^>]*>/g, "")).toContain(link);
+    expect(page).not.toMatch(/k2b-reference|cm-image-widget/);
+    expect([inEditor(text), inBook(text)]).toEqual(Array(2).fill({ links: [ID], files: ["file01"], tasks: [] }));
+  });
+
+  test("a link around a picture that nothing can show stays as it is written, and counts", () => {
+    const text = `[![Stage](ftp://example.test/stage.png)](note://${ID})`;
+    expect(editorPage(text).replace(/<[^>]*>/g, "")).toBe(text);
+    expect([inEditor(text).links, inBook(text).links]).toEqual([[ID], [ID]]);
   });
 
   /** The guide names these ("Links, files and tasks"). When both draw them alike one day, the guide changes with this test. */

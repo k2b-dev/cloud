@@ -6,7 +6,7 @@ export type { DrawnPart } from "./_lib/html-widget";
 export { textPieces } from "./_lib/text-piece";
 export { dataBlocksExtension } from "./data-blocks";
 export { drawnParts } from "./drawn-parts";
-export { imageExtension } from "./images";
+export { imageExtension, linkedPicturesExtension } from "./images";
 export { infoBlocksExtension } from "./info-blocks";
 export { katexExtension } from "./katex";
 export { linksExtension } from "./links";

@@ -5,11 +5,20 @@ import { renderNotebookBook } from "./book-renderer";
 /** The notes, files and boxes that a page shows: ids once and in their order, and for each box whether it is checked. */
 export type Shown = { links: string[]; files: string[]; tasks: boolean[] };
 
-/** A link around a picture, which stands as "\ufffc": the editor draws only the picture, and the signs of the link stay text. */
-const AROUND_PICTURE = /\[[^[\]]*\ufffc[^[\]]*\]\((note|attach):\/\/(\w{6})[^)]*\)/g;
+/**
+ * The signs of a link, which the editor leaves as text around a picture. A picture it draws stands as "\ufffc". No name of
+ * a link holds another link.
+ */
+const AROUND_PICTURE =
+  /\[((?:\\.|!\[[^[\]]*\]|\[[^[\]]*\](?!\((?:note|attach):)|(?!!\[)[^[\]\\])*)\]\((note|attach):\/\/(\w{6})[^[\])]*\)/g;
+const PICTURE = /!\[[^[\]]*\](?:\(attach:\/\/(\w{6})|\[([^[\]]*)\])/g;
 
-/** Reads them from finished HTML, as a person finds them there: a link by where it leads, a file by its address. */
-export const shownIn = async (html: string): Promise<Shown> => {
+/**
+ * Reads them from finished HTML, as a person finds them there: a link by where it leads, a file by its address. Where a link
+ * around a picture is text from its start to its end, the page alone does not say whether it is an example in code. There
+ * `counted` decides. That the editor counts those as Book does has a test of its own.
+ */
+export const shownIn = async (html: string, counted?: Pick<Shown, "links" | "files">): Promise<Shown> => {
   const links = new Set<string>();
   const files = new Set<string>();
   const tasks: boolean[] = [];
@@ -31,7 +40,15 @@ export const shownIn = async (html: string): Promise<Shown> => {
     .onDocument({ text: (piece) => void text.push(piece.text) })
     .transform(new Response(html))
     .text();
-  for (const [, kind, id] of text.join("").matchAll(AROUND_PICTURE)) (kind === "note" ? links : files).add(id!);
+  const words = text.join("");
+  for (const [, name, kind, id] of words.matchAll(AROUND_PICTURE)) {
+    const noted = kind === "note" ? "links" : "files";
+    if (name!.includes("\ufffc") || (name!.includes("![") && counted?.[noted].includes(id!))) (noted === "links" ? links : files).add(id!);
+    for (const [, address, word] of name!.matchAll(PICTURE)) {
+      const file = address ?? words.split(`[${word}]: attach://`)[1]?.slice(0, 6);
+      if (file && counted?.files.includes(file)) files.add(file);
+    }
+  }
   return { links: [...links], files: [...files], tasks };
 };
 

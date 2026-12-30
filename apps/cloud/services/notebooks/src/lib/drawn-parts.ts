@@ -16,6 +16,7 @@ import {
   imageExtension,
   infoBlocksExtension,
   katexExtension,
+  linkedPicturesExtension,
   linksExtension,
   listsExtension,
   staticState,
@@ -64,6 +65,7 @@ const drawing = (): Extension => [
     ),
   ),
   linksExtension(urls),
+  linkedPicturesExtension(urls),
   katexExtension("en"),
 ];
 
