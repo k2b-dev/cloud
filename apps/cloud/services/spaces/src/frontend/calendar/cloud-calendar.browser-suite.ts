@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dates } from "@k2b/stdlib";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
@@ -255,7 +255,18 @@ const open = async (view: View, path: string, data: Case) => {
     data.holdMount ?? false,
   );
   await page.evaluate(() => document.fonts.ready);
-  return { page, errors, close: () => context.close() };
+  /**
+   * The apps answer again, and the person presses `button`. The answers wait for that: the calendar also reads by itself,
+   * and a warning that such a read has ended is gone before the press.
+   */
+  const recover = async (button: Locator) => {
+    const pressed = Promise.withResolvers<void>();
+    data.gate = pressed.promise;
+    data.held = undefined;
+    data.failing?.clear();
+    await button.click().finally(pressed.resolve);
+  };
+  return { page, errors, recover, close: () => context.close() };
 };
 const shoot = (page: Page, name: string) => page.screenshot({ path: join(shots, `${name}.png`) });
 /** The spot illustration of the pane, its box, and how many days of the calendar stand beside it. */
@@ -478,7 +489,7 @@ describe("calendar of all Spaces and apps", () => {
   test("the next month stands at once, says that it loads, and names a failed read beside its title", async () => {
     const held = heldReads();
     const failing = new Set<string>();
-    const { page, errors, close } = await open(desktop, "/app/spaces/calendar?view=month&date=2026-10-27", {
+    const { page, errors, recover, close } = await open(desktop, "/app/spaces/calendar?view=month&date=2026-10-27", {
       locale: "en",
       gate: held.gate,
       held: (url) => (url.searchParams.get("from") ?? "") >= "2026-11",
@@ -495,8 +506,7 @@ describe("calendar of all Spaces and apps", () => {
       held.release();
       await page.locator(".k2-tcal-head", { hasText: "Not loaded" }).waitFor();
       expect(await page.locator(NOTICE).textContent()).toContain("not responding");
-      failing.clear();
-      await page.locator(".k2-tcal-head").getByRole("button", { name: "Retry" }).click();
+      await recover(page.locator(".k2-tcal-head").getByRole("button", { name: "Retry" }));
       await page.locator("[data-entry]", { hasText: "Trade fair, Hamburg" }).first().waitFor();
       await page.locator(".k2-tcal-head", { hasText: "Not loaded" }).waitFor({ state: "detached" });
       expect(errors).toEqual([]);
@@ -514,7 +524,10 @@ describe("calendar of all Spaces and apps", () => {
       test(`${view.width}: no calendar answers for the next days, and "${name}" in ${place} loads them and takes both messages away`, async () => {
         const prior = requests.length;
         const failing = new Set<string>();
-        const { page, errors, close } = await open(view, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "en", failing });
+        const { page, errors, recover, close } = await open(view, "/app/spaces/calendar?view=week&date=2026-10-27", {
+          locale: "en",
+          failing,
+        });
         try {
           await readAround(page);
           for (const { appId } of SOURCES) failing.add(appId);
@@ -527,16 +540,16 @@ describe("calendar of all Spaces and apps", () => {
           }
           for (const message of both) await message.waitFor();
           // While they still fail, both messages stay.
-          const asked = async () => {
+          const button = page.locator(place).getByRole("button", { name, exact: true });
+          const asked = async (press: () => Promise<void>) => {
             const before = requests.length;
-            await page.locator(place).getByRole("button", { name, exact: true }).click();
+            await press();
             await settled(page);
             return requests.length - before;
           };
-          expect(await asked()).toBeGreaterThan(0);
+          expect(await asked(() => button.click())).toBeGreaterThan(0);
           for (const message of both) await message.waitFor();
-          failing.clear();
-          expect(await asked()).toBeGreaterThan(0);
+          expect(await asked(() => recover(button))).toBeGreaterThan(0);
           for (const message of both) await message.waitFor({ state: "detached" });
           expect(errors).toEqual([]);
         } finally {
@@ -702,7 +715,7 @@ describe("calendar of all Spaces and apps", () => {
     const held = heldReads();
     const failing = new Set<string>();
     const priorRequests = requests.length;
-    const { page, errors, close } = await open(desktop, MONTH, { locale: "en", items: WORST_ITEMS, gate: held.gate, failing });
+    const { page, errors, recover, close } = await open(desktop, MONTH, { locale: "en", items: WORST_ITEMS, gate: held.gate, failing });
     try {
       await settled(page);
       const first = await overflow(page, TODAY);
@@ -721,8 +734,7 @@ describe("calendar of all Spaces and apps", () => {
         .waitFor();
       await page.keyboard.press("Escape");
       // Spaces is back: Try again reads it and the cut days, and the day lists everything under the same count
-      failing.clear();
-      await notice.getByRole("button", { name: "Try again", exact: true }).click();
+      await recover(notice.getByRole("button", { name: "Try again", exact: true }));
       await notice.waitFor({ state: "detached" });
       await settled(page);
       expect(await overflow(page, TODAY)).toEqual(first);
@@ -979,7 +991,7 @@ describe("calendar of all Spaces and apps", () => {
 
   test("a failing source is named with Try again, the others stay, and a retry recovers it", async () => {
     const failing = new Set(["absence"]);
-    const { page, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de", failing });
+    const { page, recover, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de", failing });
     try {
       // The warning above the calendar names the app that does not answer.
       const notice = page.locator(NOTICE);
@@ -991,8 +1003,7 @@ describe("calendar of all Spaces and apps", () => {
       await page.getByRole("button", { name: /Kalender 9/ }).click();
       expect(await page.getByRole("menu").getByText("nicht erreichbar").count()).toBeGreaterThan(0);
       await page.keyboard.press("Escape");
-      failing.clear();
-      await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+      await recover(notice.getByRole("button", { name: "Erneut versuchen" }));
       await page.getByText("Sam Example · away").first().waitFor();
       await notice.waitFor({ state: "detached" });
     } finally {
