@@ -24,6 +24,7 @@ const catalog = {
       description: "A user was created.",
       subject: "core.user",
       place: null,
+      group: null,
       automation: true,
       dataSchema: z.toJSONSchema(z.object({ userId: z.string().max(256), provider: z.string().max(80) }).strict()),
       subscribers: [],
@@ -208,6 +209,30 @@ test("replay validates current schemas and only sends the catalog request", asyn
   expect(await readFile(result, "utf8")).toBe(`${JSON.stringify(fixture)}\n`);
 });
 
+test("replay takes a fixture from before the group and refuses one of another type", async () => {
+  const dir = await directory();
+  const input = join(dir, "fixtures.jsonl");
+  const handler = join(dir, "handler.ts");
+  await writeFile(handler, "export default async () => {};");
+  const replayWith = async (group: string | null, sent?: { type: string; id: string }) => {
+    await writeFile(input, `${JSON.stringify({ ...fixture, ...(sent ? { group: sent } : {}) })}\n`);
+    const replay = context(["replay", input], { handler }, "json", () => Response.json({ events: [{ ...catalog.events[0], group }] }));
+    await events.run(replay.ctx);
+    return replay.printed;
+  };
+  expect(await replayWith("core.team", { type: "core.team", id: "t" })).toEqual([{ delivered: 1 }]);
+  expect(await replayWith("core.team")).toEqual([{ delivered: 1 }]);
+  await expect(replayWith("core.team", { type: "core.other", id: "t" })).rejects.toThrow("0 completed");
+  await expect(replayWith(null, { type: "core.team", id: "t" })).rejects.toThrow("0 completed");
+});
+
+test("the catalog of an earlier Core has no group", async () => {
+  const { group: _group, ...earlier } = catalog.events[0]!;
+  const list = context(["ls"], {}, "text", () => Response.json({ events: [earlier] }));
+  await events.run(list.ctx);
+  expect(list.tables[0]![0]).toMatchObject({ group: "—" });
+});
+
 test("replay supports a default export and reports partial progress without hiding the failure", async () => {
   const dir = await directory();
   const input = join(dir, "fixtures.jsonl");
@@ -265,7 +290,14 @@ test.each(["text", "json", "jsonl"] as const)("status preserves rejected count a
 });
 
 test.each(["text", "json", "jsonl"] as const)("event catalog filters retain canonical fields in %s", async (output) => {
-  const placed = { ...catalog.events[0]!, type: "demo.item.changed", subject: "demo.item", place: "demo.folder", automation: false };
+  const placed = {
+    ...catalog.events[0]!,
+    type: "demo.item.changed",
+    subject: "demo.item",
+    place: "demo.folder",
+    group: "demo.set",
+    automation: false,
+  };
   const response = { events: [...catalog.events, placed] };
   for (const [flags, expected] of [
     [{ app: "demo" }, [placed]],
@@ -280,8 +312,8 @@ test.each(["text", "json", "jsonl"] as const)("event catalog filters retain cano
   const list = context(["ls"], {}, output, () => Response.json(response));
   await events.run(list.ctx);
   if (output === "text") {
-    expect(list.tables[0]![0]).toMatchObject({ place: "—", automation: "yes" });
-    expect(list.tables[0]![1]).toMatchObject({ place: "demo.folder", automation: "no" });
+    expect(list.tables[0]![0]).toMatchObject({ place: "—", group: "—", automation: "yes" });
+    expect(list.tables[0]![1]).toMatchObject({ place: "demo.folder", group: "demo.set", automation: "no" });
   } else expect(list.printed).toEqual([response]);
 });
 

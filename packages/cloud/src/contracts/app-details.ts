@@ -35,6 +35,8 @@ export const AppDetailsSchema = z.object({
         description: z.string(),
         subject: z.string(),
         place: z.string().nullable(),
+        // An earlier Core does not send it.
+        group: z.string().nullable().default(null),
         automation: z.boolean(),
         subscriberCount: count,
       }),

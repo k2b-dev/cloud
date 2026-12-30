@@ -5,7 +5,7 @@ import { notifyPgOutbox } from "../_internal/work-wake";
 import { type AppEventEnvelope, AppEventEnvelopeSchema } from "../contracts/app-events";
 import { sql } from "../runtime/clients";
 import { logger } from "../services/logging";
-import { createPgOutbox } from "../services/outbox";
+import { createPgOutbox, PgOutboxDeferred } from "../services/outbox";
 
 /**
  * Frozen shared stream. It only buffers events until Core has stored them, and
@@ -47,16 +47,29 @@ export const appEventFromOutbox = (row: AppEventOutboxRow): AppEventEnvelope => 
   return envelope;
 };
 
-export const appEventOutbox = (appId: string, publish: (row: AppEventOutboxRow) => Promise<unknown>) =>
-  createPgOutbox<AppEventOutboxRow>({
+export const appEventOutbox = (appId: string, publish: (row: AppEventOutboxRow) => Promise<unknown>) => {
+  let coreKnowsGroups = false;
+  /** An earlier Core accepts the event but drops its group for good, so the event waits here until Core is updated. */
+  const awaitGroupSupport = async () => {
+    if (coreKnowsGroups) return;
+    const [core] = await sql<{ ready: boolean }[]>`SELECT EXISTS(SELECT FROM pg_attribute
+      WHERE attrelid = to_regclass('events.app_declarations') AND attname = 'event_group' AND NOT attisdropped) AS ready`;
+    if (!core?.ready) throw new PgOutboxDeferred("The event has a group: it waits until Cloud Core is updated");
+    coreKnowsGroups = true;
+  };
+  return createPgOutbox<AppEventOutboxRow>({
     table: "events.outbox",
     name: `events:app:${appId}`,
     where: { kind: "event", app_id: appId },
     orderBy: "ordering_key",
     sequence: "seq",
     reconcileIntervalMs: 5_000,
-    publish,
+    publish: async (row) => {
+      if (row.payload.group) await awaitGroupSupport();
+      return publish(row);
+    },
   });
+};
 
 const dispatchers = new Map<string, (() => void) | null>();
 export const registerAppEventPublisher = (appId: string): void => {

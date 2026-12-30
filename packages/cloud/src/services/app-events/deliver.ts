@@ -137,7 +137,7 @@ export function createEventDelivery(
       if (state === "failed" && changed.length) await auditFailure(tx, row, code);
     });
 
-  const deliver = async (row: Delivery) => {
+  const deliver = async (row: Delivery): Promise<void> => {
     try {
       const [subscription] = await db()`
         SELECT state, reason, resource_binding FROM events.app_subscriptions WHERE id = ${row.subscription_id}
@@ -238,6 +238,12 @@ export function createEventDelivery(
       if (response.ok) {
         await finish(row, "done", null);
         return;
+      }
+      if (response.status === 422 && row.envelope.group) {
+        // An app of an earlier release refuses the unknown field before its handler runs. It could not read the group
+        // anyway, so it gets the event in the shape it knows. A real mismatch is refused again.
+        const { group: _group, ...envelope } = row.envelope;
+        return await deliver({ ...row, envelope });
       }
       if (response.status === 422) {
         await finish(row, "failed", "schema_mismatch");

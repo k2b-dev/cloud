@@ -236,6 +236,8 @@ export async function startCodeEventCatchup(codeId: string, raw: CodeEventCatchu
       canonical.subject.id !== event.subject.id ||
       canonical.place?.type !== entry.event.place.type ||
       canonical.place.id !== entry.event.place.id ||
+      // The source decides about the group; what the caller sent is only a reference to the message.
+      (canonical.group && !canonical.group.type.startsWith(`${event.source}.`)) ||
       !z.fromJSONSchema(declaration.dataSchema).safeParse(canonical.data).success
     )
       throw new CodeDataError("BAD_INPUT", "Historical source returned an incompatible occurrence.");

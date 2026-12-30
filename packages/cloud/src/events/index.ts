@@ -4,7 +4,7 @@ export type {
   AppEventEnvelope,
   AppEventSubscriptionDefinition,
 } from "../contracts/app-events";
-export { APP_EVENT_MAX_BYTES, AppEventEnvelopeSchema, appEventSubscriptionId } from "../contracts/app-events";
+export { APP_EVENT_MAX_BYTES, AppEventEnvelopeSchema, appEventGroup, appEventSubscriptionId } from "../contracts/app-events";
 export {
   type IdentityAccessSubject,
   identityAccessAffects,

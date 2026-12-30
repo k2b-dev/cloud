@@ -5,7 +5,7 @@ section: Platform services
 order: 555
 description: Publish a small, versioned RPC surface for cross-app calls, agents, CLI, and MCP.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # App capabilities
@@ -285,7 +285,8 @@ Types connect operation targets, result references, Universal Search results,
 and client presentation. Declaring a Type does not create CRUD operations.
 
 Declared [app events](/en/docs/platform/app-events) also name a local Type as
-their subject and may name a place Type with a reader. Define them with
+their subject and may name a place Type with a reader and a
+[group](/en/docs/platform/app-events#say-what-belongs-together) Type. Define them with
 `events` and consume qualified event types with `subscribes` in the same
 `defineCapabilities()` surface. Cloud currently delivers service events only; resource event
 subscriptions remain blocked with `resource_events_unsupported`.
@@ -352,7 +353,8 @@ for schemas, semantics, startup checks, and provider tests.
 Cloud generates app-only reader checks from `access.readable`. Their Query
 entries carry `appOnly: true`; older readers omit them, and person catalogs
 hide them. New Type facts live in top-level `resourceTypes` metadata so older
-readers keep the Type and ordinary reader. Calling applications declare
+readers keep the Type and ordinary reader. The group Types of events live in
+top-level `eventGroups` for the same reason. Calling applications declare
 `platformPermissions: ["resources:readers"]`; admission, workload credentials,
 and limits are described in
 [App-to-app reader checks](/en/docs/platform/app-to-app-queries).
