@@ -1,10 +1,11 @@
-import { afterAwake, type Clock } from "./clock";
+import type { Clock } from "./clock";
 
 /** Px that a browser rounds away are no movement. */
 const ROUNDED = 1;
 /*
- * Every time below counts only what the page has lived through (`afterAwake`). While the page hangs the browser scrolls on,
- * and the page hears of that with its next frame, however long that takes.
+ * While the page hangs the browser scrolls on. It hears of the brake only with the next frame, and so does the page of what
+ * has scrolled. So the waits for the browser begin with a frame, and one that says that nothing scrolls any more ends with
+ * one as well. In between they count by the clock, so that a page whose frames are all slow waits hardly longer than another.
  */
 /** So long after its last sign the browser can still be about to scroll on. */
 const SIGN = 250;
@@ -14,7 +15,7 @@ const SIGN = 250;
  */
 const SNAPS = 2000;
 const ROLLS = 300;
-/** Setting a place tells of an end too, in the next frame. */
+/** Setting a place tells of an end too, in the same frame as of the scroll, so this one needs no frame of its own. */
 const ECHO = 100;
 /** A new swipe ends what is left of the last one within this time, and until then is no further than this from its finger. */
 const TAKES = 100;
@@ -48,7 +49,17 @@ export const createBrake = (
   let finger = false;
   /** The browser snaps after a finger, or rolls with a wheel. */
   let snaps = false;
-  /** True from `begin` on, until the page has been at work for `ms`. */
+  /** Runs after one wait and then the next: so many ms, or until the next frame, which begins with what the browser has scrolled. */
+  const inTurn = ([wait, ...rest]: readonly (number | "frame")[], run: () => void): (() => void) => {
+    let cancel = () => {};
+    const next = () => {
+      if (rest.length === 0) return run();
+      cancel = inTurn(rest, run);
+    };
+    cancel = wait === "frame" ? clock.frame(next) : clock.after(wait ?? 0, next);
+    return () => cancel();
+  };
+  /** True from `begin` on for `ms`, and until the page has heard of what the browser did in that time. */
   const lasting = (ms: number) => {
     let cancel: (() => void) | undefined;
     const end = () => {
@@ -58,7 +69,7 @@ export const createBrake = (
     return {
       begin() {
         end();
-        cancel = afterAwake(clock, ms, end);
+        cancel = inTurn(["frame", ms, "frame"], end);
       },
       lasts: () => cancel !== undefined,
       end,
@@ -66,8 +77,8 @@ export const createBrake = (
   };
   /** The browser gave a sign that it scrolls, or is about to. */
   const signed = lasting(SIGN);
-  /** It scrolled while the brake was on, which only the calendar does then. */
-  const put = lasting(ECHO);
+  /** When it last scrolled while the brake was on, which only the calendar does then. */
+  let put = Number.NEGATIVE_INFINITY;
   /** What is left of the old swipe can still disturb a new one. */
   const takes = lasting(TAKES);
   let pulled = false;
@@ -87,7 +98,7 @@ export const createBrake = (
   };
   const waitForOff = () => {
     cancelOff();
-    if (!finger) cancelOff = afterAwake(clock, snaps ? SNAPS : ROLLS, off);
+    if (!finger) cancelOff = inTurn(["frame", snaps ? SNAPS : ROLLS], off);
   };
   const lifted = (event: Event) => {
     finger = (event as TouchEvent).touches.length > 0;
@@ -133,13 +144,13 @@ export const createBrake = (
       if (strays) scroller.scrollTo({ left, top, behavior: "instant" });
       return;
     }
-    put.begin();
+    put = clock.now();
     const { left, top } = options.place();
     if (Math.abs(scroller.scrollLeft - left) >= ROUNDED) scroller.scrollLeft = left;
     if (Math.abs(scroller.scrollTop - top) >= ROUNDED) scroller.scrollTop = top;
   });
   listen(scroller, "scrollend", () => {
-    if (pulled && !finger && !put.lasts()) off();
+    if (pulled && !finger && clock.now() - put > ECHO) off();
   });
   return {
     pull() {
@@ -147,7 +158,7 @@ export const createBrake = (
       pulled = true;
       fresh = false;
       anew = undefined;
-      put.begin();
+      put = clock.now();
       scroller.dataset.held = "";
       waitForOff();
       return true;
@@ -163,7 +174,7 @@ export const createBrake = (
     },
     dispose() {
       cancelOff();
-      for (const waits of [signed, put, takes]) waits.end();
+      for (const waits of [signed, takes]) waits.end();
       listening.abort();
     },
   };

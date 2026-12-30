@@ -215,6 +215,7 @@ test("a jump stands, however late the page hears of the turn of the wheel before
         for (const order of [
           { wait: 0, before: 300, after: 0 },
           { wait: 0, before: 0, after: 400 },
+          { wait: 0, before: 0, after: 1200 },
         ]) {
           const faults = await played(page, view, act, order, "wheel", () => page.mouse.wheel(0, 180));
           wrong.push(...faults.map((fault) => `${name}, ${jump} ${JSON.stringify(order)}: ${fault}`));
@@ -267,3 +268,55 @@ test.skipIf(browserName === "webkit")(
   },
   60_000,
 );
+
+/** Every frame of the page takes this long, in ms. */
+const SLOW = 200;
+/**
+ * Counted in frames, so that a busy machine changes nothing: the time that the brake needs by the clock (`SNAPS` and `ROLLS`
+ * in `brake.ts`), and three more for the frame that it begins in and for those that it waits for.
+ */
+const mostFrames = (ms: number) => ms / SLOW + 3;
+test("a page whose frames are all slow holds the calendar hardly longer than another one after a jump", async () => {
+  const wrong: string[] = [];
+  const lane = (name: string, on: "touchend" | "wheel") => {
+    const view = VIEWS[name]!;
+    return opened(view, on === "touchend", async (page) => {
+      await page.evaluate((place) => window.calendarPage.setPlace(place), view.start);
+      await page.waitForFunction(() => !document.querySelector("[data-held]"));
+      await page.evaluate(
+        ({ on, SLOW }) => {
+          const held = new Promise<number>((done) => {
+            let jumped = false;
+            let frames = 0;
+            const frame = () => {
+              const holds = document.querySelector("[data-held]") !== null;
+              if (jumped && !holds) return done(frames);
+              if (holds) frames++;
+              for (const end = performance.now() + SLOW; performance.now() < end; );
+              requestAnimationFrame(frame);
+            };
+            requestAnimationFrame(frame);
+            const jump = () => {
+              document.querySelector<HTMLElement>(".k2-tcal-today")!.click();
+              jumped = true;
+            };
+            document.querySelector(".k2-tcal-area")!.addEventListener(on, jump, { once: true });
+          });
+          Reflect.set(window, "result", held);
+        },
+        { on, SLOW },
+      );
+      if (on === "touchend") await (await fingers(page))(view.way!, 130);
+      else {
+        await page.mouse.move(view.size.width / 2, view.size.height / 4);
+        await page.mouse.wheel(0, 180);
+      }
+      const frames = await page.evaluate((): Promise<number> => Reflect.get(window, "result"));
+      if (frames < 1 || frames > mostFrames(on === "touchend" ? 2000 : 300)) wrong.push(`${name}, ${on}: ${frames} frames`);
+    });
+  };
+  const lanes = [lane("month", "wheel"), lane("month on a phone", "wheel")];
+  if (browserName !== "webkit") lanes.push(lane("day", "touchend"), lane("month", "touchend"), lane("year", "touchend"));
+  await Promise.all(lanes);
+  expect(wrong).toEqual([]);
+}, 40_000);
