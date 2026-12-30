@@ -235,6 +235,14 @@ export const resolveInvocationAuthority = async (
   const oauthClientCurrent = claims.oauth_client_id
     ? sql`EXISTS (SELECT 1 FROM oauth.clients WHERE client_id = ${claims.oauth_client_id})`
     : sql`true`;
+  // A pause ends every call under a mandate of an account that acts with all rights of its person, also one that Core
+  // signed before. Otherwise a call from before a lock would count again after the unlock.
+  const personMandateCurrent = claims.mandate_id
+    ? sql`(sa.account_access <> 'owner' OR EXISTS (
+        SELECT 1 FROM auth.mandates WHERE id = ${claims.mandate_id}::uuid AND revision = ${claims.mandate_revision}
+          AND state = 'active' AND confirmed_at IS NOT NULL AND (expires_at IS NULL OR expires_at > now())
+          AND subject_service_account_id = sa.id))`
+    : sql`true`;
   const rows = await query<ServiceAccountRow[]>`
     SELECT
       sa.id AS service_account_id,
@@ -257,7 +265,7 @@ export const resolveInvocationAuthority = async (
     ${serviceAccountOwnerJoin()}
     ${userProjectionJoin()}
     WHERE sa.id = ${claims.sub}::uuid
-      AND sa.status = 'active' AND ${codeMandateCurrent} AND ${oauthClientCurrent}
+      AND sa.status = 'active' AND ${codeMandateCurrent} AND ${personMandateCurrent} AND ${oauthClientCurrent}
   `;
   const row = rows[0];
   if (!row) return null;
@@ -302,7 +310,8 @@ export const resolveInvocationAuthority = async (
     // replaces credential scopes for Code; project only a non-admin compatibility ceiling.
     // Signed claims and RequestAuthority.scopes stay empty. This grants no resource access.
     scopes: serviceAccount.kind === "code" ? ["read", "write"] : scopes,
-    ...(claims.scopes === null ? { unscoped: true as const } : {}),
+    // Under a mandate the policy limits an account with all rights of its person, as it limits the person.
+    ...(claims.scopes === null || (delegatedUser && claims.credential_kind === "mandate") ? { unscoped: true as const } : {}),
     credentialId: claims.credential_id ?? null,
     oauthClientId: claims.oauth_client_id ?? null,
     credentialExpiresAt: new Date(credentialExpiresAt).toISOString(),

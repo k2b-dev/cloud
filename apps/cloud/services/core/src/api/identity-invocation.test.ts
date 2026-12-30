@@ -116,6 +116,7 @@ describe("identity invocation broker", () => {
               mandateId,
               mandateRevision: 3,
               subject: { type: "user", id: userId },
+              personId: userId,
               ownerAppId: "mail",
               workloadType: "incoming.automation",
               workloadId: "rule-17",

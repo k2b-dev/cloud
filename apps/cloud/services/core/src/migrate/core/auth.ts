@@ -14,6 +14,7 @@ import { enrollDevelopmentAppKeys } from "./development-app-keys";
 import { migrateGroupLabels } from "./group-labels";
 import { repairEncodedMetadata } from "./jsonb-metadata";
 import { migrate as migrateOwnAccountRules } from "./own-account-rules";
+import { migrate as migrateOwnerMandateRules } from "./owner-mandate-rules";
 import { migratePosix } from "./posix";
 import { migrateSchema as migrateServiceAccountChangeoverSchema } from "./service-account-changeover";
 import { migrate as migrateServiceAccountFacts } from "./service-account-facts";
@@ -1340,6 +1341,7 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   console.log("  ✓ auth upgrade-safe ALTERs applied");
   await migrateAccountSources();
+  await migrateOwnerMandateRules();
   await migrateAccountAdminSchema();
 };
 

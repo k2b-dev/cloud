@@ -94,6 +94,19 @@ Only an account of the organization that was created by hand keeps a resource
 manageable. The platform and the database refuse `admin` for every account that
 Core or another application manages, and for an account that a person owns.
 
+## An account with all rights of its person
+
+An account with `owner.kind === "person"` and `access === "owner"` may do what its
+person may do, such as the account of a personal API key. Shares and groups of the
+person count, and the account never has more access than the person.
+
+It can also be the subject of a
+[mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person). Only
+the person who owns the account creates, widens and resumes this mandate. If the person is
+locked or expires, or the account is disabled, Cloud pauses the mandate, and it stays
+paused until the person resumes it. An API key of the account works again right after the
+unlock.
+
 ## An account of a person with rights of its own
 
 [Who may do what](/en/docs/identity/access-model#give-a-program-less-than-you-have)
@@ -424,8 +437,12 @@ functions from `@k2b/cloud/server`, which know every sort of credential:
 - `actorCredentialScopeCeiling(actor, appId)` returns the highest level that the
   credential allows. Take the lower one of this level and the access of the object.
 
-An application that stores a caller for later work must also store that the key had
-no limit, or read the key again. An empty list alone allows nothing. An application
+A call under a [mandate for an account of a person](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
+has an empty list and `actor.unscoped` too, because the policy of the mandate is the limit.
+
+An application that stores a caller for later work must also store that there was
+no limit, or read the key again. An empty list alone allows nothing. A mandate has no
+key: store the level that `actorCredentialScopeCeiling()` returns. An application
 with an older `@k2b/cloud` refuses a request that another application passes on for
 such a key.
 
