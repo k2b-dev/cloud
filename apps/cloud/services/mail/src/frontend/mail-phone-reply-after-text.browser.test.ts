@@ -94,6 +94,8 @@ const untilStored = async (room: Room, body: string) => {
   expect(room.content()?.body).toBe(body);
 };
 const createdDrafts = (room: Room) => room.calls.filter((call) => call === "POST /draft-seeds/materialize").length;
+/** Where the message below the reply begins; the editor that replaces the first field must not move it. */
+const messageTop = (page: Page) => page.locator(".mail-stream").evaluate((stream) => stream.getBoundingClientRect().top + window.scrollY);
 const places = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".mail-start button, .mail-stream")].map((element) => {
@@ -198,12 +200,16 @@ describe("the first words of a reply on a phone", () => {
       await page.keyboard.press("ControlOrMeta+v");
       for (let step = 0; step < "passt".length; step++) await page.keyboard.press("ArrowLeft");
       expect(seeds).toHaveLength(1);
+      await settled(page);
+      const below = await messageTop(page);
       release();
       await page.keyboard.type("uns gut, ", { delay: 15 });
       await editorHasFocus(page);
       await page.keyboard.type("Montag ");
       const text = "Guten Tag\nKW 49 passt\nKW 49 uns gut, Montag passt";
       expect(await written(page)).toBe(text);
+      await settled(page);
+      expect(Math.abs((await messageTop(page)) - below)).toBeLessThanOrEqual(1);
       await untilStored(room, text);
       expect(createdDrafts(room)).toBe(1);
       expect(await page.evaluate((kept) => localStorage.getItem(kept), KEPT)).toBeNull();

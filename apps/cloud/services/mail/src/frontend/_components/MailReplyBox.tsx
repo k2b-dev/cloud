@@ -1229,6 +1229,7 @@ export default function MailReplyBox(props: {
             {props.frame?.afterText?.around(
               <textarea
                 ref={first}
+                rows={1}
                 aria-label={mailComposerMessages.resolve([locale()]).t.messageBody}
                 placeholder={props.frame.placeholder()}
                 onInput={() => storeText("pending", first?.value ?? "")}
