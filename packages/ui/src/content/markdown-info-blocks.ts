@@ -519,6 +519,9 @@ const createExtension = (messages?: MarkdownInfoBlockMessages): MarkedExtension 
         const text = source.slice(0, next);
         return mayBeUnderlined(this.lexer, text) ? Tokenizer.prototype.lheading.call(this, text) : undefined;
       },
+      // With a rule of our own for addresses, marked looks for one before it takes a `_` for text, so `_info@example.org`
+      // stays whole. The rule itself is marked's.
+      url: () => false,
     },
   };
 };
