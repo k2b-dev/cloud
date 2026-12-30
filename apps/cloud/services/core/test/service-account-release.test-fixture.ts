@@ -55,7 +55,7 @@ export const withoutFacts = async () => {
       FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_transition()`.simple();
   await sql`ALTER TABLE auth.service_accounts DROP COLUMN IF EXISTS owned_by_user_id, DROP COLUMN IF EXISTS owned_by_type,
     DROP COLUMN IF EXISTS owned_by_id, DROP COLUMN IF EXISTS account_access, DROP COLUMN IF EXISTS managed_by_app,
-    DROP COLUMN IF EXISTS managed_for_type, DROP COLUMN IF EXISTS managed_for_id, ALTER COLUMN kind SET NOT NULL`.simple();
+    DROP COLUMN IF EXISTS managed_for_type, DROP COLUMN IF EXISTS managed_for_id, DROP COLUMN IF EXISTS taken_over_at, ALTER COLUMN kind SET NOT NULL`.simple();
   await sql`CREATE OR REPLACE FUNCTION code.guard_account() RETURNS TRIGGER AS $$
     BEGIN
       IF NEW.service_account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id
