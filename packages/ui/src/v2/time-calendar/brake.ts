@@ -15,8 +15,6 @@ const SIGN = 250;
  */
 const SNAPS = 2000;
 const ROLLS = 300;
-/** Setting a place tells of an end too, in the same frame as of the scroll, so this one needs no frame of its own. */
-const ECHO = 100;
 /** A new swipe ends what is left of the last one within this time, and until then is no further than this from its finger. */
 const TAKES = 100;
 const NEAR = 30;
@@ -77,8 +75,19 @@ export const createBrake = (
   };
   /** The browser gave a sign that it scrolls, or is about to. */
   const signed = lasting(SIGN);
-  /** When it last scrolled while the brake was on, which only the calendar does then. */
-  let put = Number.NEGATIVE_INFINITY;
+  /**
+   * The calendar set a place, or that has just scrolled. The browser tells of an end then too, always in the frame of that
+   * scroll, but between the two the listeners of a slow page can take any time. So an end counts only after this frame.
+   */
+  let echoes = false;
+  let cancelEcho = () => {};
+  const waitForEcho = () => {
+    cancelEcho();
+    echoes = true;
+    cancelEcho = clock.frame(() => {
+      echoes = false;
+    });
+  };
   /** What is left of the old swipe can still disturb a new one. */
   const takes = lasting(TAKES);
   let pulled = false;
@@ -144,13 +153,13 @@ export const createBrake = (
       if (strays) scroller.scrollTo({ left, top, behavior: "instant" });
       return;
     }
-    put = clock.now();
+    waitForEcho();
     const { left, top } = options.place();
     if (Math.abs(scroller.scrollLeft - left) >= ROUNDED) scroller.scrollLeft = left;
     if (Math.abs(scroller.scrollTop - top) >= ROUNDED) scroller.scrollTop = top;
   });
   listen(scroller, "scrollend", () => {
-    if (pulled && !finger && clock.now() - put > ECHO) off();
+    if (pulled && !finger && !echoes) off();
   });
   return {
     pull() {
@@ -158,7 +167,7 @@ export const createBrake = (
       pulled = true;
       fresh = false;
       anew = undefined;
-      put = clock.now();
+      waitForEcho();
       scroller.dataset.held = "";
       waitForOff();
       return true;
@@ -174,6 +183,7 @@ export const createBrake = (
     },
     dispose() {
       cancelOff();
+      cancelEcho();
       for (const waits of [signed, takes]) waits.end();
       listening.abort();
     },

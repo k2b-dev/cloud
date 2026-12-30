@@ -40,7 +40,8 @@ const VIEWS: Record<string, View> = {
     wish: { step: "week", date: "2027-03-24", hourHeight: 60, minute: 600 },
     way: sideways,
   },
-  "2 weeks": { size: WIDE, start: { step: "2weeks", date: "2027-04-14" }, wish: { step: "2weeks", date: "2027-03-24" }, way: upwards },
+  // From so far away it stands there at once. To a week close by it glides, and with that the browser ends the swipe itself.
+  "2 weeks": { size: WIDE, start: { step: "2weeks", date: "2027-06-14" }, wish: { step: "2weeks", date: "2027-04-14" }, way: upwards },
   month: { size: WIDE, start: { step: "month", date: "2027-06-14" }, wish: { step: "month", date: "2027-04-14" }, way: upwards },
   year: {
     size: { width: 1024, height: 900 },
@@ -64,17 +65,22 @@ const JUMPS: Record<string, Act> = {
   "the key h": { key: "h" },
 };
 
-type Order = { wait: number; before: number; after: number };
-/** In ms: the page lives on after the finger let go, hangs, jumps, and hangs again. */
+type Order = { wait: number; before: number; after: number; between?: number };
+/**
+ * In ms: the page lives on after the finger let go, hangs, jumps, and hangs again. `between`: from the jump on a listener of the
+ * application works this long for each scroll, and only then the browser tells the end of it, still in the same frame.
+ */
 const LATE: Order = { wait: 100, before: 300, after: 0 };
 const LONG: Order[] = [
   { wait: 0, before: 300, after: 300 },
   // Longer than any wait of the calendar.
   { wait: 40, before: 0, after: 2200 },
+  { wait: 60, before: 0, after: 0, between: 130 },
+  { wait: 150, before: 0, after: 0, between: 130 },
 ];
 
 /** Runs in the page, before the gesture. `on`: what ends the gesture, and the page hangs and jumps after it. */
-const arm = ({ act, on, wait, before, after }: Order & { act: Act; on: "touchend" | "wheel" }) => {
+const arm = ({ act, on, wait, before, after, between = 0 }: Order & { act: Act; on: "touchend" | "wheel" }) => {
   const page = window.calendarPage;
   const find = (selector: string) => document.querySelector<HTMLElement>(selector);
   const scroller = () => find(".k2-tcal-hours-scroll, .k2-tcal-band, .k2-tcal-year")!;
@@ -114,6 +120,8 @@ const arm = ({ act, on, wait, before, after }: Order & { act: Act; on: "touchend
   const jump = async () => {
     hang(before);
     page.places.length = 0;
+    const ended = new AbortController();
+    scroller().addEventListener("scroll", () => hang(between), { signal: ended.signal });
     if (act.click) find(act.click)!.click();
     if (act.place) page.setPlace(act.place);
     if (act.key) {
@@ -124,6 +132,7 @@ const arm = ({ act, on, wait, before, after }: Order & { act: Act; on: "touchend
     const [from, chosen] = [page.calendar!.from(), page.calendar!.day()];
     hang(after);
     await rested();
+    ended.abort();
     const now = look();
     const told = page.places.map(([place]) => place);
     const focused = act.key && (document.activeElement as HTMLElement).closest<HTMLElement>("[data-day]")?.dataset.day;
@@ -201,6 +210,30 @@ for (const [name, view] of Object.entries(VIEWS)) {
   );
 }
 
+test.skipIf(browserName === "webkit")(
+  "a jump stands right after a swipe on a processor that is six times slower",
+  async () => {
+    const wrong: string[] = [];
+    const views = Object.entries(VIEWS);
+    const lane = async () => {
+      for (let next = views.shift(); next; next = views.shift()) {
+        const [name, view] = next;
+        await opened(view, true, async (page) => {
+          const swipe = await fingers(page);
+          await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 6 });
+          for (const wait of [60, 150]) {
+            const faults = await played(page, view, JUMPS.Today!, { wait, before: 0, after: 0 }, "touchend", () => swipe(view.way!, 130));
+            wrong.push(...faults.map((fault) => `${name}, after ${wait} ms: ${fault}`));
+          }
+        });
+      }
+    };
+    await Promise.all([lane(), lane(), lane()]);
+    expect(wrong).toEqual([]);
+  },
+  60_000,
+);
+
 test("a jump stands, however late the page hears of the turn of the wheel before it", async () => {
   const wrong: string[] = [];
   const lane = (name: string) => {
@@ -216,6 +249,7 @@ test("a jump stands, however late the page hears of the turn of the wheel before
           { wait: 0, before: 300, after: 0 },
           { wait: 0, before: 0, after: 400 },
           { wait: 0, before: 0, after: 1200 },
+          { wait: 0, before: 0, after: 0, between: 130 },
         ]) {
           const faults = await played(page, view, act, order, "wheel", () => page.mouse.wheel(0, 180));
           wrong.push(...faults.map((fault) => `${name}, ${jump} ${JSON.stringify(order)}: ${fault}`));
