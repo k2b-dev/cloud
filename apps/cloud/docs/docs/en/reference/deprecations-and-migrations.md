@@ -120,6 +120,27 @@ says what an administrator does.
   `serviceAccounts.getByResource()` returns only the managed account of an application,
   and leaves out accounts of objects that wait or that the changeover disabled.
 
+## Accounts and keys of a person are created in Core
+
+Only Core gives a person an account or an API key, because it asks the person to
+[confirm this in a browser](/en/docs/identity/authentication#confirm-new-access-in-a-browser).
+
+- **Your application creates a key or an account for a person.**
+  `serviceAccountCredentials.createUserApiToken()`,
+  `serviceAccounts.createUserDelegated()` and `serviceAccounts.createOwnOfPerson()` throw
+  an error in every application except Core. So do
+  `serviceAccountCredentials.createApiToken()` and
+  `serviceAccountCredentials.replaceApiKey()` for an account of a person. There is no
+  replacement. Send the person to the page **API keys** in their settings, or keep an
+  account at an object of your application with
+  [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application).
+- **Your application stores work for an account of a person with rights of its own.**
+  Cloud refuses a [mandate](/en/docs/identity/background-mandates) for such an account.
+  If the work needs one, do not store the work, and say why. You can store work that
+  your application checks and runs itself. Before it runs, check the permission again and
+  ask `serviceAccounts.isActive({ id })`. See
+  [Check it](/en/docs/identity/service-accounts#check-it).
+
 ## The end of an object is one call
 
 `codeOwnerDeleted()` from `@k2b/cloud` and `serviceAccounts.deleteForResource()` from

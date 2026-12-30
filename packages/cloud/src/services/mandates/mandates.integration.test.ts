@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import type { SQLQuery } from "bun";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import * as registry from "../../_internal/registry";
 import { sql } from "../../runtime/clients";
 import { parsePgJsonRecord, toPgTextArray } from "../postgres";
 import { serviceAccounts } from "../service-accounts";
-import * as settings from "../settings";
 import { MANDATE_MAX_PENDING_PER_USER, mandates } from ".";
 
 const suite = databaseSuite();
@@ -133,48 +131,24 @@ suite("mandates", () => {
     expect(await mandates.validateIssueAuthority(next)).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
   });
 
-  test("a mandate of a person's own account rests while that person may not sign in", async () => {
+  test("an account of a person with rights of its own cannot be the subject of a mandate", async () => {
     const account = await serviceAccounts.createOwnOfPerson({ name: `Own ${suffix}`, userId: ownerUserId, createdBy: ownerUserId });
     if (!account.ok) throw new Error(account.error.message);
     machineIds.push(account.data.id);
-    const input = (workload: string) => ({
+    const input = {
       subject: { type: "service_account" as const, id: account.data.id },
       ownerAppId: "grids",
       workloadType: "grids.workflow",
-      workloadId: `own-${workload}-${suffix}`,
+      workloadId: `own-${suffix}`,
       policy: { version: 1 as const, apps: ["grids"], operations: ["workflow.run"], actions: "deny" as const },
       authority: { kind: "admin" as const, userId: ownerUserId },
-    });
-    const created = await mandates.create(input("first"));
-    if (!created.ok) throw new Error(created.error.message);
-    createdMandateIds.push(created.data.id);
-    const check = {
-      mandateId: created.data.id,
-      expectedRevision: created.data.revision,
-      ownerAppId: "grids",
-      targetAppId: "grids",
-      operation: "workflow.run",
     };
-    const setOwner = (set: SQLQuery) => sql`UPDATE auth.users SET ${set} WHERE id = ${ownerUserId}::uuid`;
-    const changes: Record<string, [end: () => PromiseLike<unknown>, back: () => PromiseLike<unknown>]> = {
-      locked: [() => setOwner(sql`status = 'locked'`), () => setOwner(sql`status = 'active'`)],
-      expired: [() => setOwner(sql`account_expires = '2020-01-01T00:00:00Z'`), () => setOwner(sql`account_expires = NULL`)],
-      "of a kind that is disabled": [
-        () => settings.set("user.category.login.enabled", false),
-        () => settings.set("user.category.login.enabled", true),
-      ],
+    const refused = {
+      ok: false,
+      error: { status: 403, message: "An account of a person with rights of its own cannot be the subject of a mandate" },
     };
-    expect((await mandates.validateIssueAuthority(check)).ok).toBe(true);
-    for (const [name, [end, back]] of Object.entries(changes)) {
-      try {
-        await end();
-        expect((await mandates.validateIssueAuthority(check)).ok, name).toBe(false);
-        expect((await mandates.create(input(name))).ok, name).toBe(false);
-      } finally {
-        await back();
-      }
-      expect((await mandates.validateIssueAuthority(check)).ok, name).toBe(true);
-    }
+    expect(await mandates.create(input)).toMatchObject(refused);
+    expect(await sql`SELECT 1 FROM auth.mandates WHERE subject_service_account_id = ${account.data.id}::uuid`).toHaveLength(0);
   });
 
   test.each(["standalone", "agent"] as const)(
