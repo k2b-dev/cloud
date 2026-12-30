@@ -31,13 +31,23 @@ import { createCalm } from "./calm";
 import { EntryList, type EntryListHandle } from "./EntryList";
 import { FilesNav } from "./FilesNav";
 import { createFolderList, type Visit } from "./folder-list";
-import { focusNowhere, LIST, letGo } from "./list-place";
+import { focusNowhere, LIST, letGo, listColumn } from "./list-place";
 import { useFilesMessages } from "./messages";
 import { NameDialog, type NameTask } from "./NameDialog";
 import { blankFiles, newMenu } from "./new-menu";
 import { chooseSort, contentHref, NOWHERE, type Place, placeHref } from "./place";
 import { placeMemory } from "./place-memory";
-import { createBlankFile, createFolder, freeName, isGone, loadStorages, type Problem, readEntry, renameEntry } from "./requests";
+import {
+  createBlankFile,
+  createFolder,
+  freeName,
+  isGone,
+  loadStorages,
+  type Problem,
+  persistent,
+  readEntry,
+  renameEntry,
+} from "./requests";
 import { fileSize } from "./sizes";
 import { createUploads } from "./uploads";
 
@@ -93,6 +103,13 @@ export const FilesScreen = (props: FilesScreenProps) => {
       () => setDue(true),
       () => {},
     );
+  /** Somebody has changed a storage, or who may use it. */
+  const heard = persistent(() =>
+    storages.invalidate().then(
+      () => true,
+      () => false,
+    ),
+  );
   live.create({
     url: "/api/files/live",
     channel: "all",
@@ -100,10 +117,10 @@ export const FilesScreen = (props: FilesScreenProps) => {
     cursor: props.cursor,
     parse: (data) => FilesLiveEventSchema.parse(data),
     async apply(events) {
-      if (events.some(({ data }) => data.type === "storage.changed")) await storages.invalidate();
+      if (events.some(({ data }) => data.type === "storage.changed")) void heard();
     },
     async resync() {
-      await storages.invalidate();
+      void heard();
     },
   });
 
@@ -154,18 +171,23 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const folder = () => shown()?.folder ?? null;
   const here = () => folder()?.path.at(-1);
   const above = () => folder()?.path.at(-2);
-  /** The list may be older than the storages, which are read as soon as somebody changes a right. */
+  /** The rows may be older than what is known of the right: a right that is lost goes at once, a new one comes with them. */
   const writable = createMemo(() => {
-    const storage = folder()?.storage;
-    const now = storages.data()?.find(({ id }) => id === storage?.id);
-    return storage !== undefined && storage.permission !== "read" && now?.permission !== "read";
+    const [before, now] = [folder()?.storage, list.storage()];
+    if (!before || !now) return false;
+    const listed = storages.data()?.find(({ id }) => id === now.id)?.permission;
+    return ![before.permission, now.permission ?? listed ?? "read", listed].includes("read");
   });
   const nameOf = (level: { id: string; name: string | null } | undefined) =>
     level === undefined ? t().app : (level.name ?? (folder()?.storage.personal ? t().myFiles : (folder()?.storage.name ?? t().app)));
   const title = () => (folder() ? nameOf(here()) : shown() ? t().gone : t().app);
   const at = (id: string): Place => ({ ...list.place(), id });
   const href = (id: string) => placeHref(at(id), home());
-  const go = (id: string) => list.go(at(id));
+  const go = (id: string) => {
+    // What is open already opens without a new place, which the sidebar would hear of.
+    if (id === list.place().id) setDue(true);
+    list.go(at(id));
+  };
   const count = () => {
     const found = folder()?.count ?? 0;
     return t().entries({ count: found, shown: new Intl.NumberFormat(locale()).format(found) });
@@ -358,6 +380,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const [taken, setTaken] = createSignal<readonly NameTask[]>([]);
   const askForName = async (target: { id: string; name: string }, file: File, name: string) => {
     const free = await freeName(target.id, name);
+    if (here()?.id === target.id && !writable()) return;
     const suggestion = free.ok ? free.data : name;
     setTaken((tasks) => [
       ...tasks,
@@ -383,13 +406,13 @@ export const FilesScreen = (props: FilesScreenProps) => {
     const level = here();
     return level && writable() ? { id: level.id, name: nameOf(level) } : null;
   };
-  let choosing = false;
+  let choosing: AbortController | null = null;
   const upload = async () => {
     const into = target();
     if (!into || choosing) return;
-    choosing = true;
-    const files = await chooseFiles({ multiple: true, maxBytes: MAX_REQUEST_BYTES }).finally(() => {
-      choosing = false;
+    choosing = new AbortController();
+    const files = await chooseFiles({ multiple: true, maxBytes: MAX_REQUEST_BYTES, signal: choosing.signal }).finally(() => {
+      choosing = null;
     });
     if (files.length)
       uploads.add(
@@ -408,7 +431,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
       refreshed(free.problem);
       return void failedToast(reasonOf(free.problem));
     }
-    if (here()?.id !== into.id) return;
+    if (target()?.id !== into.id) return;
     setTask({
       title: kind === "folder" ? t().newFolder : t().newTitle({ kind: t()[kind] }),
       meta: t().inPlace({ name: into.name }),
@@ -432,7 +455,8 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const newItems = () =>
     newMenu(t(), { upload: () => void upload(), folder: () => void create("folder"), blank: (type) => void create(type) });
 
-  // Whoever loses the storage loses what stands over it too: a name that is being typed, and files on their way there.
+  // Whoever loses the storage loses what stands over it too: a name that is being typed, files that are being chosen,
+  // and files on their way there.
   // Going to another place takes nothing away: an upload goes on, and its own folder answers for it.
   createEffect(
     on([shown, writable], ([now, writes], before) => {
@@ -440,7 +464,13 @@ export const FilesScreen = (props: FilesScreenProps) => {
       if (!now || !was?.folder || was.key !== now.key || (now.folder && (writes || !wrote))) return;
       setTask(null);
       setTaken([]);
+      choosing?.abort();
       uploads.stop();
+      // New goes, and with it the focus in its open menu. The menu beside it stays.
+      queueMicrotask(() => {
+        const head = listColumn()?.closest('[data-k2-part="Pane"]');
+        if (focusNowhere()) head?.querySelector<HTMLElement>(`button[aria-label="${t().more}"]`)?.focus();
+      });
     }),
   );
 
@@ -454,6 +484,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
   ];
   const switchView = () => {
     remember(list.place());
+    setDue(true);
     list.go({ ...list.place(), tiles: !list.place().tiles }, { replace: true });
   };
   const openUp = () => {

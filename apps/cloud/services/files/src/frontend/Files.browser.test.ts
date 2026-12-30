@@ -685,6 +685,143 @@ describe("Rights", () => {
     }
   });
 
+  /** Somebody else moves "Beetpläne" to another storage, and puts a file into it. */
+  const moveAway = (files: FakeFiles, storage: string) => {
+    files.entries.get(PLANS)!.parent = storage;
+    for (const moved of files.entries.values()) if (moved.id === PLANS || moved.parent === PLANS) moved.storage = storage;
+    files.add(PLANS, "AAA danach.txt", 5);
+    files.send({ type: "entries.changed", storageId: GARDEN, folders: [GARDEN], entries: [PLANS] });
+  };
+
+  for (const width of [1440, 390])
+    test(`a folder that somebody moves to where the person only reads takes every way to change it at once, also while its rows wait, at ${width} px`, async () => {
+      const phone = width < 600;
+      const how = phone ? "tap" : "click";
+      const menu = (tab: Page) => tab.getByRole("menuitem");
+      for (const [what, begin, end] of [
+        [
+          "the menu of a file is open",
+          async (tab: Page, inside: string) => {
+            if (phone) await press(main(tab).getByRole("button", { name: "Aktionen für Nur hier drin.txt" }), "tap");
+            else await press(entry(tab, inside), "click", { button: "right" });
+            await menu(tab).filter({ hasText: "Umbenennen" }).waitFor();
+          },
+          (tab: Page) => tab.keyboard.press("Escape"),
+        ],
+        [
+          "the menu of New is open",
+          async (tab: Page) => {
+            await press(tab.getByRole("button", { name: "Neu", exact: true }), how);
+            await menu(tab).filter({ hasText: "Neuer Ordner" }).waitFor();
+          },
+          // It goes with New, and then nothing holds the list.
+          async () => {},
+        ],
+        [
+          "files are being chosen",
+          async (tab: Page) => {
+            await press(tab.getByRole("button", { name: "Neu", exact: true }), how);
+            await press(menu(tab).filter({ hasText: "Hochladen" }), how);
+            await tab.locator("dialog[open] .k2b-dropzone").waitFor();
+          },
+          async () => {},
+        ],
+        [
+          "a button is down",
+          async (tab: Page, inside: string) => {
+            await tab.mouse.move(...(await middleOf(entry(tab, inside))));
+            await tab.mouse.down();
+          },
+          (tab: Page) => tab.mouse.up(),
+        ],
+        ["the rows take long", async () => {}, async () => {}],
+        ["the rows cannot be read", async () => {}, comeBack],
+      ] as const) {
+        const files = usual();
+        const inside = files.add(PLANS, "Nur hier drin.txt", 5);
+        await inFiles(files, { path: plans, width }, async ({ tab }) => {
+          await stand(tab);
+          await begin(tab, inside);
+          const wait = Promise.withResolvers<void>();
+          if (what === "the rows take long") files.before = ({ path }) => (path.endsWith("/view") ? wait.promise : undefined);
+          if (what === "the rows cannot be read") files.before = ({ path }) => (path.endsWith("/view") ? "offline" : undefined);
+          moveAway(files, PRICES);
+          await tab.getByText("Nur ansehen").first().waitFor();
+          if (what === "the rows cannot be read") await tab.getByText("vielleicht nicht aktuell").first().waitFor();
+          const ways = {
+            new: await tab.getByRole("button", { name: "Neu", exact: true }).count(),
+            menu: await menu(tab)
+              .filter({ hasText: /Umbenennen|Neuer Ordner|Hochladen|Leere Datei/ })
+              .count(),
+            dialog: await tab.locator("dialog[open]").count(),
+            focus: (await focused(tab)) !== "BODY" || what.startsWith("the rows") || what === "a button is down",
+            drop: await drop(tab, "Fremd.txt"),
+          };
+          expect({ what, ...ways }).toEqual({ what, new: 0, menu: 0, dialog: 0, focus: true, drop: true });
+          expect(await entry(tab, inside).count()).toBe(1);
+          files.before = () => {};
+          wait.resolve();
+          await end(tab);
+          await entry(tab, idNamed(files, "AAA danach.txt")).waitFor();
+          expect(files.writes).toEqual([]);
+        });
+      }
+    });
+
+  test("a question about what the person may still see or do is asked again until Cloud answers", async () => {
+    for (const [lost, sign] of [
+      ["the folder", "oder du hast keinen Zugriff"],
+      ["the right", "Nur ansehen"],
+      ["the storage", "oder du hast keinen Zugriff"],
+    ] as const) {
+      const files = usual();
+      const inside = files.add(PLANS, "Nur hier drin.txt", 5);
+      await inFiles(files, { path: plans }, async ({ tab }) => {
+        await entry(tab, inside).waitFor();
+        let unanswered = 2;
+        files.before = ({ path }) => {
+          if (path !== (lost === "the folder" ? `/entries/${PLANS}` : "/storages") || unanswered === 0) return;
+          return --unanswered ? 503 : "offline";
+        };
+        if (lost === "the folder") moveAway(files, idOf(0x900));
+        else {
+          if (lost === "the right") files.storages.find(({ id }) => id === GARDEN)!.permission = "read";
+          else files.lose(PRICES);
+          files.send({ type: "storage.changed", storageId: lost === "the right" ? GARDEN : PRICES });
+        }
+        if (lost === "the storage") await tab.locator(`nav a[href="/app/files/${PRICES}"]`).first().waitFor({ state: "detached" });
+        else await tab.getByText(sign).first().waitFor();
+        expect({ lost, unanswered }).toEqual({ lost, unanswered: 0 });
+        expect(await entry(tab, inside).count()).toBe(lost === "the folder" ? 0 : 1);
+      });
+    }
+  });
+
+  test("an answer that was on its way when the person lost the storage brings nothing back", async () => {
+    const files = usual();
+    await inFiles(files, { path: garden }, async ({ tab }) => {
+      const waits: (() => void)[] = [];
+      files.before = ({ path }) => {
+        if (!path.endsWith("/view")) return;
+        const { promise, resolve } = Promise.withResolvers<void>();
+        waits.push(resolve);
+        return promise;
+      };
+      await comeBack(tab);
+      await until("the first answer on its way", () => waits.length === 1);
+      files.revoke(GARDEN);
+      await tab.getByText("oder du hast keinen Zugriff").first().waitFor();
+      await until("another question", () => waits.length === 2);
+      waits[0]!();
+      await Bun.sleep(300);
+      expect(await tab.locator("body").innerText()).not.toContain("Pachtvertrag");
+      files.lose(GARDEN);
+      waits[1]!();
+      await Bun.sleep(300);
+      expect(await tab.locator("body").innerText()).not.toContain("Pachtvertrag");
+    });
+  });
+
   test("a writer drops a file into the window", async () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab }) => {
@@ -1000,6 +1137,40 @@ for (const [form, look, width] of [
           );
         });
         if (!phone) await tab.locator("nav").getByText("Preise 4").first().waitFor();
+      });
+    });
+
+    test("another look at the list, and the open storage once more, show what others have changed; without a change nothing is read", async () => {
+      const files = slips(40);
+      await inFiles(files, { path, width }, async ({ tab }) => {
+        const look = () => press(tab.getByRole("button", { name: /^Als (Kacheln|Liste) zeigen$/ }), how);
+        // On the phone the storages are in the menu of Cloud's title, which does not run here.
+        const again = phone ? look : () => press(tab.locator(`nav a[href^="${garden}"]`).first());
+        for (const [index, act] of [look, again, look].entries()) {
+          const id = files.add(GARDEN, `AAA ${index}.txt`, 5);
+          files.tell(GARDEN);
+          await Bun.sleep(300);
+          expect(await entry(tab, id).count()).toBe(0);
+          await act();
+          await entry(tab, id).waitFor();
+          await settled(tab);
+        }
+        // What came while the list was being read is not lost either.
+        const wait = Promise.withResolvers<void>();
+        files.before = ({ path: asked }) => (asked.endsWith("/view") ? wait.promise : undefined);
+        const before = files.reads.length;
+        await comeBack(tab);
+        files.tell(GARDEN);
+        await Bun.sleep(300);
+        await look();
+        wait.resolve();
+        await until("two answers", () => files.reads.length === before + 2);
+        await settled(tab);
+        await Bun.sleep(300);
+        const reads = files.reads.length;
+        for (const act of [look, again]) await act();
+        await Bun.sleep(300);
+        expect(files.reads.length).toBe(reads);
       });
     });
 

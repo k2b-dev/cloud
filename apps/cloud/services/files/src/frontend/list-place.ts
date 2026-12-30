@@ -11,24 +11,6 @@ export const entryOf = (element: Element | null) => {
   return link?.getAttribute("href")?.match(/\/(?:files|entries)\/([0-9a-f-]{36})/)?.[1] ?? null;
 };
 
-/** The rows or tiles in sight, from the top. A folder may have drawn thousands of tiles, so the first one is looked up. */
-export const entriesInSight = (): Element[] => {
-  const column = listColumn();
-  if (!column) return [];
-  // A phone keeps the wide table beside its own rows, without a place on the screen.
-  const table = [...column.querySelectorAll("tbody tr")];
-  const rows = table[0]?.getClientRects().length ? table : [...column.querySelectorAll("[role=listitem]")];
-  const { top, bottom } = column.getBoundingClientRect();
-  let [from, to] = [0, rows.length];
-  while (from < to) {
-    const middle = (from + to) >> 1;
-    if (rows[middle]!.getBoundingClientRect().bottom <= top) from = middle + 1;
-    else to = middle;
-  }
-  const end = rows.slice(from).findIndex((row) => row.getBoundingClientRect().top >= bottom);
-  return rows.slice(from, end < 0 ? undefined : from + end);
-};
-
 /** The focus stands on no control: on the page, or on the column that keeps it for a moment (`letGo`). */
 export const focusNowhere = () => {
   const { activeElement } = document;

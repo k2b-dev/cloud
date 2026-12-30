@@ -1,3 +1,4 @@
+import { onCleanup } from "solid-js";
 import { apiClient } from "../api/client";
 import {
   type BlankFile,
@@ -39,6 +40,22 @@ const answer = async <T>(sent: Promise<Reply>, read: (body: unknown) => T): Prom
 
 /** Whether the answer says that the person may not see this (any more). Missing and forbidden are one answer here. */
 export const isGone = (status: number) => status === 401 || status === 403 || status === 404;
+
+/**
+ * Asks until Cloud has answered, each time a little later. For what a person may no longer see or do: nobody would
+ * notice that such a question got no answer. `ask` says whether it did, and a new question takes the place of the old.
+ */
+export const persistent = (ask: () => Promise<boolean>) => {
+  let turn = 0;
+  onCleanup(() => turn++);
+  return async () => {
+    const own = ++turn;
+    for (let wait = 1_000; !(await ask()) && own === turn; wait = Math.min(wait * 2, 15_000)) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (own !== turn) return;
+    }
+  };
+};
 
 /** The first page comes quickly; the rest of a long folder comes in few large ones. */
 export const FIRST_PAGE = 200;

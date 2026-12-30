@@ -3,12 +3,12 @@ import { createNavigation } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { type Accessor, batch, createComputed, createEffect, createMemo, createSignal, onMount, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
-import type { FolderItem, FolderView } from "../contracts";
+import type { FolderItem, FolderView, Storage } from "../contracts";
 import { type FilesLiveEvent, FilesLiveEventSchema } from "../live-events";
 import type { Calm } from "./calm";
 import { FILES_PATH, listKey, NOWHERE, type Place, placeHref, readPlace } from "./place";
 import { newVisit, visitOf, visitState } from "./place-memory";
-import { isGone, loadFolder, readEntry } from "./requests";
+import { isGone, loadFolder, persistent, readEntry } from "./requests";
 
 /** A place together with the entry of the history that shows it. */
 export type Visit = Place & { visit: string };
@@ -23,6 +23,8 @@ export type Shown = {
   complete: boolean;
 };
 type Loaded = { key: string; view: FolderView | null };
+/** The storage a folder is in. `permission` is null as long as only the move is known. */
+type Whereabouts = { folder: string; id: string; permission: Storage["permission"] | null };
 
 /** Longer folders than this load their end when somebody scrolls there. */
 const LOADED_AHEAD = 20_000;
@@ -61,7 +63,7 @@ export type FolderListOptions = {
  * The folder on the screen. Three things stay apart here: the place somebody asked for, the pages as the server sent
  * them, and what is shown. An answer reaches the screen only when it belongs to the place asked for last, and while no
  * pointer is down and no menu is open. What others change shows with the next answer: when the person opens something,
- * does something here, or comes back to the page. Only what they may no longer see goes at once.
+ * does something here, or comes back to the page. Only what they may no longer see or do goes at once.
  */
 export const createFolderList = (options: FolderListOptions) => {
   // A reload and Back find the entry they left; a first visit starts a new one.
@@ -83,6 +85,10 @@ export const createFolderList = (options: FolderListOptions) => {
   };
   note(options.place.id, options.view);
 
+  /** Where the folder on the screen is now, while its rows from before still stand there. */
+  const [moved, setMoved] = createSignal<Whereabouts | null>(null);
+  const openFolder = () => untrack(shown)?.folder?.path.at(-1)?.id;
+
   const pages = query.createInfinite<string, Loaded, string>({
     source: key,
     enabled,
@@ -92,6 +98,8 @@ export const createFolderList = (options: FolderListOptions) => {
       const id = (cause.type === "source" ? undefined : folderOf.get(wanted.id)) ?? wanted.id;
       const view = id === NOWHERE ? null : await loadFolder(id, wanted, cursor, abortSignal);
       if (id === wanted.id) note(id, view);
+      const folder = view?.path.at(-1)?.id;
+      if (view && folder && !cursor && folder === openFolder() && !abortSignal.aborted) setMoved({ folder, ...view.storage });
       return { key: source, view };
     },
     getNextCursor: (page) => page.view?.nextCursor ?? undefined,
@@ -139,6 +147,7 @@ export const createFolderList = (options: FolderListOptions) => {
       if (!kept || before.items.some((item, index) => item !== next.items[index])) options.calm.changed("list");
       if (other && before) options.onLeave(before.place, next);
       setBehind(false);
+      if (moved()?.folder !== next.folder?.path.at(-1)?.id) setMoved(null);
       setShown(next);
     });
   });
@@ -151,7 +160,9 @@ export const createFolderList = (options: FolderListOptions) => {
     setSource: (next) =>
       batch(() => {
         untouched = options.calm.since();
-        old = false;
+        // Another list is read by itself. The same one, as tiles or once more, holds only what was read before.
+        if (listKey(next) !== key()) old = false;
+        else if (old) void refresh();
         setEnabled(true);
         setPlace(next);
       }),
@@ -179,10 +190,25 @@ export const createFolderList = (options: FolderListOptions) => {
   const refresh = () => {
     old = false;
     setEnabled(true);
-    return pages.refresh().catch(() => {});
+    // An answer that is already on its way may not hold what this one is asked for.
+    return (pages.refreshing() ? pages.invalidate() : pages.refresh()).catch(() => {});
   };
+  /** The same, and an answer on its way does not count any more: it may show what the person has just lost. */
+  const readAnew = () => {
+    pages.abort();
+    void refresh();
+  };
+  // What could not be read is still to come, also when the person comes back.
+  createEffect(() => {
+    if (pages.error()) old = true;
+  });
 
-  const storageId = createMemo(() => shown()?.folder?.storage.id ?? null);
+  const storage = createMemo(() => {
+    const folder = shown()?.folder;
+    const now = moved();
+    return folder && now?.folder === folder.path.at(-1)?.id ? now : (folder?.storage ?? null);
+  });
+  const storageId = createMemo(() => storage()?.id ?? null);
   /** The place of the live updates that belongs to the first page. Another storage starts where its own answer stands. */
   const first = storageId();
   const concerns = (event: FilesLiveEvent) => {
@@ -198,18 +224,23 @@ export const createFolderList = (options: FolderListOptions) => {
     options.calm.changed("list");
     if (before) setShown({ ...before, folder: null, items: [], complete: true });
     // The pages the browser still holds go too: the server's answer replaces them.
-    void refresh();
+    readAnew();
   };
   /** Somebody may have moved the folder on the screen to where the person has other rights or none. */
-  const check = async () => {
-    const at = () => untrack(shown)?.folder;
-    const [id, storage] = [at()?.path.at(-1)?.id, at()?.storage.id];
-    if (!id || id === storage) return;
+  const check = persistent(async () => {
+    const id = openFolder();
+    if (!id || id === untrack(storageId)) return true;
     const found = await readEntry(id);
-    if (at()?.path.at(-1)?.id !== id) return;
-    if (!found.ok) return isGone(found.problem.status) ? lose() : undefined;
-    if (found.data.storageId !== storage) void refresh();
-  };
+    if (openFolder() !== id) return true;
+    if (!found.ok) {
+      if (!isGone(found.problem.status)) return false;
+      lose();
+    } else if (found.data.storageId !== untrack(storageId)) {
+      setMoved({ folder: id, id: found.data.storageId, permission: null });
+      readAnew();
+    }
+    return true;
+  });
   live.create<FilesLiveEvent>({
     url: "/api/files/live",
     channel: "storage",
@@ -220,11 +251,11 @@ export const createFolderList = (options: FolderListOptions) => {
     async apply(events) {
       if (events.some(({ data }) => concerns(data))) old = true;
       const path = untrack(shown)?.folder?.path ?? [];
-      if (events.some(({ data }) => data.type === "entries.changed" && path.some(({ id }) => data.entries.includes(id)))) await check();
+      if (events.some(({ data }) => data.type === "entries.changed" && path.some(({ id }) => data.entries.includes(id)))) void check();
     },
     async resync() {
       old = true;
-      await check();
+      void check();
     },
     revoked: lose,
   });
@@ -234,6 +265,8 @@ export const createFolderList = (options: FolderListOptions) => {
   return {
     place,
     shown,
+    /** The storage the shown folder is in now. The rows may still be those from before. */
+    storage,
     opening,
     behind,
     /** Whether the person has done nothing since they asked for the place on the screen. */

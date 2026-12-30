@@ -34,8 +34,8 @@ export class FakeFiles {
   writes: { method: string; path: string; body?: unknown }[] = [];
   /** Every read of a folder. */
   reads: string[] = [];
-  /** Runs before an answer: a test waits in it, or returns `"offline"` so that nothing answers. */
-  before: (request: { method: string; path: string }) => Promise<"offline" | void> | "offline" | void = () => {};
+  /** Runs before an answer: a test waits in it, returns `"offline"` so that nothing answers, or a status to refuse with. */
+  before: (request: { method: string; path: string }) => Promise<"offline" | void> | "offline" | number | void = () => {};
   send: (event: FilesLiveEvent) => void = () => {};
   revoke: (storage: string) => void = () => {};
 
@@ -142,7 +142,9 @@ export class FakeFiles {
     const path = url.pathname.slice("/api/files".length);
     if (method !== "GET")
       this.writes.push({ method, path, ...(body && !path.endsWith("/files") ? { body: JSON.parse(body.toString()) } : {}) });
-    if ((await this.before({ method, path })) === "offline") return "offline";
+    const instead = await this.before({ method, path });
+    if (instead === "offline") return instead;
+    if (instead) return refusal(instead, "UNAVAILABLE");
     if (path === "/storages") return { status: 200, body: { items: this.storages, nextCursor: null } };
     const [, id = "", deed] = path.match(/^\/entries\/([^/]+)(?:\/(.+))?$/) ?? [];
     const query = Object.fromEntries(url.searchParams);
