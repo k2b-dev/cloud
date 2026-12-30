@@ -100,6 +100,46 @@ export const mine = (subject) => sql\`SELECT 1 FROM auth.access grants WHERE gra
   });
 });
 
+describe("what the check cannot read counts as the level", () => {
+  const wrong = `export const list = (subject) => sql\`SELECT 1 ${FROM} WHERE a.permission = 'admin' AND \${itemCondition(subject)}\`;`;
+  const right = wrong.replace("a.permission", "${itemLevel(subject)}");
+
+  // The first two are how this repository names a column of an alias.
+  for (const column of [
+    "sql`${sql(`${alias}.permission`)}`",
+    "sql(`${alias}.permission`)",
+    "sql`${sql(alias)}.permission`",
+    'sql.unsafe("a.permission")',
+    "levelOf(alias)",
+    "alias ? null : levelOf(alias)",
+  ])
+    test(`the column of the shared condition is ${column}`, () => {
+      const accessFile = access(column).replace("accessRow = ()", 'accessRow = (alias = "a")');
+      expect(linesOf(wrong, accessFile)).toEqual(["items:2"]);
+      expect(linesOf(right, accessFile)).toEqual([]);
+    });
+
+  for (const level of [
+    '${sql("a.permission")}',
+    '${sql.unsafe("a.permission")}',
+    "${sql(`${alias}.permission`)}",
+    "${sql(alias)}.permission",
+  ])
+    test(`the query compares ${level}`, () => {
+      const query = `const alias = "a";\n${wrong.replace("a.permission", level)}`;
+      expect(linesOf(query)).toEqual(["items:3"]);
+      expect(linesOf(query.replace("= 'admin'", "<> 'none'"))).toEqual([]);
+      expect(linesOf(query, access("null"))).toEqual([]);
+    });
+
+  test("the condition is a parameter with a default value", () => {
+    expect(
+      linesOf(`const read = (match = sql\`true\`) => sql\`SELECT 1 ${FROM} WHERE a.permission = 'admin' AND \${match}\`;
+export const mine = (subject) => read(itemCondition(subject));`),
+    ).toEqual(["items:2"]);
+  });
+});
+
 describe("a query is fine", () => {
   test("when it takes the level from the shared function", () => {
     expect(

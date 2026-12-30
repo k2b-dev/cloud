@@ -9,9 +9,14 @@
  * `>= 'read'`, the list of all three levels, and the level of an entry in another `SELECT` of the statement.
  *
  * Applications wrap the shared functions and use the wrapper in other files. So the rule puts the SQL text together as
- * the code does: through constants, functions with their arguments, objects, conditions and imports inside a package. It
- * does not follow a wrapper that one package exports to another, a class, or a level that leaves the database as a
- * whole row, as in `to_jsonb(a)`.
+ * the code does: through constants, functions with their arguments, objects, conditions and imports inside a package.
+ * What it finds there and cannot read counts as the level of the entry, unless it is `null`, so the query is reported.
+ *
+ * It stays silent where it does not find the shared condition in the query at all: behind a wrapper that one package
+ * exports to another, a class or `await import()`, in what an async function returns, in a parameter with neither a
+ * type nor a default value, or assigned to a member of an object, as in `parts.match = …`. It also misses a level that
+ * another `SELECT` reads, that leaves the database as a whole row, as in `to_jsonb(a)`, or whose name is only known
+ * when the code runs, as in `sql(column)`.
  *
  * {@link ALLOWED} holds the queries that never ask for such an account.
  */
@@ -35,6 +40,8 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
 const CONDITIONS = new Set(["buildAccessPrincipalCondition", "buildAccessPrincipalTierConditions"]);
 const LEVEL = "buildAccessPrincipalPermission";
 const MAX_DEPTH = 40;
+/** Stands in the SQL for everything that the code does not show, and can be any alias, as in `sql(`${alias}.permission`)`. */
+const ANY = "any_name";
 /** SQL that can bind an entry or read its level. */
 const ENTRY = /\bpermission\b|\bauth\.access\b|\*/i;
 const CHOICES = new Set([ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.QuestionQuestionToken]);
@@ -75,6 +82,14 @@ const lastName = (node: ts.Node): string | undefined =>
   ts.isIdentifier(node) ? node.text : ts.isPropertyAccessExpression(node) ? node.name.text : undefined;
 const nameText = (name: ts.PropertyName | ts.BindingName | undefined): string | undefined =>
   name && (ts.isIdentifier(name) || ts.isStringLiteral(name)) ? name.text : undefined;
+
+/** The text of a string, with {@link ANY} for what is put into it, and for everything that is no string. */
+const spelled = (node: ts.Node): string => {
+  if (ts.isStringLiteralLike(node)) return node.text;
+  return ts.isTemplateExpression(node)
+    ? [node.head, ...node.templateSpans.map(({ literal }) => literal)].map(({ text }) => text).join(ANY)
+    : ANY;
+};
 
 const readModule = (file: string, text: string): Module => {
   const { sourceFile: source } = parseSource(file, text);
@@ -255,6 +270,8 @@ class Reader {
     const visit = (node: ts.Node): void => {
       if (ts.isTypeNode(node) || ts.isAwaitExpression(node) || (isFunction(node) && isAsync(node))) return;
       if (ts.isTaggedTemplateExpression(node) && ENTRY.test(node.template.getText())) facts.entry = true;
+      // A name for `sql("a.permission")` or `sql.unsafe("a.permission")`.
+      if ((ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) && /\bpermission\b/.test(spelled(node))) facts.entry = true;
       // `permission: null` says something about entries, too.
       if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && nameText(node.name) === "permission")
         facts.entry = true;
@@ -331,7 +348,7 @@ class Reader {
     if (ts.isCallExpression(holder)) {
       if (ts.isPropertyAccessExpression(holder.expression)) out.push({ node: holder.expression.expression });
       out.push(...holder.arguments.flatMap((node) => (node === fn ? [] : [{ node }])));
-    } else if (name && parameter.type && this.#typeHoldsSql(parameter.type.getText(), module)) {
+    } else if (name && (parameter.type ? this.#typeHoldsSql(parameter.type.getText(), module) : parameter.initializer)) {
       const index = fn.parameters.indexOf(parameter);
       for (const file of this.#packages.get(packageOf(module.file)) ?? [])
         if (this.sources.get(file)?.includes(name))
@@ -367,13 +384,16 @@ class Reader {
     return ts.isMethodDeclaration(property) ? [{ kind: "node", node: property, env }] : [];
   }
 
-  /** What an expression can stand for: templates, objects, functions and shared conditions. An awaited value is no SQL. */
+  /**
+   * What an expression can stand for: templates, objects, functions and shared conditions. One that cannot be followed
+   * stands for itself, so nobody takes it for nothing.
+   */
   values(node: ts.Node, env: Env, depth: number): Value[] {
     if (depth > MAX_DEPTH || this.#reading.some((open) => open.node === node && open.env === env)) return [];
     this.#reading.push({ node, env });
     const found = this.#values(node, env, depth);
     this.#reading.pop();
-    return found;
+    return found.length ? found : [{ kind: "node", node, env }];
   }
 
   #values(node: ts.Node, env: Env, depth: number): Value[] {
@@ -455,15 +475,19 @@ class Reader {
     return original && (original === LEVEL || CONDITIONS.has(original)) ? original : undefined;
   }
 
-  /** The level columns that a shared condition names. None for `null`, `a.permission` if the code does not show it. */
+  /** The level columns that a shared condition names: none for `null`, and {@link ANY} for one that cannot be read. */
   #columns(node: ts.CallExpression, env: Env, depth: number): string[] {
     const [argument] = node.arguments;
-    const found = argument ? this.#path(this.values(argument, env, depth + 1), ["columns", "permission"], depth) : [];
-    if (!found.length) return ["a.permission"];
+    let found: (Value | undefined)[] = argument ? this.values(argument, env, depth + 1) : [undefined];
+    for (const name of ["columns", "permission"])
+      found = found.flatMap((value) => {
+        const inner = value ? this.#property(value, name, depth) : [];
+        return inner.length ? inner : [undefined];
+      });
     return found.flatMap((value) => {
-      if (value.kind !== "node") return [];
+      if (value?.kind !== "node") return [ANY];
       if (value.node.kind === ts.SyntaxKind.NullKeyword) return [];
-      return ts.isTaggedTemplateExpression(value.node) ? [this.#text(value.node, value.env, depth).text.trim()] : [];
+      return [ts.isTaggedTemplateExpression(value.node) ? this.#text(value.node, value.env, depth).text.trim() : ANY];
     });
   }
 
@@ -484,6 +508,7 @@ class Reader {
       const name = ts.isIdentifier(span.expression) ? this.#lookup(span.expression)?.declaration : undefined;
       const read = !(name && this.#spelling.has(name)) && this.reaches("entry", span.expression);
       if (name && read) this.#spelling.add(name);
+      if (!read) out.text += ` ${ANY} `;
       for (const value of read ? this.values(span.expression, env, depth + 1) : []) {
         if (value.kind === "match") {
           out.marks.push({ at: out.text.length, column: value.column });
@@ -495,7 +520,10 @@ class Reader {
           out.marks.push(...part.marks.map((mark) => ({ ...mark, at: mark.at + at })));
           out.pieces.push(...part.pieces.map((piece) => ({ ...piece, at: piece.at + at })));
           out.text += ` ${part.text} `;
-        } else out.text += " ? ";
+        } else {
+          out.pieces.push({ at: out.text.length + 1, node: value.node, from: value.node.getStart() });
+          out.text += ` ${spelled(value.node)} `;
+        }
       }
       if (name && read) this.#spelling.delete(name);
       write(span.literal, span.literal.getStart() + 1, span.literal.end - (span.literal.kind === ts.SyntaxKind.TemplateTail ? 1 : 2));
@@ -566,7 +594,9 @@ const levelReads = ({ text: original, marks }: Query): number[] => {
     .replace(/'[^'\n]*'/g, (value) => value.replace(/[()]/g, "_"));
   const places = new Set<number>();
   for (const { at, column } of marks) {
-    const alias = /^(\w+)\s*\.\s*"?permission"?$/i.exec(column)?.[1];
+    // A column that cannot be read can have any alias. One without an alias is a bare `permission`.
+    const readable = /^(?:(\w+)\s*\.\s*)?"?permission"?$/i.exec(column);
+    const alias = !readable || readable[1] === ANY ? "\\w+" : readable[1] && `(?:${readable[1]}|${ANY})`;
     const around = selectsAround(text, at);
     const binds = (range: Range) =>
       new RegExp(`\\bauth\\.access\\s+(?:AS\\s+)?${alias ?? ""}\\b`, "i").test(text.slice(range.start, range.end));
@@ -619,7 +649,7 @@ export const checkAccessEntryLevels = (sources: Iterable<Source>, allowed: Reado
       const piece = query.pieces.toSorted((left, right) => left.at - right.at).findLast(({ at }) => at <= place);
       if (!piece) continue;
       const file = piece.node.getSourceFile().fileName;
-      found.set(file, (found.get(file) ?? new Set()).add(piece.from + place - piece.at));
+      found.set(file, (found.get(file) ?? new Set()).add(Math.min(piece.from + place - piece.at, piece.node.end)));
     }
   };
   // Imports are followed inside a package, so one whose conditions all say `null` holds no such query.

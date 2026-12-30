@@ -155,8 +155,9 @@ cannot show the service accounts of an object.
 
 `columns` of `buildAccessPrincipalCondition()`, `buildAccessPrincipalPermission()`,
 and `buildAccessPrincipalTierConditions()` now requires `basisId`, `basisInherited` and
-`permission`. Pass the columns `basis_id`, `basis_inherited` and `permission` of the
-same `auth.access` row:
+`permission`. Change each query in two steps that belong to one change, and never deploy
+after the first step alone. First, pass the columns `basis_id`, `basis_inherited` and
+`permission` of the same `auth.access` row:
 
 ```ts
 basisId: sql`a.basis_id`,
@@ -165,8 +166,8 @@ permission: sql`a.permission`,
 ```
 
 With `permission`, the key of an object and Code match a public entry, whatever level it
-gives, but they only read what is public. So change the rest of the query in the same
-step: where it compares, sorts by, aggregates or returns `a.permission`, put
+gives, but they only read what is public. So the second step is the rest of the query:
+where it compares, sorts by, aggregates or returns `a.permission`, put
 `buildAccessPrincipalPermission()` with the same `subject` and `columns` instead:
 
 ```ts
