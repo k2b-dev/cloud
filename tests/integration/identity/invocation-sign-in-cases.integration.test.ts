@@ -352,6 +352,33 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
     expect(refusedAtOnce.sort()).toEqual([...NEVER_BESIDE_A_SESSION].sort());
   });
 
+  test("Core puts the personal agent beside no other sign-in of its person", () => {
+    const agent = loaded["personal agent of this person"];
+    const session = sessionOf(anna);
+    const person = people[anna]!;
+    const accessSubject = { type: "user" as const, userId: anna };
+    const key = {
+      kind: "service_account" as const,
+      serviceAccount: loaded["own account of this person"],
+      delegatedUser: person,
+      scopes: ["read"],
+      credentialId: crypto.randomUUID(),
+    };
+    const provenance = {
+      kind: "invocation" as const,
+      callingAppId: "core",
+      credentialKind: "session" as const,
+      invocationId: crypto.randomUUID(),
+    };
+    const others: Record<string, RequestAuthority> = {
+      "a session that already acts for an account": delegateSessionToAccount(session, agent),
+      "a passed-on call": { ...session, credentialKind: "invocation", actor: { kind: "user", user: person, delegation: provenance } },
+      oauth: { ...session, credentialKind: "oauth", scopes: ["read"], actor: { kind: "user", user: person, oauthScopes: ["read"] } },
+      "an API key": { actor: key, accessSubject, credentialKind: "api_key", scopes: ["read"] },
+    };
+    for (const [name, other] of Object.entries(others)) expect(() => delegateSessionToAccount(other, agent), name).toThrow("own session");
+  });
+
   test("when Core signs", async () => {
     const answers = await table(byCore);
     expect(answers).toEqual(EXPECTED);
@@ -364,7 +391,8 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
 
   test("when only the database decides, without the check of the form before it", async () => {
     const answers = await table(fromDatabase);
-    expect(answers).toEqual(EXPECTED);
+    // Only the form says that a key always belongs to an account. For the person alone the database has no objection.
+    expect(answers).toEqual({ ...EXPECTED, api_key: { ...ACCOUNT_CASES, "the person": "rights of the person" } });
   });
 
   test("a call of a form that existed before costs as many queries as before", async () => {

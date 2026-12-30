@@ -63,6 +63,8 @@ account of a program. An account of the organization authenticates as a
 - `null` is an account of a person with rights of its own, or an account that
   [Core keeps for one thing of a person](#an-account-that-core-keeps-for-a-person).
   None of the other cases fits them, so ask for `owner` and `access` instead of the kind.
+  `actsForPersonId(account)` from `@k2b/cloud/services` returns the person whose rights
+  an account uses, or null for an account with rights of its own.
 
 A third-party app shows `agent` and `standalone` the same way, as "Service account"
 with the robot icon: use `isAgentServiceAccountKind(kind)` from
