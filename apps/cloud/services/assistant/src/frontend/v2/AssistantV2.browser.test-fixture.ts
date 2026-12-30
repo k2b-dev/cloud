@@ -334,7 +334,7 @@ type Scene = {
   apps?: import("../code-overview.fixture").AppsState;
   /** The Code list's further page of own Code does not load. */
   codeMoreFails?: boolean;
-  /** The page as the server draws it, with the code the build splits (`AssistantV2.served.test-fixture.tsx`). */
+  /** The page as the server draws it, with the code the build splits (`AssistantV2.served.test-fixture.ts`). */
   served?: ServedPage;
 };
 export type ServedPage = {

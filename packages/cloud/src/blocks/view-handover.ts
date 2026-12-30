@@ -114,7 +114,7 @@ const repeatChange = (field: Field, next: Element | undefined) => {
   const value = joined(field, next);
   if (value === next.value) return;
   next.value = value;
-  next.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
+  next.dispatchEvent(new Event("input", { bubbles: true }));
   next.dispatchEvent(new Event("change", { bubbles: true }));
 };
 

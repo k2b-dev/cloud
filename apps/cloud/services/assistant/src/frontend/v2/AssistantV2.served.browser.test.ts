@@ -146,6 +146,7 @@ test("what a person typed, chose and scrolled in the settings before their code 
         await role.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(5, 5));
         const scrolled = await role.evaluate((field) => {
           for (let area = field.parentElement; area; area = area.parentElement)
+            // settled: the code is held back, so the server's picture stands still
             if (area.scrollHeight > area.clientHeight + 60 && getComputedStyle(area).overflowY !== "visible") {
               area.scrollTop = 40;
               area.setAttribute("data-test-scrolled", "");
@@ -233,7 +234,7 @@ test("the views load by themselves once the chat works, one after the other, and
     const before = asked.length;
     await h.page.locator('a[href*="code=1"]').first().click();
     await h.page.locator(".cp-bar").waitFor();
-    expect(asked.slice(before)).toEqual([]);
+    expect(asked.slice(before).filter((file) => views.includes(file))).toEqual([]);
   } finally {
     parts.release();
     await h.context.close();

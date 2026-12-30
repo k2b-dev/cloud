@@ -1,8 +1,10 @@
+import { setSystemTime } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { createConfig } from "@k2b/ssr";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import type { ServedPage } from "./AssistantV2.browser.test-fixture";
+import { FIXTURE_NOW } from "./assistant-v2.fixture";
 
 // The Assistant's page as a person gets it: the server's markup first, then the islands of a production build, whose
 // parts load on their own. A test holds the code back or cuts it off to look at what the page does until then.
@@ -27,6 +29,8 @@ const { servedPage } = await import("./AssistantV2.served-page.fixture");
 /** The code the page loads before it works; every other file belongs to a part that loads on its own. */
 const manifest: { entries: Record<string, string[]> } = JSON.parse(readFileSync(join(root, "_ssr", "manifest.json"), "utf8"));
 const startCode = new Set(Object.entries(manifest.entries).flatMap(([id, files]) => [`${id}.js`, ...files]));
+/** The islands' own files. Holding these holds the page; holding all would use up the browser's connections for fonts too. */
+const islandCode = new Set(Object.keys(manifest.entries).map((id) => `${id}.js`));
 
 const files = [...new Bun.Glob("*.js").scanSync(join(root, "_ssr"))];
 const holding = (words: string) => {
@@ -48,15 +52,21 @@ export type CodeGate = { start?: Promise<unknown>; parts?: Promise<unknown>; cut
 export const served = (gate: CodeGate = {}): ServedPage => ({
   document: async (props, url, head) => {
     // As the server sends them to the island: as data.
-    const response = await ssr.html(() => servedPage(JSON.parse(JSON.stringify(props)), url.pathname === "/app/assistant/panel"), head);
-    return response.text();
+    // Drawn at the instant the page's own clock starts from, so both say the same times.
+    setSystemTime(new Date(FIXTURE_NOW));
+    try {
+      const response = await ssr.html(() => servedPage(JSON.parse(JSON.stringify(props)), url.pathname === "/app/assistant/panel"), head);
+      return await response.text();
+    } finally {
+      setSystemTime();
+    }
   },
   code: async (route, path) => {
     const file = basename(path);
     const part = !startCode.has(file);
     if (part) gate.asked?.push(file);
     if (part && gate.cut?.(file)) return route.abort("connectionfailed");
-    await (part ? gate.parts : gate.start);
+    await (part ? gate.parts : islandCode.has(file) && gate.start);
     return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: await Bun.file(join(root, "_ssr", file)).text() });
   },
 });
