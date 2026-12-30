@@ -30,10 +30,14 @@ const DATA_DIRECTIVES = new Set(["chart", "data", "query", "toc"]);
 
 /** A notice in the form `> [!note] Title` as its title and its text, which count like the text between `:::`. */
 function withoutNoticeSigns(markdown: string): string {
-  let text = markdown;
-  for (const { from, length, word, title, body } of findMarkdownInfoBlocks(markdown).reverse())
-    if (word !== undefined) text = `${text.slice(0, from)}${title ?? ""}\n${body}\n${text.slice(from + length)}`;
-  return text;
+  let text = "";
+  let at = 0;
+  for (const { from, length, word, title, body } of findMarkdownInfoBlocks(markdown)) {
+    if (word === undefined) continue;
+    text += `${markdown.slice(at, from)}${title ?? ""}\n${body}\n`;
+    at = from + length;
+  }
+  return text + markdown.slice(at);
 }
 
 function scan(markdown: string): { lines: string[]; lineChart: boolean; chartRows: number[] } {

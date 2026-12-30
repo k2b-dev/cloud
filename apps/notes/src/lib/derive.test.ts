@@ -77,6 +77,23 @@ test("long runs of Markdown punctuation derive in linear time", () => {
   }
 });
 
+test.each([
+  ["notices only", "> [!a]\n\n"],
+  ["words between notices", "word\n\n> [!a] t\n> b\n\n"],
+])("notices derive in time proportional to the length: %s", (_name, part) => {
+  const time = (count: number) =>
+    Math.min(
+      ...Array.from({ length: 5 }, () => {
+        const start = performance.now();
+        deriveMeta(part.repeat(count));
+        return performance.now() - start;
+      }),
+    );
+  time(1_000);
+  // Four times the text takes about four times as long, and sixteen times if each notice copies the whole text.
+  expect(time(16_000) / time(4_000)).toBeLessThan(9);
+});
+
 test("plain text keeps no tag, also where removing one joins two halves", () => {
   expect(deriveMeta("# Hallo <b>Welt</b>\n").title).toBe("Hallo Welt");
   expect(deriveMeta("# <scr<script>ipt>alert(1)</script>\n").title).not.toContain("<");
