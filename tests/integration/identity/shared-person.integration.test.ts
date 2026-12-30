@@ -431,7 +431,7 @@ suiteFor(
     expect(await serviceAccounts.ownActors({ kind: "user", id: leaving })).toEqual([{ kind: "user", id: leaving }]);
   });
 
-  test("an entry of one sign-in is an entry of the person, also of an ended key, and of nobody else", async () => {
+  test("an entry of one sign-in is an entry of the person, also of an ended key and a deleted account, and of nobody else", async () => {
     await sql`CREATE TABLE public.shared_person_entries (title text NOT NULL, author_kind text NOT NULL, author_id uuid NOT NULL)`;
     const write = ({ kind, id }: StoredActor, title: string) =>
       sql`INSERT INTO public.shared_person_entries VALUES (${title}, ${kind}, ${id}::uuid)`;
@@ -441,10 +441,13 @@ suiteFor(
           WHERE (author_kind, author_id) IN ${serviceAccounts.ownActorsSql(actor)} ORDER BY title`
       ).map(({ title }) => title);
 
-    const ended = await personalKey(mia);
+    const [ended, gone] = [await personalKey(mia), await personalKey(mia)];
     const endedActor = { kind: "service_account", id: ended.accountId };
+    const goneActor = { kind: "service_account", id: gone.accountId };
     for (const { name, actor } of signIns) await write(actor, name);
     await write(endedActor, "ended key");
+    await write(goneActor, "deleted account");
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${gone.accountId}::uuid`;
     // The id of the person under another kind belongs to somebody else.
     await write({ kind: "service_account", id: mia }, "same id as an account");
     await write({ kind: "workflow", id: mia }, "same id as a workflow");
@@ -460,6 +463,7 @@ suiteFor(
     const all = [
       ...signIns.map(({ name, whose, actor }) => ({ name, whose, actor })),
       { name: "ended key", whose: "Mia", actor: endedActor },
+      { name: "deleted account", whose: "Mia", actor: goneActor },
     ];
     for (const { name, whose, actor } of all) {
       const wanted = all

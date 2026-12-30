@@ -2,7 +2,7 @@
 
 ## What Account is
 
-Account is the signed-in person's self-service area for profile data, personal credentials, SSH keys, and account extension.
+Account is the signed-in person's self-service area for profile data, service accounts, SSH keys, and account extension.
 
 Use `cld account` to work with the account of the signed-in user. It does not manage other users.
 
@@ -33,22 +33,31 @@ avatar and shows it; an unknown part or value lists the choices. `avatar random`
 takes a square PNG, JPEG, or WebP of at most 48 KiB; the web dialog crops larger images. A stored photo stays until
 `delete-photo`, even while the avatar or initials show, and only the shown picture is visible to others.
 
-## Personal API keys
+## Service accounts and their API keys
 
 ```bash
-cld account api-keys list --json
-cld account api-keys create "Terminal agent" --expires 90d
-cld account api-keys create "Transcript cleanup" --access models
-cld account api-keys revoke <id-or-prefix-or-name> --yes
+cld account service-accounts list --json
+cld account service-accounts remove-key <account-id> --yes
+cld account service-accounts delete <account-id> --yes
 ```
 
-Creating a key prints its token once. Store it in the user's chosen secret store before continuing; it cannot be displayed again. Revoke only after identifying the exact key with `api-keys list`.
+A program signs in to Cloud with the API key of a service account. `list` shows the accounts that the signed-in person
+created. `access` is `own` for an account that reaches only what the person added it to, and `owner` for one that may do
+everything the person may do. `key.state` says whether the key works, and `key` is `null` for an account without one.
 
-The default `--access full` keeps personal automation access. `--access models`
-creates a key that works only at `/api/ai/openai/v1` on this Cloud, with the
-Assistant models the person may use. An administrator must enable the
-OpenAI-compatible API first. The text list includes an `access` column; JSON
-keeps the server credential fields, including `scopes`.
+- `remove-key` stops the key at once. The account keeps its access, but nobody can sign in with it until it gets a new key.
+- `delete` removes the account with its key and all its access. This cannot be undone.
+- Mandates of the account go on after `remove-key`, because they do not use the key. `delete` deletes them.
+- After `remove-key` and `delete`, an email that was scheduled with the key is not sent. When it is due, it goes back to
+  the drafts, and nobody gets a message. Tell the person before you run one of the two.
+
+`cld` creates neither an account nor a key, because both need a sign-in that was just confirmed in the browser. The page
+`/me/security?view=keys` on this Cloud creates an account together with its key, and `list` prints its full address.
+
+When `status` is `disabled`, an administrator disabled the account, and only an administrator can enable it again. The
+person can still delete it. All three commands need the person's own sign-in: an API key cannot run them.
+
+For the service accounts of an object, use `cld service-accounts`.
 
 ## SSH keys and account actions
 
@@ -76,6 +85,6 @@ Run `cld account <command> --help` for flags and argument order.
 | Current account | `whoami`, `activity`, `extend` |
 | Profile | `profile show`, `profile set` |
 | Profile picture | `avatar show`, `avatar set`, `avatar random`, `avatar photo`, `avatar use`, `avatar delete-photo` |
-| Personal API keys | `api-keys list`, `api-keys create`, `api-keys revoke` |
+| Service accounts | `service-accounts list`, `service-accounts remove-key`, `service-accounts delete` |
 | SSH keys | `ssh-keys list`, `ssh-keys add`, `ssh-keys remove` |
 | Password | `password change` |
