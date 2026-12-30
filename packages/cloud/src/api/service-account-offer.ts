@@ -44,8 +44,8 @@ export const findServiceAccountOffer = async (
 };
 
 /**
- * Where the service accounts of a type are, for the section and for `cld`: both know the type of an object, and only the
- * registry knows the prefix of its application. The requests themselves go straight to the application.
+ * Where the service accounts of a type are, for `cld`: it knows the type of an object, and only the registry knows the
+ * prefix of its application. The requests themselves go straight to the application.
  */
 export const createServiceAccountOfferRoutes = (find = findServiceAccountOffer) =>
   new Hono<AuthContext>().get(

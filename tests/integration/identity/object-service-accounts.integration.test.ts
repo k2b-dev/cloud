@@ -433,7 +433,7 @@ suiteFor(
     ]);
   });
 
-  test("an ID with signs of an address reaches exactly its own object, from the command and from the section", async () => {
+  test("an ID with signs of an address reaches exactly its own object, from the command and from the routes", async () => {
     // `../x` and `a/b` would name another route, `a?b` and `a#b` would end the path, `a%b` is no escape.
     for (const id of ["a#b", "a?b", "a/b", "a%b", "../x", "a%2Fb"]) {
       await sql`INSERT INTO shelves (id) VALUES (${id})`;

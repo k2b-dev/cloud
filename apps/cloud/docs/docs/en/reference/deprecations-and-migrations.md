@@ -156,12 +156,19 @@ cannot show the service accounts of an object.
 `columns` of `buildAccessPrincipalCondition()`, `buildAccessPrincipalPermission()`,
 and `buildAccessPrincipalTierConditions()` now requires `basisId` and
 `basisInherited`. Pass the columns `basis_id` and `basis_inherited` of the same
-`auth.access` row:
+`auth.access` row, and `permission` with them:
 
 ```ts
 basisId: sql`a.basis_id`,
 basisInherited: sql`a.basis_inherited`,
+permission: sql`a.permission`,
 ```
+
+The type does not require `permission`, and there is no error without it. But then the key
+of an object and Code no longer match a public entry; see
+[Authenticated grants apply only to people](#authenticated-grants-apply-only-to-people).
+Read a level with `buildAccessPrincipalPermission()` and not from this column, because
+these accounts only read what is public.
 
 `ServiceAccount.kind` can be `null`. This is an account that a person owns and that
 has rights of its own. Code that asks for one of the kinds treats it as none of
@@ -389,9 +396,25 @@ See [AI providers use their OpenAI-compatible endpoints](/en/docs/reference/migr
 ## Authenticated grants apply only to people
 
 **Breaking:** “All signed-in people” (`authenticated`) now includes people
-and guests, with their delegated credentials, and excludes service
-accounts with rights of their own. Public grants keep their behavior. Give affected machines
-a direct or group grant before upgrading. Third-party apps using an older
+and guests, with their delegated credentials, and excludes service accounts
+with rights of their own. Public grants still match them, but give an account of an
+object [`read` at most](/en/docs/identity/public-and-anonymous-access#who-gets-a-public-grant).
+In a query of your own with `buildAccessPrincipalCondition()` or
+`buildAccessPrincipalTierConditions()`, a public grant matches the account of an object
+only if `columns` names the level of the entry:
+
+```ts
+permission: sql`a.permission`,
+```
+
+Without this column there is no error, but the key of an object no longer finds what is
+public. Add it also to `hasAnyRight()` if your application declares
+`appAccess.resources()`: the
+[example](/en/docs/identity/app-access#derive-entry-from-existing-resource-permissions)
+of earlier versions did not have it, and without it a key does not enter through a
+public grant.
+
+Give affected machines a direct or group grant before upgrading. Third-party apps using an older
 `@k2b/cloud` keep the previous behavior until their dependency is updated and
 they are redeployed. Run the read-only
 [pre-switch inventory](/en/docs/operations/app-access-upgrade#all-signed-in-people)

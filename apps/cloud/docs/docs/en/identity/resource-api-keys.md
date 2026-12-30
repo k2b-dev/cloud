@@ -25,7 +25,7 @@ The API stores every account without a person under the technical name
 | Kind | What it is | Grants |
 | --- | --- | --- |
 | `user_delegated` | A person's API key | The person's live grants |
-| `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and public grants |
+| `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and reading what is public |
 | `agent`, `standalone` | An account of the organization | Explicit grants to that account |
 | `code` | A service account, the account that Code runs as | Explicit grants to that account, and reading what is public |
 
@@ -253,7 +253,7 @@ Texts, dates and times follow the language and the time zone of the person.
 
 ### Use the command line
 
-`cld service-accounts` does the same for every type that offers service accounts. Your
+`cld service-accounts` manages the accounts of every type that offers service accounts. Your
 application supplies nothing for it:
 
 ```bash
@@ -271,8 +271,9 @@ file that only the person can read. Without it the key is on standard output onc
 ### What a new key can enter
 
 The key enters every application that is open to all signed-in people, also one with
-`noGuests()` when a guest created the key. There it gets only what is public or shared
-with its account. It never enters an
+`noGuests()` when a guest created the key. There it can read what is public, and gets
+what is shared with its account. A public share never lets it change anything, also not
+with `write` or `admin`. The key never enters an
 application for administrators, and it enters an application with a list only if
 its account is on that list. See [app access](/en/docs/identity/app-access).
 

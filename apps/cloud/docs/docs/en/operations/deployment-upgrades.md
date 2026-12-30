@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Coordinate deployment upgrades
@@ -42,6 +42,43 @@ Part 3 lists every key that ends, with its owner and its last use. Tell the owne
 to create a new key after the update. Part 5 says how many OAuth clients use the
 account of an object. Part 6 says how many accounts Core disables.
 The output contains names of people, so only administrators may see it.
+
+### Find what is shared publicly with Edit or Manage
+
+Until now, an API key of an object could change what is shared publicly with **Edit** or
+**Manage**. After the update, such a key only reads what is public. This holds for every
+key of an object that works, such as a new one. The keys of objects that your programs use
+now are refused at first, also where they only read, as described at the top of this page. A
+permission of their own does not change that.
+
+This query lists the public shares above **View**. It only reads. For each application that
+never ran in your installation, remove the line that begins with `UNION ALL` and has its name:
+
+```sql
+SELECT share.permission, object.app, object.name, share.id AS share_id
+FROM auth.access share
+LEFT JOIN (
+  SELECT NULL::text AS app, NULL::text AS name, NULL::uuid AS access_id WHERE false
+  UNION ALL SELECT 'Contacts', book.name, link.access_id FROM contacts.book_access link JOIN contacts.books book ON book.id = link.book_id
+  UNION ALL SELECT 'Grids', base.name, link.access_id FROM grids.base_access link JOIN grids.bases base ON base.id = link.base_id
+  UNION ALL SELECT 'Notebooks', notebook.name, link.access_id FROM notebooks.notebook_access link JOIN notebooks.notebooks notebook ON notebook.id = link.notebook_id
+  UNION ALL SELECT 'Pulse', base.name, link.access_id FROM pulse.base_access link JOIN pulse.bases base ON base.id = link.base_id
+  UNION ALL SELECT 'Spaces', space.name, link.access_id FROM spaces.space_access link JOIN spaces.spaces space ON space.id = link.space_id
+  UNION ALL SELECT 'Venue', venue.name, link.access_id FROM venue.venue_access link JOIN venue.venues venue ON venue.id = link.venue_id
+) object ON object.access_id = share.id
+WHERE share.user_id IS NULL AND share.group_id IS NULL AND share.service_account_id IS NULL
+  AND NOT share.authenticated_only AND share.permission > 'read'
+ORDER BY object.app, object.name;
+```
+
+A row without a name belongs to an application that Cloud does not ship, or it is left over
+from an object that is already deleted. If no such application runs in your installation, all
+rows without a name are left over. They need no action.
+
+If the list is empty or holds only such leftovers, there is nothing to do here. Otherwise ask
+the people who manage these objects whether a program writes there with a key of an object. If
+it does, give the account of the new key **Edit** at the object that it changes, because it
+can write only with a permission of its own.
 
 ### Update
 

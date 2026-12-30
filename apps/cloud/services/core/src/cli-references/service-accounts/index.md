@@ -2,8 +2,7 @@
 
 A service account is an account for a program, and it belongs to one object: a
 contact book, a board, any object whose app offers service accounts for its type.
-`cld service-accounts` works for all of them. It reads and changes the same
-accounts as the section "Service accounts" of that object.
+`cld service-accounts` works for all of them.
 
 Name the object with its type and its ID, or with its Cloud link:
 

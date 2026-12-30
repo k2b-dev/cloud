@@ -5,7 +5,7 @@ section: Identity and access
 order: 315
 description: Declare who may use an application and keep entry and discovery decisions consistent.
 tags: [identity, applications, authorization]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # App access
@@ -52,8 +52,8 @@ For a service account, its access and its owner decide:
 | Account of Code | Only through its mandate | No | Only through its mandate | Only through its mandate |
 
 The API key of an object can also call other applications, such as PDF tools.
-There it has no rights at the start: it gets what is public or shared with its
-account. The only exception is an older key with a scope for one application, such
+There it has no rights at the start: it can read what is public, and gets what is
+shared with its account. The only exception is an older key with a scope for one application, such
 as `spaces:read`. It enters only that application.
 
 So a signed-in caller is not always a person. Protect everything personal, and
@@ -126,6 +126,8 @@ const workspace = {
         authenticatedOnly: db`a.authenticated_only`,
         basisId: db`a.basis_id`,
         basisInherited: db`a.basis_inherited`,
+        // Without it, the key of a workspace does not enter through a public grant.
+        permission: db`a.permission`,
       },
     });
     const query = db<{ allowed: boolean }[]>`
