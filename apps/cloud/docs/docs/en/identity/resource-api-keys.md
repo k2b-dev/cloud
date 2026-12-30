@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Resource API keys
@@ -154,6 +154,8 @@ of the OpenAPI document of your application.
 | `POST /<object>/<account>/key/<key>/replace` | Ends the key and returns a new one |
 | `DELETE /<object>/<account>/key/<key>` | Deletes the key; the account and its access stay |
 
+A type with `grants` also has [routes for accounts from elsewhere](#give-an-account-from-elsewhere-access).
+
 Write the ID of the object as one part of the path, for example with
 `encodeURIComponent(id)`. An ID can hold `/`, `?`, `#` or `%`, and `hc` from
 `hono/client` does not encode a parameter. The section and `cld` do this themselves.
@@ -201,6 +203,59 @@ To find these routes from the type alone, ask Core with
 `RESOURCE_TYPE_UNKNOWN` if no running application has the type or the caller cannot use
 that application, and `404` with `SERVICE_ACCOUNTS_NOT_OFFERED` if the type has no service
 accounts. The section and `cld` use this address.
+
+### Give an account from elsewhere access
+
+An account that exists already, such as one of the organization or of another object, can
+get access to an object too. Every type with `serviceAccounts` and `grants` has these
+routes. Your application does nothing for them. A type without `grants` does not have
+them, because belonging to the object is the whole right there.
+
+| Route | What it does |
+| --- | --- |
+| `GET /<object>/access/<account>` | Reads the level of the account at the object |
+| `PUT /<object>/access/<account>` | Gives the account exactly this `level`, also when it already has another one |
+| `DELETE /<object>/access/<account>` | Takes the access away. The account itself stays |
+
+Every answer is `{ "level": … }` with the level that the account has at the object itself
+after the request, or `null`. `null` does not mean that the account cannot reach the
+object: a group that it belongs to can still have access, or the object can be public. The
+same request again gets the same answer and changes nothing.
+
+**Only a person can use these routes.** They need `admin` at the object right now, and they
+must do it themselves, signed in with the browser or the mobile app. A personal API key,
+an OAuth client such as `cld`, and an agent of the person get `403` with the code
+`ONLY_IN_PERSON`, also if the person has `admin`. Such an account keeps its access after
+the key or the agent is gone, so a program must not be able to hand it out. A person who
+can see the object but not manage it gets `403`. Everyone who cannot see it gets the same
+`404` as for an object that does not exist, whatever account they name.
+
+What an account can get depends on what it is:
+
+| Account | Answer to `PUT` |
+| --- | --- |
+| Of the organization | Every level of the type |
+| Of another object | Every level except `admin` (`ACCOUNT_MANAGES_ONLY_ITS_OBJECT`) |
+| Managed by Cloud or an application, such as an account of Code | Every level except `admin` (`SERVICE_ACCOUNT_CANNOT_MANAGE`). The message names the levels that are left. If the type offers only `admin`, the account cannot get access |
+| Of this object | Refused (`SERVICE_ACCOUNT_OF_THIS_OBJECT`). Use the routes for the accounts of the object |
+| With all rights of its person, such as a personal API key | Refused (`SERVICE_ACCOUNT_USES_OWNER_RIGHTS`), because it needs no access of its own |
+| Of a person, with rights of its own | Refused. An application cannot share with such an account through `grants` yet |
+| Disabled, waiting for its application, ended, or its object has ended | Refused (`SERVICE_ACCOUNT_NOT_ACTIVE`, `SERVICE_ACCOUNT_WAITING`, `SERVICE_ACCOUNT_ENDED`, `SERVICE_ACCOUNT_OBJECT_ENDED`) |
+| Unknown ID | `404` |
+
+`DELETE` also works for an account that could not get access now, for example because it is
+disabled.
+
+Cloud locks the object with `authorize`, checks the person and the account, and calls
+`grants` in the same transaction. If two people change the same access at once, the last
+change counts. If somebody else holds the object or the account, the answer is `409`, and
+the person can try again.
+
+People see this access in the access dialog of the object, where they also see people and
+groups. The account does not appear in the section "Service accounts", because that lists
+only accounts of the object itself. Each change writes one entry to the audit log with the
+person, the account, the object, and the level before and after:
+`service_account.access.set` or `service_account.access.remove`.
 
 ### Show the section
 

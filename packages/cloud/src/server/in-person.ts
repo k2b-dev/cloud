@@ -1,5 +1,5 @@
-import { type RequestCaller, requestCaller } from "../../server/caller";
-import type { RequestAuthority } from "../../server/middleware/auth";
+import { type RequestCaller, requestCaller } from "./caller";
+import type { RequestAuthority } from "./middleware/auth";
 
 /**
  * Whether a person sits at this kind of sign-in. An OAuth client is a program, also `cld` on the person's own computer.

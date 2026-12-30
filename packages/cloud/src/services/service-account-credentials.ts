@@ -470,17 +470,24 @@ type AuditedChange = {
 
 /**
  * Commits everything or nothing, also no entry in the audit log that claims success. `run` adds to the entry what only the
- * change knows. End it with `refuse()` or `orRefuse()`: the refusal gets an entry of its own.
+ * change knows. End it with `refuse()` or `orRefuse()`: the refusal gets an entry of its own. With `unchanged` it says that
+ * nothing had to change, and nothing is written.
  */
 export const inAuditedTransaction = async <T>(
   entry: AuditedChange,
-  run: (db: TransactionSQL) => Promise<{ data: T; target?: { id: string; label: string | null }; metadata?: Record<string, unknown> }>,
+  run: (db: TransactionSQL) => Promise<{
+    data: T;
+    target?: { id: string; label: string | null };
+    metadata?: Record<string, unknown>;
+    unchanged?: boolean;
+  }>,
 ): Promise<Result<T>> => {
   const { action, requestId } = entry;
   const actor = actorForUser(entry.actor);
   try {
     return await sql.begin(async (db) => {
       const done = await run(db);
+      if (done.unchanged) return ok(done.data);
       return audit.recordResult({
         action,
         actor,

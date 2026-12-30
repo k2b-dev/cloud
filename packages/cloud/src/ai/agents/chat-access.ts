@@ -1,5 +1,6 @@
 import type { SQLQuery } from "bun";
 import { sql } from "../../runtime/clients";
+import { isInPerson } from "../../server/in-person";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import {
   type AccessDb,
@@ -12,7 +13,6 @@ import {
 import { accountLockedSql } from "../../services/account-lock";
 import { toPgTextArray } from "../../services/postgres";
 import { AGENT_ACCESS_LEVELS, type AgentAccessLevel } from "./contracts";
-import { isInPerson } from "./in-person";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
 
 /**

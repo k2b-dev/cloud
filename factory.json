@@ -25,7 +25,7 @@
     "packages/cloud/src/approvals/**",
     "packages/cloud/src/browser/app-approval-vault.ts",
     "packages/cloud/src/code/run-token.ts",
-    "packages/cloud/src/server/credential-scope.ts",
+    "packages/cloud/src/server/{credential-scope,in-person}.ts",
     "packages/cloud/src/server/middleware/**",
     "packages/cloud/src/server/services/{access,access-revision,permission-context}.ts",
     "packages/cloud/src/server/services/freeipa/session.ts",

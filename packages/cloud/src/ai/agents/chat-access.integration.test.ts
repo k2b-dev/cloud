@@ -4,6 +4,7 @@ import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtu
 import type { Principal } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { requestCaller } from "../../server/caller";
+import { SIGN_IN_OF_A_PERSON } from "../../server/in-person";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { createAccess } from "../../server/services/access";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
@@ -14,7 +15,6 @@ import { prepareAgents } from "./agents.test-fixture";
 import { CHAT_LEVELS, type ChatAccess, type ChatLevel, chatAccess, chatAccessSql, chatLevelReaches } from "./chat-access";
 import { addChat, asAccount, inBrowser, passedOn } from "./chat-access.test-fixture";
 import { AGENT_ACCESS_LEVELS, type AgentAccessLevel } from "./contracts";
-import { SIGN_IN_OF_A_PERSON } from "./in-person";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
 
 const PEOPLE = ["owner", "use", "use by group", "manage", "manage by group", "stranger"] as const;
