@@ -252,7 +252,7 @@ stable and never translated; clients word it in their reader's language:
 | `step_limit` | The model profile's `maxToolRounds` is used up, or the model kept calling tools after it was asked to answer | yes |
 | `wait_expired` | An approval or an answer did not arrive before the wait's deadline | yes |
 | `interrupted` | Workers lost the turn repeatedly and it used up its recovery attempts | yes |
-| `not_allowed` | The chat may no longer use its model, project, apps, or background mandate, AI settings offer no usable model, or the background AI budget stopped the run | no |
+| `not_allowed` | The chat may no longer use its model, apps, or background mandate, AI settings offer no usable model, or the background AI budget stopped the run | no |
 | `failed` | Any other cause | yes |
 
 `AiTurn.error`, `AiConversation.runError`, and the `error` of `turn_finished`

@@ -913,8 +913,7 @@ resource by granting a new manager first. Pulse, Venue, and Contacts now also
 check under the same lock that the person who makes the change still manages
 the resource.
 
-Spaces, notebooks, Assistant projects and skills, and Studio
-artifacts keep their own older checks for now. They also refuse to
+Spaces, notebooks, Assistant skills, and Studio artifacts keep their own older checks for now. They also refuse to
 remove the last admin, but they count every `admin` entry, including API keys
 bound to the resource, and answer with their own status and message, not
 `LAST_MANAGER`.

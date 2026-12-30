@@ -38,7 +38,7 @@ Target shares follow the normal grant services, with these refusals:
 | Public shares | A Code account can read what is public. It cannot change it, also when the public share allows Edit or Manage. To let it write, share the target with its account. |
 | App access | Offer only their own Use level; Edit does not exist there. |
 | Templates | Offer only Use (stored as `read`). |
-| Creating a resource that needs an initial Manage share, such as an AI Project or Skill | Refused: the account cannot be its first manager. |
+| Creating a resource that needs an initial Manage share, such as an AI Skill | Refused: the account cannot be its first manager. |
 | A target that is neither shared with the account nor public, or that no longer exists | The target app answers 403 or 404. A setting that names a target grants no access to it. |
 
 A Code account also never receives an API key, an OAuth client or an app key.

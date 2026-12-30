@@ -322,7 +322,7 @@ stable; omit it and consumers show a neutral chip.
 `reader` is the Query's local ID inside the same app. Its presence tells a
 consumer that a `CloudResourceRef` of this Type can be read programmatically.
 The referenced Query is the only read implementation; do not publish a second
-`item.get` or a Project-specific reader for the same operation. Omit `reader`
+`item.get` or an app-specific reader for the same operation. Omit `reader`
 only when the resource has neither a page nor a useful bounded machine
 representation.
 

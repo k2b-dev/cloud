@@ -561,7 +561,7 @@ type AiResolvedModelRef = {
 Use a class when the operator should choose the deployment's model. Use an
 explicit variant ID only when the task requires that specific model. The
 same request shape is used by `runAiStructured`, `AiTaskRequestSchema.model`,
-workflow AI actions, project `defaultModel`, personal selection and chat turns.
+workflow AI actions, personal selection and chat turns.
 A stored class follows later assignment changes. Durable workflow tasks pin
 the resolved variant when admitted, so a retry uses the same model.
 
@@ -573,8 +573,7 @@ Without `model`, the public default is balanced. Titles, conversation
 enrichment and next-message suggestions request fast. Suggestions skip
 unassigned classes. Automatic memory learning uses the decision model
 to select candidates, then requests balanced for the review.
-Scheduled chat tasks use the project
-default, then the chat or person’s stored choice, then balanced.
+Scheduled chat tasks use the chat or person’s stored choice, then balanced.
 Workflow steps default to balanced. Interactive Assistant calculations inherit
 the person's chat selection.
 
