@@ -247,15 +247,6 @@ const actions = (tab: Page) =>
     .locator("button:visible, a:visible")
     .evaluateAll((controls) => controls.map((control) => control.getAttribute("aria-label") ?? control.textContent?.trim()));
 
-/** The words of the "…" menu, which closes again. */
-const entries = async (tab: Page) => {
-  await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
-  const words = (await tab.getByRole("menuitem").allInnerTexts()).map((entry) => entry.trim().split("\n")[0]);
-  await tab.keyboard.press("Escape");
-  await tab.getByRole("menu").waitFor({ state: "detached" });
-  return words;
-};
-
 /** Chooses a command from the viewer's "…" menu. */
 const choose = async (tab: Page, command: string) => {
   await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
@@ -263,22 +254,24 @@ const choose = async (tab: Page, command: string) => {
 };
 
 describe("Files in the Lightbox", () => {
-  test("a README keeps its heading and the head its file name; the editor opens from the menu, read-only says so", async () => {
+  test("a README keeps its heading and the head its file name; the editor opens from the head, read-only says so", async () => {
     const { tab, errors } = await start(desktop);
     try {
       await show(tab, "README.md", { editable: true });
       await tab.locator(".k2b-content-markdown h1", { hasText: "Summer party 2026" }).waitFor();
       expect(await nameShown(tab)).toBe("README.md");
-      expect(await actions(tab)).toEqual(["Download", "More actions", "Details"]);
+      expect(await actions(tab)).toEqual(["Open", "Print", "Download", "More actions", "Details", "Close"]);
       // Files' own commands stand with their words in "…".
-      expect(await entries(tab)).toEqual(["Open", "Copy text", "Share publicly", "Print"]);
-      await choose(tab, "Open");
+      await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
+      expect(await tab.getByRole("menuitem").allInnerTexts()).toEqual(["Open", "Copy text", "Share publicly", "Download"]);
+      await tab.keyboard.press("Escape");
+      await tab.getByRole("menu").waitFor({ state: "detached" });
+      await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "Open", exact: true }).click();
       expect(await tab.evaluate(() => window.preview.edits)).toEqual(["README.md"]);
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-markdown-light-1440.png` });
       await tab.keyboard.press("Escape");
       await show(tab, "README.md", { editable: true, readOnly: true });
-      await tab.locator(".k2b-content-markdown h1").waitFor();
-      expect((await entries(tab))[0]).toBe("Open read-only");
+      await tab.getByRole("button", { name: "Open read-only" }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await tab.context().close();
@@ -430,8 +423,7 @@ describe("Files in the Lightbox", () => {
       await show(tab, "Report.pdf");
       await tab.locator('.k2-lightbox [data-pdf-page="0"] img').waitFor();
       await tab.waitForFunction(() => document.querySelector(".k2-lightbox-page")?.textContent === "Page 1 / 3");
-      expect(await actions(tab)).toEqual(["Find in document", "Download", "More actions", "Details"]);
-      expect(await entries(tab)).toContain("Open in new tab");
+      expect(await actions(tab)).toEqual(["Find in document", "Open in new tab", "Print", "Download", "More actions", "Details", "Close"]);
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-pdf-light-1440.png` });
       await tab.locator(".k2-lightbox-stage").focus();
       await tab.keyboard.press("ArrowLeft");
