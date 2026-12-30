@@ -1,6 +1,12 @@
-import { AI_INVALIDATION_DOMAINS, type AiInvalidation, type AiInvalidationDomain, AiInvalidationSchema } from "@k2b/cloud/ai/live-events";
-import { type LiveSubscription, liveConnection } from "@k2b/cloud/browser/live";
-import { createContext, type JSX, useContext } from "solid-js";
+import {
+  AI_INVALIDATION_DOMAINS,
+  AiDraftChangedSchema,
+  type AiInvalidation,
+  type AiInvalidationDomain,
+  AiInvalidationSchema,
+} from "@k2b/cloud/ai/live-events";
+import { type LiveSubscription, live, liveConnection } from "@k2b/cloud/browser/live";
+import { createContext, type JSX, onMount, useContext } from "solid-js";
 
 export type AssistantLiveInvalidation = {
   domains: ReadonlySet<AiInvalidationDomain>;
@@ -93,6 +99,43 @@ export const followAssistantLive = (
       unavailable: options.stopped,
     },
   );
+};
+
+/** What `followMessageDrafts` needs of the page's chat controller. */
+type DraftReader = {
+  activeConversationId: () => string | null;
+  draftOf: (conversationId: string) => { revision: number } | null;
+  loadDraft: (conversationId: string) => Promise<unknown>;
+};
+
+/**
+ * Follows the person's text in the input of their chats, on the same socket: a chat whose text this page has read is read
+ * again once another device saved it. Reading it again needs no error of its own, because a save that starts from an old
+ * version shows both texts.
+ */
+export const followMessageDrafts = (chat: DraftReader, cursor: string): void => {
+  const readOpen = async () => {
+    const opened = chat.activeConversationId();
+    if (opened) await chat.loadDraft(opened);
+  };
+  onMount(() => {
+    const opened = chat.activeConversationId();
+    // The page could not bring the text along when it opened.
+    if (opened && !chat.draftOf(opened)) void readOpen();
+  });
+  live.create({
+    url: "/api/ai/live",
+    channel: "draft",
+    scope: () => ({}),
+    cursor,
+    parse: (data) => AiDraftChangedSchema.parse(data),
+    apply: async (events) => {
+      const newest = new Map(events.map(({ data }) => [data.conversationId, data.revision]));
+      const older = [...newest].filter(([id, revision]) => (chat.draftOf(id)?.revision ?? revision) < revision);
+      await Promise.all(older.map(([id]) => chat.loadDraft(id)));
+    },
+    resync: readOpen,
+  });
 };
 
 const AssistantLiveContext = createContext<AssistantLiveHub>();

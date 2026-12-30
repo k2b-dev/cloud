@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, setSystemTime, test } from "bun:test";
-import type { AiConversation, AiPeopleModels } from "@k2b/cloud/ai";
+import type { AiConversation, AiConversationDraft, AiPeopleModels } from "@k2b/cloud/ai";
 import type { CloudComposerCommand } from "@k2b/cloud/browser/composer-insert";
 import { batch } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
@@ -45,7 +45,6 @@ const conversation: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 4, updatedAt: null },
   createdByUserId: "user01",
   createdAt: now,
   updatedAt: now,
@@ -79,16 +78,16 @@ const mount = async (
     /** Answers every draft save, such as a gateway failure without a JSON body. */
     saveResponse?: () => Response;
     loseFirstCreate?: boolean;
-    replayedDraft?: AiConversation["draft"];
+    replayedDraft?: AiConversationDraft;
     newChat?: boolean;
-    content?: AiConversation["draft"]["content"];
+    content?: AiConversationDraft["content"];
     saveGate?: Promise<void>;
     createGate?: Promise<void>;
     pendingApprovals?: number;
   } = {},
 ) => {
   setSystemTime(new Date(now));
-  const initial = { ...conversation, draft: { ...conversation.draft, content: options.content ?? [] } };
+  const stored: AiConversationDraft = { content: options.content ?? [], revision: 4, updatedAt: null };
   const dom = createDomTestHarness();
   cleanups.push(dom.cleanup);
   const path = options.newChat ? "/app/assistant" : "/app/assistant?conversation=chat01";
@@ -157,23 +156,24 @@ const mount = async (
         creates.push(JSON.parse(String(init.body)));
         await options.createGate;
         if (options.loseFirstCreate && creates.length === 1) return Response.json({ message: "Response lost" }, { status: 502 });
-        return Response.json({
-          ...conversation,
-          id: "new001",
-          shortId: "new001",
-          draft: options.replayedDraft ?? { content: [], revision: 0, updatedAt: null },
-        });
+        return Response.json({ ...conversation, id: "new001", shortId: "new001" });
       }
       if (url.pathname.endsWith("/draft") && init?.method === "PUT") {
         events.push("save");
-        const body: { content: AiConversation["draft"]["content"]; expectedRevision: number } = JSON.parse(String(init.body));
+        const body: { content: AiConversationDraft["content"]; expectedRevision: number } = JSON.parse(String(init.body));
         saves.push(body);
         await options.saveGate;
         if (options.saveResponse) return options.saveResponse();
         return options.conflict
-          ? Response.json({ message: "Draft conflict" }, { status: 409 })
+          ? Response.json({ message: "Draft conflict", code: "draft_conflict" }, { status: 409 })
           : Response.json({ content: body.content, revision: body.expectedRevision + 1, updatedAt: now });
       }
+      if (url.pathname === "/api/ai/conversations/new001/draft") {
+        // Another tab emptied the saved draft of the new chat.
+        if (options.conflict) return Response.json({ content: [], revision: 1, updatedAt: now });
+        return Response.json(options.replayedDraft ?? { content: [], revision: 0, updatedAt: null });
+      }
+      if (url.pathname.endsWith("/draft")) return Response.json(options.conflict ? { ...stored, revision: 5 } : stored);
       if (url.pathname.endsWith("/dictations") && (init?.method ?? "GET") === "GET") return Response.json({ items: [], nextCursor: null });
       if (url.pathname === "/api/approvals") return Response.json({ items: [], nextCursor: null, count: 0, elsewhere: 0 });
       if (url.pathname.endsWith("/stream") || url.pathname.endsWith("/live"))
@@ -181,12 +181,11 @@ const mount = async (
       if (url.pathname.startsWith("/api/ai/skills")) return Response.json({ skills: [] });
       if (url.pathname === "/api/ai/tasks") return Response.json([]);
       if (url.pathname === "/api/ai/conversations/new001" && options.conflict) {
-        // Another tab emptied the saved draft of the new chat.
-        const changed = { ...conversation, id: "new001", shortId: "new001", draft: { content: [], revision: 1, updatedAt: now } };
+        const changed = { ...conversation, id: "new001", shortId: "new001" };
         return Response.json({ conversation: changed, messages: [], hasMoreMessages: false, activeTurn: null, timeline: [] });
       }
       if (url.pathname === "/api/ai/conversations/chat01")
-        return Response.json({ conversation: initial, messages: [], hasMoreMessages: false, activeTurn: null, timeline: [] });
+        return Response.json({ conversation, messages: [], hasMoreMessages: false, activeTurn: null, timeline: [] });
       return Response.json({ message: "unavailable" }, { status: 503 });
     },
     { preconnect: originalFetch.preconnect },
@@ -219,12 +218,13 @@ const mount = async (
           timeZone="UTC"
           renderedAt={now}
           initialLiveCursor="s6t.cloud-live-core.0"
-          initialConversations={active ? [initial] : []}
+          initialConversations={active ? [conversation] : []}
           initialQuestions={{ items: [], count: 0 }}
           initialDoneCount={0}
           initialConversationId={active ? conversation.id : null}
           initialArtifactPath={null}
-          initialDetail={active ? { conversation: initial, messages: [], hasMoreMessages: false, activeTurn: null, timeline: [] } : null}
+          initialDraft={active ? stored : null}
+          initialDetail={active ? { conversation, messages: [], hasMoreMessages: false, activeTurn: null, timeline: [] } : null}
           initialContext={null}
           approvals={{ page: { items: [], nextCursor: null, count: options.pendingApprovals ?? 0, elsewhere: 0 }, open: false }}
         />

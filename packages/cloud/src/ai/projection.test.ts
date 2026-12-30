@@ -26,7 +26,6 @@ const conversation: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user-1",
   createdAt: "2026-07-07T00:00:00.000Z",
   updatedAt: "2026-07-07T00:00:00.000Z",
@@ -51,18 +50,18 @@ const storedMessage = (overrides: Partial<AiStoredMessage> & { id: string; seq: 
 });
 
 describe("pending send overlay", () => {
-  test("survives an empty reconnect snapshot and confirms by consumed draft revision", () => {
-    const pending = storedMessage({ id: "pending-1", seq: 1, meta: { submittedDraftRevision: 3 } });
+  test("survives an empty reconnect snapshot and confirms by the key of the send", () => {
+    const pending = storedMessage({ id: "pending-1", seq: 1, meta: { sendKey: "key-3" } });
     const snapshot = reduceProjection(emptyProjection(conversation), { type: "state", conversation, messages: [], activeTurn: null });
     expect(messagesWithPendingSend(snapshot.messages, pending)).toEqual([pending]);
-    const saved = storedMessage({ id: "saved-1", seq: 1, meta: { submittedDraftRevision: 3 } });
+    const saved = storedMessage({ id: "saved-1", seq: 1, meta: { sendKey: "key-3" } });
     expect(messagesWithPendingSend([saved], pending)).toEqual([saved]);
     expect(messagesWithPendingSend([], saved)).toEqual([saved]);
   });
 
-  test("does not confuse another submitted draft or preserve deleted server history", () => {
-    const pending = storedMessage({ id: "pending-2", seq: 2, meta: { submittedDraftRevision: 5 } });
-    const older = storedMessage({ id: "saved-1", seq: 1, meta: { submittedDraftRevision: 3 } });
+  test("does not confuse another sent message or preserve deleted server history", () => {
+    const pending = storedMessage({ id: "pending-2", seq: 2, meta: { sendKey: "key-5" } });
+    const older = storedMessage({ id: "saved-1", seq: 1, meta: { sendKey: "key-3" } });
     expect(messagesWithPendingSend([older], pending)).toEqual([older, pending]);
     expect(messagesWithPendingSend([], undefined)).toEqual([]);
   });

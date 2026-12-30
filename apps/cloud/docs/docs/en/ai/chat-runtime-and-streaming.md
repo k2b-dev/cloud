@@ -43,13 +43,79 @@ input. Methods that already allow an omitted owner retain that internal
 runtime contract. Typed storage alone does not admit service accounts to the
 conversation HTTP API or change Cloud confirmations.
 
+## The draft belongs to the person who writes it
+
+The text in the input belongs to a chat and to the person who writes it. The server
+stores it in `ai.message_drafts` with a version, and it ends with the chat or with the
+person. The person finds it on all of their devices.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/ai/conversations/:id/draft` | Answers `{ content, revision, updatedAt }`. Revision `0` means that nothing was saved yet. |
+| `PUT /api/ai/conversations/:id/draft` | Saves `{ expectedRevision, content }`. The same content as the stored one is no change and no conflict. Another `expectedRevision` than the stored one answers `409` with the code `draft_conflict`. |
+
+Only a person who acts themselves has a draft: with a browser session, or in the Cloud app on
+their phone. They also need the right to write in the chat. Everybody else gets no draft, no
+version, and no hint that there is one, also when they act for this person:
+
+| Who asks | Answer |
+| --- | --- |
+| An API key, an OAuth program such as `cld`, an agent, a service account | `403` with the code `draft_only_in_person`, the same for every chat |
+| A person who may only read the chat | `403` with the code `draft_read_only` |
+| A person without a right to the chat, or for an archived chat | `404` with the code `draft_not_found` |
+
+No list, no search, no export, no Capability and no request to a model contains the draft.
+`AiConversation` has no `draft`. A server-rendered page reads the text with
+`readDraftOnOpen()` from `@k2b/cloud/ai/server`, which asks Core in the name of the visitor,
+and passes it on as `initialDraft`, so that the input is not empty for a moment.
+
+## Send a message
+
+`POST /api/ai/conversations/:id/turns` is the one way to send, for the browser, the phone,
+`cld`, and scripts:
+
+```json
+{
+  "key": "0d6d0a35-7a0e-4b0e-9a52-6f0f6f0f1a11",
+  "content": [{ "type": "text", "text": "Compare both offers" }]
+}
+```
+
+- `key` is a UUID that the sender chooses for this message. Keep it for every further attempt.
+- `content` brings the message along. It never touches a draft. Use it in every program.
+- `draftRevision` takes the place of `content` when a person sends the text in the input. It
+  names the version that they have seen. Exactly this content leaves the draft in the
+  transaction that accepts the message. If the version is another one, or anything else
+  refuses the message, the draft stays as it is.
+- `queue: true` lets the message join the queue instead of starting a turn at once.
+
+A message that starts at once answers `201` with `{ turn, message }`. A message in the queue
+answers `{ queued: true, id }`.
+
+The server looks for the key first. A second attempt with the same key gets the first answer
+with `200`, also when the draft is empty by now, when the queue is full, and when the turn is
+finished. A key that stood for another message answers `409` with the code `send_key_reused`.
+The key belongs to the chat and to the account that sends.
+
+If an answer is lost, send the same request again. To look without sending, ask
+`GET /api/ai/conversations/:id/sends/:key`. It answers `{ sent }` with the first answer, or
+`{ sent: null }`. Null does not prove a refusal, because the first request may still be running.
+
+These codes of a refusal say why a message did not start: `turn_running` while an answer runs,
+`queue_waiting` while other messages wait, and `queue_held` after a **Stop**. A person's client
+can send the same key again with `queue: true`.
+
 ## Queue follow-up messages
 
-Add a client-generated UUID `queueId` to `POST /api/ai/conversations/:id/turns`
-together with the saved `draftRevision` to queue a follow-up. Acceptance consumes
-that draft revision and preserves its text, resource references, model selection,
-and exact attachment bytes. Repeating the same `queueId` is idempotent, including
-after the message has started. A later composer draft remains independent.
+A queued message keeps its text, resource references, model selection, and the exact bytes of
+its attachments. A draft that the person writes later is independent of it.
+
+`POST /api/ai/conversations/:id/queue/:messageId/take-back` takes the person's own waiting
+message back into their draft. In one transaction, the message leaves the queue and its text
+goes behind what the person has written meanwhile. The answer is
+`{ draft, content, missingFiles }`. `missingFiles` names files that changed or are gone. If the
+joined text is too long for one message, the answer is `400` and the message keeps waiting.
+A service account cannot join this queue; it gets the code `queue_person_only`.
 
 Each conversation accepts up to 20 pending or failed person messages. Queued attachment
 snapshots share a 250 MiB budget. The existing turn worker processes messages in
@@ -117,10 +183,8 @@ a message from an automation or another chat does not. Stop does not change
 a Code schedule.
 
 A direct submission cannot overtake waiting entries: it returns HTTP 409 with
-`code: "queue_waiting"` and leaves the draft intact. The web chat and PWA then
-queue the person's message at the end, which lifts the hold. A person's client
-can submit the saved draft with a new `queueId` to do the same. The CLI explains
-how to send the saved draft in Assistant or use Send now on a waiting entry.
+`code: "queue_waiting"` and leaves the draft intact. The web chat, the PWA, and
+`cld` then queue the person's message at the end, which lifts the hold.
 Without waiting entries, the person's direct submission lifts the hold; a
 service account or automation receives HTTP 409 with `code: "queue_held"`
 while it is held. Retrying a message cancels an approval wait without setting
@@ -380,16 +444,17 @@ archived conversation is unavailable; the request never creates a replacement.
 Use a new UUID only for a new, deliberate creation. Without `requestId`, each request creates a conversation.
 
 The structured composer draft contains text, exact stored-file versions,
-zero or more Cloud resource refs, and up to ten quotes. Save it with `PUT
-/api/ai/conversations/:id/draft` and an `expectedRevision`. Identical autosaves
-are idempotent; stale writes return a conflict. In the browser controller, a
-failed `saveDraft`, `send`, or `queueMessage` answers `null` or `false`.
-`draftSaveFailure(conversationId)` then says whether its draft save failed:
-`"conflict"` when the saved draft has another revision, which sets no chat
-error so the app shows its own choice; `"failed"` for any other failure, which
-sets the chat error; or `null` when the draft was saved. Only a conflict means
-that the saved draft changed. Submit a turn with the returned
-`draftRevision`. Local clients may also send `client` (kind `cli` or `acp`,
+zero or more Cloud resource refs, and up to ten quotes. A launch writes the draft
+of the person who clicked. A program cannot create a chat with a `draft`: it gets `403`.
+
+In the browser controller, a failed `saveDraft`, `send`, or `queueMessage` answers
+`null` or `false`. `draftSaveFailure(conversationId)` then says whether its draft save
+failed: `"conflict"` when the saved draft has another revision, which sets no chat
+error so the app shows its own choice; `"not_allowed"` when the person may no longer
+write in the chat or it is gone; `"failed"` for any other failure; or `null` when the
+draft was saved. Only a conflict means that the saved draft changed.
+
+Local clients may also send `client` (kind `cli` or `acp`,
 optional name, workspace `cwd`, OS, shell and local tools mode) and
 `localContext` (AGENTS.md instructions, local Skill catalog and explicitly
 selected local Skills). `localContext` without `client` returns HTTP 400.
@@ -399,8 +464,7 @@ queued messages. A message retry uses only the `client`, `localContext` and
 client context or local tools; it keeps the original non-local `clientToolIds`
 when the request sends none, and the original selected local Skills when a
 local client retries. Background and mandate runs do not
-receive local client context. The transaction consumes and clears exactly that revision, so
-text and attachments cannot drift between save and send.
+receive local client context.
 
 A quote is `{ type: "quote", messageId, text }`: a passage of an earlier message
 in the same conversation, named by that message's public id. `text` holds at
@@ -427,27 +491,10 @@ without quotes. Editing a queued message and retrying a
 message keep the checked quotes and apply the same bounds; the bounds count the
 person's words and the quoted passages, not attached items.
 
-If a turn response is lost, retain the confirmed draft revision and the exact
-submit options. `GET /api/ai/conversations/:id/submission/:draftRevision` returns
-`{ submission: { messageId, turnId } }` when a user message records that revision,
-including compacted messages, or `{ submission: null }`. It checks the current
-owner. Null does not prove rejection: the original request
-may still be running, or its history may have been removed.
-
-A deliberate retry may submit the same revision and unchanged options without
-saving again. The transaction consumes a draft revision at most once. After a
-conflict, check the exact submission again; never infer acceptance from a newer
-draft revision. Missing records or revoked access can leave the outcome unknown.
-Keep the draft and make that uncertainty visible instead of sending it under a
-new revision.
-
-The browser controller also retains the original `queueId` and frozen body after
-an uncertain queued submission. Saving, sending, and conflict overwrite stay
-locked for that conversation. `reconcileSubmission` reads the existing queue;
-a matching entry proves acceptance, but absence may mean it already ran.
-`retrySubmission` replays the same body without another draft save, so the durable
-queue receipt also recognizes drained entries. Both paths keep the local draft
-locked until its post-submission revision has been read.
+The browser controller keeps the key and the unchanged request when an answer is lost.
+Until the outcome is known, that conversation accepts no further save and no further send.
+`reconcileSubmission` asks for the key, and `retrySubmission` sends the same request again.
+Both keep the local text until they have read the draft that the message left behind.
 
 Pass `skills: ["cloud-mail"]` to attach enabled, readable Skills by exact name
 when launching a chat. Core resolves them into ordinary `core.ai.skill` resource
@@ -758,8 +805,8 @@ Do not maintain a second client-side chat state machine.
 ## AI live updates
 
 Core serves AI live updates on the shared
-[live layer](/en/docs/automation/live-updates) at `/api/ai/live`, with one
-channel, `user`, and an empty scope. Its data is an `AiInvalidation` from
+[live layer](/en/docs/automation/live-updates) at `/api/ai/live`. The channel
+`user` has an empty scope. Its data is an `AiInvalidation` from
 `@k2b/cloud/ai/live-events`: which of the six `AI_INVALIDATION_DOMAINS`
 changed, and for which conversation. Database triggers on the AI
 tables write each update in the transaction of the change, keyed
@@ -791,6 +838,14 @@ liveConnection("/api/ai/live").subscribe("user", {}, {
   unavailable: showUpdatesPaused,
 });
 ```
+
+The channel `draft` tells the person's own sessions that their text in a chat was saved. Its
+data is an `AiDraftChanged`, `{ type: "ai.draft_changed", conversationId, revision }`, without
+the text. Its key is `d:<user ID>`, and only a person who acts themselves may subscribe. An API
+key, `cld`, or an agent gets `revoked` for it and hears nothing on `user` either. Saving a draft
+does not change the chat, so no list reloads. Check the data with `AiDraftChangedSchema`, and
+read the text again when `revision` is higher than the one you have. Never replace a text that
+the person is typing.
 
 The browser reloads each affected view through its authorized HTTP query
 before it moves the cursor. A reconnect replays what the tab missed; a cursor

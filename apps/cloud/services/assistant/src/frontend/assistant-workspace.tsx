@@ -1,7 +1,7 @@
 import type {
   AiConversation,
+  AiConversationDraft,
   AiConversationTimelineEntry,
-  AiDraftContentPart,
   AiOpenQuestion,
   AiOpenQuestions,
   AiQuoteDraft,
@@ -81,6 +81,7 @@ import {
   onMount,
   Show,
   Suspense,
+  untrack,
 } from "solid-js";
 import { assistantApi } from "../api/client";
 import { revokeChatWebsite } from "../chat-code/approval-preferences";
@@ -126,6 +127,7 @@ import {
   AssistantLiveProvider,
   createAssistantLiveHub,
   followAssistantLive,
+  followMessageDrafts,
   matchesAssistantInvalidation,
 } from "./assistant-live";
 import {
@@ -186,10 +188,10 @@ import {
   newComposerSession,
   observeComposerRevision,
   sameComposerSubmission,
-  sendBesideComposer,
   viewForDraft,
 } from "./composer-session";
 import { isPlainChat } from "./conversation-view";
+import { DraftConflictCard } from "./DraftConflictCard";
 import { assistantMessageAnchorSeq } from "./message-anchor";
 import { assistantMessages } from "./messages";
 import { createAssistantNextMessage } from "./next-message";
@@ -262,6 +264,8 @@ export type AssistantWorkspaceProps = {
   initialArtifactPath: string | null;
   initialWorkspaceHref?: string;
   initialDetail: InitialDetail | null;
+  /** The person's text in the input of that chat; null when the page could not read it. */
+  initialDraft: AiConversationDraft | null;
   initialContext: AssistantChatContextSnapshot | null;
   /** The chat's alarm lines in words for the first frame, by row id. */
   initialWakeupLines?: Record<string, AssistantWakeupLineText>;
@@ -385,6 +389,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     initialConversationId: props.initialConversationId,
     initialDetail: props.initialDetail,
     initialTimeline: props.initialDetail?.timeline,
+    initialDraft: props.initialDraft,
     initialError: props.status.error?.message ?? null,
     trackViewedState: true,
     clientToolIds: ["code_secret"],
@@ -504,6 +509,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     });
     onCleanup(() => subscription.close());
   });
+  followMessageDrafts(chat, props.initialLiveCursor);
   onCleanup(() => {
     unregisterSidebar();
     unregisterConversation();
@@ -695,7 +701,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const composerSessionKey = () => chat.activeConversationId() ?? "__new__";
   const composerDraft = (key: string) => composerDrafts()[key] ?? "";
   const sessions = new Map<string, ReturnType<typeof newComposerSession>>();
-  const [serverDrafts, setServerDrafts] = createSignal<Record<string, AiConversation["draft"]>>({});
   const [sessionVersion, setSessionVersion] = createSignal(0);
   const touchSession = () => setSessionVersion((n) => n + 1);
   const session = (key: string) => {
@@ -755,7 +760,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
 
   /** Pending pasted links per composer session; a restored draft replaces the text without any input in the field. */
   const pastedLinkRestores = new WeakMap<ComposerSession, Set<() => void>>();
-  const hydrateComposer = (key: string, draft: AiConversation["draft"]) => {
+  const hydrateComposer = (key: string, draft: AiConversationDraft) => {
     const restored = aiComposerDraft(draft.content);
     // Hydrating text from another tab or an earlier visit must never point it at today's page.
     if (props.embedded && restored.text !== composerDraft(key) && !composerSubmitting())
@@ -772,32 +777,53 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     local.conflict = false;
     touchSession();
   };
+  /** Whether the field shows this saved text already, apart from spaces around it. */
+  const showsDraft = (key: string, draft: AiConversationDraft) => {
+    const saved = aiComposerDraft(draft.content);
+    const input = (
+      text: string,
+      mentions: readonly ChatMention[],
+      attachments: AiComposerAttachment[],
+      quotes: readonly AiQuoteDraft[],
+    ) => ({
+      ...aiComposerSendInput({ intent: "send", text: text.trim(), mentions, attachments: aiChatAttachments(attachments) }),
+      quotes: [...quotes],
+    });
+    return sameComposerSubmission(
+      input(composerDraft(key), mentionsFor(key), composerAttachmentsFor(key), quotesFor(key)),
+      input(saved.text, saved.mentions, saved.attachments, saved.quotes),
+    );
+  };
+  /** Brings a newer saved text into the field. A field in which somebody writes keeps its text; both are shown then. */
+  const followSavedDraft = (key: string) => {
+    const draft = chat.draftOf(key);
+    if (!draft) return;
+    const local = sessions.get(key);
+    // The field continues from what this page saved or sent itself.
+    if (local && !local.saving) local.baseRevision = Math.max(local.baseRevision, chat.ownDraftRevision(key));
+    const compared = () => (fieldHasContent(key) ? showsDraft(key, draft) && "same" : "replace");
+    if (!local || observeComposerRevision(local, draft.revision, compared) === "hydrate") hydrateComposer(key, draft);
+    else touchSession();
+  };
   createEffect(() => {
-    const conversation = chat.conversation();
-    if (!conversation) return;
-    const key = conversation.id;
-    setServerDrafts((all) => ({ ...all, [key]: conversation.draft }));
-    const existing = sessions.get(key);
-    if (!existing || observeComposerRevision(existing, conversation.draft.revision) === "hydrate") hydrateComposer(key, conversation.draft);
-    else if (existing.conflict) touchSession();
+    const key = chat.activeConversationId();
+    // While nobody knows whether a message arrived, a newer version may be the one without its text.
+    if (key && chat.draft() && !submissionUnknown(key)) untrack(() => followSavedDraft(key));
   });
   const submissionSnapshots = new Map<string, AiComposerSendInput>();
   const [acceptedSubmissions, setAcceptedSubmissions] = createSignal<string[]>([]);
   const [submissionChecking, setSubmissionChecking] = createSignal(false);
-  const settleSubmission = (key: string, remote: AiConversation["draft"]) => {
+  const settleSubmission = (key: string) => {
     const submitted = submissionSnapshots.get(key);
-    if (!session(key).dirty || (submitted && sameComposerSubmission(composerInput(key), submitted))) hydrateComposer(key, remote);
-    else if (submitted) {
-      setServerDrafts((all) => ({ ...all, [key]: remote }));
-      session(key).conflict = true;
-      touchSession();
-    }
+    const remote = chat.draftOf(key);
+    if (remote && submitted && sameComposerSubmission(composerInput(key), submitted)) hydrateComposer(key, remote);
+    else followSavedDraft(key);
     submissionSnapshots.delete(key);
   };
   createEffect(() => {
     const conversation = chat.conversation();
     if (!conversation || !acceptedSubmissions().includes(conversation.id)) return;
-    settleSubmission(conversation.id, conversation.draft);
+    settleSubmission(conversation.id);
     setAcceptedSubmissions((ids) => ids.filter((id) => id !== conversation.id));
   });
   const checkSubmissions = async (retry = false) => {
@@ -835,13 +861,23 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         attachments: aiChatAttachments(composerAttachmentsFor(key)),
       }),
     );
+  /** What the field holds, or nothing worth keeping. */
+  const fieldHasContent = (key: string) =>
+    composerDraft(key).trim().length > 0 || composerAttachmentsFor(key).length > 0 || quotesFor(key).length > 0;
   /**
-   * Only a save the server rejected for its revision is a conflict. Any other failure, such as an unreachable app,
-   * leaves the saved draft as it was: the composer keeps its unsaved text and says that saving failed.
+   * Only a save the server rejected for its revision is a conflict. After any other failure the field keeps its unsaved
+   * text and the page says why: the server's own words when the person may no longer write in this chat.
    */
   const failComposerSave = (local: ComposerSession, target: string) => {
-    if (chat.draftSaveFailure(target) === "failed") chat.setError(audioCopy().saveFailed);
-    else local.conflict = true;
+    const failure = chat.draftSaveFailure(target);
+    if (failure === "failed") chat.setError(audioCopy().saveFailed);
+    else if (failure === "conflict") local.conflict = true;
+  };
+  /** Ends a save or a send: the field then follows what other devices saved meanwhile. */
+  const settleComposer = (key: string, local: ComposerSession) => {
+    local.saving = false;
+    followSavedDraft(key);
+    touchSession();
   };
   const saveComposer = (key: string, target: string, override?: ComposerOverride) => {
     // An override snapshots this generation, even if newer edits arrive before its queued save starts.
@@ -862,14 +898,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           if (chat.error() === audioCopy().saveFailed) chat.setError(null);
         } else {
           failComposerSave(local, target);
-          if (local.conflict && chat.activeConversationId() === target) await chat.refreshActiveConversation();
         }
         return saved;
       } finally {
-        local.saving = false;
-        const remote = serverDrafts()[key];
-        if (remote && observeComposerRevision(local, remote.revision) === "hydrate") hydrateComposer(key, remote);
-        touchSession();
+        settleComposer(key, local);
       }
     });
   };
@@ -882,13 +914,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     if (href === current) return;
     navigate(href, { replace, scroll: "manual", viewTransition: false });
   };
-  // A place chat starts with its first message: its request carries the place and that message, never a title (O2).
-  type CreationRequest = {
-    requestId: string;
-    title?: string;
-    place?: CloudResourceRef;
-    draft?: { content: AiDraftContentPart[] };
-  };
+  // A place chat starts with its first message, which follows right after it; its request never carries a title (O2).
+  type CreationRequest = { requestId: string; title?: string; place?: CloudResourceRef };
   const creationRequests = new Map<string, CreationRequest>();
   const creationComposerKey = (key: string) => (key.startsWith("place:") ? "__new__" : key);
   const [rejectedCreations, setRejectedCreations] = createSignal<ReadonlySet<string>>(new Set());
@@ -933,18 +960,16 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     {
       focus: boolean;
       navigate?: boolean | (() => boolean);
-      place?: { ref: CloudResourceRef; draft: AiDraftContentPart[] };
+      place?: CloudResourceRef;
       background?: boolean;
     }
   >({
     mutation: async ({ focus, navigate: shouldNavigate = true, place, background = false }) => {
       const composerKey = "__new__";
-      const key = place ? `place:${JSON.stringify([place.ref.type, place.ref.id])}` : composerKey;
+      const key = place ? `place:${JSON.stringify([place.type, place.id])}` : composerKey;
       let request = creationRequests.get(key);
       if (!request) {
-        request = place
-          ? { requestId: crypto.randomUUID(), place: { ...place.ref }, draft: { content: place.draft } }
-          : { requestId: crypto.randomUUID() };
+        request = { requestId: crypto.randomUUID(), ...(place ? { place: { ...place } } : {}) };
         creationRequests.set(key, request);
         setCreationVersion((version) => version + 1);
       }
@@ -969,43 +994,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       });
       // A reconciliation for another view retains its original request until it succeeds.
       if (!conversation && background) return null;
-      if (!conversation && place && chat.creationErrorStatus() === 409) {
-        creationRequests.delete(key);
-        setCreationVersion((version) => version + 1);
-        const navigation = navigationRequest;
-        try {
-          const view = await loadPlace(place.ref, new AbortController().signal);
-          pagePlace.update(view);
-          if (
-            !background &&
-            navigation === navigationRequest &&
-            samePlace(emptyPlace()?.ref, place.ref) &&
-            view.state === "available" &&
-            view.conversationId
-          ) {
-            const target = view.conversationId;
-            const local = sessions.get(target);
-            if (local && (local.dirty || local.conflict || local.saving)) {
-              chat.setError(t().panelCreateDraftCollision);
-              return null;
-            }
-            if (await openAndFocusConversation(target)) {
-              const loaded = chat.conversation();
-              if (loaded?.id === target) {
-                const own = sessions.get("__new__");
-                // An empty remote draft is safe to build on; a populated one still requires conflict review.
-                if (own && loaded.draft.content.length === 0) own.baseRevision = loaded.draft.revision;
-                migrateNewComposer(loaded);
-              }
-              commitConversationUrl(target);
-            }
-          }
-        } catch {
-          chat.setError(t().openConversationFailed);
-        }
-        // Another tab's draft is never submitted automatically. Keep this text for the person to review.
-        return null;
-      }
       if (!conversation && [400, 401, 403, 404, 409, 413, 422].includes(chat.creationErrorStatus() ?? 0)) {
         creationRequests.delete(key);
         setRejectedCreations((keys) => new Set([...keys, composerKey]));
@@ -1020,15 +1008,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           creationRequests.delete(key);
           setCreationVersion((version) => version + 1);
           if (!background) migrateNewComposer(conversation);
-          const targetKey = conversation.id;
-          const local = session(targetKey);
-          // A place chat is created with this composer's own first message as its draft: that revision is ours, not a
-          // remote change, so the send right after builds on it instead of stopping at a draft conflict.
-          if (request.place) local.baseRevision = Math.max(local.baseRevision, conversation.draft.revision);
-          setServerDrafts((all) => ({ ...all, [targetKey]: conversation.draft }));
-          if (!local.dirty || observeComposerRevision(local, conversation.draft.revision) === "hydrate")
-            hydrateComposer(targetKey, conversation.draft);
-          else touchSession();
+          followSavedDraft(conversation.id);
         });
       if (conversation && chat.activeConversationId() === conversation.id) {
         rememberPanelConversation(conversation.id);
@@ -1049,7 +1029,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const createConversation = async (
     focus: boolean,
     shouldNavigate: boolean | (() => boolean) = true,
-    place?: { ref: CloudResourceRef; draft: AiDraftContentPart[] },
+    place?: CloudResourceRef,
     background = false,
   ) => {
     const drafting = place || background ? undefined : draftCreation();
@@ -1067,10 +1047,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     });
     return creation.finally(() => setDraftCreation(undefined));
   };
-  type UnknownExit = { revisions: Record<string, number>; generations: Map<string, number>; creations: Map<string, string> };
+  type UnknownExit = { sends: Record<string, string>; generations: Map<string, number>; creations: Map<string, string> };
   let confirmedUnknownExit: UnknownExit | undefined;
   const unknownExitSnapshot = (): UnknownExit => ({
-    revisions: { ...chat.uncertainSubmissions() },
+    sends: { ...chat.uncertainSubmissions() },
     generations: new Map(
       [...new Set([...sessions.keys(), ...creationRequests.keys()])].map((key) => [key, session(creationComposerKey(key)).editGeneration]),
     ),
@@ -1085,7 +1065,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         exit &&
         exit.creations.get(key) === request.requestId &&
         exit.generations.get(key) === session(composerKey).editGeneration &&
-        !request.draft?.content.length &&
         !composerDraft(composerKey) &&
         !composerAttachmentsFor(composerKey).length &&
         !mentionsFor(composerKey).length,
@@ -1104,12 +1083,12 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       dictation.busy() ||
       dictation.hasLocalAudio() ||
       artifactWorkspace.hasDirty() ||
-      Object.entries(chat.uncertainSubmissions()).some(([id, revision]) => exit?.revisions[id] !== revision) ||
+      Object.entries(chat.uncertainSubmissions()).some(([id, sendKey]) => exit?.sends[id] !== sendKey) ||
       [...sessions].some(([key, local]) => {
         const explicitlyDiscarded =
           exit &&
           chat.uncertainSubmissions()[key] !== undefined &&
-          exit.revisions[key] === chat.uncertainSubmissions()[key] &&
+          exit.sends[key] === chat.uncertainSubmissions()[key] &&
           exit.generations.get(key) === local.editGeneration;
         return local.saving || ((local.dirty || local.conflict) && !explicitlyDiscarded && !emptyCreationCovered(key, exit));
       })
@@ -1122,11 +1101,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const unknownExitLabel = () => (hasUnknownSends() ? t().panelLeaveUnknown : t().panelLeaveUnknownCreate);
   const leaveUnknownSubmission = async () => {
     const exit = unknownExitSnapshot();
-    if ((!Object.keys(exit.revisions).length && !exit.creations.size) || hasUnsavedPanelState(exit)) return;
+    if ((!Object.keys(exit.sends).length && !exit.creations.size) || hasUnsavedPanelState(exit)) return;
     if (
       !(await prompts.confirm(
         [
-          ...(Object.keys(exit.revisions).length ? [t().panelLeaveUnknownConfirm] : []),
+          ...(Object.keys(exit.sends).length ? [t().panelLeaveUnknownConfirm] : []),
           ...(exit.creations.size ? [t().panelLeaveUnknownCreateConfirm] : []),
         ].join("\n\n"),
         {
@@ -1137,7 +1116,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       ))
     )
       return;
-    // The confirmation covers exactly these revisions and local edits, never newer work.
+    // The confirmation covers exactly these sends and local edits, never newer work.
     if (hasUnsavedPanelState(exit)) return;
     confirmedUnknownExit = exit;
     closePanel();
@@ -1173,10 +1152,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         if (!(await createConversation(false, composerSessionKey() === key, newChatPlace()))) return;
       }
       for (const request of [...creationRequests.values()]) {
-        const place = request.place && request.draft ? { ref: request.place, draft: request.draft.content } : undefined;
+        const place = request.place;
         // Opening an ordinary creation's result does not detach its pending empty composer. Replay must still
         // migrate that draft and resolve any saved-draft conflict; only a switch to a place separates it.
-        const current = place ? !chat.activeConversationId() && samePlace(place.ref, emptyPlace()?.ref) : !emptyAt();
+        const current = place ? !chat.activeConversationId() && samePlace(place, emptyPlace()?.ref) : !emptyAt();
         if (!(await createConversation(false, false, place, !current))) return;
       }
       for (const [original, local] of [...sessions]) {
@@ -1539,25 +1518,26 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   });
 
   let sharingGeneration = 0;
-  const send = async (input: AiComposerSendInput) => {
+  /** `besideDraft`: the message is not the text in the field, such as "Continue"; the field and its draft stay as they are. */
+  const send = async (input: AiComposerSendInput, options: { besideDraft?: true } = {}) => {
     if (!canSend() || dictation.busy()) return false;
-    // The creation of a place chat reloads its draft. Keep the target from this submit,
-    // even if the visible composer is replaced during that round trip.
+    // Keep the target from this submit, even if the visible composer is replaced while a place chat is created.
     const submittedView = props.embedded ? session(composerSessionKey()).view : null;
     const generation = sharingGeneration;
     dictation.invalidateAutomatic();
     setComposerSubmitting(true);
+    // The first message at a place brings its content along: the chat may already exist, with a text of another tab in it.
+    let besideDraft = options.besideDraft;
     try {
       if (!chat.activeConversationId()) {
         if (placeResolving()) return false;
         // At a place, the first message creates the person's chat there; a chat another tab created meanwhile is reused
         // with its history.
         const place = emptyPlace();
-        const conversation = place
-          ? await createConversation(false, true, { ref: place.ref, draft: placeDraft(input) })
-          : await createConversation(false);
+        const conversation = await createConversation(false, true, place?.ref);
         if (!conversation || chat.activeConversationId() !== conversation.id) return false;
         if (place) {
+          besideDraft = true;
           await chat.refreshActiveConversation();
           pagePlace.update({ ...place, conversationId: conversation.id });
           // The panel may have followed the page to another place meanwhile; this message belongs to the new chat only.
@@ -1567,25 +1547,24 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       const target = chat.activeConversationId()!;
       const sent = await serializeComposer(target, async () => {
         const local = session(target);
-        if (local.conflict) return false;
+        if (local.conflict && !besideDraft) return false;
         local.saving = true;
         try {
-          submissionSnapshots.set(target, input);
+          if (!options.besideDraft) submissionSnapshots.set(target, input);
           const result = await chat.send({
             ...input,
             ...(submittedView && generation === sharingGeneration ? { currentView: submittedView } : {}),
             conversationId: target,
             expectedDraftRevision: local.baseRevision,
+            ...(besideDraft ? { besideDraft } : {}),
             model: selectedModelRequest(),
           });
-          const draft = chat.conversation()?.id === target ? chat.conversation()?.draft : undefined;
-          if (draft) local.baseRevision = draft.revision;
-          if (!result) failComposerSave(local, target);
-          else if (!composerDraft(target)) delete local.view;
+          if (options.besideDraft) return result;
+          if (!result && !besideDraft) failComposerSave(local, target);
+          if (result && !composerDraft(target)) delete local.view;
           return result;
         } finally {
-          local.saving = false;
-          touchSession();
+          settleComposer(target, local);
         }
       });
       return sent;
@@ -1631,15 +1610,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             expectedDraftRevision: local.baseRevision,
             model: selectedModelRequest(),
           });
-          if (accepted && !composerDraft(conversationId)) delete local.view;
-          if (accepted && chat.conversation()?.id === conversationId) local.baseRevision = chat.conversation()!.draft.revision;
-          if (!accepted && chat.draftSaveFailure(conversationId) === "conflict") local.conflict = true;
+          if (!accepted) failComposerSave(local, conversationId);
+          else if (!composerDraft(conversationId)) delete local.view;
           // Acceptance is durable even if refreshing the visible queue fails.
           void queuedMessages.refresh();
           return accepted;
         } finally {
-          local.saving = false;
-          touchSession();
+          settleComposer(conversationId, local);
         }
       });
     } finally {
@@ -1649,27 +1626,43 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   /** What the queue, loaded on first use, needs from the chat; its actions live in that module. */
   const queueHost: AssistantQueueHost = {
     conversationId: chat.activeConversationId,
-    content: (id) => currentQueue()?.find((message) => message.id === id)?.content,
     reload: () => queuedMessages.refresh(),
-    hasDraft: (id) => composerDraft(id).trim().length > 0 || composerAttachmentsFor(id).length > 0 || quotesFor(id).length > 0,
-    generation: (id) => session(id).editGeneration,
-    putIntoField: (id, content, preserve) => {
-      const next = restoreIntoDraft(
-        preserve
-          ? { text: composerDraft(id), attachments: composerAttachmentsFor(id), mentions: mentionsFor(id), quotes: quotesFor(id) }
-          : null,
-        aiComposerDraft(content),
-      );
-      batch(() => {
-        setComposerAttachmentsFor(id, next.attachments);
-        setComposerDrafts((drafts) => ({ ...drafts, [id]: next.text }));
-        setMentionsFor(id, next.mentions);
-        setQuotesFor(id, next.quotes);
-        if (chat.activeConversationId() === id) setComposerFocusToken((token) => token + 1);
+    takeBack: async (id, messageId) => {
+      // What the person wrote goes to the server first, so that the returning text is put behind it.
+      if (session(id).dirty && !(await saveComposer(id, id))) return null;
+      return serializeComposer(id, async () => {
+        const local = session(id);
+        if (local.conflict) return null;
+        const generation = local.editGeneration;
+        local.saving = true;
+        try {
+          const back = await assistantApi.takeBackQueuedMessage(id, messageId);
+          chat.knowDraft(id, back.draft);
+          // Written while the answer was on its way: it stays in front here too. If another device saved meanwhile as well,
+          // the version does not fit and the field shows both texts.
+          if (local.editGeneration !== generation && back.draft.revision === local.baseRevision + 1) {
+            const next = restoreIntoDraft(
+              { text: composerDraft(id), attachments: composerAttachmentsFor(id), mentions: mentionsFor(id), quotes: quotesFor(id) },
+              aiComposerDraft(back.content),
+            );
+            batch(() => {
+              setComposerAttachmentsFor(id, next.attachments);
+              setComposerDrafts((drafts) => ({ ...drafts, [id]: next.text }));
+              setMentionsFor(id, next.mentions);
+              setQuotesFor(id, next.quotes);
+            });
+            local.baseRevision = back.draft.revision;
+          }
+          if (chat.activeConversationId() === id) focusComposer();
+          return back;
+        } finally {
+          settleComposer(id, local);
+          // The timed save only runs for the open chat.
+          if (local.dirty && !local.conflict) void saveComposer(id, id);
+        }
       });
-      // The queue no longer holds the text, and the timed save only runs for the open chat: save it at once.
-      void saveComposer(id, id);
     },
+    readDraft: (id) => chat.loadDraft(id),
     fail: chat.setError,
     sendingId: queueSendingId,
     setSendingId: setQueueSendingId,
@@ -2189,23 +2182,17 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           if (!response.ok) {
             if (response.status === 409) {
               local.conflict = true;
-              await chat.refreshActiveConversation();
+              await chat.loadDraft(target);
             }
             return false;
           }
-          const result: { disposition: string; draft: AiConversation["draft"] | null } = await response.json();
-          if (result.draft) {
-            setServerDrafts((all) => ({ ...all, [key]: result.draft! }));
-            if (local.editGeneration === generation) hydrateComposer(key, result.draft);
-            else local.conflict = true;
-          } else if (result.disposition === "applied") {
-            local.conflict = true;
-          }
+          const result: { disposition: string; draft: AiConversationDraft | null } = await response.json();
+          if (result.draft) chat.knowDraft(target, result.draft);
+          else if (result.disposition === "applied") await chat.loadDraft(target);
           await chat.refreshActiveConversation();
           return result.disposition === "applied";
         } finally {
-          local.saving = false;
-          touchSession();
+          settleComposer(key, local);
         }
       });
     },
@@ -2443,13 +2430,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           <NoticeCard tone="warning" title={hasUnknownSends() ? t().panelUnknownSend : t().panelUnknownCreate}>
             <Show when={hasUnknownCreations()}>
               <p>{t().panelUnknownCreateHint}</p>
-              <For each={(creationVersion(), [...creationRequests.values()])}>
-                {(request) => (
-                  <For each={request.draft?.content ?? []}>
-                    {(part) => (part.type === "text" ? <p class="whitespace-pre-wrap">{part.text}</p> : null)}
-                  </For>
-                )}
-              </For>
               <Button
                 size="sm"
                 variant="secondary"
@@ -2506,49 +2486,18 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         </Show>
         <dictation.Status />
         <Show when={(sessionVersion(), session(composerSessionKey()).conflict) && !submissionUnknown(composerSessionKey())}>
-          <NoticeCard role="status" tone="warning" title={audioCopy().conflict} detail={audioCopy().conflictDetail}>
-            <Show when={serverDrafts()[composerSessionKey()]}>
-              {(saved) => {
-                const savedText = () =>
-                  saved()
-                    .content.filter((part) => part.type === "text")
-                    .map((part) => part.text)
-                    .join("\n\n");
-                return (
-                  <>
-                    <Show when={savedText()} fallback={<p class="text-dimmed">{audioCopy().savedDraftEmpty}</p>}>
-                      {(text) => (
-                        <div class="space-y-1">
-                          <p class="text-dimmed">{audioCopy().savedDraft}</p>
-                          <p class="max-h-40 overflow-auto whitespace-pre-wrap break-words">{text()}</p>
-                        </div>
-                      )}
-                    </Show>
-                    <div class="flex flex-wrap gap-2 pt-1">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={async () => {
-                          const key = composerSessionKey();
-                          const target = chat.activeConversationId();
-                          if (!target) return;
-                          const local = session(key);
-                          local.baseRevision = saved().revision;
-                          local.conflict = false;
-                          await saveComposer(key, target);
-                        }}
-                      >
-                        {audioCopy().keepLocal}
-                      </Button>
-                      <Button size="sm" variant="secondary" onClick={() => hydrateComposer(composerSessionKey(), saved())}>
-                        {audioCopy().useSaved}
-                      </Button>
-                    </div>
-                  </>
-                );
-              }}
-            </Show>
-          </NoticeCard>
+          <DraftConflictCard
+            saved={chat.draftOf(composerSessionKey())}
+            onUseSaved={(saved) => hydrateComposer(composerSessionKey(), saved)}
+            onKeepLocal={async (saved) => {
+              const key = composerSessionKey();
+              if (!chat.activeConversationId()) return;
+              const local = session(key);
+              local.baseRevision = saved.revision;
+              local.conflict = false;
+              await saveComposer(key, key);
+            }}
+          />
         </Show>
         <Chat.Composer
           addOpensCommands
@@ -2648,10 +2597,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                 if (composerSessionKey() !== key) return "cancelled";
                 const fork = await chat.forkMessage(target.id, {});
                 if (!fork) throw fail();
-                hydrateComposer(fork.id, { ...fork.draft, content: saved.content });
-                editComposerSession(session(fork.id));
-                // The fork exists and is open now; only saving the copied draft there failed.
-                if (!(await saveComposer(fork.id, fork.id))) throw commandFailure(fork.id, commandCopy().forkDraftNotSaved, false);
+                // The server took the draft along; only reading it there failed.
+                if (!chat.draftOf(fork.id)) throw commandFailure(fork.id, commandCopy().forkDraftNotShown, false);
                 if (chat.activeConversationId() === fork.id) focusComposer();
                 return { done: commandCopy().forkDone };
               },
@@ -2998,17 +2945,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   // open chat's place, or the page's place while the panel waits for the first message there.
   const placeT = () => placeMessages.resolve([locale()]).t;
   /** A saved draft at an empty place creates the chat there with that draft, never a chat without the place. */
-  const newChatPlace = () => {
-    const place = emptyPlace();
-    const text = composerDraft("__new__").trim();
-    return place && text ? { ref: place.ref, draft: [{ type: "text" as const, text }] } : undefined;
-  };
-  /** The first message as the place chat's initial draft: its text and references; files follow with the normal send. */
-  const placeDraft = (input: AiComposerSendInput): AiDraftContentPart[] => {
-    const parts = (input.draftContent ?? []).filter((part) => part.type === "text" || part.type === "resource");
-    if (parts.some((part) => part.type === "resource" || part.text.trim())) return parts;
-    return [{ type: "text", text: input.message?.trim() || "…" }];
-  };
+  const newChatPlace = () => (composerDraft("__new__").trim() ? emptyPlace()?.ref : undefined);
   const loadPlace = props.loadPlace ?? fetchAssistantPlace;
   const openChatPlace = () => {
     const id = chat.activeConversationId();
@@ -3432,13 +3369,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                         onContinueTurn: async (message) => {
                           const target = chat.activeConversationId();
                           if (!target) throw new Error(t().authoringContinueFailed);
-                          // Sending replaces the saved draft; what the person was writing goes back into it.
-                          const sent = await sendBesideComposer(session(target), {
-                            send: () => send({ message }),
-                            hasContent: () => Boolean(composerDraft(target).trim()) || composerAttachmentsFor(target).length > 0,
-                            save: () => saveComposer(target, target),
-                          });
-                          if (!sent) throw new Error(t().authoringContinueFailed);
+                          if (!(await send({ message }, { besideDraft: true }))) throw new Error(t().authoringContinueFailed);
                         },
                         onOpenFile: (path) => void openFiles(path),
                         renderPresentedResource: (ref) => (

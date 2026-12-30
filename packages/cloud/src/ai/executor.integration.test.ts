@@ -1794,7 +1794,6 @@ suite("AI executor integration", () => {
     const bound = await aiConversations.createPlaceConversation({
       ownerUserId: userId,
       place: { ref, title: "Marta" },
-      draft: [{ type: "text", text: "Help here" }],
     });
     const load = spyOn(placeRound, "loadPlaceAssistantRound").mockResolvedValue({
       ref,

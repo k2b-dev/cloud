@@ -105,6 +105,72 @@ Four things can surprise people:
 - **A key of `core.ai.chat.create` that was used with a Project** does not find its chat again. The
   call fails with `IDEMPOTENCY_CONFLICT`. Use a new key.
 
+## The draft belongs to a chat and a person
+
+**Breaking:** The text in the input belongs to a chat and to the person who writes it. Before, a
+chat had one text that everybody who read the chat got, also a program. Now only the person gets
+it, with a browser session or in the Cloud app on their phone. A program brings its own text with
+each message and never touches the text of the person.
+
+### Change your apps and scripts
+
+| Removed or changed | Use instead |
+| --- | --- |
+| `draft` of `AiConversation`, in every answer and export | `GET /api/ai/conversations/:id/draft`, for a person who acts themselves. When you open a chat over the API, or create or copy one, the answer still has an empty `draft` with revision `0`, so that an older `cld` reaches the message that tells it to update. Do not read it. |
+| `GET /api/ai/conversations/:id/submission/:draftRevision` and `aiConversations.getDraftSubmission` | `GET /api/ai/conversations/:id/sends/:key` with the key of the message |
+| `POST /api/ai/conversations/:id/turns` with `draftRevision` alone or with `queueId` | Always send a `key`. A program sends `content` instead of `draftRevision`, and `queue: true` instead of `queueId`. The answer in the queue is `{ queued: true, id }`; the server chooses `id`. |
+| `PUT /api/ai/conversations/:id/draft` from a program | Remove the call and send `content`. It answers `409` with the code `client_outdated`. |
+| `POST /api/ai/conversations/:id/dictations/:dictationId/apply` from a program | Read the text of the dictation and send it with `content` |
+| `draft` in `POST /api/ai/conversations` together with `place`, or from a program | Create the chat, then send its first message with `content` |
+| `AiSubmitConversationDraftInputSchema` from `@k2b/cloud/ai` | `AiSendMessageInputSchema` |
+| `aiConversations.saveDraft` | Nothing: a trusted service has no draft. The person's page uses the route. |
+| `draft` in the input of `aiConversations.createConversation` | `{ authority, content }` with the authority of the person who creates the chat |
+| `draft` in the input of `aiConversations.createPlaceConversation` | Leave it out |
+| `expectedDraftRevision` in the input of `submitChatTurn`, `prepareAiChatTurn`, `submitAiChatTurn`, and `enqueueChatMessage` | `draft: { authority, revision }` for a send from the input, and `sendKey` |
+| `meta.submittedDraftRevision` of a message | `meta.sendKey` |
+| `conversation()?.draft` of `createAiChatController()` | `draft()`, `draftOf(id)`, and `loadDraft(id)` |
+| `uncertainSubmissions()` of the controller has the version of the draft | It has the key of the message |
+
+A page that is open during the update keeps its text. It still saves, and when the person sends,
+it says that they have to reload. After the reload, the text stands in the input.
+
+### Update `cld`
+
+The commands of the Assistant for `cld` change with Cloud. Older ones cannot send a message any
+more. They change nothing and tell the person what to do: run `cld plugins update assistant`,
+then send the message again.
+
+### What is stored
+
+Core creates two tables when it starts. Both end with the chat, and a draft also ends with its
+person. Only Core uses them, so an application with a database role of its own needs no right.
+
+| Table | Content |
+| --- | --- |
+| `ai.message_drafts` | One row for each chat and person: content, version, and time |
+| `ai.message_sends` | The key of each message that somebody sent, and the turn or the queued message that it became |
+
+The step `message drafts` of [the conversion](#the-conversion-of-old-data) reads
+`draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` and writes one
+draft for each stored text, with its version and its time. It also takes an empty text that has a
+version, and chats in the archive. It gives nobody a draft from a chat of a service account or
+from a chat whose person is gone, and only counts them:
+
+```text
+✓ agents: message drafts, drafts 214, of them empty 180, of service accounts, not converted 3, without a person, not converted 1, unreadable, now empty 0
+```
+
+The log contains numbers and no text. If the conversion stops in the middle, no draft is stored,
+all old data stays as it was, and the next start does all of it again.
+
+The three old columns stay in the database until a later release removes them. The new Core does
+not write them. While an older Core still runs during the update, two triggers on
+`ai.conversations` carry what it saves over to the draft of the person. A text that the person
+wrote in the new release stays in front of it, so neither replaces the other.
+
+If you go back to the release before, people see the text that the old columns had at the update.
+Later drafts stay in `ai.message_drafts` and appear again after the next update.
+
 ## Tables for agents
 
 Core creates the tables of agents when it starts. Every person gets a personal agent
@@ -206,6 +272,7 @@ log names the step.
 | Step | What it does |
 | --- | --- |
 | `default agents` | Gives a default agent called Gustav to every person who has no agent and has old data |
+| `message drafts` | Makes the text in the input of each chat the draft of the person to whom the chat belongs. See [The draft belongs to a chat and a person](#the-draft-belongs-to-a-chat-and-a-person) |
 
 Old data is a chat, also an archived one, a wake-up, something that Gustav has learned, a
 learning run, or Code that the person owns. People who are locked or have expired get an

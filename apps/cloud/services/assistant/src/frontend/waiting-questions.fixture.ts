@@ -27,7 +27,6 @@ const chat = (id: string, title: string, minutesAgo: number, waiting: boolean): 
   runStatus: waiting ? "needs_attention" : "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user01",
   createdAt: at(600),
   updatedAt: at(minutesAgo),

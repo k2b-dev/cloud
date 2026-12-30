@@ -189,6 +189,15 @@ export const assistantApi = {
     if (response.status < 500) throw await readFailure(response, "Failed to remove queued message");
     throw new Error("Failed to remove queued message");
   },
+  /** Moves a waiting message back into the person's draft, in one step on the server. */
+  takeBackQueuedMessage: async (conversationId: string, messageId: string) => {
+    const response = await client.conversations[":conversationId"].queue[":messageId"]["take-back"].$post({
+      param: { conversationId, messageId },
+    });
+    if (response.ok) return response.json();
+    if (response.status < 500) throw await readFailure(response, "Failed to edit queued message");
+    throw new Error("Failed to edit queued message");
+  },
   /**
    * Stops the running turn and starts one with this queued message. The entry ID keeps a repeated press from sending
    * twice; an uncertain outcome is reconciled by reading the queue again.

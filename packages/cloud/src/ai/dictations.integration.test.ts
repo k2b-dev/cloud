@@ -2,6 +2,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { databaseSuite, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { createAccess } from "../server/services/access";
+import { inBrowser } from "./agents/chat-access.test-fixture";
 import { processAiDictation } from "./dictation-runtime";
 import { aiDictations } from "./dictations";
 import { aiFileStore } from "./files-store";
@@ -163,11 +164,12 @@ suite("durable dictation", () => {
   });
   test("apply and operation discard serialize without removing an already applied draft", async () => {
     const { input, cleanup } = await setup();
+    const authority = await inBrowser(input.userId);
     try {
       const task = await aiDictations.start(input);
       await sql`UPDATE ai.dictations SET status = 'succeeded', result = 'Saved words', source_bytes = NULL WHERE short_id = ${task.id}`;
       const [applied] = await Promise.all([
-        aiDictations.apply({ ...input, id: task.id, expectedRevision: 0, content: [] }),
+        aiDictations.apply({ ...input, id: task.id, expectedRevision: 0, content: [], authority }),
         aiDictations.discardOperation(input),
       ]);
       const result = await aiDictations.get({ ...input, id: task.id });
@@ -184,7 +186,8 @@ suite("durable dictation", () => {
     }
   });
   test("source replacement cannot change processing; apply uses CAS and is persisted at most once", async () => {
-    const { input, conversation, model, cleanup } = await setup();
+    const { input, model, cleanup } = await setup();
+    const authority = await inBrowser(input.userId);
     try {
       const task = await aiDictations.start(input);
       await aiFileStore.write({ ...input, path: task.sourcePath, bytes: new Uint8Array([1]), origin: "user", allowUserOverwrite: true });
@@ -196,17 +199,16 @@ suite("durable dictation", () => {
       });
       expect((await aiDictations.get({ ...input, id: task.id }))?.text).toBe("Das Memo");
       expect(await aiFileStore.totalBytes(input.conversationId)).toBe(1);
-      await expect(
-        aiDictations.apply({ ...input, id: task.id, content: [], expectedRevision: conversation.draft.revision + 1 }),
-      ).rejects.toThrow();
+      await expect(aiDictations.apply({ ...input, id: task.id, authority, content: [], expectedRevision: 1 })).rejects.toThrow();
       const applied = await aiDictations.apply({
         ...input,
         id: task.id,
+        authority,
         content: [{ type: "text", text: "Prompt" }],
-        expectedRevision: conversation.draft.revision,
+        expectedRevision: 0,
       });
       expect(applied.draft?.content).toEqual([{ type: "text", text: "Prompt\n\nDas Memo" }]);
-      const repeated = await aiDictations.apply({ ...input, id: task.id, content: [], expectedRevision: conversation.draft.revision });
+      const repeated = await aiDictations.apply({ ...input, id: task.id, authority, content: [], expectedRevision: 0 });
       expect(repeated).toEqual({ disposition: "applied", draft: null });
       expect((await aiDictations.list(input)).items).toEqual([]);
     } finally {
@@ -248,7 +250,9 @@ suite("durable dictation", () => {
       const other = { ...input, id: task.id, userId: crypto.randomUUID() };
       expect(await aiDictations.get(other)).toBeNull();
       expect((await aiDictations.list(other)).items).toEqual([]);
-      await expect(aiDictations.apply({ ...other, content: [], expectedRevision: 0 })).rejects.toThrow();
+      await expect(
+        aiDictations.apply({ ...other, authority: await inBrowser(input.userId), content: [], expectedRevision: 0 }),
+      ).rejects.toThrow();
     } finally {
       await cleanup();
     }
@@ -265,7 +269,9 @@ suite("durable dictation", () => {
       const result = await aiDictations.get({ ...input, id: task.id });
       expect(result?.status).toBe("canceled");
       expect(result?.text).toBeNull();
-      await expect(aiDictations.apply({ ...input, id: task.id, content: [], expectedRevision: 0 })).resolves.toEqual({
+      await expect(
+        aiDictations.apply({ ...input, id: task.id, authority: await inBrowser(input.userId), content: [], expectedRevision: 0 }),
+      ).resolves.toEqual({
         disposition: "discarded",
         draft: null,
       });

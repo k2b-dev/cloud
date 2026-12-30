@@ -261,16 +261,135 @@ describe("The Assistant part on a phone", () => {
     }
   }, 30_000);
 
-  test("what this device kept in the field wins over the chat's saved draft after a reload", async () => {
-    const context = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, locale: "de-DE" });
-    await context.addInitScript(() => localStorage.setItem("cloud.pwa.draft:robin:assistant.composer%3Apflege", "Vom Gerät"));
+  /** A phone that already keeps `text` for the chat "pflege", written after the stored version `base`. */
+  const openWithKept = async (text: string, base: number | null, size = PHONE) => {
+    const context = await browser.newContext({ viewport: size, hasTouch: true, isMobile: size.width < 1024, locale: "de-DE" });
+    await context.addInitScript(
+      ([id, value]) => localStorage.getItem("kept-once") ?? (localStorage.setItem(id!, value!), localStorage.setItem("kept-once", "1")),
+      base === null
+        ? ["cloud.pwa.draft:robin:assistant.composer%3Apflege", text]
+        : ["cloud.pwa.draft:robin:assistant.draft%3Apflege", JSON.stringify({ text, base })],
+    );
     const page = await context.newPage();
+    await page.addInitScript(pinAssistantPwaClock, Date.parse("2026-11-04T09:41:00.000Z"));
+    await page.goto(`${harness.url}?screen=chat-x&chat=pflege&serverDraft=1`);
+    await page.waitForSelector("body[data-ready]", { state: "attached" });
+    return page;
+  };
+  const storedText = (page: Page) =>
+    page.evaluate(() => (window as unknown as { harness: { stored: (chat: string) => string } }).harness.stored("pflege"));
+  const waitForStored = (page: Page, text: string) =>
+    page.waitForFunction(
+      (expected) => (window as unknown as { harness: { stored: (chat: string) => string } }).harness.stored("pflege") === expected,
+      text,
+    );
+
+  test("a text that this device could not store yet goes on after a reload and is stored", async () => {
+    const page = await openWithKept("Vom Web und weiter vom Gerät", 2);
     try {
-      await page.goto(`${harness.url}?screen=chat-x&chat=pflege&serverDraft=1`);
-      await page.waitForSelector("body[data-ready]", { state: "attached" });
-      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value === "Vom Gerät");
+      await waitInPage(
+        page,
+        "the field shows the kept text",
+        () => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value === "Vom Web und weiter vom Gerät",
+      );
+      expect(await page.getByText("Der gespeicherte Entwurf wurde geändert.").count()).toBe(0);
+      await waitForStored(page, "Vom Web und weiter vom Gerät");
+      // What the server has is not kept on the device any more.
+      expect(await page.evaluate(() => localStorage.getItem("cloud.pwa.draft:robin:assistant.draft%3Apflege"))).toBeNull();
     } finally {
-      await context.close();
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("the same text on the device and on the server is no conflict", async () => {
+    const page = await openWithKept("Vom Web", 1);
+    try {
+      await waitInPage(
+        page,
+        "the device keeps nothing any more",
+        () => localStorage.getItem("cloud.pwa.draft:robin:assistant.draft%3Apflege") === null,
+      );
+      expect(await field(page).inputValue()).toBe("Vom Web");
+      expect(await page.getByRole("button", { name: "Gespeicherten Entwurf übernehmen" }).count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  // The former app kept only the text, and that text silently won over a newer one from the computer.
+  for (const [name, base] of [
+    ["written while another device stored a newer one", 1],
+    ["kept by the app before its update", null],
+  ] as const)
+    test(`a text ${name} never replaces it: the person sees both and decides`, async () => {
+      for (const [choice, result] of [
+        ["Gespeicherten Entwurf übernehmen", "Vom Web"],
+        ["Meinen Text behalten", "Vom Gerät"],
+      ] as const) {
+        const page = await openWithKept("Vom Gerät", base);
+        try {
+          const decide = page.getByRole("button", { name: choice });
+          await decide.waitFor();
+          expect(await field(page).inputValue()).toBe("Vom Gerät");
+          expect(await page.locator("main, body").first().innerText()).toContain("Vom Web");
+          expect(await storedText(page)).toBe("Vom Web");
+          // Sending waits for the decision too.
+          await page.click("button.k2b-chat-composer__send:visible");
+          expect(await field(page).inputValue()).toBe("Vom Gerät");
+          expect(await page.locator(".k2b-chat-message", { hasText: "Vom Gerät" }).count()).toBe(0);
+          await settled(page);
+          if (choice === "Meinen Text behalten") await shot(page, `390-phone-two-texts-${base === null ? "former" : "offline"}`);
+          await decide.click();
+          await decide.waitFor({ state: "detached" });
+          await waitForStored(page, result);
+          expect(await field(page).inputValue()).toBe(result);
+        } finally {
+          await page.context().close();
+        }
+      }
+    }, 60_000);
+
+  test("the phone was offline while the computer changed the text: no text is lost without a word", async () => {
+    const page = await open("screen=chat-x&chat=pflege&serverDraft=1");
+    try {
+      await waitInPage(
+        page,
+        "the field shows the stored text",
+        () => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value === "Vom Web",
+      );
+      await page.context().setOffline(true);
+      await field(page).fill("Unterwegs geschrieben");
+      await page.evaluate(() =>
+        (window as unknown as { harness: { elsewhere: (chat: string, text: string) => void } }).harness.elsewhere(
+          "pflege",
+          "Am Computer neu",
+        ),
+      );
+      await page.context().setOffline(false);
+      await page.getByRole("button", { name: "Meinen Text behalten" }).waitFor();
+      expect(await field(page).inputValue()).toBe("Unterwegs geschrieben");
+      expect(await page.locator("body").innerText()).toContain("Am Computer neu");
+      expect(await storedText(page)).toBe("Am Computer neu");
+      await settled(page);
+      await shot(page, "390-phone-two-texts");
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("a message that the server refused is still there after a reload", async () => {
+    const page = await open("screen=chat-x&chat=pflege&fail=/turns:422");
+    try {
+      await field(page).fill("Mach daraus bitte die Karte für A6.");
+      await page.click("button.k2b-chat-composer__send:visible");
+      const failed = page.locator(".k2b-chat-message[data-status='error']", { hasText: "Mach daraus bitte die Karte für A6." });
+      await failed.waitFor();
+      await page.goto(`${harness.url}?screen=chat-x&chat=pflege`);
+      await page.waitForSelector("body[data-ready]", { state: "attached" });
+      await failed.getByRole("button", { name: "Erneut senden" }).click();
+      await failed.waitFor({ state: "detached" });
+    } finally {
+      await page.context().close();
     }
   }, 30_000);
 

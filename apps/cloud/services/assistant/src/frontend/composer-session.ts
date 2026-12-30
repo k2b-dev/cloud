@@ -22,39 +22,30 @@ export const editComposerSession = (session: ComposerSession): void => {
   session.editGeneration++;
   session.dirty = true;
 };
-export const observeComposerRevision = (session: ComposerSession, revision: number): "keep" | "hydrate" | "conflict" => {
+/**
+ * A newer version is stored. A text in the field that is not saved yet and differs from it is a conflict. `field` says
+ * when it is none: `same` text on both sides, or an empty field that the newer version may `replace`.
+ */
+export const observeComposerRevision = (
+  session: ComposerSession,
+  revision: number,
+  field: () => "same" | "replace" | false = () => false,
+): "keep" | "hydrate" | "conflict" => {
   if (revision <= session.baseRevision || session.saving) return "keep";
-  if (session.dirty) {
+  const compared = session.dirty ? field() : "replace";
+  if (!compared) {
     session.conflict = true;
     return "conflict";
   }
   session.baseRevision = revision;
-  return "hydrate";
+  session.conflict = false;
+  return compared === "same" ? "keep" : "hydrate";
 };
 /** Later local edits build on this own save, but never on an unseen remote save. */
 export const confirmComposerSave = (session: ComposerSession, revision: number, generation: number): void => {
   session.baseRevision = revision;
   session.dirty = session.editGeneration !== generation;
 };
-/**
- * Sends a message that is not the composer's, such as Continue after a failed turn. Sending goes through the saved
- * draft and replaces it, so what the person was writing is saved back afterwards, also when sending failed after the
- * draft was replaced. A failed send marks the composer as in conflict; that conflict came from this send, so the save
- * back runs, and a draft that another session changed still makes it report the conflict. A composer that is already
- * in conflict sends nothing.
- */
-export const sendBesideComposer = async (
-  session: ComposerSession,
-  input: { send: () => Promise<boolean>; hasContent: () => boolean; save: () => Promise<unknown> },
-): Promise<boolean> => {
-  if (session.conflict) return false;
-  const sent = await input.send();
-  if (!sent) session.conflict = false;
-  // A successful send left an empty draft, which matches an empty composer.
-  if (!sent || input.hasContent()) await input.save();
-  return sent;
-};
-
 /** A failed submit restores the original composer and advances its edit generation.
  * Compare that restored content, including File identity, before clearing an accepted submission. */
 const submissionContent = (input: AiComposerSendInput) =>

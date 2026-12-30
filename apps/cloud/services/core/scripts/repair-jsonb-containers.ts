@@ -11,7 +11,6 @@ export const targets = {
   "auth.signing_keys": { id: "uuid", columns: { public_jwk: "object" } },
   "notifications.batches": { id: "uuid", columns: { selection: "object" } },
   "capabilities.executions": { id: "uuid", columns: { input_meta: "object", output_meta: "object" } },
-  "ai.conversations": { id: "uuid", columns: { draft_content: "array" } },
   "ai.messages": { id: "uuid", columns: { message: "object", usage: "object", meta: "object" } },
   "gateway.registered_apps": {
     id: "text",

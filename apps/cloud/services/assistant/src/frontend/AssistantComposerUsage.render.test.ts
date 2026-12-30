@@ -62,6 +62,7 @@ test("the start page's composer shows the usage ring, empty, in the foot", () =>
           initialConversationId: null,
           initialArtifactPath: null,
           initialDetail: null,
+          initialDraft: null,
           initialContext: null,
           approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
         });

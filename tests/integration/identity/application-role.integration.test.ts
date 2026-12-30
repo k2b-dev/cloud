@@ -14,6 +14,7 @@ import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test
 import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
+import { migrateFormerChatDrafts, migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
@@ -26,11 +27,13 @@ import { createTables, LIBRARY, library, shelvesBefore } from "./service-account
 
 const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
 const AGENT_TABLES = ["ai.agent_access", "ai.agent_changeover", "ai.agent_jobs", "ai.agent_places", "ai.agent_rules"];
+/** The text in the input of a chat, and the keys of what was sent. A page asks Core for the text. */
+const MESSAGE_TABLES = ["ai.message_drafts", "ai.message_sends"];
 /**
  * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
  * toReleaseSchema() fails as long as a new table counts as one of the release.
  */
-const ONLY_CORE = AGENT_TABLES;
+const ONLY_CORE = [...AGENT_TABLES, ...MESSAGE_TABLES];
 
 databaseSuite()("an application with a database role of its own", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -125,6 +128,8 @@ databaseSuite()("an application with a database role of its own", () => {
     await migrateAuth();
     await migrateRoomAccess();
     await migrateCloudAgents();
+    await migrateMessageDrafts(sql);
+    await migrateFormerChatDrafts(sql);
     await changeOver();
     await changeOverToAgents();
     added = (await tables()).filter((name) => !before.has(name)).sort();
@@ -325,6 +330,24 @@ databaseSuite()("an application with a database role of its own", () => {
     } finally {
       await jobs.cleanUp();
     }
+  });
+
+  test("it saves the text of a chat as in the release before, which reaches the person's draft, and reads no draft itself", async () => {
+    const chat = crypto.randomUUID();
+    const text = (value: string) => JSON.stringify([{ type: "text", text: value }]);
+    const draft = () => sql`SELECT content, revision::int FROM ai.message_drafts WHERE conversation_id = ${chat}::uuid`.values();
+    await asApplication(async () => {
+      await sql`INSERT INTO ai.conversations (id, short_id, title, created_by_user_id, draft_content, draft_revision, draft_updated_at)
+        VALUES (${chat}::uuid, 'text-1', 'Example', ${person}::uuid, ${text("First")}::text::jsonb, 1, now())`;
+      await sql`UPDATE ai.conversations SET draft_content = ${text("Second")}::text::jsonb, draft_revision = 2, draft_updated_at = now()
+        WHERE id = ${chat}::uuid`;
+    });
+    expect((await draft()).map((row: unknown[]) => [...row])).toEqual([[[{ type: "text", text: "Second" }], 2]]);
+    for (const table of MESSAGE_TABLES)
+      for (const statement of [`SELECT 1 FROM ${table}`, `DELETE FROM ${table}`])
+        expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
+    await asApplication(() => sql`DELETE FROM ai.conversations WHERE id = ${chat}::uuid`);
+    expect(await draft()).toHaveLength(0);
   });
 
   test("the page of the Assistant gives a person an agent with exactly the grants from the update notes, and only then", async () => {

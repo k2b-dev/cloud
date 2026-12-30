@@ -4,6 +4,7 @@ import { upgradeWebSocket } from "hono/bun";
 import type { z } from "zod";
 import { userFromActor } from "../server/actor";
 import { signedInScopes } from "../server/credential-scope";
+import { isInPerson } from "../server/in-person";
 import { type CredentialDeadline, credentialDeadline, credentialExpiresAt, guardAppAccessSocket } from "../server/middleware/app-access";
 import { type AuthContext, auth } from "../server/middleware/auth";
 import { rateLimit } from "../server/middleware/rate-limit";
@@ -67,11 +68,10 @@ const viewerOf = <Env extends AuthContext>(c: Context<Env>): LiveViewer => {
     accessSubject.type === "user"
       ? `user:${accessSubject.userId}`
       : `service_account:${accessSubject.serviceAccountId}${owner ? `:owner-epoch=${owner.epoch}` : ""}`;
+  const inPerson = isInPerson(auth.getAuthority(c));
   const credential =
     c.get("credentialKind") === "session"
-      ? c.get("sessionKind") === "app"
-        ? ":app"
-        : ""
+      ? `${c.get("sessionKind") === "app" ? ":app" : ""}${inPerson ? "" : ":on-behalf"}`
       : unscoped
         ? ":unscoped"
         : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
@@ -80,6 +80,7 @@ const viewerOf = <Env extends AuthContext>(c: Context<Env>): LiveViewer => {
     actor,
     accessSubject,
     scopes,
+    ...(inPerson ? { inPerson } : {}),
   };
 };
 

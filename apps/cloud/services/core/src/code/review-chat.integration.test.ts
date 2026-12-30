@@ -548,7 +548,8 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
     async (shared) => {
       const f = await fixture("changes_requested", false, false, shared);
       await deliverCodeReviewChatFacts(await f.effects());
-      await sql`UPDATE ai.conversations SET draft_content='[{"type":"text","text":"My unsent answer"}]',draft_revision=7 WHERE id=${f.chat.id}::uuid`;
+      await sql`INSERT INTO ai.message_drafts(conversation_id,user_id,content,revision,updated_at)
+        SELECT id,created_by_user_id,'[{"type":"text","text":"My unsent answer"}]',7,now() FROM ai.conversations WHERE id=${f.chat.id}::uuid`;
       await sql`UPDATE auth.users SET display_name='send mail' WHERE id=${admin}::uuid`;
       await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,status,error,automation_source)
       VALUES(${crypto.randomUUID()}::uuid,${f.chat.id}::uuid,'{}','[]','failed','code_inactive','automation:paused-code')`;
@@ -598,9 +599,9 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
         expect(prepare.mock.calls[0]?.[0].input).toBe("Gustav überarbeitet jetzt Version 5.");
         const [turn] = await sql`SELECT run_config FROM ai.turns WHERE conversation_id=${f.chat.id}::uuid`;
         expect(turn?.run_config.codeReview).toEqual({ codeId: f.codeId, versionId: f.versionId });
-        const [chat] = await sql`SELECT draft_content,draft_revision FROM ai.conversations WHERE id=${f.chat.id}::uuid`;
-        expect(Number(chat?.draft_revision)).toBe(7);
-        expect(JSON.stringify(chat?.draft_content)).toContain("My unsent answer");
+        const [draft] = await sql`SELECT content,revision FROM ai.message_drafts WHERE conversation_id=${f.chat.id}::uuid`;
+        expect(Number(draft?.revision)).toBe(7);
+        expect(JSON.stringify(draft?.content)).toContain("My unsent answer");
       } finally {
         prepare.mockRestore();
         enqueue.mockRestore();

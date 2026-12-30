@@ -1070,7 +1070,8 @@ suiteFor(
       userMessage: { role: "user", content: [{ type: "text", text: "Old work" }] },
       runConfig: { kind: "chat", input: "Old work", toolSource: { kind: "none" } },
     });
-    await sql`UPDATE ai.conversations SET draft_content='[{"type":"text","text":"Unfinished"}]'::jsonb,draft_revision=7 WHERE id=${chat.id}::uuid`;
+    await sql`INSERT INTO ai.message_drafts(conversation_id,user_id,content,revision,updated_at)
+      VALUES(${chat.id}::uuid,${owner}::uuid,'[{"type":"text","text":"Unfinished"}]'::jsonb,7,now())`;
     const accepted = await invoke();
     if (!accepted.ok) throw new Error(accepted.error.message);
     const sent = dataSchema.parse(accepted.data.data);
@@ -1127,10 +1128,11 @@ suiteFor(
     await requestQueuedMessageSendNow(chat.id, sent.id);
     await drainQueuedMessages(push, chat.id, validateQueuedChatStart);
     expect(jobs).toHaveLength(1);
-    expect((await aiConversations.getConversation({ conversationId: chat.id }))?.draft).toMatchObject({
-      revision: 7,
-      content: [{ type: "text", text: "Unfinished" }],
-    });
+    expect(
+      await sql<
+        { revision: number; content: unknown }[]
+      >`SELECT revision::int,content FROM ai.message_drafts WHERE conversation_id=${chat.id}::uuid`,
+    ).toEqual([{ revision: 7, content: [{ type: "text", text: "Unfinished" }] }]);
   });
   test("a durable queue interrupt resumes Code through admission with its original scope and technical limits", async () => {
     await setup();
@@ -1770,12 +1772,16 @@ suiteFor(
   });
   test("an unavailable wake-up leaves durable queued work and the draft untouched", async () => {
     await setup();
-    await sql`UPDATE ai.conversations SET draft_content='[{"type":"text","text":"Unsent draft"}]'::jsonb WHERE id=${chat.id}::uuid`;
+    await sql`INSERT INTO ai.message_drafts(conversation_id,user_id,content,revision,updated_at)
+      VALUES(${chat.id}::uuid,${owner}::uuid,'[{"type":"text","text":"Unsent draft"}]'::jsonb,3,now())`;
     const sent = await invoke();
     expect(sent).toMatchObject({ ok: true, data: { data: { status: "queued" } } });
     expect(await aiConversations.getLatestTurn({ conversationId: chat.id })).toBeNull();
-    const current = await aiConversations.getConversation({ conversationId: chat.id });
-    expect(current?.draft.content).toEqual([{ type: "text", text: "Unsent draft" }]);
+    expect(
+      await sql<
+        { revision: number; content: unknown }[]
+      >`SELECT revision::int,content FROM ai.message_drafts WHERE conversation_id=${chat.id}::uuid`,
+    ).toEqual([{ revision: 3, content: [{ type: "text", text: "Unsent draft" }] }]);
     await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
     expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(1);
   });

@@ -22,7 +22,6 @@ const conversation = (overrides: Partial<AiConversation> = {}): AiConversation =
   createdAt: "2026-07-12T00:00:00.000Z",
   updatedAt: "2026-07-12T00:00:00.000Z",
   ...overrides,
-  draft: overrides.draft ?? { content: [], revision: 0, updatedAt: null },
 });
 
 describe("Assistant conversation status", () => {

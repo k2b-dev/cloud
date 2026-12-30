@@ -1,4 +1,4 @@
-import type { AiConversation, AiPeopleModels, AiStoredMessage } from "@k2b/cloud/ai";
+import type { AiConversation, AiConversationDraft, AiPeopleModels, AiStoredMessage } from "@k2b/cloud/ai";
 
 const now = "2026-10-21T12:00:00.000Z";
 const models: AiPeopleModels["options"] = [
@@ -80,15 +80,20 @@ const conversation = (id: string): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "fixture-user",
   createdAt: now,
   updatedAt: now,
 });
 
+const conflict = () => Response.json({ message: "The text changed on another device.", code: "draft_conflict" }, { status: 409 });
+
 /** Synthetic HTTP data only. The browser renders the real workspace and controller. */
 export function assistantPanelFixture() {
   const conversations = new Map<string, AiConversation>();
+  const drafts = new Map<string, AiConversationDraft>();
+  const draftOf = (id: string): AiConversationDraft => drafts.get(id) ?? { content: [], revision: 0, updatedAt: null };
+  /** What each key became, as the server keeps it. */
+  const sends = new Map<string, unknown>();
   const messages = new Map<string, AiStoredMessage[]>();
   const creations = new Map<string, string>();
   const requests: { path: string; body: unknown }[] = [];
@@ -102,10 +107,12 @@ export function assistantPanelFixture() {
   let statusDenied = false;
   let creationDenied = 0;
   const running = new Set<string>();
-  const queues = new Map<string, { conversationId: string; content: AiConversation["draft"]["content"] }>();
+  const queues = new Map<string, { conversationId: string; content: AiConversationDraft["content"] }>();
   let uploadGate: Promise<void> | undefined;
   const reset = () => {
     conversations.clear();
+    drafts.clear();
+    sends.clear();
     messages.clear();
     creations.clear();
     submitted = 0;
@@ -169,6 +176,7 @@ export function assistantPanelFixture() {
       initialConversationId: id,
       initialArtifactPath: null,
       initialDetail: id ? detail(id) : null,
+      initialDraft: id ? draftOf(id) : null,
       initialContext: null,
       approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
     };
@@ -210,7 +218,7 @@ export function assistantPanelFixture() {
       suffix = match[2]!,
       chat = conversations.get(id);
     if (!chat) return Response.json({ message: "Not found" }, { status: 404 });
-    if (statusDenied && (!suffix || suffix.startsWith("/submission/") || suffix === "/queue"))
+    if (statusDenied && (!suffix || suffix.startsWith("/sends/") || suffix === "/queue"))
       return Response.json({ message: "Access denied" }, { status: 403 });
     if (suffix === "/queue")
       return Response.json(
@@ -228,10 +236,10 @@ export function assistantPanelFixture() {
     if (suffix === "/stream") return new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } });
     if (suffix === "/draft" && request.method === "PUT") {
       const body = await request.json();
-      if (body.expectedRevision !== chat.draft.revision) return Response.json({ message: "Draft conflict" }, { status: 409 });
-      chat.draft = { content: body.content, revision: chat.draft.revision + 1, updatedAt: now };
-      return Response.json(chat.draft);
+      if (body.expectedRevision !== draftOf(id).revision) return conflict();
+      drafts.set(id, { content: body.content, revision: draftOf(id).revision + 1, updatedAt: now });
     }
+    if (suffix === "/draft") return Response.json(draftOf(id));
     if (suffix === "/turns" && request.method === "POST") {
       await sendGate;
       const body = await request.json();
@@ -239,16 +247,19 @@ export function assistantPanelFixture() {
         rejectSend = false;
         return new Response("Request lost before acceptance", { status: 502 });
       }
-      if (body.queueId && queues.has(body.queueId)) return Response.json({ queued: true });
-      if (body.draftRevision !== chat.draft.revision) return Response.json({ message: "Draft conflict" }, { status: 409 });
-      if (body.queueId) {
-        queues.set(body.queueId, { conversationId: id, content: chat.draft.content });
-        chat.draft = { content: [], revision: chat.draft.revision + 1, updatedAt: now };
+      if (sends.has(body.key)) return Response.json(sends.get(body.key));
+      if (!body.content && body.draftRevision !== draftOf(id).revision) return conflict();
+      const content: AiConversationDraft["content"] = body.content ?? draftOf(id).content;
+      if (!body.content) drafts.set(id, { content: [], revision: draftOf(id).revision + 1, updatedAt: now });
+      if (body.queue) {
+        const queued = { queued: true, id: `queued-${queues.size + 1}` };
+        queues.set(queued.id, { conversationId: id, content });
+        sends.set(body.key, queued);
         if (lostSend) {
           lostSend = false;
           return new Response("Lost queue response", { status: 502 });
         }
-        return Response.json({ queued: true });
+        return Response.json(queued);
       }
       const seq = (messages.get(id)?.length ?? 0) + 1;
       const message: AiStoredMessage = {
@@ -257,7 +268,7 @@ export function assistantPanelFixture() {
         conversationId: id,
         seq,
         kind: "message",
-        message: { role: "user", content: chat.draft.content.filter((part) => part.type === "text") },
+        message: { role: "user", content: content.filter((part) => part.type === "text") },
         loopId: `Turn${seq}`,
         modelId: "standard",
         providerModel: "standard",
@@ -266,7 +277,7 @@ export function assistantPanelFixture() {
         loopAggregate: null,
         loopDoneReason: null,
         compactedAt: null,
-        meta: { submittedDraftRevision: chat.draft.revision },
+        meta: { sendKey: body.key },
         createdAt: now,
       };
       const reply: AiStoredMessage = {
@@ -278,19 +289,16 @@ export function assistantPanelFixture() {
         message: { role: "assistant", content: [{ type: "text", text: "The project plan is ready for your review." }] },
       };
       messages.set(id, [...(messages.get(id) ?? []), message, reply]);
-      chat.draft = { content: [], revision: chat.draft.revision + 1, updatedAt: now };
+      const turn = { message, turn: { id: message.loopId, modelId: "standard" } };
+      sends.set(body.key, turn);
       submitted++;
       if (lostSend) {
         lostSend = false;
         return new Response("Lost turn response", { status: 502 });
       }
-      return Response.json({ message, turn: { id: message.loopId, modelId: "standard" } });
+      return Response.json(turn);
     }
-    if (suffix.startsWith("/submission/")) {
-      const revision = Number(suffix.split("/").at(-1));
-      const sent = messages.get(id)?.find((message) => message.meta?.submittedDraftRevision === revision);
-      return Response.json({ submission: sent ? { messageId: sent.id, turnId: sent.loopId } : null });
-    }
+    if (suffix.startsWith("/sends/")) return Response.json({ sent: sends.get(suffix.split("/").at(-1)!) ?? null });
     if (!suffix) return Response.json(detail(id));
     return Response.json([]);
   };

@@ -28,7 +28,6 @@ test("a row of the sidebar carries what the row shows, never the chat's draft, t
     runStatus: "idle",
     runError: null,
     unreadCompletion: false,
-    draft: { content: [{ type: "text", text: "a long unsent message" }], revision: 3, updatedAt: null },
     createdByUserId: "u1",
     allowedTools: ["files.read"],
     activity: { completed: 0, total: 0, step: null, tool: null },

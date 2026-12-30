@@ -87,18 +87,6 @@ databaseSuite()("typed conversation ownership", () => {
       expect((await aiConversations.listConversations({ owner })).map((row) => row.id)).toEqual([chat.id]);
       expect((await aiConversations.listSidebarConversations({ owner })).map((row) => row.id)).toEqual([chat.id]);
       expect((await aiConversations.listConversationsPage({ owner, page: 1, perPage: 20 })).items.map((row) => row.id)).toEqual([chat.id]);
-      expect(await aiConversations.saveDraft({ owner: otherOwner, conversationId: chat.id, expectedRevision: 0, content: [] })).toEqual({
-        ok: false,
-        reason: "not_found",
-      });
-      expect(
-        await aiConversations.saveDraft({
-          owner,
-          conversationId: chat.id,
-          expectedRevision: 0,
-          content: [{ type: "text", text: "Own draft" }],
-        }),
-      ).toMatchObject({ ok: true });
       expect(await aiConversations.updateConversationMetadata({ owner: otherOwner, conversationId: chat.id, title: "Foreign" })).toBeNull();
       expect(await aiConversations.setConversationPinned({ owner: otherOwner, conversationId: chat.id, pinned: true })).toBeNull();
       expect(await aiConversations.setConversationDone({ owner: otherOwner, conversationId: chat.id, done: true })).toEqual({
@@ -133,11 +121,10 @@ databaseSuite()("typed conversation ownership", () => {
     const otherOwner = { type: "service_account" as const, serviceAccountId: other };
     const ref = { type: "fixture.resource", id: "OnePlace" };
     const place = { ref, title: "One place" };
-    const draft = [{ type: "text" as const, text: "Own draft" }];
     try {
-      const chats = await Promise.all(Array.from({ length: 4 }, () => aiConversations.createPlaceConversation({ owner, place, draft })));
+      const chats = await Promise.all(Array.from({ length: 4 }, () => aiConversations.createPlaceConversation({ owner, place })));
       expect(new Set(chats.map((chat) => chat.id)).size).toBe(1);
-      const otherChat = await aiConversations.createPlaceConversation({ owner: otherOwner, place, draft });
+      const otherChat = await aiConversations.createPlaceConversation({ owner: otherOwner, place });
       expect(otherChat.id).not.toBe(chats[0]!.id);
       expect((await aiConversations.findPlaceConversation({ owner, ref }))?.id).toBe(chats[0]!.id);
       expect(await aiConversations.archivePlaceConversation({ owner: otherOwner, ref, conversationId: chats[0]!.id })).toBe(false);

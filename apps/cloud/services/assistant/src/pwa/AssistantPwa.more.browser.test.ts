@@ -382,16 +382,18 @@ describe("A recording in the Cloud app", () => {
       await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value.includes("Verschick"));
       expect(await field(page).inputValue()).toBe("Mach daraus eine Karte für A6 und\n\nVerschick sie an alle.");
       // The field's text became the saved draft first; the recording's text was inserted after it.
-      const order = (await requests(page)).filter((request) => /\/(draft|dictations|apply)$/.test(request) && request.startsWith("P"));
-      expect(order).toEqual([
-        "POST /api/ai/conversations/pflege/dictations",
-        "PUT /api/ai/conversations/pflege/draft",
-        "POST /api/ai/conversations/pflege/dictations/d1/apply",
-      ]);
+      const order = await requests(page);
+      const applied = order.indexOf("POST /api/ai/conversations/pflege/dictations/d1/apply");
+      const saved = order.lastIndexOf("PUT /api/ai/conversations/pflege/draft");
+      expect(saved).toBeGreaterThan(-1);
+      expect(applied).toBeGreaterThan(saved);
       expect(await page.locator(".assistant-pwa-recording").count()).toBe(0);
       expect(await send(page).isDisabled()).toBe(false);
-      // The device keeps the field with the recording's text.
-      expect(await page.evaluate(() => JSON.stringify(localStorage))).toContain("Verschick sie an alle.");
+      // The server holds the field with the recording's text, so the device keeps nothing of it.
+      expect(
+        await page.evaluate(() => (window as unknown as { harness: { stored: (chat: string) => string } }).harness.stored("pflege")),
+      ).toBe("Mach daraus eine Karte für A6 und\n\nVerschick sie an alle.");
+      expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("Mach daraus eine Karte");
     } finally {
       await page.context().close();
     }
@@ -410,7 +412,10 @@ describe("A recording in the Cloud app", () => {
       await page.getByRole("menuitem", { name: "Erneut versuchen" }).click();
       await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value.includes("Verschick"));
       expect(await field(page).inputValue()).toBe("Mach daraus eine Karte für A6 und\n\nVerschick sie an alle.");
-      expect((await requests(page)).filter((request) => request === "PUT /api/ai/conversations/pflege/draft")).toHaveLength(1);
+      const order = await requests(page);
+      expect(order.lastIndexOf("PUT /api/ai/conversations/pflege/draft")).toBeLessThan(
+        order.indexOf("POST /api/ai/conversations/pflege/dictations/d1/apply"),
+      );
       await page.locator(".assistant-pwa-recording").waitFor({ state: "detached" });
     } finally {
       await page.context().close();

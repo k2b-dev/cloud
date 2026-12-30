@@ -164,7 +164,7 @@ test("built-in reasons reflect prerequisites before a running response, and acti
       copy.forkFailed({ reason: "Oops" }),
       copy.newChatFailed({ reason: "Oops" }),
       copy.draftUnchanged,
-      copy.forkDraftNotSaved({ reason: "Oops" }),
+      copy.forkDraftNotShown({ reason: "Oops" }),
     ]).toEqual(
       locale === "de"
         ? [
@@ -172,14 +172,14 @@ test("built-in reasons reflect prerequisites before a running response, and acti
             "Abzweigen hat nicht geklappt: Oops.",
             "Neuen Chat starten hat nicht geklappt: Oops.",
             "Dein Entwurf ist unverändert.",
-            "Abgezweigt, aber dein Entwurf wurde im neuen Chat nicht gespeichert: Oops.",
+            "Abgezweigt, aber der neue Chat zeigt deinen Entwurf noch nicht: Oops. Lade die Seite neu.",
           ]
         : [
             "Compacting did not work: Oops.",
             "Forking did not work: Oops.",
             "Starting a new chat did not work: Oops.",
             "Your draft is unchanged.",
-            "Forked, but your draft was not saved in the new chat: Oops.",
+            "Forked, but the new chat does not show your draft yet: Oops. Reload the page.",
           ],
     );
   }

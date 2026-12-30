@@ -6,8 +6,8 @@ import {
   AiMessageFeedbackInputSchema,
   AiMessageRetryInputSchema,
   AiSaveConversationDraftInputSchema,
+  AiSendMessageInputSchema,
   AiSteerInputSchema,
-  AiSubmitConversationDraftInputSchema,
   AiTurnInputSchema,
   aiTurnInputToContent,
 } from "./http";
@@ -188,7 +188,7 @@ describe("AI HTTP input helpers", () => {
 
   for (const { name, schema, input } of [
     { name: "turn", schema: AiTurnInputSchema, input: { message: "Test the app" } },
-    { name: "draft submission", schema: AiSubmitConversationDraftInputSchema, input: { draftRevision: 1 } },
+    { name: "message", schema: AiSendMessageInputSchema, input: { key: crypto.randomUUID(), draftRevision: 1 } },
     { name: "message retry", schema: AiMessageRetryInputSchema, input: {} },
   ]) {
     describe(`${name} client tools`, () => {
@@ -271,11 +271,15 @@ describe("AI HTTP input helpers", () => {
   });
 });
 
-test("draft submit requires a client for workspace context and accepts local facts", () => {
-  const input = { draftRevision: 1, localContext: { instructions: [{ path: "/work/AGENTS.md", content: "Rules." }] } };
-  expect(AiSubmitConversationDraftInputSchema.safeParse(input).success).toBeFalse();
+test("a message requires a client for workspace context and accepts local facts", () => {
+  const input = {
+    key: crypto.randomUUID(),
+    draftRevision: 1,
+    localContext: { instructions: [{ path: "/work/AGENTS.md", content: "Rules." }] },
+  };
+  expect(AiSendMessageInputSchema.safeParse(input).success).toBeFalse();
   expect(
-    AiSubmitConversationDraftInputSchema.parse({
+    AiSendMessageInputSchema.parse({
       ...input,
       client: { kind: "cli", cwd: "/work", os: "Linux", shell: "bash", localTools: "ask" },
       clientToolIds: ["local_list", "load_local_skill"],

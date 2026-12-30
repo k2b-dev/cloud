@@ -1,0 +1,270 @@
+import type { AiConversationDraft } from "@k2b/cloud/ai";
+import type { createAiChatController } from "@k2b/cloud/ai/solid";
+import { aiComposerDraft } from "@k2b/cloud/ai/ui";
+import { pwaDrafts } from "@k2b/cloud/browser/pwa-drafts";
+import { type Accessor, createEffect, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
+import { z } from "zod";
+import {
+  type ComposerSession,
+  confirmComposerSave,
+  editComposerSession,
+  newComposerSession,
+  observeComposerRevision,
+} from "../frontend/composer-session";
+import { restoreIntoDraft } from "../frontend/queue-restore";
+
+type Chat = ReturnType<typeof createAiChatController>;
+export type ChatField = ReturnType<typeof aiComposerDraft>;
+/** What a field holds as the parts of a message. `complete` is false while a file of it is not in the chat yet. */
+type FieldMessage = { message: Omit<Parameters<Chat["saveDraft"]>[0], "conversationId">; complete: boolean };
+
+/** The field on the start and of a new chat. Its text has no chat to be stored in, so only this device has it. */
+export const NEW_DRAFT = "new";
+const EMPTY: ChatField = { text: "", mentions: [], attachments: [], quotes: [] };
+/** The typed text of a chat that the server does not have yet, and the version it is based on. */
+const KeptSchema = z.object({ text: z.string(), base: z.number().int().nonnegative() });
+const SAVE_AFTER_MS = 2_000;
+
+const isEmpty = (field: ChatField) => !field.text.trim() && !field.attachments.length && !field.quotes.length;
+const shows = (field: ChatField, saved: ChatField) =>
+  JSON.stringify({ ...field, text: field.text.trim() }) === JSON.stringify({ ...saved, text: saved.text.trim() });
+
+/**
+ * The person's text in the chats of the phone. The server stores it for all of their devices, as on the computer; this
+ * device keeps only what is not stored yet, together with the version it is based on. When another device stored a newer
+ * version meanwhile, the field keeps its text and the person decides between the two.
+ */
+export const createChatDraft = (input: {
+  chat: Chat;
+  userId: string;
+  key: Accessor<string>;
+  online: Accessor<boolean>;
+  /** Reads the files' upload states, so that a finished upload is stored too. */
+  message: (field: ChatField) => FieldMessage;
+  saveFailed: () => string;
+}) => {
+  const { chat } = input;
+  const opened = untrack(chat.draft);
+  const openedKey = untrack(input.key);
+  const [fields, setFields] = createSignal<Record<string, ChatField>>(opened ? { [openedKey]: aiComposerDraft(opened.content) } : {});
+  const [version, setVersion] = createSignal(0);
+  const touch = () => setVersion((value) => value + 1);
+  const sessions = new Map<string, ComposerSession>(opened ? [[openedKey, newComposerSession(opened.revision)]] : []);
+  const session = (key: string) => {
+    const known = sessions.get(key);
+    if (known) return known;
+    const created = newComposerSession();
+    sessions.set(key, created);
+    return created;
+  };
+  const field = (key: string) => fields()[key] ?? EMPTY;
+  const setField = (key: string, next: ChatField) => setFields((all) => ({ ...all, [key]: next }));
+
+  // ---- what only this device has
+  const storeId = (key: string) => (key === NEW_DRAFT ? `assistant.composer:${key}` : `assistant.draft:${key}`);
+  const keep = (key: string) => {
+    const { text } = untrack(() => field(key));
+    const value = key === NEW_DRAFT ? text : JSON.stringify({ text, base: session(key).baseRevision });
+    pwaDrafts.write(input.userId, storeId(key), value);
+  };
+  const forget = (key: string) => pwaDrafts.remove(input.userId, storeId(key));
+  /** Texts that came from the device alone: their files and quotes are still to come from the version they are based on. */
+  const textOnly = new Set<string>();
+  /** Texts from before an update of the app, which did not say what they are based on. */
+  const unknownBase = new Set<string>();
+  const restored = new Set<string>();
+  const restore = (key: string) => {
+    if (restored.has(key)) return;
+    restored.add(key);
+    const kept = pwaDrafts.read(input.userId, storeId(key));
+    if (key === NEW_DRAFT) {
+      if (kept !== undefined) setField(key, { ...EMPTY, text: kept });
+      return;
+    }
+    let value: z.infer<typeof KeptSchema> | undefined;
+    try {
+      value = kept === undefined ? undefined : KeptSchema.parse(JSON.parse(kept));
+    } catch {
+      value = undefined;
+    }
+    const former = pwaDrafts.read(input.userId, `assistant.composer:${key}`);
+    if (!value && former?.trim()) {
+      value = { text: former, base: 0 };
+      unknownBase.add(key);
+    }
+    if (value) {
+      setField(key, { ...EMPTY, text: value.text });
+      const local = session(key);
+      local.baseRevision = value.base;
+      editComposerSession(local);
+      textOnly.add(key);
+      keep(key);
+    }
+    if (former !== undefined) pwaDrafts.remove(input.userId, `assistant.composer:${key}`);
+    follow(key);
+  };
+
+  // ---- the server's version
+  const hydrate = (key: string, draft: AiConversationDraft) => {
+    const local = session(key);
+    setField(key, aiComposerDraft(draft.content));
+    local.editGeneration++;
+    local.baseRevision = draft.revision;
+    local.dirty = false;
+    local.conflict = false;
+    forget(key);
+    touch();
+  };
+  /** Brings a newer stored text into the field, unless the field holds another one that is not stored yet. */
+  const follow = (key: string) => {
+    const draft = chat.draftOf(key);
+    if (!draft || key === NEW_DRAFT || chat.uncertainSubmissions()[key] !== undefined) return;
+    const local = session(key);
+    if (local.saving) return;
+    // The field continues from what this page stored or sent itself.
+    local.baseRevision = Math.max(local.baseRevision, chat.ownDraftRevision(key));
+    const saved = aiComposerDraft(draft.content);
+    const now = field(key);
+    const fromDevice = textOnly.delete(key);
+    if (fromDevice && draft.revision === local.baseRevision) setField(key, { ...saved, text: now.text, mentions: [] });
+    if (unknownBase.delete(key) && isEmpty(saved)) local.baseRevision = draft.revision;
+    const same = () => (isEmpty(now) || (fromDevice && now.text.trim() === saved.text.trim()) ? "replace" : shows(now, saved) && "same");
+    if (observeComposerRevision(local, draft.revision, same) === "hydrate") hydrate(key, draft);
+    touch();
+  };
+
+  const queues = new Map<string, Promise<unknown>>();
+  /** One save or send of a chat after the other. */
+  const exclusively = <T>(key: string, action: (local: ComposerSession) => Promise<T>): Promise<T> => {
+    const run = async () => {
+      const local = session(key);
+      local.saving = true;
+      try {
+        return await action(local);
+      } finally {
+        local.saving = false;
+        follow(key);
+        if (local.dirty) keep(key);
+        touch();
+      }
+    };
+    const next = (queues.get(key) ?? Promise.resolve()).then(run, run);
+    queues.set(
+      key,
+      next.catch(() => undefined),
+    );
+    return next;
+  };
+  const save = async (key: string) => {
+    // Without the stored version nobody knows which files and quotes belong to the text.
+    if (key === NEW_DRAFT || (!chat.draftOf(key) && !(await chat.loadDraft(key)))) return null;
+    return exclusively(key, async (local) => {
+      if (local.conflict || !input.online() || chat.uncertainSubmissions()[key] !== undefined) return null;
+      const generation = local.editGeneration;
+      const { message, complete } = input.message(field(key));
+      const saved = await chat.saveDraft({ ...message, conversationId: key, expectedDraftRevision: local.baseRevision });
+      if (saved) {
+        confirmComposerSave(local, saved.revision, generation);
+        // A file that is still on its way keeps the field unsaved; its end saves again.
+        if (!complete) local.dirty = true;
+        if (!local.dirty) forget(key);
+        if (chat.error() === input.saveFailed()) chat.setError(null);
+        return saved;
+      }
+      const failure = chat.draftSaveFailure(key);
+      if (failure === "conflict") local.conflict = true;
+      // Offline has its own line; the text is on this device and saves by itself once the network is back.
+      else if (failure === "failed") chat.setError(navigator.onLine ? input.saveFailed() : null);
+      return null;
+    });
+  };
+
+  const edit = (key: string, next: Partial<ChatField>, keepIt = true) => {
+    setField(key, { ...untrack(() => field(key)), ...next });
+    editComposerSession(session(key));
+    if (keepIt) keep(key);
+    touch();
+  };
+
+  // Restored after mounting, so the server and the first frame show the same field.
+  onMount(() => restore(input.key()));
+  createEffect(
+    on(
+      input.key,
+      (key, previous) => {
+        restore(key);
+        if (previous && previous !== NEW_DRAFT && session(previous).dirty) void save(previous);
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(() => {
+    const key = input.key();
+    if (chat.draft() && chat.uncertainSubmissions()[key] === undefined) untrack(() => follow(key));
+  });
+  createEffect(() => {
+    const key = input.key();
+    input.message(field(key));
+    if (key === NEW_DRAFT || !input.online() || chat.uncertainSubmissions()[key] !== undefined) return;
+    if (!session(key).dirty || session(key).conflict) return;
+    const timer = window.setTimeout(() => session(key).dirty && void save(key), SAVE_AFTER_MS);
+    onCleanup(() => window.clearTimeout(timer));
+  });
+
+  return {
+    field: () => field(input.key()),
+    fieldOf: field,
+    edit,
+    save,
+    /** Runs a send of this chat's field after every save of it. `base` is the version that the field shows. */
+    sending: <T>(key: string, send: (base: number) => Promise<T>) => exclusively(key, (local) => send(local.baseRevision)),
+    /**
+     * The field's content is in a message now, and what the person wrote since then stays. `stored`: the server has that
+     * message. One that it refused waits on this device, and the draft becomes empty.
+     */
+    taken: (key: string, stored: boolean) => {
+      if (!isEmpty(field(key))) return;
+      if (!stored) return edit(key, {});
+      session(key).dirty = false;
+      forget(key);
+    },
+    /** A new chat takes the text along that was written before it existed. */
+    move: (from: string, to: string) => {
+      restored.add(to);
+      edit(to, field(from));
+      setField(from, EMPTY);
+      forget(from);
+    },
+    clear: (key: string) => {
+      setField(key, EMPTY);
+      forget(key);
+    },
+    /** The server put `added` behind the stored text of this field. What was typed meanwhile stays in front of it. */
+    joined: (key: string, draft: AiConversationDraft, added: Partial<ChatField>, generation: number) => {
+      const local = session(key);
+      if (local.editGeneration !== generation && draft.revision === local.baseRevision + 1) {
+        edit(key, restoreIntoDraft(field(key), { ...EMPTY, ...added }));
+        local.baseRevision = draft.revision;
+      }
+      chat.knowDraft(key, draft);
+    },
+    generation: (key: string) => session(key).editGeneration,
+    /** The newer stored text, while the field holds another one. */
+    conflict: (): { saved: AiConversationDraft | null } | null => (
+      version(), session(input.key()).conflict ? { saved: chat.draftOf(input.key()) } : null
+    ),
+    keepLocal: async () => {
+      const key = input.key();
+      const saved = chat.draftOf(key);
+      const local = session(key);
+      if (saved) local.baseRevision = saved.revision;
+      local.conflict = false;
+      touch();
+      await save(key);
+    },
+    useSaved: () => {
+      const saved = chat.draftOf(input.key());
+      if (saved) hydrate(input.key(), saved);
+    },
+  };
+};

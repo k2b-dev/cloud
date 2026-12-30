@@ -138,13 +138,28 @@ the HTTP status when the controller reports a creation failure, or `null` when
 that status is unavailable. Applications can distinguish a definitive refusal (such as an unavailable
 creation replay) from an uncertain write; retain local drafts in either case.
 
+The controller holds the text in the input of the person who looks at the page:
+
+- `initialDraft` is the text that the page brought along. Without it, call `loadDraft(id)`.
+- `draft()` and `draftOf(id)` return what the page has read, or `null`.
+- `loadDraft(id)` reads it again, for example after an update on the `draft` channel.
+- `knowDraft(id, draft)` takes over a draft that another request answered.
+- `send` and `queueMessage` with `besideDraft: true` send a message that is not the text in
+  the input, such as **Continue**. The draft stays as it is.
+
+The text belongs to this person alone; see
+[the draft belongs to the person who writes it](/en/docs/ai/chat-runtime-and-streaming#the-draft-belongs-to-the-person-who-writes-it).
+When two tabs or devices wrote different texts, show both and let the person decide, as the
+Assistant does. The same text on both sides is no conflict.
+
 After a lost turn response, `uncertainSubmissions()` maps conversation IDs to
-their confirmed submitted draft revisions. Those conversations reject further
-saves and sends until resolved. `reconcileSubmission(id)` checks the exact
-server record; `retrySubmission(id)` first checks it, then deliberately retries
-the frozen submission if still unknown. Neither operation saves a new draft.
-They return `accepted`, `unknown`, or `none`. For the active conversation,
-acceptance also waits for its post-submission draft to load; a failed refresh
+the keys of their messages. Those conversations reject further
+saves and sends until resolved. `reconcileSubmission(id)` asks the server for
+the key; `retrySubmission(id)` first asks, then deliberately sends the same
+message again if it is still unknown. Neither operation saves a new draft.
+They return `accepted`, `unknown`, or `none`. `retrySubmission` also returns `refused`
+when another device has stored a newer text, so this message was never sent. For the active
+conversation, acceptance also waits for its post-submission draft to load; a failed refresh
 keeps the draft locked and can be retried. Keep unresolved local content and
 later edits separate, and prevent panel removal while the outcome is unknown.
 The controller's pending identity is in memory, so native page departure still

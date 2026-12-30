@@ -110,69 +110,89 @@ export const uploadAttachmentFile = async (
   };
 };
 
-/** The turn body for the composer draft, and how to empty that draft again. Reads stop with `signal`. */
-const submitDraftBody = async (
+const messageBodySchema = z.object({
+  message: z.string().optional(),
+  content: z
+    .array(
+      z.discriminatedUnion("type", [
+        z.object({ type: z.literal("text"), text: z.string() }),
+        z.object({ type: z.literal("attachment"), path: z.string(), mediaType: z.string(), size: z.number(), version: z.number() }),
+        z.object({
+          type: z.literal("resource"),
+          ref: z.object({ type: z.literal("core.ai.skill"), id: z.string() }),
+          title: z.string(),
+        }),
+      ]),
+    )
+    .optional(),
+  model: AiModelRequestSchema.optional(),
+  clientToolIds: z.array(z.string()).optional(),
+  client: AiLocalClientSchema.optional(),
+  localContext: AiLocalContextSchema.optional(),
+});
+
+/** Why a message cannot start a turn right now, although the chat would take it later. */
+const CHAT_IS_BUSY = new Set(["turn_running", "queue_waiting", "queue_held"]);
+const SEND_AGAIN_AFTER_MS = [500, 2_000];
+
+/** The message joined the queue of its chat instead of starting a turn. */
+export type QueuedMessage = { queued: true; id: string };
+export const queuedNotice = (queued: { localTools: boolean }): string =>
+  `This chat is busy. Your message waits in its queue and is sent when its turn comes.${
+    queued.localTools ? " It then runs without the files and commands of this computer." : ""
+  }`;
+
+/**
+ * Sends one message with its own content; the text that a person has in the input of this chat stays as it is. The key
+ * makes a second attempt safe: after a lost answer it gives the first result, so the message is never there twice.
+ */
+const sendMessage = async (
   ctx: CloudCliContext,
   conversationId: string,
-  body: unknown,
-  signal?: AbortSignal,
-  known?: ConversationDetail,
-): Promise<{ body: unknown; clear?: () => Promise<unknown> }> => {
-  if (!body || typeof body !== "object") return { body };
-  const input = z
-    .object({
-      message: z.string().optional(),
-      content: z
-        .array(
-          z.discriminatedUnion("type", [
-            z.object({ type: z.literal("text"), text: z.string() }),
-            z.object({ type: z.literal("attachment"), path: z.string(), mediaType: z.string(), size: z.number(), version: z.number() }),
-            z.object({
-              type: z.literal("resource"),
-              ref: z.object({ type: z.literal("core.ai.skill"), id: z.string() }),
-              title: z.string(),
-            }),
-          ]),
-        )
-        .optional(),
-      model: AiModelRequestSchema.optional(),
-      clientToolIds: z.array(z.string()).optional(),
-      client: AiLocalClientSchema.optional(),
-      localContext: AiLocalContextSchema.optional(),
-    })
-    .parse(body);
-  const detail = known ?? (await readConversationDetail(ctx, conversationId, signal));
-  if (detail.conversation.draft.content.length > 0) {
-    throw new Error("This conversation has an unsent composer draft. Send or clear it in Assistant before using the CLI.");
-  }
-  const content = [
-    ...(input.message?.trim() ? [{ type: "text" as const, text: input.message.trim() }] : []),
-    ...(input.content ?? []).flatMap((part): AiDraftContentPart[] => {
-      if (part.type === "resource") return [part];
-      if (part.type === "text" && part.text?.trim()) return [{ type: "text" as const, text: part.text.trim() }];
-      if (part.type === "attachment" && part.path && part.mediaType && typeof part.size === "number" && typeof part.version === "number") {
-        return [{ type: "file" as const, path: part.path, mediaType: part.mediaType, size: part.size, version: part.version }];
-      }
-      return [];
-    }),
-  ];
-  signal?.throwIfAborted();
-  const draft = await readApi<AiConversation["draft"]>(
-    ctx,
-    conversationPath(conversationId, "/draft"),
-    jsonRequest("PUT", { expectedRevision: detail.conversation.draft.revision, content }),
-  );
-  return {
-    clear: () =>
-      readApi(ctx, conversationPath(conversationId, "/draft"), jsonRequest("PUT", { expectedRevision: draft.revision, content: [] })),
-    body: {
-      draftRevision: draft.revision,
-      model: input.model,
-      ...(input.client ? { client: input.client } : {}),
-      ...(input.localContext ? { localContext: input.localContext } : {}),
-      clientToolIds: [...new Set(input.clientToolIds ?? [])],
-    },
+  raw: unknown,
+): Promise<{ submitted: TurnSubmission } | { queued: QueuedMessage; localTools: boolean }> => {
+  const input = messageBodySchema.parse(raw);
+  const message = {
+    key: crypto.randomUUID(),
+    content: [
+      ...(input.message?.trim() ? [{ type: "text" as const, text: input.message.trim() }] : []),
+      ...(input.content ?? []).flatMap((part): AiDraftContentPart[] => {
+        if (part.type === "resource") return [part];
+        if (part.type === "text") return part.text.trim() ? [{ type: "text", text: part.text.trim() }] : [];
+        return [{ type: "file", path: part.path, mediaType: part.mediaType, size: part.size, version: part.version }];
+      }),
+    ],
+    model: input.model,
   };
+  const post = async (body: unknown): Promise<Response> => {
+    for (const delay of SEND_AGAIN_AFTER_MS) {
+      const response = await ctx
+        .fetch(`${AI_API}${conversationPath(conversationId, "/turns")}`, jsonRequest("POST", body))
+        .catch(() => null);
+      if (response && response.status < 500) return response;
+      await response?.body?.cancel().catch(() => undefined);
+      await Bun.sleep(delay);
+    }
+    return ctx.fetch(`${AI_API}${conversationPath(conversationId, "/turns")}`, jsonRequest("POST", body));
+  };
+  const response = await post({
+    ...message,
+    ...(input.client ? { client: input.client } : {}),
+    ...(input.localContext ? { localContext: input.localContext } : {}),
+    clientToolIds: [...new Set(input.clientToolIds ?? [])],
+  });
+  const refusal =
+    response.status === 409
+      ? await response
+          .clone()
+          .json()
+          .catch(() => null)
+      : null;
+  // The first attempt may have started a turn whose answer was lost: that answer comes back here, never a second message.
+  const answer = await ctx.readJson<TurnSubmission | QueuedMessage>(
+    CHAT_IS_BUSY.has(refusal?.code) ? await post({ ...message, queue: true }) : response,
+  );
+  return "queued" in answer ? { queued: answer, localTools: Boolean(input.client) } : { submitted: answer };
 };
 
 export const submitAssistantTurn = async (input: {
@@ -191,9 +211,10 @@ export const submitAssistantTurn = async (input: {
   waitingApprovals?: ReadonlySet<string>;
   onSubmitted?: (submitted: TurnSubmission) => void;
   drain?: Parameters<typeof streamAssistantTurn>[0]["drain"];
-  /** A chat read the caller just made, so the draft check needs no second one. */
-  detail?: ConversationDetail;
-}): Promise<{ submitted: TurnSubmission; result?: AssistantTurnStreamResult }> => {
+}): Promise<
+  | { submitted: TurnSubmission; result?: AssistantTurnStreamResult; queued?: undefined }
+  | { submitted?: undefined; result?: undefined; queued: QueuedMessage; localTools: boolean }
+> => {
   const streamResponse = input.watch
     ? await input.ctx.fetch(`${AI_API}${conversationPath(input.conversationId, "/stream")}`, {
         headers: { Accept: "text/event-stream" },
@@ -203,29 +224,16 @@ export const submitAssistantTurn = async (input: {
   if (streamResponse && (!streamResponse.ok || !streamResponse.body)) await input.ctx.readJson(streamResponse);
   let submitted: TurnSubmission;
   try {
-    const { body, clear } = input.path.endsWith("/turns")
-      ? await submitDraftBody(input.ctx, input.conversationId, input.body, input.signal, input.detail)
-      : { body: input.body };
-    // A stop before the turn starts empties the draft again instead of leaving the message in the composer. Once
-    // sent, the request completes, so a stop can abort the turn it started.
-    if (input.signal?.aborted) {
-      await clear?.().catch(() => undefined);
-      input.signal.throwIfAborted();
-    }
-    const response = await input.ctx.fetch(`${AI_API}${input.path}`, jsonRequest("POST", body));
-    if (response.status === 409) {
-      const rejection = await response
-        .clone()
-        .json()
-        .catch(() => null);
-      if (rejection?.code === "queue_held")
-        throw new Error("A person stopped this chat; only their next message resumes it. Automated submissions cannot resume it.");
-      if (rejection?.code === "queue_waiting")
-        throw new Error(
-          "Queued messages are waiting. Your message is saved in the chat draft. Open this chat in Assistant and send the draft to join the queue, or choose Send now on a waiting entry.",
-        );
-    }
-    submitted = await input.ctx.readJson<TurnSubmission>(response);
+    // Once sent, the request completes, so a stop can abort the turn it started.
+    input.signal?.throwIfAborted();
+    if (input.path.endsWith("/turns")) {
+      const sent = await sendMessage(input.ctx, input.conversationId, input.body);
+      if ("queued" in sent) {
+        await streamResponse?.body?.cancel().catch(() => undefined);
+        return sent;
+      }
+      submitted = sent.submitted;
+    } else submitted = await readApi<TurnSubmission>(input.ctx, input.path, jsonRequest("POST", input.body));
   } catch (error) {
     await streamResponse?.body?.cancel().catch(() => undefined);
     throw error;
@@ -262,6 +270,7 @@ export const submitAndMaybeWatch = async (input: {
   onCapabilityApproval?: (request: CodeApproval) => Promise<CapabilityDecision>;
 }): Promise<number> => {
   const { submitted, result } = await submitAssistantTurn(input);
+  if (!submitted) throw new Error("Only a message can wait in the queue.");
   if (!result) {
     printValue(input.ctx, submitted, submitted.turn.id);
     return 0;

@@ -314,7 +314,11 @@ Print mode writes assistant text and capability result tables to stdout and tool
 `--allow-bash` and `--no-bash` are rejected with `--print`, including structured
 output and detached execution. These modes offer no local tools.
 
-The web composer and CLI share one durable conversation draft. Before a CLI turn in an existing chat, the CLI refuses to replace a non-empty unsent web draft. Send or clear that draft in Assistant, then retry the CLI command. This prevents a terminal turn from silently overwriting text, files, or Cloud resources prepared in another tab.
+A CLI message and the text that somebody writes in the input of the same chat are independent. The CLI brings its text, files, and resources along, never reads or changes that text, and needs no empty input.
+
+When the chat is busy, the message joins its queue: while an answer runs, while other messages wait, or after a **Stop**. The CLI says so. A message that waits runs without the files and commands of this computer. When it cannot join, for example because the queue is full, the CLI shows the reason and sends nothing. If the connection breaks while a message is sent, the CLI tries again with the same key, so the chat gets the message once.
+
+This needs the Assistant commands of the current release. After an update of Cloud, older ones refuse to send and name the way out: run `cld plugins update assistant`.
 
 If a turn needs an approval or frontend tool result that was not supplied, the command exits with status `2`. Inspect and resolve it explicitly:
 
@@ -388,7 +392,7 @@ cld assistant turns steer <chat-id> <turn-id> "Focus on the migration risk"
 cld assistant turns stop <chat-id> <turn-id>
 ```
 
-Chat management includes `chats create`, `update`, `pin`, `unpin`, `archive`, `restore`, `mark-read`, `compact`, `reindex`, and `index-status`. Message operations include `messages search`, `messages retry`, and `messages fork`. `resources list` inspects structured refs attached to or observed in one chat; `resources search` finds their occurrences across active owned chats. Resource results are based on schema-valid refs from conversation drafts and capability calls, not IDs guessed from prose. A ref and its optional app link are presentation and identity, not authorization. Archiving requires `--yes`.
+Chat management includes `chats create`, `update`, `pin`, `unpin`, `archive`, `restore`, `mark-read`, `compact`, `reindex`, and `index-status`. Message operations include `messages search`, `messages retry`, and `messages fork`. `resources list` inspects structured refs attached to or observed in one chat; `resources search` finds their occurrences across active owned chats. Resource results are based on schema-valid refs from sent messages and capability calls, not IDs guessed from prose. A ref and its optional app link are presentation and identity, not authorization. Archiving requires `--yes`.
 
 Assistant agents can discover previous conversations through the closed-world
 `core.ai.chats.search`, `core.ai.chat.read`, and `core.ai.chat.search` Queries. They can inspect
