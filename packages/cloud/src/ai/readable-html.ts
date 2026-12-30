@@ -1,3 +1,4 @@
+import { scanMarkdownInfoBlock } from "@k2b/ui";
 import type * as Htmlparser2 from "htmlparser2";
 
 // sanitize-html loads this ESM-only package with require(). A static import would also place it in the static ESM
@@ -772,8 +773,21 @@ const render = async (
     pendingBreak = Math.max(pendingBreak, count);
     pendingSpace = false;
   };
+  /** Index in `parts` where the current line of a quote starts, its `>` included. */
+  let quoteLine: number | undefined;
+  // Every piece of the output passes here, so no element can turn a quoted passage that starts with "[!word]" into an info block.
+  const endLine = () => {
+    if (quoteLine === undefined) return;
+    const line = parts.slice(quoteLine).join("");
+    if (scanMarkdownInfoBlock(line)) {
+      parts.splice(quoteLine, Infinity, line.replace("[", "\\["));
+      size++;
+    }
+    quoteLine = undefined;
+  };
   const write = (text: string, verbatim = false) => {
     if (!text) return;
+    if (pendingBreak || lineStart) endLine();
     if (pendingBreak && parts.length) {
       append("\n".repeat(pendingBreak));
       lineStart = true;
@@ -781,18 +795,20 @@ const render = async (
     pendingBreak = 0;
     if (lineStart) {
       const item = items.at(-1);
+      if (quoteDepth) quoteLine = parts.length;
       append("> ".repeat(Math.min(quoteDepth, 6)) + (item ? item.marker || item.indent : ""));
       if (item) item.marker = "";
     } else if (pendingSpace) append(" ");
     pendingSpace = false;
     // One extra character lets append() detect overflow and retain the truncation notice.
     text = text.slice(0, Math.max(0, options.maxBytes - size) + 1);
-    const continuation = "> ".repeat(Math.min(quoteDepth, 6)) + (items.at(-1)?.indent ?? "");
+    const quoteSigns = "> ".repeat(Math.min(quoteDepth, 6));
+    const continuation = quoteSigns + (items.at(-1)?.indent ?? "");
     append(
       continuation && text.includes("\n")
         ? text
             .split("\n")
-            .map((line, index) => (index && line ? continuation + line : line))
+            .map((line, index) => (index ? (line ? continuation + line : quoteSigns.trimEnd()) : line))
             .join("\n")
         : text,
     );
@@ -803,9 +819,7 @@ const render = async (
     const trimmed = normalized.trim();
     if (trimmed) {
       if (normalized.startsWith(" ") && !lineStart && !pendingBreak) pendingSpace = true;
-      // A quoted passage that starts with "[!word]" would be an info block instead of a quote.
-      const opensBlock = quoteDepth === 1 && !items.length && (lineStart || pendingBreak) && /^\[(?:!|$)/.test(trimmed);
-      write(opensBlock ? `\\${trimmed}` : trimmed);
+      write(trimmed);
       readable = true;
     }
     if (normalized.endsWith(" ")) pendingSpace = true;
@@ -1047,6 +1061,7 @@ const render = async (
     } else if (blocks.has(name) || name === "td" || name === "th") boundary();
   }
   if (table) await flushTable();
+  endLine();
   options.signal?.throwIfAborted();
   truncated ||= limited;
   if (!readable && !truncated) return "";

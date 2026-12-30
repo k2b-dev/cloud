@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { markdown } from "../shared/markdown";
 import { htmlToReadableMarkdown } from "./readable-html";
 
 const baseUrl = new URL("https://example.test/articles/2026/page.html");
@@ -725,6 +726,36 @@ describe("readable HTML", () => {
     expect(await convert('<blockquote><a href="https://example.test/a">!a</a> Text</blockquote>')).toBe(
       "> [!a](https://example.test/a) Text\n",
     );
+  });
+
+  test.each([
+    ["an anchor with a name", '<a name="q1">[!important] The room moved</a><br>Bob', "> \\[!important] The room moved\n> Bob\n"],
+    ["an anchor with an id", '<a id="q1">[!note] Text</a>', "> \\[!note] Text\n"],
+    ["an anchor alone", "<a>[!note]</a>", "> \\[!note]\n"],
+    ["a link within the page", '<a href="#q1">[!note] Text</a>', "> \\[!note] Text\n"],
+    ["an empty address", '<a href="#">[!note] Text</a>', "> \\[!note] Text\n"],
+    ["a script address", '<a href="javascript:void(0)">[!note] Text</a>', "> \\[!note] Text\n"],
+    ["bold in an anchor", "<a><b>[!note]</b> Text</a>", "> \\[!note] Text\n"],
+    ["a span in an anchor", "<a><span>[!note]</span> Text</a>", "> \\[!note] Text\n"],
+    ["only the bracket in an anchor", "<a>[</a>!note] Text", "> \\[!note] Text\n"],
+    ["only the bracket in bold", "<b>[</b>!note] Text", "> \\[!note] Text\n"],
+    ["an anchor in a paragraph", "<p><a>[!note] Text</a></p>", "> \\[!note] Text\n"],
+    ["a second paragraph", "<p>One</p><p><a>[!note] Text</a></p>", "> One\n\n> \\[!note] Text\n"],
+    ["a layout table", "<table><tr><td><p><a>[!note] Text</a></p></td></tr></table>", "> \\[!note] Text\n"],
+    ["the second paragraph of a list item", "<ul><li><p>One</p><p>[!note] Text</p></li></ul>", "> - One\n\n>   \\[!note] Text\n"],
+    [
+      "the caption of a table",
+      "<table><caption>[!note] Text</caption><tr><th>A</th></tr><tr><td>B</td></tr></table>",
+      "> \\[!note] Text\n\n> | A |\n> | --- |\n> | B |\n",
+    ],
+    ["code with an empty line", "<pre>One\n\n[!note] Text</pre>", "> ```\n> One\n>\n> [!note] Text\n> ```\n"],
+    ["a link with an address", '<a href="https://example.test/a">!note</a> Text', "> [!note](https://example.test/a) Text\n"],
+    ["a quotation in a quotation", "<blockquote>[!note] Text</blockquote>", "> > [!note] Text\n"],
+  ])("a quotation stays a quotation when it starts with [!word]: %s", async (_name, html, expected) => {
+    const result = await convert(`<blockquote>${html}</blockquote>`);
+    expect(result).toBe(expected);
+    expect(markdown.renderSync(result)).toStartWith("<blockquote>");
+    expect(markdown.renderSync(result)).not.toContain("<aside");
   });
 
   test("uses sufficiently long code fences, preserves nested data tables and caps blockquote prefixes", async () => {
