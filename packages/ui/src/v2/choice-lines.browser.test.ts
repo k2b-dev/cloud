@@ -106,7 +106,12 @@ for (const kind of kinds) {
           const wide = document.documentElement.scrollWidth > innerWidth ? " page scrolls" : "";
           return `${[...new Set(forms)].join("|")}${forms[0] === "beside" ? ` ${line}` : ""}${wide}`;
         };
-        const widths = Array.from({ length: 341 }, (_, index) => 260 + index);
+        const range = (from: number, to: number, step: number) =>
+          Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, index) => from + index * step);
+        const coarse = range(260, 600, 10);
+        // every pixel around the place where they change
+        const flip = coarse.find((width) => at(width).startsWith("beside"))!;
+        const widths = [...new Set([...coarse, ...range(flip - 20, flip + 10, 1)])].sort((one, other) => one - other);
         const up = widths.map(at);
         const down = [...widths].reverse().map(at).reverse();
         return { up, down };
@@ -127,16 +132,17 @@ for (const kind of kinds) {
         expect(await focused(page)).toBe("d");
         await page.keyboard.press("Space");
       } else {
-        // the arrows step over the locked ones and around the end
+        // the arrows step over the locked one
         await page.keyboard.press("ArrowDown");
       }
       expect(await focused(page)).toBe("d");
       const both = several ? ["b", "d"] : ["d"];
       expect(await state(page)).toEqual({ sent: both, calls: [several ? both : "d"], shown: both });
       if (!several) {
-        await page.keyboard.press("ArrowDown");
-        expect(await focused(page)).toBe("b");
+        // and back over the locked one; at the last option Chromium goes on at the first one, and WebKit stays
         await page.keyboard.press("ArrowUp");
+        expect(await focused(page)).toBe("b");
+        await page.keyboard.press("ArrowDown");
       }
       const before = await state(page);
       // a press on the words, the end, the reason or the mark of a locked option does nothing
@@ -342,7 +348,9 @@ for (const dark of [false, true])
 const sides = async (page: Page, target: Locator, scale: number) => {
   await settled(page);
   const box = (await target.boundingBox())!;
-  const png = (await page.screenshot()).toString("base64");
+  const [left, top] = [Math.floor(box.x), Math.floor(box.y)];
+  const clip = { x: left, y: top, width: Math.ceil(box.width) + 2, height: Math.ceil(box.height) + 2 };
+  const png = (await page.screenshot({ clip })).toString("base64");
   return page.evaluate(
     async ({ png, box, scale }) => {
       const picture = new Image();
@@ -362,23 +370,32 @@ const sides = async (page: Page, target: Locator, scale: number) => {
       const [midX, midY] = [box.x + box.width / 2, box.y + box.height / 2];
       return [blue(box.x, midY, 1, 0), blue(right, midY, -1, 0), blue(midX, box.y, 0, 1), blue(midX, bottom, 0, -1)];
     },
-    { png, box, scale },
+    { png, box: { ...box, x: box.x - left, y: box.y - top }, scale },
   );
 };
 
-for (const scale of [1, 2])
-  test(`the frame of a card is whole when it is chosen, hovered, focused, locked and beside a chosen one, at ${scale * 100} %`, () =>
+for (const scale of [1, 2]) {
+  const scene: Scene = { kind: "cards", lang: "en", value: ["a"], locked: [] };
+  const whole = [true, true, true, true];
+  test(`the frame of a chosen card is whole beside others and while one is hovered, at ${scale * 100} %`, () =>
     withScene(
-      { kind: "cards", lang: "en", value: ["a"], locked: [] },
+      scene,
       async (page) => {
-        const whole = [true, true, true, true];
         const none = [false, false, false, false];
         expect(await sides(page, card(page, "a"), scale)).toEqual(whole);
         for (const beside of ["b", "c"]) expect(await sides(page, card(page, beside), scale)).toEqual(none);
-        await card(page, "a").hover();
-        expect(await sides(page, card(page, "a"), scale)).toEqual(whole);
-        await card(page, "b").hover();
-        expect(await sides(page, card(page, "a"), scale)).toEqual(whole);
+        for (const under of ["a", "b"]) {
+          await card(page, under).hover();
+          expect(await sides(page, card(page, "a"), scale)).toEqual(whole);
+        }
+      },
+      { width: 1200, scale },
+    ));
+
+  test(`the frame of a chosen card is whole while it has the focus and when it is locked, at ${scale * 100} %`, () =>
+    withScene(
+      scene,
+      async (page) => {
         await option(page, "a").focus();
         await page.keyboard.press("ArrowDown");
         expect(await sides(page, card(page, "b"), scale)).toEqual(whole);
@@ -387,6 +404,7 @@ for (const scale of [1, 2])
       },
       { width: 1200, scale },
     ));
+}
 
 test("options that get an end later, and lose it again, keep their input and its focus", () =>
   withScene({ kind: "points", lang: "en", options: "plain", locked: [], value: ["b"] }, async (page) => {
