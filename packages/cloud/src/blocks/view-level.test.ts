@@ -128,8 +128,11 @@ describe("a form with a date field", () => {
   });
 
   test("one such field is enough, and a form without one stays a form for every level", () => {
-    const one = { data: {}, view: form({ kind: "date", name: "day", label: "Day" }) };
-    expect(JSON.stringify(resultForViewLevel(one, 2).view)).not.toContain('"Form"');
+    for (const kind of ["date", "datetime"] as const) {
+      const one = { data: {}, view: form({ kind, name: "at", label: "At" }) };
+      expect(JSON.stringify(resultForViewLevel(one, 2).view)).not.toContain('"Form"');
+      expect(resultForViewLevel(one, 3)).toBe(one);
+    }
     const plain = { data: {}, view: form() };
     for (const level of [1, 2, 3]) expect(resultForViewLevel(plain, level)).toBe(plain);
   });
