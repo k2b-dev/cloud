@@ -149,7 +149,9 @@ export default function AppAccessEditor(props: AppAccessEditorProps) {
         change.action === "grant"
           ? fresh.entries.find((entry) => principalKey(entry.principal) === principalKey(change.principal))
           : fresh.entries.find((entry) => entry.id === change.accessId);
-      const applied = change.action === "revoke" ? !entry : entry?.permission === change.permission;
+      // An entry that is still paused was not granted, also when it has the same level.
+      const applied =
+        change.action === "revoke" ? !entry : entry?.permission === change.permission && !(change.action === "grant" && entry.atRest);
       if (!applied) throw new Error(t().saveFailed);
       result = { entry, canUse: fresh.canUse };
     }

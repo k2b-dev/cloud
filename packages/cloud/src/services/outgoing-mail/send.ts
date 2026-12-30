@@ -72,9 +72,7 @@ export const waitForMail = async (appId: string, initial: MailRecord, signal?: A
     void follower;
   }
 };
-/** The mail is accepted already, so an answer without a name is better than a failure. */
-const namedRecord = async (row: MessageRow): Promise<MailRecord> =>
-  messageRecord(row, row.actor_id ? (await mailActors([row]).catch(() => []))[0] : null);
+const namedRecord = async (row: MessageRow): Promise<MailRecord> => messageRecord(row, row.actor_id ? (await mailActors([row]))[0] : null);
 export const sendMail = async (
   appId: string,
   message: MailMessage,

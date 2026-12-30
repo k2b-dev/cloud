@@ -390,7 +390,9 @@ metadata, `status`, optional `error`, `failures: [{ recipient, reason, at }]`,
 `attempts`, optional `actor: { id, name }` with the current name, `createdAt`, optional `sentAt`, and
 optional `contentPurgedAt`. Text disappears after content retention; subject,
 recipients, actor, and attachment metadata remain until record retention, and
-stay searchable until then. SMTP credentials are never returned.
+stay searchable until then. SMTP credentials are never returned. If Cloud cannot
+read the name of an actor, `actor.name` is a neutral text such as "Unknown service
+account", and the list still comes back.
 
 ### Read other apps' mail
 

@@ -40,7 +40,7 @@ const cancel = async (id: string, context: MailAuditContext, locale?: string): P
   });
   await cleanupMailAttachments(id).catch(() => {});
   await publishMailSettled(id).catch(() => {});
-  return adminMessageRecord(row, (await mailActors([row], locale).catch(() => []))[0]);
+  return adminMessageRecord(row, (await mailActors([row], locale))[0], locale);
 };
 export const outgoingMailLog = {
   get,

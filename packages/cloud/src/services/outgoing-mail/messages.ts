@@ -18,15 +18,18 @@ import type { RequestActor } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { resolveHistoryActors } from "../../server/services/history-actors";
 import { sanitizeEmailHtml } from "../../shared/email-html";
-import type { HistoryActorNames } from "../../shared/history-actor";
+import { type HistoryActorNames, historyAccountName, historyPersonName } from "../../shared/history-actor";
 import { audit } from "../audit";
 import { auditActorOf } from "../audit/actor";
+import { logger } from "../logging";
 import { escapeLikePattern, parsePgJsonValue, toPgTextArray, toPgUuidArray } from "../postgres";
 import { lockMailCall, type MailAcceptanceCall } from "./acceptance";
 import type { UploadedAttachments } from "./attachments";
 import { mailActorSnapshot, mailMessageId } from "./message";
 import { bounceStatus } from "./server-status";
 import { countsTowardQuota, type MailAuditContext, mailAppIdSha256, OutgoingMailError } from "./store";
+
+const log = logger("outgoing-mail");
 
 export type MessageRow = {
   id: string;
@@ -107,11 +110,14 @@ const logColumns = (db: SQL, ownApp?: string) => db`id, app_id, profile_key, bat
   ${accessMarker(db, ownApp)} AS carries_access`;
 const metadata = async (id: string, locale?: string): Promise<AdminMailRecord | undefined> => {
   const [row] = await sql<LogRow[]>`SELECT ${logColumns(sql)} FROM outgoing_mail.messages WHERE id = ${id}::uuid`;
-  return row ? adminMessageRecord(row, (await mailActors([row], locale))[0]) : undefined;
+  return row ? adminMessageRecord(row, (await mailActors([row], locale))[0], locale) : undefined;
 };
 /**
  * Who sent each of these mails, named for one reader. Mail from before Cloud stored only IDs also has a name in its row. It
  * is shown when Cloud no longer knows who it was.
+ *
+ * A name never stops the log: if the names cannot be read, such as by a database role without the right, every mail keeps
+ * the ID and the kind of its sender, and the display says that it does not know the name.
  */
 export const mailActors = async (
   rows: readonly Pick<LogRow, "actor_type" | "actor_id" | "actor_name">[],
@@ -128,8 +134,19 @@ export const mailActors = async (
         : {},
     ),
     { locale },
-  );
+  ).catch((error: unknown) => {
+    log.warn(
+      "The log of outgoing mail is shown without the names of its senders. A database role of an application needs SELECT on auth.service_accounts and auth.deleted_service_accounts.",
+      { error },
+    );
+    return null;
+  });
   return rows.map((row, index): HistoryActorNames | null => {
+    if (!named) {
+      if (!row.actor_id) return null;
+      const unread = { id: row.actor_id, ...(row.actor_name ? { name: row.actor_name } : {}) };
+      return isPerson(row) ? { person: unread, account: null } : { person: null, account: unread };
+    }
     const actor = named[index] ?? null;
     if (!row.actor_id || !row.actor_name) return actor;
     if (!actor) {
@@ -140,7 +157,9 @@ export const mailActors = async (
   });
 };
 const date = (value: Date | string) => new Date(value).toISOString();
-export const messageRecord = (row: LogRow, actor?: HistoryActorNames | null): MailRecord => ({
+const actorName = ({ person, account }: HistoryActorNames, locale?: string): string =>
+  account?.name ?? person?.name ?? (account ? historyAccountName(account, locale) : person ? historyPersonName(person, locale) : "");
+export const messageRecord = (row: LogRow, actor?: HistoryActorNames | null, locale?: string): MailRecord => ({
   id: row.id,
   appId: row.app_id,
   profile: row.profile_key,
@@ -154,13 +173,13 @@ export const messageRecord = (row: LogRow, actor?: HistoryActorNames | null): Ma
   ...(row.error_message ? { error: row.error_message } : {}),
   failures: MailRecordSchema.shape.failures.parse(parsePgJsonValue(row.failures)),
   attempts: row.attempt_count,
-  ...(row.actor_id ? { actor: { id: row.actor_id, name: row.actor_name ?? actor?.account?.name ?? actor?.person?.name ?? "" } } : {}),
+  ...(row.actor_id ? { actor: { id: row.actor_id, name: row.actor_name ?? (actor ? actorName(actor, locale) : "") } } : {}),
   createdAt: date(row.created_at),
   ...(row.sent_at ? { sentAt: date(row.sent_at) } : {}),
   ...(row.content_purged_at ? { contentPurgedAt: date(row.content_purged_at) } : {}),
 });
-export const adminMessageRecord = (row: LogRow, actor?: HistoryActorNames | null): AdminMailRecord => {
-  const { text: _text, ...record } = messageRecord(row, actor);
+export const adminMessageRecord = (row: LogRow, actor?: HistoryActorNames | null, locale?: string): AdminMailRecord => {
+  const { text: _text, ...record } = messageRecord(row, actor, locale);
   return {
     ...record,
     appId: row.app_id,
@@ -461,7 +480,7 @@ const list = async (
   const actors = await mailActors(items, locale);
   const record = metadata ? adminMessageRecord : messageRecord;
   return {
-    items: items.map((item, index) => record(item, actors[index])),
+    items: items.map((item, index) => record(item, actors[index], locale)),
     page: pageNumber,
     perPage,
     total,

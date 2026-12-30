@@ -110,6 +110,21 @@ test("the list says when an entry does not count now", async () => {
   expect(await listed([entry])).toHaveLength(1);
 });
 
+test("set adds a paused service account again instead of only changing its level", async () => {
+  const principal = { type: "service_account" as const, serviceAccountId: "44444444-4444-4444-8444-444444444444" };
+  const resting: AccessEntry = { ...entry, principal, permission: "read", atRest: true };
+  const { ctx, requests } = context(
+    ["access", "set"],
+    { "service-account": principal.serviceAccountId, permission: "use" },
+    (_path, init) =>
+      Response.json(
+        init?.method === "POST" ? { entry: { ...resting, atRest: undefined }, canUse: true } : { ...snapshot, entries: [resting] },
+      ),
+  );
+  await mod().run(ctx);
+  expect(JSON.parse(String(requests.at(-1)?.init?.body))).toEqual({ action: "grant", principal, permission: "read" });
+});
+
 test("set reuses existing grants and revoke retains the shared confirmation guard", async () => {
   const update = context(["access", "set"], { user: userId, permission: "use" });
   await mod().run(update.ctx);

@@ -2,8 +2,9 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import * as registry from "../../_internal/registry";
 import type { RequestActor } from "../../contracts/shared";
-import { sql } from "../../runtime/clients";
+import { bindPlatformClients, createSql, redis, sql } from "../../runtime/clients";
 import { historyActorLabel } from "../../shared/history-actor";
+import { flushLogWrites } from "../logging";
 import { serviceAccounts } from "../service-accounts";
 import { buildProjectedUser } from "../session/user";
 import { outgoingMailLog } from "./admin";
@@ -60,16 +61,16 @@ const sender = async () => {
 };
 
 /** One mail as an app sends it, with the entry of the audit log for it. */
-const send = async (actor?: RequestActor) => {
+const send = async (actor?: RequestActor, app = APP) => {
   const id = crypto.randomUUID();
   const message = { to: ["reader@example.org"], subject: "Hello", text: "Text", ...(actor ? { actor } : {}) };
-  const row = await insertMailMessage(sql, APP, id, message, { metadata: [], refs: [] }, await sender());
-  await recordMailSend(APP, message, row);
+  const row = await insertMailMessage(sql, app, id, message, { metadata: [], refs: [] }, await sender());
+  await recordMailSend(app, message, row);
   return id;
 };
 /** A mail from before the log stored only ids. */
-const sendOld = async (type: "user" | "service_account", actorId: string, name: string) => {
-  const id = await send();
+const sendOld = async (type: "user" | "service_account", actorId: string, name: string, app = APP) => {
+  const id = await send(undefined, app);
   await sql`UPDATE outgoing_mail.messages SET actor_type = ${type}, actor_id = ${actorId}, actor_name = ${name} WHERE id = ${id}::uuid`;
   return id;
 };
@@ -125,6 +126,62 @@ databaseSuite()("the log of outgoing mails names who sent a mail", () => {
     expect(entry(mails.ofObject)).toMatchObject({ actor_user_id: null, actor_account_id: invoices.id });
     for (const event of audited) expect(event.text).not.toMatch(/Backup script|Invoices|Anna Example/);
   });
+
+  for (const missing of ["auth.deleted_service_accounts", "auth.service_accounts"])
+    test(`a database role without the right on ${missing} reads the log without names`, async () => {
+      const app = `mail-role-${++count}`;
+      const dora = await addPerson("Dora Example");
+      const account = await addAccount("name, kind", "'Export', 'standalone'");
+      const mails = {
+        account: await send(byAccount(account), app),
+        person: await send({ kind: "user", user: dora }, app),
+        old: await sendOld("service_account", account.id, "Former export", app),
+        app: await send(undefined, app),
+      };
+      // Roles belong to the whole server, so each run has its own.
+      const role = `mail_log_${crypto.randomUUID().replaceAll("-", "")}`;
+      await sql.unsafe(`CREATE ROLE ${role} NOLOGIN`).simple();
+      for (const schema of ["auth", "outgoing_mail", "logging"])
+        await sql
+          .unsafe(
+            `GRANT USAGE ON SCHEMA ${schema} TO ${role};
+            GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA ${schema} TO ${role};
+            GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO ${role}`,
+          )
+          .simple();
+      await sql.unsafe(`REVOKE ALL ON ${missing} FROM ${role}`).simple();
+      const application = createSql({ max: 2, connection: { role } });
+      const warned = spyOn(console, "warn").mockImplementation(() => {});
+      const restore = bindPlatformClients({ sql: application, redis });
+      try {
+        const own = await outgoingMailMessages.list({ apps: [app] }, {}, false, app);
+        expect(own.total).toBe(4);
+        const actorOf = (id: string) => own.items.find((item) => item.id === id)?.actor;
+        expect(actorOf(mails.account)).toEqual({ id: account.id, name: "Unknown service account" });
+        expect(actorOf(mails.person)).toEqual({ id: dora.id, name: "Unknown person" });
+        expect(actorOf(mails.old)).toEqual({ id: account.id, name: "Former export" });
+        expect(actorOf(mails.app)).toBeUndefined();
+        // Nothing says that the account is deleted, because nobody could look.
+        expect((await outgoingMailLog.get(mails.account, "de")).sentBy).toEqual({ person: null, account: { id: account.id } });
+        expect(await label(mails.account)).toBe("Unknown service account");
+        const warnings = JSON.stringify(warned.mock.calls);
+        expect(warnings).toContain(`permission denied for table ${missing.replace("auth.", "")}`);
+        // Only a name may be missing. A log that the role cannot read is still an error.
+        await flushLogWrites();
+      } finally {
+        restore();
+        warned.mockRestore();
+      }
+      await sql.unsafe(`REVOKE ALL ON outgoing_mail.messages FROM ${role}`).simple();
+      const locked = bindPlatformClients({ sql: application, redis });
+      try {
+        await expect(outgoingMailMessages.list({ apps: [app] }, {}, false, app)).rejects.toThrow("permission denied");
+      } finally {
+        locked();
+        await application.close({ timeout: 0 });
+        await sql.unsafe(`DROP OWNED BY ${role}; DROP ROLE ${role}`).simple();
+      }
+    }, 30_000);
 
   test("a deleted account keeps its name, and entries from before still say who it was", async () => {
     const gone = await addAccount("name, kind", "'Old export', 'standalone'");

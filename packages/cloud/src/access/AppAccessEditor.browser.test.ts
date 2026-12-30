@@ -1054,6 +1054,21 @@ for (const width of [390, 1440])
     }
   }, 20_000);
 
+test("a lost answer does not show a paused account as added while its entry is still paused", async () => {
+  const { page, transport } = await open(1440, "at-rest", (transport) => {
+    transport.change = async () => "lost";
+  });
+  try {
+    await pickProgram(page);
+    await page.getByText("Nicht gespeichert.", { exact: false }).first().waitFor();
+    expect(await row(page, "Nachtlauf").getByText("Gespeichert", { exact: true }).count()).toBe(0);
+    expect(await page.getByText("Ruht. Die Person, der dieses Dienstkonto gehört", { exact: false }).count()).toBe(1);
+    expect(posts(transport)).toHaveLength(1);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
 test("the account of a person who does not manage the list is refused with the reason", async () => {
   const { page, errors } = await open(1440, "normal", (transport) => {
     transport.change = async () => "owner-does-not-manage";
