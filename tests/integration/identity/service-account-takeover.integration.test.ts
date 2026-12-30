@@ -39,6 +39,7 @@ import {
   accountsToEnd,
   type ServiceAccountsBefore,
   takeOverServiceAccounts,
+  takeovers,
 } from "../../../packages/cloud/src/services/service-account-takeover";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
@@ -1615,6 +1616,7 @@ suiteFor(
         test(`the type keeps its name, and ${name}, ${order}`, async () => {
           const own = ++round;
           accountsToEnd.length = 0;
+          takeovers.length = 0;
           const at = (number: string) => `round${own}-${number}`;
           const numbers = Object.keys(objects);
           const inOrder = order === "in the order of the numbers" ? numbers : numbers.toReversed();

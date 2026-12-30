@@ -19,6 +19,7 @@ import {
   type MissingAccount,
   nameOf,
   objectsToday,
+  takeoversLike,
   waitingAccounts,
   withBelongings,
 } from "./service-account-takeover";
@@ -66,9 +67,12 @@ const endPackage = async (
   await tx`SELECT set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true),
     set_config('idle_in_transaction_session_timeout', ${`${LOOKUP_IDLE_MS}ms`}, true)`;
   // The application answers before anything is locked that somebody else needs, so it can hang here without harm.
-  const objects = await objectsToday(tx, source, attempt, [...new Set(accounts.map((account) => account.object_before))]);
-  const missing = accounts.filter((account) => objects.get(account.object_before) === null);
-  if (!missing.length) return 0;
+  let missing = accounts;
+  for (const known of takeoversLike(source)) {
+    const objects = await objectsToday(tx, known, attempt, [...new Set(missing.map((account) => account.object_before))]);
+    missing = missing.filter((account) => objects.get(account.object_before) === null);
+    if (!missing.length) return 0;
+  }
   await tx`SELECT set_config('idle_in_transaction_session_timeout', ${`${DELETION_IDLE_MS}ms`}, true)`;
   // The deletion writes both tables. An open change of access holds the memberships in SHARE. It never waits for this
   // statement, because NOWAIT gives up at once, and later locks give up after LOCK_WAIT_MS. These two limits protect people.
@@ -127,11 +131,12 @@ const runPackage = async (
   }
 };
 
-const typeOf = ({ source }: AccountsToEnd) => `${source.appId}.${source.type}`;
+/** The types whose accounts these can be. */
+const typesOf = ({ source }: AccountsToEnd) => [...new Set(takeoversLike(source).map(({ appId, type }) => `${appId}.${type}`))].join(", ");
 
-/** One pass over the accounts of a type. Returns those that are left for the next one. */
+/** One pass over the accounts under an old name. Returns those that are left for the next one. */
 const endAccounts = async (task: AccountsToEnd, stopped: () => boolean): Promise<MissingAccount[]> => {
-  const about = { type: typeOf(task) };
+  const about = { type: typesOf(task) };
   const started = performance.now();
   let ended = 0;
   let next = 0;
@@ -180,7 +185,7 @@ export const startEndingServiceAccounts = (passEveryMs = PASS_EVERY_MS): (() => 
   for (const task of accountsToEnd)
     log.warn(
       `The object of these service accounts from before no longer exists. They end with their keys in ${MINUTES} minutes. If this number cannot be right, stop the application before that`,
-      { type: typeOf(task), accounts: task.accounts.length },
+      { type: typesOf(task), accounts: task.accounts.length },
     );
   const job = startRuntimeInterval({
     run: async (signal) => {

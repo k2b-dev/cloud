@@ -9,6 +9,7 @@ import { migrate as migrateRailShortcuts } from "../../../apps/cloud/services/co
 import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
 import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
 import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
+import type { CapabilityDefinitions } from "../../../packages/cloud/src/contracts/capabilities";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import {
@@ -26,6 +27,7 @@ import {
   accountsToEnd,
   type ServiceAccountsBefore,
   takeOverServiceAccounts,
+  takeovers,
 } from "../../../packages/cloud/src/services/service-account-takeover";
 import { buildProjectedUser, loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { historyActorLabel } from "../../../packages/cloud/src/shared";
@@ -70,8 +72,15 @@ suiteFor(
       spy.mockRestore();
     }
   };
-  const startLibrary = (before: ServiceAccountsBefore = shelvesBefore) =>
-    as(LIBRARY, () => takeOverServiceAccounts(library, "shelf", before));
+  /** A start is a process of its own, which knows nothing of the one before. */
+  const forgetStarts = () => {
+    accountsToEnd.length = 0;
+    takeovers.length = 0;
+  };
+  const startLibrary = (before: ServiceAccountsBefore = shelvesBefore) => {
+    forgetStarts();
+    return as(LIBRARY, () => takeOverServiceAccounts(library, "shelf", before));
+  };
   const pass = () => endMissingAccounts(() => false);
 
   /** An object of the library. Its number before is another one than today. */
@@ -255,7 +264,7 @@ suiteFor(
   }, 120_000);
   beforeEach(async () => {
     hooks.before = undefined;
-    accountsToEnd.length = 0;
+    forgetStarts();
   });
   afterEach(async () => {
     hooks.before = undefined;
@@ -428,6 +437,89 @@ suiteFor(
     await startLibrary();
     expect(accountsToEnd).toEqual([]);
     expect(await signsIn(back.token)).toBe(true);
+  });
+
+  describe("two types that had the same name before", () => {
+    /** The drawers that are there, by their old id. */
+    const drawers = new Map<string, string>();
+    const both = {
+      ...library,
+      types: {
+        ...library.types,
+        drawer: {
+          ...meters.types.sensor,
+          serviceAccounts: { levels: ["write"], authorize: async (_tx, { id }) => ok({ id, level: "admin" }) },
+        },
+      },
+    } satisfies CapabilityDefinitions;
+    const drawersBefore: ServiceAccountsBefore = {
+      type: shelvesBefore.type,
+      objects: async (_tx, ids) => ids.map((before) => ({ before, id: drawers.get(before) ?? null })),
+      scopes: { write: "write" },
+    };
+    const takeOver = {
+      shelf: () => takeOverServiceAccounts(both, "shelf", shelvesBefore),
+      drawer: (before = drawersBefore) => takeOverServiceAccounts(both, "drawer", before),
+    };
+
+    beforeEach(() => drawers.clear());
+
+    test.each([["shelf", "drawer"] as const, ["drawer", "shelf"] as const])(
+      "keep the accounts of every object that comes back, if the %s is taken over before the %s",
+      async (first, second) => {
+        const start = () =>
+          as(LIBRARY, async () => {
+            forgetStarts();
+            await takeOver[first]();
+            await takeOver[second]();
+          });
+        const [shelf, returning] = [await addShelf(), await addShelf()];
+        const [drawer, returningDrawer] = ["drawer-1", "drawer-2"];
+        drawers.set(drawer, "today-1");
+        const stays = [await addAccount(shelf.oldId, { status: "waiting" }), await addAccount(drawer, { status: "waiting" })];
+        const back = [await addAccount(returning.oldId, { status: "waiting" }), await addAccount(returningDrawer, { status: "waiting" })];
+        const gone = await addAccount(crypto.randomUUID(), { status: "waiting" });
+        await removeShelf(returning.id);
+        await start();
+        for (const { token } of stays) expect(await signsIn(token)).toBe(true);
+        const type = `library.${first}, library.${second}`;
+        // Each account counts once.
+        expect(await logged(async () => startEndingServiceAccounts()())).toEqual([[ANNOUNCED, { type, accounts: 3 }]]);
+
+        await addShelf(returning.id, returning.oldId);
+        drawers.set(returningDrawer, "today-2");
+        const before = await living([gone]);
+        expect(await logged(pass)).toEqual([[DONE, { type, accounts: 1, left: 0, seconds: expect.any(Number) }]]);
+        expect(await existing([gone])).toBe(0);
+        expect(await living()).toEqual(before);
+        await start();
+        expect(accountsToEnd).toEqual([]);
+        for (const { token } of [...stays, ...back]) expect(await signsIn(token)).toBe(true);
+      },
+    );
+
+    test("keep the accounts of the second one, if the application starts although its takeover failed", async () => {
+      drawers.set("drawer-3", "today-3");
+      const account = await addAccount("drawer-3", { status: "waiting" });
+      let broken = true;
+      const before: ServiceAccountsBefore = {
+        ...drawersBefore,
+        objects: async (tx, ids) => {
+          if (broken) throw new Error("The drawers cannot be read");
+          return drawersBefore.objects(tx, ids);
+        },
+      };
+      await as(LIBRARY, async () => {
+        await takeOver.shelf();
+        await expect(takeOver.drawer(before)).rejects.toThrow("The drawers cannot be read");
+      });
+      await pass();
+      expect(await existing([account])).toBe(1);
+      broken = false;
+      await pass();
+      expect(accountsToEnd).toEqual([]);
+      expect(await existing([account])).toBe(1);
+    });
   });
 
   test("two containers at the same time end each account once", async () => {

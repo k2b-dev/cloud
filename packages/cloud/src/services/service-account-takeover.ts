@@ -21,8 +21,9 @@ import { isLockConflict, LOCK_WAIT_MS, objectLockKeySql, requireReadCommitted } 
 /** What an application says about its accounts from before. Everything else comes from `serviceAccounts` at the type. */
 export type ServiceAccountsBefore = {
   /**
-   * The `resourceType` with which the application created the accounts, also if it is still the name of the type. Never the
-   * name of another type: the lookup does not know the objects of that one, so their accounts would be deleted.
+   * The `resourceType` with which the application created the accounts, also if it is still the name of the type. If
+   * several types had this name, take all of them over in the same start: an account is deleted if none of these lookups
+   * knows its object.
    */
   type: string;
   /**
@@ -117,7 +118,12 @@ const failedPackage = ({ appId, before }: Source) => `The service accounts of ${
 const failedAt = ({ appId, before }: Source, account: Taken) =>
   `Service account ${account.id} at ${appId}.${before.type}/${account.object_before} could not be taken over`;
 
-/** What the takeovers of this process leave for the time after the start. */
+/** Every takeover of this process, also one that found all its objects or failed. */
+export const takeovers: Source[] = [];
+/** All takeovers under the same old name. Each lookup knows only the objects of its own type, so no single one can end an account. */
+export const takeoversLike = ({ appId, before }: Source) =>
+  takeovers.filter((other) => other.appId === appId && other.before.type === before.type);
+/** What the takeovers of this process leave for the time after the start, once for each old name. */
 export type AccountsToEnd = { source: Source; accounts: MissingAccount[] };
 export const accountsToEnd: AccountsToEnd[] = [];
 
@@ -512,6 +518,7 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
   if (!declaration.grants && !before.scopes)
     throw new Error(`Without grants name the scopes that opened ${appId}.${type}. All other keys end.`);
   const source: Source = { appId, type, declaration, before };
+  takeovers.push(source);
   const started = performance.now();
   const [found] = await sql<
     { waiting: number }[]
@@ -553,5 +560,8 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
       objectMissing: missing.length,
       seconds: Math.round((performance.now() - started) / 1000),
     });
+  // This one saw every account that an earlier takeover under the same old name left, so its list takes the place of that one.
+  const earlier = accountsToEnd.findIndex((task) => takeoversLike(source).includes(task.source));
+  if (earlier >= 0) accountsToEnd.splice(earlier, 1);
   if (missing.length) accountsToEnd.push({ source, accounts: missing });
 };

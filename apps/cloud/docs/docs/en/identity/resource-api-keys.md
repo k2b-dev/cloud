@@ -442,7 +442,7 @@ await app.start({
 
 | Field | Required | What it says |
 | --- | --- | --- |
-| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type are deleted |
+| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call. [Several types can have the same old name](#types-with-the-same-old-name) |
 | `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Its accounts are then deleted. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
 | `scopes` | Without `grants` | The level that a scope of your own gave |
 
@@ -466,9 +466,6 @@ that is back by then keeps its accounts, and the next start takes them over. If 
 throws or says nothing to the database for five seconds, nothing is deleted. Your application
 goes on, its log says why, and Cloud tries again after 10 minutes.
 
-If two of your types had the same `type` before, the number for the first one can be too high. It
-then also counts accounts that the second one takes over right after it, and these stay.
-
 If your application gives the ID of a deleted object to a new one, answer `null` for the
 accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
 to use an ID again.
@@ -477,6 +474,19 @@ Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
 `<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
 scope that opened the object, and give each one the level of the declaration. All other
 keys end.
+
+### Types with the same old name
+
+If several of your types had the same `type` before, **take all of them over in the same
+start**, with one call for each. Cloud cannot tell whose an account is. So it asks the `objects`
+of all these calls, and deletes an account only if none of them knows its object. If you leave a
+type out, for example until a later release, its accounts are deleted with their keys.
+
+This does not work if one of your types still has the old name, because the function throws for
+the others. Their accounts are then deleted after the takeover of that type.
+
+In the log of the first call, `objectMissing` also counts the accounts of the types that come
+after it. The number of accounts that will end is right.
 
 ### Lock the objects that you look up
 
