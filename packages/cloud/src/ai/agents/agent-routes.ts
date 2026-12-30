@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { type AuthContext, auth, err, fail, ok, respond } from "../../server";
-import { isInPerson } from "./in-person";
+import { isInPerson } from "../../server/in-person";
 import { ensureDefaultAgent } from "./personal-agents";
 
 /** Under `/api/ai/agents`. Only Core has these routes, because only Core creates the account of an agent. */

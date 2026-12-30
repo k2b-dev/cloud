@@ -228,13 +228,11 @@ const managesOnlyOwnObject = () =>
 type AccountOwnerRow = {
   managed: boolean;
   own_of_person: boolean;
-  of_personal_agent: boolean;
   owned_by_type: string | null;
   owned_by_id: string | null;
 };
 const accountOwnerSql = () => sql`account.managed_by_app IS NOT NULL AS managed,
-  account.owned_by_user_id IS NOT NULL AND account.account_access = 'own' AS own_of_person,
-  account.account_access = 'owner' AND account.managed_for_type IS NOT DISTINCT FROM ${AGENT_RESOURCE_TYPE} AS of_personal_agent, account.owned_by_type, account.owned_by_id`;
+  account.owned_by_user_id IS NOT NULL AND account.account_access = 'own' AS own_of_person, account.owned_by_type, account.owned_by_id`;
 
 /** Why this account cannot get "Manage" at `object`, or null. Also for a grant that an application stores without `createAccess()`. */
 export const manageRefusal = (account: AccountOwnerRow, object: CloudResourceRef | undefined) => {
@@ -332,8 +330,10 @@ export const createAccess = async (
     }
   } else if (principal.type === "service_account") {
     serviceAccountId = principal.serviceAccountId;
-    const [serviceAccount] = await db<AccountOwnerRow[]>`
-      SELECT ${accountOwnerSql()} FROM auth.service_accounts account
+    const [serviceAccount] = await db<(AccountOwnerRow & { of_personal_agent: boolean })[]>`
+      SELECT ${accountOwnerSql()},
+        account.account_access = 'owner' AND account.managed_for_type IS NOT DISTINCT FROM ${AGENT_RESOURCE_TYPE} AS of_personal_agent
+      FROM auth.service_accounts account
       WHERE account.id = ${serviceAccountId}::uuid AND account.status = 'active' FOR SHARE
     `;
     if (!serviceAccount) {
