@@ -1,18 +1,12 @@
 import { mermaidConfig } from "@k2b/cloud/browser/mermaid";
 import type { ListCommandsOptions, MarkdownUrlOptions, MermaidOptions } from "@k2b/editor/markdown";
 import { anchorHash, parseNoteLink } from "@k2b/editor/markdown/lib/heading-anchors";
-import { extractDataBlocks } from "@k2b/editor/markdown/lib/named-blocks";
-import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import { ySyncAnnotation } from "y-codemirror.next";
+import { notebookExcludedRanges } from "../../../lib/drawn-parts";
 import { deriveNoteTitle, hasUsableNoteTitle } from "../../../lib/note-title";
 import { openAttachmentById } from "../attachment-preview";
 import { navigateToNotebookNote } from "../soft-navigation";
 import { attachmentFromContentUrl, buildAttachmentContentUrl, confirmAndDownload, extractAttachmentId } from "./attachment-url";
-
-export const notebookExcludedRanges = (markdown: string) => [
-  ...extractDataBlocks(markdown).map((block) => ({ from: block.blockStart, to: block.blockEnd })),
-  ...extractNotebookDirectiveRanges(markdown),
-];
 
 export const notebookListOptions: ListCommandsOptions = {
   excludedRanges: notebookExcludedRanges,

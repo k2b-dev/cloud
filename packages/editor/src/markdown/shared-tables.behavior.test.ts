@@ -12,7 +12,7 @@ import { tableOptions } from "./table-options.fixture";
 // DOM before importing it, as in the existing Notebook table behavior harness.
 const bootstrap = createDomTestHarness();
 const { tableGrid, tableHost } = await import("@k2b/ui/text-editor");
-const { markdownEditorFocused, namedBlocksExtension } = await import("@k2b/editor/markdown");
+const { markdownEditorFocused, markdownExtension, namedBlocksExtension } = await import("@k2b/editor/markdown");
 const { createNotebookTablePresentation, notebookSourceFormulasExtension } = await import("./shared-tables");
 const { formulaPreviewWidget } = await import("./tables");
 bootstrap.cleanup();
@@ -40,7 +40,14 @@ const mount = (doc: string, mode: "grid" | "source" = "grid", locale = "de") => 
       extensions:
         mode === "grid"
           ? // The person puts the caret where a test sets the selection.
-            [tableHost.of(host), tableGrid(), adapter.extension, markdownEditorFocused.init(() => true), namedBlocksExtension()]
+            [
+              markdownExtension(),
+              tableHost.of(host),
+              tableGrid(),
+              adapter.extension,
+              markdownEditorFocused.init(() => true),
+              namedBlocksExtension(),
+            ]
           : [source],
     }),
   });
@@ -83,6 +90,26 @@ describe("Notebook shared table presentation", async () => {
       expect(cell(h.dom.root, 1, 1).textContent).toBe("6");
       expect(h.view.state.doc.toString()).toBe(doc.replace("| 2 |", "| 4 |"));
       expect(h.view.state.doc.toString()).toContain("=Hours*1.5");
+    } finally {
+      await h.destroy();
+    }
+  });
+
+  test("a cell draws the link of a word once its address stands anywhere in the note, and loses it with the address", async () => {
+    const h = mount(`| Where | Done |\n| --- | --- |\n| [the plan][p] | [x] |\n\n${"A long note.\n\n".repeat(3000)}End`);
+    const links = () => [...cell(h.dom.root, 1, 0).querySelectorAll("a")].map((link) => link.getAttribute("href"));
+    try {
+      expect(links()).toEqual([]);
+      expect(cell(h.dom.root, 1, 0).textContent).toBe("[the plan][p]");
+      const end = h.view.state.doc.length;
+      h.view.dispatch({ changes: { from: end, insert: "\n\n[p]: https://example.test/plan" } });
+      expect(links()).toEqual(["https://example.test/plan"]);
+      expect(cell(h.dom.root, 1, 0).textContent).toStartWith("the plan");
+      h.view.dispatch({ changes: { from: 0, insert: "Before\n\n" } });
+      expect(links()).toEqual(["https://example.test/plan"]);
+      expect(cell(h.dom.root, 1, 1).textContent).toBe("[x]");
+      h.view.dispatch({ changes: { from: end + 8, to: h.view.state.doc.length, insert: "" } });
+      expect(links()).toEqual([]);
     } finally {
       await h.destroy();
     }

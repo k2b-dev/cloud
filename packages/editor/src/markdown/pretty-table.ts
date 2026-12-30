@@ -1,5 +1,4 @@
 import { dates } from "@k2b/stdlib";
-import { markdownLinkReference, renderMarkdownLink } from "@k2b/ui";
 import {
   type EvalError,
   type EvalResult,
@@ -16,7 +15,8 @@ import {
 } from "../formula";
 import { applyLigatures } from "./_lib/apply-ligatures";
 import { escapeHtml } from "./_lib/escape-html";
-import { parseNoteLink } from "./lib/heading-anchors";
+import { drawnReferences, inlinePieces, pieceHtml, type ReferenceUrls } from "./_lib/inline-references";
+import type { NamedAddress } from "./_lib/link-target";
 import { prettyTableMessages } from "./pretty-table-messages";
 
 export type PrettyTableAlign = "left" | "right" | "center" | null;
@@ -28,11 +28,10 @@ export type PrettyTableData = {
   align?: PrettyTableAlign[];
 };
 
+/** Marked words begin with "=" as well and are no formula. */
+const isTypedText = (raw: string): boolean => !isFormula(raw) || /^==[^\n]+==$/.test(raw);
+
 const TAG_RE = /(^|\s)#([a-zA-Z][\w-]*(?:\/[\w-]+)*)/g;
-const NOTE_LINK_RE = /\[([^\]]+)\]\((note:\/\/[0-9a-zA-Z]{6}(?:#[^)\s]*)?)\)/g;
-// Web and mail links, and relative links to Cloud, which are references as in Book.
-const MARKDOWN_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+|tel:[^)\s]+|(?![a-zA-Z][a-zA-Z\d+.-]*:|\/\/)[^)\s]+)\)/g;
-const INLINE_CODE_RE = /`([^`\n]+)`/g;
 const ISO_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export { escapeHtml };
@@ -67,25 +66,44 @@ const renderInlineFormatting = (html: string): string =>
     .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>")
     .replace(/(^|[\s(])_([^_\n]+)_/g, "$1<em>$2</em>");
 
+const referenceUrls = ({ named, resolveUrl }: Pick<PrettyTableOptions, "named" | "resolveUrl">, locale?: string): ReferenceUrls => ({
+  resolve: (kind, url) => resolveUrl?.(kind, url) ?? (kind === "note" ? url : null),
+  named,
+  locale,
+});
+
+/** The links of a cell, and with `code` also its code, each as finished HTML that later steps leave alone. */
+const protectPieces = (raw: string, urls: ReferenceUrls, placeholders: string[], code: boolean): string => {
+  let text = "";
+  let at = 0;
+  for (const piece of inlinePieces(raw, { named: urls.named })) {
+    const html = piece.kind === "link" ? pieceHtml(piece, urls) : code ? `<code>${escapeHtml(piece.text)}</code>` : null;
+    if (html === null) continue;
+    text += raw.slice(at, piece.from) + stashHtml(html, placeholders);
+    at = piece.to;
+  }
+  return text + raw.slice(at);
+};
+
+/** The links a cell or the title of a column draws. The result of a formula draws none. */
+export const cellReferences = (
+  raw: string,
+  isTitle: boolean,
+  options: Pick<PrettyTableOptions, "named" | "resolveUrl">,
+): { url: string; from: number }[] => (isTitle || isTypedText(raw) ? drawnReferences(raw, referenceUrls(options)) : []);
+
+/** The title of a column shows its text as it is typed, and its links. */
+const renderTitle = (raw: string, options: PrettyTableOptions, locale?: string): string => {
+  const placeholders: string[] = [];
+  return restoreHtml(escapeHtml(protectPieces(raw, referenceUrls(options, locale), placeholders, false)), placeholders);
+};
+
 const renderInlineMarkdown = (raw: string, options: PrettyTableOptions, locale?: string): string => {
   const formattedDateTime = renderIsoDateTime(raw, locale);
   if (formattedDateTime) return formattedDateTime;
 
   const placeholders: string[] = [];
-  const withProtectedLinks = raw
-    .replace(NOTE_LINK_RE, (match, label: string, link: string) => {
-      const note = parseNoteLink(link);
-      if (!note) return match;
-      const href = options.resolveUrl?.("note", link) ?? link;
-      const reference = { kind: note.anchor ? ("heading" as const) : ("note" as const) };
-      return stashHtml(renderMarkdownLink({ href, html: escapeHtml(label), text: label, reference, locale }), placeholders);
-    })
-    .replace(MARKDOWN_LINK_RE, (_match, label: string, href: string) => {
-      const reference = markdownLinkReference(href);
-      const target = reference ? undefined : "_blank";
-      return stashHtml(renderMarkdownLink({ href, html: escapeHtml(label), text: label, target, reference, locale }), placeholders);
-    })
-    .replace(INLINE_CODE_RE, (_match, code: string) => stashHtml(`<code>${escapeHtml(code)}</code>`, placeholders));
+  const withProtectedLinks = protectPieces(raw, referenceUrls(options, locale), placeholders, true);
 
   const escaped = escapeHtml(withProtectedLinks);
   const formatted = renderInlineFormatting(escaped);
@@ -181,7 +199,7 @@ export const formatFormulaError = (error: EvalError, locale?: string): string =>
 /** A typed text as the page draws it, in a cell or as the title of a column. */
 const typedHtml = (raw: string, isTitle: boolean, options: PrettyTableOptions, locale?: string): string => {
   const { renderInline } = options;
-  if (isTitle) return renderInline?.(raw) ?? escapeHtml(raw);
+  if (isTitle) return renderInline?.(raw) ?? renderTitle(raw, options, locale);
   return renderInline ? (renderIsoDateTime(raw, locale) ?? renderInline(raw)) : renderInlineMarkdown(raw, options, locale);
 };
 
@@ -192,8 +210,7 @@ const renderBodyCellContent = (
   options: PrettyTableOptions,
   locale?: string,
 ): string => {
-  if (!isFormula(cell) || (options.renderInline && /^==[^=\n]+==$/.test(cell)))
-    return `<span class="md-table-cell${alignCls}">${typedHtml(cell, false, options, locale)}</span>`;
+  if (isTypedText(cell)) return `<span class="md-table-cell${alignCls}">${typedHtml(cell, false, options, locale)}</span>`;
   if (result.kind === "ok") {
     const progress = parseProgressValue(result.value);
     if (progress) return renderProgressCell(progress, formatFormulaValue(result.value, locale), alignCls, cell);
@@ -208,8 +225,10 @@ export type PrettyTableOptions = {
   renderInline?: (raw: string) => string;
   /** The text a person reads in the HTML of `renderInline`, when that HTML is not finished yet. */
   textOf?: (html: string) => string;
-  /** Note references and lower-case tags belong to the host's routing. */
-  resolveUrl?: (kind: "note" | "tag", ref: string) => string;
+  /** Note references, files and lower-case tags belong to the host's routing. Without an address a file stays source. */
+  resolveUrl?: (kind: "note" | "tag" | "file", ref: string) => string;
+  /** The address that a link names by a word, as in `[the plan][p]`. It stands elsewhere in the note, never in a table. */
+  named?: NamedAddress;
 };
 
 /** The table and its charts consume the same values, including formula failures. */

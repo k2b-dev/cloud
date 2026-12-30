@@ -242,9 +242,9 @@ export const namedBlockBody = (
     if (text[end - 1] === "\r") end -= 1;
     return text.slice(0, end);
   }
-  const lines = linesWithOffsets(md);
-  const firstContent = lines[block.startLine]?.nextFrom ?? block.blockStart;
-  const closingLineStart = block.endLine > block.startLine ? (lines[block.endLine]?.from ?? block.blockEnd) : block.blockEnd;
+  const lineBreak = md.indexOf("\n", block.blockStart);
+  const firstContent = lineBreak === -1 ? md.length : lineBreak + 1;
+  const closingLineStart = block.endLine > block.startLine ? md.lastIndexOf("\n", block.blockEnd - 1) + 1 : block.blockEnd;
   return md.slice(firstContent, closingLineStart).trim();
 };
 

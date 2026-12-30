@@ -32,23 +32,6 @@ const MIRA = "00000000-0000-4000-8000-000000000004";
 const TOM = "00000000-0000-4000-8000-000000000005";
 const LENA = "00000000-0000-4000-8000-000000000006";
 
-/** A note linked from 250 notes: the server sends the first page of 100 and the total (#4417). */
-const linkedFrom = (index: number) => ({
-  noteId: `l${String(index).padStart(4, "0")}`,
-  title: `Lieferschein ${index}`,
-  notebookId: "book01",
-  notebookName: "Handbuch Logistik",
-  updatedAt: minutesAgo(index),
-});
-/** The notes that link here, and how many there are: all of them, the first page, or a short list with more to come. */
-const backlinks =
-  state === "linked"
-    ? { total: 250, items: Array.from({ length: 100 }, (_, index) => linkedFrom(index + 1)) }
-    : {
-        total: state === "page-loading" ? 7 : 3,
-        items: ["Inventur 2026", "Onboarding", "Retouren"].map((title, index) => ({ ...linkedFrom(index + 1), title })),
-      };
-
 const participant = (userId: string, displayName: string, avatar: boolean, peerCount = 1): NotebookPresenceParticipant => ({
   userId,
   displayName,
@@ -128,22 +111,7 @@ Der Wareneingang ist die erste Station im Lager. Hier prüfen wir jede Lieferung
                   ]
                 : []
             }
-            taskProgress={{ done: 5, total: 9 }}
-            backlinks={backlinks.items}
-            backlinksTotal={backlinks.total}
-            relations={{
-              outgoing: [
-                {
-                  noteId: "n5",
-                  title: "Lagerplätze",
-                  notebookId: "book01",
-                  notebookName: "Handbuch Logistik",
-                  updatedAt: minutesAgo(60),
-                },
-              ],
-              tags: ["wareneingang", "rampe"],
-            }}
-            currentNotebookId="book01"
+            tags={["wareneingang", "rampe"]}
             notebookId="book01"
             noteId="note01"
             noteTitle="Wareneingang"

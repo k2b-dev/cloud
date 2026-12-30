@@ -92,11 +92,7 @@ const detail = (id: string) => ({
   lockedAt: null,
   historyIncomplete: false,
   isLocked: false,
-  taskProgress: { total: 0, done: 0 },
-  attachments: [],
-  backlinks: [],
-  backlinksTotal: 0,
-  relations: { outgoing: [], tags: [] },
+  tags: [],
   head: loaded!.noteHeadOf("", { noteId: id }),
   namedBlocks: [],
 });

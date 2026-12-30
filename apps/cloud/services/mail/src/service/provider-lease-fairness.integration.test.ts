@@ -894,6 +894,8 @@ suite("mail provider lease fairness", () => {
         if (!account.uidplus || !completed) return { completed, destinationUidValidity: null, destinationUids: new Map() };
         return { completed, destinationUidValidity: folderOf(config.username, destinationPath).uidValidity, destinationUids };
       }),
+      // This server leaves every text to the hydration job, whose batches these tests watch.
+      spyOn(imapSmtpConnector, "fetchSmallSources").mockResolvedValue(undefined),
       spyOn(imapSmtpConnector, "downloadSourceBatch").mockImplementation(async (config, path, requests, consume) => {
         const label = accounts.get(config.username)?.label ?? config.username;
         downloads.push(label);
