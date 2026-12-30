@@ -6,13 +6,15 @@ import { type Entry, readEntry } from "./entries";
 import { entryMessages } from "./entry-messages";
 import type { TimeCalendarAnswer, TimeCalendarEvent } from "./types";
 
+/** Another place for a change on its way, which turned out only when it had its turn. Its place in the order stays. */
+export type PutElsewhere = (place: Pick<TimeCalendarEvent, "start" | "end" | "allDay">) => void;
 /**
  * Shows a change at once and keeps it until the application has answered. `failed` says why it did not, instead of a
  * message, and `listed` is the event before the change, for one that only the list of a day had.
  */
 export type SaveChange = (
   next: TimeCalendarEvent,
-  save: () => TimeCalendarAnswer,
+  save: (put: PutElsewhere) => TimeCalendarAnswer,
   failed?: (message: string | undefined) => void,
   listed?: TimeCalendarEvent,
 ) => Promise<"saved" | "back" | "failed">;
@@ -29,8 +31,8 @@ const FIELDS: readonly Field[] = ["times", "done"];
 const OWN_EVENT = 30_000;
 
 type Change = {
-  readonly next: TimeCalendarEvent;
-  readonly values: Values;
+  next: TimeCalendarEvent;
+  values: Values;
   readonly fields: readonly Field[];
   /** What the application may still give because it has not heard of the change yet. */
   readonly old: readonly Values[];
@@ -231,8 +233,20 @@ export const createChanges = (calendar: Calendar): SaveChange => {
     };
     latest.set(id, mine);
     draw();
+    const put: PutElsewhere = (place) => {
+      const { times } = mine.values;
+      const later: Change[] = [];
+      for (let one = latest.get(id); one && one !== mine; one = one.before) later.unshift(one);
+      // A later one that only checked the task off stands where this one does.
+      for (const one of [mine, ...later]) {
+        if (one.values.times !== times) break;
+        one.next = { ...one.next, ...place };
+        one.values = valuesOf(one.next);
+      }
+      draw();
+    };
     try {
-      const answer = await save();
+      const answer = await save(put);
       if (answer === false) {
         goBack(id, mine);
         return "back";
