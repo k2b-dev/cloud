@@ -519,7 +519,7 @@ export const isLegacyLimitedApiKey = ({ scopes }: { scopes: readonly string[] | 
 /**
  * A key as an API answers it. Installed versions of `cld` expect a list of scopes, so a key without scopes answers the
  * list that a key with the same rights had before: empty for the key of a person, otherwise all three levels. Only for
- * people to read; whoever decides about access uses the key itself.
+ * people to read; whoever decides about access uses the key itself. A new route leaves the scopes out instead.
  */
 export const apiKeyAnswer = <T extends { scopes: string[] | null }>(
   key: T,
@@ -538,6 +538,52 @@ export const CreateUserApiKeyResponseSchema = z.object({
   token: z.string(),
 });
 export type CreateUserApiKeyResponse = z.infer<typeof CreateUserApiKeyResponseSchema>;
+
+/** The API key of a service account, as everyone reads it who may look after the account. */
+export const ServiceAccountKeySchema = z.object({
+  id: z.uuid(),
+  state: ApiKeyStateSchema.describe("Whether the key works, and what stops it. Show this and do not work it out from the other fields."),
+  createdAt: z.string(),
+  expiresAt: z.string().nullable().describe("When the key ends, also in the past. Null for a key without an end."),
+  lastUsedAt: z.string().nullable(),
+});
+export type ServiceAccountKey = z.infer<typeof ServiceAccountKeySchema>;
+
+/** The answer to creating or replacing the API key of a service account. */
+export const NewServiceAccountKeySchema = z.object({
+  id: z.uuid(),
+  expiresAt: z.string().nullable(),
+  token: z.string().describe("The API key itself. This is the only answer that contains it."),
+});
+
+/** A service account of a person with rights of its own, as this person sees it. */
+export const PersonServiceAccountSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  access: ServiceAccountAccessSchema.extract(["own"]).describe("The account has rights of its own, not those of the person."),
+  status: ServiceAccountStatusSchema,
+  key: ServiceAccountKeySchema.nullable().describe("The API key, never its secret. Null means that nobody can sign in with this account."),
+  createdAt: z.string(),
+});
+export type PersonServiceAccount = z.infer<typeof PersonServiceAccountSchema>;
+
+export const ListPersonServiceAccountsResponseSchema = z.object({
+  items: z.array(PersonServiceAccountSchema),
+  pagination: PaginationResponseSchema,
+});
+
+export const CreatePersonServiceAccountSchema = z
+  .object({
+    access: ServiceAccountAccessSchema.extract(["own"]),
+    name: z.string().trim().min(1).max(120),
+    key: z.object({ expiresAt: z.iso.datetime().nullable().default(null) }).strict(),
+  })
+  .strict();
+
+export const CreatePersonServiceAccountResponseSchema = z.object({
+  account: PersonServiceAccountSchema,
+  key: NewServiceAccountKeySchema,
+});
 
 export const WebAuthnPasskeySchema = z.object({
   id: z.uuid(),
@@ -764,7 +810,7 @@ export type ServiceAccountRequestActor = {
   serviceAccount: ServiceAccount;
   delegatedUser: User | null;
   scopes: string[];
-  /** An API key without scopes of its own; see the server's `ServiceAccountRequestActor`. */
+  /** An API key without scopes of its own, or a mandate for an account with all rights of its person; see the server's `ServiceAccountRequestActor`. */
   unscoped?: true;
   credentialId?: string | null;
   /** Public OAuth client identifier, never the bearer token. */

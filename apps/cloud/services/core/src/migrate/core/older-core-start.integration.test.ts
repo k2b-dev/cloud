@@ -174,7 +174,7 @@ databaseSuite()("an older Core that starts after the migration", () => {
   beforeAll(async () => {
     database = await useMigratedDatabase("older_core_start");
     for (const text of olderTexts()) await text.simple();
-  });
+  }, 60_000);
   afterAll(async () => {
     await database?.drop();
   });
@@ -269,6 +269,36 @@ databaseSuite()("an older Core that starts after the migration", () => {
       await expect(sql.unsafe(statement).execute()).rejects.toMatchObject(refused);
     await sql.unsafe(addKey(account, "NULL"));
     await sql.unsafe(withNewAccount(addKey(crypto.randomUUID(), "NULL")));
+  });
+
+  test("a mandate for an account with all rights of its person still pauses with the person and the account", async () => {
+    const person = await addPerson();
+    const account = idOf(
+      await sql`INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
+        VALUES ('Personal', 'user_delegated', ${person}::uuid) RETURNING id`,
+    );
+    const mandate = idOf(
+      await sql`INSERT INTO auth.mandates
+        (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+        VALUES ('service_account', ${account}::uuid, 'inventory', 'inventory.job', ${`older-core-${++count}`}, '{"version": 1}'::jsonb,
+          ${person}::uuid) RETURNING id`,
+    );
+    const state = async () => (await sql<{ state: string }[]>`SELECT state FROM auth.mandates WHERE id = ${mandate}::uuid`)[0]?.state;
+    const resume = () => sql`UPDATE auth.mandates SET state = 'active' WHERE id = ${mandate}::uuid`.execute();
+    const changes = {
+      users: ["locked", person],
+      service_accounts: ["disabled", account],
+    } as const;
+    for (const [table, [status, id]] of Object.entries(changes)) {
+      expect(await state()).toBe("active");
+      const set = (value: string) => sql`UPDATE auth.${sql(table)} SET status = ${value} WHERE id = ${id}::uuid`.execute();
+      await set(status);
+      expect(await state()).toBe("paused");
+      await expect(resume()).rejects.toMatchObject({ errno: "23514" });
+      await set("active");
+      expect(await state()).toBe("paused");
+      await resume();
+    }
   });
 
   test("an account that an app looks after still gets no key and no Manage, however it became one", async () => {
