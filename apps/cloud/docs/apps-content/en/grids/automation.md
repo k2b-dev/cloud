@@ -5,7 +5,7 @@ section: Work
 order: 142
 description: Use supplied Code, record CLI commands, capabilities, and resource events with explicit base access.
 tags: [grids, automation, code, cli, capabilities]
-updated: 2026-12-27
+updated: 2026-12-30
 ---
 
 # Automate Grids
@@ -127,7 +127,7 @@ Every call names its stored table and, where needed, record ID.
 | `record.read` | Current values and revision |
 | `record.next-number` | Preview a finalization number; needs Edit, reserves nothing |
 | `record.create`, `record.update` | Shared silent Actions with required stable retry keys; updates name the revision |
-| `record.finalize` | Always asks for confirmation; cannot run unattended |
+| `record.finalize` | In a chat, always asks for confirmation; Code cannot run it unattended |
 | `file.upload` | Upload a Code FileRef with Edit and a retry key; returns `file.ref` for a later record write |
 
 Uploading a file alone changes no record. Use its reference only in the same

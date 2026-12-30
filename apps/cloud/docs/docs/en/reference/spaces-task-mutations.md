@@ -5,7 +5,7 @@ section: Reference
 order: 1260
 description: Change assignees, titles and repetitions safely and retry task creation without duplicates.
 tags: [spaces, api, cli, concurrency]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Retry and concurrent Spaces task writes
@@ -169,10 +169,10 @@ Plain task and event creation, linking an existing Cloud resource, adding a
 comment, and replacing item tags can run under that policy. Comments keep their
 required idempotency key and are authored by the calling person or eligible
 service account. Comment editing and deletion keep their existing policies.
-Creation with a template always asks because the template
+In a chat, creation with a template always asks because the template
 can supply additional fields. Creation with assignees and any task update that
-supplies an assignee replacement, addition, or removal always ask because they
-affect other people. Those calls cannot run unattended, even with a remembered
+supplies an assignee replacement, addition, or removal always ask there because
+they affect other people. Those calls cannot run unattended, even with a remembered
 Space approval. Template changes and deletion keep their existing approval
 requirements. Task title updates still require `expectedTitle`.
 
@@ -189,7 +189,7 @@ Read the current item or comment through its permission-aware capability.
 
 No-op writes emit no update. Changing assignees through `task.update`, including
 add/remove deltas, uses the same event path as API and CLI writes. The existing
-`involves_people` review still requires confirmation for these calls.
+`involves_people` review still requires confirmation for these calls in a chat.
 
 Due events fire once per task and due value, with a global limit of **524 per
 minute**. They fire when the due time is reached after the first successful due

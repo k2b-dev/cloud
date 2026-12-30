@@ -27,11 +27,16 @@ const freePort = async (): Promise<number> => {
  */
 export const startExampleApp = async (
   version: ExampleAppVersion,
-  { id = exampleAppId() }: { id?: string } = {},
+  { id = exampleAppId(), meaning = 1 }: { id?: string; meaning?: number } = {},
 ): Promise<RunningExampleApp> => {
   const port = await freePort();
   const child = Bun.spawn(
-    [process.execPath, "--no-env-file", fileURLToPath(new URL("./server.ts", import.meta.url)), JSON.stringify({ id, version, port })],
+    [
+      process.execPath,
+      "--no-env-file",
+      fileURLToPath(new URL("./server.ts", import.meta.url)),
+      JSON.stringify({ id, version, meaning, port }),
+    ],
     // The targets of the test, which its preload wrote into the environment after the process had started.
     { env: { ...process.env }, stdout: "pipe", stderr: "pipe" },
   );
