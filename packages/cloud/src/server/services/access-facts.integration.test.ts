@@ -294,7 +294,7 @@ suite("access by the owner and the access of an account", () => {
     });
   });
 
-  test("some thousand random combinations differ from the rule before only where Code or the account of an object only reads what is public, and at the account with which an app signs in", async () => {
+  test("some thousand random combinations differ from the rule before only where Code or the account of an object only reads what is public", async () => {
     // A small generator with a fixed start, so that every run asks the same questions.
     let state = 6931;
     const random = (below: number) => {
@@ -379,17 +379,18 @@ suite("access by the owner and the access of an account", () => {
       );
     expect(actual).toEqual(expected.map((entry) => entry.now));
     const changed = requests.flatMap(({ entry }, index) => {
+      // It has a rule of its own, checked above: only what is public.
+      if (entry.sort === "app") return [];
       const { old, now } = expected[index]!;
       return old === now ? [] : [{ sort: entry.sort, old, now }];
     });
-    // The comparison meets every change, and nobody else gets anything else. What an account of an object read, it still reads.
+    // The comparison meets both changes, and nobody else gets anything else. What an account of an object read, it still reads.
     const changedFor = (sort: string) => changed.filter((entry) => entry.sort === sort);
-    expect(new Set(changed.map((entry) => entry.sort))).toEqual(new Set(["code", "resource_bound", "app"]));
+    expect(new Set(changed.map((entry) => entry.sort))).toEqual(new Set(["code", "resource_bound"]));
     for (const sort of ["code", "resource_bound"]) expect(changedFor(sort).length, sort).toBeGreaterThan(20);
     expect(new Set(changedFor("code").map(({ old, now }) => `${old} -> ${now}`))).toEqual(new Set(["none -> read"]));
     for (const { old, now } of changedFor("resource_bound"))
       expect([rank(now) < rank(old), hasPermission(now, "read")], `${old} -> ${now}`).toEqual([true, true]);
-    for (const { old, now } of changedFor("app")) expect(rank(now), `${old} -> ${now}`).toBeLessThan(rank(old));
 
     for (const [index, { entry, accessIds }] of requests.slice(0, 800).entries())
       expect(await getEffectivePermission({ subject: entry.subject, accessIds })).toBe(expected[index]!.now);
