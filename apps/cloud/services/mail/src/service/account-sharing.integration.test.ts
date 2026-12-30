@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { serviceAccounts } from "@k2b/cloud/services";
 import { type Result, unwrap } from "@k2b/stdlib";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { presentMailEvents } from "../frontend/_components/mail-events-presentation";
 import { migrate } from "../migrate";
 import {
   getMailboxAccess,
@@ -314,6 +315,59 @@ suiteFor(
     expect(await names(reader.signIn())).toEqual(before);
     // Nobody sees the technical name of Code.
     expect((await names(anna.context))[2]).not.toContain(mailbox.shortId);
+  });
+
+  test("the list of events says the same about an assignment after the account or the person was deleted", async () => {
+    const { mailbox, own, anna } = await shared();
+    const colleague = await addCaller("person", mailbox);
+    const accounts = [own, await addCaller("organization", mailbox), await addCaller("object", mailbox)];
+    const leaving = await addCaller("person", mailbox);
+    // Everybody else here has the same name.
+    await sql`UPDATE auth.users SET display_name = 'Mira Example' WHERE id = ${leaving.id}::uuid`;
+    for (const caller of [colleague, ...accounts, leaving]) unwrap(await add(anna, mailbox, caller, "write"));
+    const change = async (caller: Caller, mode: "add" | "remove") =>
+      unwrap(
+        await collaboration.applyConversationAssignments({
+          context: anna.context,
+          mailboxId: mailbox.id,
+          conversationIds: [mailbox.conversations[0]!.shortId],
+          assigneeUserIds: [caller.id],
+          mode,
+        }),
+      );
+    // Somebody stays assigned, because a conversation without anybody has a sentence without a name.
+    await change(colleague, "add");
+    for (const caller of [...accounts, leaving]) {
+      await change(caller, "add");
+      await change(caller, "remove");
+    }
+    const sentences = async (locale: "en" | "de") => {
+      const { items } = unwrap(await collaboration.listActivity({ context: { ...anna.context, locale }, mailboxId: mailbox.id }));
+      return presentMailEvents(items, {
+        locale,
+        currentUserId: anna.id,
+        dateConfig: { timeZone: "UTC", locale },
+        now: new Date("2026-11-03T12:00:00.000Z"),
+        tagName: () => undefined,
+      })
+        .reverse()
+        .slice(1)
+        .map((row) => `${row.icon} ${row.before}${row.subject}${row.after}`);
+    };
+    const expected = (names: string[], { to, from }: Record<"to" | "from", (name: string) => string>) =>
+      names.flatMap((name) => [`ti ti-user-share ${to(name)}mine`, `ti ti-user-minus ${from(name)}mine`]);
+    const en = { to: (name: string) => `Assigned to ${name}: `, from: (name: string) => `Removed ${name} from ` };
+    const de = { to: (name: string) => `Zugewiesen an ${name}: `, from: (name: string) => `Zuweisung für ${name} aufgehoben in ` };
+    const [ownName, ...others] = accounts.map(({ account }) => account!.name);
+    const before = await sentences("en");
+    expect(before).toEqual(expected([`Anna Example via ${ownName}`, ...others, "Mira Example"], en));
+
+    for (const { id } of accounts) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+    expect(await sentences("en")).toEqual(before);
+    // Cloud keeps no name of a deleted person. The sentence stays, in the language of the reader.
+    await sql`DELETE FROM auth.users WHERE id = ${leaving.id}::uuid`;
+    expect(await sentences("en")).toEqual(expected([`Anna Example via ${ownName}`, ...others, "Unknown person"], en));
+    expect(await sentences("de")).toEqual(expected([`Anna Example über ${ownName}`, ...others, "Unbekannte Person"], de));
   });
 
   test("the administration of kept conversations names an account the same everywhere, also after it was deleted", async () => {

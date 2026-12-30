@@ -30,7 +30,7 @@ import { requireCodeWorkStateEligibility } from "./code-work-state";
 import { assignableAccount, listCurrentMailboxUsers, listEligibleAssignees } from "./collaborators";
 import { deriveReopenedConversationWorkStatus, isAutomaticSubmission } from "./conversation-work-state";
 import { resolveMailExecution } from "./execution";
-import { nameHistoryAccounts } from "./history-names";
+import { nameHistoryAccounts, nameHistoryAssignees } from "./history-names";
 import { mailLimitFailure } from "./limit-errors";
 import { type MailActivityChange, mailLive } from "./live";
 import { isTerminalHydrationFailure } from "./message-hydration";
@@ -1782,18 +1782,18 @@ export const listActivity = async (params: {
       return before.join() === after.join() ? [] : [[String(row.id), { before, after }] as const];
     }),
   );
-  const people = new Map(
-    (await listAssigneeCollaborators([...assigneeChanges.values()].flatMap((change) => [...change.before, ...change.after]))).map(
-      (person) => [person.id, { id: person.id, displayName: person.displayName, avatarHash: person.avatarHash, type: person.type }],
-    ),
+  const viewer = {
+    locale: params.context.locale,
+    managedMailboxId: (typeof allowed.data === "object" ? allowed.data.permission : allowed.data) === "admin" ? params.mailboxId : null,
+  };
+  const people = await nameHistoryAssignees(
+    [...assigneeChanges.values()].flatMap((change) => [...change.before, ...change.after]),
+    viewer,
   );
   const resolvePeople = (ids: readonly string[]): MailActivityPerson[] => ids.flatMap((id) => people.get(id) ?? []);
   const actors = await nameHistoryAccounts(
     pageRows.map((row) => ({ kind: row.actor_kind, id: row.actor_id, displayName: row.actor_display_name })),
-    {
-      locale: params.context.locale,
-      managedMailboxId: (typeof allowed.data === "object" ? allowed.data.permission : allowed.data) === "admin" ? params.mailboxId : null,
-    },
+    viewer,
   );
   const items = await projectActivityItems(
     pageRows.map((row, index) => ({
