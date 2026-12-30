@@ -131,9 +131,13 @@ The answer has the `account` and the new `key`. `key.token` is the API key itsel
 later answer contains it. If the answer gets lost, the account may exist all the same.
 Read the list before you try again, and end a key that nobody has seen.
 
-Accounts and keys have the same fields as those
-[of an object](/en/docs/identity/resource-api-keys#the-routes), with `access` instead of a
-`level`. `key.state` says [whether the key works](#whether-a-key-works).
+All three routes describe an account with `id`, `name`, `access`, `status`, `key` and
+`createdAt`. Its `key` has the same fields as the key of an account
+[of an object](/en/docs/identity/resource-api-keys#the-routes), and `key.state` says
+[whether the key works](#whether-a-key-works). An account of an object also has `level`,
+`avatarHash` and `managedBy`. These three are missing here, not `null`. If your code shows
+both kinds, treat a missing `managedBy` like `null`: neither Cloud nor an application looks
+after this account.
 
 - Creating one needs a browser sign-in that the person
   [confirmed in the last ten minutes](/en/docs/identity/authentication#confirm-new-access-in-a-browser),
